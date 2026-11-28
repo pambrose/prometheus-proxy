@@ -180,6 +180,18 @@ has_scrapes() {
   [[ -n "$count" ]] && ((count >= $2))
 }
 
+# The addresses, each a host:port, that captures find refusing connections, for a screen whose container is paused.
+# The screens page checks each screen with a request it gives up on after a few seconds, but a paused container's port
+# takes the connection and never answers, and virtual time doesn't pass while a request is pending, so the check never
+# gives up and the capture never ends. Refused, the check fails at once, and the screen shows as not answering, as it
+# does in a browser once the check gives up. refuse <host:port>...; refuse with none clears them.
+REFUSED_RULES=""
+refuse() {
+  local address
+  REFUSED_RULES=""
+  for address in "$@"; do REFUSED_RULES+="${REFUSED_RULES:+, }MAP $address 127.0.0.1:1"; done
+}
+
 # Captures a page, by URL, to a PNG, in a theme, at SCALE: the dashboards, the screens page, Prometheus, and the demos'
 # apps follow the browser's preferred color scheme. The timing is the virtual time the page gets to load and run, in
 # milliseconds, 3000 unless given (Grafana, which renders after loading its data, takes 15000), or Chrome's
@@ -192,23 +204,17 @@ capture() {
   profile="$(mktemp -d)"
   "$CHROME_BIN" --headless=new --disable-gpu --hide-scrollbars --no-first-run --no-default-browser-check \
     --user-data-dir="$profile" --force-device-scale-factor="$SCALE" --blink-settings=preferredColorScheme=$scheme \
+    ${REFUSED_RULES:+"--host-resolver-rules=$REFUSED_RULES"} \
     --window-size="$width,$height" "$timing" --screenshot="$png" "$url" >/dev/null 2>&1
   rm -rf "$profile"
   [[ -s "$png" ]] || die "Chrome wrote no screenshot for $url"
 }
 
-# A page in each theme, a whole WIDTH x HEIGHT window, by a URL in which a {theme} becomes the theme's name, for
-# Grafana, which doesn't follow the browser's scheme. The timing is capture's. A page whose viewport ends in a fixed
-# footer, Grafana's, is captured at a taller height, given, and cut to HEIGHT, which leaves the footer out.
-# shoot <name> <url> [timing] [capture height]
+# A page in each theme, a whole WIDTH x HEIGHT window, by URL. The timing is capture's. shoot <name> <url> [timing]
 shoot() {
-  local name="$1" url="$2" timing="${3:-}" capture_height="${4:-$HEIGHT}" theme png
+  local name="$1" url="$2" timing="${3:-}" theme
   for theme in "${THEMES[@]}"; do
-    png="$WORK/$(named "$name" "$theme").png"
-    capture "${url//\{theme\}/$theme}" "$png" "$theme" "$timing" "$WIDTH" "$capture_height"
-    if ((capture_height != HEIGHT)); then
-      magick "$png" -crop "$((WIDTH * SCALE))x$((HEIGHT * SCALE))+0+0" +repage "$png"
-    fi
+    capture "$url" "$WORK/$(named "$name" "$theme").png" "$theme" "$timing"
   done
 }
 

@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Retakes the screenshots on the website's Basics Demo page (website/prometheus-proxy/docs/basics-demo.md), and the
 # login page's, the screens page's, and the Agents, Paths, Activity, and Settings views' on its Dashboard page
-# (web-dashboard.md), from the running demo: it plays the page's scenarios, captures the proxy's dashboard, its screens
-# page, agent-rogue's dashboard, and Grafana in headless Chrome at three times the pixel density in both themes, each a
-# whole window, and writes lossless WebP to website/prometheus-proxy/docs/images/demo/: <name>.webp in the dark theme
-# and <name>-light.webp in the light one, which the page shows by the reader's theme. It puts the demo back to normal
-# when it finishes, or when it fails.
+# (web-dashboard.md), from the running demo: it plays the page's scenarios, captures them in headless Chrome at three
+# times the pixel density in both themes, each a whole window, and writes lossless WebP to
+# website/prometheus-proxy/docs/images/demo/: <name>.webp in the dark theme and <name>-light.webp in the light one,
+# which the page shows by the reader's theme. It puts the demo back to normal when it finishes, or when it fails.
+#
+# The demo page's shots are of the proxy's screens page, where the tour has the reader work, each opened on the screen
+# and view its scene shows: the proxy's dashboard, agent-rogue's, or Grafana. The Dashboard page documents the
+# dashboard itself, for a proxy with no screens too, so its four views are the dashboard alone, as layout-<view>, taken
+# beside the screens page's shot of the same view. The login page is the dashboard's on both, as /screens sends the
+# reader there before it shows anything.
 #
 # `make screenshots`, in demos/basics, builds the demo from this checkout and starts it first, so the screenshots
 # show the dashboard as it is in the code. Needs Chrome or Chromium (set CHROME to choose one), ImageMagick 7
@@ -33,7 +38,6 @@ DASHBOARD_URL="http://localhost:${DEMO_DASHBOARD_PORT:-8094}/dashboard"
 SCREENS_URL="http://localhost:${DEMO_DASHBOARD_PORT:-8094}/screens"
 EAST_DASHBOARD_URL="http://localhost:${DEMO_AGENT_EAST_DASHBOARD_PORT:-8095}/dashboard"
 ROGUE_DASHBOARD_URL="http://localhost:${DEMO_AGENT_ROGUE_DASHBOARD_PORT:-8098}/dashboard"
-GRAFANA_URL="http://localhost:${DEMO_GRAFANA_PORT:-3000}"
 PROMETHEUS_URL="http://localhost:${DEMO_PROMETHEUS_PORT:-9090}"
 
 # The setting in the header beside WAIT_SECS, which the shared code reads. SKIP_UPTIME_WAIT takes exactly 1; any other
@@ -69,6 +73,9 @@ rogue_path_state() {
 
 # Whether agent-rogue's dashboard shows its payments path refused, as once the proxy has turned it away.
 rogue_payments_refused() { [[ "$(rogue_path_state payments_metrics)" == refused ]]; }
+
+# Whether agent-west-2 is connected, as once it reconnects after a thaw.
+west2_connected() { [[ -n "$(agent_id agent-west-2)" ]]; }
 
 # Whether agent-east is listed with no paths, as once its copy has taken them.
 east_has_no_paths() { [[ "$(attr data-path-count "$(agent_row agent-east)")" == 0 ]]; }
@@ -145,10 +152,11 @@ wait_healthy() {
   wait_until "$what, each scraped after ${since:-the wait began}" healthy "$count" "$since"
 }
 
-# A Paths view in each theme, in the wide window: with the Identity, History, and Links columns, and the discovered
-# services' longer paths and a gone row's tag, the table is about 1,600px wide in the eviction scene, so at WIDTH it
-# scrolls and its right edge is cut off.
-shoot_paths() { shoot_wide "$1" "$DASHBOARD_URL/paths"; }
+# The screens page on a dashboard's view, in each theme: shoot_dashboard <name> <link>. Its panes are dashboards, so
+# it takes less virtual time than Grafana's. The screens page's window is the wide one, so the Paths table, with the
+# Identity, History, and Links columns, and the discovered services' longer paths and a gone row's tag, about 1,600px
+# wide in the eviction scene, has the room it needs.
+shoot_dashboard() { shoot_screens "$1" "$2" 8000; }
 
 step "Waiting for every path to answer 200"
 # Every agent running and unfrozen, whatever the scenarios run before left, so each registers its paths again: a
@@ -186,18 +194,20 @@ east="$(agent_id agent-east)"
 # Enough of agent-east's Recent scrapes to fill the shot, which the minute's wait gives but SKIP_UPTIME_WAIT doesn't.
 wait_until "agent-east's scrapes" has_scrapes "$DASHBOARD_URL/agents/$east" 12
 step "The Agents, Paths, and Settings views"
-shoot agents "$DASHBOARD_URL/agents/$east"
-shoot_paths paths
-shoot settings "$DASHBOARD_URL/settings"
+shoot_dashboard agents "proxy/agents/$east"
+shoot_dashboard paths proxy/paths
+# The Dashboard page's layouts of the same views, the dashboard alone: the Paths table in the wide window, since at
+# WIDTH it scrolls and its right edge is cut off.
+shoot layout-agents "$DASHBOARD_URL/agents/$east"
+shoot_wide layout-paths "$DASHBOARD_URL/paths"
+shoot layout-settings "$DASHBOARD_URL/settings"
 
 step "A failing service and a hung one"
 "$DEMO" outage >/dev/null
 "$DEMO" slow >/dev/null
 wait_until "DemoTargetDown to fire for payments and inventory" alerts_firing 2
-shoot_paths outage
-# Grafana is captured taller than kept: the bottom of its viewport carries a fixed "Powered by" footer.
-shoot grafana "$GRAFANA_URL/d/prometheus-proxy-demo?orgId=1&kiosk&from=now-15m&to=now&theme={theme}" 15000 \
-  "$((HEIGHT + 100))"
+shoot_dashboard outage proxy/paths
+shoot_screens grafana "grafana/d/prometheus-proxy-demo?orgId=1&kiosk&from=now-15m&to=now&theme={theme}"
 # The screens page as part 4 of the tour opens it: the proxy's failing paths beside Grafana. In Split each pane gets
 # half the window, and at WIDTH the proxy's Paths table would show little more than its paths.
 shoot_screens screens \
@@ -214,7 +224,7 @@ east="$(agent_id agent-east)"
 [[ -n "$east" ]] || die "agent-east isn't connected"
 "$DEMO" duplicate-agent >/dev/null 2>&1
 wait_until "agent-east-copy to take agent-east's paths" east_has_no_paths
-shoot duplicate "$DASHBOARD_URL/agents/$east"
+shoot_dashboard duplicate "proxy/agents/$east"
 "$DEMO" duplicate-agent-stop >/dev/null 2>&1
 wait_healthy "nine healthy paths" 9
 
@@ -222,26 +232,33 @@ step "Three services discovered at runtime"
 "$DEMO" discover >/dev/null
 wait_healthy "three discovered paths" 12
 wait_until "three 'disc' sources" has_discovered_sources 3
-shoot_paths discovered
+shoot_dashboard discovered proxy/paths
 
 step "An agent that goes silent, and its eviction"
 west2="$(agent_id agent-west-2)"
 [[ -n "$west2" ]] || die "agent-west-2 isn't connected"
 "$DEMO" agent-freeze >/dev/null 2>&1
+# Its dashboard's port, paused with it, never answers the screens page's check.
+refuse "localhost:${DEMO_AGENT_WEST_2_DASHBOARD_PORT:-8097}"
 wait_until "agent-west-2 to be idle for 16 seconds" page_has "$DASHBOARD_URL/agents/$west2" 'idle (1[6-9]|2[0-9])s'
-shoot evicting "$DASHBOARD_URL/agents/$west2"
+shoot_dashboard evicting "proxy/agents/$west2"
 wait_until "the proxy to evict agent-west-2" page_has "$DASHBOARD_URL/paths" '<span class="crit">[0-9]+ departed</span>'
 sleep 4
-shoot_paths evicted
+shoot_dashboard evicted proxy/paths
+# Thawed, as the tour has the reader do before its next part.
+"$DEMO" agent-thaw >/dev/null 2>&1
+refuse
+wait_until "agent-west-2 to reconnect" west2_connected
 
 step "A contractor's agent refused another team's path"
 "$DEMO" rogue-agent >/dev/null 2>&1
 wait_until "the proxy to refuse agent-rogue's payments path" \
   page_has "$DASHBOARD_URL/activity?q=agent-rogue" 'not authorized to register path /payments_metrics'
-shoot activity "$DASHBOARD_URL/activity?q=agent-rogue"
+shoot_dashboard activity "proxy/activity?q=agent-rogue"
+shoot layout-activity "$DASHBOARD_URL/activity?q=agent-rogue"
 # The same refusal on agent-rogue's own dashboard, with the path selected, so the shot shows the proxy's reason.
 wait_until "agent-rogue's dashboard to show its payments path refused" rogue_payments_refused
-shoot agent "$ROGUE_DASHBOARD_URL/paths/payments_metrics"
+shoot_dashboard agent agent-rogue/paths/payments_metrics
 "$DEMO" rogue-agent-stop >/dev/null 2>&1
 
 # Last, since turning the login on and off restarts the proxy, which starts the dashboard's histories over. The login
@@ -251,5 +268,6 @@ step "The dashboard's login page"
 shoot login "$DASHBOARD_URL/login"
 "$DEMO" login-off >/dev/null 2>&1
 
-write_webp agents paths settings outage grafana screens duplicate discovered evicting evicted activity agent login
+write_webp agents paths layout-agents layout-paths layout-settings outage grafana screens duplicate discovered \
+  evicting evicted activity layout-activity agent login
 step "Done; the demo is back to normal"
