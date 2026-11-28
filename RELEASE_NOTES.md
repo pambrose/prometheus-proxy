@@ -259,7 +259,8 @@ its own that holds them all, with Prometheus and Grafana.
   Embedded Agent API, and Debugging an Embedded Agent. Running in Production starts with its checklist. Version
   history and implementation details on the Embedded Agent and Security pages fold away until you open them, and the
   Architecture page's request-flow diagram and the Ktor, Spring Boot, and plain Kotlin demos' diagrams show where the
-  firewall is.
+  firewall is. The home page's diagram says the agent's connection is outbound only, its benefits and use cases are
+  one short list, and its Next Steps lead to Troubleshooting when a scrape fails.
 - **The examples serve the agent's metrics without a port.** `examples/simple.conf`, which the Quick Start runs, has
   the agent serve its own metrics at `/agent_metrics` with `agent.metrics.proxyPath`, so its metrics port stays off,
   as do the basics and network demos' agents, `examples/federate.conf`'s, and the Compose stack's

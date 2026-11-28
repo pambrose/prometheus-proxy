@@ -222,6 +222,12 @@ or a leak. Green and near `0` is the healthy resting state.
 
 ## The Agents Layout
 
+<figure markdown="span">
+  ![The Agents layout in the Basics Demo, with agent-east selected](images/demo/agents.webp#only-dark){ loading=lazy }
+  ![The Agents layout in the Basics Demo, with agent-east selected](images/demo/agents-light.webp#only-light){ loading=lazy }
+  <figcaption>The Agents layout in the Basics Demo, with agent-east selected</figcaption>
+</figure>
+
 Agents are listed on the left. Selecting one shows, on the right:
 
 | | |
@@ -247,6 +253,12 @@ naming the agent as the other views do, rather than silently freezing on stale d
 indicator that reflects the connection itself is described under [The status bar](#the-status-bar).)
 
 ## The Paths Layout
+
+<figure markdown="span">
+  ![The Paths layout in the Basics Demo](images/demo/paths.webp#only-dark){ loading=lazy }
+  ![The Paths layout in the Basics Demo](images/demo/paths-light.webp#only-light){ loading=lazy }
+  <figcaption>The Paths layout in the Basics Demo</figcaption>
+</figure>
 
 Every path on one row, with the endpoint behind it and how its last scrape went:
 
@@ -398,6 +410,12 @@ At most 1,000 gone paths are kept, the one seen least recently dropped first, an
 It is a recent-past view, not an audit log.
 
 ## The Activity Layout
+
+<figure markdown="span">
+  ![The Activity layout in the Basics Demo, searched for one agent, with a path the proxy refused](images/demo/activity.webp#only-dark){ loading=lazy }
+  ![The Activity layout in the Basics Demo, searched for one agent, with a path the proxy refused](images/demo/activity-light.webp#only-light){ loading=lazy }
+  <figcaption>The Activity layout in the Basics Demo, searched for one agent, with a path the proxy refused</figcaption>
+</figure>
 
 What the proxy did with its agents and their paths, newest first:
 

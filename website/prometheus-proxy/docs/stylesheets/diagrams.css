@@ -20,7 +20,10 @@ dialog.diagram-zoom {
   --md-mermaid-sequence-box-bg-color: var(--md-default-fg-color--lightest);
 }
 
+/* The diagram's box is as wide as the drawing (diagrams.js sets its max-width), centered as the drawing was in the
+   column, so its focus ring traces the drawing. */
 .md-typeset div.mermaid[role="button"] {
+  margin-inline: auto;
   cursor: zoom-in;
 }
 
@@ -51,6 +54,7 @@ dialog.diagram-zoom {
     content: "Tap the diagram to enlarge it.";
     display: block;
     margin-top: 0.5em;
+    text-align: center;
     color: var(--md-default-fg-color--light);
     font-size: 0.7rem;
   }
