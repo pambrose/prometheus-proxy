@@ -257,6 +257,12 @@ All notable changes to this project are documented in this file.
   refuses in a path, so an app named `Order Service` failed the agent's start, with an error that blamed `source()`.
   The default now makes each run of whitespace, control characters, `?`, `#`, or `/` in the name one `_`, leaving out
   those at its ends, as `Order_Service_metrics`, and the agent's default name, the app's, is trimmed
+- The standalone proxy's and agent's gRPC log lines, which gRPC writes through java.util.logging, went to stderr in its
+  two-line format, past Logback and its config, as a stray connection to the agent port's `Transport failed` with its
+  stack trace did. The JARs' launchers now send java.util.logging to Logback (the `jul-to-slf4j` bridge, which the
+  JARs carried but never installed), and the shipped `logback.xml` files set java.util.logging's levels from theirs
+  (`LevelChangePropagator`), so a `<logger name="io.grpc…">` level applies. An embedded agent leaves its app's
+  java.util.logging alone
 
 ### Behavior Changes
 
@@ -480,6 +486,13 @@ All notable changes to this project are documented in this file.
   its application's logging, `EmbeddedAgentInfo.shutdown()` names the agent's dashboard among the servers it releases,
   and `startIfConfigured()` names a `setting()` of `proxy.endpoints` or `proxy.hostname` among the ways its settings
   name a proxy
+- The Demos page's Find a Demo by Feature table names, for each feature, the tour parts of the demos that show it,
+  each linked to where its demo's page covers it
+- The Ktor demo's `deploy` starts version 1.1 beside 1.0 and leaves 1.0 running, where it stopped 1.0 within a second,
+  so 1.0's dashboard showing its paths taken over, and its agent taking them back, could only be told in the past
+  tense. `finish-deploy` stops 1.0, starting 1.1 first when no deploy is under way, and `rollback` during a deploy
+  removes 1.1, and 1.0's agent takes its paths back. Each prints the agent's own log line, where `deploy` quoted the
+  proxy's, which named the old agent. Tour part 6 deploys, rolls back, and deploys to the end
 
 ### Dependencies
 

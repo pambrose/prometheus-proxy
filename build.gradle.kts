@@ -206,7 +206,9 @@ dependencies {
   // the app; the standalone proxy and agent run with it (standaloneRuntimeOnly), and so do the tests
   compileOnly(libs.logback.classic)
   add(standaloneRuntimeOnly.name, libs.logback.classic)
-  runtimeOnly(libs.slf4j.jul) // jul-to-slf4j bridge: installed at runtime, no compile-time references
+  // jul-to-slf4j: the fat JARs' launchers install it (routeJulToSlf4j), so gRPC's java.util.logging lines go
+  // through Logback; an app that embeds the agent sets up its own JVM's java.util.logging
+  implementation(libs.slf4j.jul)
 
   testImplementation(libs.kaml)
   testImplementation(libs.logback.classic)

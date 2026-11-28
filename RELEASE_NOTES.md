@@ -249,6 +249,10 @@ its own that holds them all, with Prometheus and Grafana.
   `spring.application.name` followed by `_metrics`, kept a space, `?`, `#`, or `/` in the name, which the proxy refuses,
   so an app named `Order Service` started without its agent. It's now `Order_Service_metrics`: each run of such
   characters is one `_`.
+- **gRPC's log lines go through Logback.** The standalone proxy and agent printed gRPC's own lines to stderr in
+  java.util.logging's two-line format, past the Logback config, as with the stack trace a stray connection to the
+  agent port logs. They now come out in Logback's format, at the levels its config sets, so
+  `<logger name="io.grpc.netty" level="WARN"/>` in a config named with `-Dlogback.configurationFile` quiets that one.
 
 ### Behavior Changes
 
@@ -304,6 +308,10 @@ its own that holds them all, with Prometheus and Grafana.
   (`--unary_deadline_secs`, `UNARY_DEADLINE_SECS`), which no configuration page gave.
 - **Upgrading an Embedded Agent covers 4.7.1.** Its new Upgrading from 4.7.0 section lists each change an app that
   embeds the agent sees, by hand, with the Ktor plugin, or with the Spring Boot starter, and what to do about it.
+- **Find a demo by feature.** The Demos page has a table of features, each with the demos' tour parts that show it.
+- **The Ktor demo's deploy shows the takeover and the reclaim.** `./demo.sh deploy` now leaves version 1.0 running
+  beside 1.1, so its agent's dashboard shows the paths taken over; `./demo.sh finish-deploy` stops 1.0, and
+  `./demo.sh rollback` during a deploy removes 1.1, and 1.0's agent takes the paths back.
 
 ## 4.7.0
 

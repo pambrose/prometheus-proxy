@@ -265,6 +265,9 @@ backlog means agents can't keep up. See [Performance Tuning](advanced.md#perform
   they won't flood INFO on a busy proxy.
 - Use `logLevel = "trace"` for the most verbose output; the legacy `"all"` level was removed
   and now fails fast at startup.
+- gRPC's own log lines come out through Logback with the rest, so a config named with
+  `-Dlogback.configurationFile` sets their levels too, such as `<logger name="io.grpc.netty" level="WARN"/>` to
+  quiet the INFO line and stack trace that a stray connection to the agent port logs.
 
 ## Shutdown
 
