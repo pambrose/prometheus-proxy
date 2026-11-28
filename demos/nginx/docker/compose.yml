@@ -79,6 +79,9 @@ services:
       default:
         aliases:
           - nginx.test.google.fr
+        # A fixed address, which the proxy's dashboard trusts as a reverse proxy (proxy.dashboard.trustedProxies in
+        # ../config/proxy.conf), so a request from nginx takes the browser's address from its X-Forwarded-For.
+        ipv4_address: 10.85.90.10
     ports:
       - "127.0.0.1:${NGINX_DEMO_NGINX_PORT:-8590}:8090"  # The dashboard, through nginx
     depends_on:
@@ -153,3 +156,15 @@ services:
       timeout: 2s
       retries: 30
     restart: on-failure
+
+networks:
+  # A subnet of its own, so nginx can have the fixed address the proxy trusts (ipv4_address above), outside the ranges
+  # Docker takes a network's subnet from (172.17.0.0/16 to 172.31.0.0/16, then 192.168.0.0/16), so no network Docker
+  # picks for itself, another demo's among them, overlaps it. Every other container takes an address from ip_range,
+  # which leaves nginx's out. A connection from this machine, a browser's, reaches the containers from the gateway.
+  default:
+    ipam:
+      config:
+        - subnet: 10.85.90.0/24
+          ip_range: 10.85.90.128/25
+          gateway: 10.85.90.1
