@@ -97,7 +97,7 @@
     [...(path.getAttribute("d") ?? "").matchAll(NUMBER_PAIR)].map((pair) => [Number(pair.at(1)), Number(pair.at(2))]);
   const spans = (y, from, to) => Math.min(from.at(1), to.at(1)) <= y && y <= Math.max(from.at(1), to.at(1));
 
-  // The x at which [path] crosses the height [y], or undefined.
+  // The x at which [path] crosses the height [y], or nothing when it doesn't.
   const crossingAt = (path, y) => {
     const points = pointsOf(path);
     return points.find((point, index) => index > 0 && spans(y, points.at(index - 1), point))?.at(0);
@@ -126,7 +126,7 @@
       const band = top + label.height.baseVal.value / 2;
       const crossings = [...root.querySelectorAll(".edgePaths path")]
         .map((path) => crossingAt(path, band))
-        .filter((x) => x !== undefined);
+        .filter(Number.isFinite);
       const left = titleLeft(boxOf(rect), crossings, label.width.baseVal.value);
       title.setAttribute("transform", `translate(${left}, ${top})`);
     }

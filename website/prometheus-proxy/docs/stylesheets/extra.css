@@ -235,22 +235,26 @@ body {
    and the chevron of one that opens, where the theme gave that its own hue. */
 .md-typeset :is(.admonition, details):is(.note, .tip, .info) {
   --pp-tone: var(--pp-callout-icon);
+
   background-color: var(--pp-callout-bg);
 }
 
 .md-typeset :is(.admonition, details).warning {
   --pp-tone: var(--pp-warn);
+
   background-color: var(--pp-warn-soft);
 }
 
 .md-typeset :is(.admonition, details).danger {
   --pp-tone: var(--pp-crit);
+
   background-color: var(--pp-crit-soft);
 }
 
 /* A success, such as the Quick Start's last step, is the dashboard's ok, the green of a scrape that worked. */
 .md-typeset :is(.admonition, details).success {
   --pp-tone: var(--pp-ok);
+
   background-color: var(--pp-ok-soft);
 }
 
@@ -538,8 +542,8 @@ body {
 }
 
 /* The ways on, the home page's and each Next Steps list's: one list, a row each, the whole row its link, in the
-   dashboard's rows rather than the theme's cards. The link is the row's name; the text under it says where it goes. */
-/* Its lines are the dashboard's line, the h2 rules' color, where the theme's lightest gray left the rows' edges at
+   dashboard's rows rather than the theme's cards. The link is the row's name; the text under it says where it goes.
+   Its lines are the dashboard's line, the h2 rules' color, where the theme's lightest gray left the rows' edges at
    1.12:1, barely there. */
 .md-typeset .pp-ways > ul {
   max-width: 27rem;

@@ -22,6 +22,7 @@ dialog.diagram-zoom {
   --md-mermaid-node-bg-color: var(--md-default-bg-color);
   --md-mermaid-node-fg-color: var(--md-default-fg-color--light);
   --md-mermaid-sequence-box-bg-color: var(--md-default-fg-color--lightest);
+
   /* The theme sets a sequence diagram's colors from the node colors where it declares them, on the page's root, so
      each takes the neutral value here too. */
   --md-mermaid-sequence-actor-border-color: var(--md-default-fg-color--light);
