@@ -53,6 +53,22 @@ class CommonSettingsTest : StringSpec() {
       nativeMemoryExportsEnabled = true,
     )
 
+  // The Dashboard group's values, the defaults but for those a spec gives.
+  private fun dashboardValues(
+    scrapeNowEnabled: Boolean = true,
+    allowedHosts: List<String> = emptyList(),
+    framing: Framing = Framing.ANY,
+  ) = DashboardValues(
+    refreshIntervalSecs = 2,
+    pathHistorySize = 20,
+    activityLogSize = 500,
+    scrapeNowEnabled = scrapeNowEnabled,
+    maxSessions = 50,
+    allowedOrigins = emptyList(),
+    allowedHosts = allowedHosts,
+    framing = framing,
+  )
+
   init {
     "the About group should name the version, launch, start, config, and only the keys of the -D overrides" {
       val options =
@@ -137,13 +153,8 @@ class CommonSettingsTest : StringSpec() {
         .dashboard(
           options = options,
           values =
-            DashboardValues(
-              refreshIntervalSecs = 2,
-              pathHistorySize = 20,
-              activityLogSize = 500,
+            dashboardValues(
               scrapeNowEnabled = false,
-              maxSessions = 50,
-              allowedOrigins = emptyList(),
               allowedHosts = ["proxy.example", "proxy"],
               framing = Framing.NONE,
             ),
@@ -170,17 +181,7 @@ class CommonSettingsTest : StringSpec() {
         CommonSettings
           .dashboard(
             options = options,
-            values =
-              DashboardValues(
-                refreshIntervalSecs = 2,
-                pathHistorySize = 20,
-                activityLogSize = 500,
-                scrapeNowEnabled = true,
-                maxSessions = 50,
-                allowedOrigins = emptyList(),
-                allowedHosts = emptyList(),
-                framing = framing,
-              ),
+            values = dashboardValues(framing = framing),
           ).value("Framing")
 
       framingRow(Framing.ANY) shouldBe "allowed, by any site"
@@ -194,17 +195,7 @@ class CommonSettingsTest : StringSpec() {
         CommonSettings
           .dashboard(
             options = proxyOptionsFromConfig("proxy.dashboard { enabled = true $dashboard }"),
-            values =
-              DashboardValues(
-                refreshIntervalSecs = 2,
-                pathHistorySize = 20,
-                activityLogSize = 500,
-                scrapeNowEnabled = true,
-                maxSessions = 50,
-                allowedOrigins = emptyList(),
-                allowedHosts = emptyList(),
-                framing = Framing.ANY,
-              ),
+            values = dashboardValues(),
           ).value("Trusted proxies")
 
       trustedRow(""", trustedProxies = ["10.0.0.5", "10.1.0.0/16"]""") shouldBe "10.0.0.5, 10.1.0.0/16"

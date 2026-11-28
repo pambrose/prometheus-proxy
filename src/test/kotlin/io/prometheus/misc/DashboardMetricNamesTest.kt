@@ -308,20 +308,21 @@ class DashboardMetricNamesTest : StringSpec() {
     private val SELECTOR = Regex("""\b(?:proxy|agent)_[a-z_]+(?:\{[^}]*})?""")
 
     // A proxy or agent series name in prose, or a prefix of names ending in *. A word that only contains one, such as
-    // the --agent_port flag or the proxy_service.proto file, is not a series.
-    private val PROSE_SERIES = Regex("""(?<![\w./-])(?:proxy|agent)_[a-z0-9_]+\*?(?![\w.])""")
+    // the --agent_port flag, the proxy_service.proto file, or nginx's $proxy_add_x_forwarded_for variable, is not a
+    // series.
+    private val PROSE_SERIES = Regex("""(?<![\w./$-])(?:proxy|agent)_[a-z0-9_]+\*?(?![\w.])""")
 
     // The words with a series' prefix that the pages give as label values and label names, not series: the scrape
     // outcomes the proxy records in proxy_scrape_requests_total's type label, taken from the code that records them,
-    // the label agent_scrape_request_latency_seconds carries the agent's name in, and the nginx directives and variable
-    // the pages on running behind nginx name.
+    // the label agent_scrape_request_latency_seconds carries the agent's name in, and the nginx directives the pages
+    // on running behind nginx name.
     private val NOT_SERIES =
       buildSet {
         addAll(ProxyFailure.entries.map { it.label }.toSet())
         add(ScrapeDispatch.IN_FLIGHT_LIMIT_LABEL)
         add(ScrapeDispatch.BACKLOG_FULL_LABEL)
         add("agent_name")
-        addAll(listOf("proxy_pass", "proxy_set_header", "proxy_add_x_forwarded_for"))
+        addAll(listOf("proxy_pass", "proxy_set_header"))
       }
 
     private val SNIPPET =

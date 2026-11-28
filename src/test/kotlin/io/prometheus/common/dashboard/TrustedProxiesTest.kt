@@ -21,6 +21,7 @@ package io.prometheus.common.dashboard
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.ktor.http.HttpHeaders
 import io.ktor.server.plugins.origin
 import io.ktor.server.request.ApplicationRequest
 import io.mockk.every
@@ -179,7 +180,7 @@ class TrustedProxiesTest : StringSpec() {
     "a request's client should be read from its peer and every X-Forwarded-For line" {
       val request = mockk<ApplicationRequest>()
       every { request.origin.remoteAddress } returns PROXY
-      every { request.headers.getAll(TrustedProxies.X_FORWARDED_FOR) } returns listOf(OTHER_CLIENT, CLIENT)
+      every { request.headers.getAll(HttpHeaders.XForwardedFor) } returns listOf(OTHER_CLIENT, CLIENT)
       trusted(PROXY).clientAddress(request) shouldBe CLIENT
     }
 
