@@ -308,7 +308,11 @@ its own that holds them all, with Prometheus and Grafana.
   (`--unary_deadline_secs`, `UNARY_DEADLINE_SECS`), which no configuration page gave.
 - **Upgrading an Embedded Agent covers 4.7.1.** Its new Upgrading from 4.7.0 section lists each change an app that
   embeds the agent sees, by hand, with the Ktor plugin, or with the Spring Boot starter, and what to do about it.
-- **Find a demo by feature.** The Demos page has a table of features, each with the demos' tour parts that show it.
+- **Find a demo by feature.** The Demos page has a table of features, each with the demos' tour parts that show it,
+  and the feature pages link to the demos that show them.
+- **The demos show their setup.** The Ktor, Spring Boot, and Kubernetes tours each have a step that reads the code or
+  configuration the demo teaches, and the Kubernetes demo's `make up` prints its two `helm upgrade --install` commands,
+  which its page gives with both values files.
 - **The Ktor demo's deploy shows the takeover and the reclaim.** `./demo.sh deploy` now leaves version 1.0 running
   beside 1.1, so its agent's dashboard shows the paths taken over; `./demo.sh finish-deploy` stops 1.0, and
   `./demo.sh rollback` during a deploy removes 1.1, and 1.0's agent takes the paths back.

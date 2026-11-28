@@ -147,6 +147,13 @@ the proxy.
 
   The coffee shop has no `/metrics`, so it answers 404. The agent reads the app's registry in-process, so Prometheus
   scrapes the proxy at `/coffee_shop_metrics` and needs no password, port, or way into the app.
+- Read the code that embeds the agent, `installPrometheusAgent` in `app/src/main/kotlin/coffeeshop/PrometheusAgent.kt`.
+  It installs the Ktor plugin with the registry that Ktor's metrics and the shop's share, at `coffee_shop_metrics`. Its
+  `agent { }` block names the agent after the app's version, reads the proxy, the token, and the certificate from the
+  environment with `fromEnvironment()`, and serves the agent's own metrics with `agentMetricsAt()`. The plugin starts
+  the agent once the app has loaded, and stops it as the server stops; without `PROMETHEUS_PROXY`, the agent stays off.
+  [Where the Agent Is Configured](https://prometheus-proxy.com/ktor-demo/#where-the-agent-is-configured) walks through
+  it.
 - Open the proxy dashboard, <http://localhost:8394/screens#proxy>. One agent is connected, `coffee-shop-1.0`, named
   after the app's version, with two paths: the coffee shop's metrics, and the agent's own. It connected to the proxy
   over TLS.

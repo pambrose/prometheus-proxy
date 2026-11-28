@@ -487,7 +487,12 @@ All notable changes to this project are documented in this file.
   and `startIfConfigured()` names a `setting()` of `proxy.endpoints` or `proxy.hostname` among the ways its settings
   name a proxy
 - The Demos page's Find a Demo by Feature table names, for each feature, the tour parts of the demos that show it,
-  each linked to where its demo's page covers it
+  each linked to where its demo's page covers it, and the Agent Dashboard, Security, TLS Setup, Agent Configuration,
+  Service Discovery, Running in Production, and Monitoring pages link to the demos that show what they describe
+- The Ktor, Spring Boot, and Kubernetes demos' tours have a step that reads the setup each teaches: the coffee shop's
+  `installPrometheusAgent`, the roastery's starter dependency and `application.yml`, and the charts' values files.
+  The Kubernetes demo's `make up` prints its two `helm upgrade --install` commands as it runs them, where it ran them
+  out of sight, and its page and README give them, with both values files, in a new The Helm Installs section
 - The Ktor demo's `deploy` starts version 1.1 beside 1.0 and leaves 1.0 running, where it stopped 1.0 within a second,
   so 1.0's dashboard showing its paths taken over, and its agent taking them back, could only be told in the past
   tense. `finish-deploy` stops 1.0, starting 1.1 first when no deploy is under way, and `rollback` during a deploy

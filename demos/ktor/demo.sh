@@ -671,6 +671,14 @@ cmd_tour() {
       "served so far, and refreshes every two seconds."
     step "Look for the coffee shop's /metrics, then read its metrics through the proxy." \
       -- peek
+    instruct "Read the code that embeds the agent: demos/ktor/app/src/main/kotlin/coffeeshop/PrometheusAgent.kt" \
+      "installPrometheusAgent installs the Ktor plugin, install(PrometheusProxyAgent), which serves the registry that" \
+      "Ktor's metrics and the shop's share at the proxy's /coffee_shop_metrics. Its agent { } block names the agent" \
+      "after the app's version, reads the proxy, the token, and the certificate from the environment with" \
+      "fromEnvironment(), and serves the agent's own metrics at /coffee_shop_agent_metrics with agentMetricsAt(). The" \
+      "plugin starts the agent once the app has loaded, and stops it as the server stops. Without PROMETHEUS_PROXY," \
+      "the agent stays off, and the shop serves either way. Where the Agent Is Configured, on the demo's page, walks" \
+      "through it: ${PAGE_URL}#where-the-agent-is-configured"
     instruct "Open the proxy dashboard: ${SCREENS_URL}#proxy" \
       "Its Agents view lists one agent, coffee-shop-1.0, named after the app's version, with two paths: the coffee" \
       "shop's metrics, and the agent's own. The agent connected to the proxy over TLS, and registered them. The" \

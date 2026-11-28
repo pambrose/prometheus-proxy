@@ -106,6 +106,10 @@ enforces, on every path registration, that the requested path matches one of the
 | Path matches no pattern  | Registration fails with a "not authorized" reason  |
 | Empty `paths` list       | Identity may register **any** path (allow-all)     |
 
+The [Basics Demo](../basics-demo.md#per-team-tokens-restrict-which-paths-an-agent-can-register) shows a contractor's
+agent refused a path its identity doesn't allow, with the proxy's reason, and in the
+[nginx Demo](../nginx-demo.md#two-agents-reach-the-proxy-through-nginx-over-tls) each agent has a token of its own.
+
 Patterns are single-segment globs: `*` matches any run of characters and `?` matches exactly one
 (e.g. `team_a_*`). A pattern may start with one `/`, as a path may, and matches the same paths without it:
 `/team_a_*` is `team_a_*`. One with a `/` after that, such as `team_a/*` or `//team_a_*`, can't match any path the

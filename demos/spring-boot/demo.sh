@@ -636,6 +636,15 @@ cmd_tour() {
       "dashboard, the roastery's status page, its agent's dashboard, and Prometheus. The steps from here link into" \
       "this page, so keep it open, and each link opens in it. The status page shows the batches roasted by origin," \
       "the stock, and what it has shipped."
+    instruct "Read the roastery's whole setup for its agent: demos/spring-boot/app/pom.xml and its application.yml" \
+      "The pom's one dependency for it, prometheus-proxy-spring-boot-starter, runs the agent with the app, and the" \
+      "roastery has no code for it. application.yml, in app/src/main/resources, sets four prometheus-proxy.agent" \
+      "properties, each from the environment the coffee shop's agent reads: the proxy, the token, the certificate the" \
+      "proxy's is signed with, and the name it was issued to. Without PROMETHEUS_PROXY, as on a developer's machine," \
+      "the agent stays off. The starter does the rest: it names the agent and its path after the app, reads the" \
+      "app's PrometheusRegistry bean in-process, and reports the agent in Actuator's health, as the steps that follow" \
+      "show. Where the Agent Is Configured, on the demo's page, walks through it:" \
+      "${PAGE_URL}#where-the-agent-is-configured"
     step "Show the agent's settings as Spring Boot bound them, and the agent starting." -- settings
     instruct "Open the proxy dashboard: ${SCREENS_URL}#proxy" \
       "Its Agents view lists one agent, roastery-1.0, named after the app's version from Spring Boot's build" \

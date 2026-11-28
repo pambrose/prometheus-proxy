@@ -178,7 +178,11 @@ Give each piece as a file or as PEM, not both: the proxy and the agent refuse a 
 with files, a certificate chain and a private key turn TLS on, and a trust collection alone turns it on for an agent.
 Only whether a PEM setting is set is logged, never its value, and there are no command-line options for them, so a
 key never shows in a process listing. An [embedded agent](../embedded-agent.md#configuring-in-code) takes them in
-code, with `trustCertificatePem` and `clientCertificatePem`.
+code, with `trustCertificatePem` and `clientCertificatePem`. The
+[Ktor Demo](../ktor-demo.md#secrets-from-the-environment) runs this way: its proxy takes its certificate and key in
+`CERT_CHAIN_PEM` and `PRIVATE_KEY_PEM`, and its app's agent the certificate to trust in `PROMETHEUS_PROXY_CERT`, with
+no file mounted. The [nginx Demo](../nginx-demo.md#two-agents-reach-the-proxy-through-nginx-over-tls) ends the agents'
+TLS at nginx instead.
 
 ## TLS with Docker
 

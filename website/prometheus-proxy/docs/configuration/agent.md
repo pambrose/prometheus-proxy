@@ -151,6 +151,10 @@ On the proxy's [dashboard](../web-dashboard.md#the-paths-layout), each path is t
 or `disc` (discovered), so when a target is unexpectedly present or absent you can tell at a glance
 whether a human or the automation registered it.
 
+The [Basics Demo](../basics-demo.md#new-services-appear-without-a-restart) adds services to an agent's discovery file
+and takes them out again, and the [Kubernetes Demo](../kubernetes-demo.md#annotate-a-service-and-prometheus-scrapes-it)
+writes the file from annotated Services.
+
 ## Proxy Connection
 
 ```hocon
@@ -216,6 +220,10 @@ startup rather than surfacing later as a connection error.
 
 See [High availability](../production.md#high-availability) for the Prometheus side — in particular,
 scrape an HA pair with `static_config`, never `http_sd_config`.
+
+The [Network Demo](../network-demo.md#the-primary-proxy-stops-and-the-agents-fail-over-to-the-standby) fails two agents
+over to a standby proxy when the primary stops, and again
+[when a link goes silent](../network-demo.md#a-link-goes-silent-the-agent-detects-it-and-fails-over).
 
 ## Agent Authentication
 
@@ -458,6 +466,9 @@ that actually have a filter configured:
 Not implemented: `dropLabels`, metric renaming/relabeling, and an agent-global filter — every filter
 is per-path.
 
+The [Network Demo](../network-demo.md#a-low-bandwidth-link-fails-scrapes-filtering-at-the-agent-fixes-it) drops a
+metric family no one uses, so a large payload fits a thin link inside Prometheus's timeout.
+
 ## Consolidated Mode
 
 By default, each path is owned by a single agent. Enable consolidated mode to allow multiple
@@ -530,7 +541,7 @@ When enabled, the following endpoints are available:
 and turns unhealthy once `agent.internal.scrapeRequestBacklogUnhealthySize` scrape requests wait for the agent
 ([Internal Settings](#internal-settings)). The admin port answers on every interface without authentication, so keep it
 on an internal network. [Admin and Debug Endpoints](../embedded-debugging.md#admin-and-debug-endpoints) says what each
-endpoint shows.
+endpoint shows, and the [Ktor Demo](../ktor-demo.md#debugging-the-agent) calls each one.
 
 ## Dashboard
 
