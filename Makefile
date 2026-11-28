@@ -2,7 +2,7 @@
         tests medium-tests xxl-tests nh-tests ip-tests netty-tests tls-tests \
         lincheck-tests tla-checks tla-checks-full check-rules helm-lint zizmor codescene \
         container-tests scaling-tests all-tests ci ci-build consumer-check spring-boot-demo-check ktor-demo-check \
-        plain-kotlin-demo-check demos-up demos-up-local demos-down \
+        plain-kotlin-demo-check demos-up demos-up-local demos-down screenshots \
         _publish-consumer-check regen-certs \
         docker-build docker-scan docker-clean docker-clean-dry \
         all-scaling scaling-paths scaling-agents scaling-payload scaling-consolidated scaling-concurrency scaling-soak \
@@ -389,6 +389,16 @@ demos-up-local:  ## The same, with every demo built from this checkout (needs a 
 
 demos-down:  ## Stop every demo: remove their containers and networks, and the Kubernetes demo's kind clusters
 	$(call run_demos,down)
+
+# Each demo's make screenshots, all at once (bin/screenshots-all.sh): it starts the demos built from this checkout one
+# after another, as demos-up-local does, and takes each one's screenshots in the background as soon as it's up, each
+# logging to build/screenshots/<demo>.log. DEMOS="nginx ktor" takes some of them. It's for maintaining the site, as
+# each demo's is, and needs what each demo's needs, so make help leaves it out. The script runs each demo's Makefile
+# with the make that ran this one, exported, rather than passed as $(MAKE) in the recipe, which would make
+# `make -n screenshots` take them.
+screenshots: export MAKE := $(MAKE)
+screenshots:
+	@DEMOS="$(DEMOS)" ./bin/screenshots-all.sh
 
 # One Gradle invocation, as in ci.yml: the code compiles once, and lint and detekt run alongside the compile; check, not
 # build, since the fat JARs are container-tests', helm-smoke's, and image-scan's to build and test. --continue still

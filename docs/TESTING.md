@@ -1118,6 +1118,12 @@ These support helpers also live here (not test classes themselves):
   and its README and docs page, and the repository's README, say `make up` prints the screens page's URL; while the
   page's proxy is stopped, a demo that stops it points at a screen's own URL, not the page; and every config under
   `demos/*/config` that lists screens is one of its `DEMOS`, so a demo moved onto a screens page isn't left unchecked
+- **DemoScreenshotsTest** — the root `make screenshots` (`bin/screenshots-all.sh`, run in a copy of the repository's
+  layout with stub demos, a stub `make`, and stub tools) starts its demos one at a time and runs their
+  `bin/screenshots.sh` at once, each as soon as its demo is up; a demo that fails to start, or whose shots fail, fails
+  the run, named with its log, without stopping the rest; a demo with no `bin/screenshots.sh` stops the run before any
+  starts; the `Makefile`'s `DEMOS` lists every demo, each with its script; and the target's recipe hands the script
+  `DEMOS` and never names `$(MAKE)`, which would have `make -n screenshots` run it
 - **DemoTourTablesTest** — each demo's README and its page on the docs site have a What This Demo Shows table that
   names the demo's tour parts, its `TOUR_PARTS` in `demo.sh`, in order; a README's rows link to their parts' sections
   of its Guided Tour, each headed with its part's name; a page's rows, where they link, link only to sections below the
