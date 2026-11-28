@@ -26,8 +26,9 @@ import kotlin.time.TimeSource
  * [window] from one address, and [overall] from every address together. Past either, every login it covers is refused,
  * the right password included, until the oldest of those wrong logins is [window] old.
  *
- * Behind a reverse proxy, every login comes from the proxy's address, so the per-address limit is everyone's. During an
- * attack the limit refuses the real users' logins too, for at most [window]: the price of refusing the guesser's.
+ * An address is the one [DashboardServer.clientAddress] gives. Behind a reverse proxy that isn't listed in
+ * `trustedProxies`, every login comes from the proxy's address, so the per-address limit is everyone's, and during an
+ * attack it refuses the real users' logins too, for at most [window]: the price of refusing the guesser's.
  *
  * Bounded however many addresses it sees: it remembers at most [maxAddresses], the one it heard from least recently
  * going first. Thread-safe: every access takes its monitor, which is a leaf.

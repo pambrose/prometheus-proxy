@@ -53,6 +53,22 @@ class CommonSettingsTest : StringSpec() {
       nativeMemoryExportsEnabled = true,
     )
 
+  // The Dashboard group's values, the defaults but for those a spec gives.
+  private fun dashboardValues(
+    scrapeNowEnabled: Boolean = true,
+    allowedHosts: List<String> = emptyList(),
+    framing: Framing = Framing.ANY,
+  ) = DashboardValues(
+    refreshIntervalSecs = 2,
+    pathHistorySize = 20,
+    activityLogSize = 500,
+    scrapeNowEnabled = scrapeNowEnabled,
+    maxSessions = 50,
+    allowedOrigins = emptyList(),
+    allowedHosts = allowedHosts,
+    framing = framing,
+  )
+
   init {
     "the About group should name the version, launch, start, config, and only the keys of the -D overrides" {
       val options =
@@ -137,13 +153,8 @@ class CommonSettingsTest : StringSpec() {
         .dashboard(
           options = options,
           values =
-            DashboardValues(
-              refreshIntervalSecs = 2,
-              pathHistorySize = 20,
-              activityLogSize = 500,
+            dashboardValues(
               scrapeNowEnabled = false,
-              maxSessions = 50,
-              allowedOrigins = emptyList(),
               allowedHosts = ["proxy.example", "proxy"],
               framing = Framing.NONE,
             ),
@@ -170,22 +181,25 @@ class CommonSettingsTest : StringSpec() {
         CommonSettings
           .dashboard(
             options = options,
-            values =
-              DashboardValues(
-                refreshIntervalSecs = 2,
-                pathHistorySize = 20,
-                activityLogSize = 500,
-                scrapeNowEnabled = true,
-                maxSessions = 50,
-                allowedOrigins = emptyList(),
-                allowedHosts = emptyList(),
-                framing = framing,
-              ),
+            values = dashboardValues(framing = framing),
           ).value("Framing")
 
       framingRow(Framing.ANY) shouldBe "allowed, by any site"
       framingRow(Framing.SAME_ORIGIN) shouldBe "refused, but for this proxy's /screens"
       framingRow(Framing.NONE) shouldBe "refused"
+    }
+
+    // Beside the guards, since it decides whose address the login limit counts and the log names.
+    "the Dashboard group should list the reverse proxies whose X-Forwarded-For names a client, or none" {
+      fun trustedRow(dashboard: String) =
+        CommonSettings
+          .dashboard(
+            options = proxyOptionsFromConfig("proxy.dashboard { enabled = true $dashboard }"),
+            values = dashboardValues(),
+          ).value("Trusted proxies")
+
+      trustedRow(""", trustedProxies = ["10.0.0.5", "10.1.0.0/16"]""") shouldBe "10.0.0.5, 10.1.0.0/16"
+      trustedRow("") shouldBe "none"
     }
 
     "the Tracing and Logging groups should show Zipkin and the log level" {

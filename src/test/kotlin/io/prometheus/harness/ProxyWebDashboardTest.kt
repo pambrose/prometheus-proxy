@@ -695,6 +695,8 @@ class ProxyWebDashboardTest : StringSpec() {
           SCRAPE_HTTP_PORT,
           SCRAPE_GRPC_PORT,
           SCRAPE_DASHBOARD_PORT,
+          // Trusts the loopback, as a reverse proxy, so the activity feed names the client X-Forwarded-For gives.
+          configFile = TRUSTED_PROXIES_CONFIG_FILE,
           dashboardArgs = [
             "--dashboard",
             "--dashboard_port",
@@ -733,7 +735,12 @@ class ProxyWebDashboardTest : StringSpec() {
             headers: HttpRequestBuilder.() -> Unit = { header(HX_REQUEST_HEADER, "true") },
           ) = client.post("$base/dashboard/scrape?path=$path", headers)
 
-          scrapeNow().apply {
+          scrapeNow(
+            headers = {
+              header(HX_REQUEST_HEADER, "true")
+              header(HttpHeaders.XForwardedFor, "$OTHER_CLIENT, $FORWARDED_CLIENT")
+            },
+          ).apply {
             status shouldBe HttpStatusCode.OK
             // Framing is allowed by default, on an action's result as on a page.
             headers["Content-Security-Policy"].orEmpty() shouldNotContain "frame-ancestors"
@@ -765,7 +772,12 @@ class ProxyWebDashboardTest : StringSpec() {
             // The agent's Recent scrapes, read from the same History, count Prometheus's scrape alone.
             client.get("$base/dashboard/agents/${agent.agentId}").bodyAsText() shouldContain
               """${ProxyDashboardHtml.SCRAPE_COUNT_ATTR}="1""""
-            client.get("$base/dashboard/activity").bodyAsText() shouldContain "scraped now"
+            client.get("$base/dashboard/activity").bodyAsText().apply {
+              this shouldContain "scraped now"
+              // The header's rightmost address, which the reverse proxy wrote, not the one the client wrote before it.
+              this shouldContain "from $FORWARDED_CLIENT"
+              this shouldNotContain OTHER_CLIENT
+            }
           }
           // The agent was told the dashboard asked, so it counted the one scrape-now that reached it apart, and left
           // its scrape metrics as Prometheus's scrape left them. Checked last, well after the agent sent its result.
@@ -964,6 +976,12 @@ class ProxyWebDashboardTest : StringSpec() {
 
     // Must match the allowedOrigins entry in ORIGINS_CONFIG_FILE.
     private const val ALLOWED_ORIGIN = "https://dash.example.com"
+
+    // ORIGINS_CONFIG_FILE, with the loopback the client connects from as a trusted reverse proxy, and the addresses an
+    // X-Forwarded-For through it names: the client the proxy appended, and one the client wrote itself before it.
+    private const val TRUSTED_PROXIES_CONFIG_FILE = "config/test-configs/web-ui-trusted-proxies.conf"
+    private const val FORWARDED_CLIENT = "203.0.113.7"
+    private const val OTHER_CLIENT = "198.51.100.1"
 
     private const val HOST_HTTP_PORT = TestPorts.DASHBOARD_UI_HOST_HTTP_PORT
     private const val HOST_GRPC_PORT = TestPorts.DASHBOARD_UI_HOST_GRPC_PORT

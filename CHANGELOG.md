@@ -45,6 +45,13 @@ All notable changes to this project are documented in this file.
   Settings view lists the screens, a login from a link into it returns there, with the
   session cookie set at `/screens` as well as the dashboard's path, and startup refuses a list the page can't use,
   naming the screen
+- `proxy.dashboard.trustedProxies` and `agent.dashboard.trustedProxies`: the reverse proxies, IP addresses or CIDR
+  ranges, whose `X-Forwarded-For` gives a dashboard client's address. A request from one takes the header's rightmost
+  address that isn't a listed proxy, and any other keeps its peer's, its header ignored; one helper
+  (`DashboardServer.clientAddress`) gives the address to the limit on wrong logins, their WARNs, the throttle on refused
+  Origin and Host notices, and Scrape now's record. Empty by default; startup refuses an entry that isn't an address or a range,
+  has bits set past its prefix, or holds every address. `Forwarded` and Ktor's `XForwardedHeaders` aren't used. The
+  Dashboard page's nginx example passes the header in both its locations
 
 ### Security
 

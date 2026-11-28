@@ -176,6 +176,7 @@ internal object CommonSettings {
           Setting("Max sessions", "$maxSessions"),
           Setting("Allowed origins", names(allowedOrigins, empty = "the dashboard's own host")),
           Setting("Allowed hosts", names(allowedHosts, empty = "any")),
+          Setting("Trusted proxies", names(options.dashboardTrustedProxies.entries, empty = "none")),
           Setting("Framing", framingShown(framing)),
         ) + extra,
       )

@@ -56,6 +56,7 @@ import io.prometheus.common.EnvVars.TRUST_CERT_COLLECTION_PEM
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.common.dashboard.DashboardLogin
+import io.prometheus.common.dashboard.TrustedProxies
 import org.slf4j.Logger.ROOT_LOGGER_NAME
 import java.io.File
 import java.io.FileNotFoundException
@@ -220,6 +221,12 @@ abstract class BaseOptions protected constructor(
   /** The login the dashboard requires, once a password turns it on; null leaves the dashboard open. */
   internal val dashboardLogin: DashboardLogin?
     get() = dashboardPassword.ifEmpty { null }?.let { DashboardLogin(dashboardUsername, it) }
+
+  // The reverse proxies whose X-Forwarded-For names a dashboard client, <role>.dashboard.trustedProxies, parsed at
+  // startup while the dashboard is on, so an entry that isn't an address or a range fails it. A list, so config-file
+  // only. None, the default, makes every client its TCP peer.
+  internal var dashboardTrustedProxies = TrustedProxies.NONE
+    private set
 
   /**
    * Disables the gRPC transport filter, with which the proxy tracks each agent by its connection, creating its context
@@ -600,6 +607,7 @@ abstract class BaseOptions protected constructor(
     val refreshIntervalSecs: Int,
     val allowedHosts: List<String>,
     val framingEnabled: Boolean,
+    val trustedProxies: List<String>,
   )
 
   /**
@@ -633,6 +641,8 @@ abstract class BaseOptions protected constructor(
     log.info { "dashboardHost: $dashboardHost, dashboardPort: $dashboardPort, dashboardPath: $dashboardPath" }
     validateDashboardLogin(role)
     logDashboardExposure(role, dashboard.allowedHosts, log)
+    dashboardTrustedProxies = TrustedProxies.parse("$role.dashboard.trustedProxies", dashboard.trustedProxies)
+    log.info { "dashboard.trustedProxies: ${dashboardTrustedProxies.entries.joinToString().ifEmpty { "(none)" }}" }
     if (dashboard.framingEnabled)
       log.info {
         "dashboard framing: on; any web page can show the dashboard in a frame; " +

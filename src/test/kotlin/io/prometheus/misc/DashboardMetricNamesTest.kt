@@ -308,8 +308,9 @@ class DashboardMetricNamesTest : StringSpec() {
     private val SELECTOR = Regex("""\b(?:proxy|agent)_[a-z_]+(?:\{[^}]*})?""")
 
     // A proxy or agent series name in prose, or a prefix of names ending in *. A word that only contains one, such as
-    // the --agent_port flag or the proxy_service.proto file, is not a series.
-    private val PROSE_SERIES = Regex("""(?<![\w./-])(?:proxy|agent)_[a-z0-9_]+\*?(?![\w.])""")
+    // the --agent_port flag, the proxy_service.proto file, or nginx's $proxy_add_x_forwarded_for variable, is not a
+    // series.
+    private val PROSE_SERIES = Regex("""(?<![\w./$-])(?:proxy|agent)_[a-z0-9_]+\*?(?![\w.])""")
 
     // The words with a series' prefix that the pages give as label values and label names, not series: the scrape
     // outcomes the proxy records in proxy_scrape_requests_total's type label, taken from the code that records them,

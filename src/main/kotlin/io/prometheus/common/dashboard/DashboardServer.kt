@@ -37,7 +37,6 @@ import io.ktor.server.engine.connector
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.html.respondHtml
 import io.ktor.server.plugins.cachingheaders.CachingHeaders
-import io.ktor.server.plugins.origin
 import io.ktor.server.request.ApplicationRequest
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
@@ -111,6 +110,8 @@ import kotlin.time.Duration.Companion.milliseconds
  * @param login the login every request must carry once a password is set; null leaves the dashboard open
  * @param loginHeading the login page's heading, the dashboard's name
  * @param icons the brand marks served under [DashboardServer.ICON_DIR], by file name, with their classpath resources
+ * @param trustedProxies the reverse proxies whose `X-Forwarded-For` names a client, from
+ *   `<role>.dashboard.trustedProxies` (see [DashboardServer.clientAddress])
  */
 internal class DashboardSettings(
   val role: String,
@@ -125,6 +126,7 @@ internal class DashboardSettings(
   val login: DashboardLogin?,
   val loginHeading: String,
   val icons: Map<String, String> = emptyMap(),
+  val trustedProxies: TrustedProxies = TrustedProxies.NONE,
 )
 
 /**
@@ -215,7 +217,8 @@ internal interface DashboardSite<V : Any, S : Any> {
  *   With `framingEnabled` false, no response may be framed by another page, and with a password set, none but the
  *   versioned assets may be kept in a browser's cache. The root's redirect to the site's [DashboardSite.home] and a
  *   HEAD asking whether the dashboard is up need no login. A refused Origin or Host, which needs no login, is logged
- *   cut and escaped, at INFO at most once a minute for each address.
+ *   cut and escaped, at INFO at most once a minute for each address. A client's address is its TCP peer's, or, from a
+ *   reverse proxy listed in `trustedProxies`, the one its `X-Forwarded-For` gives (see [clientAddress]).
  * - **Assets.** htmx and its WebSocket extension, and the site's brand marks, from the classpath, under URLs that carry
  *   their WebJar's version, so a year-long cache can never run an old script against new markup.
  * - **Updates.** One shared push loop, not one per session. It wakes on one of the site's [DashboardSite.changes] or a
@@ -246,6 +249,14 @@ internal class DashboardServer<V : Any, S : Any>(
 
   /** Whether a login is required. */
   val loginEnabled = settings.login != null
+
+  /**
+   * The address of [request]'s client, which the limit on wrong logins and the throttle on refused Origin and Host
+   * notices count by, the login warnings name, and the site's Scrape now records: the TCP peer's, or, when the peer is
+   * a reverse proxy listed in `trustedProxies`, the client its `X-Forwarded-For` names (see [TrustedProxies]). Every
+   * one of them reads it here, so they can't disagree.
+   */
+  fun clientAddress(request: ApplicationRequest): String = settings.trustedProxies.clientAddress(request)
 
   /** One connected browser: how to reach it, and what its page shows. */
   private class Session<V : Any>(
@@ -341,7 +352,7 @@ internal class DashboardServer<V : Any, S : Any>(
     val origin = request.headers[HttpHeaders.Origin]
     if (isOriginAllowed(origin, request.headers[HttpHeaders.Host], settings.allowedOrigins))
       return null
-    logRefusal(originRefusals, request.origin.remoteAddress) {
+    logRefusal(originRefusals, clientAddress(request)) {
       "Refused a dashboard request from origin ${shownHeader(origin)}; " +
         "add it to ${settings.role}.dashboard.allowedOrigins if expected"
     }
@@ -433,7 +444,7 @@ internal class DashboardServer<V : Any, S : Any>(
     header: String,
     login: DashboardLogin,
   ): Boolean {
-    val address = call.request.origin.remoteAddress
+    val address = clientAddress(call.request)
     if (limiter.isBlocked(address)) {
       onLogin(DashboardLoginOutcome.BLOCKED)
       call.response.header(HttpHeaders.RetryAfter, RETRY_AFTER_SECS)
@@ -473,7 +484,7 @@ internal class DashboardServer<V : Any, S : Any>(
     val form = runCatching { receiveParameters() }.getOrDefault(Parameters.Empty)
     val username = form[LoginHtml.USERNAME_FIELD].orEmpty().take(LoginHtml.MAX_FIELD_LENGTH)
     val next = safeNext(form[LoginHtml.NEXT_FIELD], routeBase, site.outsidePages)
-    val address = request.origin.remoteAddress
+    val address = clientAddress(request)
     if (limiter.isBlocked(address)) {
       onLogin(DashboardLoginOutcome.BLOCKED)
       response.header(HttpHeaders.RetryAfter, RETRY_AFTER_SECS)
@@ -543,7 +554,7 @@ internal class DashboardServer<V : Any, S : Any>(
   private suspend fun checkHost(call: ApplicationCall) {
     val host = call.request.headers[HttpHeaders.Host]
     if (!isHostAllowed(host, hostAllowlist)) {
-      logRefusal(hostRefusals, call.request.origin.remoteAddress) {
+      logRefusal(hostRefusals, clientAddress(call.request)) {
         "Refused a dashboard request for host ${shownHeader(host)}; " +
           "add it to ${settings.role}.dashboard.allowedHosts if expected"
       }

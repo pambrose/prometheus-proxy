@@ -285,6 +285,11 @@ aren't in the proto: a scrape result is sent in chunks once its gzipped size rea
   or INFO, never a DEBUG repeat, and whose changes wake the push loop). `DashboardPage`, `DashboardScript`, and
   `DashboardCss` are the page, script, and stylesheet both render with, and `RowFilter` and `TableText` the filtered
   tables of both Activity views and the proxy's Paths view.
+  A client's address, for the limit on wrong logins, their WARNs, the throttle on refused Origin and Host notices, and
+  Scrape now's record, comes from `DashboardServer.clientAddress` alone (`TrustedProxies`, from
+  `<role>.dashboard.trustedProxies`), which reads `X-Forwarded-For` only from a listed peer, never `Forwarded`; don't
+  read `request.origin` for one, or install Ktor's `XForwardedHeaders`, which believes the header from any peer and lets
+  a guesser pick a fresh address.
   The Links column's brand icons (`LinkIcon`) come from the Simple Icons WebJar, of which the build's
   `extractDashboardIcons` copies only the SVGs `LinkIcon` names into the main resources, so the 7.5 MB WebJar stays off
   the runtime classpath and out of the POM and the fat JARs; a new icon needs its slug in `configureDashboardIcons` too.

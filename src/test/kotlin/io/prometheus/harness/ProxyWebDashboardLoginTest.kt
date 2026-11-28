@@ -23,6 +23,7 @@ import ch.qos.logback.classic.Level
 import com.pambrose.common.util.runCatchingCancellable
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldContain as shouldContainElement
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -88,6 +89,7 @@ class ProxyWebDashboardLoginTest : StringSpec() {
     password: String? = PASSWORD,
     // Whether the proxy's metrics are on, so its proxy.metrics { } blocks count.
     metrics: Boolean = false,
+    configFile: String = CONFIG_FILE,
     block: suspend HttpClient.() -> Unit,
   ) {
     PrometheusRegistry.defaultRegistry.clear()
@@ -103,7 +105,7 @@ class ProxyWebDashboardLoginTest : StringSpec() {
           if (metrics) addAll(["--metrics", "--metrics_port", "$METRICS_PORT"])
         },
         proxyPort = HTTP_PORT,
-        configArgs = ["--config", CONFIG_FILE],
+        configArgs = ["--config", configFile],
       )
     val client =
       HttpClient(CIO) {
@@ -139,8 +141,11 @@ class ProxyWebDashboardLoginTest : StringSpec() {
     next: String = "/dashboard",
     origin: String? = base,
     at: String = "/dashboard/login",
+    // The X-Forwarded-For a reverse proxy would send, or none.
+    forwardedFor: String? = null,
   ) = post("$base$at") {
     origin?.also { header(HttpHeaders.Origin, it) }
+    forwardedFor?.also { header(HttpHeaders.XForwardedFor, it) }
     setBody(
       FormDataContent(
         parameters {
@@ -304,6 +309,20 @@ class ProxyWebDashboardLoginTest : StringSpec() {
       }
     }
 
+    // A refused Origin is noticed at INFO once a minute for each client, so behind a trusted reverse proxy a second
+    // client's refusal isn't hidden at DEBUG behind the first's, as it would be keyed by the reverse proxy's address.
+    "behind a trusted reverse proxy, a refused Origin should be noticed at INFO once a minute for each client" {
+      withProxy(configFile = TRUSTED_PROXIES_CONFIG_FILE) {
+        val notices =
+          captureLogs<DashboardServer<*, *>>(Level.INFO) {
+            listOf(CLIENT_A, CLIENT_A, CLIENT_B).forEach { client ->
+              logIn(origin = "https://evil.example.com", forwardedFor = client).status shouldBe HttpStatusCode.Forbidden
+            }
+          }.filter { it.level == Level.INFO && "Refused a dashboard request from origin" in it.formattedMessage }
+        notices.size shouldBe 2
+      }
+    }
+
     "another site's page should not be able to log in or out" {
       withProxy {
         logIn(origin = "https://evil.example.com").apply {
@@ -360,6 +379,41 @@ class ProxyWebDashboardLoginTest : StringSpec() {
           bodyAsText() shouldContain LoginHtml.LIMITED
         }
         get("$base/dashboard") { basicAuth(USERNAME, PASSWORD) }.status shouldBe HttpStatusCode.TooManyRequests
+      }
+    }
+
+    // Behind a reverse proxy every login comes from its address, so with it listed in trustedProxies the limit is each
+    // client's, as X-Forwarded-For names it, and so is the WARN: one user's mistakes don't lock out the rest, and the
+    // log names who made them. The header's rightmost entry is the client, whatever it wrote to the left of it.
+    "behind a trusted reverse proxy, each client should have a limit of its own, and be named in the log" {
+      withProxy(configFile = TRUSTED_PROXIES_CONFIG_FILE) {
+        val logs =
+          captureLogs<DashboardServer<*, *>>(Level.WARN) {
+            repeat(DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS) { attempt ->
+              logIn(password = "wrong", forwardedFor = "198.51.100.$attempt, $CLIENT_A").status shouldBe
+                HttpStatusCode.Unauthorized
+            }
+            logIn(forwardedFor = CLIENT_A).status shouldBe HttpStatusCode.TooManyRequests
+            logIn(forwardedFor = CLIENT_B).status shouldBe HttpStatusCode.SeeOther
+            get("$base/dashboard") {
+              basicAuth(USERNAME, PASSWORD)
+              header(HttpHeaders.XForwardedFor, CLIENT_A)
+            }.status shouldBe HttpStatusCode.TooManyRequests
+          }.map { it.formattedMessage }
+        logs shouldContainElement "Refused a dashboard request from $CLIENT_A with a wrong login"
+        logs.single { it.startsWith("Too many wrong dashboard logins") } shouldContain "from $CLIENT_A or in all"
+        logs.none { "198.51.100." in it || LOOPBACK_HOST in it }.shouldBeTrue()
+      }
+    }
+
+    // Without trustedProxies, the default, the header is the client's own text, so a guesser can't send a fresh address
+    // with every guess and walk around the limit.
+    "a peer that isn't a trusted reverse proxy should not choose its address with X-Forwarded-For" {
+      withProxy {
+        repeat(DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS) { attempt ->
+          logIn(password = "wrong", forwardedFor = "198.51.100.$attempt").status shouldBe HttpStatusCode.Unauthorized
+        }
+        logIn(forwardedFor = CLIENT_B).status shouldBe HttpStatusCode.TooManyRequests
       }
     }
 
@@ -453,6 +507,12 @@ class ProxyWebDashboardLoginTest : StringSpec() {
 
     // allowedOrigins lists ALLOWED_ORIGIN, an https origin, as a reverse proxy's would be.
     const val CONFIG_FILE = "config/test-configs/web-ui-origins.conf"
+
+    // CONFIG_FILE, with the loopback the client connects from listed in trustedProxies, as a reverse proxy would be,
+    // and two clients behind it.
+    const val TRUSTED_PROXIES_CONFIG_FILE = "config/test-configs/web-ui-trusted-proxies.conf"
+    const val CLIENT_A = "203.0.113.7"
+    const val CLIENT_B = "203.0.113.8"
     const val ALLOWED_ORIGIN = "https://dash.example.com"
     const val PASSWORD = "s3cret-Passw0rd"
     const val USERNAME = "admin"

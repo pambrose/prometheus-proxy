@@ -22,7 +22,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.decodeURLPart
 import io.ktor.http.withCharset
 import io.ktor.server.html.respondHtml
-import io.ktor.server.plugins.origin
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -139,6 +138,7 @@ internal class AgentDashboardService(
         framing = Framing.of(dashboardConfig.framingEnabled),
         login = login,
         loginHeading = LOGIN_HEADING,
+        trustedProxies = agent.options.dashboardTrustedProxies,
       ),
       site,
     ) { outcome -> agent.metrics { dashboardLoginCount.labelValues(agent.launchId, outcome.metricLabel).inc() } }
@@ -179,7 +179,7 @@ internal class AgentDashboardService(
         post {
           // The address, not the host name, which could cost a reverse DNS lookup on every click.
           val result =
-            scrapes.scrape(call.request.queryParameters["path"].orEmpty(), call.request.origin.remoteAddress)
+            scrapes.scrape(call.request.queryParameters["path"].orEmpty(), server.clientAddress(call.request))
           call.respondText(
             ScrapeNowHtml.render(result),
             ContentType.Text.Html.withCharset(Charsets.UTF_8),
