@@ -2,11 +2,14 @@
 
 {#- The home page's title in a browser tab or a bookmark is the site's name alone, as the theme means it to be: the
     theme leaves out the page's own title for the home page through page.is_homepage, which Zensical doesn't set, so the
-    tab read "Home - Prometheus Proxy". The home page is the one whose URL is empty. #}
+    tab read "Home - Prometheus Proxy". The home page is the one whose URL is empty, and its front matter's title, the
+    site's name too, would otherwise read twice. #}
 {% block htmltitle %}
-  {%- if page.meta and page.meta.title %}
+  {%- if not page.url %}
+  <title>{{ config.site_name }}</title>
+  {%- elif page.meta and page.meta.title %}
   <title>{{ page.meta.title }} - {{ config.site_name }}</title>
-  {%- elif page.title and page.url %}
+  {%- elif page.title %}
   <title>{{ page.title | striptags }} - {{ config.site_name }}</title>
   {%- else %}
   <title>{{ config.site_name }}</title>

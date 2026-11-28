@@ -41,14 +41,15 @@ graph TB
     Proxy
   end
 
-  %% agent-west-1's gRPC edge runs up the middle, where Mermaid centers a zone's title, so trailing em spaces set
-  %% this title to the left of the edge rather than under it.
-  subgraph Inside ["<br>Inside Firewall#8195;#8195;#8195;#8195;#8195;#8195;#8195;#8195;#8195;#8195;"]
+  %% agent-west-1's gRPC edge runs up the middle, where Mermaid centers a zone's title, so the title-start class
+  %% sets this title in the gap beside the edge (javascripts/diagrams.js).
+  subgraph Inside ["<br>Inside Firewall"]
     East
     West1
     West2
     App
   end
+  class Inside title-start
 ```
 
 ## Running It

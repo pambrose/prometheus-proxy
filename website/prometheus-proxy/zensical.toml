@@ -234,7 +234,10 @@ custom_fences = [
 # Content tabs
 [project.markdown_extensions.pymdownx.tabbed]
 alternate_style = true
+# Each tab's anchor, which a click on it puts in the address, is its section's anchor and its label, such as
+# #installation-docker, where without a slugify it was __tabbed_1_3.
 combine_header_slug = true
+slugify = { object = "pymdownx.slugs.slugify", kwds = { case = "lower" } }
 
 # Checklists render as checkboxes
 [project.markdown_extensions.pymdownx.tasklist]

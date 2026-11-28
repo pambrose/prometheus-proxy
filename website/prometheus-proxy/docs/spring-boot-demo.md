@@ -49,9 +49,9 @@ graph TB
   end
 
   %% The roastery's zone sits inside the firewall's. The gRPC edge runs up the middle, where Mermaid centers a zone's
-  %% title, so trailing em spaces set the firewall's title to the left of the edge rather than under it, as on the home
-  %% page.
-  subgraph inside ["<br>Inside Firewall#8195;#8195;#8195;#8195;#8195;#8195;#8195;#8195;#8195;#8195;"]
+  %% title, so the title-start class sets the firewall's title in the gap beside the edge (javascripts/diagrams.js), as
+  %% on the home page.
+  subgraph inside ["<br>Inside Firewall"]
     subgraph roastery ["<br>roastery: one container, one JVM"]
       Agent
       App
@@ -59,6 +59,7 @@ graph TB
   end
 
   linkStyle 1 marker-end:none
+  class inside title-start
 ```
 
 ## Running It

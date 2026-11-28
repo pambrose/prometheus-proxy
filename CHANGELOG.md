@@ -359,14 +359,44 @@ All notable changes to this project are documented in this file.
   performance", which nothing on the site measures, and "Zero changes to existing Prometheus configuration", which
   the Quick Start's Configure Prometheus step contradicts. The README's Benefits and Common Scenarios are the same
   six items. Its Next Steps add a Fix a failing scrape row, to Troubleshooting, and its Try a demo row says the demos
-  need Docker and git. Its tagline is a lede rather than bold reading text, its title takes one line on a phone, with
-  no edit or view-source button beside it, and a browser tab names it Prometheus Proxy rather than Home
-- The Dashboard page shows its Agents, Paths, and Activity layouts, with the Basics Demo's screenshots, where its only
-  screenshots were the login page and the screens page
+  need Docker and git, and its first row is Run the Quick Start, the page it opens, where it was Install it. Its title
+  says what the product does, Scrape Behind the Firewall, where it repeated the header's Prometheus Proxy just above
+  it, and a lede, where bold reading text was, names the product; the edit and view-source buttons, which pushed the
+  title onto a second line on a phone, are gone from it, and a browser tab and a link's preview name it Prometheus
+  Proxy, where a tab said Home. Its two components are described in plain sentences, and the agent's says what a
+  path is. Its diagram marks the proxy, the agent, and the firewall's edge in the accent, with the ports on its edges,
+  and its boxes are narrower, so its labels read at about 13px on a phone, where they were about 9px
+- The Dashboard page shows its Agents, Paths, Activity, and Settings layouts, with the Basics Demo's screenshots, where
+  its only screenshots were the login page and the screens page. The demo's `bin/screenshots.sh` takes the Settings
+  view's with the rest
 - A screenshot's caption sits close under it, 8px, where an empty line the figure's Markdown left put it 43px under
   the screenshot and 30px over the text after it. A diagram's edge labels sit on the ground around them, a zone's gray
   or the page, where each showed a patch of the page's color on a zone, and a gray box behind a label of two lines in
-  the dark theme. A diagram's focus ring traces the diagram, where it traced the whole column
+  the dark theme. A diagram's focus ring traces the diagram, where it traced the whole column. A zone's title that an
+  edge would cross sits in the gap beside the edge (`class <zone> title-start`), where trailing em spaces pushed it
+  aside by a width that held for one drawing only: the home page's, the Basics Demo's, and the Spring Boot Demo's.
+  Enlarging a diagram shows it whole, fitting the window, as the home page's did, where a taller one, each demo's, was
+  drawn at twice its size and scrolled
+- The Quick Start, after two design critiques (26/40, then 29/40). A copyable block only starts the proxy or agent and
+  checks that it's running, where the Homebrew, `nohup`, and Docker blocks went on to stop it, so pasting one left
+  nothing running; restarting, stopping, and removing are in a table with no Copy button, and running in the background
+  folds into a Keep it running callout in each tab. A flow line under the title shows the ports of each hop across the
+  firewall, and a You need list says what to have first. The steps are numbered, keeping their anchors. The agent's
+  config has a tab for each install method, so Docker's fetches `host.docker.internal`, with the `--add-host` Linux
+  needs, and Helm's a Service, with the agent pointed at the proxy's in-cluster Service, where all four shared a
+  `localhost` target that a container or pod can't reach. Step 2 ends on the proxy's log and step 3 on the agent's, and
+  the agent runs in a second terminal. Configure Prometheus gives Kubernetes' target and says to reload Prometheus.
+  Verify has a Helm tab, with `kubectl port-forward`, puts You're done right after the 200 OK, then which hop failed for
+  anything else, an agent that can't connect included. Multiple Endpoints' Prometheus side moves to Agent Configuration
+  and forwarding a target's credentials is left to Security, which Next Steps lead to, with production, Troubleshooting,
+  and the embedded agent. Long Helm commands break onto continuation lines, and comments sit on lines of their own, so
+  nothing runs past a block's edge on a desktop. Java 17 is the JAR tab's requirement rather than the page's
+- Site-wide: a set of tabs takes the focus ring around its labels while one has the focus; a tab's anchor is its
+  section's and its label's, as `#installation-docker`, where it was `#__tabbed_1_3`; an option in running text keeps
+  its dashes with its name; a block of output wraps rather than scrolling sideways; the text of a callout inside a tab
+  keeps the reading measure, where it ran to about 94 characters a line; a success callout takes the dashboard's ok
+  green; a diagram's boxes are neutral, the page's ground in a gray line, where the theme filled each with the accent's
+  tint and outlined it in the accent; and a Next Steps list's lines are the dashboard's line
 - `docs/DESIGN.md` says only Safari draws the dashboards' monospace stack as SF Mono: Chrome and Firefox on a Mac draw
   Menlo, so the title's 640 weight draws as bold there
 - Add the November 26, 2026 code review (`docs/CODE_REVIEW_NOVEMBER_26_2026.md`): 70 findings (4 high, 35 medium,

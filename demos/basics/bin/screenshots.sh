@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Retakes the screenshots on the website's Basics Demo page (website/prometheus-proxy/docs/basics-demo.md), and the
-# login page's, the screens page's, and the Agents, Paths, and Activity views' on its Dashboard page (web-dashboard.md),
-# from the running demo: it plays the page's scenarios, captures the proxy's dashboard, its screens page, agent-rogue's
-# dashboard, and Grafana in headless Chrome at three times the pixel density in both themes, each a whole window, and
-# writes lossless WebP to website/prometheus-proxy/docs/images/demo/: <name>.webp in the dark theme and
-# <name>-light.webp in the light one, which the page shows by the reader's theme. It puts the demo back to normal when
-# it finishes, or when it fails.
+# login page's, the screens page's, and the Agents, Paths, Activity, and Settings views' on its Dashboard page
+# (web-dashboard.md), from the running demo: it plays the page's scenarios, captures the proxy's dashboard, its screens
+# page, agent-rogue's dashboard, and Grafana in headless Chrome at three times the pixel density in both themes, each a
+# whole window, and writes lossless WebP to website/prometheus-proxy/docs/images/demo/: <name>.webp in the dark theme
+# and <name>-light.webp in the light one, which the page shows by the reader's theme. It puts the demo back to normal
+# when it finishes, or when it fails.
 #
 # `make screenshots`, in demos/basics, builds the demo from this checkout and starts it first, so the screenshots
 # show the dashboard as it is in the code. Needs Chrome or Chromium (set CHROME to choose one), ImageMagick 7
@@ -185,9 +185,10 @@ east="$(agent_id agent-east)"
 [[ -n "$east" ]] || die "agent-east isn't connected"
 # Enough of agent-east's Recent scrapes to fill the shot, which the minute's wait gives but SKIP_UPTIME_WAIT doesn't.
 wait_until "agent-east's scrapes" has_scrapes "$DASHBOARD_URL/agents/$east" 12
-step "The Agents and Paths views"
+step "The Agents, Paths, and Settings views"
 shoot agents "$DASHBOARD_URL/agents/$east"
 shoot_paths paths
+shoot settings "$DASHBOARD_URL/settings"
 
 step "A failing service and a hung one"
 "$DEMO" outage >/dev/null
@@ -250,5 +251,5 @@ step "The dashboard's login page"
 shoot login "$DASHBOARD_URL/login"
 "$DEMO" login-off >/dev/null 2>&1
 
-write_webp agents paths outage grafana screens duplicate discovered evicting evicted activity agent login
+write_webp agents paths settings outage grafana screens duplicate discovered evicting evicted activity agent login
 step "Done; the demo is back to normal"

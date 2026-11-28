@@ -61,7 +61,7 @@ is the typical shape of a real agent config.
 ```
 
 Prometheus then scrapes `/app1_metrics`, `/app2_metrics`, and `/app3_metrics` from the proxy.
-See the [Quick Start](getting-started.md#multiple-endpoints).
+See [Multiple Endpoints](configuration/agent.md#multiple-endpoints) on the Agent Configuration page.
 
 ## Metric Filtering — `agent-filters.conf`
 
