@@ -61,8 +61,8 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # The newest release that lacks something the demo shows. up runs the release the docs give (make site-version)
 # once it's later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
-# release has yet, set this to the latest release on Docker Hub. 4.7.0 lacks the proxy's screens page and the
-# dashboards' framing, which 4.7.1 brings.
+# release has yet, set this to the latest release on Docker Hub. 4.7.0 lacks the proxy's screens page, the
+# dashboards' framing, and the dashboard's trusted proxies, which 4.7.1 brings.
 NEEDS_RELEASE_AFTER=4.7.0
 
 # nginx's config variants (nginx/): the agents' entrance, agents-<variant>.conf, and the dashboard's,
@@ -167,7 +167,7 @@ Scenarios:
   keepalive <secs>         Recreate the proxy with this stream keepalive interval (default ${DEFAULT_KEEPALIVE_SECS})
   dashboard-stock          The dashboard's entrance as a plain proxy_pass
   dashboard-upgrade        The same, passing the WebSocket handshake's headers
-  dashboard-host           The same, passing the browser's Host header too
+  dashboard-host           The same, passing the browser's Host header and address too
   reset                    Put nginx and the proxy back as make up starts them
 EOF
 }
@@ -1183,17 +1183,22 @@ main() {
     ;;
   dashboard-host)
     use_conf dashboard host
-    bold "nginx's entrance for the dashboard now passes the browser's Host header too"
+    bold "nginx's entrance for the dashboard now passes the browser's Host header and address too"
     how_it_works "$(copies_sentence dashboard host)" \
       "It adds proxy_set_header Host \$http_host, the Host header as the browser sent it, port included (nginx's" \
       "\$host drops the port), so the browser's Origin matches it. Listing the address in" \
       "proxy.dashboard.allowedOrigins, as the proxy's log suggested, works too, and suits an nginx that must pass" \
-      "another Host."
+      "another Host. It also appends the address nginx heard the browser from to X-Forwarded-For, which the" \
+      "dashboard reads only from a reverse proxy it trusts, nginx's 10.85.90.10 here (proxy.dashboard.trustedProxies)."
     watch_for
     point "Reload the dashboard through nginx: the live indicator stops blinking, and the page updates every" \
       "second, as it does reached directly: ${SCREENS_URL}#through-nginx/"
     point "The scrape button in the Paths view works through nginx too, and shows the start of what Prometheus" \
       "gets from /storefront_metrics."
+    point "The proxy's Activity view records that scrape from 10.85.90.1, the address a browser on this machine" \
+      "reaches the containers from, which nginx passed on, and not from nginx's own, 10.85.90.10. Without it, every" \
+      "scrape and every wrong login would come from nginx, and one user's wrong logins would lock out everyone" \
+      "behind it: ${SCREENS_URL}#proxy/activity"
     point "Here nginx passes the dashboard on over plain HTTP. If it ended TLS in front of the dashboard, the" \
       "browser's Origin would start with https, and a login's session cookie would be marked Secure, so the browser" \
       "would send it only over TLS."

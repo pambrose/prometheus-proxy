@@ -734,7 +734,7 @@ paths alone too, rather than have nginx rewrite cookie paths. Over `https`, the 
 `Secure`. Every request reaches the dashboard from nginx's address, so until you list that address in
 `proxy.dashboard.trustedProxies`, the per-address limit on wrong logins is everyone's; see
 [Client Addresses](#client-addresses). The agent's dashboard takes the same settings under `agent.dashboard`. The
-[nginx Demo](nginx-demo.md) shows each step but that one: its nginx passes no `X-Forwarded-For`.
+[nginx Demo](nginx-demo.md) shows each step.
 
 ### Client Addresses { #client-addresses }
 

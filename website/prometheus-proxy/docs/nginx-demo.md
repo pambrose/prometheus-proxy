@@ -252,7 +252,7 @@ dashboard can't take the WebSocket handshake, and answers 400.
 
 ```bash
 ./demo.sh dashboard-upgrade   # passes the WebSocket handshake's headers, over HTTP/1.1
-./demo.sh dashboard-host      # passes the browser's Host header too
+./demo.sh dashboard-host      # passes the browser's Host header and address too
 ```
 
 With the headers, the dashboard still refuses the WebSocket, now with 403: the `Host` nginx passes is the upstream's
@@ -261,6 +261,13 @@ POST, only from a page of its own. The proxy logs `Refused a dashboard request f
 it to proxy.dashboard.allowedOrigins if expected`. Passing the browser's `Host` with
 `proxy_set_header Host $http_host` (`$host` drops the port), or listing the address in
 `proxy.dashboard.allowedOrigins`, puts the page live.
+
+The same entrance passes the browser's address too, with
+`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`, which the dashboard reads only from nginx: the demo
+gives nginx a fixed address, `10.85.90.10`, and lists it in `proxy.dashboard.trustedProxies`. A scrape from the Paths
+view shows in the proxy's Activity view from `10.85.90.1`, the address a browser on this machine reaches the containers
+from, not from nginx's, so each user behind nginx has a limit on wrong logins of their own; see
+[Client Addresses](web-dashboard.md#client-addresses).
 
 <figure markdown="span">
   ![The dashboard through nginx, live](images/nginx-demo/dashboard-live.webp#only-dark){ loading=lazy }
@@ -281,7 +288,7 @@ it to proxy.dashboard.allowedOrigins if expected`. Passing the browser's `Host` 
 | `demo.sh keepalive <secs>` | The proxy's stream keepalive interval, for both directions | Stops nginx, recreates the proxy with `-Dproxy.internal.streamKeepAliveSecs=<secs>`, and starts nginx again, which looks up the new proxy's address |
 | `demo.sh dashboard-stock` | The dashboard's entrance as a plain `proxy_pass` | `nginx/dashboard-stock.conf` in as `conf.d/dashboard.conf`, and a reload |
 | `demo.sh dashboard-upgrade` | The same, passing the WebSocket handshake's headers | `nginx/dashboard-upgrade.conf`: HTTP/1.1, `Upgrade`, and `Connection` |
-| `demo.sh dashboard-host` | The same, passing the browser's `Host` too | `nginx/dashboard-host.conf`: `proxy_set_header Host $http_host` |
+| `demo.sh dashboard-host` | The same, passing the browser's `Host` and address too | `nginx/dashboard-host.conf`: `proxy_set_header Host $http_host`, and `X-Forwarded-For`, which the proxy trusts from nginx |
 | `demo.sh reset` | nginx and the proxy as `make up` starts them | The stock configs, no `worker_shutdown_timeout`, a restart of nginx if anything differed, and the default keepalive |
 | `make tour [PART=n]` | Walks through every scenario, from part 1 or the one given, pausing before each step |  |
 | `make status` | The containers, nginx's configs in use, its old workers, the proxy's keepalive, and the URLs |  |

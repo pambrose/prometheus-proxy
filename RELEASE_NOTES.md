@@ -84,7 +84,7 @@ its own that holds them all, with Prometheus and Grafana.
   takes each client's address from the `X-Forwarded-For` it sends, so one user's wrong passwords no longer lock out
   everyone behind it, and the log and the Activity view name the user's address rather than the reverse proxy's. A
   request from any other address keeps its own, so a client can't choose its address by sending the header. Empty, the
-  default, nothing changes.
+  default, nothing changes. The nginx demo's dashboard entrance now passes the header, and its proxy trusts nginx.
 
 ### Security
 

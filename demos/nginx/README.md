@@ -232,13 +232,18 @@ nginx: <http://localhost:8594/screens#through-nginx>
   Paths view says **Origin not allowed**.
 
 ```bash
-./demo.sh dashboard-host      # passes the browser's Host header too
+./demo.sh dashboard-host      # passes the browser's Host header and address too
 ```
 
 - The page goes live. `proxy_set_header Host $http_host` passes the `Host` header as the browser sent it, port
   included (`$host` drops it). Listing the address in `proxy.dashboard.allowedOrigins` works too. Here nginx passes
   the dashboard on over plain HTTP; if it ended TLS in front of the dashboard, the browser's `Origin` would start with
   `https`, and a login's session cookie would be marked `Secure`, so the browser would send it only over TLS.
+- The entrance also passes the browser's address, `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`,
+  which the dashboard reads only from nginx's fixed address, `10.85.90.10`, the one `proxy.dashboard.trustedProxies`
+  lists. A scrape from the Paths view shows in the proxy's Activity view from `10.85.90.1`, the address a browser on
+  this machine reaches the containers from, not from nginx, so each user behind nginx has a limit on wrong logins of
+  their own.
 
 ## Scenario Reference
 
@@ -253,7 +258,7 @@ nginx: <http://localhost:8594/screens#through-nginx>
 | `demo.sh keepalive <secs>` | The proxy's stream keepalive interval, for both directions | Stops nginx, recreates the proxy with `-Dproxy.internal.streamKeepAliveSecs=<secs>`, and starts nginx again, which looks up the new proxy's address |
 | `demo.sh dashboard-stock` | The dashboard's entrance as a plain `proxy_pass` | `nginx/dashboard-stock.conf` in as `conf.d/dashboard.conf`, and a reload |
 | `demo.sh dashboard-upgrade` | The same, passing the WebSocket handshake's headers | `nginx/dashboard-upgrade.conf`: HTTP/1.1, `Upgrade`, and `Connection` |
-| `demo.sh dashboard-host` | The same, passing the browser's `Host` too | `nginx/dashboard-host.conf`: `proxy_set_header Host $http_host` |
+| `demo.sh dashboard-host` | The same, passing the browser's `Host` and address too | `nginx/dashboard-host.conf`: `proxy_set_header Host $http_host`, and `X-Forwarded-For`, which the proxy trusts from nginx |
 | `demo.sh reset` | nginx and the proxy as `make up` starts them | The stock configs, no `worker_shutdown_timeout`, a restart of nginx if anything differed, and the default keepalive |
 | `make tour [PART=n]` | Walks through the guided tour above, from part 1 or the one given, pausing before each step |  |
 | `make status` | The containers, nginx's configs in use, its old workers, the proxy's keepalive, and the URLs |  |
