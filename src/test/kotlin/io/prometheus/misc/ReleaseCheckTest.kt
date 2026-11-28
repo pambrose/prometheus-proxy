@@ -113,9 +113,9 @@ class ReleaseCheckTest : StringSpec() {
         File(GETTING_STARTED)
           .readLines()
           .withIndex()
-          .filter { (_, line) -> "/releases/tag/$version" in line || "/releases/download/$version/" in line }
+          .filter { (_, line) -> "/releases/tag/$version" in line || "/releases/download/$version" in line }
           .map { (i, _) -> "$GETTING_STARTED:${i + 1}" }
-      jarLines.size shouldBe 3
+      jarLines.size shouldBe 2
       STALE_LINE.findAll(result.errors).map { it.groupValues[1] }.toList() shouldContainAll jarLines
     }
 

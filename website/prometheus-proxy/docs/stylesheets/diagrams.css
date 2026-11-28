@@ -12,12 +12,25 @@ body > div[id^="d__mermaid_"] {
   font-size: 16px;
 }
 
-/* A sequence diagram's boxes, the two sides of the firewall, filled as the flowcharts' zones are, where the theme filled
-   them with the accent's tint, as it does the participants: on the page, and enlarged. The diagram's shadow root
-   inherits the variable. diagrams.js outlines them. */
+/* A diagram's boxes are neutral, the page's ground in a gray line, where the theme filled each with the accent's tint
+   and outlined it in the accent, which marks a link, the current item, and focus, and fills no surface. A diagram marks
+   its own product, the proxy and the agent, and the firewall's edge, with the classes diagrams.js outlines (product,
+   firewall). A sequence diagram's boxes, the two sides of the firewall, are filled as the flowcharts' zones are. On the
+   page, and enlarged; the diagram's shadow root inherits the variables. */
 .md-typeset div.mermaid,
 dialog.diagram-zoom {
+  --md-mermaid-node-bg-color: var(--md-default-bg-color);
+  --md-mermaid-node-fg-color: var(--md-default-fg-color--light);
   --md-mermaid-sequence-box-bg-color: var(--md-default-fg-color--lightest);
+  /* The theme sets a sequence diagram's colors from the node colors where it declares them, on the page's root, so
+     each takes the neutral value here too. */
+  --md-mermaid-sequence-actor-border-color: var(--md-default-fg-color--light);
+  --md-mermaid-sequence-actorman-line-color: var(--md-default-fg-color--light);
+  --md-mermaid-sequence-label-bg-color: var(--md-default-bg-color);
+  --md-mermaid-sequence-label-fg-color: var(--md-default-fg-color--light);
+  --md-mermaid-sequence-loop-bg-color: var(--md-default-bg-color);
+  --md-mermaid-sequence-loop-border-color: var(--md-default-fg-color--light);
+  --md-mermaid-sequence-number-bg-color: var(--md-default-fg-color--light);
 }
 
 /* The diagram's box is as wide as the drawing (diagrams.js sets its max-width), centered as the drawing was in the
@@ -51,7 +64,7 @@ dialog.diagram-zoom {
    a screen reader skips it. */
 @media (hover: none) {
   .md-typeset div.mermaid[role="button"]::after {
-    content: "Tap the diagram to enlarge it.";
+    content: "Tap the diagram to see it full screen.";
     display: block;
     margin-top: 0.5em;
     text-align: center;
@@ -85,21 +98,6 @@ html:has(dialog.diagram-zoom[open]) {
 dialog.diagram-zoom .diagram-zoom-view {
   width: 100%;
   height: 100%;
-}
-
-/* A diagram too tall to show whole at its size on the page is drawn larger, and the dialog scrolls through it, so the
-   arrow keys and Page Down scroll it while the focus is on its Close button, which stays in view. */
-dialog.diagram-zoom.scrolls {
-  overflow: auto;
-}
-
-/* It takes the focus only to scroll; it fills the window, so a ring around it would only trace the window's edge. */
-dialog.diagram-zoom:focus {
-  outline: none;
-}
-
-dialog.diagram-zoom.scrolls .diagram-zoom-view {
-  height: auto;
 }
 
 dialog.diagram-zoom button {

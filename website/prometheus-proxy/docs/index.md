@@ -1,14 +1,17 @@
 ---
 icon: lucide/house
+# The page's title, which names it in a browser tab, a link's preview, and search, is the product's name; its H1
+# says what the product does, where it repeated the header's name just above it
+title: Prometheus Proxy
 # The page has three short sections, which a scroll finds, so it has no table of contents
 hide:
   - toc
 ---
 
-# Prometheus Proxy
+# Scrape Behind the Firewall
 
-Enable Prometheus to scrape metrics endpoints behind firewalls.
-{ .pp-lede }
+Prometheus Proxy lets Prometheus scrape metrics endpoints behind a firewall.
+{ .pp-lede .pp-home }
 
 [Prometheus](https://prometheus.io) uses a pull model for collecting metrics. This is problematic when a firewall
 separates the Prometheus server from its metrics endpoints. **Prometheus Proxy** solves this by using a persistent
@@ -17,7 +20,13 @@ gRPC connection initiated from inside the firewall, preserving Prometheus's nati
 ## How It Works
 
 ``` mermaid
-%%{init: {'flowchart': {'curve': 'linear'}}}%%
+---
+config:
+  flowchart:
+    curve: linear
+    minNodeWidth: 60
+    nodeSpacing: 30
+---
 graph TB
   accTitle: How Prometheus Proxy works
   accDescr {
@@ -25,19 +34,19 @@ graph TB
     proxy over a gRPC stream, outbound only, so the firewall opens no inbound port, and fetches metrics over HTTP from
     three apps, each at :9100/metrics.
   }
-  P[Prometheus] -->|HTTP scrape| Proxy
+  P[Prometheus] -->|HTTP scrape, :8080| Proxy
   %% The agent opens the gRPC stream, so its arrow points up, into the proxy, and its label says the connection is
   %% outbound only, as the demos' diagrams do, so the arrow doesn't read as the agent pushing metrics. Mermaid has no
   %% reverse arrow, and an Agent --> Proxy edge pinned under the proxy by an invisible link drew a second edge beside
   %% it, which bent this one and set it off the boxes' centers. A two-headed edge keeps the proxy above the agent on one
   %% straight line, and the linkStyle below (this is edge 1, counting from 0) drops its arrowhead at the agent's end.
   %% The label breaks after the comma, where Mermaid's own wrap left "only" alone on the second line.
-  Proxy <-->|"gRPC stream,<br>outbound only"| Agent
+  Proxy <-->|"gRPC to :50051,<br>outbound only"| Agent
   %% Mermaid draws the first of these edges in the middle, the second to its right, and the third to its left, so
   %% App 2's comes first and the apps read 1, 2, 3.
-  Agent -->|HTTP fetch| E2[App 2 :9100/metrics]
-  Agent -->|HTTP fetch| E3[App 3 :9100/metrics]
-  Agent -->|HTTP fetch| E1[App 1 :9100/metrics]
+  Agent -->|fetch :9100| E2[App 2]
+  Agent -->|fetch :9100| E3[App 3]
+  Agent -->|fetch :9100| E1[App 1]
 
   %% Each zone's title starts with a line break, which grows the zone to fit it, so the title stands clear of the
   %% zone's top edge. Mermaid's subGraphTitleMargin moved the titles down without growing the zones, and moved the
@@ -47,9 +56,10 @@ graph TB
     Proxy
   end
 
-  %% The gRPC edge runs up the middle, where Mermaid centers a zone's title, so trailing em spaces set this title
-  %% to the left of the edge rather than under it.
-  subgraph Inside ["<br>Inside Firewall#8195;#8195;#8195;#8195;#8195;#8195;#8195;#8195;#8195;#8195;"]
+  %% The gRPC edge runs up the middle, where Mermaid centers a zone's title, so the title-start class below sets this
+  %% title in the gap beside the edge (javascripts/diagrams.js). The firewall class draws this zone's edge, the
+  %% firewall, in the accent, and product the proxy's and the agent's boxes; every other box is neutral.
+  subgraph Inside ["<br>Inside Firewall"]
     Agent
     E1
     E2
@@ -57,14 +67,18 @@ graph TB
   end
 
   linkStyle 1 marker-end:none
+  class Inside title-start
+  class Inside firewall
+  class Proxy,Agent product
 ```
 
-The system comprises two components:
+Prometheus Proxy has two parts:
 
-- **Proxy** — runs outside the firewall alongside Prometheus. Accepts scrape requests from Prometheus
-  on HTTP (port 8080) and communicates with agents via gRPC (port 50051).
-- **Agent** — runs inside the firewall with monitored services. Initiates an *outbound* gRPC
-  connection to the proxy and responds to scrape requests by fetching metrics from local endpoints.
+- **The proxy** runs outside the firewall, beside Prometheus. Prometheus scrapes it over HTTP, on port 8080, and
+  agents connect to it over gRPC, on port 50051.
+- **The agent** runs inside the firewall, beside your services. It connects out to the proxy, and gives each service
+  it serves a path on the proxy, such as `/app1_metrics`: Prometheus scrapes `proxy:8080/app1_metrics`, and the agent
+  fetches the service's metrics behind it.
 
 ## Why Prometheus Proxy
 
@@ -90,10 +104,10 @@ The system comprises two components:
 
 <div class="pp-ways" markdown>
 
-- [Install it](getting-started.md)
+- [Run the Quick Start](getting-started.md)
 
-    Run the proxy beside Prometheus and an agent beside your services, from the JAR, Homebrew, Docker, or Helm, and
-    point Prometheus at the proxy.
+    Install the proxy beside Prometheus and an agent beside your services, from the JAR, Homebrew, Docker, or Helm,
+    and watch Prometheus scrape through them.
 
 - [Try a demo](basics-demo.md)
 

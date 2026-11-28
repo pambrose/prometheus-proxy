@@ -18,6 +18,15 @@
         ],
         "createdAt": "2026-11-24T03:41:18.268Z",
         "reason": "User confirmed: the social card is a 1200x630 preview image that feeds shrink to a thumbnail, so its text needs display sizes, not the dashboard's type ramp"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "website/prometheus-proxy/docs/stylesheets/extra.css"
+        ],
+        "createdAt": "2026-11-28T19:53:31.556Z",
+        "reason": "The Quick Start flow line's firewall wall (.pp-flow__wall), a diagram element, not a card's edge; user confirmed 2026-11-28"
       }
     ]
   }

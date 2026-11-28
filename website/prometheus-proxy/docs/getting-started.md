@@ -4,20 +4,48 @@ icon: lucide/play
 
 # Quick Start
 
-**Requirements:** Java 17 or newer
+Run a proxy beside Prometheus and an agent beside your services, and Prometheus scrapes them through the firewall,
+still by pull.
+{ .pp-lede }
 
-## Installation
+<!-- The social card's flow line, with the ports each hop uses, the firewall drawn as the accent's wall between the two
+     zones; stylesheets/extra.css stacks the zones, the wall between them, where the line doesn't fit across. -->
+<div class="pp-flow">
+  <div class="pp-flow__diagram" role="img" aria-label="Outside the firewall, Prometheus scrapes the proxy on port 8080. Inside the firewall, the agent connects out to the proxy's port 50051 and fetches your app's metrics on port 9100.">
+    <div class="pp-flow__side">
+      <span class="pp-flow__zone">outside the firewall</span>
+      <span class="pp-flow__line"><b>Prometheus</b> ─:8080─▶ <b>proxy</b> ◀─:50051─</span>
+    </div>
+    <div class="pp-flow__wall"></div>
+    <div class="pp-flow__side">
+      <span class="pp-flow__zone">inside the firewall</span>
+      <span class="pp-flow__line">─ <b>agent</b> ─▶ <b>app</b> :9100</span>
+    </div>
+  </div>
+</div>
 
-Pick a tab: the same choice opens the same tab in each step below.
+The agent listens on nothing: it connects out to the proxy, so the firewall needs no inbound rule. You need:
+
+- **A Prometheus** whose config you can edit and reload.
+- **Metrics to fetch**: the page's example is an app serving `http://localhost:9100/metrics` beside the agent.
+- **The proxy's host**, as the agent and Prometheus reach it, which the page writes as `proxy-host.example.com`: put
+  yours in its place. To try it all on one machine, use `localhost`, with a terminal each for the proxy and the agent.
+
+## 1. Install { #installation }
+
+Run them from the **JAR** anywhere with Java 17 or newer, with **Homebrew** on macOS or Linux, with **Docker** on any
+host with Docker, or with **Helm** when Prometheus and your services run in Kubernetes. Each step has a tab for each,
+and choosing one opens the same tab in every step.
 
 === "JAR"
 
-    Download the proxy's and the agent's JARs from the
+    Needs Java 17 or newer. Download the proxy's and the agent's JARs from the
     [4.7.1 release](https://github.com/pambrose/prometheus-proxy/releases/tag/4.7.1):
 
     ```bash
-    curl -fLO https://github.com/pambrose/prometheus-proxy/releases/download/4.7.1/prometheus-proxy.jar
-    curl -fLO https://github.com/pambrose/prometheus-proxy/releases/download/4.7.1/prometheus-agent.jar
+    BASE=https://github.com/pambrose/prometheus-proxy/releases/download/4.7.1
+    curl -fLO "$BASE/prometheus-proxy.jar"
+    curl -fLO "$BASE/prometheus-agent.jar"
     ```
 
     Or build them from source, into `build/libs/prometheus-proxy.jar` and `build/libs/prometheus-agent.jar`:
@@ -30,8 +58,7 @@ Pick a tab: the same choice opens the same tab in each step below.
 
 === "Homebrew"
 
-    On macOS and Linux, the proxy and the agent are available from Homebrew. Each formula installs
-    the Java it runs on (`openjdk@25`) and puts its command on your `PATH`:
+    Each formula installs the Java it runs on (`openjdk@25`) and puts its command on your `PATH`:
 
     ```bash
     brew install pambrose/tap/prometheus-proxy
@@ -40,7 +67,7 @@ Pick a tab: the same choice opens the same tab in each step below.
 
 === "Docker"
 
-    Multi-platform images (amd64, arm64, s390x, ppc64le) are available on Docker Hub:
+    Multi-platform images (amd64, arm64, s390x, ppc64le) are on Docker Hub:
 
     ```bash
     docker pull pambrose/prometheus-proxy:4.7.1
@@ -49,282 +76,346 @@ Pick a tab: the same choice opens the same tab in each step below.
 
 === "Helm"
 
-    On Kubernetes, install the proxy and the agent with the Helm charts in the repository's
+    Install the proxy and the agent with the Helm charts in the repository's
     [`charts/`](https://github.com/pambrose/prometheus-proxy/tree/master/charts) directory. They run the
     Docker Hub images; clone the repository at the release whose images they run to use them:
 
     ```bash
-    git clone -c advice.detachedHead=false --depth 1 --branch 4.7.1 https://github.com/pambrose/prometheus-proxy.git
+    git clone -c advice.detachedHead=false --depth 1 --branch 4.7.1 \
+      https://github.com/pambrose/prometheus-proxy.git
     cd prometheus-proxy
     ```
 
-## Start the Proxy
+## 2. Start the Proxy { #start-the-proxy }
 
-The proxy runs outside the firewall alongside your Prometheus server.
+The proxy runs outside the firewall, beside Prometheus. It accepts agents with no TLS or token, and scrapes with no
+login: try it on a network you trust, and add TLS and a token, as in [Security](security/index.md), before either port
+is open to one you don't.
 
 === "JAR"
 
-    **In the foreground**, the proxy runs in your terminal and logs there until you stop it with
-    Ctrl+C:
+    It runs in your terminal, and logs there, until you stop it with Ctrl+C:
 
     ```bash
     java -jar prometheus-proxy.jar
     ```
 
-    The proxy starts with default settings:
+    ??? info "Keep it running"
 
-    - HTTP scrape port: **8080**
-    - gRPC agent port: **50051**
+        `nohup` keeps the proxy running after you close the terminal. Send its output to a log file, and save its
+        process ID so you can stop it later:
 
-    **In the background**, `nohup` keeps the proxy running after you close the terminal. Send its
-    output to a log file and save its process ID so you can stop it later:
+        ```bash
+        nohup java -jar prometheus-proxy.jar > proxy.log 2>&1 &
+        echo $! > proxy.pid
+        ```
 
-    ```bash
-    nohup java -jar prometheus-proxy.jar > proxy.log 2>&1 &
-    echo $! > proxy.pid
+        | To | Run |
+        |---|---|
+        | Follow its log | `tail -f proxy.log` |
+        | Stop it | `kill "$(cat proxy.pid)"` |
 
-    tail -f proxy.log            # follow its log
-    kill "$(cat proxy.pid)"      # stop it
-    ```
-
-    Nothing restarts it if it exits or the machine reboots. For that, use the Homebrew or Docker
-    tab, or run it under your system's service manager, as in
-    [Running as a service](production.md#running-as-a-service).
+        Nothing restarts it if it exits or the machine reboots. For that, use the Homebrew or Docker tab, or run it
+        under your system's service manager, as in [Running as a service](production.md#running-as-a-service).
 
 === "Homebrew"
 
-    **In the foreground**, the proxy runs in your terminal and logs there until you stop it with
-    Ctrl+C. With no arguments it uses the default ports above:
+    It runs in your terminal, and logs there, until you stop it with Ctrl+C:
 
     ```bash
     prometheus-proxy
     ```
 
-    To try the config the background service uses, pass it with `--config`:
+    ??? info "Keep it running"
 
-    ```bash
-    prometheus-proxy --config "$(brew --prefix)/etc/prometheus-proxy.conf"
-    ```
+        `brew services` runs the proxy with `$(brew --prefix)/etc/prometheus-proxy.conf`, which the formula installs
+        as a starting point, and starts it again at login. Set the ports and agent authentication there first; to try
+        that config in your terminal, run `prometheus-proxy --config "$(brew --prefix)/etc/prometheus-proxy.conf"`.
 
-    **In the background**, `brew services` runs the proxy with
-    `$(brew --prefix)/etc/prometheus-proxy.conf`, which the formula installs as a starting point, and
-    starts it again at login. Set the ports and agent authentication there before starting it:
+        ```bash
+        # Start it now and at every login, then check that it's running:
+        brew services start prometheus-proxy
+        brew services info prometheus-proxy
+        ```
 
-    ```bash
-    brew services start prometheus-proxy     # start now and at every login
-    brew services info prometheus-proxy      # check that it is running
-    brew services restart prometheus-proxy   # pick up an edited config
-    brew services stop prometheus-proxy      # stop, and no longer start at login
-    ```
-
-    The service logs to `$(brew --prefix)/var/log/prometheus-proxy.log`:
-
-    ```bash
-    tail -f "$(brew --prefix)/var/log/prometheus-proxy.log"
-    ```
+        | To | Run |
+        |---|---|
+        | Follow its log | `tail -f "$(brew --prefix)/var/log/prometheus-proxy.log"` |
+        | Pick up an edited config | `brew services restart prometheus-proxy` |
+        | Stop it, and no longer start it at login | `brew services stop prometheus-proxy` |
+        | Remove it | `brew uninstall prometheus-proxy` |
 
 === "Docker"
 
-    **In the foreground**, the container runs attached to your terminal and logs there until you stop
-    it with Ctrl+C; `--rm` then removes it:
+    Docker publishes both ports on every interface, past a host firewall such as ufw. The container runs attached to
+    your terminal, and logs there, until you stop it with Ctrl+C; `--rm` then removes it:
 
     ```bash
     docker run --rm -p 8080:8080 -p 50051:50051 \
       pambrose/prometheus-proxy:4.7.1
     ```
 
-    **In the background**, `--detach` starts the container and returns, and
-    `--restart unless-stopped` starts it again if it exits or Docker restarts, until you stop it.
-    Docker doesn't allow `--rm` with `--restart`, so the stopped container stays until you remove it:
+    To keep the scrape port to Prometheus, as for production, see the Docker page's
+    [Production Setup](docker.md#production-setup).
 
-    ```bash
-    docker run --detach --name prometheus-proxy --restart unless-stopped \
-      -p 8080:8080 -p 50051:50051 \
-      pambrose/prometheus-proxy:4.7.1
+    ??? info "Keep it running"
 
-    docker logs --follow prometheus-proxy   # follow its log
-    docker restart prometheus-proxy         # restart it
-    docker stop prometheus-proxy            # stop it, and no longer restart it
-    docker rm prometheus-proxy              # remove the stopped container
-    ```
+        `--detach` starts the container and returns, and `--restart unless-stopped` starts it again if it exits or
+        Docker restarts, until you stop it. Docker doesn't allow `--rm` with `--restart`, so the stopped container
+        stays until you remove it:
 
-    Docker publishes both ports on every interface, past a host firewall such as ufw: the scrape port
-    for Prometheus, and the agents' port, 50051, for the agent on its own host, which this Quick Start
-    connects without TLS or a token. Before either is open to a network you don't trust, add TLS and a
-    token, and keep the scrape port to Prometheus, as the Docker page's
-    [Production Setup](docker.md#production-setup) does.
+        ```bash
+        docker run --detach --name prometheus-proxy --restart unless-stopped \
+          -p 8080:8080 -p 50051:50051 \
+          pambrose/prometheus-proxy:4.7.1
+        # Check that it started:
+        docker logs prometheus-proxy
+        ```
+
+        | To | Run |
+        |---|---|
+        | Follow its log | `docker logs --follow prometheus-proxy` |
+        | Restart it | `docker restart prometheus-proxy` |
+        | Stop it, and no longer restart it | `docker stop prometheus-proxy` |
+        | Remove the stopped container | `docker rm prometheus-proxy` |
 
 === "Helm"
 
     Install the proxy in the cluster where Prometheus runs; Kubernetes keeps it running:
 
     ```bash
-    helm install prometheus-proxy ./charts/prometheus-proxy --namespace monitoring --create-namespace
+    helm install prometheus-proxy ./charts/prometheus-proxy \
+      --namespace monitoring --create-namespace
+    # Wait until it's up:
+    kubectl --namespace monitoring rollout status deployment/prometheus-proxy
     ```
 
     Prometheus scrapes it at `prometheus-proxy.monitoring.svc:8080`, and agents in the same cluster
     connect to `prometheus-proxy.monitoring.svc:50051`. For agents in other clusters, add
     `--set agentService.enabled=true`, which exposes the gRPC port through a LoadBalancer Service.
 
-## Start the Agent
+    | To | Run |
+    |---|---|
+    | Follow its log | `kubectl --namespace monitoring logs --follow deployment/prometheus-proxy` |
+    | Remove it | `helm uninstall prometheus-proxy --namespace monitoring` |
 
-The agent runs inside the firewall with your monitored services. It needs a configuration file
-that specifies which metrics endpoints to expose.
+Its log says when it's up:
 
-From here on, `proxy-host.example.com` stands for the proxy's host, as the agent and Prometheus reach it. Put yours
-in its place in `agent.conf`, in the commands that name it, and in Prometheus's target, in the next step.
+``` { .text .pp-output .pp-output--ok title="The proxy's log" }
+Listening for gRPC traffic on port 50051 using plaintext
+Responding at http://0.0.0.0:8080
+All Proxy services healthy
+```
+
+## 3. Start the Agent { #start-the-agent }
+
+The agent runs inside the firewall, beside your services. A config file says which of their metrics endpoints it
+serves, and at which path on the proxy.
 
 ### Create an Agent Config
 
-Create a file called `agent.conf`:
-
-```hocon
-agent {
-  proxy.hostname = "proxy-host.example.com"
-
-  pathConfigs: [
-    {
-      name: "My App metrics"
-      path: my_app_metrics
-      url: "http://localhost:9100/metrics"
-    }
-  ]
-}
-```
-
-Each entry in `pathConfigs` maps:
-
-- `path` — the URL path on the proxy that Prometheus will scrape
-- `url` — the actual metrics endpoint the agent will fetch from
-
-### Start It
+Create a file called `agent.conf`. Each entry in `pathConfigs` maps a `path`, the URL path on the proxy that
+Prometheus scrapes, to a `url`, the metrics endpoint the agent fetches:
 
 === "JAR"
 
-    **In the foreground**, the agent runs in your terminal and logs there until you stop it with
-    Ctrl+C:
+    ```hocon
+    agent {
+      proxy.hostname = "proxy-host.example.com"
+
+      pathConfigs: [
+        {
+          name: "My App metrics"
+          path: my_app_metrics
+          url: "http://localhost:9100/metrics"
+        }
+      ]
+    }
+    ```
+
+=== "Homebrew"
+
+    ```hocon
+    agent {
+      proxy.hostname = "proxy-host.example.com"
+
+      pathConfigs: [
+        {
+          name: "My App metrics"
+          path: my_app_metrics
+          url: "http://localhost:9100/metrics"
+        }
+      ]
+    }
+    ```
+
+=== "Docker"
+
+    In a container, `localhost` is the container itself, so the `url` names the machine Docker runs on,
+    `host.docker.internal`, which the `docker run` below defines on Linux too. To try it all on one machine, use it
+    for `proxy.hostname` as well:
+
+    ```hocon
+    agent {
+      proxy.hostname = "proxy-host.example.com"
+
+      pathConfigs: [
+        {
+          name: "My App metrics"
+          path: my_app_metrics
+          url: "http://host.docker.internal:9100/metrics"
+        }
+      ]
+    }
+    ```
+
+=== "Helm"
+
+    In a pod, `localhost` is the agent itself, so the `url` names the app's Service. The chart sets the proxy, below:
+
+    ```hocon
+    agent {
+      pathConfigs: [
+        {
+          name: "My App metrics"
+          path: my_app_metrics
+          url: "http://my-app.default.svc.cluster.local:9100/metrics"
+        }
+      ]
+    }
+    ```
+
+### Run the Agent { #start-it }
+
+=== "JAR"
+
+    Run it in a second terminal, where it logs until you stop it with Ctrl+C:
 
     ```bash
     java -jar prometheus-agent.jar --config agent.conf
     ```
 
-    Or specify the proxy hostname on the command line:
+    `--proxy proxy-host.example.com` names the proxy on the command line instead, and overrides the file's
+    `agent.proxy.hostname`.
 
-    ```bash
-    java -jar prometheus-agent.jar \
-      --proxy proxy-host.example.com \
-      --config agent.conf
-    ```
+    ??? info "Keep it running"
 
-    **In the background**, `nohup` keeps the agent running after you close the terminal. Send its
-    output to a log file and save its process ID so you can stop it later:
+        `nohup` keeps the agent running after you close the terminal. Send its output to a log file, and save its
+        process ID so you can stop it later:
 
-    ```bash
-    nohup java -jar prometheus-agent.jar --config agent.conf > agent.log 2>&1 &
-    echo $! > agent.pid
+        ```bash
+        nohup java -jar prometheus-agent.jar --config agent.conf > agent.log 2>&1 &
+        echo $! > agent.pid
+        ```
 
-    tail -f agent.log            # follow its log
-    kill "$(cat agent.pid)"      # stop it
-    ```
+        | To | Run |
+        |---|---|
+        | Follow its log | `tail -f agent.log` |
+        | Stop it | `kill "$(cat agent.pid)"` |
 
-    To pick up an edited `agent.conf`, stop the agent and start it again. Nothing restarts it if it
-    exits or the machine reboots. For that, use the Homebrew or Docker tab, or run it under your
-    system's service manager, as in [Running as a service](production.md#running-as-a-service).
+        To pick up an edited `agent.conf`, stop the agent and start it again. Nothing restarts it if it exits or the
+        machine reboots. For that, use the Homebrew or Docker tab, or run it under your system's service manager, as
+        in [Running as a service](production.md#running-as-a-service).
 
 === "Homebrew"
 
-    **In the foreground**, the agent runs in your terminal and logs there until you stop it with
-    Ctrl+C:
+    Run it in a second terminal, where it logs until you stop it with Ctrl+C:
 
     ```bash
     prometheus-agent --config agent.conf
     ```
 
-    Or specify the proxy hostname on the command line:
+    `--proxy proxy-host.example.com` names the proxy on the command line instead, and overrides the file's
+    `agent.proxy.hostname`.
 
-    ```bash
-    prometheus-agent --proxy proxy-host.example.com --config agent.conf
-    ```
+    ??? info "Keep it running"
 
-    **In the background**, `brew services` runs the agent with
-    `$(brew --prefix)/etc/prometheus-agent.conf` and starts it again at login. The formula installs
-    a starting point there with no paths, so copy your `agent.conf` over it first. The service passes
-    no `--proxy`, so the file's `agent.proxy.hostname` decides which proxy the agent connects to:
+        `brew services` runs the agent with `$(brew --prefix)/etc/prometheus-agent.conf` and starts it again at
+        login. The formula installs a starting point there with no paths, so copy your `agent.conf` over it first.
+        The service passes no `--proxy`, so the file's `agent.proxy.hostname` decides which proxy the agent connects
+        to:
 
-    ```bash
-    cp agent.conf "$(brew --prefix)/etc/prometheus-agent.conf"
+        ```bash
+        cp agent.conf "$(brew --prefix)/etc/prometheus-agent.conf"
+        # Start it now and at every login, then check that it's running:
+        brew services start prometheus-agent
+        brew services info prometheus-agent
+        ```
 
-    brew services start prometheus-agent     # start now and at every login
-    brew services info prometheus-agent      # check that it is running
-    brew services restart prometheus-agent   # pick up an edited config
-    brew services stop prometheus-agent      # stop, and no longer start at login
-    ```
-
-    The service logs to `$(brew --prefix)/var/log/prometheus-agent.log`:
-
-    ```bash
-    tail -f "$(brew --prefix)/var/log/prometheus-agent.log"
-    ```
+        | To | Run |
+        |---|---|
+        | Follow its log | `tail -f "$(brew --prefix)/var/log/prometheus-agent.log"` |
+        | Pick up an edited config | `brew services restart prometheus-agent` |
+        | Stop it, and no longer start it at login | `brew services stop prometheus-agent` |
+        | Remove it | `brew uninstall prometheus-agent` |
 
 === "Docker"
 
-    In a container, `localhost` is the agent's own container, so point each `url` in `agent.conf` at
-    an address the container can reach, such as the service's host name.
-
-    **In the foreground**, the container runs attached to your terminal and logs there until you stop
-    it with Ctrl+C; `--rm` then removes it:
+    In a second terminal, the container runs attached, and logs there, until you stop it with Ctrl+C; `--rm` then
+    removes it. `--add-host` defines `host.docker.internal` on Linux; Docker Desktop has it already:
 
     ```bash
     docker run --rm \
+      --add-host=host.docker.internal:host-gateway \
       --mount type=bind,source="$(pwd)"/agent.conf,target=/app/agent.conf \
       --env AGENT_CONFIG=agent.conf \
-      --env PROXY_HOSTNAME=proxy-host.example.com \
       pambrose/prometheus-agent:4.7.1
     ```
 
-    **In the background**, `--detach` starts the container and returns, and
-    `--restart unless-stopped` starts it again if it exits or Docker restarts, until you stop it.
-    Docker doesn't allow `--rm` with `--restart`, so the stopped container stays until you remove it:
+    ??? info "Keep it running"
 
-    ```bash
-    docker run --detach --name prometheus-agent --restart unless-stopped \
-      --mount type=bind,source="$(pwd)"/agent.conf,target=/app/agent.conf \
-      --env AGENT_CONFIG=agent.conf \
-      --env PROXY_HOSTNAME=proxy-host.example.com \
-      pambrose/prometheus-agent:4.7.1
+        `--detach` starts the container and returns, and `--restart unless-stopped` starts it again if it exits or
+        Docker restarts, until you stop it. Docker doesn't allow `--rm` with `--restart`, so the stopped container
+        stays until you remove it:
 
-    docker logs --follow prometheus-agent   # follow its log
-    docker restart prometheus-agent         # pick up an edited agent.conf
-    docker stop prometheus-agent            # stop it, and no longer restart it
-    docker rm prometheus-agent              # remove the stopped container
-    ```
+        ```bash
+        docker run --detach --name prometheus-agent --restart unless-stopped \
+          --add-host=host.docker.internal:host-gateway \
+          --mount type=bind,source="$(pwd)"/agent.conf,target=/app/agent.conf \
+          --env AGENT_CONFIG=agent.conf \
+          pambrose/prometheus-agent:4.7.1
+        # Check that it connected:
+        docker logs prometheus-agent
+        ```
+
+        | To | Run |
+        |---|---|
+        | Follow its log | `docker logs --follow prometheus-agent` |
+        | Pick up an edited `agent.conf` | `docker restart prometheus-agent` |
+        | Stop it, and no longer restart it | `docker stop prometheus-agent` |
+        | Remove the stopped container | `docker rm prometheus-agent` |
 
 === "Helm"
 
-    Install the agent in the cluster whose services it scrapes, with the `agent.conf` above. In a pod,
-    `localhost` is the agent itself, so point each `url` at the service's cluster DNS name (for example
-    `http://my-app.default.svc.cluster.local:9100/metrics`):
+    Install the agent with the `agent.conf` above; Kubernetes keeps it running. The chart takes the proxy as
+    `host:port`. In the proxy's cluster, that's the proxy's Service, as here; from another cluster, it's the address
+    of the proxy's LoadBalancer Service (step 2's `agentService.enabled`), with `:50051`:
 
     ```bash
     helm install prometheus-agent ./charts/prometheus-agent \
-      --set proxy.hostname=proxy-host.example.com:50051 \
+      --set proxy.hostname=prometheus-proxy.monitoring.svc:50051 \
       --set-file config=agent.conf
+    # Wait until it's up:
+    kubectl rollout status deployment/prometheus-agent
     ```
 
-    `proxy.hostname` is required, and takes precedence over the one in `agent.conf`. See
-    [Kubernetes](kubernetes.md#installing-with-helm) for TLS, agent tokens, and discovery.
+    | To | Run |
+    |---|---|
+    | Follow its log | `kubectl logs --follow deployment/prometheus-agent` |
+    | Remove it | `helm uninstall prometheus-agent` |
 
-The config can also be a URL, in `--config` or `AGENT_CONFIG`, so one server can hand every agent its config:
+    See [Kubernetes](kubernetes.md#installing-with-helm) for TLS, agent tokens, and discovery.
 
-```bash
-java -jar prometheus-agent.jar \
-  --proxy proxy-host.example.com \
-  --config https://example.com/configs/agent.conf
+Its log says when it has connected and registered each path:
+
+``` { .text .pp-output .pp-output--ok title="The agent's log" }
+Connected to proxy at proxy-host.example.com:50051 using plaintext
+Registered http://localhost:9100/metrics as /my_app_metrics with labels {} (static)
 ```
 
-## Configure Prometheus
+## 4. Configure Prometheus { #configure-prometheus }
 
-Add scrape targets pointing to the proxy:
+Add a job that scrapes the agent's path on the proxy. The `metrics_path` is the `path` in the agent's `pathConfigs`:
 
 ```yaml
 scrape_configs:
@@ -334,28 +425,60 @@ scrape_configs:
       - targets: ['proxy-host.example.com:8080']
 ```
 
-The `metrics_path` must match the `path` value in the agent's `pathConfigs`.
+On Kubernetes, the target is the proxy's Service, `prometheus-proxy.monitoring.svc:8080`; with the Prometheus
+Operator, add a `ServiceMonitor` instead, as in [Prometheus Integration](kubernetes.md#prometheus-integration).
 
-## Verify
+Then have Prometheus read the job: send it a `SIGHUP`, or `POST` to its `/-/reload` endpoint when it runs with
+`--web.enable-lifecycle`.
 
-The agent's log says when it has connected and registered each path:
+## 5. Verify { #verify }
 
-``` { .text .pp-output .pp-output--ok title="The agent's log" }
-Connected to proxy at proxy-host.example.com:50051 using plaintext
-Registered http://localhost:9100/metrics as /my_app_metrics with labels {} (static)
-```
+Scrape the path through the proxy, as Prometheus will:
 
-Then scrape the path through the proxy, as Prometheus will:
+=== "JAR"
 
-```bash
-curl -i http://proxy-host.example.com:8080/my_app_metrics
-```
+    ```bash
+    curl -i http://proxy-host.example.com:8080/my_app_metrics
+    ```
 
-<span class="pp-status pp-status--ok">HTTP/1.1 200 OK</span>, followed by the same metrics
-`curl http://localhost:9100/metrics` returns on the agent's host, means every hop works: Prometheus can reach the
-proxy, the agent is connected and has registered the path, and the agent can reach the target. Any other status says
-which hop failed:
+=== "Homebrew"
 
+    ```bash
+    curl -i http://proxy-host.example.com:8080/my_app_metrics
+    ```
+
+=== "Docker"
+
+    ```bash
+    curl -i http://proxy-host.example.com:8080/my_app_metrics
+    ```
+
+=== "Helm"
+
+    From your workstation, forward the proxy's scrape port, scrape through it, and stop the forward:
+
+    ```bash
+    kubectl --namespace monitoring port-forward service/prometheus-proxy 8080:8080 &
+    curl -i http://localhost:8080/my_app_metrics
+    kill %1
+    ```
+
+<span class="pp-status pp-status--ok">HTTP/1.1 200 OK</span>, followed by the same metrics the app serves at
+`:9100/metrics`, means every hop works: Prometheus can reach the proxy, the agent is connected and has registered the
+path, and the agent can reach the target.
+
+!!! success "You're done when Prometheus shows `my-app` up"
+
+    Once Prometheus has scraped the job, its target page (Status → Target health) shows `my-app` as up: Prometheus
+    is scraping a service behind the firewall, by pull, through the proxy.
+
+If you get anything else, it says which hop failed:
+
+- **`curl` can't connect**: nothing answers on the proxy's port 8080. Check that the proxy is running, and that the
+  port is open to you.
+- **The agent logs `Cannot connect to proxy at …`**: it can't reach the proxy's port 50051. Check the proxy's host in
+  `agent.conf`, and that the agent's host may connect out to it; see
+  [Agent Can't Connect to the Proxy](troubleshooting.md#agent-cant-connect-to-the-proxy).
 - <span class="pp-status pp-status--crit">404 Not Found</span>: no agent has registered the path, or the target itself
   answered 404. Check the agent's log for the `Registered` line, and that the path matches the agent's `path`; if
   it's there, check the `url` with `curl` from the agent's host.
@@ -364,55 +487,32 @@ which hop failed:
 - <span class="pp-status pp-status--crit">503 Service Unavailable</span>: the agent has the path, but it couldn't
   reach the target, or it was disconnected. Check the `url` with `curl` from the agent's host.
 
-[Troubleshooting](troubleshooting.md#prometheus-scrape-returns-an-error) covers every status. Once Prometheus has
-scraped the job, its target page (Status → Target health) shows `my-app` as up.
-
-## Multiple Endpoints
-
-An agent can serve multiple metrics endpoints. Each gets its own path on the proxy:
-
-```hocon
---8<-- "ConfigExamples.txt:path-config-multi"
-```
-
-The corresponding Prometheus configuration:
-
-```yaml
---8<-- "PrometheusConfigs.txt:multi-target-scrape"
-```
-
-## Authentication
-
-When Prometheus scrape configs include `basic_auth` or `bearer_token`, the proxy forwards the
-`Authorization` header to the agent, which includes it when fetching from the target endpoint.
-
-```yaml
---8<-- "PrometheusConfigs.txt:auth-scrape-config"
-```
-
-!!! warning "Enable TLS for auth forwarding"
-
-    Without TLS, authorization headers are transmitted in plaintext between proxy and agent.
-    See [Security](security/index.md) for TLS setup instructions.
+[Troubleshooting](troubleshooting.md#prometheus-scrape-returns-an-error) covers every status.
 
 ## Next Steps
 
 <div class="pp-ways" markdown>
 
-- [Agent Configuration](configuration/agent.md)
+- [Configure the agent](configuration/agent.md)
 
-    All agent settings including path configs, HTTP client, and scrape options
+    Several endpoints from one agent, labels, filters, discovery, failover, a config served from a URL, and every
+    other setting.
 
-- [Proxy Configuration](configuration/proxy.md)
+- [Secure it](security/index.md)
 
-    All proxy settings including HTTP service, gRPC, and service discovery
+    TLS between the proxy and its agents, agent tokens, an identity for each team's agents, and forwarding a target's
+    credentials.
 
-- [Docker Usage](docker.md)
+- [Run it in production](production.md)
 
-    Production Docker setups and docker-compose examples
+    A checklist for running it for real, with the Docker and Kubernetes pages for each.
 
-- [Security & TLS](security/index.md)
+- [Fix a failing scrape](troubleshooting.md)
 
-    Secure the proxy-agent connection with TLS and mutual authentication
+    Every status Prometheus can get from the proxy, and every way an agent can fail to connect or register.
+
+- [Embed the agent](embedded-agent.md)
+
+    Run the agent inside a JVM app, by hand or through the Ktor plugin or the Spring Boot starter.
 
 </div>

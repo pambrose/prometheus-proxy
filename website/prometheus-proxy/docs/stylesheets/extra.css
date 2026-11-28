@@ -178,9 +178,12 @@ body {
 /* Reading text at about 75 characters a line, the comfortable measure, where the column's full width ran the system
    sans, narrower than the theme's Inter, to about 95. Code, tables, diagrams, and screenshots keep the full width,
    which they use. 27rem is 34em of the reading text's 0.8rem, so it scales with the text. A callout that
-   opens, as one that's always open, keeps to the measure too. */
+   opens, as one that's always open, keeps to the measure too. One inside a tab, as the Quick Start's Keep it running,
+   takes the tab's width for its code and tables, as a list with code does, and its text keeps the measure, where it
+   ran to about 94 characters a line. */
 .md-typeset > :is(p, ul, ol, dl, blockquote):not(:has(img)),
 .md-typeset .tabbed-block > :is(p, ul, ol, dl):not(:has(img)),
+.md-typeset .tabbed-block > :is(.admonition, details) > :is(p, ul, ol, dl),
 .md-typeset > .admonition,
 .md-typeset > details {
   max-width: 27rem;
@@ -245,11 +248,17 @@ body {
   background-color: var(--pp-crit-soft);
 }
 
-.md-typeset :is(.note, .tip, .info, .warning, .danger) > :is(.admonition-title, summary)::before {
+/* A success, such as the Quick Start's last step, is the dashboard's ok, the green of a scrape that worked. */
+.md-typeset :is(.admonition, details).success {
+  --pp-tone: var(--pp-ok);
+  background-color: var(--pp-ok-soft);
+}
+
+.md-typeset :is(.note, .tip, .info, .warning, .danger, .success) > :is(.admonition-title, summary)::before {
   background-color: var(--pp-tone);
 }
 
-.md-typeset :is(.note, .tip, .info, .warning, .danger) > summary::after {
+.md-typeset :is(.note, .tip, .info, .warning, .danger, .success) > summary::after {
   color: var(--pp-tone);
 }
 
@@ -277,9 +286,12 @@ body {
   content: "";
 }
 
+/* Nothing in it is copied, so a long line wraps, where it scrolled sideways, as a command's line still does. */
 .md-typeset .pp-output > pre > code {
   border: 1px solid var(--pp-line);
   background-color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .md-typeset .pp-output .md-code__nav {
@@ -340,6 +352,20 @@ body {
 .md-option:focus-visible + label {
   outline: 2px solid var(--md-accent-fg-color);
   outline-offset: 2px;
+}
+
+/* A set of tabs takes the focus ring around its strip of labels while one of its tabs has the focus, which is on a
+   radio button the theme hides, where only the label's color changed, on a label already underlined. The theme
+   still colors the focused tab's label, so the ring says the strip has the focus, and the color which tab. */
+.md-typeset .tabbed-set > input:focus-visible ~ .tabbed-labels {
+  outline: 2px solid var(--md-accent-fg-color);
+  outline-offset: 2px;
+}
+
+/* An option in running text keeps its dashes with its name (javascripts/code.js marks it), where a line could break
+   after the dashes of `--restart unless-stopped` and leave them alone at its end. */
+.md-typeset code.pp-flag {
+  white-space: nowrap;
 }
 
 /* A table's text a step up from the theme's 12.8px. */
@@ -423,6 +449,74 @@ body {
   }
 }
 
+/* The Quick Start's flow line, the social card's with the port of each hop: Prometheus and the proxy on one side of
+   the firewall, the agent and its app on the other, and the firewall the accent's wall between them, a border so it
+   holds in forced colors. The diagram is one image to a screen reader, its aria-label the line in words. */
+.md-typeset .pp-flow {
+  container-type: inline-size;
+  margin: 1.5em 0;
+}
+
+.md-typeset .pp-flow__diagram {
+  display: flex;
+  color: var(--md-default-fg-color--light);
+  font-family: var(--md-code-font-family);
+  font-size: 0.8rem;
+  line-height: 1.7;
+  white-space: pre;
+}
+
+.md-typeset .pp-flow__side {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The zones' names at the tables' size, which stays put when the line stacks and shrinks. */
+.md-typeset .pp-flow__zone {
+  padding: 0 1ch;
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+}
+
+/* Each zone's name sits against the wall, so the two read as the sides it divides. */
+.md-typeset .pp-flow__side:first-child .pp-flow__zone {
+  text-align: right;
+}
+
+.md-typeset .pp-flow__line b {
+  color: var(--md-default-fg-color);
+  font-weight: 600;
+}
+
+.md-typeset .pp-flow__wall {
+  flex: none;
+  border-left: 3px solid var(--md-primary-fg-color);
+}
+
+/* Where the line doesn't fit across, a phone's column, the zones stack, outside over inside, and the wall lies
+   between them. The longer half, 35 characters, shrinks with a column narrower than about 330px, so it never runs
+   past the edge. */
+@container (width < 36em) {
+  .md-typeset .pp-flow__diagram {
+    flex-direction: column;
+    font-size: min(0.75rem, 4.5cqi);
+  }
+
+  .md-typeset .pp-flow__zone {
+    padding: 0;
+  }
+
+  .md-typeset .pp-flow__side:first-child .pp-flow__zone {
+    text-align: left;
+  }
+
+  .md-typeset .pp-flow__wall {
+    margin: 0.5em 0;
+    border-top: 3px solid var(--md-primary-fg-color);
+    border-left: 0;
+  }
+}
+
 /* The home page's lede, a step up from the reading text and close under the title it finishes, where bold reading
    text barely told it from the intro under it, and the title's own margin set it off like a section. */
 .md-typeset h1:has(+ .pp-lede) {
@@ -436,19 +530,22 @@ body {
   line-height: 1.45;
 }
 
-/* The home page, the one page with a lede, has no edit or view-source button: on a phone the two pushed its title onto
-   a second line, and an index has little to edit from there. */
-.md-content__inner:has(.pp-lede) > .md-content__button {
+/* The home page, whose lede alone is pp-home, has no edit or view-source button: on a phone the two pushed its title
+   onto a second line, and an index has little to edit from there. Other pages with a lede, as the Quick Start, keep
+   theirs. */
+.md-content__inner:has(.pp-home) > .md-content__button {
   display: none;
 }
 
 /* The ways on, the home page's and each Next Steps list's: one list, a row each, the whole row its link, in the
    dashboard's rows rather than the theme's cards. The link is the row's name; the text under it says where it goes. */
+/* Its lines are the dashboard's line, the h2 rules' color, where the theme's lightest gray left the rows' edges at
+   1.12:1, barely there. */
 .md-typeset .pp-ways > ul {
   max-width: 27rem;
   margin: 1em 0;
   padding: 0;
-  border: 1px solid var(--md-default-fg-color--lightest);
+  border: 1px solid var(--pp-line);
   list-style: none;
 }
 
@@ -459,7 +556,7 @@ body {
 }
 
 .md-typeset .pp-ways > ul > li + li {
-  border-top: 1px solid var(--md-default-fg-color--lightest);
+  border-top: 1px solid var(--pp-line);
 }
 
 .md-typeset .pp-ways > ul > li > p {

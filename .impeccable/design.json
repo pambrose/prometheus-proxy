@@ -1,113 +1,126 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-15T03:01:13Z",
+  "generatedAt": "2026-11-28T20:09:55Z",
   "title": "Design System: prometheus-proxy Dashboard",
   "extensions": {
     "colorMeta": {
-      "accent": {
-        "role": "primary",
-        "displayName": "Burnt Orange",
-        "canonical": "#c8461f",
-        "dark": "#ff7043",
-        "note": "Used in exactly two places: focus-visible outlines and the 3px left edge of the current row. Never fills a surface.",
+      "bg": {
+        "role": "neutral",
+        "displayName": "Cold Paper",
+        "canonical": "#f2f5f8",
+        "dark": "#0d1015",
+        "note": "The page ground, slightly darker than the reading plane in light mode so panels sit forward on it; the screens page's stage, behind its panes.",
         "tonalRamp": [
-          "oklch(0.15 0.06 40)",
-          "oklch(0.26 0.10 40)",
-          "oklch(0.37 0.14 40)",
-          "oklch(0.48 0.16 40)",
-          "oklch(0.59 0.17 40)",
-          "oklch(0.70 0.15 40)",
-          "oklch(0.81 0.10 40)",
-          "oklch(0.92 0.05 40)"
+          "oklch(0.15 0.005 248)",
+          "oklch(0.26 0.005 248)",
+          "oklch(0.38 0.005 248)",
+          "oklch(0.49 0.005 248)",
+          "oklch(0.61 0.005 248)",
+          "oklch(0.72 0.005 248)",
+          "oklch(0.84 0.005 248)",
+          "oklch(0.95 0.005 248)"
         ]
       },
-      "ok": {
-        "role": "tertiary",
-        "displayName": "Live Green",
-        "canonical": "#1a7a42",
-        "dark": "#3fb950",
-        "note": "Valid-agent LED, healthy beacon, 2xx pill text, healthy status counters. 4.71:1 on ok-soft, 5.38:1 on surface. Also the copy button's check after a copy succeeds. Also a successful scrape's dot in the path table's history strip.",
+      "surface": {
+        "role": "neutral",
+        "displayName": "Reading Plane",
+        "canonical": "#ffffff",
+        "dark": "#151a21",
+        "note": "Pure white. Where content that must be read carefully lives: the detail pane, the table body, the top bar, the Scrape Result and Column Guide strips, and the screens page's pane cards.",
         "tonalRamp": [
-          "oklch(0.15 0.05 152)",
-          "oklch(0.26 0.08 152)",
-          "oklch(0.37 0.11 152)",
-          "oklch(0.48 0.13 152)",
-          "oklch(0.59 0.14 152)",
-          "oklch(0.70 0.13 152)",
-          "oklch(0.81 0.09 152)",
-          "oklch(0.92 0.05 152)"
+          "oklch(0.15 0.000 0)",
+          "oklch(0.26 0.000 0)",
+          "oklch(0.38 0.000 0)",
+          "oklch(0.49 0.000 0)",
+          "oklch(0.61 0.000 0)",
+          "oklch(0.72 0.000 0)",
+          "oklch(0.84 0.000 0)",
+          "oklch(0.95 0.000 0)"
         ]
       },
-      "ok-soft": {
-        "role": "tertiary",
-        "displayName": "Live Green Wash",
-        "canonical": "#e3f4ea",
-        "dark": "#12251a",
-        "note": "Backs the 2xx pill and nothing else. Never a row or region background."
-      },
-      "warn": {
-        "role": "tertiary",
-        "displayName": "Drift Amber",
-        "canonical": "#8a5d08",
-        "dark": "#d29922",
-        "note": "True-but-not-yet-failing conditions: the 'failed over' tag, counters near threshold. Has no LED form. 5.07:1 on warn-soft, 5.75:1 on surface.",
+      "surface-2": {
+        "role": "neutral",
+        "displayName": "Recessed Plane",
+        "canonical": "#e9edf2",
+        "dark": "#1c222b",
+        "note": "The agent list, section headers, sticky table headers, and the search strip; structurally behind the reading plane. The binding ground for contrast. Also the bordered controls' hover ground.",
         "tonalRamp": [
-          "oklch(0.15 0.04 70)",
-          "oklch(0.26 0.07 70)",
-          "oklch(0.37 0.10 70)",
-          "oklch(0.48 0.11 70)",
-          "oklch(0.59 0.12 70)",
-          "oklch(0.70 0.12 70)",
-          "oklch(0.81 0.09 70)",
-          "oklch(0.92 0.05 70)"
+          "oklch(0.15 0.008 254)",
+          "oklch(0.26 0.008 254)",
+          "oklch(0.38 0.008 254)",
+          "oklch(0.49 0.008 254)",
+          "oklch(0.61 0.008 254)",
+          "oklch(0.72 0.008 254)",
+          "oklch(0.84 0.008 254)",
+          "oklch(0.95 0.008 254)"
         ]
       },
-      "warn-soft": {
-        "role": "tertiary",
-        "displayName": "Drift Amber Wash",
-        "canonical": "#f9f0da",
-        "dark": "#2a2110",
-        "note": "Backs the 'failed over' tag only."
-      },
-      "crit": {
-        "role": "tertiary",
-        "displayName": "Fault Red",
-        "canonical": "#c02a20",
-        "dark": "#f85149",
-        "note": "Invalid-agent LED, disconnected beacon, non-2xx pill, 'gone' tag, departed rows, disconnected empty state. Also the copy button's cross after a copy fails. Also a failed scrape's dot in the path table's history strip.",
+      "surface-3": {
+        "role": "neutral",
+        "displayName": "Pressed Plane",
+        "canonical": "#dde3ea",
+        "dark": "#242c37",
+        "note": "The furthest step from the reading plane: row and tab hover, and neutral tag backgrounds. ink-3 falls under 4.5:1 here (4.18:1), so a hovered row's ink-3 line and a hovered tab's icon step up to ink-2.",
         "tonalRamp": [
-          "oklch(0.15 0.07 28)",
-          "oklch(0.26 0.11 28)",
-          "oklch(0.37 0.16 28)",
-          "oklch(0.48 0.19 28)",
-          "oklch(0.59 0.19 28)",
-          "oklch(0.70 0.16 28)",
-          "oklch(0.81 0.11 28)",
-          "oklch(0.92 0.05 28)"
+          "oklch(0.15 0.012 252)",
+          "oklch(0.26 0.012 252)",
+          "oklch(0.38 0.012 252)",
+          "oklch(0.49 0.012 252)",
+          "oklch(0.61 0.012 252)",
+          "oklch(0.72 0.012 252)",
+          "oklch(0.84 0.012 252)",
+          "oklch(0.95 0.012 252)"
         ]
       },
-      "crit-soft": {
-        "role": "tertiary",
-        "displayName": "Fault Red Wash",
-        "canonical": "#fbe6e4",
-        "dark": "#2d1512",
-        "note": "Backs non-2xx pills and the 'gone' tag."
+      "line": {
+        "role": "neutral",
+        "displayName": "Structural Rule",
+        "canonical": "#cfd7e0",
+        "dark": "#2b333f",
+        "note": "1px hairlines that separate regions (bar from body, list from detail); also the bordered controls' quiet border, the More menu's edge, and the History Strip's slots still to come.",
+        "tonalRamp": [
+          "oklch(0.15 0.015 251)",
+          "oklch(0.26 0.015 251)",
+          "oklch(0.38 0.015 251)",
+          "oklch(0.49 0.015 251)",
+          "oklch(0.61 0.015 251)",
+          "oklch(0.72 0.015 251)",
+          "oklch(0.84 0.015 251)",
+          "oklch(0.95 0.015 251)"
+        ]
+      },
+      "line-soft": {
+        "role": "neutral",
+        "displayName": "Soft Rule",
+        "canonical": "#e3e9ef",
+        "dark": "#212934",
+        "note": "1px hairlines that separate rows within a region. Always lower contrast than line, so region boundaries read before row boundaries.",
+        "tonalRamp": [
+          "oklch(0.15 0.010 248)",
+          "oklch(0.26 0.010 248)",
+          "oklch(0.38 0.010 248)",
+          "oklch(0.49 0.010 248)",
+          "oklch(0.61 0.010 248)",
+          "oklch(0.72 0.010 248)",
+          "oklch(0.84 0.010 248)",
+          "oklch(0.95 0.010 248)"
+        ]
       },
       "ink": {
         "role": "neutral",
         "displayName": "Ink",
         "canonical": "#131820",
         "dark": "#e7ebf1",
-        "note": "Primary text. Anchors the whole cool blue-grey neutral family — bg, surface, line and ink are all steps of this one ramp.",
+        "note": "Primary text: agent names, paths, table cells. Anchors the cool blue-grey neutral family. 17.81:1 on surface.",
         "tonalRamp": [
-          "oklch(0.15 0.020 255)",
-          "oklch(0.26 0.020 255)",
-          "oklch(0.37 0.018 255)",
-          "oklch(0.48 0.016 255)",
-          "oklch(0.59 0.014 255)",
-          "oklch(0.70 0.012 255)",
-          "oklch(0.81 0.010 255)",
-          "oklch(0.92 0.008 255)"
+          "oklch(0.15 0.018 260)",
+          "oklch(0.26 0.018 260)",
+          "oklch(0.38 0.018 260)",
+          "oklch(0.49 0.018 260)",
+          "oklch(0.61 0.018 260)",
+          "oklch(0.72 0.018 260)",
+          "oklch(0.84 0.018 260)",
+          "oklch(0.95 0.018 260)"
         ]
       },
       "ink-2": {
@@ -115,74 +128,443 @@
         "displayName": "Ink Secondary",
         "canonical": "#48525f",
         "dark": "#a4aebc",
-        "note": "Neutral tag text. Used sparingly."
+        "note": "Neutral tag text, used sparingly; also a tab's name at rest, the Problems only label, the Column Guide's button and explanations, the bar's end glyphs and Screens link, and the step-up for ink-3 on a hovered surface-3 (6.14:1 light, 6.28:1 dark).",
+        "tonalRamp": [
+          "oklch(0.15 0.025 255)",
+          "oklch(0.26 0.025 255)",
+          "oklch(0.38 0.025 255)",
+          "oklch(0.49 0.025 255)",
+          "oklch(0.61 0.025 255)",
+          "oklch(0.72 0.025 255)",
+          "oklch(0.84 0.025 255)",
+          "oklch(0.95 0.024 255)"
+        ]
       },
       "ink-3": {
         "role": "neutral",
         "displayName": "Ink Tertiary",
         "canonical": "#626b77",
         "dark": "#858f9d",
-        "note": "Metadata, timestamps, hostnames, engraved labels, dimmed table columns, empty-state copy. Measured 4.59:1 on surface-2 and 5.40:1 on surface (light); 4.88:1 / 5.37:1 dark. surface-2 is the binding ground -- it sits under every table and section header and is a full tonal step tighter than the reading plane."
+        "note": "Metadata, timestamps, hostnames, micro-labels, dimmed table columns, empty-state copy, and a tab's icon at rest. Measured 4.59:1 on surface-2 (the binding case) and 5.40:1 on surface in light; 4.88:1 / 5.37:1 in dark. Never let it drift lighter.",
+        "tonalRamp": [
+          "oklch(0.15 0.022 256)",
+          "oklch(0.26 0.022 256)",
+          "oklch(0.38 0.022 256)",
+          "oklch(0.49 0.022 256)",
+          "oklch(0.61 0.022 256)",
+          "oklch(0.72 0.022 256)",
+          "oklch(0.84 0.022 256)",
+          "oklch(0.95 0.022 256)"
+        ]
       },
-      "bg": {
-        "role": "neutral",
-        "displayName": "Cold Paper",
-        "canonical": "#f2f5f8",
-        "dark": "#0d1015",
-        "note": "Page ground. Sits just behind the reading plane in light mode; the darkest value in dark mode."
+      "accent": {
+        "role": "primary",
+        "displayName": "Burnt Orange",
+        "canonical": "#c8461f",
+        "dark": "#ff7043",
+        "note": "The only warm hue on the surface, and deliberately the rarest. It draws the edge of the current item (the selected row's 2px left edge and the 2px line along the current tab's bottom) and the 2px focus-visible outline. That is the complete list: it never fills a surface. The Login Page, the system's one deliberate exception, fills its Log in button with it (white text, 4.83:1). Against surface it measures 4.83:1 as an edge, 4.10:1 against surface-2.",
+        "tonalRamp": [
+          "oklch(0.15 0.051 36)",
+          "oklch(0.26 0.090 36)",
+          "oklch(0.38 0.128 36)",
+          "oklch(0.49 0.167 36)",
+          "oklch(0.61 0.173 36)",
+          "oklch(0.72 0.173 36)",
+          "oklch(0.84 0.093 36)",
+          "oklch(0.95 0.026 36)"
+        ]
       },
-      "surface": {
-        "role": "neutral",
-        "displayName": "Reading Plane",
-        "canonical": "#ffffff",
-        "dark": "#151a21",
-        "note": "Where content is read carefully: detail pane, table body, top bar."
+      "ok": {
+        "role": "tertiary",
+        "displayName": "Live Green",
+        "canonical": "#1a7a42",
+        "dark": "#3fb950",
+        "note": "A valid agent's LED, the healthy connection beacon, 2xx scrape pills, a successful scrape's dot in a history strip, and healthy status counters; also the Copy Button's check after a copy, a registered path's LED on the agent's dashboard, and an answering screen's dot on the screens page. 4.71:1 on ok-soft, 5.38:1 on surface.",
+        "tonalRamp": [
+          "oklch(0.15 0.039 152)",
+          "oklch(0.26 0.069 152)",
+          "oklch(0.38 0.099 152)",
+          "oklch(0.49 0.123 152)",
+          "oklch(0.61 0.123 152)",
+          "oklch(0.72 0.123 152)",
+          "oklch(0.84 0.123 152)",
+          "oklch(0.95 0.081 152)"
+        ]
       },
-      "surface-2": {
-        "role": "neutral",
-        "displayName": "Recessed Plane",
-        "canonical": "#e9edf2",
-        "dark": "#1c222b",
-        "note": "Agent list, section headers, sticky table headers. Always away from the reading plane in contrast."
+      "ok-soft": {
+        "role": "tertiary",
+        "displayName": "Live Green Wash",
+        "canonical": "#e3f4ea",
+        "dark": "#12251a",
+        "note": "Backs the 2xx Status Pill and nothing else (The Paired Status Rule). Never a row or region background.",
+        "tonalRamp": [
+          "oklch(0.15 0.022 160)",
+          "oklch(0.26 0.022 160)",
+          "oklch(0.38 0.022 160)",
+          "oklch(0.49 0.022 160)",
+          "oklch(0.61 0.022 160)",
+          "oklch(0.72 0.022 160)",
+          "oklch(0.84 0.022 160)",
+          "oklch(0.95 0.022 160)"
+        ]
       },
-      "surface-3": {
-        "role": "neutral",
-        "displayName": "Pressed Plane",
-        "canonical": "#dde3ea",
-        "dark": "#242c37",
-        "note": "Furthest step from the reading plane: row hover, neutral tag fill, active nav pill."
+      "warn": {
+        "role": "tertiary",
+        "displayName": "Drift Amber",
+        "canonical": "#8a5d08",
+        "dark": "#d29922",
+        "note": "Conditions that are true but not yet failures: the failed over tag, a taken over event, the agent dashboard's retrying tag and connecting state, and internal counters approaching their threshold. Has no LED form: there is no amber dot in the system. 5.07:1 on warn-soft.",
+        "tonalRamp": [
+          "oklch(0.15 0.032 75)",
+          "oklch(0.26 0.056 75)",
+          "oklch(0.38 0.080 75)",
+          "oklch(0.49 0.104 75)",
+          "oklch(0.61 0.106 75)",
+          "oklch(0.72 0.106 75)",
+          "oklch(0.84 0.106 75)",
+          "oklch(0.95 0.041 75)"
+        ]
       },
-      "line": {
-        "role": "neutral",
-        "displayName": "Structural Rule",
-        "canonical": "#cfd7e0",
-        "dark": "#2b333f",
-        "note": "1px hairline between regions — bar from body, list from detail."
+      "warn-soft": {
+        "role": "tertiary",
+        "displayName": "Drift Amber Wash",
+        "canonical": "#f9f0da",
+        "dark": "#2a2110",
+        "note": "Backs the Warn Tag (failed over, taken over, retrying) only.",
+        "tonalRamp": [
+          "oklch(0.15 0.031 88)",
+          "oklch(0.26 0.031 88)",
+          "oklch(0.38 0.031 88)",
+          "oklch(0.49 0.031 88)",
+          "oklch(0.61 0.031 88)",
+          "oklch(0.72 0.031 88)",
+          "oklch(0.84 0.031 88)",
+          "oklch(0.95 0.031 88)"
+        ]
       },
-      "line-soft": {
+      "crit": {
+        "role": "tertiary",
+        "displayName": "Fault Red",
+        "canonical": "#c02a20",
+        "dark": "#f85149",
+        "note": "An invalid agent's LED, the disconnected beacon, non-2xx scrape pills, a failed scrape's dot in a history strip, the gone tag, departed table rows, the Activity Table's problem events, the failing and departed counts, the agent no longer connected empty state, a screen that isn't answering, and the Copy Button's cross after a copy fails. 4.88:1 on crit-soft, 5.84:1 on surface.",
+        "tonalRamp": [
+          "oklch(0.15 0.062 29)",
+          "oklch(0.26 0.108 29)",
+          "oklch(0.38 0.155 29)",
+          "oklch(0.49 0.188 29)",
+          "oklch(0.61 0.188 29)",
+          "oklch(0.72 0.173 29)",
+          "oklch(0.84 0.091 29)",
+          "oklch(0.95 0.025 29)"
+        ]
+      },
+      "crit-soft": {
+        "role": "tertiary",
+        "displayName": "Fault Red Wash",
+        "canonical": "#fbe6e4",
+        "dark": "#2d1512",
+        "note": "Backs non-2xx Status Pills and the Crit Tag (gone, rejected, refused, bad token, evicted, not scraped); on the Login Page, the wrong-login alert.",
+        "tonalRamp": [
+          "oklch(0.15 0.023 24)",
+          "oklch(0.26 0.023 24)",
+          "oklch(0.38 0.023 24)",
+          "oklch(0.49 0.023 24)",
+          "oklch(0.61 0.023 24)",
+          "oklch(0.72 0.023 24)",
+          "oklch(0.84 0.023 24)",
+          "oklch(0.95 0.023 24)"
+        ]
+      },
+      "bg-dark": {
         "role": "neutral",
-        "displayName": "Soft Rule",
-        "canonical": "#e3e9ef",
-        "dark": "#212934",
-        "note": "1px hairline between rows within a region. Always lower contrast than line, so structure resolves before content."
+        "displayName": "Cold Paper (dark)",
+        "canonical": "#0d1015",
+        "light": "#f2f5f8",
+        "note": "bg in dark mode: the darkest value in the system.",
+        "tonalRamp": [
+          "oklch(0.15 0.012 261)",
+          "oklch(0.26 0.012 261)",
+          "oklch(0.38 0.012 261)",
+          "oklch(0.49 0.012 261)",
+          "oklch(0.61 0.012 261)",
+          "oklch(0.72 0.012 261)",
+          "oklch(0.84 0.012 261)",
+          "oklch(0.95 0.012 261)"
+        ]
+      },
+      "surface-dark": {
+        "role": "neutral",
+        "displayName": "Reading Plane (dark)",
+        "canonical": "#151a21",
+        "light": "#ffffff",
+        "note": "surface in dark mode: near-black, the reading plane.",
+        "tonalRamp": [
+          "oklch(0.15 0.016 257)",
+          "oklch(0.26 0.016 257)",
+          "oklch(0.38 0.016 257)",
+          "oklch(0.49 0.016 257)",
+          "oklch(0.61 0.016 257)",
+          "oklch(0.72 0.016 257)",
+          "oklch(0.84 0.016 257)",
+          "oklch(0.95 0.016 257)"
+        ]
+      },
+      "surface-2-dark": {
+        "role": "neutral",
+        "displayName": "Recessed Plane (dark)",
+        "canonical": "#1c222b",
+        "light": "#e9edf2",
+        "note": "surface-2 in dark mode: lighter than the reading plane, away from it in contrast (The Reading Plane Rule).",
+        "tonalRamp": [
+          "oklch(0.15 0.019 258)",
+          "oklch(0.26 0.019 258)",
+          "oklch(0.38 0.019 258)",
+          "oklch(0.49 0.019 258)",
+          "oklch(0.61 0.019 258)",
+          "oklch(0.72 0.019 258)",
+          "oklch(0.84 0.019 258)",
+          "oklch(0.95 0.019 258)"
+        ]
+      },
+      "surface-3-dark": {
+        "role": "neutral",
+        "displayName": "Pressed Plane (dark)",
+        "canonical": "#242c37",
+        "light": "#dde3ea",
+        "note": "surface-3 in dark mode: the furthest step from the reading plane.",
+        "tonalRamp": [
+          "oklch(0.15 0.023 256)",
+          "oklch(0.26 0.023 256)",
+          "oklch(0.38 0.023 256)",
+          "oklch(0.49 0.023 256)",
+          "oklch(0.61 0.023 256)",
+          "oklch(0.72 0.023 256)",
+          "oklch(0.84 0.023 256)",
+          "oklch(0.95 0.023 256)"
+        ]
+      },
+      "line-dark": {
+        "role": "neutral",
+        "displayName": "Structural Rule (dark)",
+        "canonical": "#2b333f",
+        "light": "#cfd7e0",
+        "note": "line in dark mode: 1px hairlines between regions.",
+        "tonalRamp": [
+          "oklch(0.15 0.024 258)",
+          "oklch(0.26 0.024 258)",
+          "oklch(0.38 0.024 258)",
+          "oklch(0.49 0.024 258)",
+          "oklch(0.61 0.024 258)",
+          "oklch(0.72 0.024 258)",
+          "oklch(0.84 0.024 258)",
+          "oklch(0.95 0.024 258)"
+        ]
+      },
+      "line-soft-dark": {
+        "role": "neutral",
+        "displayName": "Soft Rule (dark)",
+        "canonical": "#212934",
+        "light": "#e3e9ef",
+        "note": "line-soft in dark mode: 1px hairlines between rows within a region.",
+        "tonalRamp": [
+          "oklch(0.15 0.023 256)",
+          "oklch(0.26 0.023 256)",
+          "oklch(0.38 0.023 256)",
+          "oklch(0.49 0.023 256)",
+          "oklch(0.61 0.023 256)",
+          "oklch(0.72 0.023 256)",
+          "oklch(0.84 0.023 256)",
+          "oklch(0.95 0.023 256)"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Ink (dark)",
+        "canonical": "#e7ebf1",
+        "light": "#131820",
+        "note": "ink in dark mode: primary text. 14.61:1 on surface.",
+        "tonalRamp": [
+          "oklch(0.15 0.009 258)",
+          "oklch(0.26 0.009 258)",
+          "oklch(0.38 0.009 258)",
+          "oklch(0.49 0.009 258)",
+          "oklch(0.61 0.009 258)",
+          "oklch(0.72 0.009 258)",
+          "oklch(0.84 0.009 258)",
+          "oklch(0.95 0.009 258)"
+        ]
+      },
+      "ink-2-dark": {
+        "role": "neutral",
+        "displayName": "Ink Secondary (dark)",
+        "canonical": "#a4aebc",
+        "light": "#48525f",
+        "note": "ink-2 in dark mode.",
+        "tonalRamp": [
+          "oklch(0.15 0.023 257)",
+          "oklch(0.26 0.023 257)",
+          "oklch(0.38 0.023 257)",
+          "oklch(0.49 0.023 257)",
+          "oklch(0.61 0.023 257)",
+          "oklch(0.72 0.023 257)",
+          "oklch(0.84 0.023 257)",
+          "oklch(0.95 0.023 257)"
+        ]
+      },
+      "ink-3-dark": {
+        "role": "neutral",
+        "displayName": "Ink Tertiary (dark)",
+        "canonical": "#858f9d",
+        "light": "#626b77",
+        "note": "ink-3 in dark mode: 4.88:1 on surface-2, 5.37:1 on surface, 4.30:1 on a hovered surface-3 (where it steps up to ink-2).",
+        "tonalRamp": [
+          "oklch(0.15 0.024 257)",
+          "oklch(0.26 0.024 257)",
+          "oklch(0.38 0.024 257)",
+          "oklch(0.49 0.024 257)",
+          "oklch(0.61 0.024 257)",
+          "oklch(0.72 0.024 257)",
+          "oklch(0.84 0.024 257)",
+          "oklch(0.95 0.024 257)"
+        ]
+      },
+      "accent-dark": {
+        "role": "primary",
+        "displayName": "Coral",
+        "canonical": "#ff7043",
+        "light": "#c8461f",
+        "note": "accent in dark mode: brightens to a coral, the one place the two themes differ in character rather than only in value; against black it reads as a lit filament rather than as rust. 6.37:1 as an edge on surface, 5.83:1 on surface-2. On the Login Page's button its text is bg (6.94:1).",
+        "tonalRamp": [
+          "oklch(0.15 0.049 38)",
+          "oklch(0.26 0.087 38)",
+          "oklch(0.38 0.125 38)",
+          "oklch(0.49 0.162 38)",
+          "oklch(0.61 0.185 38)",
+          "oklch(0.72 0.177 38)",
+          "oklch(0.84 0.093 38)",
+          "oklch(0.95 0.026 38)"
+        ]
+      },
+      "ok-dark": {
+        "role": "tertiary",
+        "displayName": "Live Green (dark)",
+        "canonical": "#3fb950",
+        "light": "#1a7a42",
+        "note": "ok re-picked for a dark ground, not algorithmically dimmed. 6.33:1 on ok-soft, 6.88:1 on surface.",
+        "tonalRamp": [
+          "oklch(0.15 0.046 146)",
+          "oklch(0.26 0.082 146)",
+          "oklch(0.38 0.117 146)",
+          "oklch(0.49 0.152 146)",
+          "oklch(0.61 0.181 146)",
+          "oklch(0.72 0.181 146)",
+          "oklch(0.84 0.181 146)",
+          "oklch(0.95 0.088 146)"
+        ]
+      },
+      "ok-soft-dark": {
+        "role": "tertiary",
+        "displayName": "Live Green Wash (dark)",
+        "canonical": "#12251a",
+        "light": "#e3f4ea",
+        "note": "ok-soft in dark mode; backs the 2xx pill only.",
+        "tonalRamp": [
+          "oklch(0.15 0.033 157)",
+          "oklch(0.26 0.033 157)",
+          "oklch(0.38 0.033 157)",
+          "oklch(0.49 0.033 157)",
+          "oklch(0.61 0.033 157)",
+          "oklch(0.72 0.033 157)",
+          "oklch(0.84 0.033 157)",
+          "oklch(0.95 0.033 157)"
+        ]
+      },
+      "warn-dark": {
+        "role": "tertiary",
+        "displayName": "Drift Amber (dark)",
+        "canonical": "#d29922",
+        "light": "#8a5d08",
+        "note": "warn re-picked for a dark ground; still no LED form. 6.29:1 on warn-soft.",
+        "tonalRamp": [
+          "oklch(0.15 0.031 80)",
+          "oklch(0.26 0.055 80)",
+          "oklch(0.38 0.078 80)",
+          "oklch(0.49 0.102 80)",
+          "oklch(0.61 0.126 80)",
+          "oklch(0.72 0.140 80)",
+          "oklch(0.84 0.140 80)",
+          "oklch(0.95 0.046 80)"
+        ]
+      },
+      "warn-soft-dark": {
+        "role": "tertiary",
+        "displayName": "Drift Amber Wash (dark)",
+        "canonical": "#2a2110",
+        "light": "#f9f0da",
+        "note": "warn-soft in dark mode; backs the Warn Tag only.",
+        "tonalRamp": [
+          "oklch(0.15 0.031 82)",
+          "oklch(0.26 0.032 82)",
+          "oklch(0.38 0.032 82)",
+          "oklch(0.49 0.032 82)",
+          "oklch(0.61 0.032 82)",
+          "oklch(0.72 0.032 82)",
+          "oklch(0.84 0.032 82)",
+          "oklch(0.95 0.032 82)"
+        ]
+      },
+      "crit-dark": {
+        "role": "tertiary",
+        "displayName": "Fault Red (dark)",
+        "canonical": "#f85149",
+        "light": "#c02a20",
+        "note": "crit re-picked for a dark ground. 5.10:1 on crit-soft, 5.21:1 on surface.",
+        "tonalRamp": [
+          "oklch(0.15 0.061 27)",
+          "oklch(0.26 0.108 27)",
+          "oklch(0.38 0.154 27)",
+          "oklch(0.49 0.201 27)",
+          "oklch(0.61 0.205 27)",
+          "oklch(0.72 0.173 27)",
+          "oklch(0.84 0.091 27)",
+          "oklch(0.95 0.025 27)"
+        ]
+      },
+      "crit-soft-dark": {
+        "role": "tertiary",
+        "displayName": "Fault Red Wash (dark)",
+        "canonical": "#2d1512",
+        "light": "#fbe6e4",
+        "note": "crit-soft in dark mode; backs non-2xx pills and the Crit Tag only.",
+        "tonalRamp": [
+          "oklch(0.15 0.040 28)",
+          "oklch(0.26 0.040 28)",
+          "oklch(0.38 0.040 28)",
+          "oklch(0.49 0.040 28)",
+          "oklch(0.61 0.040 28)",
+          "oklch(0.72 0.040 28)",
+          "oklch(0.84 0.040 28)",
+          "oklch(0.95 0.025 28)"
+        ]
       }
     },
     "typographyMeta": {
       "title": {
         "displayName": "Title",
-        "purpose": "The agent name in the detail hero. The largest text on the surface; weight 640 sits deliberately between regular and bold."
+        "purpose": "The agent name in the detail hero, the single largest text on the surface. Weight 640 sits between SF Mono's regular and bold; Menlo and Consolas have only a regular and a bold, so outside Safari it draws as their bold."
       },
       "body": {
         "displayName": "Body",
-        "purpose": "The base. Agent names, paths, table cells, kv labels — nearly everything."
+        "purpose": "The base: agent names in the list, paths, table cells, kv labels. Nearly everything."
       },
       "body-emphasis": {
         "displayName": "Body Emphasis",
-        "purpose": "Brand mark and active nav link. Weight carries the difference, not size."
+        "purpose": "The brand mark and the current tab. Weight, not size, carries the difference."
       },
       "meta": {
         "displayName": "Meta",
-        "purpose": "Hero metadata strip, failover line, status bar, and the second line of an agent row. One role: an earlier 11px step for the agent row did the same job half a pixel apart."
+        "purpose": "The hero metadata strip, failover line, status bar, and the second line of an agent row (address · N paths), in ink-3. One role, not two: an earlier 11px step did the same job half a pixel apart."
       },
       "badge": {
         "displayName": "Badge",
@@ -190,11 +572,11 @@
       },
       "label": {
         "displayName": "Engraved Label",
-        "purpose": "Section, list, and table column headers. Uppercase at 0.09em — letterspacing does the work a rule or heavier weight would otherwise do."
+        "purpose": "Section headers, list headers, table column headers, and the Column Guide's names for them: uppercase at 0.09em in ink-3. The letterspacing does the work a rule or a heavier weight would otherwise do."
       },
       "micro": {
         "displayName": "Micro",
-        "purpose": "Tag text only. Shares the Label size but stays 400-weight, mixed case, normal spacing — a tag reports a fact about one row, not a column heading."
+        "purpose": "Tag text only (consolidated, failed over, gone). Shares the Label size but stays 400-weight, mixed case, normal spacing: a tag reports a fact about one row, not a column heading."
       }
     },
     "shadows": [],
@@ -202,146 +584,132 @@
       {
         "name": "beacon-pulse",
         "value": "pulse 2.4s ease-out infinite",
-        "purpose": "Healthy connection beacon. Fades between full and 40% opacity — slow enough to read as breathing rather than flashing."
+        "purpose": "Live connection beacon: the ok dot fades between full and 40% opacity. Slow enough to read as breathing rather than flashing."
       },
       {
         "name": "beacon-blink",
         "value": "blink 1s steps(2, start) infinite",
-        "purpose": "Disconnected beacon. Snaps between full and 25% opacity; steps(2) prevents any fade, so it reads as effort rather than decay."
+        "purpose": "Reconnecting beacon: the crit dot between full and 25% opacity. The steps(2) timing makes it snap rather than fade."
       },
       {
         "name": "reduced-motion",
         "value": "@media (prefers-reduced-motion: reduce) { animation: none }",
-        "purpose": "Both beacon animations disable. Color and label still carry the full signal."
+        "purpose": "Both beacon animations set to none. Color and label still carry the full signal, so nothing is lost."
       },
       {
         "name": "no-transition",
         "value": "none",
-        "purpose": "The system defines zero CSS transitions. Hover, selection, and live swaps land instantly — an assertion that nothing is being waited on."
-      },
-      {
-        "name": "ws-reconnect-backoff",
-        "value": "htmx-config ws: reconnectDelay 500, reconnectMaxDelay 2000, reconnectJitter 0.125 (500ms, 1s, then 2s ± 250ms)",
-        "purpose": "Not CSS, but a felt-timing decision: caps htmx 4's hx-ws backoff (500ms doubling to 60s) so a LAN dashboard recovers in ~2s instead of sitting dead after the proxy is already back."
+        "purpose": "No CSS transitions anywhere. Hover, selection, and live swaps land instantly: the interface asserts that nothing is being waited on (The Still Interface Rule)."
       }
     ],
     "breakpoints": [
       {
         "name": "stack",
-        "value": "720px"
+        "value": "720px",
+        "purpose": "The one width breakpoint. Below it the master–detail grid collapses to one column, the tabs take the top bar's last row, and the screens page's Split stacks its panes."
       },
       {
         "name": "touch",
-        "value": "(pointer: coarse)"
+        "value": "(pointer: coarse)",
+        "purpose": "The one input-mode breakpoint. Tabs grow to 44px tall, and the bar's buttons, the screens page's buttons, and the More menu's search and entries to 46px, on touch devices only."
       }
     ]
   },
   "components": [
     {
+      "name": "Navigation Tab",
+      "kind": "nav",
+      "refersTo": "nav-tab",
+      "description": "Underlined tabs, as a code host's are, one per layout (Agents, Paths, Activity, Settings on the proxy's dashboard). Each is a borderless link, its 14px icon in ink-3 7px before its name in ink-2. Hover lays a surface-3 ground with 6px corners; the current tab has no ground, an ink name at weight 600, and a 2px accent line along the bar's floor that covers the rule beneath it. Focus is inside the tab. Real navigation in a <nav>, not ARIA tabs; Left and Right open the previous or next layout.",
+      "html": "<div class=\"ds-tabbar\"><nav class=\"ds-nav\" aria-label=\"Layouts\"><a href=\"#\" class=\"ds-tab\"><svg class=\"ds-tab-icon\" viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"2.25\" y=\"2.25\" width=\"11.5\" height=\"4.75\" rx=\"1\"/><rect x=\"2.25\" y=\"9\" width=\"11.5\" height=\"4.75\" rx=\"1\"/><path d=\"M5 4.625h.01M5 11.375h.01\"/></svg>Agents</a><a href=\"#\" class=\"ds-tab\" aria-current=\"page\"><svg class=\"ds-tab-icon\" viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"4\" cy=\"12\" r=\"1.75\"/><circle cx=\"12\" cy=\"4\" r=\"1.75\"/><path d=\"M5.75 12H10a2 2 0 0 0 0-4H6a2 2 0 0 1 0-4h4.25\"/></svg>Paths</a><a href=\"#\" class=\"ds-tab\"><svg class=\"ds-tab-icon\" viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M1.75 8h2.5l2-4.5 3.5 9 2-4.5h2.5\"/></svg>Activity</a><a href=\"#\" class=\"ds-tab\"><svg class=\"ds-tab-icon\" viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"2\"/><path d=\"M6.9 1.75h2.2l.35 1.8 1.3.75 1.75-.6 1.1 1.9-1.4 1.2v1.5l1.4 1.2-1.1 1.9-1.75-.6-1.3.75-.35 1.8H6.9l-.35-1.8-1.3-.75-1.75.6-1.1-1.9 1.4-1.2V7.25l-1.4-1.2 1.1-1.9 1.75.6 1.3-.75z\"/></svg>Settings</a></nav></div>",
+      "css": ".ds-tabbar { --surface:#ffffff; --surface-3:#dde3ea; --line:#cfd7e0; --ink:#131820; --ink-2:#48525f; --ink-3:#626b77; --accent:#c8461f; display:flex; align-items:flex-end; padding:8px 15px 0; background:var(--surface); border-bottom:1px solid var(--line); font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:12.5px; line-height:1.5; } @media (prefers-color-scheme: dark) { .ds-tabbar { --surface:#151a21; --surface-3:#242c37; --line:#2b333f; --ink:#e7ebf1; --ink-2:#a4aebc; --ink-3:#858f9d; --accent:#ff7043; } } .ds-nav { display:flex; align-items:flex-end; gap:6px; margin-bottom:-1px; } .ds-tab { position:relative; display:inline-flex; align-items:center; gap:7px; height:26px; margin-bottom:7px; padding:0 8px; color:var(--ink-2); text-decoration:none; border-radius:6px; } .ds-tab-icon { flex:none; color:var(--ink-3); } .ds-tab:hover { background-color:var(--surface-3); color:var(--ink); } .ds-tab:hover .ds-tab-icon { color:var(--ink-2); } .ds-tab:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; } .ds-tab[aria-current=\"page\"] { color:var(--ink); font-weight:600; } .ds-tab[aria-current=\"page\"]::after { content:\"\"; position:absolute; left:0; right:0; bottom:-7px; height:2px; background:var(--accent); } @media (pointer: coarse) { .ds-tab { height:44px; } }"
+    },
+    {
       "name": "Agent Row Item",
       "kind": "custom",
       "refersTo": "row-item",
-      "description": "Full-width list row rendered as a real button, so it is keyboard-operable by construction. Shown at rest and in the current state. Each row's id is built from its agent id, so htmx gives focus back after a push replaces the list. When the agent registered as an auth identity, a neutral tag after its name says which.",
-      "html": "<div class=\"ds-rows\"><button class=\"ds-row\"><span><span class=\"ds-led ds-led-ok\"></span>agent-us-east-1</span><span class=\"ds-row-sub\">10.4.2.19:41022 &middot; 6 paths</span></button><button class=\"ds-row\" aria-current=\"true\"><span><span class=\"ds-led ds-led-ok\"></span>agent-eu-west-2</span><span class=\"ds-row-sub\">10.9.1.7:52880 &middot; 3 paths</span></button><button class=\"ds-row\"><span><span class=\"ds-led ds-led-crit\"></span>(registering&hellip;)</span><span class=\"ds-row-sub\">10.4.2.31:38104 &middot; 0 paths</span></button></div>",
-      "css": ".ds-rows { --surface:#fff; --surface-2:#e9edf2; --surface-3:#dde3ea; --line-soft:#e3e9ef; --ink:#131820; --ink-3:#626b77; --accent:#c8461f; --ok:#1a7a42; --crit:#c02a20; --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; background:var(--surface-2); width:262px; font-family:var(--mono); font-size:12.5px; line-height:1.5; } @media (prefers-color-scheme: dark) { .ds-rows { --surface:#151a21; --surface-2:#1c222b; --surface-3:#242c37; --line-soft:#212934; --ink:#e7ebf1; --ink-3:#858f9d; --accent:#ff7043; --ok:#3fb950; --crit:#f85149; } } .ds-row { display:block; width:100%; text-align:left; font:inherit; cursor:pointer; background:none; border:0; border-bottom:1px solid var(--line-soft); border-left:3px solid transparent; padding:10px 15px; color:var(--ink); } .ds-row:hover { background:var(--surface-3); } .ds-row:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; } .ds-row[aria-current=\"true\"] { background:var(--surface); border-left-color:var(--accent); } .ds-row-sub { display:block; color:var(--ink-3); font-size:11.5px; margin-top:2px; } .ds-led { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:7px; } .ds-led-ok { background:var(--ok); } .ds-led-crit { background:var(--crit); }"
+      "description": "The agent list's full-width row, a real <button>, under the list's engraved header with its bare count. Two lines: an LED and the agent name, then a neutral tag naming its identity when it registered as one; and address · N paths in Meta/ink-3. Hover steps to surface-3 (the address line steps up to ink-2); the current row lifts to surface with a 2px accent left edge, marked aria-current. Focus sits inside the row.",
+      "html": "<div class=\"ds-list\"><div class=\"ds-list-head\"><span>Agents</span><span>3</span></div><button type=\"button\" class=\"ds-row\"><span><span class=\"ds-led ds-led-ok\"></span>orders-agent<span class=\"ds-tag\">team-orders</span></span><span class=\"ds-host\">10.4.2.19:41022 &middot; 6 paths</span></button><button type=\"button\" class=\"ds-row\" aria-current=\"true\"><span><span class=\"ds-led ds-led-ok\"></span>payments-agent</span><span class=\"ds-host\">10.9.1.7:52880 &middot; 3 paths</span></button><button type=\"button\" class=\"ds-row\"><span><span class=\"ds-led ds-led-crit\"></span>search-agent</span><span class=\"ds-host\">10.4.2.31:38104 &middot; 0 paths</span></button></div>",
+      "css": ".ds-list { --surface:#ffffff; --surface-2:#e9edf2; --surface-3:#dde3ea; --line:#cfd7e0; --line-soft:#e3e9ef; --ink:#131820; --ink-2:#48525f; --ink-3:#626b77; --accent:#c8461f; --ok:#1a7a42; --crit:#c02a20; width:262px; background:var(--surface-2); border-right:1px solid var(--line); color:var(--ink); font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:12.5px; line-height:1.5; } @media (prefers-color-scheme: dark) { .ds-list { --surface:#151a21; --surface-2:#1c222b; --surface-3:#242c37; --line:#2b333f; --line-soft:#212934; --ink:#e7ebf1; --ink-2:#a4aebc; --ink-3:#858f9d; --accent:#ff7043; --ok:#3fb950; --crit:#f85149; } } .ds-list-head { display:flex; justify-content:space-between; padding:9px 15px; font-size:10px; letter-spacing:0.09em; text-transform:uppercase; color:var(--ink-3); font-weight:600; border-bottom:1px solid var(--line); background:var(--surface-2); } .ds-row { display:block; width:100%; text-align:left; font:inherit; cursor:pointer; background:none; border:0; border-bottom:1px solid var(--line-soft); border-left:2px solid transparent; padding:10px 15px 10px 16px; color:var(--ink); } .ds-row:hover { background:var(--surface-3); } .ds-row:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; } .ds-row[aria-current=\"true\"] { background:var(--surface); border-left-color:var(--accent); } .ds-host { display:block; color:var(--ink-3); font-size:11.5px; margin-top:2px; } .ds-row:hover .ds-host { color:var(--ink-2); } .ds-led { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:7px; } .ds-led-ok { background:var(--ok); } .ds-led-crit { background:var(--crit); } .ds-tag { font-size:10px; font-weight:400; line-height:1.5; background:var(--surface-3); color:var(--ink-2); padding:2px 7px; border-radius:20px; } .ds-tag-warn { background:var(--warn-soft); color:var(--warn); } .ds-tag-crit { background:var(--crit-soft); color:var(--crit); } .ds-row .ds-tag { margin-left:7px; }"
     },
     {
-      "name": "Status Pill — OK",
+      "name": "Status Pill",
       "kind": "chip",
       "refersTo": "pill-ok",
-      "description": "A 2xx scrape result. Renders the literal status code — never 'Success', never an icon.",
-      "html": "<span class=\"ds-pill-ok\">200</span>",
-      "css": ".ds-pill-ok { --ok:#1a7a42; --ok-soft:#e3f4ea; font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:10.5px; font-weight:600; line-height:1.5; padding:2px 7px; border-radius:20px; background:var(--ok-soft); color:var(--ok); } @media (prefers-color-scheme: dark) { .ds-pill-ok { --ok:#3fb950; --ok-soft:#12251a; } }"
-    },
-    {
-      "name": "Status Pill — Critical",
-      "kind": "chip",
-      "refersTo": "pill-crit",
-      "description": "Any non-2xx scrape result. The only other pill variant that exists.",
-      "html": "<span class=\"ds-pill-crit\">503</span>",
-      "css": ".ds-pill-crit { --crit:#c02a20; --crit-soft:#fbe6e4; font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:10.5px; font-weight:600; line-height:1.5; padding:2px 7px; border-radius:20px; background:var(--crit-soft); color:var(--crit); } @media (prefers-color-scheme: dark) { .ds-pill-crit { --crit:#f85149; --crit-soft:#2d1512; } }"
+      "description": "A scrape's literal status code on its soft status color, fully round, Badge type (600/10.5px). Two variants only: ok for 2xx, crit for everything else. Never \"Success\" or an icon.",
+      "html": "<span class=\"ds-pills\"><span class=\"ds-pill ds-pill-ok\">200</span><span class=\"ds-pill ds-pill-crit\">503</span></span>",
+      "css": ".ds-pills { --ok:#1a7a42; --ok-soft:#e3f4ea; --crit:#c02a20; --crit-soft:#fbe6e4; display:inline-flex; gap:10px; align-items:center; font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; } @media (prefers-color-scheme: dark) { .ds-pills { --ok:#3fb950; --ok-soft:#12251a; --crit:#f85149; --crit-soft:#2d1512; } } .ds-pill { font-size:10.5px; font-weight:600; line-height:1.5; padding:2px 7px; border-radius:20px; } .ds-pill-ok { background:var(--ok-soft); color:var(--ok); } .ds-pill-crit { background:var(--crit-soft); color:var(--crit); }"
     },
     {
       "name": "Tag",
       "kind": "chip",
       "refersTo": "tag",
-      "description": "Micro-type capsule in three variants: neutral (consolidated), warn (failed over), crit (gone). Deliberately not the uppercase Label treatment despite the shared 10px size. Warning is a tag here rather than an LED — see The No Amber Dot Rule.",
-      "html": "<span class=\"ds-tags\"><span class=\"ds-tag\">consolidated</span><span class=\"ds-tag ds-tag-warn\">failed over</span><span class=\"ds-tag ds-tag-crit\">gone</span></span>",
-      "css": ".ds-tags { --surface-3:#dde3ea; --ink-2:#48525f; --warn:#8a5d08; --warn-soft:#f9f0da; --crit:#c02a20; --crit-soft:#fbe6e4; display:inline-flex; gap:7px; align-items:center; } @media (prefers-color-scheme: dark) { .ds-tags { --surface-3:#242c37; --ink-2:#a4aebc; --warn:#d29922; --warn-soft:#2a2110; --crit:#f85149; --crit-soft:#2d1512; } } .ds-tag { font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:10px; font-weight:400; line-height:1.5; background:var(--surface-3); color:var(--ink-2); padding:2px 7px; border-radius:20px; } .ds-tag-warn { background:var(--warn-soft); color:var(--warn); } .ds-tag-crit { background:var(--crit-soft); color:var(--crit); }"
-    },
-    {
-      "name": "Connection Beacon",
-      "kind": "custom",
-      "refersTo": "led-ok",
-      "description": "The signature component and the only animated element in the system. Severity is carried by a change of tempo — calm 2.4s pulse when live, hard 1s stepped blink when reconnecting — alongside color and a swapped label. Both states shown.",
-      "html": "<div class=\"ds-beacons\"><span class=\"ds-conn\"><span class=\"ds-beacon\"></span>live</span><span class=\"ds-conn ds-conn-down\"><span class=\"ds-beacon\"></span>reconnecting&hellip;</span></div>",
-      "css": ".ds-beacons { --surface:#fff; --ok:#1a7a42; --crit:#c02a20; display:flex; gap:24px; align-items:center; background:var(--surface); padding:11px 15px; font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:11.5px; line-height:1.5; } @media (prefers-color-scheme: dark) { .ds-beacons { --surface:#151a21; --ok:#3fb950; --crit:#f85149; } } .ds-conn { display:inline-flex; align-items:center; gap:6px; color:var(--ok); } .ds-beacon { width:7px; height:7px; border-radius:50%; background:var(--ok); animation:ds-pulse 2.4s ease-out infinite; } .ds-conn-down { color:var(--crit); } .ds-conn-down .ds-beacon { background:var(--crit); animation:ds-blink 1s steps(2, start) infinite; } @keyframes ds-pulse { 0%{opacity:1} 70%{opacity:.4} 100%{opacity:1} } @keyframes ds-blink { 0%{opacity:1} 50%{opacity:.25} 100%{opacity:1} } @media (prefers-reduced-motion: reduce) { .ds-beacon, .ds-conn-down .ds-beacon { animation:none } }"
-    },
-    {
-      "name": "Section Header",
-      "kind": "custom",
-      "refersTo": "section-label",
-      "description": "Engraved micro-label with a bare count on the right. The count is never decorated — no pill, no parentheses, no unit noun.",
-      "html": "<div class=\"ds-section\"><span>Registered paths</span><span>6</span></div>",
-      "css": ".ds-section { --surface-2:#e9edf2; --line:#cfd7e0; --ink-3:#626b77; display:flex; justify-content:space-between; padding:9px 15px; font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:10px; letter-spacing:0.09em; text-transform:uppercase; color:var(--ink-3); font-weight:600; line-height:1.5; border-bottom:1px solid var(--line); background:var(--surface-2); } @media (prefers-color-scheme: dark) { .ds-section { --surface-2:#1c222b; --line:#2b333f; --ink-3:#858f9d; } }"
-    },
-    {
-      "name": "Key–Value Row",
-      "kind": "custom",
-      "refersTo": "kv-row",
-      "description": "The detail pane's rows: registered paths with their labels, and recent scrapes with a timestamp column and a status pill. A hovered row steps to surface-2, the same step the path table's rows take.",
-      "html": "<div class=\"ds-detail\"><div class=\"ds-section\"><span>Registered paths</span><span>2</span></div><div class=\"ds-kv\"><span class=\"ds-k\">/orders_metrics</span><span class=\"ds-v\">{\"job\": \"orders\", \"team\": \"commerce\"}</span></div><div class=\"ds-kv\"><span class=\"ds-k\">/shipping_metrics</span><span class=\"ds-v\">shared with 1 other agent(s)</span></div><div class=\"ds-section\"><span>Recent scrapes</span><span>2</span></div><div class=\"ds-kv\"><span class=\"ds-t\">14:22:07</span><span class=\"ds-k\">/orders_metrics</span><span class=\"ds-pill ds-pill-ok\">200</span><span class=\"ds-v\">27 ms · 432 chars · success</span></div><div class=\"ds-kv\"><span class=\"ds-t\">14:22:05</span><span class=\"ds-k\">/payments_metrics</span><span class=\"ds-pill ds-pill-crit\">500</span><span class=\"ds-v\">6 ms · 0 chars · upstream_error</span></div></div>",
-      "css": ".ds-detail { --surface:#fff; --surface-2:#e9edf2; --surface-3:#dde3ea; --line:#cfd7e0; --line-soft:#e3e9ef; --ink:#131820; --ink-3:#626b77; --accent:#c8461f; --ok:#1a7a42; --ok-soft:#e3f4ea; --crit:#c02a20; --crit-soft:#fbe6e4; background:var(--surface); color:var(--ink); font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:12.5px; line-height:1.5; } @media (prefers-color-scheme: dark) { .ds-detail { --surface:#151a21; --surface-2:#1c222b; --surface-3:#242c37; --line:#2b333f; --line-soft:#212934; --ink:#e7ebf1; --ink-3:#858f9d; --accent:#ff7043; --ok:#3fb950; --ok-soft:#12251a; --crit:#f85149; --crit-soft:#2d1512; } } .ds-section { display:flex; justify-content:space-between; padding:9px 15px; font-size:10px; letter-spacing:0.09em; text-transform:uppercase; color:var(--ink-3); font-weight:600; border-bottom:1px solid var(--line); background:var(--surface-2); } .ds-kv { display:flex; gap:10px; padding:7px 18px; border-bottom:1px solid var(--line-soft); align-items:center; } .ds-kv:hover { background:var(--surface-2); } .ds-k { min-width:220px; } .ds-v { color:var(--ink-3); } .ds-t { color:var(--ink-3); min-width:64px; } .ds-pill { font-size:10.5px; font-weight:600; padding:2px 7px; border-radius:20px; } .ds-pill-ok { background:var(--ok-soft); color:var(--ok); } .ds-pill-crit { background:var(--crit-soft); color:var(--crit); }"
+      "description": "Micro-type capsule (400/10px, mixed case), deliberately not the uppercase Label. Neutral (consolidated, an agent's identity), Warn (failed over, taken over), Crit (gone, and the Activity Table's problem events: rejected, refused, bad token, evicted). Warning is a tag, never a lamp (The No Amber Dot Rule).",
+      "html": "<span class=\"ds-tags\"><span class=\"ds-tag\">consolidated</span><span class=\"ds-tag ds-tag-warn\">failed over</span><span class=\"ds-tag ds-tag-warn\">taken over</span><span class=\"ds-tag ds-tag-crit\">gone</span><span class=\"ds-tag ds-tag-crit\">refused</span></span>",
+      "css": ".ds-tags { --surface-3:#dde3ea; --ink-2:#48525f; --warn:#8a5d08; --warn-soft:#f9f0da; --crit:#c02a20; --crit-soft:#fbe6e4; display:inline-flex; flex-wrap:wrap; gap:7px; align-items:center; font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; } @media (prefers-color-scheme: dark) { .ds-tags { --surface-3:#242c37; --ink-2:#a4aebc; --warn:#d29922; --warn-soft:#2a2110; --crit:#f85149; --crit-soft:#2d1512; } } .ds-tag { font-size:10px; font-weight:400; line-height:1.5; background:var(--surface-3); color:var(--ink-2); padding:2px 7px; border-radius:20px; } .ds-tag-warn { background:var(--warn-soft); color:var(--warn); } .ds-tag-crit { background:var(--crit-soft); color:var(--crit); }"
     },
     {
       "name": "Path Table",
       "kind": "custom",
       "refersTo": "table-cell",
-      "description": "The second signature component. Flat by design — no selection, no drill-in; the row is the answer. Sticky engraved header, tabular numerals, nowrap cells inside their own horizontal scroller, and a departed row that stays visible with a 'gone' tag rather than disappearing, and a History column whose strip of dots shows the path's recent scrapes. Each registered path is followed by a button that copies its proxy URL, and each target URL by one that copies it. With agent auth on, an Identity column follows Agent(s). Above it, the Path Search: a square search field and a 'Problems only' checkbox, applied as typed and kept in the URL.",
-      "html": "<div class=\"ds-scroller\"><table class=\"ds-ptable\"><thead><tr><th>Path</th><th>Agent(s)</th><th>Target</th><th>Src</th><th>Last scrape</th><th class=\"ds-num\">Status</th><th class=\"ds-num\">Duration</th><th>History</th></tr></thead><tbody><tr><td>/checkout</td><td>agent-us-east-1</td><td class=\"ds-dim\">http://10.4.2.19:9100/metrics<button type=\"button\" class=\"ds-copy\" aria-label=\"Copy the target URL of /checkout\" title=\"Copy target URL\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\" stroke-width=\"1.5\"><rect x=\"5.25\" y=\"5.25\" width=\"8.5\" height=\"8.5\" rx=\"1.5\"/><path d=\"M10.75 5.25v-2a1 1 0 0 0-1-1h-6.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h2\"/></svg></button></td><td class=\"ds-dim\">cfg</td><td class=\"ds-dim\">14:22:07</td><td class=\"ds-num\"><span class=\"ds-pill-ok\">200</span></td><td class=\"ds-num ds-dim\">41 ms</td><td class=\"ds-dim\"><span class=\"ds-hist\" role=\"img\" aria-label=\"20 of 20 recent scrapes succeeded\"><i class=\"ds-hist-ok\" style=\"--n:20\"></i></span>100%</td></tr><tr><td>/ledger</td><td>agent-eu-west-2</td><td class=\"ds-dim\">http://10.9.1.7:9100/metrics<button type=\"button\" class=\"ds-copy\" aria-label=\"Copy the target URL of /ledger\" title=\"Copy target URL\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\" stroke-width=\"1.5\"><rect x=\"5.25\" y=\"5.25\" width=\"8.5\" height=\"8.5\" rx=\"1.5\"/><path d=\"M10.75 5.25v-2a1 1 0 0 0-1-1h-6.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h2\"/></svg></button></td><td class=\"ds-dim\">disc</td><td class=\"ds-dim\">14:22:06</td><td class=\"ds-num\"><span class=\"ds-pill-crit\">503</span></td><td class=\"ds-num ds-dim\">1204 ms</td><td class=\"ds-dim\"><span class=\"ds-hist\" role=\"img\" aria-label=\"14 of 20 recent scrapes succeeded\"><i class=\"ds-hist-ok\" style=\"--n:14\"></i><i class=\"ds-hist-crit\" style=\"--n:6\"></i></span>70%</td></tr><tr class=\"ds-departed\"><td>/warehouse</td><td>agent-ap-south-1<span class=\"ds-tag-crit-inline\">gone</span></td><td class=\"ds-dim\">&ndash;</td><td class=\"ds-dim\">cfg</td><td class=\"ds-dim\">14:19:52</td><td class=\"ds-num\"><span class=\"ds-pill-ok\">200</span></td><td class=\"ds-num ds-dim\">88 ms</td><td class=\"ds-dim\"><span class=\"ds-hist\" role=\"img\" aria-label=\"17 of 20 recent scrapes succeeded\"><i class=\"ds-hist-ok\" style=\"--n:17\"></i><i class=\"ds-hist-crit\" style=\"--n:3\"></i></span>85%</td></tr></tbody></table></div>",
-      "css": ".ds-scroller { --surface:#fff; --surface-2:#e9edf2; --surface-3:#dde3ea; --line:#cfd7e0; --accent:#c8461f; --line-soft:#e3e9ef; --ink:#131820; --ink-3:#626b77; --ok:#1a7a42; --ok-soft:#e3f4ea; --crit:#c02a20; --crit-soft:#fbe6e4; overflow-x:auto; background:var(--surface); font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:12.5px; line-height:1.5; color:var(--ink); } @media (prefers-color-scheme: dark) { .ds-scroller { --surface:#151a21; --surface-2:#1c222b; --surface-3:#242c37; --line:#2b333f; --accent:#ff7043; --line-soft:#212934; --ink:#e7ebf1; --ink-3:#858f9d; --ok:#3fb950; --ok-soft:#12251a; --crit:#f85149; --crit-soft:#2d1512; } } .ds-ptable { width:100%; border-collapse:collapse; white-space:nowrap; } .ds-ptable th { text-align:left; font-size:10px; letter-spacing:0.09em; text-transform:uppercase; color:var(--ink-3); font-weight:600; padding:9px 15px; background:var(--surface-2); border-bottom:1px solid var(--line); position:sticky; top:0; } .ds-ptable td { padding:8px 15px; border-bottom:1px solid var(--line-soft); } .ds-ptable .ds-num { text-align:right; font-variant-numeric:tabular-nums; } .ds-ptable .ds-dim { color:var(--ink-3); } .ds-ptable tr:hover td { background:var(--surface-2); } .ds-ptable tr.ds-departed td:first-child { color:var(--crit); } .ds-tag-crit-inline { font-size:10px; font-weight:400; background:var(--crit-soft); color:var(--crit); padding:2px 7px; border-radius:20px; margin-left:7px; } .ds-ptable .ds-pill-ok { font-size:10.5px; font-weight:600; padding:2px 7px; border-radius:20px; background:var(--ok-soft); color:var(--ok); } .ds-ptable .ds-pill-crit { font-size:10.5px; font-weight:600; padding:2px 7px; border-radius:20px; background:var(--crit-soft); color:var(--crit); } .ds-copy { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; margin:-4px 0 -4px 6px; padding:0; vertical-align:middle; border:0; border-radius:20px; background:none; color:var(--ink-3); cursor:pointer; } .ds-copy:hover { background:var(--surface-3); color:var(--ink); } .ds-copy:focus-visible { outline:2px solid var(--accent); outline-offset:1px; } .ds-copy.ds-copied { color:var(--ok); } .ds-copy.ds-copy-failed { color:var(--crit); } .ds-hist { display:inline-flex; vertical-align:middle; margin:-2px 7px 0 0; } .ds-hist i { display:block; height:6px; width:calc(var(--n) * 6px); background:radial-gradient(circle at 3px 3px, var(--dot) 2px, transparent 2.5px) 0 0 / 6px 6px repeat-x; } .ds-hist-ok { --dot:var(--ok); } .ds-hist-crit { --dot:var(--crit); }"
+      "description": "The signature component. Flat by design (the row is the answer): a sticky engraved header, 8px 15px nowrap cells inside their own horizontal scroller, tabular right-aligned numbers, and dimmed supporting columns in ink-3. A live path is followed by its Copy Button (proxy URL) and Scrape Button; a target by its Copy Button (shown here once in its copied state, an ok check). History is a strip of 4px dots on a 6px pitch, ok or crit, slots in line until it fills, then the share that succeeded rounded down. Links are configured names, underlined, centered. A departed row stays: crit path, gone tag, its last target kept, no buttons, and an en dash for the links it no longer has.",
+      "html": "<div class=\"ds-scroller\"><table class=\"ds-ptable\"><thead><tr><th>Path</th><th>Agent(s)</th><th>Target</th><th>Src</th><th>Last scrape</th><th class=\"ds-num\">Status</th><th class=\"ds-num\">Duration</th><th>History</th><th class=\"ds-center\">Links</th></tr></thead><tbody><tr><td>/orders_metrics<button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Copy the proxy URL of /orders_metrics\" title=\"Copy proxy URL\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"5.25\" y=\"5.25\" width=\"8.5\" height=\"8.5\" rx=\"1.5\"/><path d=\"M10.75 5.25v-2a1 1 0 0 0-1-1h-6.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h2\"/></svg></button><button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Scrape /orders_metrics now\" title=\"Scrape now\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M13 8a5 5 0 1 1-1.46-3.54\"/><path d=\"M12.5 2.25v2.5H10\"/></svg></button></td><td>orders-agent</td><td class=\"ds-dim\">http://orders:8000/metrics<button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Copy the target URL of /orders_metrics\" title=\"Copy target URL\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"5.25\" y=\"5.25\" width=\"8.5\" height=\"8.5\" rx=\"1.5\"/><path d=\"M10.75 5.25v-2a1 1 0 0 0-1-1h-6.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h2\"/></svg></button></td><td class=\"ds-dim\">cfg</td><td class=\"ds-dim\"><span title=\"2026-11-28, Pacific Standard Time\">14:22:07</span></td><td class=\"ds-num\"><span class=\"ds-pill ds-pill-ok\">200</span></td><td class=\"ds-num ds-dim\">41 ms</td><td class=\"ds-dim ds-fit\"><span class=\"ds-hist\" role=\"img\" aria-label=\"20 of 20 recent scrapes succeeded\" title=\"20 of 20 recent scrapes succeeded\"><i class=\"ds-h-ok\" style=\"--n:20\"></i></span>100%</td><td class=\"ds-dim ds-fit ds-center ds-links\"><a href=\"#\" aria-label=\"Open /orders_metrics in Prometheus\" title=\"Open in Prometheus\">Prometheus</a> &middot; <a href=\"#\" aria-label=\"Open /orders_metrics in Grafana\" title=\"Open in Grafana\">Grafana</a></td></tr><tr><td>/payments_metrics<button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Copy the proxy URL of /payments_metrics\" title=\"Copy proxy URL\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"5.25\" y=\"5.25\" width=\"8.5\" height=\"8.5\" rx=\"1.5\"/><path d=\"M10.75 5.25v-2a1 1 0 0 0-1-1h-6.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h2\"/></svg></button><button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Scrape /payments_metrics now\" title=\"Scrape now\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M13 8a5 5 0 1 1-1.46-3.54\"/><path d=\"M12.5 2.25v2.5H10\"/></svg></button></td><td>payments-agent</td><td class=\"ds-dim\">http://payments:8000/metrics<button type=\"button\" class=\"ds-icon-btn ds-copied\" aria-label=\"Copy the target URL of /payments_metrics\" title=\"Copy target URL\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 8.5l3.25 3.25L13 5\"/></svg></button></td><td class=\"ds-dim\">disc</td><td class=\"ds-dim\"><span title=\"2026-11-28, Pacific Standard Time\">14:22:06</span></td><td class=\"ds-num\"><span class=\"ds-pill ds-pill-crit\">503</span></td><td class=\"ds-num ds-dim\">1204 ms</td><td class=\"ds-dim ds-fit\"><span class=\"ds-hist\" role=\"img\" aria-label=\"14 of 20 recent scrapes succeeded\" title=\"14 of 20 recent scrapes succeeded\"><i class=\"ds-h-ok\" style=\"--n:10\"></i><i class=\"ds-h-crit\" style=\"--n:2\"></i><i class=\"ds-h-ok\" style=\"--n:4\"></i><i class=\"ds-h-crit\" style=\"--n:4\"></i></span>70%</td><td class=\"ds-dim ds-fit ds-center ds-links\"><a href=\"#\" aria-label=\"Open /payments_metrics in Prometheus\" title=\"Open in Prometheus\">Prometheus</a> &middot; <a href=\"#\" aria-label=\"Open /payments_metrics in Grafana\" title=\"Open in Grafana\">Grafana</a></td></tr><tr class=\"ds-departed\"><td>/warehouse_metrics</td><td>warehouse-agent<span class=\"ds-tag ds-tag-crit\">gone</span></td><td class=\"ds-dim\">http://warehouse:9100/metrics<button type=\"button\" class=\"ds-icon-btn\" aria-label=\"Copy the target URL of /warehouse_metrics\" title=\"Copy target URL\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"5.25\" y=\"5.25\" width=\"8.5\" height=\"8.5\" rx=\"1.5\"/><path d=\"M10.75 5.25v-2a1 1 0 0 0-1-1h-6.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h2\"/></svg></button></td><td class=\"ds-dim\">cfg</td><td class=\"ds-dim\"><span title=\"2026-11-28, Pacific Standard Time\">14:19:52</span></td><td class=\"ds-num\"><span class=\"ds-pill ds-pill-ok\">200</span></td><td class=\"ds-num ds-dim\">88 ms</td><td class=\"ds-dim ds-fit\"><span class=\"ds-hist\" role=\"img\" aria-label=\"12 of 12 recent scrapes succeeded\" title=\"12 of 12 recent scrapes succeeded\"><i class=\"ds-h-slot\" style=\"--n:8\"></i><i class=\"ds-h-ok\" style=\"--n:12\"></i></span>100%</td><td class=\"ds-dim ds-fit ds-center ds-links\">&ndash;</td></tr></tbody></table></div>",
+      "css": ".ds-scroller { --surface:#ffffff; --surface-2:#e9edf2; --surface-3:#dde3ea; --line:#cfd7e0; --line-soft:#e3e9ef; --ink:#131820; --ink-3:#626b77; --accent:#c8461f; --ok:#1a7a42; --ok-soft:#e3f4ea; --crit:#c02a20; --crit-soft:#fbe6e4; --ink-2:#48525f; overflow-x:auto; background:var(--surface); color:var(--ink); font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:12.5px; line-height:1.5; } @media (prefers-color-scheme: dark) { .ds-scroller { --surface:#151a21; --surface-2:#1c222b; --surface-3:#242c37; --line:#2b333f; --line-soft:#212934; --ink:#e7ebf1; --ink-3:#858f9d; --accent:#ff7043; --ok:#3fb950; --ok-soft:#12251a; --crit:#f85149; --crit-soft:#2d1512; --ink-2:#a4aebc; } } .ds-ptable { width:100%; border-collapse:collapse; white-space:nowrap; } .ds-ptable th { text-align:left; font-size:10px; letter-spacing:0.09em; text-transform:uppercase; color:var(--ink-3); font-weight:600; padding:9px 15px; background:var(--surface-2); border-bottom:1px solid var(--line); position:sticky; top:0; } .ds-ptable td { padding:8px 15px; border-bottom:1px solid var(--line-soft); } .ds-ptable .ds-num { text-align:right; font-variant-numeric:tabular-nums; } .ds-ptable .ds-center { text-align:center; } .ds-ptable .ds-dim { color:var(--ink-3); } .ds-ptable .ds-fit { width:1%; } .ds-ptable tr:hover td { background:var(--surface-2); } .ds-ptable tr.ds-departed td:first-child { color:var(--crit); } .ds-ptable td .ds-tag { margin-left:7px; } .ds-tag { font-size:10px; font-weight:400; line-height:1.5; background:var(--surface-3); color:var(--ink-2); padding:2px 7px; border-radius:20px; } .ds-tag-warn { background:var(--warn-soft); color:var(--warn); } .ds-tag-crit { background:var(--crit-soft); color:var(--crit); } .ds-pill { font-size:10.5px; font-weight:600; line-height:1.5; padding:2px 7px; border-radius:20px; } .ds-pill-ok { background:var(--ok-soft); color:var(--ok); } .ds-pill-crit { background:var(--crit-soft); color:var(--crit); } .ds-icon-btn { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; margin:-4px 0 -4px 6px; padding:0; vertical-align:middle; border:0; border-radius:20px; background:none; color:var(--ink-3); cursor:pointer; } .ds-icon-btn:hover { background:var(--surface-3); color:var(--ink); } .ds-icon-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; } .ds-icon-btn.ds-copied { color:var(--ok); } .ds-hist { display:inline-flex; vertical-align:middle; margin:-2px 7px 0 0; } .ds-hist i { display:block; height:6px; width:calc(var(--n) * 6px); background:radial-gradient(circle at 3px 3px, var(--dot) 2px, transparent 2.5px) 0 0 / 6px 6px repeat-x; } .ds-h-ok { --dot:var(--ok); } .ds-h-crit { --dot:var(--crit); } .ds-h-slot { --dot:var(--line); } .ds-links a { color:inherit; text-underline-offset:2px; } .ds-links a:hover { color:var(--ink); } .ds-links a:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }"
     },
     {
-      "name": "Copy Button",
+      "name": "Path Search",
+      "kind": "input",
+      "description": "The one form that takes input, above the Path Table and the Activity Table on surface-2, so it reads as part of the table's header. A square search field (it holds content) on surface with a line border and an ink-3 placeholder; a Problems only checkbox in neutral ink-2, never the accent; and the Column guide disclosure pushed to the right end, ink-2 turning ink on hover or while open. Applied as typed (debounced 250ms) and kept in the URL; while a search is active, a Meta line says how many rows it shows.",
+      "html": "<div class=\"ds-search\"><div class=\"ds-filters\" role=\"search\"><input type=\"search\" aria-label=\"Filter paths\" placeholder=\"Filter by path, agent, target, or identity\" value=\"orders\"><label><input type=\"checkbox\">Problems only</label><button type=\"button\" class=\"ds-guide-toggle\" aria-expanded=\"false\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M6.3 6.2a1.75 1.75 0 1 1 2.45 1.6c-.45.2-.75.55-.75 1.05v.4\"/><circle cx=\"8\" cy=\"11.4\" r=\".9\" fill=\"currentColor\" stroke=\"none\"/></svg>Column guide</button></div><div class=\"ds-match-count\">Showing 2 of 6 paths</div></div>",
+      "css": ".ds-search { --surface:#ffffff; --surface-2:#e9edf2; --line:#cfd7e0; --line-soft:#e3e9ef; --ink:#131820; --ink-2:#48525f; --ink-3:#626b77; --accent:#c8461f; background:var(--surface); color:var(--ink); font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:12.5px; line-height:1.5; } @media (prefers-color-scheme: dark) { .ds-search { --surface:#151a21; --surface-2:#1c222b; --line:#2b333f; --line-soft:#212934; --ink:#e7ebf1; --ink-2:#a4aebc; --ink-3:#858f9d; --accent:#ff7043; } } .ds-filters { display:flex; flex-wrap:wrap; align-items:center; gap:16px; padding:9px 15px; background:var(--surface-2); border-bottom:1px solid var(--line); } .ds-filters input[type=search] { font:inherit; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:0; padding:5px 9px; width:min(440px, 100%); } .ds-filters input[type=search]::placeholder { color:var(--ink-3); } .ds-filters input[type=search]:focus-visible { outline:2px solid var(--accent); outline-offset:1px; } .ds-filters label { display:inline-flex; align-items:center; gap:7px; color:var(--ink-2); cursor:pointer; } .ds-filters input[type=checkbox] { accent-color:var(--ink-2); margin:0; } .ds-filters input[type=checkbox]:focus-visible { outline:2px solid var(--accent); outline-offset:1px; } .ds-guide-toggle { display:inline-flex; align-items:center; gap:7px; min-height:24px; margin-left:auto; padding:0; font:inherit; color:var(--ink-2); background:none; border:0; cursor:pointer; } .ds-guide-toggle:hover, .ds-guide-toggle[aria-expanded=\"true\"] { color:var(--ink); } .ds-guide-toggle:focus-visible { outline:2px solid var(--accent); outline-offset:1px; } .ds-match-count { padding:7px 15px; color:var(--ink-3); font-size:11.5px; border-bottom:1px solid var(--line-soft); }"
+    },
+    {
+      "name": "Status Bar",
       "kind": "custom",
-      "refersTo": "copy-button",
-      "description": "A 24px icon-only button that copies the URL of the cell it sits in: a path's proxy URL after the path, a target URL after the target. Shown at rest, after a copy (check, ok), and after a failed copy (cross, crit); the result shows for 1.5s. The only buttons that are not list rows, and still not action buttons: they read the page, not the proxy.",
-      "html": "<div class=\"ds-copy-demo\"><div class=\"ds-copy-cell\">http://demo-app:8000/orders/metrics<button type=\"button\" class=\"ds-copy\" aria-label=\"Copy the target URL of /orders_metrics\" title=\"Copy target URL\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\" stroke-width=\"1.5\"><rect x=\"5.25\" y=\"5.25\" width=\"8.5\" height=\"8.5\" rx=\"1.5\"/><path d=\"M10.75 5.25v-2a1 1 0 0 0-1-1h-6.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1h2\"/></svg></button></div><div class=\"ds-copy-cell\">http://demo-app:8000/payments/metrics<button type=\"button\" class=\"ds-copy ds-copied\" aria-label=\"Copy the target URL of /payments_metrics\" title=\"Copy target URL\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\" stroke-width=\"1.75\"><path d=\"M3 8.5l3.25 3.25L13 5\"/></svg></button></div><div class=\"ds-copy-cell\">http://demo-app:8000/search/metrics<button type=\"button\" class=\"ds-copy ds-copy-failed\" aria-label=\"Copy the target URL of /search_metrics\" title=\"Copy target URL\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\" stroke-width=\"1.75\"><path d=\"M4 4l8 8M12 4l-8 8\"/></svg></button></div></div>",
-      "css": ".ds-copy-demo { --surface:#fff; --surface-2:#e9edf2; --surface-3:#dde3ea; --line:#cfd7e0; --line-soft:#e3e9ef; --ink:#131820; --ink-3:#626b77; --accent:#c8461f; --ok:#1a7a42; --ok-soft:#e3f4ea; --crit:#c02a20; --crit-soft:#fbe6e4; background:var(--surface); font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:12.5px; line-height:1.5; } @media (prefers-color-scheme: dark) { .ds-copy-demo { --surface:#151a21; --surface-2:#1c222b; --surface-3:#242c37; --line:#2b333f; --line-soft:#212934; --ink:#e7ebf1; --ink-3:#858f9d; --accent:#ff7043; --ok:#3fb950; --ok-soft:#12251a; --crit:#f85149; --crit-soft:#2d1512; } } .ds-copy-cell { padding:8px 15px; border-bottom:1px solid var(--line-soft); color:var(--ink-3); white-space:nowrap; } .ds-copy { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; margin:-4px 0 -4px 6px; padding:0; vertical-align:middle; border:0; border-radius:20px; background:none; color:var(--ink-3); cursor:pointer; } .ds-copy:hover { background:var(--surface-3); color:var(--ink); } .ds-copy:focus-visible { outline:2px solid var(--accent); outline-offset:1px; } .ds-copy.ds-copied { color:var(--ok); } .ds-copy.ds-copy-failed { color:var(--crit); }"
+      "refersTo": "top-bar",
+      "description": "The top bar (the layout's tabs, omitted here, stand between the brand and the tail on its rule): the logo's 18px small cut and the dashboard's name in Body Emphasis, then the tail in Meta/ink-3: the Connection Beacon, the counters, a failing and a departed count in crit, the internal gauges in ok or warn as they near their thresholds, and the proxy's quiet Screens link. The beacon is the only animation in the system: a calm 2.4s pulse while live, a hard stepped 1s blink and a swapped label while reconnecting (second bar), both off under reduced motion.",
+      "html": "<div class=\"ds-bars\"><header class=\"ds-bar\"><span class=\"ds-brand\"><svg viewBox=\"0 0 64 64\" width=\"18\" height=\"18\" aria-hidden=\"true\"><g fill=\"none\" stroke=\"#E6522C\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path stroke-width=\"8\" d=\"M3 43H61\"/><path stroke-width=\"8\" d=\"M18 7V59M46 7V59\"/><path stroke-width=\"6\" d=\"M18 9Q32 63 46 9\"/></g></svg><span>Proxy: proxy:8080</span></span><div class=\"ds-tail\"><span class=\"ds-status\"><span class=\"ds-conn\"><span class=\"ds-beacon\"></span><span class=\"ds-conn-live\">live</span><span class=\"ds-conn-down\">reconnecting&hellip;</span></span><span>3 agents</span><span>6 paths</span><span class=\"ds-crit\">2 failing</span><span class=\"ds-crit\">1 departed</span><span class=\"ds-ok\">chunks 0/800 &middot; scrapes 2/800</span></span><a href=\"#\" class=\"ds-screens-link\" target=\"_top\">Screens</a></div></header><header class=\"ds-bar ds-ws-down\"><span class=\"ds-brand\"><svg viewBox=\"0 0 64 64\" width=\"18\" height=\"18\" aria-hidden=\"true\"><g fill=\"none\" stroke=\"#E6522C\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path stroke-width=\"8\" d=\"M3 43H61\"/><path stroke-width=\"8\" d=\"M18 7V59M46 7V59\"/><path stroke-width=\"6\" d=\"M18 9Q32 63 46 9\"/></g></svg><span>Proxy: proxy:8080</span></span><div class=\"ds-tail\"><span class=\"ds-status\"><span class=\"ds-conn\"><span class=\"ds-beacon\"></span><span class=\"ds-conn-live\">live</span><span class=\"ds-conn-down\">reconnecting&hellip;</span></span><span>3 agents</span><span>6 paths</span><span class=\"ds-crit\">2 failing</span><span class=\"ds-crit\">1 departed</span><span class=\"ds-warn\">chunks 3/800 &middot; scrapes 790/800</span></span><a href=\"#\" class=\"ds-screens-link\" target=\"_top\">Screens</a></div></header></div>",
+      "css": ".ds-bars { --surface:#ffffff; --surface-2:#e9edf2; --line:#cfd7e0; --ink:#131820; --ink-2:#48525f; --ink-3:#626b77; --accent:#c8461f; --ok:#1a7a42; --warn:#8a5d08; --crit:#c02a20; display:grid; gap:12px; color:var(--ink); font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:12.5px; line-height:1.5; } @media (prefers-color-scheme: dark) { .ds-bars { --surface:#151a21; --surface-2:#1c222b; --line:#2b333f; --ink:#e7ebf1; --ink-2:#a4aebc; --ink-3:#858f9d; --accent:#ff7043; --ok:#3fb950; --warn:#d29922; --crit:#f85149; } } .ds-bar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; padding:8px 15px 0; background:var(--surface); border-bottom:1px solid var(--line); } .ds-brand { display:flex; align-items:center; gap:7px; font-weight:600; flex:none; padding-bottom:10px; } .ds-tail { display:flex; align-items:flex-end; justify-content:flex-end; gap:10px; flex:1 1 auto; } .ds-status { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:2px 14px; padding-bottom:10px; color:var(--ink-3); font-size:11.5px; } .ds-status > span { white-space:nowrap; } .ds-status .ds-ok { color:var(--ok); } .ds-status .ds-warn { color:var(--warn); } .ds-status .ds-crit { color:var(--crit); } .ds-conn { display:inline-flex; align-items:center; gap:6px; color:var(--ok); } .ds-conn-down { display:none; } .ds-beacon { width:7px; height:7px; border-radius:50%; background:var(--ok); animation:ds-pulse 2.4s ease-out infinite; } .ds-ws-down .ds-conn { color:var(--crit); } .ds-ws-down .ds-conn-live { display:none; } .ds-ws-down .ds-conn-down { display:inline; } .ds-ws-down .ds-beacon { background:var(--crit); animation:ds-blink 1s steps(2, start) infinite; } @keyframes ds-pulse { 0%{opacity:1} 70%{opacity:.4} 100%{opacity:1} } @keyframes ds-blink { 0%{opacity:1} 50%{opacity:.25} 100%{opacity:1} } @media (prefers-reduced-motion: reduce) { .ds-beacon, .ds-ws-down .ds-beacon { animation:none; } } .ds-screens-link { display:inline-flex; align-items:center; flex:none; height:26px; margin-bottom:6px; padding:0 10px; color:var(--ink-2); text-decoration:none; border:1px solid var(--line); border-radius:3px; } .ds-screens-link:hover { color:var(--ink); background-color:var(--surface-2); } .ds-screens-link:focus-visible { outline:2px solid var(--accent); outline-offset:1px; } @media (pointer: coarse) { .ds-screens-link { height:46px; } }"
     },
     {
-      "name": "Navigation",
-      "kind": "nav",
-      "refersTo": "nav-link",
-      "description": "Two pill-shaped links switching between the agent and path layouts. Real navigation, not a swap — both layouts are bookmarkable URLs. Focus ring sits outside the pill, unlike the full-bleed row.",
-      "html": "<nav class=\"ds-nav\"><a href=\"#\" class=\"ds-nav-link ds-on\" aria-current=\"page\">Agents</a><a href=\"#\" class=\"ds-nav-link\">Paths</a></nav>",
-      "css": ".ds-nav { --surface:#fff; --surface-3:#dde3ea; --ink:#131820; --ink-3:#626b77; --accent:#c8461f; display:flex; gap:4px; background:var(--surface); padding:11px 15px; font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:12.5px; line-height:1.5; } @media (prefers-color-scheme: dark) { .ds-nav { --surface:#151a21; --surface-3:#242c37; --ink:#e7ebf1; --ink-3:#858f9d; --accent:#ff7043; } } .ds-nav-link { color:var(--ink-3); text-decoration:none; padding:3px 10px; border-radius:20px; } .ds-nav-link:hover { background:var(--surface-3); color:var(--ink); } .ds-nav-link:focus-visible { outline:2px solid var(--accent); outline-offset:1px; } .ds-nav-link.ds-on { background:var(--surface-3); color:var(--ink); font-weight:600; }"
+      "name": "Theme Button and Log Out",
+      "kind": "button",
+      "description": "The bar's end: two quiet icon buttons in a 1px line border with 3px corners, 30px wide and 26px tall (a 24px target inside the border), 46px under a coarse pointer, in one box that stretches each to the taller's height. The Theme Button is one button, not a group of three: its 13px glyph is the theme in force (a sun for light, a moon for dark, a half-filled circle for auto, the default, shown here) and each press moves to the next. Glyphs are ink-2, ink on a surface-2 hover; focus is outside.",
+      "html": "<div class=\"ds-bar-end-demo\"><div class=\"ds-bar-end\"><button type=\"button\" class=\"ds-theme\" aria-label=\"Theme: auto, following your system. Press for light.\" title=\"Theme: auto, following your system. Press for light.\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" aria-hidden=\"true\"><circle cx=\"8\" cy=\"8\" r=\"5.75\"/><path d=\"M8 2.25a5.75 5.75 0 0 0 0 11.5z\" fill=\"currentColor\"/></svg></button><span class=\"ds-logout\"><button type=\"button\" aria-label=\"Log out\" title=\"Log out\"><svg viewBox=\"0 0 16 16\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6.5 2.75H3.75a1 1 0 0 0-1 1v8.5a1 1 0 0 0 1 1H6.5\"/><path d=\"M10.25 5l3 3-3 3M13.25 8H6.75\"/></svg></button></span></div></div>",
+      "css": ".ds-bar-end-demo { --surface:#ffffff; --surface-2:#e9edf2; --line:#cfd7e0; --ink:#131820; --ink-2:#48525f; --accent:#c8461f; display:flex; justify-content:flex-end; padding:8px 15px 6px; background:var(--surface); } @media (prefers-color-scheme: dark) { .ds-bar-end-demo { --surface:#151a21; --surface-2:#1c222b; --line:#2b333f; --ink:#e7ebf1; --ink-2:#a4aebc; --accent:#ff7043; } } .ds-bar-end { display:flex; align-items:stretch; gap:10px; } .ds-logout { display:flex; } .ds-theme, .ds-logout button { display:inline-flex; align-items:center; justify-content:center; width:30px; padding:0; color:var(--ink-2); background:none; border:1px solid var(--line); border-radius:3px; cursor:pointer; } .ds-theme { height:26px; } .ds-theme:hover, .ds-logout button:hover { color:var(--ink); background-color:var(--surface-2); } .ds-theme:focus-visible, .ds-logout button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; } @media (pointer: coarse) { .ds-theme { width:46px; height:46px; } .ds-logout button { width:46px; } }"
     },
     {
-      "name": "Empty State",
+      "name": "Detail Pane",
       "kind": "custom",
-      "refersTo": "empty-state",
-      "description": "A plain sentence in ink-3 — no illustration, no icon, no call to action. The 'gone' variant renders in crit: when state disappears the interface says so rather than freezing or going blank.",
-      "html": "<div class=\"ds-empties\"><div class=\"ds-empty ds-pad\">Select an agent to see its paths and recent scrapes</div><div class=\"ds-empty ds-pad ds-gone\">Agent 7f3a91c2 is no longer connected</div></div>",
-      "css": ".ds-empties { --surface:#fff; --line-soft:#e3e9ef; --ink-3:#626b77; --crit:#c02a20; background:var(--surface); font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:12.5px; line-height:1.5; } @media (prefers-color-scheme: dark) { .ds-empties { --surface:#151a21; --line-soft:#212934; --ink-3:#858f9d; --crit:#f85149; } } .ds-empty { color:var(--ink-3); padding:14px 15px; } .ds-empty.ds-pad { padding:22px 18px; } .ds-empty.ds-gone { color:var(--crit); } .ds-empty + .ds-empty { border-top:1px solid var(--line-soft); }"
+      "refersTo": "kv-row",
+      "description": "The reading plane beside the agent list: a hero (LED, the agent name in Title 15px/640, the failover line with its Warn Tag, and a Meta strip), then Section Headers in the engraved Label with a bare count, and Key–Value Rows (7px 18px, a 220px key column, value in ink-3, surface-2 on hover); Recent scrapes prepend a 64px time column and a Status Pill. Below, the gone Empty State that replaces the pane when the selected agent disconnects: a plain sentence in crit, no illustration, no icon.",
+      "html": "<div class=\"ds-detail\"><div class=\"ds-hero\"><div class=\"ds-hero-title\"><span class=\"ds-led ds-led-ok\"></span>orders-agent<span class=\"ds-tag\">consolidated</span></div><div class=\"ds-hero-failover\">via proxy-b:50051 (2 of 2)<span class=\"ds-tag ds-tag-warn\">failed over</span></div><div class=\"ds-hero-meta\">10.4.2.19:41022 &middot; host orders-1 &middot; launch 3f9c1a &middot; up 2h 14m &middot; idle 1s &middot; backlog 0</div></div><div class=\"ds-section\"><span>Registered paths</span><span>2</span></div><div class=\"ds-kv\"><span class=\"ds-k\">/orders_metrics</span><span class=\"ds-v\">{job=\"orders\", team=\"commerce\"}</span></div><div class=\"ds-kv\"><span class=\"ds-k\">/shipping_metrics</span><span class=\"ds-v\">shared with 1 other agent(s)</span></div><div class=\"ds-section\"><span>Recent scrapes</span><span>2</span></div><div class=\"ds-kv\"><span class=\"ds-t\">14:22:07</span><span class=\"ds-k\">/orders_metrics</span><span class=\"ds-pill ds-pill-ok\">200</span><span class=\"ds-v\">27 ms &middot; 432 chars &middot; success</span></div><div class=\"ds-kv\"><span class=\"ds-t\">14:22:05</span><span class=\"ds-k\">/shipping_metrics</span><span class=\"ds-pill ds-pill-crit\">500</span><span class=\"ds-v\">6 ms &middot; 0 chars &middot; upstream_error</span></div><div class=\"ds-empty ds-pad ds-gone\">payments-agent is no longer connected</div></div>",
+      "css": ".ds-detail { --surface:#ffffff; --surface-2:#e9edf2; --surface-3:#dde3ea; --line:#cfd7e0; --line-soft:#e3e9ef; --ink:#131820; --ink-2:#48525f; --ink-3:#626b77; --ok:#1a7a42; --ok-soft:#e3f4ea; --warn:#8a5d08; --warn-soft:#f9f0da; --crit:#c02a20; --crit-soft:#fbe6e4; background:var(--surface); color:var(--ink); font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace; font-size:12.5px; line-height:1.5; } @media (prefers-color-scheme: dark) { .ds-detail { --surface:#151a21; --surface-2:#1c222b; --surface-3:#242c37; --line:#2b333f; --line-soft:#212934; --ink:#e7ebf1; --ink-2:#a4aebc; --ink-3:#858f9d; --ok:#3fb950; --ok-soft:#12251a; --warn:#d29922; --warn-soft:#2a2110; --crit:#f85149; --crit-soft:#2d1512; } } .ds-hero { padding:14px 18px; border-bottom:1px solid var(--line); } .ds-hero-title { font-size:15px; font-weight:640; display:flex; align-items:center; gap:9px; } .ds-hero-failover { font-size:11.5px; margin-top:5px; display:flex; align-items:center; gap:8px; } .ds-hero-meta { color:var(--ink-3); font-size:11.5px; margin-top:5px; } .ds-section { display:flex; justify-content:space-between; padding:9px 15px; font-size:10px; letter-spacing:0.09em; text-transform:uppercase; color:var(--ink-3); font-weight:600; border-bottom:1px solid var(--line); background:var(--surface-2); } .ds-kv { display:flex; gap:10px; padding:7px 18px; border-bottom:1px solid var(--line-soft); align-items:center; } .ds-kv:hover { background:var(--surface-2); } .ds-k { min-width:220px; } .ds-v { color:var(--ink-3); } .ds-t { color:var(--ink-3); min-width:64px; } .ds-led { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:7px; } .ds-led-ok { background:var(--ok); } .ds-led-crit { background:var(--crit); } .ds-tag { font-size:10px; font-weight:400; line-height:1.5; background:var(--surface-3); color:var(--ink-2); padding:2px 7px; border-radius:20px; } .ds-tag-warn { background:var(--warn-soft); color:var(--warn); } .ds-tag-crit { background:var(--crit-soft); color:var(--crit); } .ds-pill { font-size:10.5px; font-weight:600; line-height:1.5; padding:2px 7px; border-radius:20px; } .ds-pill-ok { background:var(--ok-soft); color:var(--ok); } .ds-pill-crit { background:var(--crit-soft); color:var(--crit); } .ds-empty { color:var(--ink-3); padding:14px 15px; } .ds-empty.ds-pad { padding:22px 18px; } .ds-empty.ds-gone { color:var(--crit); border-top:1px solid var(--line); }"
+    },
+    {
+      "name": "Login Form",
+      "kind": "custom",
+      "description": "The Login Page, the system's one deliberate exception, styled after Grafana's login page at the maintainer's request: a radial gradient from surface-3 to bg, one 400px column, the 42px logo beside a 28px weight-600 product name, the dashboard's name at 17px weight 500 in ink-2, a system sans-serif stack, 40px fields on surface-2 with a 4px radius, an 8px-radius surface card, a full-width accent-filled Log in button (white text light, bg dark), and a crit-soft alert with a crit left edge after a wrong login. It uses the system's color tokens in both themes; every Don't still binds the dashboard itself.",
+      "html": "<div class=\"ds-login\"><div class=\"ds-login-main\"><header class=\"ds-login-brand\"><p class=\"ds-login-product\"><svg viewBox=\"0 0 64 64\" width=\"42\" height=\"42\" aria-hidden=\"true\"><g fill=\"none\" stroke=\"#E6522C\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path stroke-width=\"6\" d=\"M2 42H62\"/><path stroke-width=\"6\" d=\"M18 7V58M46 7V58\"/><path stroke-width=\"3.5\" d=\"M18 9Q32 59 46 9M4 41Q13 36 18 9M60 41Q51 36 46 9\"/><path stroke-width=\"2.5\" d=\"M25 28V42M32 34V42M39 28V42\"/></g></svg>Prometheus Proxy</p><h1 class=\"ds-login-heading\">Proxy Dashboard</h1></header><div class=\"ds-login-card\"><div class=\"ds-login-alert\" role=\"alert\">Invalid username or password</div><div class=\"ds-login-field\"><label for=\"ds-login-user\">Username</label><input id=\"ds-login-user\" type=\"text\" autocomplete=\"username\" value=\"admin\"></div><div class=\"ds-login-field\"><label for=\"ds-login-pass\">Password</label><input id=\"ds-login-pass\" type=\"password\" autocomplete=\"current-password\"></div><button type=\"button\" class=\"ds-login-submit\">Log in</button></div></div></div>",
+      "css": ".ds-login { --bg:#f2f5f8; --surface:#ffffff; --surface-2:#e9edf2; --surface-3:#dde3ea; --line:#cfd7e0; --ink:#131820; --ink-2:#48525f; --accent:#c8461f; --crit:#c02a20; --crit-soft:#fbe6e4; --on-accent:#ffffff; --sans:Inter,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; display:flex; justify-content:center; padding:32px 16px; font-family:var(--sans); font-size:14px; line-height:1.5; color:var(--ink); background:radial-gradient(120% 70% at 50% 0%, var(--surface-3) 0%, var(--bg) 70%), var(--bg); } @media (prefers-color-scheme: dark) { .ds-login { --bg:#0d1015; --surface:#151a21; --surface-2:#1c222b; --surface-3:#242c37; --line:#2b333f; --ink:#e7ebf1; --ink-2:#a4aebc; --accent:#ff7043; --crit:#f85149; --crit-soft:#2d1512; --on-accent:#0d1015; } } .ds-login-main { width:100%; max-width:400px; } .ds-login-brand { text-align:center; margin-bottom:22px; } .ds-login-product { display:flex; align-items:center; justify-content:center; gap:12px; margin:0; font-size:28px; font-weight:600; line-height:1.25; letter-spacing:-0.01em; } .ds-login-product svg { flex:none; } .ds-login-heading { margin:11px 0 0; font-size:17px; font-weight:500; line-height:1.4; color:var(--ink-2); } .ds-login-card { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:28px; } .ds-login-alert { margin-bottom:20px; padding:10px 12px; border-left:3px solid var(--crit); border-radius:4px; background:var(--crit-soft); color:var(--crit); font-weight:500; } .ds-login-field { display:flex; flex-direction:column; gap:6px; margin-bottom:18px; } .ds-login-field label { font-size:13px; font-weight:500; color:var(--ink-2); } .ds-login-field input { height:40px; padding:0 12px; font:inherit; color:var(--ink); background:var(--surface-2); border:1px solid var(--line); border-radius:4px; } .ds-login-field input:focus { outline:2px solid var(--accent); outline-offset:1px; border-color:var(--accent); } .ds-login-submit { width:100%; height:40px; margin-top:6px; border:0; border-radius:4px; font:inherit; font-weight:600; color:var(--on-accent); background:var(--accent); cursor:pointer; } .ds-login-submit:hover { filter:brightness(1.08); } .ds-login-submit:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }"
     }
   ],
   "narrative": {
     "northStar": "The Terminal, Grown Up",
-    "overview": "This is a terminal that kept its honesty and gained a spine. Monospace is not a style choice here — it is the operator's native tongue, the same face they read logs, configs, and promtool output in, and switching them out of it at the dashboard boundary would be a small act of condescension. What the terminal gained is everything a TTY never had: four real surface planes, a status palette with semantics instead of ANSI approximations, hairline structure, and full light/dark parity so the page matches whatever the operator's other windows are already doing.\n\nThe register is instrumental and factual. The interface reports; it does not interpret, reassure, or editorialize. A status code is rendered as a number, not as \"Healthy ✓\". A departed agent is labeled gone and left on screen rather than tactfully removed. Absent data gets an en dash, because an empty cell reads as a rendering bug and this surface cannot afford to be mistaken for broken — its entire job is telling an operator whether something is broken. Every visual decision is downstream of that: if the dashboard is ever wrong, or ever looks wrong, it has failed at the one thing it exists to do.\n\nThe system's discipline shows most in what it refuses. There are no shadows, anywhere. There are no transitions, anywhere — hover, selection, and live swaps all land instantly, which is itself a claim about latency the interface then has to keep. The accent color appears in exactly two places on the entire surface. The only thing that moves is a 7px dot reporting whether the socket is alive. This is a system built by subtraction, and the remaining elements are load-bearing.",
+    "overview": "This is a terminal that kept its honesty and gained a spine. Monospace is not a style choice here — it is the operator's native tongue, the same face they read logs, configs, and promtool output in, and switching them out of it at the dashboard boundary would be a small act of condescension. What the terminal gained is everything a TTY never had: four real surface planes, a status palette with semantics instead of ANSI approximations, hairline structure, and full light/dark parity so the page matches whatever the operator's other windows are already doing.\n\nThe register is instrumental and factual. The interface reports; it does not interpret, reassure, or editorialize. A status code is rendered as a number, not as \"Healthy ✓\". A departed agent is labeled gone and left on screen rather than tactfully removed. Absent data gets an en dash, because an empty cell reads as a rendering bug and this surface cannot afford to be mistaken for broken — its entire job is telling an operator whether something is broken. Every visual decision is downstream of that: if the dashboard is ever wrong, or ever looks wrong, it has failed at the one thing it exists to do.\n\nThe system's discipline shows most in what it refuses. There are no shadows, anywhere: where a box-shadow is used, it draws a line inside its element, not depth. There are no transitions, anywhere — hover, selection, and live swaps all land instantly, which is itself a claim about latency the interface then has to keep. The accent color has exactly two jobs on the entire surface: focus, and the current item. The only thing that moves is a 7px dot reporting whether the socket is alive. This is a system built by subtraction, and the remaining elements are load-bearing.",
     "keyCharacteristics": [
       "One typeface — monospace — at 12.5px base, for every role from title to micro-label.",
-      "Zero shadows. Depth is four tonal planes plus two hairline weights.",
-      "Two radii: 0 and fully round. Rectangles hold content; circles report status.",
-      "The accent is used twice: focus rings and the current-row edge. It never fills a surface.",
+      "Zero shadows. Depth is four tonal planes plus two hairline weights. Each box-shadow draws a line inside its element, with no blur: the Links column's hover ring, and the More menu's edge for Split's right screen.",
+      "Square for content, round for status. Rectangles hold content; circles report status. Between them are two small radii and no more: 6px for the tab row (the tabs' hover ground, and on the screens page the More button and its menu), and 3px for the bordered controls and the screens page's panes.",
+      "The accent is used twice: focus rings and the current item's edge. It never fills a surface.",
       "No CSS transitions. The only animation in the system is the connection beacon.",
-      "Full-bleed layout — no centered container, no max-width, no page margins.",
-      "Complete light/dark parity via prefers-color-scheme; neither theme is the afterthought."
+      "Full-bleed layout — no centered container, no max-width, no page margins but the screens page's 10px stage.",
+      "Complete light/dark parity via prefers-color-scheme or the Theme Button; neither theme is the afterthought."
     ],
     "rules": [
       {
         "name": "The Two Places Rule",
-        "body": "The accent appears on focus rings and the current-row left edge. Nowhere else. It never fills a background, never sets body type, never becomes a button, never appears in a chart. Its rarity is what makes selection findable in a field of monospace at a glance.",
+        "body": "The accent appears on focus rings and the current item's edge: the selected row's 2px left edge and the current tab's 2px bottom edge, which mean the same thing. Nowhere else. It never fills a background, never sets body type, never becomes a button, never appears in a chart. Its rarity is what makes selection findable in a field of monospace at a glance.",
         "section": "colors"
       },
       {
@@ -381,7 +749,7 @@
       },
       {
         "name": "The No-Shadow Rule",
-        "body": "Zero shadows. Not for hover, not for panels, not for the \"elevated\" state of anything. If an element needs to separate from its neighbor, it gets a hairline or a tonal step.",
+        "body": "Zero shadows. Not for hover, not for panels, not for the \"elevated\" state of anything. If an element needs to separate from its neighbor, it gets a hairline or a tonal step. A box-shadow that draws only a line inside its element, inset and with no blur, as the Links column's hover ring and the More menu's edge do, is a line, not a shadow; anything softer, or drawn outside the element, is a shadow.",
         "section": "elevation"
       },
       {
@@ -391,7 +759,7 @@
       },
       {
         "name": "The Square-or-Circle Rule",
-        "body": "Radius is 0 or fully round. Nothing in between ships. If a new element feels like it wants 6px, it is a container and it wants 0.",
+        "body": "Content is square and state is round. The only radii between them are the tab row's 6px and the bordered controls' 3px, which the two containers that meet no neighbour at a hairline, the More menu and the screens page's panes, borrow. If a new element feels like it wants a radius and isn't a control, it is a container, and unless it meets no neighbour at a hairline, it wants 0.",
         "section": "shapes"
       },
       {
@@ -411,14 +779,14 @@
       }
     ],
     "dos": [
-      "Do use the monospace stack for every new element. Hierarchy comes from size (15 / 12.5 / 11.5 / 11 / 10.5 / 10), weight (400 / 600 / 640), case, and color — never from a second family.",
+      "Do use the monospace stack for every new element. Hierarchy comes from size (15 / 12.5 / 11.5 / 10.5 / 10), weight (400 / 600 / 640), case, and color — never from a second family.",
       "Do reach for a hairline or a tonal step when something needs to separate. line between regions, line-soft between rows.",
       "Do give every new region header the engraved Label treatment: 10px, uppercase, 0.09em, weight 600, ink-3, with a bare count on the right if it has a count.",
       "Do put tabular-nums and right-alignment on any number that will be compared down a column.",
       "Do wrap any region that can outgrow the viewport in its own overflow-x: auto scroller.",
       "Do render absent data as an en dash and departed state as visible-and-labeled.",
       "Do pair every animation with a prefers-reduced-motion: reduce override, and make sure color and text still carry the full signal when motion is off.",
-      "Do put focus rings inside full-bleed rows (outline-offset: -2px) and outside pills (outline-offset: 1px).",
+      "Do put focus rings inside full-bleed rows, tabs, the More menu's entries, and the screens page's layout buttons (outline-offset: -2px), and outside icon buttons, other buttons, links, and inputs (outline-offset: 1px).",
       "Do ship every new color as a light/dark pair. Neither theme is the fallback.",
       "Do check a new color against the worst ground it touches, not the reading plane. surface-2 is the binding case for anything quiet; a value tuned against white alone fails under the table headers.",
       "Do name one agent the same way in every layout. The path table and the agent list are read against each other, so an internal id in one and a name in the other makes the operator translate.",
@@ -427,9 +795,9 @@
     ],
     "donts": [
       "Don't drift toward a consumer SaaS dashboard — no gradient hero cards, no rounded-2xl, no soft drop shadows, no illustrated empty states, no sparkline that decorates rather than informs. (User-confirmed anti-reference.)",
-      "Don't add a box-shadow. There are zero in the system and that is the elevation strategy, not an oversight.",
-      "Don't add a radius between 0 and fully round. No 4px, no 8px, no 12px.",
-      "Don't fill anything with the accent. It draws focus rings and the current-row edge; that is the complete list.",
+      "Don't add a box-shadow. There are no shadows in the system and that is the elevation strategy, not an oversight; the declarations it has, the Links column's hover ring among them, draw a line inside their element, not a shadow.",
+      "Don't add a radius between 0 and fully round beyond the two the system has, the tab row's 6px and the bordered controls' 3px (see The Square-or-Circle Rule). No 4px, no 8px, no 12px, and no radius on a region that meets another at a hairline.",
+      "Don't fill anything with the accent. It draws focus rings and the current item's edge; that is the complete list.",
       "Don't use a soft status color as a region or row background. Soft colors back pills and tags only.",
       "Don't add a third LED color. Warning is a tag, not a lamp.",
       "Don't add CSS transitions to hover, selection, or live swaps.",

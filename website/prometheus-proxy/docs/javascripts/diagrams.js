@@ -15,8 +15,8 @@
 //      paragraph after it, which the button names as its description, holds the description. And
 //   4. adds to the styles the theme gives Mermaid the outline of a sequence diagram's boxes, and centers a zone's
 //      title of two lines, and
-//   5. gives each edge's label the ground it sits on, the page or a zone, and keeps the diagram's box, and the focus
-//      ring around it, to the diagram's own width.
+//   5. gives each edge's label the ground it sits on, the page or a zone, keeps the diagram's box, and the focus ring
+//      around it, to the diagram's own width, and sets a title-start zone's title at the zone's left edge.
 // Instant navigation swaps only the page's content, so the wrapper, and the listeners below, last from page to page.
 // The styles are in stylesheets/diagrams.css, which every page lists: a style this added to the head would be gone
 // after one.
@@ -85,6 +85,55 @@
     }
   };
 
+  // A zone with the class title-start (`class <zone> title-start` in its diagram) has its title centered in the gap
+  // just left of the edge that crosses it nearest the zone's middle, or at the zone's left edge when no edge crosses
+  // it. Mermaid centers a zone's title, so an edge up the middle ran through it; trailing em spaces once pushed it
+  // aside, by a width that held for one drawing only. Read and set from the SVG's own geometry, as the label grounds
+  // are: an edge's path is its points, x,y pairs.
+  const TITLE_INSET = 16;
+  const NUMBER_PAIR = /(-?[\d.]+),(-?[\d.]+)/g;
+  const topOf = (element) => element.transform.baseVal.consolidate()?.matrix.f ?? 0;
+  const pointsOf = (path) =>
+    [...(path.getAttribute("d") ?? "").matchAll(NUMBER_PAIR)].map((pair) => [Number(pair.at(1)), Number(pair.at(2))]);
+  const spans = (y, from, to) => Math.min(from.at(1), to.at(1)) <= y && y <= Math.max(from.at(1), to.at(1));
+
+  // The x at which [path] crosses the height [y], or undefined.
+  const crossingAt = (path, y) => {
+    const points = pointsOf(path);
+    return points.find((point, index) => index > 0 && spans(y, points.at(index - 1), point))?.at(0);
+  };
+
+  const nearestTo = (middle) => (best, x) => (Math.abs(x - middle) < Math.abs(best - middle) ? x : best);
+
+  // Where a title [width] wide starts, in a zone [box] that the edges cross at [crossings].
+  const titleLeft = (box, crossings, width) => {
+    const [x, , boxWidth] = box;
+    const across = crossings.filter((crossing) => within(crossing, x, boxWidth));
+    if (across.length === 0) {
+      return x + TITLE_INSET;
+    }
+    const edge = across.reduce(nearestTo(x + boxWidth / 2));
+    const left = Math.max(x, ...across.filter((crossing) => crossing < edge));
+    return (left + edge - width) / 2;
+  };
+
+  const startTitle = (root, zone) => {
+    const rect = zone.querySelector(":scope > rect");
+    const title = zone.querySelector(":scope > .cluster-label");
+    const label = title?.querySelector("foreignObject");
+    if (rect && label) {
+      const top = topOf(title);
+      const band = top + label.height.baseVal.value / 2;
+      const crossings = [...root.querySelectorAll(".edgePaths path")]
+        .map((path) => crossingAt(path, band))
+        .filter((x) => x !== undefined);
+      const left = titleLeft(boxOf(rect), crossings, label.width.baseVal.value);
+      title.setAttribute("transform", `translate(${left}, ${top})`);
+    }
+  };
+  const startTitles = (root) =>
+    root.querySelectorAll("g.cluster.title-start").forEach((zone) => startTitle(root, zone));
+
   const enlargeable = (root) => {
     const host = root.host;
     const title = svgText(root, "title");
@@ -95,8 +144,8 @@
     host.dataset.title = title;
     host.tabIndex = 0;
     host.setAttribute("role", "button");
-    host.setAttribute("aria-label", title ? `Enlarge the diagram: ${title}` : "Enlarge the diagram");
-    host.title = "Click to enlarge";
+    host.setAttribute("aria-label", title ? `Show the diagram full screen: ${title}` : "Show the diagram full screen");
+    host.title = "Click to see it full screen";
     describe(host, svgText(root, "desc"));
   };
 
@@ -109,11 +158,15 @@
   //   where Mermaid set its lines flush left, and
   //   an edge label's ground, one box of the page's color behind the whole label, which matchGrounds tints for a label
   //   in a zone, where the theme set the page's color behind each line of its text and Mermaid a half-transparent
-  //   gray behind the label, which showed between the lines of a label of two.
+  //   gray behind the label, which showed between the lines of a label of two, and
+  //   the accent's outline for what a diagram marks with a class: product, its boxes for the proxy and the agent, and
+  //   firewall, the zone whose edge is the firewall, where every box is otherwise neutral (diagrams.css).
   const THEME_CSS = [
     "g rect.rect { stroke: var(--md-default-fg-color--lighter); }",
     ".cluster-label div { text-align: center; }",
     ".labelBkg { background: var(--md-mermaid-label-bg-color); }",
+    ".node.product rect { stroke: var(--md-primary-fg-color); stroke-width: 2px; }",
+    ".cluster.firewall > rect { stroke: var(--md-primary-fg-color); stroke-width: 2px; }",
     ".label .labelBkg .edgeLabel, .label .labelBkg .edgeLabel p { background: none; }",
   ].join("\n");
 
@@ -139,6 +192,7 @@
       result.bindFunctions = (root) => {
         enlargeable(root);
         matchGrounds(root);
+        startTitles(root);
         bindFunctions?.(root);
       };
       return result;
@@ -167,7 +221,6 @@
     }
     dialog = document.createElement("dialog");
     dialog.className = "diagram-zoom";
-    dialog.tabIndex = -1;
     dialog.setAttribute("aria-label", "Diagram");
     const close = document.createElement("button");
     close.type = "button";
@@ -183,29 +236,14 @@
     return dialog;
   };
 
-  // Whether the view shows the whole diagram at least as large as the page does.
-  const fitsWhole = (onPage, view) =>
-    Math.min(view.clientWidth / onPage.width, view.clientHeight / onPage.height) >= 1;
-
-  // The copy's size: filling the view, keeping its proportions, or, for a diagram so tall that the view could show it
-  // whole only smaller than the page does, up to twice its size on the page, as wide as the view allows, through
-  // which the dialog scrolls (diagrams.css), where it was drawn smaller than on the page.
-  const sizeCopy = (copy, onPage, view) => {
-    const fits = fitsWhole(onPage, view);
+  // The copy fills the view, keeping its proportions, so the whole diagram shows at once, as large as the window
+  // allows: a tall one smaller than on the page, which shows it at full size already. A diagram that couldn't show
+  // whole at its page size was drawn at up to twice it, and the dialog scrolled, showing only a slice at a time.
+  const sizeCopy = (copy) => {
     copy.style.display = "block";
     copy.style.margin = "0 auto";
-    copy.style.width = fits ? "100%" : `${Math.min(view.clientWidth, onPage.width * 2)}px`;
-    copy.style.height = fits ? "100%" : "auto";
-    return fits;
-  };
-
-  // A dialog that scrolls takes the focus itself, so the arrow keys and Page Down scroll it, where they went to the
-  // page behind it from its Close button, which stays in view (position: fixed); Tab still reaches Close.
-  const scrollable = (zoom, scrolls) => {
-    zoom.classList.toggle("scrolls", scrolls);
-    if (scrolls) {
-      zoom.focus();
-    }
+    copy.style.width = "100%";
+    copy.style.height = "100%";
   };
 
   const enlarge = (host) => {
@@ -213,18 +251,15 @@
     if (!svg) {
       return;
     }
-    const onPage = svg.getBoundingClientRect();
     const zoom = zoomDialog();
     const view = zoom.querySelector(".diagram-zoom-view");
-    zoom.classList.remove("scrolls");
     zoom.setAttribute("aria-label", host.dataset.title || "Diagram");
     zoom.showModal();
     // Mermaid caps the SVG at its natural width, which the copy sets aside for the size the view gives it.
     const copy = svg.cloneNode(true);
     copy.removeAttribute("style");
-    const fits = sizeCopy(copy, onPage, view);
+    sizeCopy(copy);
     view.shadowRoot.replaceChildren(copy);
-    scrollable(zoom, !fits);
   };
 
   const diagramOf = (target) => target?.closest?.(".md-typeset div.mermaid[role=button]");

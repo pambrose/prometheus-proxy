@@ -24,8 +24,16 @@ same path, with or without a leading `/`, fail the agent's startup, since the se
 
 ### Multiple Endpoints
 
+Each endpoint gets its own path on the proxy:
+
 ```hocon
 --8<-- "ConfigExamples.txt:path-config-multi"
+```
+
+Prometheus scrapes each path as a job of its own:
+
+```yaml
+--8<-- "PrometheusConfigs.txt:multi-target-scrape"
 ```
 
 ### With Labels

@@ -450,6 +450,12 @@ the recent past, for finding out why something didn't appear, not an audit log; 
 
 ## The Settings Layout
 
+<figure markdown="span">
+  ![The Settings layout in the Basics Demo](images/demo/settings.webp#only-dark){ loading=lazy }
+  ![The Settings layout in the Basics Demo](images/demo/settings-light.webp#only-light){ loading=lazy }
+  <figcaption>The Settings layout in the Basics Demo</figcaption>
+</figure>
+
 Every setting the proxy resolved from its flags, environment variables, config file, and defaults, so you can check
 what it runs with without reading its startup log:
 
