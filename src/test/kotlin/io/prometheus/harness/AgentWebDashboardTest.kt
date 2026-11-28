@@ -56,7 +56,9 @@ import io.ktor.websocket.readText
 import io.prometheus.Agent
 import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.agent.dashboard.AgentDashboardService
+import io.prometheus.agent.dashboard.AgentScrapeNow
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.captureLogs
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_DASHBOARD_PORT
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_DOWN_DASHBOARD_PORT
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_DOWN_GRPC_PORT
@@ -138,16 +140,25 @@ class AgentWebDashboardTest : StringSpec() {
           this shouldNotContain "s3cret"
         }
 
-        // Scrape now works with the proxy down: the agent fetches the target itself, which here can't be resolved.
-        client.post("$base/dashboard/scrape?path=agent_dash_allowed_metrics") { header(HX_REQUEST_HEADER, "true") }
-          .apply {
-            status shouldBe HttpStatusCode.OK
-            bodyAsText().apply {
-              this shouldContain """<span class="pill crit">"""
-              this shouldContain """<div class="sr-failure">"""
-              this shouldNotContain "s3cret"
+        // Scrape now works with the proxy down: the agent fetches the target itself, which here can't be resolved. It's
+        // logged with the client's address, which the config's trustedProxies has the agent take from X-Forwarded-For,
+        // as from a reverse proxy on the loopback.
+        val scrapeLogs =
+          captureLogs<AgentScrapeNow> {
+            client.post("$base/dashboard/scrape?path=agent_dash_allowed_metrics") {
+              header(HX_REQUEST_HEADER, "true")
+              header(HttpHeaders.XForwardedFor, "$FORWARDED_CLIENT, $LOOPBACK_HOST")
+            }.apply {
+              status shouldBe HttpStatusCode.OK
+              bodyAsText().apply {
+                this shouldContain """<span class="pill crit">"""
+                this shouldContain """<div class="sr-failure">"""
+                this shouldNotContain "s3cret"
+              }
             }
           }
+        scrapeLogs.single().formattedMessage shouldStartWith
+          "Dashboard scrape of /agent_dash_allowed_metrics from $FORWARDED_CLIENT: "
 
         client.webSocket("ws://$LOOPBACK_HOST:$AGENT_DASHBOARD_UI_DOWN_DASHBOARD_PORT/dashboard/events") {
           // The status bar at once, before the page says which view it shows.
@@ -454,6 +465,9 @@ class AgentWebDashboardTest : StringSpec() {
 
   private companion object {
     const val CONFIG_FILE = "config/test-configs/agent-dashboard.conf"
+
+    // A browser's address, as a reverse proxy on the loopback, which CONFIG_FILE trusts, names it in X-Forwarded-For.
+    const val FORWARDED_CLIENT = "203.0.113.7"
 
     // The agent's metrics on, so its metrics { } blocks count, on a port of the spec's own.
     val METRICS_ARGS = listOf("--metrics", "--metrics_port", "$AGENT_DASHBOARD_UI_METRICS_PORT")

@@ -413,6 +413,7 @@ class AgentOptions internal constructor(
           refreshIntervalSecs = refreshIntervalSecs,
           allowedHosts = allowedHosts,
           framingEnabled = framingEnabled,
+          trustedProxies = trustedProxies,
         ),
         logger,
       )

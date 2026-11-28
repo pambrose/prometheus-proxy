@@ -75,7 +75,8 @@ explain them.
   set a login, with TLS in front of it, where more people can reach the port than should read it. If
   browsers that also load untrusted pages can reach it, set
   `proxy.dashboard.allowedHosts` to the names you use, and behind a reverse proxy list its public
-  origin in `proxy.dashboard.allowedOrigins`. Unless a page of yours embeds the dashboard, set
+  origin in `proxy.dashboard.allowedOrigins` and its address in `proxy.dashboard.trustedProxies`, so each user behind it
+  has a limit on wrong logins of their own ([Client Addresses](web-dashboard.md#client-addresses)). Unless a page of yours embeds the dashboard, set
   `proxy.dashboard.framingEnabled = false`, so no other site's page can frame it, and a security scan doesn't report
   the dashboard as missing an anti-clickjacking header; with `proxy.dashboard.screens` listed, the proxy's own
   [screens page](web-dashboard.md#screens) still frames it, from the dashboard's own origin. Each screen that page

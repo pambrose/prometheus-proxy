@@ -188,6 +188,29 @@ class CommonSettingsTest : StringSpec() {
       framingRow(Framing.NONE) shouldBe "refused"
     }
 
+    // Beside the guards, since it decides whose address the login limit counts and the log names.
+    "the Dashboard group should list the reverse proxies whose X-Forwarded-For names a client, or none" {
+      fun trustedRow(dashboard: String) =
+        CommonSettings
+          .dashboard(
+            options = proxyOptionsFromConfig("proxy.dashboard { enabled = true $dashboard }"),
+            values =
+              DashboardValues(
+                refreshIntervalSecs = 2,
+                pathHistorySize = 20,
+                activityLogSize = 500,
+                scrapeNowEnabled = true,
+                maxSessions = 50,
+                allowedOrigins = emptyList(),
+                allowedHosts = emptyList(),
+                framing = Framing.ANY,
+              ),
+          ).value("Trusted proxies")
+
+      trustedRow(""", trustedProxies = ["10.0.0.5", "10.1.0.0/16"]""") shouldBe "10.0.0.5, 10.1.0.0/16"
+      trustedRow("") shouldBe "none"
+    }
+
     "the Tracing and Logging groups should show Zipkin and the log level" {
       CommonSettings.tracing(ZipkinConfig(true, "zipkin", 9411, "/api/v2/spans", "prometheus-proxy"), 1.0)
         .value("Zipkin") shouldBe "on, zipkin:9411/api/v2/spans, service prometheus-proxy, sampling 100%"

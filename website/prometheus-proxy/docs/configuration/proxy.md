@@ -179,6 +179,7 @@ proxy {
 | `proxy.dashboard.maxSessions`                                                                                    | 50          | Open WebSocket sessions; more are closed                                                           |
 | `proxy.dashboard.allowedOrigins`                                                                                 | []          | Browser origins allowed besides the dashboard's own host                                           |
 | `proxy.dashboard.allowedHosts`                                                                                   | []          | Host names the dashboard answers to; empty turns the check off                                     |
+| `proxy.dashboard.trustedProxies`                                                                                 | []          | Reverse proxies, IP addresses or CIDR ranges, whose `X-Forwarded-For` gives the client's address   |
 | `proxy.dashboard.framingEnabled`                                                                                 | true        | Lets any web page show the dashboard in a frame; false refuses framing                             |
 | `proxy.dashboard.links`                                                                                          | []          | Links from each path into other tools, each `{ name = "...", url = "...", icon = "..." }`          |
 | `proxy.dashboard.screens`                                                                                        | []          | Screens `/screens` shows beside the dashboard, each `{ name = "...", url = "...", start = "..." }` |
@@ -198,6 +199,12 @@ for its host and port, so listing `"https://dash.example.com"` refuses `http://d
 `allowedHosts` (for example `["dash.internal"]`) lists the names you reach the dashboard by, which stops DNS rebinding.
 It is off while empty, the default, and like `allowedOrigins` must be set in a config file. See
 [Exposure](../web-dashboard.md#exposure) for what both lists guard against.
+
+`trustedProxies` (for example `["10.0.0.5", "10.1.0.0/16"]`) lists the reverse proxies in front of the dashboard. A
+request from one of them takes the client's address from `X-Forwarded-For`, for the limit on wrong logins, the log, and
+the Activity view, so the users behind a reverse proxy don't share one limit. Each entry is an IP address or a CIDR
+range, and one that isn't fails startup. Empty, the default, every client is its connection's peer. It too must be set
+in a config file. See [Client Addresses](../web-dashboard.md#client-addresses).
 
 `framingEnabled` lets any web page show the dashboard in a frame, the default; `false` refuses framing on every
 response, but for the proxy's own `/screens` while `screens` lists any, which may then frame it from its own origin.

@@ -354,8 +354,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   proxy's, path and host defaults, settable from the command line and read from the agent's config, not the proxy's; an
   out-of-range port, an empty path, a blank host, or a non-positive `maxSessions` or `refreshIntervalSecs` refused while
   it is on, with a `ConfigLoadException`; the login off with the username `admin` until a password is set, then logged
-  masked; without one, a warning on every interface that names the agent's settings; and a non-positive
-  `pathHistorySize` refused while it is on, and logged (`pathHistorySize`, `activityLogSize`)
+  masked; without one, a warning on every interface that names the agent's settings; a non-positive
+  `pathHistorySize` refused while it is on, and logged (`pathHistorySize`, `activityLogSize`); and
+  `agent.dashboard.trustedProxies` read from the agent's config and logged, an entry that isn't an address or a range
+  refused while the dashboard is on, naming the agent's setting, and unchecked while it's off
 - **AgentClientInterceptorTest** — gRPC client interceptor that adds agent-id metadata to outbound calls
 - **AgentTokenClientInterceptorTest** — gRPC client interceptor that attaches the agent token header to outbound calls
 - **EndpointFailoverTest** — Proxy endpoint rotation: a failed connect or a rejected registration moves to the next
@@ -632,7 +634,9 @@ Three support helpers also live here (not test classes themselves):
   render, or one with an icon it doesn't have, failing startup with an `Invalid configuration:` message, naming the
   link, while the dashboard is on; `proxy.dashboard.screens` parsed in order and logged with where each opens, a
   screen the page can't use (an unset variable's url included) failing startup by name, and, with screens listed, a
-  dashboard path of `/screens`, and the startup line framing off with screens listed logs; and the login, its
+  dashboard path of `/screens`, and the startup line framing off with screens listed logs;
+  `proxy.dashboard.trustedProxies` parsed from a config file and logged, `(none)` when empty, and an entry that isn't
+  an IP address or a CIDR range failing startup by name while the dashboard is on; and the login, its
   username `admin` until set and off until a password turns it
   on, logged with the password masked, its startup failures (an empty username, a colon in it, a control character in
   either) naming no value, the username left unchecked without a password, and the all-interfaces warning only
@@ -856,7 +860,7 @@ Two support helpers also live here (not test classes themselves):
 - **CommonSettingsTest** (`dashboard/`) — the Settings groups both dashboards share (`CommonSettings`): the About
   group with only the keys of the `-D` overrides; each TLS file named and a PEM only as set; the admin endpoints, the
   metrics endpoint and its JVM metrics, an embedded agent's metrics served in-process with or without the endpoint,
-  the dashboard's address and login, never its password, Zipkin, and the log
+  the dashboard's address and login, never its password, its trusted proxies or none, Zipkin, and the log
   level, `info` when unset; and where the config came from (`configShown`): a file, a URL with its credentials redacted, in memory, or the
   built-in defaults
 - **ConfigWrappersTest** — Factory methods for AdminConfig, MetricsConfig, ZipkinConfig
@@ -995,6 +999,14 @@ Two support helpers also live here (not test classes themselves):
   build (a MockK static mock of `GrpcSslContexts`), refused as an invalid setting, naming the settings; and the options
   resolve each `*Pem` setting, turn TLS on with it, log only whether it is set, and, embedded, throw
   `ConfigLoadException`, for a file the agent can't read too
+- **TrustedProxiesTest** (`dashboard/`) — the reverse proxies whose `X-Forwarded-For` names a dashboard client: with
+  none listed, or from a peer not listed, the peer is the client and its header is ignored; from a listed peer, the
+  rightmost entry that isn't a listed proxy, across one header line or several, the leftmost when every entry is one,
+  and the peer for a header that's empty or holds something other than an IP address before the client; an entry's
+  port or brackets dropped and its address shown canonical; a range's prefix boundaries, IPv4 against IPv6, and a
+  mapped address; startup's refusals, naming the setting and the entry (not an address or a range, a prefix too long,
+  bits set past it, a range that holds every address); and a request's peer and header lines read, and with none
+  listed, its header not read at all (MockK)
 - **UtilsTest** — Utility functions: parseHostPort, parseEndpointList, sanitizeUrl, appendQueryParams, toJsonElement,
   setLogLevel, exceptionDetails; an endpoint with no host, or with anything but `:port` after a bracketed IPv6
   address, refused; failureKey, which keys a failure by its gRPC status code, wrapped or not, and one
@@ -1220,7 +1232,8 @@ mechanism that the standard suite cannot reach:
   pane as a page and as htmx's fragment, the connection's endpoint, connects, and token, and the root's redirect; a
   scrape through the proxy in the path's strip and Recent scrapes, and Scrape now fetching the target from the agent
   through the path's filter, recorded nowhere, framing allowed (the default), refused without the page's header or for a
-  path the agent doesn't know, saying why, and working with the proxy down; with Scrape now off, no button and no route;
+  path the agent doesn't know, saying why, and working with the proxy down, logged with the client's address from
+  X-Forwarded-For, the loopback being a trusted proxy in its config; with Scrape now off, no button and no route;
   with a password and `framingEnabled = false`, the login page under the agent's name, not cached or framed, and a
   cookie named for the agent; and no dashboard without `--dashboard`; and its Activity view showing the agent connecting
   and a refused path, filtered, and pushing the disconnect, with the failure that ended it, and failing connects to an
@@ -1301,7 +1314,8 @@ mechanism that the standard suite cannot reach:
   more scrapes than the retired recent-scrapes queue held, an agent's identity in both layouts with the path search
   filtering from the URL and over the socket, a path the agent's identity may not register in the Activity view, from a
   GET and a push, and a session kept open through a push that fails to render, and a scrape-now against a stub target
-  returning what it had, framing allowed, while the proxy's and the agent's scrape metrics, the History, and the agent's
+  returning what it had, its Activity row naming the client a trusted reverse proxy's X-Forwarded-For gives, not one the
+  client wrote before it, framing allowed, while the proxy's and the agent's scrape metrics, the History, and the agent's
   Recent scrapes stay as Prometheus's scrape left them and the agent counts it in `agent_dashboard_scrapes_total`,
   refused within its cooldown, for an unknown path, saying why, without htmx's header, or from another origin, and
   absent when off; and an Activity page sent its table over a real socket in the first frame rendered from its message,
@@ -1316,7 +1330,10 @@ mechanism that the standard suite cannot reach:
   WebSocket, and `/session` working with the cookie; Log out ending the session; a foreign origin refused on the login
   and Log out forms; an oversized or chunked login body refused; Basic Auth for scripts; past 10 wrong logins from one
   address, every login from it refused with a 429 and `Retry-After`, the right one included, from the form or as Basic
-  Auth; an open page's WebSocket closed once its session ends (`VIOLATED_POLICY`), without waiting for a reconnect; a
+  Auth; behind a trusted reverse proxy (`trustedProxies`), a limit and a WARN for each client X-Forwarded-For names, its
+  rightmost entry, and a refused Origin noticed at INFO once for each client; from a peer that isn't trusted, the header
+  ignored, so it can't walk around the limit; an open page's WebSocket closed once its session ends (`VIOLATED_POLICY`),
+  without waiting for a reconnect; a
   browser's saved Basic login (a request with `Sec-Fetch-Mode`) ignored, the page, `/session`, and the WebSocket
   included, and not logged as wrong; a root mount's login at `/login`; with no password, no login page and no Log out;
   and each login counted in `proxy_dashboard_logins_total` by outcome, a script's right Basic Auth not counted as a

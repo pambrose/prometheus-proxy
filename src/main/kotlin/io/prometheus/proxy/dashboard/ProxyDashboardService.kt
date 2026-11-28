@@ -23,7 +23,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.withCharset
 import io.ktor.server.application.install
 import io.ktor.server.html.respondHtml
-import io.ktor.server.plugins.origin
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -188,6 +187,7 @@ internal class ProxyDashboardService(
         login = login,
         loginHeading = LOGIN_HEADING,
         icons = LinkIcon.entries.associate { it.fileName to it.resource },
+        trustedProxies = proxy.options.dashboardTrustedProxies,
       ),
       site,
     ) { outcome -> proxy.metrics { dashboardLoginCount.labelValues(outcome.metricLabel).inc() } }
@@ -254,10 +254,8 @@ internal class ProxyDashboardService(
         install(server.pageGuard)
         post {
           // The address, not the host name, which could cost a reverse DNS lookup on every click.
-          val result = scrapes.scrape(
-            call.request.queryParameters["path"].orEmpty(),
-            call.request.origin.remoteAddress,
-          )
+          val path = call.request.queryParameters["path"].orEmpty()
+          val result = scrapes.scrape(path, server.clientAddress(call.request))
           call.respondText(
             ScrapeNowHtml.render(result),
             ContentType.Text.Html.withCharset(Charsets.UTF_8),

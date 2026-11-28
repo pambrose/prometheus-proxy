@@ -124,16 +124,17 @@ curl -u admin:'<the password>' http://proxy-host:8094/dashboard/paths
 After 10 wrong logins from one address within a minute, or 100 from all of them together, the dashboard refuses every
 login from that address, or from any, with a 429, the right password included, until the oldest of those wrong logins
 is a minute old. So a guesser can't try passwords in parallel. Behind a reverse proxy every login comes from the
-proxy's address, so the first limit is everyone's, and during an attack the real users wait out the minute too.
+proxy's address, so the first limit is everyone's, and during an attack the real users wait out the minute too, until
+you list the reverse proxy in `proxy.dashboard.trustedProxies`; see [Client Addresses](#client-addresses).
 
 A page left open when its session ends goes to the login page: at once after Log out in another tab, within one
 refresh interval (`proxy.dashboard.refreshIntervalSecs`, 2 seconds by default) after the session expires, and once the
 proxy is back after a restart.
 
 The proxy logs the username and that a password is set, never the password. It logs a wrong login at WARN, with the
-address it came from, at most once a minute for each address, and logs reaching the limit. It refuses to start with an
-empty username, a colon in it (where Basic Auth splits the username from the password), or a control character in
-either, such as the trailing newline of a password read from a file.
+[client's address](#client-addresses), at most once a minute for each address, and logs reaching the limit. It refuses
+to start with an empty username, a colon in it (where Basic Auth splits the username from the password), or a control
+character in either, such as the trailing newline of a password read from a file.
 
 !!! warning "Put TLS in front of it"
 
@@ -306,10 +307,10 @@ next scrape, or for a curl from a machine that can reach the scrape port.
 
 A scrape from the dashboard isn't one of Prometheus's, so it leaves no trace in what the proxy reports: not in the
 `proxy_scrape_*` metrics, the path's History, or the agent's recent scrapes. The [Activity](#the-activity-layout) view
-records it instead, with the address of the browser that asked. The proxy tells the agent the scrape came from the
-dashboard, so the agent counts it in `agent_dashboard_scrapes_total` rather than its own `agent_scrape_*` counters and
-latency histogram. An agent older than this feature can't tell, and counts it as one of Prometheus's. The target sees
-it as any other scrape.
+records it instead, with the [address](#client-addresses) of the browser that asked. The proxy tells the agent the
+scrape came from the dashboard, so the agent counts it in `agent_dashboard_scrapes_total` rather than its own
+`agent_scrape_*` counters and latency histogram. An agent older than this feature can't tell, and counts it as one of
+Prometheus's. The target sees it as any other scrape.
 
 So clicks can't crowd out Prometheus, at most four dashboard scrapes run at once, a path is scraped from the dashboard
 at most once every five seconds, and each waits at most ten seconds for its target. Past either limit the panel says
@@ -711,12 +712,15 @@ server {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
     proxy_set_header Host $http_host;
+    # The browser's address, which the dashboard reads once nginx is in proxy.dashboard.trustedProxies.
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
   }
 
   # The screens page, outside the dashboard's path, which opens no WebSocket.
   location = /screens {
     proxy_pass http://proxy-host:8094;
     proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
   }
 }
 ```
@@ -727,9 +731,47 @@ on a port other than the scheme's. To keep nginx's own `Host`, list the address 
 page's links, its assets, and its WebSocket are all under `proxy.dashboard.path`, and the [screens page](#screens) is at
 `/screens`, so a prefix nginx adds or strips breaks them. The session cookie is set at those two paths, so leave its
 paths alone too, rather than have nginx rewrite cookie paths. Over `https`, the dashboard marks its session cookie
-`Secure`. Every login reaches the dashboard from nginx's address, so the per-address limit on wrong logins is
-everyone's. The agent's dashboard takes the same settings under `agent.dashboard`. The [nginx Demo](nginx-demo.md) shows
-each step.
+`Secure`. Every request reaches the dashboard from nginx's address, so until you list that address in
+`proxy.dashboard.trustedProxies`, the per-address limit on wrong logins is everyone's; see
+[Client Addresses](#client-addresses). The agent's dashboard takes the same settings under `agent.dashboard`. The
+[nginx Demo](nginx-demo.md) shows each step but that one: its nginx passes no `X-Forwarded-For`.
+
+### Client Addresses { #client-addresses }
+
+The dashboard takes a client's address from its TCP connection, for the limit on wrong [logins](#login) and the WARN
+for one, the [Activity](#the-activity-layout) row of a [Scrape now](#scrape-now), and how often the INFO for a refused
+`Origin` or `Host` is logged. Behind a reverse proxy that's the reverse proxy's address, so every user shares one limit,
+and the log and the Activity view name the reverse proxy. List the reverse proxies in `proxy.dashboard.trustedProxies`,
+each an IP address or a CIDR range, and a request whose connection comes from one of them takes the client's address
+from its `X-Forwarded-For` header instead:
+
+```hocon
+proxy {
+  dashboard {
+    trustedProxies = ["10.0.0.5", "10.1.0.0/16"]
+  }
+}
+```
+
+Each reverse proxy appends the address it heard from to the header, so the dashboard reads the header from the right,
+skips each listed proxy's address, and takes the first address that isn't one. Anything a client writes in the header
+itself is to the left of that, so it can't choose its own address. When every entry is a listed proxy, the dashboard
+takes the leftmost. A request from a peer that isn't listed keeps the peer's address, its header ignored, and so does
+one whose header, read from the right, holds something other than an IP address before the client's. An entry may
+carry a port (`203.0.113.7:51000`, `[2001:db8::7]:4711`), which is dropped. The dashboard reads only `X-Forwarded-For`,
+never `Forwarded` (RFC 7239): a reverse proxy that writes one passes a client's own copy of the other on untouched.
+
+List only the reverse proxies' own addresses, never a network their clients are on, and only reverse proxies that set
+the header or append to it in every location that forwards to the dashboard, as nginx's `$proxy_add_x_forwarded_for`
+does in both locations of the example above. A client that reaches the dashboard, or a listed reverse proxy, from a
+listed address can name any address it likes, and so can one sent through a location that leaves the header out:
+nginx passes a client's own header on untouched there, and a location with a `proxy_set_header` of its own drops every
+one its `server` sets.
+
+The proxy logs the list at startup, and refuses to start with an entry that isn't an IP address or a CIDR range, a
+range with bits set past its prefix (`10.1.2.3/16`), or one that holds every address (`0.0.0.0/0`, `::/0`). Empty, the
+default, every client is its connection's peer. It's a list, so set it in a config file. The agent's dashboard reads
+`agent.dashboard.trustedProxies` the same way.
 
 ## Limits
 

@@ -79,6 +79,12 @@ its own that holds them all, with Prometheus and Grafana.
   With screens listed, `framingEnabled = false` still lets the page show the proxy's dashboard, from its own origin.
   Behind a reverse proxy, pass `/screens` on as well as `/dashboard`. The basics, network, and Ktor demos' tours now
   run in it.
+- **Behind a reverse proxy, each dashboard user gets a login limit of their own.** List the reverse proxy's address in
+  `proxy.dashboard.trustedProxies` (and `agent.dashboard.trustedProxies`), such as `["10.0.0.5"]`, and the dashboard
+  takes each client's address from the `X-Forwarded-For` it sends, so one user's wrong passwords no longer lock out
+  everyone behind it, and the log and the Activity view name the user's address rather than the reverse proxy's. A
+  request from any other address keeps its own, so a client can't choose its address by sending the header. Empty, the
+  default, nothing changes.
 
 ### Security
 

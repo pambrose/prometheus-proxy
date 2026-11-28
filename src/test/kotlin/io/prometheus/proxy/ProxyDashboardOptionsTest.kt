@@ -275,6 +275,31 @@ class ProxyDashboardOptionsTest : StringSpec() {
       proxyOptions(["--dashboard", "--dashboard_path", "screens"]).dashboardPath shouldBe "screens"
     }
 
+    // ==================== Trusted proxies ====================
+
+    // A list, so only a config file sets it, as links are; TrustedProxiesTest has each rule.
+    "dashboard trustedProxies should be parsed from the config file and logged, while the dashboard is on" {
+      val config = """proxy.dashboard.trustedProxies = ["10.0.0.5", "10.1.0.0/16"]"""
+      var options: ProxyOptions? = null
+      captureLogs<ProxyOptions>(Level.INFO) { options = proxyOptionsFromConfig(config, extraArgs = ["--dashboard"]) }
+        .map { it.formattedMessage } shouldContainElement "dashboard.trustedProxies: 10.0.0.5, 10.1.0.0/16"
+      options.shouldNotBeNull().dashboardTrustedProxies.entries shouldBe ["10.0.0.5", "10.1.0.0/16"]
+      captureLogs<ProxyOptions>(Level.INFO) { proxyOptions(["--dashboard"]) }
+        .map { it.formattedMessage } shouldContainElement "dashboard.trustedProxies: (none)"
+    }
+
+    // Config-only, so failOnInvalidConfig is how a standalone proxy reports it, naming the entry. Unchecked with the
+    // dashboard off, as its other settings are.
+    "a dashboard trustedProxies entry that isn't an IP address or a CIDR range should fail startup" {
+      val config = """proxy.dashboard.trustedProxies = ["10.0.0.5", "nginx"]"""
+      shouldThrow<ConfigLoadException> {
+        failOnInvalidConfig(embedded = true) { proxyOptionsFromConfig(config, extraArgs = ["--dashboard"]) }
+      }.message shouldBe
+        "Invalid configuration: proxy.dashboard.trustedProxies entry 'nginx' isn't an IP address or a CIDR range, " +
+        "such as 10.0.0.5 or 10.1.0.0/16"
+      proxyOptionsFromConfig(config).dashboardTrustedProxies.entries.shouldBeEmpty()
+    }
+
     // ==================== Login ====================
 
     // A password turns the login on; the username is admin until it's set, as Grafana's is.

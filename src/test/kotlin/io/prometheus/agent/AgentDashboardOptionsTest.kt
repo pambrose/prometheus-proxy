@@ -169,6 +169,21 @@ class AgentDashboardOptionsTest : StringSpec() {
       }
     }
 
+    // A list, so only a config file sets it, as the proxy's is; TrustedProxiesTest has each rule. Unchecked with the
+    // dashboard off, as its other settings are.
+    "the agent's trustedProxies should be read from its config and logged, and refuse an entry that isn't one" {
+      var options: AgentOptions? = null
+      captureLogs<AgentOptions>(Level.INFO) {
+        options = agentOptionsFromConfig("""agent.dashboard { enabled = true, trustedProxies = ["10.0.0.5", "::1"] }""")
+      }.map { it.formattedMessage } shouldContainElement "dashboard.trustedProxies: 10.0.0.5, ::1"
+      options.shouldNotBeNull().dashboardTrustedProxies.entries shouldBe listOf("10.0.0.5", "::1")
+      shouldBeRejected {
+        agentOptionsFromConfig("""agent.dashboard { enabled = true, trustedProxies = ["nginx"] }""")
+      }.message.shouldNotBeNull() shouldContain "agent.dashboard.trustedProxies entry 'nginx' isn't an IP address"
+      agentOptionsFromConfig("""agent.dashboard.trustedProxies = ["nginx"]""").dashboardTrustedProxies.entries
+        .shouldBeEmpty()
+    }
+
     "the agent's framing should be logged while it's on, the default, and only with its dashboard on" {
       fun framingLines(dashboard: String) =
         captureLogs<AgentOptions>(Level.INFO) { agentOptionsFromConfig("agent.dashboard { $dashboard }") }
