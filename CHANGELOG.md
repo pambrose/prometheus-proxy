@@ -315,6 +315,10 @@ All notable changes to this project are documented in this file.
   and the Spring Boot starter's tests, which lacked the Jackson annotations on Spring's `Health`
 - The demos' screenshot scripts share one `bin/screenshots-lib.sh` for finding Chrome, capturing pages, waiting, and
   writing WebP, where each had drifted from its own copy
+- `make screenshots`, in the repository's root, retakes every demo's website screenshots at once
+  (`bin/screenshots-all.sh`): it starts each demo built from the checkout in turn and takes its shots in the
+  background as soon as it's up, each logging to `build/screenshots/<demo>.log`. All seven take about 10 minutes,
+  where each demo's own `make screenshots`, one after another, took about 38. `DEMOS="nginx ktor"` takes some of them
 - `make release-check` requires the docs workflow's `build` job (`docs.yml/build`), which builds the site and the KDocs
   as the deploy `make release` ends with does, to have run and passed for the release commit, as its docs said; a
   commit the job never ran for passed

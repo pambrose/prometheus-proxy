@@ -3,6 +3,7 @@
 # The code the demos' screenshot scripts, demos/*/bin/screenshots.sh, share, which each sources once it has set
 # DEMO_DIR, its demo's directory: finding Chrome, capturing a page in headless Chrome in both themes, waiting for a
 # scene's state, reading the proxy dashboard's agent rows, and writing the shots to the website as lossless WebP.
+# bin/screenshots-all.sh, which runs them all at once, sources it too, to check the tools before any demo starts.
 # What's left in each script is its demo's own: its URLs, its scenes and the checks they wait on, and how it puts the
 # demo back. Change a shared step here, for every demo, rather than in a script: the copies each script once had drifted
 # apart.
@@ -84,14 +85,19 @@ answers() {
   return 1
 }
 
-# Checks what the script needs, a WAIT_SECS it can use, Chrome, ImageMagick 7, cwebp, and the demo, which answers at
-# one of these URLs; then makes the work directory the shots are taken into, and sets the exit trap.
-# start_shots <url>...
-start_shots() {
+# Checks the tools every script needs, a WAIT_SECS it can use, Chrome, whose path it sets CHROME_BIN to, ImageMagick 7,
+# and cwebp.
+check_tools() {
   [[ "$WAIT_SECS" =~ ^[1-9][0-9]*$ ]] || die "WAIT_SECS must be a whole number of seconds above 0, not '$WAIT_SECS'"
   CHROME_BIN="$(find_chrome)"
   command -v magick >/dev/null 2>&1 || die "ImageMagick 7 ('magick') is not on the PATH"
   command -v cwebp >/dev/null 2>&1 || die "cwebp is not on the PATH"
+}
+
+# Checks the tools, and the demo, which answers at one of these URLs; then makes the work directory the shots are taken
+# into, and sets the exit trap. start_shots <url>...
+start_shots() {
+  check_tools
   answers "$@" || die "the demo isn't running at $1; start it with 'make up-local' in ${DEMO_DIR#"$REPO_DIR"/}"
   WORK="$(mktemp -d)"
   trap finish EXIT
