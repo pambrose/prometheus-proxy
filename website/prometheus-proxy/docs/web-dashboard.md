@@ -224,8 +224,8 @@ or a leak. Green and near `0` is the healthy resting state.
 ## The Agents Layout
 
 <figure markdown="span">
-  ![The Agents layout in the Basics Demo, with agent-east selected](images/demo/agents.webp#only-dark){ loading=lazy }
-  ![The Agents layout in the Basics Demo, with agent-east selected](images/demo/agents-light.webp#only-light){ loading=lazy }
+  ![The Agents layout in the Basics Demo, with agent-east selected](images/demo/layout-agents.webp#only-dark){ loading=lazy }
+  ![The Agents layout in the Basics Demo, with agent-east selected](images/demo/layout-agents-light.webp#only-light){ loading=lazy }
   <figcaption>The Agents layout in the Basics Demo, with agent-east selected</figcaption>
 </figure>
 
@@ -256,8 +256,8 @@ indicator that reflects the connection itself is described under [The status bar
 ## The Paths Layout
 
 <figure markdown="span">
-  ![The Paths layout in the Basics Demo](images/demo/paths.webp#only-dark){ loading=lazy }
-  ![The Paths layout in the Basics Demo](images/demo/paths-light.webp#only-light){ loading=lazy }
+  ![The Paths layout in the Basics Demo](images/demo/layout-paths.webp#only-dark){ loading=lazy }
+  ![The Paths layout in the Basics Demo](images/demo/layout-paths-light.webp#only-light){ loading=lazy }
   <figcaption>The Paths layout in the Basics Demo</figcaption>
 </figure>
 
@@ -413,8 +413,8 @@ It is a recent-past view, not an audit log.
 ## The Activity Layout
 
 <figure markdown="span">
-  ![The Activity layout in the Basics Demo, searched for one agent, with a path the proxy refused](images/demo/activity.webp#only-dark){ loading=lazy }
-  ![The Activity layout in the Basics Demo, searched for one agent, with a path the proxy refused](images/demo/activity-light.webp#only-light){ loading=lazy }
+  ![The Activity layout in the Basics Demo, searched for one agent, with a path the proxy refused](images/demo/layout-activity.webp#only-dark){ loading=lazy }
+  ![The Activity layout in the Basics Demo, searched for one agent, with a path the proxy refused](images/demo/layout-activity-light.webp#only-light){ loading=lazy }
   <figcaption>The Activity layout in the Basics Demo, searched for one agent, with a path the proxy refused</figcaption>
 </figure>
 
@@ -451,8 +451,8 @@ the recent past, for finding out why something didn't appear, not an audit log; 
 ## The Settings Layout
 
 <figure markdown="span">
-  ![The Settings layout in the Basics Demo](images/demo/settings.webp#only-dark){ loading=lazy }
-  ![The Settings layout in the Basics Demo](images/demo/settings-light.webp#only-light){ loading=lazy }
+  ![The Settings layout in the Basics Demo](images/demo/layout-settings.webp#only-dark){ loading=lazy }
+  ![The Settings layout in the Basics Demo](images/demo/layout-settings-light.webp#only-light){ loading=lazy }
   <figcaption>The Settings layout in the Basics Demo</figcaption>
 </figure>
 

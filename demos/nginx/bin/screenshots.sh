@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Retakes the screenshots on the website's nginx Demo page (website/prometheus-proxy/docs/nginx-demo.md) from the
-# running demo: it plays the page's scenarios, captures the dashboards and the proxy's screens page in headless Chrome
-# at three times the pixel density, each a whole window, and writes lossless WebP to
-# website/prometheus-proxy/docs/images/nginx-demo/:
-# <name>.webp in the dark theme and <name>-light.webp in the light one, which the page shows by the reader's theme. It
-# puts the demo back as `make up` starts it when it finishes, or when it fails.
+# running demo: it plays the page's scenarios, captures the proxy's screens page, where the tour has the reader work, on
+# the dashboards, in headless Chrome at three times the pixel density, each a whole window, and writes lossless WebP to
+# website/prometheus-proxy/docs/images/nginx-demo/: <name>.webp in the dark theme and <name>-light.webp in the light
+# one, which the page shows by the reader's theme. It puts the demo back as `make up` starts it when it finishes, or
+# when it fails.
 #
 # `make screenshots`, in demos/nginx, builds the demo from this checkout and starts it first, so the screenshots show
 # the dashboard as it is in the code. Needs Chrome or Chromium (set CHROME to choose one), ImageMagick 7 (`magick`),
@@ -25,7 +25,6 @@ OUT_DIR="$REPO_DIR/website/prometheus-proxy/docs/images/nginx-demo"
 
 load_saved_ports
 DASHBOARD_URL="http://localhost:${NGINX_DEMO_DASHBOARD_PORT:-8594}/dashboard"
-NGINX_DASHBOARD_URL="http://localhost:${NGINX_DEMO_NGINX_PORT:-8590}/dashboard"
 AGENT_DASHBOARD_URL="http://localhost:${NGINX_DEMO_AGENT_DASHBOARD_PORT:-8595}/dashboard"
 PROMETHEUS_URL="http://localhost:${NGINX_DEMO_PROMETHEUS_PORT:-9590}"
 SCREENS_URL="http://localhost:${NGINX_DEMO_DASHBOARD_PORT:-8594}/screens"
@@ -63,26 +62,37 @@ proxy_disconnects() { disconnects "$DASHBOARD_URL"; }
 # Whether both agents are connected to the proxy.
 both_connected() { [[ -n "$(agent_id agent-current)" && -n "$(agent_id agent-legacy)" ]]; }
 
-# Whether a dashboard shot's live indicator reads reconnecting...: red, where the status bar's indicator starts when it
-# does (65 x 15 CSS pixels at 722,17, right of the tabs), and where "live", which is shorter, leaves the bar empty. The
-# page renders as live, and turns red once its WebSocket's first handshake fails; with virtual time, a capture came
-# before that as often as not, so these take real time, and are checked.
+# The screens page on a dashboard's view, in each theme: shoot_dashboard <name> <link>. Its panes are dashboards, so it
+# takes their timing, not Grafana's: Prometheus draws no graph in virtual time, and the page doesn't get past its first
+# render in real time, since Chrome takes the shot once the page has loaded.
+shoot_dashboard() { shoot_screens "$1" "$2" 5000; }
+
+# Whether a shot of the screens page in Split, the dashboard through nginx on the left, shows that pane's live
+# indicator reading reconnecting...: red, where the indicator starts when it does (105 x 15 CSS pixels at 252,96 in the
+# wide window, in the status row over the pane's tabs), and where "live", which is shorter, leaves the dashboard's
+# counts, in gray. The page renders as live, and turns red once its WebSocket's first handshake fails, which a capture
+# can come before, so the shots are checked.
 shows_reconnecting() {
-  local region="$((65 * SCALE))x$((15 * SCALE))+$((722 * SCALE))+$((17 * SCALE))"
+  local region="$((105 * SCALE))x$((15 * SCALE))+$((252 * SCALE))+$((96 * SCALE))"
   [[ "$(magick "$1" -crop "$region" -format '%[fx:mean.r - mean.g > 0.02]' info:)" == 1 ]]
 }
 
-# The dashboard through nginx's stock entrance, in each theme, captured again, up to 5 times, until its indicator
-# reads reconnecting...: shoot_reconnecting <name> <url>
-shoot_reconnecting() {
+# The screens page in Split, the dashboard through nginx beside the one reached directly, in each theme, captured
+# again, up to 5 times, until the left pane's indicator reads reconnecting..., or doesn't:
+# shoot_nginx_split <name> reconnecting|live
+shoot_nginx_split() {
   local theme png _
   for theme in "${THEMES[@]}"; do
     png="$WORK/$(named "$1" "$theme").png"
     for _ in 1 2 3 4 5; do
-      capture "$2" "$png" "$theme" --timeout=4000
-      shows_reconnecting "$png" && continue 2
+      capture "$SCREENS_URL#through-nginx+proxy" "$png" "$theme" 5000 "$WIDE_WIDTH" "$WIDE_HEIGHT"
+      if shows_reconnecting "$png"; then
+        [[ "$2" == reconnecting ]] && continue 2
+      else
+        [[ "$2" == live ]] && continue 2
+      fi
     done
-    die "the $theme capture of $2 never showed the dashboard reconnecting"
+    die "the $theme capture of the dashboard through nginx never showed it $2"
   done
 }
 
@@ -93,7 +103,7 @@ wait_until "both agents connected" both_connected
 step "Part 1: Two agents through nginx, over TLS"
 current="$(agent_id agent-current)"
 wait_until "agent-current's recent scrapes" page_has "$DASHBOARD_URL/agents/$current" 'data-scrape-count="([1-9][0-9])"'
-shoot agents "$DASHBOARD_URL/agents/$current"
+shoot_dashboard agents "proxy/agents/$current"
 
 step "Part 2: A 4.6.0 agent cut off every minute"
 # Two cuts, a minute apart, so the Activity view shows the pattern, not a one-off. Counted from a value Prometheus
@@ -101,7 +111,7 @@ step "Part 2: A 4.6.0 agent cut off every minute"
 closed="$(streams_closed)"
 [[ -n "$closed" ]] || die "Prometheus has no proxy_agent_disconnects_total"
 wait_until "nginx to close agent-legacy's stream twice" at_least streams_closed $((closed + 2))
-shoot legacy-cut "$DASHBOARD_URL/activity"
+shoot_dashboard legacy-cut proxy/activity
 
 step "Part 3: A shorter timeout, and a reload"
 "$DEMO" nginx-shutdown-timeout >/dev/null
@@ -113,25 +123,24 @@ before="$(disconnects)"
 # 20-second timeouts, which then cut it off about every 20 seconds: that disconnect and three cuts, so its Activity
 # view shows the pattern.
 wait_until "nginx to cut agent-current off three times" at_least disconnects $((before + 4))
-shoot short-timeouts "$AGENT_DASHBOARD_URL/activity"
+shoot_dashboard short-timeouts agent-current/activity
 # A proxy with a keepalive every 10 seconds, under nginx's 20: agent-current reconnects to it once and stays, while
 # agent-legacy, which sends none, is still cut off. The recreated proxy's Activity view starts empty, so two of its
 # disconnects are agent-legacy's cuts.
 "$DEMO" keepalive 10 >/dev/null
 wait_until "both agents connected to the new proxy" both_connected
 wait_until "nginx to cut agent-legacy off twice" at_least proxy_disconnects 2
-# The screens page as part 3 of the tour opens it: agent-current's Activity view beside the proxy's. Its panes are
-# dashboards, so it takes their timing, not Grafana's: Prometheus draws no graph in virtual time, and the page doesn't
-# get past its first render in real time, since Chrome takes the shot once the page has loaded.
-shoot_screens screens "agent-current/activity+proxy/activity" 5000
+# The screens page as part 3 of the tour opens it: agent-current's Activity view beside the proxy's.
+shoot_dashboard screens "agent-current/activity+proxy/activity"
 
 step "Part 4: The dashboard behind nginx"
 "$DEMO" reset >/dev/null
 wait_until "both agents connected" both_connected
-# Long enough for the page to load and its WebSocket to fail a few times, so the indicator reads reconnecting.
-shoot_reconnecting dashboard-reconnecting "$NGINX_DASHBOARD_URL"
+# The screens page as part 4 of the tour opens it, the dashboard through nginx beside the one reached directly: through
+# the stock entrance, its WebSocket refused, then through the one that passes the handshake's headers and the Host.
+shoot_nginx_split dashboard-reconnecting reconnecting
 "$DEMO" dashboard-host >/dev/null
-shoot dashboard-live "$NGINX_DASHBOARD_URL" --timeout=4000
+shoot_nginx_split dashboard-live live
 
 write_webp agents legacy-cut short-timeouts screens dashboard-reconnecting dashboard-live
 step "Done; the demo is as make up starts it"

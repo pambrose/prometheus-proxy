@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Retakes the screenshots on the website's Kubernetes Demo page (website/prometheus-proxy/docs/kubernetes-demo.md) from
-# the running demo: it plays the page's scenarios, parts 1, 3, and 4, captures the dashboard, Prometheus, and the
-# proxy's screens page in headless Chrome at three times the pixel density, each a whole window, and writes lossless
-# WebP to
-# website/prometheus-proxy/docs/images/kubernetes-demo/: <name>.webp in the dark theme and <name>-light.webp in the
-# light one, which the page shows by the reader's theme. It puts the demo back to normal when it finishes, or when it
-# fails.
+# the running demo: it plays the page's scenarios, parts 1, 3, and 4, captures the proxy's screens page, where the tour
+# has the reader work, on the dashboard and Prometheus, in headless Chrome at three times the pixel density, each a
+# whole window, and writes lossless WebP to website/prometheus-proxy/docs/images/kubernetes-demo/: <name>.webp in the
+# dark theme and <name>-light.webp in the light one, which the page shows by the reader's theme. It puts the demo back
+# to normal when it finishes, or when it fails.
 #
 # `make screenshots`, in demos/kubernetes, builds the demo from this checkout and starts it first, so the screenshots
 # show the dashboard as it is in the code. Needs Chrome or Chromium (set CHROME to choose one), ImageMagick 7
@@ -91,10 +90,11 @@ normal() {
   [[ -n "$(agent_id "$(agent_pod)")" ]] && prometheus_has 'count(up == 1) == 4'
 }
 
-# A dashboard table in each theme, at a dashboard path, in the wide window, as in the basics demo: with the services'
-# cluster-local target URLs, the History and Links columns, and the activity's details, the Paths and Activity tables
-# are wider than WIDTH.
-shoot_table() { shoot_wide "$1" "$DASHBOARD_URL$2"; }
+# The screens page on a view of the proxy's dashboard, in each theme: shoot_dashboard <name> <view>. Its pane is a
+# dashboard, so it takes less virtual time than Grafana's. The screens page's window is the wide one, so the Paths and
+# Activity tables, with the services' cluster-local target URLs, the History and Links columns, and the activity's
+# details, have the room they need.
+shoot_dashboard() { shoot_screens "$1" "proxy$2" 8000; }
 
 # Forwards AGENT_DASHBOARD_PORT to the agent's dashboard, in the background, as demo.sh agent-dashboard does, so the
 # screens page's agent tab answers, and waits until it does.
@@ -133,14 +133,14 @@ pod="$(agent_pod)"
 id="$(agent_id "$pod")"
 [[ -n "$id" ]] || die "the agent $pod isn't on the dashboard"
 wait_until "the agent's recent scrapes" has_scrapes "$DASHBOARD_URL/agents/$id" 12
-shoot agent "$DASHBOARD_URL/agents/$id"
-# Prometheus renders after loading its data, so it gets a longer virtual-time budget.
-shoot targets "$PROMETHEUS_URL/targets" 8000
+shoot_dashboard agent "/agents/$id"
+# Prometheus renders after loading its data, which a dashboard's budget leaves it time for.
+shoot_screens targets prometheus/targets 8000
 
 step "Part 3: Annotate a Service, and Prometheus scrapes it"
 "$DEMO" add-service >/dev/null
 wait_until "search up in Prometheus" prometheus_has 'up{job="search"} == 1'
-shoot_table discovered /paths
+shoot_dashboard discovered /paths
 # The proxy's Paths view beside Prometheus's targets, with the agent's tab answering, as the tour has it, with
 # Prometheus's budget.
 start_forward
@@ -152,7 +152,7 @@ step "Part 4: Kubernetes replaces a deleted agent pod"
 "$DEMO" delete-agent-pod >/dev/null
 # The Activity view lists the old pod's paths leaving and the new pod's arriving, newest first.
 wait_until "the new agent's scrapes" normal
-shoot_table replaced /activity
+shoot_dashboard replaced /activity
 
 write_webp agent targets discovered screens replaced
 step "Done; the demo is back to its start"

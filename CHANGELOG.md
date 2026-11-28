@@ -369,6 +369,10 @@ All notable changes to this project are documented in this file.
 - The Dashboard page shows its Agents, Paths, Activity, and Settings layouts, with the Basics Demo's screenshots, where
   its only screenshots were the login page and the screens page. The demo's `bin/screenshots.sh` takes the Settings
   view's with the rest
+- The demo pages' screenshots of a dashboard, Grafana, Prometheus, Zipkin, or the coffee shop show the screens page,
+  open on that screen and view, as the tours have the reader work, where most showed the page alone at its own
+  address. The nginx demo's shots of the dashboard behind nginx show it beside the one reached directly. The Dashboard
+  page keeps its layouts of the dashboard alone, for a proxy without screens
 - A screenshot's caption sits close under it, 8px, where an empty line the figure's Markdown left put it 43px under
   the screenshot and 30px over the text after it. A diagram's edge labels sit on the ground around them, a zone's gray
   or the page, where each showed a patch of the page's color on a zone, and a gray box behind a label of two lines in

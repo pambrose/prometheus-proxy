@@ -242,9 +242,9 @@ The proxy's dashboard updates live over a WebSocket, which a reverse proxy has t
 nginx beside the one reached directly: <http://localhost:8594/screens#through-nginx+proxy>
 
 <figure markdown="span">
-  ![The dashboard through nginx, with its live indicator reading reconnecting](images/nginx-demo/dashboard-reconnecting.webp#only-dark){ loading=lazy }
-  ![The dashboard through nginx, with its live indicator reading reconnecting](images/nginx-demo/dashboard-reconnecting-light.webp#only-light){ loading=lazy }
-  <figcaption>Through a plain proxy_pass, the page loads, but its live indicator stays on reconnecting</figcaption>
+  ![The dashboard through nginx, its live indicator reading reconnecting, beside the one reached directly, live](images/nginx-demo/dashboard-reconnecting.webp#only-dark){ loading=lazy }
+  ![The dashboard through nginx, its live indicator reading reconnecting, beside the one reached directly, live](images/nginx-demo/dashboard-reconnecting-light.webp#only-light){ loading=lazy }
+  <figcaption>Through a plain proxy_pass, the page loads, but its live indicator stays on reconnecting, while the dashboard reached directly is live</figcaption>
 </figure>
 
 A plain `proxy_pass` passes each request as HTTP/1.0 and drops the `Upgrade` and `Connection` headers, so the
@@ -270,8 +270,8 @@ from, not from nginx's, so each user behind nginx has a limit on wrong logins of
 [Client Addresses](web-dashboard.md#client-addresses).
 
 <figure markdown="span">
-  ![The dashboard through nginx, live](images/nginx-demo/dashboard-live.webp#only-dark){ loading=lazy }
-  ![The dashboard through nginx, live](images/nginx-demo/dashboard-live-light.webp#only-light){ loading=lazy }
+  ![The dashboard through nginx beside the one reached directly, both live](images/nginx-demo/dashboard-live.webp#only-dark){ loading=lazy }
+  ![The dashboard through nginx beside the one reached directly, both live](images/nginx-demo/dashboard-live-light.webp#only-light){ loading=lazy }
   <figcaption>With the WebSocket's headers and the browser's Host passed on, the dashboard updates through nginx</figcaption>
 </figure>
 

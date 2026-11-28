@@ -300,7 +300,8 @@ and the stream of path notices, under its own service name. In Zipkin, the searc
 fills that search in, and click **Run Query**.
 
 <figure markdown="span">
-  ![A reconnect's connectagent call, traced from agent-branch to the proxy](images/network-demo/tracing.webp){ loading=lazy }
+  ![A reconnect's connectagent call, traced from agent-branch to the proxy](images/network-demo/tracing.webp#only-dark){ loading=lazy }
+  ![A reconnect's connectagent call, traced from agent-branch to the proxy](images/network-demo/tracing-light.webp#only-light){ loading=lazy }
   <figcaption>One reconnect's connectagent call, from agent-branch to the proxy</figcaption>
 </figure>
 

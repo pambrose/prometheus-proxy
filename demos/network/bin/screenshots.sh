@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Retakes the screenshots on the website's Network Demo page (website/prometheus-proxy/docs/network-demo.md) from the
-# running demo: it plays the page's scenarios, parts 2 to 7, captures the dashboards, the standby's screens page,
-# Grafana, and Zipkin in headless Chrome at three times the pixel density, each a whole window, and writes lossless WebP
-# to website/prometheus-proxy/docs/images/network-demo/: <name>.webp in the dark theme and <name>-light.webp in the
-# light one, which the page shows by the reader's theme. Zipkin's UI has one theme, so its shot is taken once. It puts
-# the demo back to normal when it finishes, or when it fails.
+# running demo: it plays the page's scenarios, parts 2 to 7, captures the standby's screens page, where the tour has
+# the reader work, on the dashboards, Grafana, and Zipkin, in headless Chrome at three times the pixel density, each a
+# whole window, and writes lossless WebP to website/prometheus-proxy/docs/images/network-demo/: <name>.webp in the dark
+# theme and <name>-light.webp in the light one, which the page shows by the reader's theme. It puts the demo back to
+# normal when it finishes, or when it fails.
 #
 # `make screenshots`, in demos/network, builds the demo from this checkout and starts it first, so the screenshots
 # show the dashboard as it is in the code. Needs Chrome or Chromium (set CHROME to choose one), ImageMagick 7
@@ -30,7 +30,6 @@ load_saved_ports
 DASHBOARD_URL="http://localhost:${NETWORK_DEMO_DASHBOARD_PORT:-8194}/dashboard"
 STANDBY_DASHBOARD_URL="http://localhost:${NETWORK_DEMO_STANDBY_DASHBOARD_PORT:-8195}/dashboard"
 SCREENS_URL="http://localhost:${NETWORK_DEMO_STANDBY_DASHBOARD_PORT:-8195}/screens"
-GRAFANA_URL="http://localhost:${NETWORK_DEMO_GRAFANA_PORT:-3100}"
 PROMETHEUS_URL="http://localhost:${NETWORK_DEMO_PROMETHEUS_PORT:-9190}"
 ZIPKIN_URL="http://localhost:${NETWORK_DEMO_ZIPKIN_PORT:-9511}"
 
@@ -44,9 +43,9 @@ DETAIL_ROWS=13
 # connection stays listed, with none, until what it had queued drains through the link.
 SKIP_PATHLESS_ROWS=1
 
-# The demo's Grafana dashboard in kiosk mode, over a window each scene gives. A {theme} becomes the theme's name:
-# Grafana doesn't follow the browser's scheme.
-GRAFANA_DASHBOARD="$GRAFANA_URL/d/prometheus-proxy-network-demo?orgId=1&kiosk&to=now&theme={theme}&from=now-"
+# The screens page's link to the demo's Grafana dashboard in kiosk mode, over a window each scene gives. A {theme}
+# becomes the theme's name: Grafana doesn't follow the browser's scheme.
+GRAFANA_DASHBOARD="grafana/d/prometheus-proxy-network-demo?orgId=1&kiosk&to=now&theme={theme}&from=now-"
 
 # Undoes every scenario, whatever state a failure left the demo in: heal brings back every link and proxy and removes
 # every toxic, and unfilter restarts agent-branch on its own config.
@@ -123,10 +122,14 @@ connect_traces() {
 # Whether Zipkin has at least this many of them: one for each reconnect.
 has_connect_traces() { (($(connect_traces | wc -l) >= $1)); }
 
-# Grafana's dashboard in each theme, over the last this many seconds: captured taller than kept, since the bottom of
-# its viewport carries a fixed "Powered by" footer. The window is short, so a scene's graphs show it and the minute or
-# so of normal before it, not the scenes before that.
-shoot_grafana() { shoot "$1" "${GRAFANA_DASHBOARD}${2}s" 15000 "$((HEIGHT + 100))"; }
+# The screens page on Grafana's dashboard, in each theme, over the last this many seconds. The window is short, so a
+# scene's graphs show it and the minute or so of normal before it, not the scenes before that.
+shoot_grafana() { shoot_screens "$1" "${GRAFANA_DASHBOARD}${2}s"; }
+
+# The screens page on a dashboard's view, in each theme: shoot_dashboard <name> <link>. The page is the standby's, so
+# the primary's dashboard is its primary screen, and its own, proxy, is the standby's. Its panes are dashboards, so it
+# takes less virtual time than Grafana's.
+shoot_dashboard() { shoot_screens "$1" "$2" 8000; }
 
 step "Waiting for the demo to be back to normal"
 back_to_normal
@@ -162,12 +165,12 @@ branch="$(agent_id agent-branch)"
 wait_secs 50
 wait_until "agent-branch's last nine scrapes to be too late for Prometheus" all_too_late "$DASHBOARD_URL/agents/$branch"
 [[ "$(agent_id agent-branch)" == "$branch" ]] || die "agent-branch reconnected on the thin link"
-shoot thin "$DASHBOARD_URL/agents/$branch"
+shoot_dashboard thin "primary/agents/$branch"
 "$DEMO" filter >/dev/null 2>&1
 wait_until "agent-branch's filtered inventory scrapes through the thin link" filtered_inventory
 branch="$(agent_id agent-branch)"
 wait_until "agent-branch's scrapes since the restart" has_scrapes "$DASHBOARD_URL/agents/$branch" "$DETAIL_ROWS"
-shoot filtered "$DASHBOARD_URL/agents/$branch"
+shoot_dashboard filtered "primary/agents/$branch"
 "$DEMO" unfilter >/dev/null 2>&1
 back_to_normal
 
@@ -178,7 +181,7 @@ branch="$(agent_id agent-branch "$STANDBY_DASHBOARD_URL")"
 [[ -n "$branch" ]] || die "agent-branch isn't on the standby"
 wait_until "agent-branch's scrapes through the standby" has_scrapes "$STANDBY_DASHBOARD_URL/agents/$branch" \
   "$DETAIL_ROWS"
-shoot failover "$STANDBY_DASHBOARD_URL/agents/$branch"
+shoot_dashboard failover "proxy/agents/$branch"
 # The screens page as part 4 of the tour opens it: agent-branch's Connection view beside the standby, which serves the
 # page, while the primary is stopped and its tab is red. Its timing is Grafana's, in case a pane shows Grafana.
 shoot_screens screens "agent-branch/connection+proxy"
@@ -190,7 +193,7 @@ branch="$(agent_id agent-branch)"
 [[ -n "$branch" ]] || die "agent-branch isn't connected"
 "$DEMO" cut >/dev/null
 wait_until "the primary to hear nothing from agent-branch for 16 seconds" branch_idle
-shoot cut "$DASHBOARD_URL/agents/$branch"
+shoot_dashboard cut "primary/agents/$branch"
 wait_until "agent-branch on its standby link" branch_on_standby
 back_to_normal
 
@@ -198,10 +201,10 @@ step "Part 6: A flaky link, traced in Zipkin"
 "$DEMO" flaky >/dev/null
 # Each connection through the link lasts about 15 seconds; three reconnects put three connectagent traces in Zipkin.
 wait_until "three reconnects of agent-branch's in Zipkin" has_connect_traces 3
-# The newest reconnect's connectagent call, as the scene's tour has the presenter open one. Zipkin's search page
-# doesn't run a query from its URL in headless Chrome, so the shot is of the trace itself. Zipkin's UI has one theme,
-# so this is taken once and serves both of the site's.
-capture "$ZIPKIN_URL/zipkin/traces/$(connect_traces | head -1)" "$WORK/tracing.png" light 8000
+# The newest reconnect's connectagent call, as the scene's tour has the reader open one. Zipkin's search page doesn't
+# run a query from its URL in headless Chrome, so the shot is of the trace itself. Zipkin's UI has one theme, but the
+# screens page around it follows the browser's, so it's taken in both.
+shoot_screens tracing "zipkin/zipkin/traces/$(connect_traces | head -1)" 8000
 back_to_normal
 
 step "Part 7: The whole WAN goes down"
@@ -215,6 +218,5 @@ shoot_grafana wan-down 90
 "$DEMO" wan-up >/dev/null
 back_to_normal
 
-write_webp far thin filtered failover screens cut wan-down
-webp tracing
+write_webp far thin filtered failover screens cut tracing wan-down
 step "Done; the demo is back to normal"
