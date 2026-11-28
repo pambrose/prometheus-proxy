@@ -47,7 +47,6 @@ jobs:
           # Without a version, setup-uv installs the newest uv, so the deploy could change with no diff here. The same
           # uv as ci.yml's docs-site job (CiHygieneTest checks); update both with the uv website/uv.lock is locked with.
           version: "0.13.7"
-      # mkdocs-material, which the emoji extension needs, is pinned in website/pyproject.toml and so in uv.lock.
       - run: make build-site
 
       # Build KDoc API documentation

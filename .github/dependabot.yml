@@ -48,7 +48,7 @@ updates:
       - dependency-name: "org.springframework.boot:spring-boot-starter-parent"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
-  # The docs site's Python dependencies (website/pyproject.toml and uv.lock), including the mkdocs-material pin.
+  # The docs site's Python dependencies (website/pyproject.toml and uv.lock).
   - package-ecosystem: uv
     directory: /website
     schedule:

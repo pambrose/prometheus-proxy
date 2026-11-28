@@ -14,7 +14,9 @@
 //      aria-describedby, which can't reach into one, so the button takes the title in its name, and a visually hidden
 //      paragraph after it, which the button names as its description, holds the description. And
 //   4. adds to the styles the theme gives Mermaid the outline of a sequence diagram's boxes, and centers a zone's
-//      title of two lines.
+//      title of two lines, and
+//   5. gives each edge's label the ground it sits on, the page or a zone, and keeps the diagram's box, and the focus
+//      ring around it, to the diagram's own width.
 // Instant navigation swaps only the page's content, so the wrapper, and the listeners below, last from page to page.
 // The styles are in stylesheets/diagrams.css, which every page lists: a style this added to the head would be gone
 // after one.
@@ -56,9 +58,39 @@
     }
   };
 
+  // A zone's box, [x, y, width, height], and an edge label's center, [x, y], read from the SVG's own geometry, which
+  // a diagram drawn while hidden, in a collapsed callout, has too. Both are in the coordinates of the group that
+  // holds the zones and the labels.
+  const boxOf = (rect) => [rect.x, rect.y, rect.width, rect.height].map((length) => length.baseVal.value);
+  const centerOf = (label) => {
+    const matrix = label.transform.baseVal.consolidate()?.matrix;
+    return matrix ? [matrix.e, matrix.f] : [];
+  };
+  const within = (value, start, size) => value >= start && value <= start + size;
+  const inside = (point, box) => [0, 1].every((axis) => within(point.at(axis), box.at(axis), box.at(axis + 2)));
+
+  // The tint each zone lays over what's under it, as the theme fills a zone.
+  const ZONE_TINT = "linear-gradient(var(--md-default-fg-color--lightest), var(--md-default-fg-color--lightest))";
+
+  // An edge's label hides the line it sits on behind a box of the page's color (THEME_CSS), which showed as a patch
+  // on a zone's gray: a label in a zone takes the zone's color instead, a tint over the page's for each zone it's in.
+  const matchGrounds = (root) => {
+    const zones = [...root.querySelectorAll("g.cluster > rect")].map(boxOf);
+    for (const label of root.querySelectorAll("g.edgeLabel")) {
+      const depth = zones.filter((box) => inside(centerOf(label), box)).length;
+      const ground = label.querySelector(".labelBkg");
+      if (ground && depth > 0) {
+        ground.style.background = [...Array(depth).fill(ZONE_TINT), "var(--md-mermaid-label-bg-color)"].join(", ");
+      }
+    }
+  };
+
   const enlargeable = (root) => {
     const host = root.host;
     const title = svgText(root, "title");
+    // The host fills the column, and Mermaid caps the drawing at its own width, centered in it, so the focus ring
+    // traced the column around a narrower diagram: the host takes the drawing's cap, and diagrams.css centers it.
+    host.style.maxWidth = root.querySelector("svg")?.style.maxWidth ?? "";
     roots.set(host, root);
     host.dataset.title = title;
     host.tabIndex = 0;
@@ -74,10 +106,15 @@
   //   a sequence diagram's boxes, the two sides of the firewall, outlined as the flowcharts' zones are, where Mermaid
   //   outlined them in its theme's purple, and
   //   a zone's title of two lines, such as "Inside Firewall" over what runs there, centered, as a box's label is,
-  //   where Mermaid set its lines flush left.
+  //   where Mermaid set its lines flush left, and
+  //   an edge label's ground, one box of the page's color behind the whole label, which matchGrounds tints for a label
+  //   in a zone, where the theme set the page's color behind each line of its text and Mermaid a half-transparent
+  //   gray behind the label, which showed between the lines of a label of two.
   const THEME_CSS = [
     "g rect.rect { stroke: var(--md-default-fg-color--lighter); }",
     ".cluster-label div { text-align: center; }",
+    ".labelBkg { background: var(--md-mermaid-label-bg-color); }",
+    ".label .labelBkg .edgeLabel, .label .labelBkg .edgeLabel p { background: none; }",
   ].join("\n");
 
   const wrapInitialize = (mermaid) => {
@@ -101,6 +138,7 @@
       const bindFunctions = result.bindFunctions;
       result.bindFunctions = (root) => {
         enlargeable(root);
+        matchGrounds(root);
         bindFunctions?.(root);
       };
       return result;

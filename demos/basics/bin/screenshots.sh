@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Retakes the screenshots on the website's Basics Demo page (website/prometheus-proxy/docs/basics-demo.md), and the
-# login page's and the screens page's on its Dashboard page (web-dashboard.md), from the running demo: it plays the
-# page's scenarios, captures the proxy's dashboard, its screens page, agent-rogue's dashboard, and Grafana in headless
-# Chrome at three times the pixel density in both themes, each a whole window, and writes lossless WebP to
-# website/prometheus-proxy/docs/images/demo/: <name>.webp in the dark theme and <name>-light.webp in the light one,
-# which the page shows by the reader's theme. It puts the demo back to normal when it finishes, or when it fails.
+# login page's, the screens page's, and the Agents, Paths, and Activity views' on its Dashboard page (web-dashboard.md),
+# from the running demo: it plays the page's scenarios, captures the proxy's dashboard, its screens page, agent-rogue's
+# dashboard, and Grafana in headless Chrome at three times the pixel density in both themes, each a whole window, and
+# writes lossless WebP to website/prometheus-proxy/docs/images/demo/: <name>.webp in the dark theme and
+# <name>-light.webp in the light one, which the page shows by the reader's theme. It puts the demo back to normal when
+# it finishes, or when it fails.
 #
 # `make screenshots`, in demos/basics, builds the demo from this checkout and starts it first, so the screenshots
 # show the dashboard as it is in the code. Needs Chrome or Chromium (set CHROME to choose one), ImageMagick 7

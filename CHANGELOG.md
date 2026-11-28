@@ -341,6 +341,20 @@ All notable changes to this project are documented in this file.
   Architecture, Agent Configuration, and Glossary pages name and link to. The network, nginx, and Kubernetes demos' long
   tour part titles are shorter, on their pages, in their READMEs, and in `demo.sh`, and their pages keep the sections'
   old anchors. Prose and link text spell nginx as nginx does
+- The home page's diagram labels the agent's gRPC stream "outbound only", as the demos' diagrams do, so its arrow no
+  longer reads as the agent pushing metrics. Its Benefits and Use Cases are one section, Why Prometheus Proxy, of six
+  items that don't repeat each other, which names the Ktor plugin and the Spring Boot starter. It drops "High
+  performance", which nothing on the site measures, and "Zero changes to existing Prometheus configuration", which
+  the Quick Start's Configure Prometheus step contradicts. The README's Benefits and Common Scenarios are the same
+  six items. Its Next Steps add a Fix a failing scrape row, to Troubleshooting, and its Try a demo row says the demos
+  need Docker and git. Its tagline is a lede rather than bold reading text, its title takes one line on a phone, with
+  no edit or view-source button beside it, and a browser tab names it Prometheus Proxy rather than Home
+- The Dashboard page shows its Agents, Paths, and Activity layouts, with the Basics Demo's screenshots, where its only
+  screenshots were the login page and the screens page
+- A screenshot's caption sits close under it, 8px, where an empty line the figure's Markdown left put it 43px under
+  the screenshot and 30px over the text after it. A diagram's edge labels sit on the ground around them, a zone's gray
+  or the page, where each showed a patch of the page's color on a zone, and a gray box behind a label of two lines in
+  the dark theme. A diagram's focus ring traces the diagram, where it traced the whole column
 - `docs/DESIGN.md` says only Safari draws the dashboards' monospace stack as SF Mono: Chrome and Firefox on a Mac draw
   Menlo, so the title's 640 weight draws as bold there
 - Add the November 26, 2026 code review (`docs/CODE_REVIEW_NOVEMBER_26_2026.md`): 70 findings (4 high, 35 medium,
@@ -432,6 +446,9 @@ All notable changes to this project are documented in this file.
 - Update the docs site's Python lock (`website/uv.lock`): Zensical 0.1.2 → 0.1.3 with its theme, zensical-ui 0.0.42 →
   0.0.43, pymdown-extensions 13.1 → 13.1.2, backrefs 8.3 → 8.3.1, PyYAML 6.0.3 → 6.0.4, watchdog 7.1.0 → 7.1.1,
   platformdirs 4.14.7 → 4.14.8, and certifi 2026.10.23 → 2026.11.20
+- Drop mkdocs-material from the docs site's Python dependencies (`website/pyproject.toml` and `website/uv.lock`), and
+  with it MkDocs and the 19 other packages only it brought, such as requests and watchdog: the site stopped using it
+  once `zensical.toml` no longer configured `pymdownx.emoji` (#609), and Zensical builds, serves, and reloads without it
 
 ## [4.7.0] - 2026-11-24
 

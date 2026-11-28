@@ -156,9 +156,18 @@ body {
 /* A screenshot's caption, as secondary text at the tables' size, where the theme set it in italics at the reading
    size, which competed with the text around it. */
 .md-typeset figcaption {
+  margin-top: 0.6em;
   color: var(--md-default-fg-color--light);
   font-size: 0.7rem;
   font-style: normal;
+}
+
+/* A caption sits close under its screenshot, 8px, and further from the text after it, 30px, so it reads as the
+   screenshot's. The figure's Markdown leaves a line break between its two screenshots, one per theme, and the caption,
+   which, beside the hidden theme's link, made an empty line: the caption sat 43px under the screenshot, further than
+   from the text after it, and floated between the two. */
+.md-typeset figure > br {
+  display: none;
 }
 
 /* Reading text at 16px, the theme's 15px a step up, so a long page's measure comes nearer the comfortable range. */
@@ -412,6 +421,25 @@ body {
   .md-typeset table[data-kind="options"] td:nth-child(2) wbr:not(:last-of-type) {
     display: none;
   }
+}
+
+/* The home page's lede, a step up from the reading text and close under the title it finishes, where bold reading
+   text barely told it from the intro under it, and the title's own margin set it off like a section. */
+.md-typeset h1:has(+ .pp-lede) {
+  margin-bottom: 0.5em;
+}
+
+.md-typeset .pp-lede {
+  margin-top: 0;
+  color: var(--md-default-fg-color);
+  font-size: 1.2em;
+  line-height: 1.45;
+}
+
+/* The home page, the one page with a lede, has no edit or view-source button: on a phone the two pushed its title onto
+   a second line, and an index has little to edit from there. */
+.md-content__inner:has(.pp-lede) > .md-content__button {
+  display: none;
 }
 
 /* The ways on, the home page's and each Next Steps list's: one list, a row each, the whole row its link, in the

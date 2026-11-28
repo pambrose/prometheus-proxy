@@ -149,27 +149,21 @@ proxy) and register the paths for which they will provide data. One proxy can wo
   - Scrapes local metrics endpoints
   - Registers available paths with proxy
 
-### Benefits
+### Why Prometheus Proxy
 
-- ✅ **Firewall-friendly** - Only requires outbound connection from agent
-- ✅ **Preserves pull model** - Prometheus continues to pull as normal
-- ✅ **High performance** - Built with Kotlin coroutines and gRPC
-- ✅ **Secure** - Optional TLS with mutual authentication, plus per-agent identities with path authorization
-- ✅ **Scalable** - One proxy supports many agents
-- ✅ **Highly available** - Agents fail over across an ordered list of proxies, and back to the primary on their next
-  reconnect
-- ✅ **Dynamic** - Agents pick up target changes from a watched file, no restart needed
-- ✅ **Bandwidth-conscious** - Optional per-path metric filtering drops unwanted families at the agent
-- ✅ **Observable** - A live dashboard shows every agent, path, and recent scrape in one place, and scrapes a path on demand
-- ✅ **Zero changes** to existing Prometheus configuration patterns
-
-### Common Scenarios
-
-- **🏢 Enterprise environments** - Scrape metrics across firewall boundaries
-- **☁️ Multi-cloud deployments** - Bridge different network segments
-- **🔒 Secure environments** - Monitor internal services without opening inbound ports
-- **🌐 Federation** - Scrape existing Prometheus instances via `/federate` endpoint
-- **🚀 Kubernetes** - Monitor services across clusters or namespaces
+- ✅ **No inbound ports** - The agent dials out to the proxy, and nothing outside can reach in. It works across a
+  corporate firewall, between clouds or VPCs, and out of a Kubernetes cluster
+- ✅ **Prometheus still pulls** - Prometheus scrapes the proxy like any other target, on its own intervals and
+  timeouts: no push gateway, no VPN. You point a scrape job at the proxy, and an inner Prometheus's `/federate` can be
+  scraped the same way
+- ✅ **One proxy for every team** - One proxy serves many agents, each with many paths. Per-agent identities limit each
+  team to its own paths, with optional TLS and mutual auth, and a live dashboard shows whose agent serves what
+- ✅ **Targets change without restarts** - Agents reread a watched file, so a generated target list for a changing
+  fleet takes effect at runtime
+- ✅ **Built for the WAN link** - Agents drop unwanted metric families before they cross it. They also fail over across
+  an ordered list of proxies, and go back to a recovered primary when they next reconnect
+- ✅ **Inside your app, if you want** - The agent can run inside a JVM app, by hand or through the Ktor plugin or the
+  Spring Boot starter, with its settings in code, so an app on a cloud platform needs no secret files
 
 ## 🚀 Quick Start
 
