@@ -18,13 +18,16 @@ package io.prometheus.agent.relay
 
 import com.google.protobuf.CodedOutputStream
 import com.google.protobuf.Empty
+import com.google.protobuf.MessageLite
 import io.prometheus.agent.AgentActivityEntry
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.DashboardUpdateKt
 import io.prometheus.grpc.RelayActivityChange
 import io.prometheus.grpc.RelayActivityEntry
+import io.prometheus.grpc.RelayHeader
 import io.prometheus.grpc.RelayPath
+import io.prometheus.grpc.RelaySettingsGroup
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayActivityChange
 import io.prometheus.grpc.relayChange
@@ -53,14 +56,21 @@ internal class RelayDiffer(
 
   /** A full state of [snapshot]: `start`, the paths in batches, then `end`. */
   fun full(snapshot: AgentSnapshot): List<DashboardUpdate> {
-    val rows = snapshot.paths.map(RelayCodec::path)
+    val rows = snapshot.paths.map { fitRow(RelayCodec.path(it)) }
     feedLimit = Int.MAX_VALUE
-    val bare =
+    val startHeader = fitHeader(RelayCodec.header(snapshot))
+    val headerOnly =
       relayStart {
-        header = RelayCodec.header(snapshot)
-        settings.addAll(RelayCodec.settings(snapshot.settings))
+        header = startHeader
         activityChangeCount = snapshot.activityChangeCount
       }
+    // Settings go in whole while they fit beside the header, and lose rows from the end when they don't.
+    val settings =
+      fitSettings(
+        RelayCodec.settings(snapshot.settings),
+        maxMessageBytes - envelopeBytes - headerOnly.serializedSize - 16,
+      )
+    val bare = headerOnly.toBuilder().addAllSettings(settings).build()
     // The newest entries that fit; the feed the proxy holds is exactly what is sent.
     val encoded = RelayCodec.activity(snapshot.activity)
     val kept =
@@ -77,11 +87,11 @@ internal class RelayDiffer(
   /** What changed in [snapshot] since the last update this sent; only after [full], and not after [reset]. */
   fun changes(snapshot: AgentSnapshot): List<DashboardUpdate> {
     val before = checkNotNull(sentPaths) { "changes() needs a full() first" }
-    val rows = snapshot.paths.map(RelayCodec::path)
+    val rows = snapshot.paths.map { fitRow(RelayCodec.path(it)) }
     val now = rows.associateBy { it.path }
     val changed = rows.filter { before[it.path] != normalized(it) }
     val removed = before.keys.filter { it !in now }
-    val header = RelayCodec.header(snapshot)
+    val header = fitHeader(RelayCodec.header(snapshot))
     var feed = sentActivity
     var activityChange: RelayActivityChange? = null
     if (snapshot.activityChangeCount != sentChangeCount) {
@@ -103,7 +113,7 @@ internal class RelayDiffer(
     var fitting = 0
     while (fitting < changed.size) {
       val added = rowBytes(CHANGE_PATHS_FIELD, changed[fitting])
-      if (size + added > maxMessageBytes && fitting > 0) break
+      if (size + added > maxMessageBytes) break
       size += added
       fitting++
     }
@@ -213,6 +223,129 @@ internal class RelayDiffer(
     relayPaths { this.paths.addAll(rows) }
   }
 
+  // The row, shrunk until a `paths` message can hold it alone: its history from the oldest, then its filter's patterns
+  // from the end, then its url, labels, and name cut short.
+  private fun fitRow(row: RelayPath): RelayPath {
+    val limit = maxMessageBytes - envelopeBytes - ROW_SLACK_BYTES
+    if (row.serializedSize <= limit) return row
+    val b = row.toBuilder()
+
+    fun excess() = b.build().serializedSize - limit
+    val history = b.historyList
+    val keepHistory = kept(history, excess(), HISTORY_FIELD)
+    b.clearHistory().addAllHistory(history.take(keepHistory))
+    if (excess() > 0 && b.hasFilter()) {
+      val allow = b.filter.allowList
+      val keepAllow = keptStrings(allow, excess(), 1)
+      b.filterBuilder.clearAllow().addAllAllow(allow.take(keepAllow))
+      val deny = b.filter.denyList
+      if (excess() > 0) {
+        val keepDeny = keptStrings(deny, excess(), 2)
+        b.filterBuilder.clearDeny().addAllDeny(deny.take(keepDeny))
+      }
+    }
+    if (excess() > 0) {
+      b.url = b.url.take(SHORT_FIELD_CHARS)
+      b.labels = b.labels.take(SHORT_FIELD_CHARS)
+      b.name = b.name.take(SHORT_FIELD_CHARS)
+    }
+    return b.build()
+  }
+
+  // The header, shrunk until a `start` or `change` can hold it alone: its discovery's lists from the end, then its
+  // endpoints but the current one.
+  private fun fitHeader(header: RelayHeader): RelayHeader {
+    val limit = maxMessageBytes - envelopeBytes - HEADER_SLACK_BYTES
+    if (header.serializedSize <= limit) return header
+    val b = header.toBuilder()
+
+    fun excess() = b.build().serializedSize - limit
+    repeat(2) {
+      if (b.hasDiscovery() && excess() > 0) {
+        val skipped = b.discovery.skippedList
+        val keepSkipped = kept(skipped, excess(), SKIPPED_FIELD)
+        b.discoveryBuilder.clearSkipped().addAllSkipped(skipped.take(keepSkipped))
+        val collisions = b.discovery.collisionsList
+        if (excess() > 0) {
+          val keepCollisions = keptStrings(collisions, excess(), 6)
+          b.discoveryBuilder.clearCollisions().addAllCollisions(collisions.take(keepCollisions))
+        }
+        val duplicates = b.discovery.duplicatesList
+        if (excess() > 0) {
+          val keepDuplicates = keptStrings(duplicates, excess(), 7)
+          b.discoveryBuilder.clearDuplicates().addAllDuplicates(duplicates.take(keepDuplicates))
+        }
+      }
+      if (excess() > 0) {
+        val endpoints = b.connection.endpointsList
+        var over = excess()
+        val dropped = mutableSetOf<Int>()
+        for (i in endpoints.indices.reversed()) {
+          if (over <= 0) break
+          if (!endpoints[i].current) {
+            dropped += i
+            over -= CodedOutputStream.computeMessageSize(ENDPOINTS_FIELD, endpoints[i])
+          }
+        }
+        b.connectionBuilder.clearEndpoints().addAllEndpoints(endpoints.filterIndexed { i, _ -> i !in dropped })
+      }
+    }
+    return b.build()
+  }
+
+  // The settings groups that fit in [budget] bytes, the last of them losing rows from the end.
+  private fun fitSettings(
+    groups: List<RelaySettingsGroup>,
+    budget: Int,
+  ): List<RelaySettingsGroup> {
+    var used = 0
+    val whole =
+      groups.takeWhile {
+        val size = CodedOutputStream.computeMessageSize(START_SETTINGS_FIELD, it)
+        (used + size <= budget).also { fits -> if (fits) used += size }
+      }
+    val next = groups.getOrNull(whole.size) ?: return whole
+    var rowsBudget = budget - used - computeMessageSize(next.toBuilder().clearRows().build())
+    val rows =
+      next.rowsList.takeWhile {
+        rowsBudget -= CodedOutputStream.computeMessageSize(GROUP_ROWS_FIELD, it)
+        rowsBudget >= 0
+      }
+    return if (rows.isEmpty()) whole else whole + next.toBuilder().clearRows().addAllRows(rows).build()
+  }
+
+  private fun computeMessageSize(group: RelaySettingsGroup): Int =
+    CodedOutputStream.computeMessageSize(START_SETTINGS_FIELD, group)
+
+  // How many of [items] to keep, dropping from the end until at least [excess] bytes are gone.
+  private fun kept(
+    items: List<MessageLite>,
+    excess: Int,
+    field: Int,
+  ): Int {
+    var dropped = 0
+    var keep = items.size
+    while (keep > 0 && dropped < excess) {
+      keep--
+      dropped += CodedOutputStream.computeMessageSize(field, items[keep])
+    }
+    return keep
+  }
+
+  private fun keptStrings(
+    items: List<String>,
+    excess: Int,
+    field: Int,
+  ): Int {
+    var dropped = 0
+    var keep = items.size
+    while (keep > 0 && dropped < excess) {
+      keep--
+      dropped += CodedOutputStream.computeStringSize(field, items[keep])
+    }
+    return keep
+  }
+
   private fun rowBytes(
     field: Int,
     row: RelayPath,
@@ -230,6 +363,14 @@ internal class RelayDiffer(
     const val PATHS_FIELD = 1
     const val CHANGE_PATHS_FIELD = 4
     const val START_ACTIVITY_FIELD = 3
+    const val START_SETTINGS_FIELD = 2
+    const val GROUP_ROWS_FIELD = 2
+    const val HISTORY_FIELD = 9
+    const val SKIPPED_FIELD = 5
+    const val ENDPOINTS_FIELD = 2
+    const val ROW_SLACK_BYTES = 16
+    const val HEADER_SLACK_BYTES = 64
+    const val SHORT_FIELD_CHARS = 256
     const val CHANGE_ACTIVITY_FIELD = 1
 
     // The activity field's tag and length prefix, and its tail_from and change_count.

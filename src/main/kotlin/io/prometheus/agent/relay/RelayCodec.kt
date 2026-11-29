@@ -54,6 +54,7 @@ import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.relaySetting
 import io.prometheus.grpc.relaySettingsGroup
 import io.prometheus.grpc.relaySkipped
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 /**
@@ -77,7 +78,10 @@ internal object RelayCodec {
   private const val MAX_HISTORY = 100
 
   /** The agent-level parts of [snapshot]: everything but its paths, settings, and activity. */
-  fun header(snapshot: AgentSnapshot): RelayHeader =
+  fun header(
+    snapshot: AgentSnapshot,
+    clock: Clock = Clock.System,
+  ): RelayHeader =
     relayHeader {
       agentName = cut(snapshot.agentName)
       agentId = cut(snapshot.agentId)
@@ -88,6 +92,7 @@ internal object RelayCodec {
       snapshot.discovery?.also { discovery = discovery(it) }
       pathHistorySize = snapshot.pathHistorySize
       scrapeNowEnabled = snapshot.scrapeNowEnabled
+      sentAtMillis = clock.now().toEpochMilliseconds()
     }
 
   /** One path row, with its failure, filter, and scrape history. */

@@ -42,6 +42,7 @@ import io.prometheus.agent.dashboard.PathState
 import io.prometheus.common.dashboard.ScrapeSummary
 import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -109,6 +110,14 @@ class RelayCodecTest : StringSpec() {
         connection.endpointsList.single().failure.message shouldBe "boom"
         hasDiscovery().shouldBeFalse()
       }
+    }
+
+    "header should carry the time it was built, from the clock" {
+      val clock =
+        object : Clock {
+          override fun now(): Instant = at
+        }
+      RelayCodec.header(snapshot(null), clock).sentAtMillis shouldBe at.toEpochMilliseconds()
     }
 
     "header should carry the discovery when the agent has one" {

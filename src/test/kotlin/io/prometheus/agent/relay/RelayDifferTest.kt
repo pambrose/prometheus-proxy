@@ -34,7 +34,11 @@ import io.prometheus.agent.dashboard.AgentPathView
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.ConnectionState
 import io.prometheus.agent.dashboard.ConnectionView
+import io.prometheus.agent.dashboard.DiscoveryView
+import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.dashboard.PathState
+import io.prometheus.common.dashboard.Setting
+import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.agent.AgentPathManager.RegistrationFailure
 import io.prometheus.agent.ShownFailure
 import kotlin.time.Duration
@@ -222,6 +226,53 @@ class RelayDifferTest : StringSpec() {
       updates.last().hasEnd().shouldBeTrue()
       updates.filter { it.hasPaths() }.sumOf { it.paths.pathsCount } shouldBe 5
       differ.changes(many(5)).single().change.removedPathsCount shouldBe 0
+    }
+
+    "a large activity change with a changed path should keep every message within the limit, the path arriving" {
+      fun entry(n: Int) = AgentActivityEntry(at, AgentActivityKind.entries.first(), detail = "$n".padEnd(1_000, 'x'))
+      val limit = 8_192
+      val differ = RelayDiffer("a1", maxMessageBytes = limit).apply { full(snapshot(paths = 2)) }
+      val flood = (1..30).map { entry(it) }
+      val updates = differ.changes(snapshot(paths = 2, changedPath = "p1", activity = flood, changeCount = 5))
+      updates.forAll { it.serializedSize shouldBeLessThanOrEqual limit }
+      val arrived = updates.filter { it.hasChange() }.flatMap { it.change.pathsList } +
+        updates.filter { it.hasPaths() }.flatMap { it.paths.pathsList }
+      arrived.map { it.path } shouldContainExactly listOf("p1")
+    }
+
+    "a path row of 1,000 huge filter patterns and a header of 1,000 huge skipped entries should fit the default limit" {
+      val huge = "y".repeat(10_000)
+      val view =
+        view("p1").copy(filter = FilterView(List(1_000) { huge }, List(1_000) { huge }, 0L, 0L))
+      val discovery =
+        DiscoveryView(
+          "d.conf",
+          30,
+          null,
+          1_000,
+          List(1_000) {
+          huge to huge
+        },
+          List(1_000) { huge },
+          List(1_000) { huge },
+        )
+      val big = snapshot().copy(paths = listOf(view), discovery = discovery)
+      val differ = RelayDiffer("a1")
+      val full = differ.full(big)
+      full.forAll { it.serializedSize shouldBeLessThanOrEqual RelayCodec.MAX_MESSAGE_BYTES }
+      full.first().start.header.hasDiscovery().shouldBeTrue()
+      full.filter { it.hasPaths() }.sumOf { it.paths.pathsCount } shouldBe 1
+      val changes = differ.changes(big.copy(paths = listOf(view.copy(url = "http://other/metrics"))))
+      changes.forAll { it.serializedSize shouldBeLessThanOrEqual RelayCodec.MAX_MESSAGE_BYTES }
+    }
+
+    "a start whose settings are too many should drop rows from the end" {
+      val settings = listOf(SettingsGroup("G", List(2_000) { Setting("name-$it", "v".repeat(100)) }))
+      val differ = RelayDiffer("a1", maxMessageBytes = 8_192)
+      val full = differ.full(snapshot(activity = listOf(e1), changeCount = 1).copy(settings = settings))
+      full.forAll { it.serializedSize shouldBeLessThanOrEqual 8_192 }
+      val kept = full.first().start.getSettings(0).rowsCount
+      (kept in 1..1_999).shouldBeTrue()
     }
 
     "reset should make the next call a full state's" {

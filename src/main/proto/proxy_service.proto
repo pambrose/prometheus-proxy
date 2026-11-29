@@ -361,6 +361,9 @@ message RelayHeader {
   RelayDiscovery discovery = 7;
   int32 path_history_size = 8;
   bool scrape_now_enabled = 9;
+  // The agent's wall-clock time when it built the update, in epoch milliseconds, so the proxy can correct the agent's
+  // timestamps for clock skew.
+  int64 sent_at_millis = 10;
 }
 
 message RelayConnection {
