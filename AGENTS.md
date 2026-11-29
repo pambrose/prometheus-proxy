@@ -305,8 +305,17 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   filled by `AgentHttpService.fetchScrapeUrl`) through `AgentSnapshot`, serves the agent's own Scrape now
   (`AgentScrapeNow`), and shows an Activity feed (`AgentActivityLog`, recorded where the agent logs each event at WARN
   or INFO, never a DEBUG repeat, and whose changes wake the push loop). `DashboardPage`, `DashboardScript`, and
-  `DashboardCss` are the page, script, and stylesheet both render with, and `RowFilter` and `TableText` the filtered
+  `DashboardCss` are the page, script, and stylesheet both render with (the dashboards' script is still inline, carrying
+  `bar.js`'s text, which the screens page already loads as a file), and `RowFilter` and `TableText` the filtered
   tables of both Activity views and the proxy's Paths view.
+  The scripts are files, `bar.js` (the theme button and live region, `window.dashboardBar`, which guards against htmx
+  re-running it when a swap brings it back) and `screens.js`, in `src/main/resources/io/prometheus/dashboard/`, which
+  `DashboardAssets` serves from `assets/app/<version>/` (`DashboardServer.assetRoutes`): `VERSION` is the first 12 hex
+  digits of a SHA-256 over each file's name, length, and bytes, so an edit changes the URL and the year-long cache never
+  holds a stale script, and `appScript` renders the tag with the page's `data-config`. A constant a script relies on
+  (an id, a size) stays in Kotlin, and `DashboardScriptContractTest` pins each to the snippet its file spells it in.
+  `make js-check` (CI's `build` job, and `ci-build`) runs `node --check` on each file, since nothing else parses them
+  before a browser does; a new script goes in `DashboardAssets.FILES`.
   With `proxy.dashboard.agentScreens` on, the proxy's site also serves each relayed agent's dashboard at
   `<base>/agent-dashboard/<launch>` (`RelayPages`), drawn from `AgentRelayRegistry` with the agent's renderers
   (`AgentDashboardHtml`, given the proxy's base as `homeBase`, which the assets and Log out are at), behind the proxy's
@@ -330,8 +339,9 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   (checked at startup by `Screen.parseAll`) lists any or agent screens are on (`ProxyOptions.hasScreensPage`), is a page
   of its own outside the base path, which a login may return to (`DashboardSite.outsidePages`) and to which the port's
   root redirects, before any login (`DashboardSite.home`, `DashboardServer.isRootRedirect`): `ScreensHtml`,
-  `ScreensCss`, and `ScreensScript`, which shares the theme button's script (`ThemeScript`) with the dashboards. Its
-  script shows, hides, and sizes frames, and never moves one in the page, which would reload it. With screens listed or
+  `ScreensCss`, and `ScreensScript` (its ids, frame size, and the `data-config` its script reads). Its script,
+  `screens.js`, loads after the theme button's, `bar.js`, which the dashboards share, and shows, hides, and sizes frames,
+  and never moves one in the page, which would reload it. With screens listed or
   agent screens on, `framingEnabled = false` is `Framing.SAME_ORIGIN` (`frame-ancestors 'self'`), so the page can frame
   its own dashboard, and the session cookie goes at each outside page as well as the base path
   (`DashboardServer.cookiePaths`), never at `/` but for a root mount, which would send the token to every app on the

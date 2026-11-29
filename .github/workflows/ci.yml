@@ -47,6 +47,11 @@ jobs:
       - name: Compile, lint, detekt, run the tests, verify coverage, and generate the coverage report
         run: ./gradlew --continue clean check koverVerify koverVerifyPerClass koverXmlReport koverLog
 
+      # Node is on the runner's image; make js-check reads each dashboard script with node --check, which nothing else
+      # parses before a browser loads it.
+      - name: Check the dashboard scripts' syntax
+        run: make js-check
+
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
