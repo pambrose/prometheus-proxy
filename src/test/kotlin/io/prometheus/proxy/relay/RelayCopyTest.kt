@@ -33,6 +33,8 @@ import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.agent.AgentActivityKind
+import com.google.protobuf.UnknownFieldSet
+import io.prometheus.grpc.relayEndpoint
 import io.prometheus.grpc.relayActivityChange
 import io.prometheus.grpc.relayActivityEntry
 import io.prometheus.grpc.relayChange
@@ -193,6 +195,84 @@ class RelayCopyTest : StringSpec() {
       copy.apply(change(5)).shouldBeFalse()
       copy.apply(change(4)).shouldBeTrue()
       copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("new")
+    }
+
+    "a held activity entry should keep no field the proxy doesn't know, and at most 100 paths, but its path count" {
+      val unknown = UnknownFieldSet.newBuilder().addField(
+        999,
+        UnknownFieldSet.Field.newBuilder().addVarint(7).build(),
+      ).build()
+      val entry =
+        relayActivityEntry {
+          kind = AgentActivityKind.CONNECTED.name
+          paths.addAll(List(300) { "p$it" })
+          pathCount = 300
+        }.toBuilder().setUnknownFields(unknown).build()
+      entry.unknownFields.hasField(999).shouldBeTrue()
+      val held = RelayDecoder.heldActivityOf(listOf(entry), RelayCut(100)).single()
+      held.unknownFields.asMap().isEmpty().shouldBeTrue()
+      held.pathsCount shouldBe RelayLimits.ENTRY_PATHS
+      held.pathCount shouldBe 300
+    }
+
+    "a header should be held without any field the proxy doesn't know" {
+      val unknown = UnknownFieldSet.newBuilder().addField(
+        999,
+        UnknownFieldSet.Field.newBuilder().addVarint(7).build(),
+      ).build()
+      val header = RelayCodec.header(relaySnapshot(discovery = relayDiscovery()))
+      val dirty =
+        header.toBuilder().setUnknownFields(unknown).apply {
+          connectionBuilder.setUnknownFields(unknown)
+          discoveryBuilder.setUnknownFields(unknown)
+        }.build()
+      RelayDecoder.headerOf(dirty, RelayCut(100)).run {
+        unknownFields.asMap().isEmpty().shouldBeTrue()
+        connection.unknownFields.asMap().isEmpty().shouldBeTrue()
+        discovery.unknownFields.asMap().isEmpty().shouldBeTrue()
+      }
+    }
+
+    "a start without a header should be refused" {
+      RelayCopy(RelayCut(100), 10).apply(dashboardUpdate { start = relayStart { } }).shouldBeFalse()
+    }
+
+    "hostile retry times and send times should not throw, and a negative retry means none" {
+      fun held(
+        retry: Long,
+        sentAt: Long,
+      ): RelayCopy {
+        val copy = RelayCopy(RelayCut(100), 10)
+        val row =
+          RelayCodec.path(
+            retryingView("p"),
+          ).toBuilder().apply { failureBuilder.retryInMillis = retry }.build()
+        val header = RelayCodec.header(relaySnapshot()).toBuilder().setSentAtMillis(sentAt).build()
+        copy.apply(dashboardUpdate { start = relayStart { this.header = header } })
+        copy.apply(dashboardUpdate { paths = relayPaths { paths.add(row) } })
+        copy.apply(dashboardUpdate { end = Empty.getDefaultInstance() })
+        return copy
+      }
+      held(
+        Long.MAX_VALUE,
+        1L,
+      ).snapshot.shouldNotBeNull().paths.single().failure.shouldNotBeNull().retryAt.shouldNotBeNull()
+      held(
+        -5L,
+        Long.MAX_VALUE,
+      ).snapshot.shouldNotBeNull().paths.single().failure.shouldNotBeNull().retryAt.shouldBeNull()
+      held(0L, 1L).snapshot.shouldNotBeNull().paths.size shouldBe 1
+    }
+
+    "an over-long endpoint list should be capped" {
+      val copy = RelayCopy(RelayCut(100), 10)
+      val header =
+        RelayCodec.header(relaySnapshot()).toBuilder().apply {
+          connectionBuilder.clearEndpoints().addAllEndpoints(List(5_000) { relayEndpoint { spec = "e$it" } })
+        }.build()
+      copy.apply(dashboardUpdate { start = relayStart { this.header = header } }).shouldBeTrue()
+      copy.apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().connection.endpoints.size shouldBe RelayLimits.LIST
     }
 
     "strings should be cut to maxFieldLength" {

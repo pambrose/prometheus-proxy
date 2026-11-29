@@ -96,6 +96,7 @@ internal class RelayCopy(
   }
 
   private fun start(start: RelayStart): Boolean {
+    if (!start.hasHeader()) return false
     val rowCut = skewOf(start.header)
     building =
       State(

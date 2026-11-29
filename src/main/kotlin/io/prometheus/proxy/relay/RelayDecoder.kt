@@ -46,6 +46,7 @@ import io.prometheus.grpc.RelayPath
 import io.prometheus.grpc.RelayRegistrationFailure
 import io.prometheus.grpc.RelayScrape
 import io.prometheus.grpc.RelayScrapeSummary
+import io.prometheus.grpc.RelaySkipped
 import io.prometheus.grpc.RelaySettingsGroup
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
@@ -64,6 +65,9 @@ internal object RelayLimits {
 
   /** The rows of a settings group. */
   const val SETTINGS_ROWS = 200
+
+  /** The paths a held activity entry names; its `path_count` stays as sent. */
+  const val ENTRY_PATHS = 100
 
   /** The endpoints, filter patterns, and discovery lists, each. */
   const val LIST = 1_000
@@ -106,6 +110,9 @@ internal class RelayCut(
  * supplies: strings cut, lists capped, unknown names given a neutral value, and URLs redacted again.
  */
 internal object RelayDecoder {
+  // A retry further off than this is clamped to it, so a hostile value can't overflow a time mark.
+  private const val MAX_RETRY_MILLIS = 366L * 24 * 60 * 60 * 1000
+
   /** The snapshot of the agent's state: [header] already through [headerOf], with the rest as decoded. */
   fun snapshotOf(
     header: RelayHeader,
@@ -191,37 +198,57 @@ internal object RelayDecoder {
     cut: RelayCut,
   ): List<RelayActivityEntry> =
     protos.take(RelayLimits.FEED).map {
-      it.toBuilder()
+      // A fresh message, never the agent's, so a field this proxy doesn't know can't be held.
+      RelayActivityEntry.newBuilder()
         .setAtMillis(cut.instant(it.atMillis).toEpochMilliseconds())
+        .setKind(cut.text(it.kind))
+        .addAllPaths(it.pathsList.take(RelayLimits.ENTRY_PATHS).map(cut::text))
+        .setCount(it.count)
         .setDetail(cut.text(it.detail))
         .setGroup(cut.text(it.group))
-        .setKind(cut.text(it.kind))
-        .clearPaths()
-        .addAllPaths(it.pathsList.take(RelayLimits.LIST).map(cut::text))
+        .setPathCount(it.pathCount)
         .build()
     }
 
-  /** [proto] with its strings cut, its lists capped, its URLs redacted, and its times shifted. */
+  /**
+   * A new header of what [proto] holds that this proxy knows, its strings cut, its lists capped, its URLs redacted, and
+   * its times shifted. Never a copy of the agent's message, which could hold fields the proxy doesn't know.
+   */
   fun headerOf(
     proto: RelayHeader,
     cut: RelayCut,
   ): RelayHeader {
-    val b = proto.toBuilder()
-    b.agentName = cut.text(proto.agentName)
-    b.agentId = cut.text(proto.agentId)
-    b.launchId = cut.text(proto.launchId)
-    val connection = proto.connection
-    val cb = b.connectionBuilder
-    cb.state = connection.state
-    cb.transport = cut.text(connection.transport)
-    cb.clearEndpoints()
-    connection.endpointsList.take(RelayLimits.LIST).forEach { endpoint ->
-      val eb = endpoint.toBuilder().setSpec(cut.text(endpoint.spec))
-      if (endpoint.hasFailure()) eb.failure = failureOf(endpoint.failure, cut)
-      cb.addEndpoints(eb)
-    }
-    if (connection.sinceMillis != 0L) cb.sinceMillis = cut.instant(connection.sinceMillis).toEpochMilliseconds()
+    val b =
+      RelayHeader.newBuilder()
+        .setAgentName(cut.text(proto.agentName))
+        .setAgentId(cut.text(proto.agentId))
+        .setLaunchId(cut.text(proto.launchId))
+        .setUptimeMillis(proto.uptimeMillis)
+        .setBacklog(proto.backlog)
+        .setConnection(connectionHeaderOf(proto.connection, cut))
+        .setPathHistorySize(proto.pathHistorySize)
+        .setScrapeNowEnabled(proto.scrapeNowEnabled)
+        .setSentAtMillis(proto.sentAtMillis)
     if (proto.hasDiscovery()) b.discovery = discoveryHeaderOf(proto.discovery, cut)
+    return b.build()
+  }
+
+  private fun connectionHeaderOf(
+    connection: RelayConnection,
+    cut: RelayCut,
+  ): RelayConnection {
+    val b =
+      RelayConnection.newBuilder()
+        .setState(cut.text(connection.state))
+        .setConnects(connection.connects)
+        .setTransport(cut.text(connection.transport))
+        .setTokenSet(connection.tokenSet)
+    if (connection.sinceMillis != 0L) b.sinceMillis = cut.instant(connection.sinceMillis).toEpochMilliseconds()
+    connection.endpointsList.take(RelayLimits.LIST).forEach { endpoint ->
+      val eb = RelayEndpoint.newBuilder().setSpec(cut.text(endpoint.spec)).setCurrent(endpoint.current)
+      if (endpoint.hasFailure()) eb.failure = failureOf(endpoint.failure, cut)
+      b.addEndpoints(eb)
+    }
     return b.build()
   }
 
@@ -249,15 +276,17 @@ internal object RelayDecoder {
     proto: RelayDiscovery,
     cut: RelayCut,
   ): RelayDiscovery {
-    val b = proto.toBuilder()
-    b.file = cut.text(proto.file)
+    val b =
+      RelayDiscovery.newBuilder()
+        .setFile(cut.text(proto.file))
+        .setIntervalSecs(proto.intervalSecs)
+        .setEntries(proto.entries)
     if (proto.hasFailure()) b.failure = failureOf(proto.failure, cut)
-    b.clearSkipped()
     proto.skippedList.take(RelayLimits.LIST).forEach {
-      b.addSkipped(it.toBuilder().setPath(cut.text(it.path)).setUrl(cut.text(sanitizeUrl(it.url))))
+      b.addSkipped(RelaySkipped.newBuilder().setPath(cut.text(it.path)).setUrl(cut.text(sanitizeUrl(it.url))))
     }
-    b.clearCollisions().addAllCollisions(proto.collisionsList.take(RelayLimits.LIST).map(cut::text))
-    b.clearDuplicates().addAllDuplicates(proto.duplicatesList.take(RelayLimits.LIST).map(cut::text))
+    b.addAllCollisions(proto.collisionsList.take(RelayLimits.LIST).map(cut::text))
+    b.addAllDuplicates(proto.duplicatesList.take(RelayLimits.LIST).map(cut::text))
     return b.build()
   }
 
@@ -265,7 +294,7 @@ internal object RelayDecoder {
     proto: RelayFailure,
     cut: RelayCut,
   ): RelayFailure =
-    proto.toBuilder()
+    RelayFailure.newBuilder()
       .setMessage(cut.text(proto.message))
       .setAtMillis(cut.instant(proto.atMillis).toEpochMilliseconds())
       .build()
@@ -313,7 +342,12 @@ internal object RelayDecoder {
       refused = proto.refused,
       retrying = proto.retrying,
       retryAt =
-        if (proto.retryInMillis >= 0L) TimeSource.Monotonic.markNow() + proto.retryInMillis.milliseconds else null,
+        if (proto.retryInMillis >=
+          0L
+        )
+          TimeSource.Monotonic.markNow() + proto.retryInMillis.coerceAtMost(MAX_RETRY_MILLIS).milliseconds
+          else
+          null,
       takenOver = proto.takenOver,
     )
 
