@@ -814,11 +814,16 @@ Three support helpers also live here (not test classes themselves):
   reloading; every `src` set in one place and no frame moved; a url joined with one slash, and a path's leading
   slashes and backslashes dropped; the handoff over a `BroadcastChannel`, closing the new tab or showing its notice;
   the dots' `no-cors` probe, paused while hidden, in words, reloading a screen that answers again; Left and Right
-  and shift-click; the All grid's scale; the agent list's poll, reloading on a 401, adding an agent's screen at the
-  end (`addScreen`, from text, no frame moved), marking a listed agent by its relay and an unlisted one down, and
-  measuring the tabs only when one is added; probes skipping agents' panes, which get no down cover or reload;
-  `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load; and the theme
-  button's script, shared with the dashboards (`ThemeScript`)
+  and shift-click; the All grid's scale; the agent list polled with the probes, reloading on a 401, and an agent's
+  screen added at the end (`addScreen`), moving no frame; probes skipping agents' panes, which get no down cover or
+  reload; `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load; and the
+  theme button's script, shared with the dashboards (`ThemeScript`)
+- **AgentScreensScriptTest** (`dashboard/`) — the agents' part of the screens page's script (`AgentScreensScript`),
+  inlined after the probes: the agent list asked for at the stage's `data-agent-list`, with the session cookie, the
+  `HX-Request` header, `no-store`, and a timeout; a 401 reloading the page and any other refusal changing nothing;
+  only an entry with an `agent.` id applied, each new agent added once, each listed agent's dot set by its relay and
+  an unlisted one marked down, never removed, and the tabs measured only when one is added; a new agent's screen
+  built from text, never markup, matching the page's own markup, and put after every other screen
 - **ActivityHtmlTest** (`dashboard/`) — the Activity view: each line's time, event, agent, path, and detail, newest
   first; problems as crit tags and take-overs as warn tags; a burst's count and first paths, its "and N more" counting
   paths rather than events; dashes for a line with no agent, and an agent not yet registered named by `agentLabel`; the

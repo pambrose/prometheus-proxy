@@ -26,7 +26,6 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.common.dashboard.DashboardPage
-import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.ThemeScript
 
 /**
@@ -416,49 +415,12 @@ class ScreensScriptTest : StringSpec() {
     // ==================== Agents' screens ====================
 
     // An agent that connects while the page is open gets a screen after every other, so no frame moves: its pane last
-    // in the stage, its tab before More, its entry last in the menu, an option last in every picker.
+    // in the stage, its tab before More, its entry last in the menu, an option last in every picker. The page's script
+    // runs AgentScreensScript, whose spec has the rest.
     "the script should add an agent's screen at the end, never moving a frame" {
       js shouldContain "function addScreen(entry)"
       js shouldContain "stage.appendChild"
       js shouldNotContain "insertBefore(pane"
-      body("addScreen").apply {
-        this shouldContain "var pane = newPane(id, name, String(entry.url));"
-        this shouldContain "stage.appendChild(pane);"
-        this shouldContain "nav.insertBefore(tab, more);"
-        this shouldContain "menu.querySelector('.entries').appendChild(element('li')).appendChild(item);"
-        this shouldContain "picker.appendChild(newOption(id, name));"
-        this shouldContain "ids.push(id);"
-        this shouldContain "panes[id] = pane;"
-        this shouldContain "tabs[id] = tab;"
-        this shouldContain "menuItems[id] = item;"
-        // Its view sized for All, its tile watched for All's loading, and its frame's loads told its pane's state.
-        this shouldContain "watch(id);"
-      }
-      body("newPane").apply {
-        this shouldContain "pane.setAttribute('data-agent', '');"
-        this shouldContain "frame.setAttribute('data-url', url);"
-        this shouldContain "frame.setAttribute('data-start', url);"
-        this shouldNotContain "data-probe"
-      }
-      // Its name is the agent's, so it goes in as text, never as markup.
-      body("element") shouldContain "el.textContent = text;"
-      listOf("innerHTML", "outerHTML", "insertAdjacentHTML").filter { it in js } shouldBe emptyList()
-    }
-
-    // The list's agents are added once each, a listed one's dot set by whether its relay is up, and an agent no longer
-    // listed marked down, its screen kept, never removed. The tabs are measured again only when the set changed.
-    "the agent list should add each new agent once, set each agent's dot, and measure the tabs only when one is added" {
-      body("applyAgents").apply {
-        this shouldContain "if (!id || id.indexOf('${Screen.AGENT_ID_PREFIX}') !== 0) return;"
-        this shouldContain "if (!panes[id]) {"
-        this shouldContain "addScreen(entry);"
-        this shouldContain "mark(id, entry.up === true);"
-        this shouldContain "if (isAgent(id) && !listed[id]) mark(id, false);"
-        indexOf("if (!added) return;") shouldBeLessThan indexOf("measureTabs();")
-        this shouldContain "render();"
-      }
-      body("refreshAgents") shouldNotContain "measureTabs"
-      body("mark") shouldNotContain "measureTabs"
     }
 
     // A hash, or a handoff link, that names an agent the page doesn't have yet (one that connected within the last
@@ -479,10 +441,8 @@ class ScreensScriptTest : StringSpec() {
     "probes should skip agent panes, which take their state from the agent list" {
       body("probe") shouldContain "if (probing[id] || isAgent(id)) return;"
       body("isAgent") shouldContain "return panes[id].hasAttribute('data-agent');"
-      // Asked for with the probes, every interval, while the page is visible, and only with agent screens on.
+      // The agent list is asked for with the probes, every interval, while the page is visible.
       body("probeAll") shouldContain "refreshAgents();"
-      js shouldContain "var agentList = stage.getAttribute('data-agent-list');"
-      body("refreshAgents") shouldContain "if (!agentList || refreshing) return;"
     }
 
     // A frame of this origin, the proxy's dashboard or an agent's on it, closes its socket while its pane is hidden
@@ -523,14 +483,7 @@ class ScreensScriptTest : StringSpec() {
     // The list is asked for with the session cookie, behind the login, which doesn't count it as the reader's request;
     // a 401 means the login ended, and the reload leads to the login page.
     "a 401 from the agent list should reload the page" {
-      body("refreshAgents").apply {
-        this shouldContain "if (response.status === 401) location.reload();"
-        this shouldContain "credentials: 'same-origin'"
-        this shouldContain "'${DashboardServer.HX_REQUEST_HEADER}': 'true'"
-        this shouldContain "AbortSignal.timeout(PROBE_TIMEOUT_MILLIS)"
-        // Freed before the list is applied, so an entry that throws can't stop the polling.
-        indexOf("refreshing = false;") shouldBeLessThan indexOf("applyAgents(list);")
-      }
+      body("refreshAgents") shouldContain "if (response.status === 401) location.reload();"
     }
 
     "the theme button should work as it does on the dashboards" {
