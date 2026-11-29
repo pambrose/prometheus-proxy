@@ -32,7 +32,9 @@ import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.dashboardUpdate
+import io.prometheus.agent.AgentActivityKind
 import io.prometheus.grpc.relayActivityChange
+import io.prometheus.grpc.relayActivityEntry
 import io.prometheus.grpc.relayChange
 import io.prometheus.grpc.relayPaths
 import io.prometheus.grpc.relayStart
@@ -146,6 +148,51 @@ class RelayCopyTest : StringSpec() {
             }
         }
       copy.apply(ok).shouldBeTrue()
+    }
+
+    "the held feed should keep entries of an unknown kind, which tail_from counts, and show only the known" {
+      fun entry(
+        kind: String,
+        detail: String,
+      ) = relayActivityEntry {
+        this.kind = kind
+        this.detail = detail
+      }
+
+      val known = AgentActivityKind.CONNECTED.name
+      val copy = RelayCopy(RelayCut(1_000), 100)
+      val header = RelayCodec.header(relaySnapshot())
+      copy.apply(
+        dashboardUpdate {
+          start =
+            relayStart {
+              this.header = header
+              activity.addAll(listOf(entry(known, "one"), entry("WAT", "two"), entry(known, "three")))
+            }
+        },
+      ).shouldBeTrue()
+      copy.apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("one", "three")
+
+      fun change(tail: Int) =
+        dashboardUpdate {
+          change =
+            relayChange {
+              this.header = header
+              activity =
+                relayActivityChange {
+                  head.add(entry(known, "new"))
+                  tailFrom = tail
+                }
+            }
+        }
+      copy.apply(change(0)).shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly
+        listOf("new", "one", "three")
+      // The feed now holds four raw entries.
+      copy.apply(change(5)).shouldBeFalse()
+      copy.apply(change(4)).shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("new")
     }
 
     "strings should be cut to maxFieldLength" {

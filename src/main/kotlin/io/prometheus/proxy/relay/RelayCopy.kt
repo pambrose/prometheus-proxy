@@ -16,12 +16,12 @@
 
 package io.prometheus.proxy.relay
 
-import io.prometheus.agent.AgentActivityEntry
 import io.prometheus.agent.dashboard.AgentPathView
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.grpc.DashboardUpdate
+import io.prometheus.grpc.RelayActivityEntry
 import io.prometheus.grpc.RelayChange
 import io.prometheus.grpc.RelayHeader
 import io.prometheus.grpc.RelayPath
@@ -46,7 +46,7 @@ internal class RelayCopy(
   private class State(
     var header: RelayHeader,
     val settings: List<SettingsGroup>,
-    var activity: List<AgentActivityEntry>,
+    var activity: List<RelayActivityEntry>,
     var changeCount: Long,
     val rowCut: RelayCut,
   ) {
@@ -101,7 +101,7 @@ internal class RelayCopy(
       State(
         RelayDecoder.headerOf(start.header, rowCut),
         RelayDecoder.settingsOf(start.settingsList, rowCut),
-        RelayDecoder.activityOf(start.activityList, rowCut),
+        RelayDecoder.heldActivityOf(start.activityList, rowCut),
         start.activityChangeCount,
         rowCut,
       )
@@ -132,7 +132,7 @@ internal class RelayCopy(
     val rowCut = skewOf(change.header)
     state.header = RelayDecoder.headerOf(change.header, rowCut)
     if (feed != null) {
-      val head = RelayDecoder.activityOf(feed.headList, rowCut)
+      val head = RelayDecoder.heldActivityOf(feed.headList, rowCut)
       val tail = if (feed.tailFrom >= 0) state.activity.drop(feed.tailFrom) else emptyList()
       state.activity = (head + tail).take(RelayLimits.FEED)
       state.changeCount = feed.changeCount
@@ -156,7 +156,14 @@ internal class RelayCopy(
 
   private fun publish(state: State) {
     snapshot =
-      RelayDecoder.snapshotOf(state.header, state.paths.values, state.settings, state.activity, state.changeCount)
+      RelayDecoder.snapshotOf(
+        state.header,
+        state.paths.values,
+        state.settings,
+        // Already cut and shifted when held.
+        RelayDecoder.activityOf(state.activity, cut.withSkew(0L)),
+        state.changeCount,
+      )
     version++
   }
 }

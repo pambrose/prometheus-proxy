@@ -182,6 +182,25 @@ internal object RelayDecoder {
       )
     }
 
+  /**
+   * The feed as received, cut, capped, and shifted, unknown kinds included: the agent's `tail_from` indexes the feed it
+   * sent, so the copy holds it whole, and [activityOf] drops what the proxy can't show only when it renders.
+   */
+  fun heldActivityOf(
+    protos: List<RelayActivityEntry>,
+    cut: RelayCut,
+  ): List<RelayActivityEntry> =
+    protos.take(RelayLimits.FEED).map {
+      it.toBuilder()
+        .setAtMillis(cut.instant(it.atMillis).toEpochMilliseconds())
+        .setDetail(cut.text(it.detail))
+        .setGroup(cut.text(it.group))
+        .setKind(cut.text(it.kind))
+        .clearPaths()
+        .addAllPaths(it.pathsList.take(RelayLimits.LIST).map(cut::text))
+        .build()
+    }
+
   /** [proto] with its strings cut, its lists capped, its URLs redacted, and its times shifted. */
   fun headerOf(
     proto: RelayHeader,
