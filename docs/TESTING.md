@@ -1443,8 +1443,7 @@ mechanism that the standard suite cannot reach:
   with screens listed and a login, the root a 302 to `/screens` before any login; with screens, a page of its own with
   the proxy's tab first and no socket, and the dashboard's bar linking to it; behind the login, a 303 to the login page
   with `/screens` as `next`, and signing in returning there with the session cookie at `/dashboard` and `/screens`;
-  with
-  `framingEnabled = false`, the dashboard and the page framed only by their own origin, and with no screens, by none;
+  with `framingEnabled = false`, the dashboard and the page framed only by their own origin, and with no screens, by none;
   with `agentScreens` alone, the page served, the root a 302 to it, its framing same-origin, and its agent list empty
   and `no-store` (a 404 with agent screens off); a connected agent named in the list and on the page, the list a 401
   without a login, and polling it keeping no session from being the least recently used; and a restarted agent listed

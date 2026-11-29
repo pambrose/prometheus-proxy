@@ -45,6 +45,14 @@ All notable changes to this project are documented in this file.
   Settings view lists the screens, a login from a link into it returns there, with the
   session cookie set at `/screens` as well as the dashboard's path, and startup refuses a list the page can't use,
   naming the screen
+- `proxy.dashboard.agentScreens`, `false` by default, and `agent.dashboard.showOnProxy`, `true`: with the proxy's
+  dashboard on, `/screens` gets a tab for each connected agent that allows it, showing the agent's dashboard through the
+  agent's own gRPC connection, so the agent needs no port of its own, or its dashboard on. The proxy serves each at
+  `<base>/agent-dashboard/<launch>/`, behind its login, with the agent's Paths, Connection, Activity, and Settings views
+  and its Scrape now; a hidden tab holds no session, and the agent sends its state only while one is open. Set a
+  `proxy.dashboard.password`, or bind `proxy.dashboard.host` privately, first: every agent's names, targets, and
+  recent scrapes show to whoever can read the page. An active/standby pair shows an agent only on the proxy it's
+  connected to
 - `proxy.dashboard.trustedProxies` and `agent.dashboard.trustedProxies`: the reverse proxies, IP addresses or CIDR
   ranges, whose `X-Forwarded-For` gives a dashboard client's address. A request from one takes the header's rightmost
   address that isn't a listed proxy, and any other keeps its peer's, its header ignored; one helper
@@ -270,6 +278,12 @@ All notable changes to this project are documented in this file.
   page while `agent.dashboard.showOnProxy` is on, the default, and is bounded by `agent.dashboard.activityLogSize`. The
   per-path scrape history is kept, within `agent.dashboard.pathHistorySize`, only with the dashboard on or once a proxy
   asks for the agent's dashboard. Set `showOnProxy = false` to keep neither with the dashboard off.
+- **A dashboard that is off still checks its sizes, and an embedded agent shows on any proxy that asks.** With
+  `agent.dashboard.showOnProxy` on, an agent with its dashboard off now refuses to start on a non-positive
+  `agent.dashboard.refreshIntervalSecs`, `pathHistorySize`, or `activityLogSize`; set `showOnProxy = false` to skip the
+  check. An embedded agent, built in code, with the Ktor plugin, or with the Spring Boot starter, appears on any proxy
+  that turns `proxy.dashboard.agentScreens` on, unless it opts out: `setting("dashboard.showOnProxy", false)`, or the
+  Ktor plugin's or the Spring Boot starter's `settings.dashboard.showOnProxy`.
 - A dashboard allows framing by default, where 4.7.0 refused it on every response with no setting to allow it;
   `framingEnabled = false` restores the refusal
 - With `proxy.dashboard.screens` listed, the proxy's `framingEnabled = false` sends `frame-ancestors 'self'` and

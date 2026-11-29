@@ -281,6 +281,16 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   `ScrapeTracing.traced`, which tags how its block ended and finishes it. Pass spans explicitly, never put them in
   scope: Brave's current span is thread-local, which coroutines break.
 - **Metric filtering**: `MetricFilter` (per-path `agent.filters`) drops whole metric families in `AgentHttpService` before gzip/chunking; fails open on non-text or non-UTF-8 payloads.
+- **Agent screens**: with `proxy.dashboard.agentScreens` on (and the proxy's dashboard), an agent's dashboard is shown on
+  `/screens` through its gRPC connection, so it needs no port. Both sides say so at registration (`dashboard_relay`: the
+  agent's `agent.dashboard.showOnProxy`, echoed by the proxy), and the agent then opens `readDashboardRequestsFromProxy`
+  and `writeDashboardUpdatesToProxy` (`agent/relay/AgentRelay`). The proxy asks for the state while a page of it is open
+  and the agent sends it whole in batches, then only changes (`RelayDiffer`, `RelayCodec`, bounded by
+  `RelayCodec.MAX_MESSAGE_BYTES`), which `AgentRelayRegistry` keeps as a `RelayCopy` per launch beside its tab, agent,
+  and Scrape nows. Pages are at `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the
+  screens page lists them through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). Watching is an open socket:
+  a screens-page frame that is hidden, or in All far from the view, closes its socket, so only shown agent tabs hold a
+  session (`proxy.dashboard.maxSessions`). A relay failure never ends the agent's connection.
 - **Dashboard**: Ktor + htmx (WebJar, no CDN) on its own port, fed by the `ProxyEvent` bus; see `proxy/dashboard/`.
   What a dashboard shares, its server, login, guards, versioned assets, sessions, and push loop, is
   `common/dashboard/DashboardServer`, which serves a `DashboardSite`: the proxy's is in `ProxyDashboardService`, and the
@@ -311,11 +321,11 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   `extractDashboardIcons` copies only the SVGs `LinkIcon` names into the main resources, so the 7.5 MB WebJar stays off
   the runtime classpath and out of the POM and the fat JARs; a new icon needs its slug in `configureDashboardIcons` too.
   The proxy's screens page, `/screens` (`ProxyDashboardService.SCREENS_PATH`), served while `proxy.dashboard.screens`
-  (checked at startup by `Screen.parseAll`) lists any, is a page of its own outside the base path, which a login may
+  (checked at startup by `Screen.parseAll`) lists any or agent screens are on (`ProxyOptions.hasScreensPage`), is a page of its own outside the base path, which a login may
   return to (`DashboardSite.outsidePages`) and to which the port's root redirects, before any login
   (`DashboardSite.home`, `DashboardServer.isRootRedirect`): `ScreensHtml`, `ScreensCss`, and `ScreensScript`, which
   shares the theme button's script (`ThemeScript`) with the dashboards. Its script shows, hides, and sizes frames, and
-  never moves one in the page, which would reload it. With screens listed, `framingEnabled = false` is
+  never moves one in the page, which would reload it. With screens listed or agent screens on, `framingEnabled = false` is
   `Framing.SAME_ORIGIN` (`frame-ancestors 'self'`), so the page can frame its own dashboard, and the session cookie goes
   at each outside page as well as the base path (`DashboardServer.cookiePaths`), never at `/` but for a root mount,
   which would send the token to every app on the host and leave a rollback to 4.7.0 reading a dead root cookie.

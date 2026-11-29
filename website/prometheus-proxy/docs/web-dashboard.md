@@ -511,7 +511,8 @@ When the tabs don't fit one row, the row ends in **More**, which says how many s
 aren't answering, such as *More 28 · 2 down*. It opens a list of every screen, each with its dot, and a search: type to
 narrow it, Up and Down to move through it, and Enter to open a screen; shift-click puts one in Split's right pane. The
 selected screen's tab, and in Split the right pane's, always stays in the row, and a name too long for its tab shows in
-full in its tooltip. In **All**, the grid scrolls, and each screen loads as its tile comes into view.
+full in its tooltip. In **All**, the grid scrolls, and each screen loads as its tile comes near the view, within half a screen of it, so the
+tiles around the one you scroll to are ready.
 
 <figure markdown="span">
   ![The screens page in Split, the proxy's failing paths beside Grafana](images/demo/screens.webp#only-dark){ loading=lazy }
@@ -552,6 +553,46 @@ password, which the page would show anyone who can read the dashboard, a `start`
 more than 32 screens, or, with screens listed, a `proxy.dashboard.path` of `/screens`, the page's own path. A `url` read
 from an unset variable, as `${?GRAFANA_URL}` is, is empty, and refused by the screen's name. The **Settings** view lists
 each screen with its `url`, its query values masked, and where it starts.
+
+### Agents' Dashboards Through the Proxy { #agent-screens }
+
+An agent's dashboard needs a port on the agent that the proxy's users can reach, which an agent behind a firewall
+doesn't offer. With `proxy.dashboard.agentScreens = true`, the proxy shows each connected agent's dashboard itself,
+through the agent's own gRPC connection, so the agent opens no port and the dashboard need not be turned on there. Each
+agent that allows it gets a tab at the end of the row, named for the agent, with a dot that's green while the agent is
+connected and its relay is up, and the same pane, layouts, and links as any screen, by its tab's id, `agent.<launch>`,
+which the agent's Settings view shows as its launch ID. The agent's own page is served by the proxy at
+`/dashboard/agent-dashboard/<launch>/`, under the dashboard's base path, behind the dashboard's login.
+
+```hocon
+proxy.dashboard {
+  enabled = true
+  agentScreens = true
+  host = "127.0.0.1"
+  password = ${?DASHBOARD_PASSWORD}
+}
+```
+
+- **It's the agent's view, not a second one.** The page shows the agent's Paths, Connection, Activity, and Settings
+  views, and its Scrape now while both the agent's and the proxy's `scrapeNowEnabled` are on. It takes only the agent's
+  state, which the agent sends over the connection in batches when a page opens and as changes after.
+- **The agent decides.** `agent.dashboard.showOnProxy`, true by default, lets a proxy that has `agentScreens` on show the
+  agent; set it to `false` to keep the agent's dashboard off every proxy. It's independent of
+  `agent.dashboard.enabled`: an agent with its own dashboard off still shows on the proxy. An embedded agent, built in
+  code, with the Ktor plugin, or with the Spring Boot starter, shows up the same way unless it opts out.
+- **Whoever signs in sees every agent.** The tabs show agent names, hosts, target URLs, and each agent's recent scrapes
+  and activity to anyone who can read `/screens`. Set `proxy.dashboard.password`, or bind `proxy.dashboard.host` to a
+  private address, before turning `agentScreens` on; the proxy warns at startup when it's on with no password.
+- **Only a proxy's connected agents appear.** A page already open keeps a gone agent's tab, shown down, and the proxy keeps the
+  agent's last state for 10 minutes; a page opened later lists only agents that are connected. An active/standby pair shows an agent's tab only on the proxy it's
+  connected to; the standby's page lists nothing until an agent fails over to it.
+- **Watching costs a session.** The agent sends its state only while a page of it is open, and only a tab that's shown
+  holds a WebSocket session, counted in `proxy.dashboard.maxSessions`: a hidden tab, and a tile in **All** that's more
+  than half a screen from the view, closes its socket and opens it again when it's shown. A link that names two screens
+  where the first is an agent that hasn't connected yet opens that agent alone once it appears.
+- **The proxy's dashboard must be on.** `agentScreens` has no effect with `proxy.dashboard.enabled = false`. With it on,
+  `/screens` is served, and its root redirect and framing as the proxy's own screens page's are, even with no
+  `proxy.dashboard.screens` listed.
 
 ## Why It Is on Its Own Port
 
