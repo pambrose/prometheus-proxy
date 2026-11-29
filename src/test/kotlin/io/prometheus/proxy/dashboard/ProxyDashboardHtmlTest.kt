@@ -38,6 +38,9 @@ import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.common.dashboard.SettingsHtml
 import io.prometheus.common.dashboard.TabIcon
+import io.prometheus.common.dashboard.inlineScripts
+import io.prometheus.common.dashboard.scriptTags
+import io.prometheus.common.dashboard.scriptText
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.ScrapeRecord
 import io.prometheus.proxy.dashboard.DashboardFixtures.departedPathView
@@ -47,7 +50,6 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -441,7 +443,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
       html shouldContain """aria-live="polite""""
       html shouldContain """role="status""""
       // What the page's script says there, naming the subject the page hands it, the proxy (see the page's tags).
-      DashboardAssets.text("dashboard.js").apply {
+      scriptText("dashboard.js").apply {
         this shouldContain "say('Connection to the ' + cfg.subject + ' lost. Reconnecting.')"
         this shouldContain "say('Connection to the ' + cfg.subject + ' restored.')"
       }
@@ -588,17 +590,12 @@ class ProxyDashboardHtmlTest : StringSpec() {
       listOf("/dashboard", "").forEach { routeBase ->
         DashboardLayout.entries.forEach { layout ->
           val page = renderFullPage(snapshot(), layout, routeBase)
-          val tags =
-            Regex("""<script src="([^"]*)"(?: data-config="([^"]*)")?></script>""")
-              .findAll(page.substringAfter("<body"))
-              .map { it.groupValues[1] to it.groupValues[2] }
-              .toList()
-          tags.map { it.first } shouldBe
-            listOf("bar.js", "dashboard.js").map { "$routeBase/assets/app/${DashboardAssets.VERSION}/$it" }
-          tags.first().second shouldBe ""
-          Json.parseToJsonElement(tags.last().second.replace("&quot;", "\"")) shouldBe config
-          Regex("""<script>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).findAll(page).map { it.groupValues[1] }
-            .toList() shouldBe listOf(DashboardPage.THEME_SCRIPT)
+          scriptTags(page) shouldBe
+            listOf(
+              "$routeBase/assets/app/${DashboardAssets.VERSION}/bar.js" to null,
+              "$routeBase/assets/app/${DashboardAssets.VERSION}/dashboard.js" to config,
+            )
+          inlineScripts(page) shouldBe listOf(DashboardPage.THEME_SCRIPT)
         }
       }
     }

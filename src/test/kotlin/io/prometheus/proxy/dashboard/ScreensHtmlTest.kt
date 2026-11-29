@@ -28,12 +28,13 @@ import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.LoginHtml
+import io.prometheus.common.dashboard.inlineScripts
+import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.proxy.dashboard.DashboardFixtures.PROXY_NAME
 import io.prometheus.proxy.dashboard.ScreensHtml.renderScreens
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
-import kotlinx.serialization.json.Json
 
 /**
  * The proxy's screens page, [ScreensHtml]: a tab and a pane per screen, the proxy's first, the markup its script
@@ -342,18 +343,13 @@ class ScreensHtmlTest : StringSpec() {
     "the page should load bar.js, then screens.js with its config, at a base path and at the root" {
       listOf("/dashboard", "").forEach { routeBase ->
         val html = page(routeBase = routeBase)
-        val tags =
-          Regex("""<script src="([^"]*)"(?: data-config="([^"]*)")?></script>""")
-            .findAll(html)
-            .map { it.groupValues[1] to it.groupValues[2] }
-            .toList()
-        tags.map { it.first } shouldBe
-          listOf("bar.js", "screens.js").map { "$routeBase/assets/app/${DashboardAssets.VERSION}/$it" }
-        tags.first().second shouldBe ""
-        Json.parseToJsonElement(tags.last().second.replace("&quot;", "\"")) shouldBe ScreensScript.config()
+        scriptTags(html) shouldBe
+          listOf(
+            "$routeBase/assets/app/${DashboardAssets.VERSION}/bar.js" to null,
+            "$routeBase/assets/app/${DashboardAssets.VERSION}/screens.js" to ScreensScript.config(),
+          )
         Regex("""<script\b""").findAll(html).count() shouldBe 3
-        Regex("""<script>(.*?)</script>""").findAll(html).map { it.groupValues[1] }.toList() shouldBe
-          listOf(DashboardPage.THEME_SCRIPT)
+        inlineScripts(html) shouldBe listOf(DashboardPage.THEME_SCRIPT)
       }
     }
 

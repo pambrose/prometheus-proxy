@@ -46,9 +46,6 @@ internal object DashboardAssets {
   /** A script's bytes, or null for a name that isn't one of [FILES]. */
   fun bytes(file: String): ByteArray? = loaded[file]
 
-  /** A script's text. */
-  fun text(file: String): String = String(loaded.getValue(file), Charsets.UTF_8)
-
   /** The URL of [file] under [routeBase], which is empty for a dashboard mounted at the root. */
   fun url(
     routeBase: String,
@@ -68,7 +65,7 @@ internal object DashboardAssets {
       digest.update("$name:${bytes.size}:".toByteArray(Charsets.UTF_8))
       digest.update(bytes)
     }
-    return digest.digest().joinToString("") { "%02x".format(it) }.take(VERSION_LENGTH)
+    return digest.digest().toHexString().take(VERSION_LENGTH)
   }
 
   /** Each of [names] read with [read] once, failing naming one that [read] finds nothing for. */
@@ -83,16 +80,16 @@ internal object DashboardAssets {
 }
 
 /**
- * A dashboard script's tag, at the end of the page: its [file] under [routeBase], as [DashboardAssets.url] names it,
- * and the page's [config] as the `data-config` attribute, which the script reads back as JSON. kotlinx.html escapes
- * the attribute, and no attribute is written for a null [config].
+ * A page's script tags, at the end of the page, under [routeBase], as [DashboardAssets.url] names them: the bar's,
+ * `bar.js`, first, which owns the theme button and the live region and which the page's own script calls into, then
+ * that script, [file], with the page's [config] as its `data-config` attribute, which the script reads back as JSON.
+ * kotlinx.html escapes the attribute.
  */
-internal fun FlowContent.appScript(
+internal fun FlowContent.pageScripts(
   routeBase: String,
   file: String,
-  config: JsonObject? = null,
+  config: JsonObject,
 ) {
-  script(src = DashboardAssets.url(routeBase, file)) {
-    if (config != null) attributes["data-config"] = config.toString()
-  }
+  script(src = DashboardAssets.url(routeBase, "bar.js")) {}
+  script(src = DashboardAssets.url(routeBase, file)) { attributes["data-config"] = config.toString() }
 }

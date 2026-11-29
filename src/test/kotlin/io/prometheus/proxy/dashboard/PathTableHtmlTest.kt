@@ -23,8 +23,8 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldNotContain
-import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardCss
+import io.prometheus.common.dashboard.scriptText
 import io.prometheus.proxy.dashboard.DashboardFixtures.PROXY_NAME
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
@@ -401,7 +401,7 @@ class PathTableHtmlTest : StringSpec() {
     }
 
     "the page script should send the URL's query, which holds the filter, with every announce" {
-      DashboardAssets.text("dashboard.js").apply {
+      scriptText("dashboard.js").apply {
         this shouldContain "search: window.location.search"
         this shouldContain "history.replaceState"
       }

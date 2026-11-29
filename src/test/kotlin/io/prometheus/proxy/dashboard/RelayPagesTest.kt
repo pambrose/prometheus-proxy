@@ -43,6 +43,7 @@ import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.ScrapeNowResult
+import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayScrapeSummary
@@ -60,8 +61,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import io.prometheus.agent.dashboard.AgentView as AgentPageView
 
@@ -113,18 +112,9 @@ class RelayPagesTest : StringSpec() {
   private fun pushedIds(frame: String): List<String> =
     Regex("""id="([^"]+)" hx-swap-oob="true"""").findAll(frame).map { it.groupValues[1] }.toList()
 
-  // The scripts [page] loads after its head, each its src and its data-config as given, empty for none.
-  private fun scriptTags(page: String): List<Pair<String, String>> =
-    Regex("""<script src="([^"]*)"(?: data-config="([^"]*)")?></script>""")
-      .findAll(page.substringAfter("<body"))
-      .map { it.groupValues[1] to it.groupValues[2] }
-      .toList()
-
   // The subject a relayed page hands dashboard.js, which its announcements name as its socket's end.
-  private fun subjectOf(page: String): String {
-    val config = Json.parseToJsonElement(scriptTags(page).last().second.replace("&quot;", "\"")).jsonObject
-    return config.getValue("subject").jsonPrimitive.content
-  }
+  private fun subjectOf(page: String): String =
+    scriptTags(page).last().second.shouldNotBeNull().getValue("subject").jsonPrimitive.content
 
   init {
     "a relayed agent's page should draw its paths with the proxy's assets" {

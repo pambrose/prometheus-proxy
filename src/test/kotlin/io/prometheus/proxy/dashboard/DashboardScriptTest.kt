@@ -34,12 +34,13 @@ import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.ScrapeNowHtml
 import io.prometheus.common.dashboard.ScrapeNowResult
+import io.prometheus.common.dashboard.functionBody
+import io.prometheus.common.dashboard.scriptTags
+import io.prometheus.common.dashboard.scriptText
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import io.prometheus.proxy.dashboard.DashboardFixtures.snapshot
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
@@ -51,20 +52,16 @@ import kotlinx.serialization.json.putJsonObject
  * config and assets. The page's tags for it are `ProxyDashboardHtmlTest`'s and `AgentDashboardHtmlTest`'s.
  */
 class DashboardScriptTest : StringSpec() {
-  private val js = DashboardAssets.text("dashboard.js")
+  private val js = scriptText("dashboard.js")
 
-  // The body of the script's function [name], up to the next function at its top level, inside the file's IIFE, two
-  // spaces in.
-  private fun body(name: String) = js.substringAfter("function $name(").substringBefore("\n  function ")
+  private fun body(name: String) = js.functionBody(name)
 
   // The script's code, without its comments, which name htmx's functions in words.
   private val code = js.lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
 
   // The values [page] hands dashboard.js, as JSON in its tag's data-config.
-  private fun configOf(page: String): JsonObject {
-    val attr = Regex("""<script src="[^"]*/dashboard\.js" data-config="([^"]*)"></script>""").find(page)
-    return Json.parseToJsonElement(attr.shouldNotBeNull().groupValues[1].replace("&quot;", "\"")).jsonObject
-  }
+  private fun configOf(page: String): JsonObject =
+    scriptTags(page).single { it.first.endsWith("/dashboard.js") }.second.shouldNotBeNull()
 
   init {
     // ==================== Frames, views, and scrape-now ====================
@@ -88,12 +85,10 @@ class DashboardScriptTest : StringSpec() {
       js shouldContain "evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight'"
       js shouldContain "evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.repeat"
       js shouldContain "if (typingIn(evt.target)) return;"
-      js shouldContain
-        "var from = focusedTab || document.querySelector('#${DashboardPage.NAV_ID} a[aria-current=\"page\"]');"
+      js shouldContain "var from = focusedTab || document.querySelector(TABS + '[aria-current=\"page\"]');"
       js shouldContain "(tabs.indexOf(from) + step + tabs.length) % tabs.length"
       // The gate that left the arrows working only from a focused tab.
-      js shouldNotContain
-        "var tab = evt.target.closest('#${DashboardPage.NAV_ID} a');\n    if (!tab) return;"
+      js shouldNotContain "var tab = evt.target.closest(TABS);\n    if (!tab) return;"
       js shouldContain "window.location.assign(next.href);"
       js shouldContain "arrowedTo === window.location.pathname"
       // Kept per dashboard, so an arrow on the proxy's page never focuses a tab on an agent's.
@@ -104,9 +99,7 @@ class DashboardScriptTest : StringSpec() {
     // it from anywhere but a field being typed in, so it works after a mouse click in Safari, which leaves focus on
     // <body>, and Escape in the search still clears the search.
     "the page script should open and close the column guide from its button, its close button, and Escape" {
-      val toggle = DashboardPage.COLUMN_GUIDE_TOGGLE_ID
-
-      js shouldContain "else if (evt.target.closest('#$toggle')) showGuide(!guideOpen());"
+      js shouldContain "else if (evt.target.closest('#' + GUIDE_TOGGLE_ID)) showGuide(!guideOpen());"
       js shouldContain "toggle.setAttribute('aria-expanded', open ? 'true' : 'false');"
       js shouldContain "else if (guide && evt.target.closest('button.close')) closeGuide();"
       js shouldContain "if (guideOpen() && !typingIn(evt.target)) closeGuide();"
@@ -204,8 +197,8 @@ class DashboardScriptTest : StringSpec() {
     }
 
     // Light, dark, or auto, from the bar's button, kept in this browser; the head applies it before the page draws. The
-    // button is bar.js's, which the page loads before dashboard.js, whose guard keeps the bar's showTheme to name the
-    // button a back or forward swaps in.
+    // button is bar.js's, which the page loads before dashboard.js, and which names the button a back or forward swaps
+    // in.
     "the page should apply a stored theme in its head, and each press of its theme button should set the next" {
       val page = renderFullPage(snapshot())
       page.substringBefore("</head>") shouldContain DashboardPage.THEME_SCRIPT
@@ -215,14 +208,14 @@ class DashboardScriptTest : StringSpec() {
       js shouldNotContain "cycleTheme"
       js shouldNotContain DashboardPage.THEME_BUTTON_ID
       js shouldNotContain DashboardPage.ANNOUNCER_ID
-      js shouldContain "window['__' + cfg.subject + 'UiInit'] = window.dashboardBar.showTheme;"
+      js shouldNotContain "showTheme"
       js shouldContain "window.dashboardBar.say('Connection to the ' + cfg.subject + ' lost. Reconnecting.')"
-      DashboardAssets.text("bar.js").apply {
+      scriptText("bar.js").apply {
         // Light, dark, auto, and around again, from the theme in force.
         this shouldContain "var THEMES = ['light', 'dark', 'auto'];"
         this shouldContain "return THEMES[(THEMES.indexOf(t) + 1) % THEMES.length];"
         this shouldContain "var t = nextTheme(currentTheme());"
-        this shouldContain "localStorage.setItem('${DashboardPage.THEME_KEY}', t)"
+        this shouldContain "localStorage.setItem(THEME_KEY, t)"
         // The theme in force is the page's own, as the head applied it, so a store that refuses writes can't stick it.
         this shouldContain "return document.documentElement.getAttribute('data-theme') || 'auto';"
         substringAfter("function currentTheme") shouldNotContain "localStorage.getItem"
@@ -479,11 +472,11 @@ class DashboardScriptTest : StringSpec() {
 
     // htmx 4 refetches the page on every back or forward and runs the scripts of what it swaps in, a script tag with
     // a src included. Without the guard each navigation would stack another set of listeners. The swap brings a new
-    // theme button, served with a bare name, so a second run names it, and does nothing else. Kept per dashboard, by
-    // the subject the page hands the script, and read first, before the guard.
-    "the page script should run only once per document, a second run naming the theme button swapped in" {
-      js shouldContain "if (window['__' + cfg.subject + 'UiInit']) { window['__' + cfg.subject + 'UiInit'](); return; }"
-      js shouldContain "window['__' + cfg.subject + 'UiInit'] = window.dashboardBar.showTheme;"
+    // theme button, served with a bare name, which bar.js's own second run names, so a second run of this one does
+    // nothing. Kept per dashboard, by the subject the page hands the script, and read first, before the guard.
+    "the page script should run only once per document, a second run doing nothing" {
+      js shouldContain "if (window['__' + cfg.subject + 'UiInit']) return;"
+      js shouldContain "window['__' + cfg.subject + 'UiInit'] = true;"
       js.indexOf("var cfg = ") shouldBeLessThan js.indexOf("if (window['__' + cfg.subject + 'UiInit'])")
     }
 

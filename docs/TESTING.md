@@ -766,7 +766,8 @@ Three support helpers also live here (not test classes themselves):
   and connected again when shown, no htmx 2 WebSocket names, history pushes heard on the document, copy clicks from one
   listener on the body (the clipboard fallback outside a secure context, a proxy URL from the page's own host and the
   scrape port, and the result announced and put back after each push), scrape times in the viewer's zone before each
-  swap, one run per document, kept by the page's subject, a second naming the theme button swapped in, error responses
+  swap, one run per document, kept by the page's subject, a second doing nothing (`bar.js`'s names the theme button
+  swapped in), error responses
   kept from being swapped in, and the htmx config ahead of the versioned htmx script; the four values it reads from its
   tag's config (`DashboardScript.config()`: `subject`, `layouts`, `defaultLayout`, `selectionSegment`), a selected row's
   id matched by prefix and never by a `RegExp`, and htmx and the bar's script named through `window`; and the stored
@@ -1024,7 +1025,8 @@ Three support helpers also live here (not test classes themselves):
 - **DashboardAssetsTest** (`dashboard/`) — the dashboards' scripts: each of `FILES` loads from the classpath, the
   version is a 12-character hash prefix that changes with any script's bytes, moved across a file boundary too, an
   unknown script has no bytes and no url, a missing one fails the load naming it, a url sits under the base or at the
-  root, and `bar.js` guards a second run and owns the theme button's click
+  root, `bar.js` guards a second run and owns the theme button's click, and a page's tags (`pageScripts`) are
+  `bar.js`'s, with no config, then its own, with its config as JSON that parses back exactly
 - **DashboardScriptContractTest** (`dashboard/`) — the Kotlin constants each dashboard script spells as a literal, a
   table per file of `DashboardAssets.FILES`, each constant as the snippet its file spells it in, built from the
   constant, so a constant renamed in Kotlin alone fails the build: for `bar.js`, the theme button's id, the live
@@ -1149,6 +1151,10 @@ These support helpers also live here (not test classes themselves):
   `IllegalArgumentException` that rejected it as its cause
 - **SettingsTestSupport** (`dashboard/`) — lookups into a Settings view's groups (`group`, `value`) and all of its text
   (`text`), to search for a secret, shared by `CommonSettingsTest`, `ProxySettingsTest`, and `AgentSettingsTest`
+- **ScriptTestSupport** (`dashboard/`) — a dashboard script's text (`scriptText`) and a function's body in it
+  (`functionBody`), and the script tags a page renders, read back from its markup: each file's URL and its
+  `data-config`, parsed (`scriptTags`, `scriptSrcs`), and the inline scripts (`inlineScripts`); shared by the script
+  specs, the page specs, and the harness specs that fetch the scripts
 - **EmbeddedTestServer** — `EmbeddedServer.startAndAwaitReady()`, which starts a Ktor server with `wait = false`
   and polls with real HTTP probes until it serves several consecutive clean replies before returning the port
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted,

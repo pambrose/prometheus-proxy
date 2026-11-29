@@ -404,8 +404,7 @@ screenshots:
 # build, since the fat JARs are container-tests', helm-smoke's, and image-scan's to build and test. --continue still
 # runs the tests past a lint failure, and writes the coverage report when a coverage floor fails, but not when a test
 # fails: the kover tasks depend on the test task, so Gradle skips them.
-ci-build:  ## The CI workflow's build job: the dashboard scripts' syntax, compile, lint, detekt, the tests, and the coverage floors (MINI harness)
-	$(MAKE) js-check
+ci-build: js-check  ## The CI workflow's build job: the dashboard scripts' syntax, compile, lint, detekt, the tests, and the coverage floors (MINI harness)
 	HARNESS_CONFIG=MINI $(GRADLE) --continue clean check koverVerify koverVerifyPerClass koverXmlReport koverLog
 
 # The dashboards' scripts are files (DASHBOARD_SCRIPTS_DIR), which nothing else parses until a browser loads them, and

@@ -53,6 +53,9 @@
   function probeSignal() {
     return window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(PROBE_TIMEOUT_MILLIS) : undefined;
   }
+  // The proxy's own screen's id, and the start of each agent's screen's id.
+  var PROXY_ID = 'proxy';
+  var AGENT_ID_PREFIX = 'agent.';
   var stage = document.getElementById('stage');
   var nav = document.getElementById('screen-nav');
   var handoff = document.getElementById('handoff');
@@ -74,7 +77,7 @@
   // each screen last loaded from a link, or null once it loaded its start, which the hash shows; and whether each
   // tile is near All's view, from the loader.
   var layout = 'one';
-  var first = 'proxy';
+  var first = PROXY_ID;
   var second = null;
   var loaded = Object.create(null);
   var near = Object.create(null);
@@ -266,8 +269,8 @@
     if (!panes[id]) {
       // An agent that connected within the last poll isn't on the page yet: its link is followed once the agent list
       // adds it (applyAgents), unless the reader goes elsewhere first.
-      if (!wanted && id.indexOf('agent.') === 0) wanted = { id: id, path: pane.path };
-      return { id: 'proxy', path: null };
+      if (!wanted && id.indexOf(AGENT_ID_PREFIX) === 0) wanted = { id: id, path: pane.path };
+      return { id: PROXY_ID, path: null };
     }
     return pane;
   }
@@ -610,7 +613,7 @@
   // it's connected with its relay up. Its id, or '' for an entry whose id isn't an agent's, which is passed over.
   function applyAgent(entry) {
     var id = entry && typeof entry.id === 'string' ? entry.id : '';
-    if (!id || id.indexOf('agent.') !== 0) return '';
+    if (!id || id.indexOf(AGENT_ID_PREFIX) !== 0) return '';
     if (!panes[id]) addScreen(entry);
     mark(id, entry.up === true);
     return id;
@@ -729,7 +732,7 @@
   function becomeThePage() {
     isThePage = true;
     handoff.hidden = true;
-    follow(parseLink(link || 'proxy'));
+    follow(parseLink(link || PROXY_ID));
     startProbing();
   }
   // A link another copy hands this one, if it's the page: followed, and answered, so that copy closes.

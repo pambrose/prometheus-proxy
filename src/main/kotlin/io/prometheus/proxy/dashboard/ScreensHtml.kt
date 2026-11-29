@@ -21,7 +21,7 @@ import io.prometheus.common.dashboard.DashboardPage.announcer
 import io.prometheus.common.dashboard.DashboardPage.barEnd
 import io.prometheus.common.dashboard.DashboardPage.dashboardHead
 import io.prometheus.common.dashboard.LoginHtml
-import io.prometheus.common.dashboard.appScript
+import io.prometheus.common.dashboard.pageScripts
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.A
 import kotlinx.html.ButtonType
@@ -166,9 +166,8 @@ internal object ScreensHtml {
         if (page.agentScreens) attributes["data-agent-list"] = agentListPath(page.routeBase)
         all.forEach { screen -> pane(screen, all, probeOf(screen, page.routeBase)) }
       }
-      // The bar's script first, which owns the theme button, then the page's own, with the one value it reads.
-      appScript(page.routeBase, "bar.js")
-      appScript(page.routeBase, "screens.js", ScreensScript.config())
+      // The bar's script, then the page's own, with the one value it reads.
+      pageScripts(page.routeBase, "screens.js", ScreensScript.config())
     }
   }
 

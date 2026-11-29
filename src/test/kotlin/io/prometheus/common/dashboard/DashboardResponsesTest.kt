@@ -238,6 +238,7 @@ class DashboardResponsesTest : StringSpec() {
               },
             "foreign host" to get("/dashboard") { header(HttpHeaders.Host, "evil.example.com:$port") },
             "asset" to get("/dashboard/$ASSET_DIR/htmx.min.js"),
+            "script" to get("/dashboard/${DashboardAssets.DIR}/bar.js"),
             "icon" to get("/dashboard/$ICON_DIR/${ICON.fileName}"),
             "session" to get("/dashboard/session"),
             "root" to get("/"),
@@ -253,6 +254,7 @@ class DashboardResponsesTest : StringSpec() {
             "foreign origin" to 403,
             "foreign host" to 403,
             "asset" to 200,
+            "script" to 200,
             "icon" to 200,
             "session" to 204,
             "root" to 302,
@@ -266,19 +268,21 @@ class DashboardResponsesTest : StringSpec() {
 
         // Without a login the pages say nothing of caching, and the versioned assets keep their year.
         responses.getValue("page").headers[HttpHeaders.CacheControl] shouldBe null
-        responses.getValue("asset").headers[HttpHeaders.CacheControl].orEmpty() shouldContain "max-age=31536000"
+        listOf("asset", "script").forEach {
+          responses.getValue(it).headers[HttpHeaders.CacheControl].orEmpty() shouldContain "max-age=31536000"
+        }
       }
     }
 
-    // The dashboards' own scripts, at their version: a year's cache, in UTF-8, the file's bytes, and only those at the
-    // current version; with a login set, behind the page's session as htmx is.
+    // The dashboards' own scripts, at their version: in UTF-8, the file's bytes, and only those at the current version
+    // (their year's cache and framing headers are the tables' above and below); with a login set, behind the page's
+    // session as htmx is.
     "the dashboards' scripts should be served at their version, and nothing else under it" {
       withServer(TestPorts.DASHBOARD_RESPONSES_CACHING_PORT) {
         DashboardAssets.FILES.forEach { file ->
           val response = get("/dashboard/${DashboardAssets.DIR}/$file")
           response.status shouldBe HttpStatusCode.OK
           response.headers[HttpHeaders.ContentType] shouldBe "application/javascript; charset=UTF-8"
-          response.headers.getAll(HttpHeaders.CacheControl) shouldBe listOf("max-age=31536000, public")
           response.readRawBytes().toList() shouldBe DashboardAssets.bytes(file)!!.toList()
         }
         get("/dashboard/assets/app/000000000000/bar.js").status shouldBe HttpStatusCode.NotFound
@@ -312,7 +316,11 @@ class DashboardResponsesTest : StringSpec() {
             "unknown" to get("/dashboard/nothing-here", signedIn),
             "broken" to get("/dashboard/$BROKEN", signedIn),
           )
-        val asset = get("/dashboard/$ASSET_DIR/htmx.min.js", signedIn)
+        val assets =
+          listOf(
+            get("/dashboard/$ASSET_DIR/htmx.min.js", signedIn),
+            get("/dashboard/${DashboardAssets.DIR}/bar.js", signedIn),
+          )
 
         responses.mapValues { it.value.status.value } shouldBe
           mapOf(
@@ -327,9 +335,11 @@ class DashboardResponsesTest : StringSpec() {
         responses.filterValues { it.headers.getAll(HttpHeaders.CacheControl) != NO_STORE }.keys.shouldBeEmpty()
         responses.filterValues { !it.refusesFraming() }.keys.shouldBeEmpty()
 
-        asset.status shouldBe HttpStatusCode.OK
-        asset.headers.getAll(HttpHeaders.CacheControl) shouldBe listOf("max-age=31536000, public")
-        asset.refusesFraming() shouldBe true
+        assets.forEach { asset ->
+          asset.status shouldBe HttpStatusCode.OK
+          asset.headers.getAll(HttpHeaders.CacheControl) shouldBe listOf("max-age=31536000, public")
+          asset.refusesFraming() shouldBe true
+        }
       }
     }
 
@@ -357,6 +367,7 @@ class DashboardResponsesTest : StringSpec() {
             "broken" to get("/dashboard/$BROKEN", signedIn),
           )
         val asset = get("/dashboard/$ASSET_DIR/htmx.min.js", signedIn)
+        val script = get("/dashboard/${DashboardAssets.DIR}/bar.js", signedIn)
         val icon = get("/dashboard/$ICON_DIR/${ICON.fileName}", signedIn)
 
         responses.mapValues { it.value.status.value } shouldBe
@@ -369,7 +380,10 @@ class DashboardResponsesTest : StringSpec() {
             "unknown" to 404,
             "broken" to 500,
           )
-        (responses + mapOf("asset" to asset, "icon" to icon)).filterValues { !it.allowsFraming() }.keys.shouldBeEmpty()
+        (responses + mapOf("asset" to asset, "script" to script, "icon" to icon))
+          .filterValues { !it.allowsFraming() }
+          .keys
+          .shouldBeEmpty()
         responses.filterValues { it.headers.getAll(HttpHeaders.CacheControl) != NO_STORE }.keys.shouldBeEmpty()
         icon.headers.getAll(CSP).orEmpty() shouldContain "sandbox"
       }
@@ -391,6 +405,7 @@ class DashboardResponsesTest : StringSpec() {
                 header(HttpHeaders.Origin, "https://evil.example.com")
               },
             "asset" to get("/dashboard/$ASSET_DIR/htmx.min.js"),
+            "script" to get("/dashboard/${DashboardAssets.DIR}/bar.js"),
             "icon" to get("/dashboard/$ICON_DIR/${ICON.fileName}"),
             "session" to get("/dashboard/session"),
             "root" to get("/"),
@@ -406,6 +421,7 @@ class DashboardResponsesTest : StringSpec() {
             "action" to 200,
             "foreign origin" to 403,
             "asset" to 200,
+            "script" to 200,
             "icon" to 200,
             "session" to 204,
             "root" to 302,

@@ -26,6 +26,8 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardServer
+import io.prometheus.common.dashboard.functionBody
+import io.prometheus.common.dashboard.scriptText
 import io.prometheus.proxy.dashboard.ScreensHtml.renderScreens
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.html
@@ -39,11 +41,9 @@ import kotlinx.html.stream.createHTML
  * screen. The list's route is `ProxyScreensTest`'s, and its JSON `ScreensHtmlTest`'s.
  */
 class AgentScreensScriptTest : StringSpec() {
-  private val js = DashboardAssets.text("screens.js")
+  private val js = scriptText("screens.js")
 
-  // The body of the script's function [name], up to the next function at its top level, inside the file's IIFE, two
-  // spaces in.
-  private fun body(name: String) = js.substringAfter("function $name(").substringBefore("\n  function ")
+  private fun body(name: String) = js.functionBody(name)
 
   private val tab = AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", relayUp = true)
 
@@ -102,7 +102,7 @@ class AgentScreensScriptTest : StringSpec() {
     "only an entry with an agent's id should be applied" {
       body("applyAgent").apply {
         this shouldContain "var id = entry && typeof entry.id === 'string' ? entry.id : '';"
-        this shouldContain "if (!id || id.indexOf('${Screen.AGENT_ID_PREFIX}') !== 0) return '';"
+        this shouldContain "if (!id || id.indexOf(AGENT_ID_PREFIX) !== 0) return '';"
       }
       ScreensHtml.agentList([tab], "/dashboard") shouldContain """"id":"${Screen.AGENT_ID_PREFIX}LaunchA""""
       listOf(Screen.PROXY_ID, Screen.ALL_ID, Screen.idOf("Grafana")).filter {

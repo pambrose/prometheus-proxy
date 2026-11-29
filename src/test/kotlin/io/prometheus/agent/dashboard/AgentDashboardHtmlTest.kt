@@ -40,10 +40,10 @@ import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.common.dashboard.SettingsHtml
+import io.prometheus.common.dashboard.inlineScripts
+import io.prometheus.common.dashboard.scriptTags
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -156,15 +156,6 @@ class AgentDashboardHtmlTest : StringSpec() {
         relay = chrome,
       )
     }
-
-  // The scripts [page] loads after its head, each its src and its data-config, parsed, or null for none.
-  private fun scriptTags(page: String): List<Pair<String, JsonElement?>> =
-    Regex("""<script src="([^"]*)"(?: data-config="([^"]*)")?></script>""")
-      .findAll(page.substringAfter("<body"))
-      .map { m -> m.groupValues[1] to m.groupValues[2].takeIf { it.isNotEmpty() }?.let { parsed(it) } }
-      .toList()
-
-  private fun parsed(attr: String) = Json.parseToJsonElement(attr.replace("&quot;", "\""))
 
   // The values dashboard.js reads on the agent's pages, its socket's end named [subject].
   private fun agentConfig(subject: String) =
@@ -590,8 +581,7 @@ class AgentDashboardHtmlTest : StringSpec() {
             DashboardAssets.url("/dashboard", "bar.js") to null,
             DashboardAssets.url("/dashboard", "dashboard.js") to agentConfig("agent"),
           )
-        Regex("""<script>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).findAll(html).map { it.groupValues[1] }
-          .toList() shouldBe listOf(DashboardPage.THEME_SCRIPT)
+        inlineScripts(html) shouldBe listOf(DashboardPage.THEME_SCRIPT)
       }
     }
 
@@ -615,8 +605,7 @@ class AgentDashboardHtmlTest : StringSpec() {
         this shouldContain """<span class="brand-name">Shop agent</span>"""
         // The agent's views, with the proxy as its socket's end, which a lost connection names.
         scriptTags(this).last().second shouldBe agentConfig("proxy")
-        Regex("""<script>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).findAll(this).map { it.groupValues[1] }
-          .toList() shouldBe listOf(DashboardPage.THEME_SCRIPT)
+        inlineScripts(this) shouldBe listOf(DashboardPage.THEME_SCRIPT)
       }
     }
 

@@ -45,10 +45,10 @@
   // htmx 4 runs the scripts of content it swaps in, a script tag with a src included, and every back or forward
   // navigation refetches the page and swaps it into <body>, so this script runs again on each one. The body, its
   // listeners, and the socket all survive that swap, so a second run would only stack another set of
-  // listeners, and one announce per navigation would become two, then three. A second run only names the theme
-  // button the swap brought, through the bar's showTheme, which no push redraws.
-  if (window['__' + cfg.subject + 'UiInit']) { window['__' + cfg.subject + 'UiInit'](); return; }
-  window['__' + cfg.subject + 'UiInit'] = window.dashboardBar.showTheme;
+  // listeners, and one announce per navigation would become two, then three. A second run does nothing: bar.js, which
+  // runs again too, names the theme button the swap brought.
+  if (window['__' + cfg.subject + 'UiInit']) return;
+  window['__' + cfg.subject + 'UiInit'] = true;
   // The dashboard's base, from the socket's URL. The page's route is what follows it: matched there, rather than by
   // the URL's last segment, a base or a selected row's id named like a view can't be taken for that view.
   var base = (document.body.getAttribute('hx-ws:connect') || '').replace(/\/events$/, '');
@@ -421,20 +421,22 @@
   // The column guide under the search, which its button opens and closes. Outside every pushed region, so it stays
   // open as the table updates; the page renders it closed, so it starts closed on each load. Closing it from inside,
   // with its close button or Escape, hands focus back to its button.
+  var GUIDE_ID = 'column-guide';
+  var GUIDE_TOGGLE_ID = 'column-guide-toggle';
   function guideOpen() {
-    var guide = document.getElementById('column-guide');
+    var guide = document.getElementById(GUIDE_ID);
     return !!guide && !guide.hidden;
   }
   function showGuide(open) {
-    var guide = document.getElementById('column-guide');
-    var toggle = document.getElementById('column-guide-toggle');
+    var guide = document.getElementById(GUIDE_ID);
+    var toggle = document.getElementById(GUIDE_TOGGLE_ID);
     if (!guide || !toggle) return;
     guide.hidden = !open;
     toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
   function closeGuide() {
     showGuide(false);
-    var toggle = document.getElementById('column-guide-toggle');
+    var toggle = document.getElementById(GUIDE_TOGGLE_ID);
     if (toggle) toggle.focus();
   }
   // One listener on <body> for every button in the table, the result panel, and the column guide:
@@ -444,10 +446,10 @@
     var copy = evt.target.closest('button.copy');
     var scrape = evt.target.closest('button.scrape-now');
     var panel = evt.target.closest('#scrape-result');
-    var guide = evt.target.closest('#column-guide');
+    var guide = evt.target.closest('#' + GUIDE_ID);
     if (copy) copyFrom(copy);
     else if (scrape) scrapeNow(scrape);
-    else if (evt.target.closest('#column-guide-toggle')) showGuide(!guideOpen());
+    else if (evt.target.closest('#' + GUIDE_TOGGLE_ID)) showGuide(!guideOpen());
     else if (panel && evt.target.closest('button.close')) closeScrapeResult(panel);
     else if (guide && evt.target.closest('button.close')) closeGuide();
   });
@@ -457,6 +459,7 @@
   // A bare key only: Alt+Left is the browser's Back, and a held key would start a page load per repeat. On <body>,
   // as the other listeners are: a back or forward swaps a new nav in.
   var TAB_FOCUS_KEY = cfg.subject + '-dashboard-tab-focus';
+  var TABS = '#layout-nav a';
   function typingIn(el) {
     if (el.isContentEditable) return true;
     var tag = el.tagName;
@@ -474,10 +477,10 @@
     if (evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.repeat || !evt.target.closest) return;
     if (typingIn(evt.target)) return;
     // From the focused tab when one is, else from the current view's.
-    var focusedTab = evt.target.closest('#layout-nav a');
-    var from = focusedTab || document.querySelector('#layout-nav a[aria-current="page"]');
+    var focusedTab = evt.target.closest(TABS);
+    var from = focusedTab || document.querySelector(TABS + '[aria-current="page"]');
     if (!from) return;
-    var tabs = Array.prototype.slice.call(document.querySelectorAll('#layout-nav a'));
+    var tabs = Array.prototype.slice.call(document.querySelectorAll(TABS));
     var step = evt.key === 'ArrowRight' ? 1 : -1;
     var next = tabs[(tabs.indexOf(from) + step + tabs.length) % tabs.length];
     evt.preventDefault();
@@ -503,7 +506,7 @@
       // Storage refused: no arrow can have named this page.
     }
     var current = arrowedTo === window.location.pathname &&
-      document.querySelector('#layout-nav a[aria-current="page"]');
+      document.querySelector(TABS + '[aria-current="page"]');
     if (current) current.focus({ focusVisible: true });
   })();
   // A path's proxy URL, the one to curl to check it through the proxy: the host this page was opened at, which the

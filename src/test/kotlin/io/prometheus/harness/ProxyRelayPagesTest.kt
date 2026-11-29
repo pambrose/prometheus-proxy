@@ -60,6 +60,7 @@ import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADER
 import io.prometheus.common.dashboard.LoginHtml
+import io.prometheus.common.dashboard.scriptSrcs
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
@@ -95,10 +96,6 @@ class ProxyRelayPagesTest : StringSpec() {
     header(HttpHeaders.Accept, "text/html,application/xhtml+xml,*/*;q=0.8")
     session(token)
   }
-
-  // The scripts a page's [html] loads after its head, by their URLs.
-  private fun scriptsOf(html: String): List<String> =
-    Regex("""<script src="([^"]+)"""").findAll(html.substringAfter("<body")).map { it.groupValues[1] }.toList()
 
   // A Scrape now of [path] on [launch]'s page, as its script posts it, or without the header it sends.
   private suspend fun HttpClient.scrape(
@@ -136,8 +133,8 @@ class ProxyRelayPagesTest : StringSpec() {
             // No page of it was open, so the proxy holds none of its state until this page's socket asks.
             this shouldContain "Waiting for the agent's state…"
             // Its scripts at the proxy's dashboard, which serves them, not under the agent's pages, which don't.
-            scriptsOf(this) shouldBe listOf("bar.js", "dashboard.js").map { DashboardAssets.url("/dashboard", it) }
-            scriptsOf(this).forEach { src ->
+            scriptSrcs(this) shouldBe listOf("bar.js", "dashboard.js").map { DashboardAssets.url("/dashboard", it) }
+            scriptSrcs(this).forEach { src ->
               client.get("$base$src").apply {
                 status shouldBe HttpStatusCode.OK
                 headers[HttpHeaders.ContentType] shouldBe "application/javascript; charset=UTF-8"
@@ -273,7 +270,7 @@ class ProxyRelayPagesTest : StringSpec() {
             status shouldBe HttpStatusCode.OK
             // Log out, at the proxy's dashboard, which the session belongs to.
             bodyAsText() shouldContain """action="/dashboard/logout""""
-            scriptsOf(bodyAsText())
+            scriptSrcs(bodyAsText())
           }
         // Its scripts, behind the login as the page is, which the session gets.
         scripts shouldBe listOf("bar.js", "dashboard.js").map { DashboardAssets.url("/dashboard", it) }

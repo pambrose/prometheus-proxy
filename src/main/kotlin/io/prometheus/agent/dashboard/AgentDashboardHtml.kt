@@ -48,7 +48,7 @@ import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.SettingsHtml.settingsInner
 import io.prometheus.common.dashboard.SettingsShown
 import io.prometheus.common.dashboard.TabIcon
-import io.prometheus.common.dashboard.appScript
+import io.prometheus.common.dashboard.pageScripts
 import io.prometheus.common.dashboard.kv
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -251,10 +251,9 @@ internal object AgentDashboardHtml {
         div { relayNoticeInner(relay, oob = false) }
       }
       regions()
-      // The bar's script first, which owns the theme button, then the page's own, with its values. At [homeBase], the
-      // proxy's for a relayed page, since no asset is served under the agent's pages.
-      appScript(homeBase, "bar.js")
-      appScript(homeBase, "dashboard.js", if (relay == null) SCRIPT_CONFIG else RELAY_SCRIPT_CONFIG)
+      // The bar's script, then the page's own, with its values. At [homeBase], the proxy's for a relayed page, since no
+      // asset is served under the agent's pages.
+      pageScripts(homeBase, "dashboard.js", if (relay == null) SCRIPT_CONFIG else RELAY_SCRIPT_CONFIG)
     }
   }
 

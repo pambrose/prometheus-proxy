@@ -70,9 +70,7 @@ class DashboardScriptContractTest : StringSpec() {
           "getElementById('$THEME_BUTTON_ID')",
           "'#$THEME_BUTTON_ID'",
           "getElementById('$ANNOUNCER_ID')",
-          "localStorage.setItem('$THEME_KEY', t)",
-          "localStorage.removeItem('$THEME_KEY')",
-          "evt.key !== '$THEME_KEY'",
+          "var THEME_KEY = '$THEME_KEY';",
         ),
       "screens.js" to
         listOf(
@@ -85,22 +83,17 @@ class DashboardScriptContractTest : StringSpec() {
           "getElementById('$MENU_ID')",
           "'#$MENU_ID'",
           "getElementById('$SEARCH_ID')",
-          "var first = '$PROXY_ID';",
-          "{ id: '$PROXY_ID', path: null }",
-          "link || '$PROXY_ID'",
+          "var PROXY_ID = '$PROXY_ID';",
           "text === '$ALL_ID'",
           "? '$ALL_ID' :",
-          "id.indexOf('$AGENT_ID_PREFIX') === 0",
-          "id.indexOf('$AGENT_ID_PREFIX') !== 0",
+          "var AGENT_ID_PREFIX = '$AGENT_ID_PREFIX';",
           "{ '$HX_REQUEST_HEADER': 'true' }",
           "$SCREENS_SHOWN:",
         ),
       "dashboard.js" to
         listOf(
           "getElementById('$STATUS_ID')",
-          "closest('#${DashboardPage.NAV_ID} a')",
-          "'#${DashboardPage.NAV_ID} a[aria-current=\"page\"]'",
-          "querySelectorAll('#${DashboardPage.NAV_ID} a')",
+          "var TABS = '#${DashboardPage.NAV_ID} a';",
           "\\s$VIEW_ATTR=\"(\\d+)\"",
           "getAttribute('$VIEW_ATTR')",
           "getAttribute('$TITLE_ATTR')",
@@ -125,10 +118,8 @@ class DashboardScriptContractTest : StringSpec() {
           "querySelector('[$SAY_ATTR]').getAttribute('$SAY_ATTR')",
           "setAttribute('aria-label', '${ScrapeNowHtml.CLOSE_LABEL}')",
           "close.title = '${ScrapeNowHtml.CLOSE_TITLE}'",
-          "getElementById('$COLUMN_GUIDE_ID')",
-          "closest('#$COLUMN_GUIDE_ID')",
-          "getElementById('$COLUMN_GUIDE_TOGGLE_ID')",
-          "closest('#$COLUMN_GUIDE_TOGGLE_ID')",
+          "var GUIDE_ID = '$COLUMN_GUIDE_ID';",
+          "var GUIDE_TOGGLE_ID = '$COLUMN_GUIDE_TOGGLE_ID';",
           "getAttribute('$SCRAPE_PORT_ATTR')",
         ),
     )
@@ -140,7 +131,7 @@ class DashboardScriptContractTest : StringSpec() {
 
     contracts.forEach { (file, snippets) ->
       "$file should spell each Kotlin constant it relies on as Kotlin does" {
-        val text = DashboardAssets.text(file)
+        val text = scriptText(file)
         snippets.filterNot { it in text } shouldBe emptyList()
       }
     }

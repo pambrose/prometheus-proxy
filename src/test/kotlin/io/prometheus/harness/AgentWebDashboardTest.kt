@@ -18,6 +18,8 @@
 
 package io.prometheus.harness
 
+import io.prometheus.common.dashboard.scriptSrcs
+import io.prometheus.common.dashboard.scriptText
 import io.prometheus.common.registeredCounts
 import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot
@@ -207,17 +209,13 @@ class AgentWebDashboardTest : StringSpec() {
 
         // The page's scripts, from the URLs it names, each its file's bytes as JavaScript: the bar's, then the
         // dashboard's.
-        val scripts =
-          Regex("""<script src="([^"]+)"""")
-            .findAll(client.get("$base/dashboard").bodyAsText().substringAfter("<body"))
-            .map { it.groupValues[1] }
-            .toList()
+        val scripts = scriptSrcs(client.get("$base/dashboard").bodyAsText())
         scripts shouldBe listOf("bar.js", "dashboard.js").map { DashboardAssets.url("/dashboard", it) }
         scripts.zip(listOf("bar.js", "dashboard.js")).forEach { (src, file) ->
           client.get("$base$src").apply {
             status shouldBe HttpStatusCode.OK
             headers[HttpHeaders.ContentType] shouldBe "application/javascript; charset=UTF-8"
-            bodyAsText() shouldBe DashboardAssets.text(file)
+            bodyAsText() shouldBe scriptText(file)
           }
         }
 

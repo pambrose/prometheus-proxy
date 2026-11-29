@@ -28,8 +28,8 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import io.prometheus.common.dashboard.functionBody
+import io.prometheus.common.dashboard.scriptText
 
 /**
  * The screens page's script, `screens.js` ([DashboardAssets], [ScreensScript]), checked as `DashboardScriptTest` checks
@@ -38,11 +38,9 @@ import kotlinx.serialization.json.put
  * leaves to `bar.js`.
  */
 class ScreensScriptTest : StringSpec() {
-  private val js = DashboardAssets.text("screens.js")
+  private val js = scriptText("screens.js")
 
-  // The body of the script's function [name], up to the next function at its top level, inside the file's IIFE, two
-  // spaces in.
-  private fun body(name: String) = js.substringAfter("function $name(").substringBefore("\n  function ")
+  private fun body(name: String) = js.functionBody(name)
 
   // The number the script gives its variable [name], as the file writes it.
   private fun literal(name: String) = Regex("""var $name = (\d+);""").find(js).shouldNotBeNull().groupValues[1].toInt()
@@ -76,7 +74,7 @@ class ScreensScriptTest : StringSpec() {
     // #nope or #nope+grafana: the page still opens, on the proxy's tab, with no script error (Review Focus 5).
     "a link to a screen the page doesn't have should fall back to the proxy's tab" {
       body("paneOf") shouldContain "if (!panes[id]) {"
-      body("paneOf") shouldContain "return { id: '${Screen.PROXY_ID}', path: null };"
+      body("paneOf") shouldContain "return { id: PROXY_ID, path: null };"
     }
 
     // The hash never reaches the server, so the script reads it, and keeps it in step with what the page shows, as a
@@ -187,7 +185,7 @@ class ScreensScriptTest : StringSpec() {
       js shouldContain "if (link && channel) {"
       js.substringAfter("if (link && channel) {").substringAfter("} else {").trimStart() shouldStartWith
         "becomeThePage();"
-      body("becomeThePage") shouldContain "follow(parseLink(link || '${Screen.PROXY_ID}'));"
+      body("becomeThePage") shouldContain "follow(parseLink(link || PROXY_ID));"
     }
 
     // ==================== The dots ====================
@@ -426,7 +424,6 @@ class ScreensScriptTest : StringSpec() {
     "the All layout should scale each frame to its tile, laid out at 1280 by 800" {
       js shouldContain "var cfg = JSON.parse(document.currentScript.dataset.config);"
       Regex("""cfg\.(\w+)""").findAll(js).map { it.groupValues[1] }.toSet() shouldBe setOf("frameWidth")
-      ScreensScript.config() shouldBe buildJsonObject { put("frameWidth", ScreensScript.FRAME_WIDTH) }
       js shouldContain "new ResizeObserver("
       js shouldContain "var s = String(Math.min(1, entry.contentRect.width / cfg.frameWidth));"
       js shouldContain "if (view.style.getPropertyValue('--s') !== s) view.style.setProperty('--s', s);"
@@ -460,7 +457,7 @@ class ScreensScriptTest : StringSpec() {
     // poll) is remembered, and followed once the list adds it, unless the reader went elsewhere meanwhile.
     "a link to an agent the page lacks should be followed when the list adds it, unless the reader moved on" {
       body("paneOf") shouldContain "wanted = { id: id, path: pane.path };"
-      body("paneOf") shouldContain "id.indexOf('${Screen.AGENT_ID_PREFIX}') === 0"
+      body("paneOf") shouldContain "id.indexOf(AGENT_ID_PREFIX) === 0"
       body("parseLink") shouldContain "wanted = null;"
       for (name in listOf("select", "fillRight", "setLayout")) body(name) shouldContain "wanted = null;"
       body("screensAdded").apply {

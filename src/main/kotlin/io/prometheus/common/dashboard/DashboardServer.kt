@@ -796,20 +796,13 @@ internal class DashboardServer<V : Any, S : Any>(
   // means there is no path-traversal surface and no dependence on how Ktor interprets a basePackage.
   private fun Route.assetRoutes() {
     get("$routeBase/$ASSET_DIR/{file}") {
-      val bytes = assetBytes[call.parameters["file"]]
-      if (bytes == null)
-        call.respondText("Not found", ContentType.Text.Plain, HttpStatusCode.NotFound)
-      else
-        call.respondBytes(bytes, ContentType.Application.JavaScript, HttpStatusCode.OK)
+      call.respondAsset(assetBytes[call.parameters["file"]], ContentType.Application.JavaScript)
     }
 
     // The dashboards' own scripts, at their version, the same way (DashboardAssets).
     get("$routeBase/${DashboardAssets.DIR}/{file}") {
       val bytes = call.parameters["file"]?.let(DashboardAssets::bytes)
-      if (bytes == null)
-        call.respondText("Not found", ContentType.Text.Plain, HttpStatusCode.NotFound)
-      else
-        call.respondBytes(bytes, ContentType.Application.JavaScript.withCharset(Charsets.UTF_8), HttpStatusCode.OK)
+      call.respondAsset(bytes, ContentType.Application.JavaScript.withCharset(Charsets.UTF_8))
     }
 
     // The site's brand marks, the same way. An SVG is a document that can run script, so one opened directly runs
@@ -817,14 +810,23 @@ internal class DashboardServer<V : Any, S : Any>(
     // image, a page's only use of one, neither header changes anything.
     get("$routeBase/$ICON_DIR/{file}") {
       val bytes = iconBytes[call.parameters["file"]]
-      if (bytes == null) {
-        call.respondText("Not found", ContentType.Text.Plain, HttpStatusCode.NotFound)
-      } else {
+      if (bytes != null) {
         call.response.header("X-Content-Type-Options", "nosniff")
         call.response.header(CONTENT_SECURITY_POLICY, "sandbox")
-        call.respondBytes(bytes, ContentType.Image.SVG, HttpStatusCode.OK)
       }
+      call.respondAsset(bytes, ContentType.Image.SVG)
     }
+  }
+
+  // An allowlisted asset's [bytes] as [type], or a plain 404 for a name the allowlist lacks.
+  private suspend fun ApplicationCall.respondAsset(
+    bytes: ByteArray?,
+    type: ContentType,
+  ) {
+    if (bytes == null)
+      respondText("Not found", ContentType.Text.Plain, HttpStatusCode.NotFound)
+    else
+      respondBytes(bytes, type, HttpStatusCode.OK)
   }
 
   // The page's WebSocket, at the base and at each of the site's eventPaths: the frame for what it shows at once, and

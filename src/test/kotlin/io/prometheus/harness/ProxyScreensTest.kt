@@ -48,6 +48,7 @@ import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADER
 import io.prometheus.common.dashboard.DashboardSessions
 import io.prometheus.common.dashboard.LoginHtml
+import io.prometheus.common.dashboard.scriptSrcs
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
@@ -224,8 +225,7 @@ class ProxyScreensTest : StringSpec() {
         val token = session.substringAfter("=").substringBefore(";")
         val screens = get("$base$SCREENS_PATH") { header(HttpHeaders.Cookie, "$cookie=$token") }
         screens.status shouldBe HttpStatusCode.OK
-        val scripts =
-          Regex("""<script src="([^"]+)"""").findAll(screens.bodyAsText()).map { it.groupValues[1] }.toList()
+        val scripts = scriptSrcs(screens.bodyAsText())
         scripts shouldBe listOf("bar.js", "screens.js").map { DashboardAssets.url("/dashboard", it) }
         scripts.forEach { src ->
           get("$base$src") { session(token) }.apply {

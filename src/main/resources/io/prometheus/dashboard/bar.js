@@ -34,6 +34,7 @@
     var region = document.getElementById('conn-announce');
     if (region) region.textContent = text;
   }
+  var THEME_KEY = 'prometheus-dashboard-theme';
   var THEMES = ['light', 'dark', 'auto'];
   var systemDark = window.matchMedia('(prefers-color-scheme: dark)');
   function currentTheme() { return document.documentElement.getAttribute('data-theme') || 'auto'; }
@@ -54,9 +55,9 @@
     else document.documentElement.setAttribute('data-theme', t);
     try {
       if (t === 'auto') {
-        localStorage.removeItem('prometheus-dashboard-theme');
+        localStorage.removeItem(THEME_KEY);
       } else {
-        localStorage.setItem('prometheus-dashboard-theme', t);
+        localStorage.setItem(THEME_KEY, t);
       }
     } catch (e) {
       // Storage is unavailable: the theme still applies, it just isn't remembered.
@@ -70,7 +71,7 @@
   // tab: the browser tells every page but the one that stored it, so this one follows, as the head applies a stored
   // theme, and says nothing, since the press was said where it was made.
   window.addEventListener('storage', function (evt) {
-    if (evt.key !== 'prometheus-dashboard-theme') return;
+    if (evt.key !== THEME_KEY) return;
     var t = evt.newValue;
     if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
     else document.documentElement.removeAttribute('data-theme');

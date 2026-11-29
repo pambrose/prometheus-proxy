@@ -33,7 +33,7 @@ import io.prometheus.common.dashboard.DashboardPage.timeOfDay
 import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.DashboardView
 import io.prometheus.common.dashboard.TabIcon
-import io.prometheus.common.dashboard.appScript
+import io.prometheus.common.dashboard.pageScripts
 import kotlinx.html.DIV
 import kotlinx.html.FlowContent
 import io.prometheus.proxy.ScrapeRecord
@@ -192,10 +192,9 @@ internal object ProxyDashboardHtml {
       }
       // What htmx does not model (dashboard.js, DashboardScript): above all, telling the server which agent THIS
       // session is viewing, so the push loop knows whether to send a detail pane. hx-push-url already puts the
-      // selection in the URL, so it reads it back rather than tracking state of its own. The bar's script first, which
-      // owns the theme button, then the page's own, with the proxy's values.
-      appScript(routeBase, "bar.js")
-      appScript(routeBase, "dashboard.js", SCRIPT_CONFIG)
+      // selection in the URL, so it reads it back rather than tracking state of its own. The bar's script, then the
+      // page's own, with the proxy's values.
+      pageScripts(routeBase, "dashboard.js", SCRIPT_CONFIG)
     }
   }
 
