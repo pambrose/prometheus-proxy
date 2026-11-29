@@ -144,8 +144,7 @@ internal object RelayDecoder {
     cut: RelayCut,
   ): AgentPathView? {
     val path = proto.path
-    if (path.isEmpty() || path.length > cut.maxFieldLength || AgentValues.pathCharacterProblem(path) != null)
-      return null
+    if (!isAcceptablePath(path, cut)) return null
     return AgentPathView(
       path = path,
       source = PathSource.entries.firstOrNull { it.name == proto.source } ?: PathSource.STATIC,
@@ -158,6 +157,11 @@ internal object RelayDecoder {
       history = proto.historyList.take(RelayLimits.HISTORY).map { scrapeOf(it, cut) },
     )
   }
+
+  private fun isAcceptablePath(
+    path: String,
+    cut: RelayCut,
+  ): Boolean = path.isNotEmpty() && path.length <= cut.maxFieldLength && AgentValues.pathCharacterProblem(path) == null
 
   fun settingsOf(
     protos: List<RelaySettingsGroup>,

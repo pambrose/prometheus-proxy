@@ -220,8 +220,8 @@ internal class AgentHttpService(
     // Recorded for the agent's dashboard, marked when the proxy's dashboard asked for it, and only for a path the agent
     // serves: a ring for each path a proxy names would grow without end. Only while the history is recording, so an
     // agent nothing reads it for builds no record either.
-    val history = agent.scrapeHistory
-    if (pathContext != null && history != null && history.recording)
+    val history = agent.scrapeHistory?.takeIf { it.recording }
+    if (pathContext != null && history != null)
       history.record(
         pathContext.path,
         AgentScrapeRecord.of(results, started.elapsedNow(), agent.options.chunkContentSizeBytes),

@@ -155,33 +155,54 @@ internal class AgentRelayRegistry(
         sweep(fx)
         val held = byLaunch[launch]
         val tomb = tombstones[launch]
-        if (held != null && held.identity.isNotEmpty() && held.identity != identity) {
-          false
-        } else if (held == null && tomb != null && tomb.identity != identity) {
+        if (heldByAnother(held, tomb, identity)) {
           false
         } else {
-          // An agent ID serves one launch: a registration under a new launch lets go of the old one.
-          byAgent[agentId]?.takeIf { it.launch != launch }?.also { disconnect(it, fx) }
-          val entry =
-            held ?: Entry(launch, identity, "", null, clock.now()).also {
-              byLaunch[launch] = it
-              tombstones.remove(launch)
-            }
-          // The old connection's state isn't shown as the new one's when nobody was watching it.
-          if (entry.sockets == 0) {
-            entry.copy = null
-            entry.stateAt = null
-          }
-          entry.takeIf { it.agentId != agentId }?.also { disconnect(it, fx) }
-          entry.name = cut.text(name)
-          entry.agentId = agentId
-          byAgent[agentId] = entry
-          bump(entry, fx)
+          takeLaunch(held, agentId, launch, name, identity, fx)
           true
         }
       }
     flush(fx)
     return accepted
+  }
+
+  // Whether the launch is held, or was held until lately, by an identity other than the one registering.
+  private fun heldByAnother(
+    held: Entry?,
+    tomb: Tombstone?,
+    identity: String,
+  ): Boolean =
+    if (held != null) {
+      held.identity.isNotEmpty() && held.identity != identity
+    } else {
+      tomb != null && tomb.identity != identity
+    }
+
+  private fun takeLaunch(
+    held: Entry?,
+    agentId: String,
+    launch: String,
+    name: String,
+    identity: String,
+    fx: Effects,
+  ) {
+    // An agent ID serves one launch: a registration under a new launch lets go of the old one.
+    byAgent[agentId]?.takeIf { it.launch != launch }?.also { disconnect(it, fx) }
+    val entry =
+      held ?: Entry(launch, identity, "", null, clock.now()).also {
+        byLaunch[launch] = it
+        tombstones.remove(launch)
+      }
+    // The old connection's state isn't shown as the new one's when nobody was watching it.
+    if (entry.sockets == 0) {
+      entry.copy = null
+      entry.stateAt = null
+    }
+    entry.takeIf { it.agentId != agentId }?.also { disconnect(it, fx) }
+    entry.name = cut.text(name)
+    entry.agentId = agentId
+    byAgent[agentId] = entry
+    bump(entry, fx)
   }
 
   /** [agentId]'s connection ended: its launch is disconnected, and its Scrape nows fail. */
@@ -449,10 +470,7 @@ internal class AgentRelayRegistry(
     update: DashboardUpdate,
     fx: Effects,
   ): Boolean {
-    // A state still in flight when the last viewer left isn't held.
-    if (entry.sockets == 0 && entry.connected && entry.copy == null) return true
-    // With no copy, only the start of a full state makes one; anything else is from before it was dropped.
-    if (entry.copy == null && !update.hasStart()) return true
+    if (isStale(entry, update)) return true
     val copy = entry.copy ?: RelayCopy(cut, maxPaths, clock).also { entry.copy = it }
     val before = copy.version
     return copy.apply(update).also {
@@ -461,6 +479,16 @@ internal class AgentRelayRegistry(
         bump(entry, fx)
       }
     }
+  }
+
+  // A state still in flight when the last viewer left isn't held; and with no copy, only the start of a full state
+  // makes one, anything else is from before it was dropped.
+  private fun isStale(
+    entry: Entry,
+    update: DashboardUpdate,
+  ): Boolean {
+    if (entry.copy != null) return false
+    return (entry.sockets == 0 && entry.connected) || !update.hasStart()
   }
 
   // The reply to a Scrape now goes to the one waiting for it, if the agent it was sent to is the one answering.
@@ -497,9 +525,9 @@ internal class AgentRelayRegistry(
     reply: CompletableDeferred<ScrapeNowResult>,
   ): Pair<Long, ScrapeNowResult?> {
     val entry = byLaunch[launch]
-    val requests = entry?.requests
+    val requests = entry?.takeIf { it.relayUp }?.requests
     val agentId = entry?.agentId
-    if (agentId == null || requests == null || !entry.relayUp) return 0L to unavailable(entry?.connected == true)
+    if (requests == null || agentId == null) return 0L to unavailable(entry?.connected == true)
     if (pending.values.count { it.agentId == agentId } >= MAX_PENDING) return 0L to tooMany()
     val id = ++lastRequestId
     val request =
@@ -543,7 +571,11 @@ internal class AgentRelayRegistry(
       if (it.identity.isNotEmpty()) tombstone(it, now)
       fx.changed += it.launch
     }
-    // Oldest first, since a tombstone is put at the end.
+    dropOldTombstones(now)
+  }
+
+  // Oldest first, since a tombstone is put at the end.
+  private fun dropOldTombstones(now: Instant) {
     val old = tombstones.entries.iterator()
     while (old.hasNext() && now - old.next().value.droppedAt >= KEEP) old.remove()
   }
@@ -565,9 +597,6 @@ internal class AgentRelayRegistry(
   }
 
   companion object {
-    /** How long a disconnected launch is kept after its last viewer left. */
-    val KEEP = 10.minutes
-
     /** The most disconnected launches kept. */
     const val MAX_DISCONNECTED = 100
 
@@ -579,9 +608,12 @@ internal class AgentRelayRegistry(
     private const val SHORT_LAUNCH = 6
     private const val MIN_REFUSED = 400
     private const val MAX_REFUSED = 599
-    private val DEFAULT_SCRAPE_TIMEOUT = 12.seconds
-    private val LAUNCH_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
-    private val WATCH = dashboardRequest { watch = com.google.protobuf.Empty.getDefaultInstance() }
-    private val UNWATCH = dashboardRequest { unwatch = com.google.protobuf.Empty.getDefaultInstance() }
   }
 }
+
+/** How long a disconnected launch is kept after its last viewer left. */
+private val KEEP = 10.minutes
+private val DEFAULT_SCRAPE_TIMEOUT = 12.seconds
+private val LAUNCH_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
+private val WATCH = dashboardRequest { watch = com.google.protobuf.Empty.getDefaultInstance() }
+private val UNWATCH = dashboardRequest { unwatch = com.google.protobuf.Empty.getDefaultInstance() }

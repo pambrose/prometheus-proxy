@@ -259,38 +259,51 @@ internal class RelayDiffer(
     if (header.serializedSize <= limit) return header
     val b = header.toBuilder()
 
-    fun excess() = b.build().serializedSize - limit
     repeat(2) {
-      if (b.hasDiscovery() && excess() > 0) {
-        val skipped = b.discovery.skippedList
-        val keepSkipped = kept(skipped, excess(), SKIPPED_FIELD)
-        b.discoveryBuilder.clearSkipped().addAllSkipped(skipped.take(keepSkipped))
-        val collisions = b.discovery.collisionsList
-        if (excess() > 0) {
-          val keepCollisions = keptStrings(collisions, excess(), 6)
-          b.discoveryBuilder.clearCollisions().addAllCollisions(collisions.take(keepCollisions))
-        }
-        val duplicates = b.discovery.duplicatesList
-        if (excess() > 0) {
-          val keepDuplicates = keptStrings(duplicates, excess(), 7)
-          b.discoveryBuilder.clearDuplicates().addAllDuplicates(duplicates.take(keepDuplicates))
-        }
-      }
-      if (excess() > 0) {
-        val endpoints = b.connection.endpointsList
-        var over = excess()
-        val dropped = mutableSetOf<Int>()
-        for (i in endpoints.indices.reversed()) {
-          if (over <= 0) break
-          if (!endpoints[i].current) {
-            dropped += i
-            over -= CodedOutputStream.computeMessageSize(ENDPOINTS_FIELD, endpoints[i])
-          }
-        }
-        b.connectionBuilder.clearEndpoints().addAllEndpoints(endpoints.filterIndexed { i, _ -> i !in dropped })
-      }
+      if (b.hasDiscovery() && b.excessOver(limit) > 0) trimDiscovery(b, limit)
+      if (b.excessOver(limit) > 0) dropEndpoints(b, b.excessOver(limit))
     }
     return b.build()
+  }
+
+  private fun RelayHeader.Builder.excessOver(limit: Int): Int = build().serializedSize - limit
+
+  // The discovery's skipped entries, then its collisions, then its duplicates, from the end.
+  private fun trimDiscovery(
+    b: RelayHeader.Builder,
+    limit: Int,
+  ) {
+    val skipped = b.discovery.skippedList
+    val keepSkipped = kept(skipped, b.excessOver(limit), SKIPPED_FIELD)
+    b.discoveryBuilder.clearSkipped().addAllSkipped(skipped.take(keepSkipped))
+    val collisions = b.discovery.collisionsList
+    if (b.excessOver(limit) > 0) {
+      val keepCollisions = keptStrings(collisions, b.excessOver(limit), 6)
+      b.discoveryBuilder.clearCollisions().addAllCollisions(collisions.take(keepCollisions))
+    }
+    val duplicates = b.discovery.duplicatesList
+    if (b.excessOver(limit) > 0) {
+      val keepDuplicates = keptStrings(duplicates, b.excessOver(limit), 7)
+      b.discoveryBuilder.clearDuplicates().addAllDuplicates(duplicates.take(keepDuplicates))
+    }
+  }
+
+  // The endpoints but the current one, from the end, until [excess] bytes are gone.
+  private fun dropEndpoints(
+    b: RelayHeader.Builder,
+    excess: Int,
+  ) {
+    val endpoints = b.connection.endpointsList
+    var over = excess
+    val dropped = mutableSetOf<Int>()
+    for (i in endpoints.indices.reversed()) {
+      if (over <= 0) break
+      if (!endpoints[i].current) {
+        dropped += i
+        over -= CodedOutputStream.computeMessageSize(ENDPOINTS_FIELD, endpoints[i])
+      }
+    }
+    b.connectionBuilder.clearEndpoints().addAllEndpoints(endpoints.filterIndexed { i, _ -> i !in dropped })
   }
 
   // The settings groups that fit in [budget] bytes, the last of them losing rows from the end.
@@ -322,26 +335,24 @@ internal class RelayDiffer(
     items: List<MessageLite>,
     excess: Int,
     field: Int,
-  ): Int {
-    var dropped = 0
-    var keep = items.size
-    while (keep > 0 && dropped < excess) {
-      keep--
-      dropped += CodedOutputStream.computeMessageSize(field, items[keep])
-    }
-    return keep
-  }
+  ): Int = keptBy(items.size, excess) { CodedOutputStream.computeMessageSize(field, items[it]) }
 
   private fun keptStrings(
     items: List<String>,
     excess: Int,
     field: Int,
+  ): Int = keptBy(items.size, excess) { CodedOutputStream.computeStringSize(field, items[it]) }
+
+  private inline fun keptBy(
+    size: Int,
+    excess: Int,
+    sizeOf: (Int) -> Int,
   ): Int {
     var dropped = 0
-    var keep = items.size
+    var keep = size
     while (keep > 0 && dropped < excess) {
       keep--
-      dropped += CodedOutputStream.computeStringSize(field, items[keep])
+      dropped += sizeOf(keep)
     }
     return keep
   }

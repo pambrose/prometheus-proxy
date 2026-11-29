@@ -399,7 +399,16 @@ class AgentOptions internal constructor(
       }
     }
 
-    with(agentConfigVals.dashboard) {
+    assignDashboardConfigVals(agentConfigVals.dashboard)
+
+    validateInternalConfigVals(agentConfigVals.internal)
+    validateDiscoveryConfigVals(agentConfigVals.discovery)
+
+    assignLogLevel("agent", AGENT_LOG_LEVEL, agentConfigVals.logLevel)
+  }
+
+  private fun assignDashboardConfigVals(dashboard: ConfigVals.Agent.Dashboard) {
+    with(dashboard) {
       assignDashboardOptions(
         "agent",
         DashboardConfig(
@@ -427,11 +436,6 @@ class AgentOptions internal constructor(
         logger.requirePositive("dashboard.activityLogSize", activityLogSize)
       }
     }
-
-    validateInternalConfigVals(agentConfigVals.internal)
-    validateDiscoveryConfigVals(agentConfigVals.discovery)
-
-    assignLogLevel("agent", AGENT_LOG_LEVEL, agentConfigVals.logLevel)
   }
 
   private fun assignProxyHostname(proxy: ConfigVals.Agent.Proxy) {
