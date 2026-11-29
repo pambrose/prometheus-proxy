@@ -192,6 +192,23 @@ class RelayCodecTest : StringSpec() {
         .value.length shouldBe 4_096
     }
 
+    "a header's and a filter's lists should keep their first 1,000 entries" {
+      val many = List(1_500) { "n$it" }
+      val discovery = DiscoveryView("d.conf", 30, null, 2, many.map { it to "http://u" }, many, many)
+      RelayCodec.header(snapshot(discovery)).discovery.run {
+        skippedCount shouldBe 1_000
+        collisionsCount shouldBe 1_000
+        duplicatesList.last() shouldBe "n999"
+      }
+      val endpoints = List(1_500) { EndpointView("e$it", false) }
+      RelayCodec.header(snapshot(null).copy(connection = snapshot(null).connection.copy(endpoints = endpoints)))
+        .connection.endpointsCount shouldBe 1_000
+      RelayCodec.path(pathView().copy(filter = FilterView(many, many, 0L, 0L))).filter.run {
+        allowCount shouldBe 1_000
+        denyCount shouldBe 1_000
+      }
+    }
+
     "a cut should not end in half a surrogate pair" {
       val text = "x".repeat(4_095) + "\uD83D\uDE00"
       RelayCodec.path(pathView().copy(url = text)).url shouldBe "x".repeat(4_095)

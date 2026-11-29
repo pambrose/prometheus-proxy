@@ -70,6 +70,9 @@ internal object RelayCodec {
   // The most characters any string of a message keeps, so a message's size is bounded by its row counts.
   private const val MAX_FIELD_CHARS = 4_096
 
+  // The most entries of a list in the header or a filter, the first ones.
+  private const val MAX_LIST = 1_000
+
   // The most scrape records a path sends, the newest.
   private const val MAX_HISTORY = 100
 
@@ -166,7 +169,7 @@ internal object RelayCodec {
   private fun connection(view: ConnectionView): RelayConnection =
     relayConnection {
       state = view.state.name
-      endpoints.addAll(view.endpoints.map(::endpoint))
+      endpoints.addAll(view.endpoints.take(MAX_LIST).map(::endpoint))
       sinceMillis = millis(view.since)
       connects = view.connects
       transport = cut(view.transport)
@@ -187,15 +190,15 @@ internal object RelayCodec {
       view.failure?.also { failure = failure(it) }
       entries = view.entries
       skipped.addAll(
-        view.skipped.map { (skippedPath, skippedUrl) ->
+        view.skipped.take(MAX_LIST).map { (skippedPath, skippedUrl) ->
           relaySkipped {
             path = cut(skippedPath)
             url = cut(skippedUrl)
           }
         },
       )
-      collisions.addAll(view.collisions.map(::cut))
-      duplicates.addAll(view.duplicates.map(::cut))
+      collisions.addAll(view.collisions.take(MAX_LIST).map(::cut))
+      duplicates.addAll(view.duplicates.take(MAX_LIST).map(::cut))
     }
 
   private fun registrationFailure(view: RegistrationFailure): RelayRegistrationFailure =
@@ -209,8 +212,8 @@ internal object RelayCodec {
 
   private fun filter(view: FilterView): RelayFilter =
     relayFilter {
-      allow.addAll(view.allow.map(::cut))
-      deny.addAll(view.deny.map(::cut))
+      allow.addAll(view.allow.take(MAX_LIST).map(::cut))
+      deny.addAll(view.deny.take(MAX_LIST).map(::cut))
       linesDropped = view.linesDropped
       bytesSaved = view.bytesSaved
       failedOpen = cut(view.failedOpen.orEmpty())

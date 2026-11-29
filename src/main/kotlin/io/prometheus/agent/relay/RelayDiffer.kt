@@ -97,6 +97,8 @@ internal class RelayDiffer(
         removedPaths.addAll(removed)
         activityChange?.also { activity = it }
       }
+    // A mass removal that no change can hold goes as a full state, which always fits.
+    if (head.serializedSize + envelopeBytes > maxMessageBytes) return full(snapshot)
     var size = head.serializedSize + envelopeBytes
     var fitting = 0
     while (fitting < changed.size) {

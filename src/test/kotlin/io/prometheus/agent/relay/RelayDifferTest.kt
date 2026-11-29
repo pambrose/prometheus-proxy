@@ -210,6 +210,20 @@ class RelayDifferTest : StringSpec() {
       }
     }
 
+    "removing more paths than a change can name should send a full state" {
+      val limit = 4_096
+      val names = (1..400).map { "path-number-$it" }
+
+      fun many(n: Int) = snapshot().copy(paths = names.take(n).map { view(it) })
+      val differ = RelayDiffer("a1", maxMessageBytes = limit).apply { full(many(400)) }
+      val updates = differ.changes(many(5))
+      updates.forAll { it.serializedSize shouldBeLessThanOrEqual limit }
+      updates.first().hasStart().shouldBeTrue()
+      updates.last().hasEnd().shouldBeTrue()
+      updates.filter { it.hasPaths() }.sumOf { it.paths.pathsCount } shouldBe 5
+      differ.changes(many(5)).single().change.removedPathsCount shouldBe 0
+    }
+
     "reset should make the next call a full state's" {
       val differ = RelayDiffer("a1").apply { full(snapshot(paths = 1)) }
       differ.reset()
