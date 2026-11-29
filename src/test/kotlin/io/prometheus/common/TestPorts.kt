@@ -265,6 +265,10 @@ object TestPorts {
   const val AGENT_DASHBOARD_UI_LOGIN_DASHBOARD_PORT = 9751
   const val AGENT_DASHBOARD_UI_METRICS_PORT = 9753
 
+  // AgentRelayHarnessTest: the proxy's scrape and dashboard ports (the agent's gRPC is in-process).
+  const val AGENT_RELAY_HTTP_PORT = 9769
+  const val AGENT_RELAY_DASHBOARD_PORT = 9770
+
   // AgentMetricsProxyPathTest: a standalone agent's own metrics, served through the proxy with no metrics port.
   const val METRICS_PROXY_PATH_HTTP_PORT = 9760
   const val METRICS_PROXY_PATH_GRPC_PORT = 9761

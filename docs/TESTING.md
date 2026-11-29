@@ -1280,6 +1280,10 @@ mechanism that the standard suite cannot reach:
 - **AdminDefaultPathTest** — Admin endpoints with default paths (ping, version, health, thread dump)
 - **AdminEmptyPathTest** — Admin endpoints with empty paths (disables endpoints)
 - **AdminNonDefaultPathTest** — Admin endpoints with custom paths
+- **AgentRelayHarnessTest** — the dashboard relay, end to end, with a real proxy and agent: a watched agent's paths
+  reaching the proxy's registry and stopping once unwatched, the launch gate (`proxyWantsRelay`), no tab for an agent
+  with `showOnProxy` off or from a proxy with agent screens off, scrapes still answered with no relay, a relay stream
+  that fails while the agent keeps its connection, and a stopped agent's tab dropped
 - **AgentWebDashboardTest** — the agent's dashboard, served by a real agent, and each path row's `data-path` and
   `data-state`, which `demos/basics/bin/screenshots.sh` reads: with its proxy down, failing, with the endpoint's error,
   every path pending, the target's password kept off the page, and its WebSocket pushing the status bar at once and then
