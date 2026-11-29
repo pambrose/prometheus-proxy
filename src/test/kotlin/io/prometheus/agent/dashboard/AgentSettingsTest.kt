@@ -89,6 +89,11 @@ class AgentSettingsTest : StringSpec() {
       created.clear()
     }
 
+    "the settings should show whether a proxy may show the agent's dashboard" {
+      AgentSettings.of(agent("")).value("Dashboard", "Show on proxy") shouldBe "on"
+      AgentSettings.of(agent("agent.dashboard.showOnProxy = false")).value("Dashboard", "Show on proxy") shouldBe "off"
+    }
+
     "the settings should come in groups, in the order an operator reads them" {
       AgentSettings.of(agent("")).map { it.title } shouldBe
         ["About", "Proxy connection", "Scraping", "Paths", "TLS", "Dashboard", "Admin", "Metrics", "Tracing", "Logging"]

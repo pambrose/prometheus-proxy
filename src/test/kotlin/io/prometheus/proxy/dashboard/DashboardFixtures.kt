@@ -109,12 +109,14 @@ internal object DashboardFixtures {
     proxyEndpoints: List<String> = emptyList(),
     currentEndpointIndex: Int = 0,
     identity: String = "",
+    launchId: String = "launch-abc",
+    relayed: Boolean = false,
   ) = AgentView(
     agentId = agentId,
     agentName = agentName,
     hostName = "worker-3",
     remoteAddr = "10.0.1.14:5555",
-    launchId = "launch-abc",
+    launchId = launchId,
     consolidated = false,
     isValid = true,
     connectTime = Clock.System.now() - 120.seconds,
@@ -124,6 +126,7 @@ internal object DashboardFixtures {
     proxyEndpoints = proxyEndpoints,
     currentEndpointIndex = currentEndpointIndex,
     identity = identity,
+    relayed = relayed,
   )
 
   fun scrapeRecord(

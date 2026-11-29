@@ -122,6 +122,9 @@ internal data class AgentView(
   val proxyEndpoints: List<String> = emptyList(),
   val currentEndpointIndex: Int = 0,
   val identity: String = "",
+  // Whether the agent's own dashboard is a tab on /screens, through its connection (agent screens on, the agent's
+  // relay up).
+  val relayed: Boolean = false,
 ) {
   /**
    * How this agent reached this proxy, when it has failover configured — for example
@@ -443,6 +446,8 @@ internal data class ProxySnapshot(
           .flatMap { view -> view.agentIds.map { it to view } }
           .groupBy({ it.first }, { it.second })
 
+      val agentScreens = proxy.options.dashboardAgentScreens
+
       // A copy of the entry set, whose contexts are live: each one's fields are read once, into its view.
       return proxy.agentContextManager.agentContextEntries
         .map { (agentId, context) ->
@@ -461,6 +466,7 @@ internal data class ProxySnapshot(
             proxyEndpoints = context.proxyEndpoints,
             currentEndpointIndex = context.currentEndpointIndex,
             identity = context.identityName,
+            relayed = agentScreens && proxy.relayRegistry.isRelayed(context.launchId),
           )
         }
         .sortedBy { it.agentName }

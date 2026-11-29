@@ -68,7 +68,8 @@ class ScreensScriptTest : StringSpec() {
 
     // #nope or #nope+grafana: the page still opens, on the proxy's tab, with no script error (Review Focus 5).
     "a link to a screen the page doesn't have should fall back to the proxy's tab" {
-      body("paneOf") shouldContain "if (!panes[id]) return { id: '${Screen.PROXY_ID}', path: null };"
+      body("paneOf") shouldContain "if (!panes[id]) {"
+      body("paneOf") shouldContain "return { id: '${Screen.PROXY_ID}', path: null };"
     }
 
     // The hash never reaches the server, so the script reads it, and keeps it in step with what the page shows, as a
@@ -458,6 +459,21 @@ class ScreensScriptTest : StringSpec() {
       }
       body("refreshAgents") shouldNotContain "measureTabs"
       body("mark") shouldNotContain "measureTabs"
+    }
+
+    // A hash, or a handoff link, that names an agent the page doesn't have yet (one that connected within the last
+    // poll) is remembered, and followed once the list adds it, unless the reader went elsewhere meanwhile.
+    "a link to an agent the page lacks should be followed when the list adds it, unless the reader moved on" {
+      body("paneOf") shouldContain "wanted = { id: id, path: pane.path };"
+      body("paneOf") shouldContain "id.indexOf('${Screen.AGENT_ID_PREFIX}') === 0"
+      body("parseLink") shouldContain "wanted = null;"
+      for (name in listOf("select", "fillRight", "setLayout")) body(name) shouldContain "wanted = null;"
+      body("applyAgents").apply {
+        this shouldContain "var want = wanted && panes[wanted.id] ? wanted : null;"
+        this shouldContain "wanted = null;"
+        this shouldContain "follow({ layout: 'one', panes: [want] });"
+        indexOf("measureTabs();") shouldBeLessThan indexOf("follow({")
+      }
     }
 
     "probes should skip agent panes, which take their state from the agent list" {

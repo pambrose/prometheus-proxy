@@ -41,6 +41,7 @@ import io.prometheus.proxy.dashboard.ActivityHtml.renderActivity
 import io.prometheus.proxy.dashboard.PathTableHtml.linkIconStyle
 import io.prometheus.proxy.dashboard.PathTableHtml.pathTable
 import io.prometheus.proxy.dashboard.PathTableHtml.renderPathTable
+import io.prometheus.proxy.dashboard.ProxyDashboardService.Companion.SCREENS_PATH
 import kotlinx.html.HTML
 import kotlinx.html.SPAN
 import kotlinx.html.a
@@ -385,6 +386,12 @@ internal object ProxyDashboardHtml {
           // "evicted in 0s" for as long as it stayed.
           evictAfterSecs?.let { "evicted in ${agent.evictionCountdownSecs(it)}s" },
         ).joinToString(" · ")
+        // The agent's own dashboard, a tab on the screens page. Absolute and top-level: this page is often inside
+        // that page's frame, and the link is to replace it.
+        if (agent.relayed) {
+          +" · "
+          a(href = "$SCREENS_PATH#${Screen.AGENT_ID_PREFIX}${agent.launchId}", target = "_top") { +"Dashboard" }
+        }
       }
     }
   }

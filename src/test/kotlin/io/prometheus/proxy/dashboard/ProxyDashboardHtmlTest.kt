@@ -66,12 +66,16 @@ class ProxyDashboardHtmlTest : StringSpec() {
     paths: List<PathView> = [path("app_metrics")],
     endpoints: List<String> = emptyList(),
     endpointIndex: Int = 0,
+    launchId: String = "launch-abc",
+    relayed: Boolean = false,
   ) = DashboardFixtures.agentView(
     agentId = id,
     agentName = name,
     paths = paths,
     proxyEndpoints = endpoints,
     currentEndpointIndex = endpointIndex,
+    launchId = launchId,
+    relayed = relayed,
   )
 
   private fun snapshot(
@@ -265,6 +269,18 @@ class ProxyDashboardHtmlTest : StringSpec() {
       DashboardMessage.selection("not json at all").shouldBeNull()
       DashboardMessage.selection("").shouldBeNull()
       DashboardMessage.selection("[1,2,3]").shouldBeNull()
+    }
+
+    // A relayed agent's dashboard is a tab on the screens page; the link replaces the top-level page, since this
+    // dashboard is often inside that page's frame.
+    "a relayed agent's detail should link to its tab on the screens page" {
+      val relayed = agent(relayed = true, launchId = "L1")
+      val html = ProxyDashboardHtml.detailFragment(snapshot(agents = [relayed]), selectedId = "1")
+      html shouldContain """href="/screens#agent.L1""""
+      html shouldContain """target="_top""""
+      html shouldContain "Dashboard"
+      ProxyDashboardHtml.detailFragment(snapshot(agents = [agent()]), selectedId = "1") shouldNotContain
+        "/screens#agent."
     }
 
     // "This agent failed over to us" is the thing an operator cannot otherwise learn from one

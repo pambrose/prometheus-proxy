@@ -18,6 +18,7 @@ package io.prometheus.proxy.dashboard
 
 import io.prometheus.common.dashboard.DashboardPage.THEME_BUTTON_ID
 import io.prometheus.common.dashboard.ThemeScript
+import io.prometheus.proxy.dashboard.Screen.Companion.AGENT_ID_PREFIX
 import io.prometheus.proxy.dashboard.Screen.Companion.ALL_ID
 import io.prometheus.proxy.dashboard.Screen.Companion.PROXY_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.HANDOFF_ID
@@ -105,6 +106,9 @@ internal object ScreensScript {
       var near = Object.create(null);
       // Whether this copy is the page, which follows links other copies hand it; false while it waits to hand its own.
       var isThePage = false;
+      // The agent screen a link named before the page had it (paneOf), which the agent list may add; null once the
+      // reader chooses another screen or layout.
+      var wanted = null;
       var handedOver = false;
       // The row's fit (fitTabs): each tab's width with the gap after it, measured once, and the More button's at its
       // widest label.
@@ -281,7 +285,12 @@ internal object ScreensScript {
       // A link's pane, or the proxy's tab, with no path, for an id the page doesn't have.
       function paneOf(pane) {
         var id = pane.id;
-        if (!panes[id]) return { id: '$PROXY_ID', path: null };
+        if (!panes[id]) {
+          // An agent that connected within the last poll isn't on the page yet: its link is followed once the agent list
+          // adds it (applyAgents), unless the reader goes elsewhere first.
+          if (!wanted && id.indexOf('$AGENT_ID_PREFIX') === 0) wanted = { id: id, path: pane.path };
+          return { id: '$PROXY_ID', path: null };
+        }
         return pane;
       }
       // A link's panes, split at the first + that a screen's id follows, alone or before its path: a + elsewhere is
@@ -298,6 +307,7 @@ internal object ScreensScript {
       }
       // A link into the page: all, <id>, <id>/<path>, or two of those joined by +, the left pane's first.
       function parseLink(text) {
+        wanted = null;
         if (text === '$ALL_ID') return { layout: 'all', panes: [] };
         var parts = splitPanes(text).map(function (part) {
           var slash = part.indexOf('/');
@@ -319,6 +329,7 @@ internal object ScreensScript {
       // A tab's click: its screen alone, or on the left in Split, trading places with the right pane's if it was there.
       function select(id) {
         if (!isThePage) return;
+        wanted = null;
         if (layout === 'all') layout = 'one';
         if (layout === 'split' && id === second) second = first;
         first = id;
@@ -327,6 +338,7 @@ internal object ScreensScript {
       // A tab's shift-click: its screen in the right pane, in Split.
       function fillRight(id) {
         if (!isThePage) return;
+        wanted = null;
         if (id === first) return;
         second = id;
         layout = 'split';
@@ -334,6 +346,7 @@ internal object ScreensScript {
       }
       function setLayout(next) {
         if (!isThePage) return;
+        wanted = null;
         layout = next;
         if (layout === 'split' && (!second || second === first)) second = otherThan(first);
         render();

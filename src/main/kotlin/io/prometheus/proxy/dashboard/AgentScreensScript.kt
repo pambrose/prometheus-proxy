@@ -75,7 +75,14 @@ internal object AgentScreensScript {
       if (!added) return;
       filterMenu();
       measureTabs();
-      render();
+      // A link that named an agent added just now: followed as if the hash had named it from the start.
+      var want = wanted && panes[wanted.id] ? wanted : null;
+      if (want) {
+        wanted = null;
+        follow({ layout: 'one', panes: [want] });
+      } else {
+        render();
+      }
     }
     // A new element, of tag, with cls its class and text its text, each if given.
     function element(tag, cls, text) {
