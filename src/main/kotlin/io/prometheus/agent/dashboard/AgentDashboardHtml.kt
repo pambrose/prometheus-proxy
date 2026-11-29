@@ -180,17 +180,18 @@ internal object AgentDashboardHtml {
   ) {
     val layout = view.layout
     val selectedPath = view.selectedPath
+    val name = snapshot.shownAs(relay)
     // Declared so assistive tech pronounces paths and status text as English.
     attributes["lang"] = "en"
-    head { dashboardHead(pageTitle(snapshot, relay?.title ?: snapshot.dashboardName), homeBase) }
+    head { dashboardHead(pageTitle(snapshot, name), homeBase) }
     body {
       // Loading hx-ws.min.js is what enables the extension; htmx 4 has no hx-ext.
       attributes["hx-ws:connect"] = "$routeBase/events"
       div("bar") {
-        brand(relay?.title ?: snapshot.dashboardName)
+        brand(name)
         tabs(AgentLayout.entries, layout, routeBase)
         barTail {
-          span("bar-right") { statusInner(snapshot, oob = false) }
+          span("bar-right") { statusInner(snapshot, oob = false, brand = name) }
           barEnd(loginEnabled, homeBase)
         }
       }
@@ -232,19 +233,28 @@ internal object AgentDashboardHtml {
    * the view's message count, as the proxy's are (see ProxyDashboardHtml.pushFragment). A null [view], before the page
    * says which it shows, carries the status bar alone. [changed] false leaves out the Paths view's list, the Activity
    * view's table, or the Settings view's settings, for a page that already shows them (see [agentFrame]); [pathList] is
-   * the list as [pathListMarkup] renders it, when the caller has it already. A [relayNotice] adds the notice a proxy's
-   * page shows for the agent.
+   * the list as [pathListMarkup] renders it, when the caller has it already. A [relay] titles the page as the
+   * proxy shows it and adds its notice, empty when null, so a cleared one goes.
    */
   fun pushFragment(
     snapshot: AgentSnapshot,
     view: AgentView?,
     routeBase: String,
     changed: Boolean = true,
-    relayNotice: String? = null,
+    relay: RelayChrome? = null,
     pathList: String? = null,
   ): String =
     buildString {
-      append(createHTML().span("bar-right") { statusInner(snapshot, oob = true, view?.seq ?: 0L) })
+      append(
+        createHTML().span("bar-right") {
+        statusInner(
+          snapshot,
+          oob = true,
+          relay?.title ?: snapshot.dashboardName,
+        view?.seq ?: 0L,
+        )
+      },
+      )
       val selectedPath = view?.selectedPath
       when (view?.layout) {
         AgentLayout.PATHS -> {
@@ -266,7 +276,7 @@ internal object AgentDashboardHtml {
 
         null -> {}
       }
-      if (relayNotice != null) append(createHTML().div { relayNoticeInner(relayNotice, oob = true) })
+      append(relayNoticeMarkup(relay))
     }
 
   /**
@@ -280,7 +290,7 @@ internal object AgentDashboardHtml {
     view: AgentView?,
     sent: Any?,
     routeBase: String,
-    relayNotice: String? = null,
+    relay: RelayChrome? = null,
   ): DashboardFrame {
     val before = sent as? AgentFrameSent
     val shown =
@@ -296,9 +306,14 @@ internal object AgentDashboardHtml {
       else
       null
     val changed = if (pathList != null) pathList != before?.pathList else shown != before?.shown
-    val text = pushFragment(snapshot, view, routeBase, changed, relayNotice, pathList)
+    val text = pushFragment(snapshot, view, routeBase, changed, relay, pathList)
     return DashboardFrame(text, AgentFrameSent(shown, pathList))
   }
+
+  // The pushed notice region of a relayed page, empty when there is no notice, so a cleared one goes; none for the
+  // agent's own page.
+  private fun relayNoticeMarkup(relay: RelayChrome?): String =
+    relay?.let { createHTML().div { relayNoticeInner(it.notice.orEmpty(), oob = true) } }.orEmpty()
 
   // The relay's notice, in a region of its own outside the live region, which a push replaces whole.
   private fun DIV.relayNoticeInner(
@@ -320,6 +335,7 @@ internal object AgentDashboardHtml {
   private fun SPAN.statusInner(
     snapshot: AgentSnapshot,
     oob: Boolean,
+    brand: String,
     viewSeq: Long = 0L,
   ) {
     attributes["id"] = STATUS_ID
@@ -327,7 +343,7 @@ internal object AgentDashboardHtml {
       attributes["hx-swap-oob"] = "true"
       attributes[VIEW_ATTR] = "$viewSeq"
     }
-    attributes[TITLE_ATTR] = pageTitle(snapshot)
+    attributes[TITLE_ATTR] = pageTitle(snapshot, brand)
     connectionIndicator()
     val connection = snapshot.connection
     span(connectionText(connection.state)) { +"${connection.state.label} · ${connection.endpoint}" }
@@ -535,3 +551,6 @@ internal object AgentDashboardHtml {
     return pageTitle(brand, paths + if (snapshot.connection.state == ConnectionState.FAILING) 1 else 0)
   }
 }
+
+// What a page calls the agent: the proxy's name for it on a relayed page, else the agent's own.
+private fun AgentSnapshot.shownAs(relay: RelayChrome?): String = relay?.title ?: dashboardName

@@ -582,11 +582,25 @@ class AgentDashboardHtmlTest : StringSpec() {
       }
       relayPage(RelayChrome("Shop agent", null)) shouldContain """<div id="relay-notice"></div>"""
       for (layout in AgentLayout.entries) {
-        val push = AgentDashboardHtml.pushFragment(snapshot(), AgentView(layout), "/b", relayNotice = "gone")
+        val push = AgentDashboardHtml.pushFragment(
+          snapshot(),
+          AgentView(layout),
+          "/b",
+          relay = RelayChrome("Shop agent", "gone"),
+        )
         push shouldContain """<div id="relay-notice" hx-swap-oob="true">gone</div>"""
         push shouldNotContain DashboardPage.ANNOUNCER_ID
       }
       AgentDashboardHtml.pushFragment(snapshot(), AgentView(), "/b") shouldNotContain "relay-notice"
+      AgentDashboardHtml.pushFragment(
+        snapshot(),
+        AgentView(),
+        "/b",
+        relay = RelayChrome("Shop agent", null),
+      ) shouldContain
+        """<div id="relay-notice" hx-swap-oob="true"></div>"""
+      agentFrame(snapshot(), AgentView(), null, "/b", RelayChrome("Shop agent", null)).text shouldContain
+        """<div id="relay-notice" hx-swap-oob="true"></div>"""
       page(snapshot()) shouldNotContain "relay-notice"
     }
 
@@ -643,6 +657,15 @@ class AgentDashboardHtmlTest : StringSpec() {
       push shouldNotContain "role=\"search\""
       push shouldNotContain "column-guide"
       page(snapshot()) shouldContain "column-guide"
+    }
+
+    "a relayed push should title the page with the relay's title, never the agent's name" {
+      val push = AgentDashboardHtml.pushFragment(snapshot(), AgentView(), "/b", relay = RelayChrome("Shop agent", null))
+      push shouldContain """${DashboardPage.TITLE_ATTR}="Shop agent""""
+      push shouldNotContain "Agent: agent-7"
+      AgentDashboardHtml.pushFragment(snapshot(), AgentView(), "/b") shouldContain
+        """${DashboardPage.TITLE_ATTR}="Agent: agent-7""""
+      relayPage(RelayChrome("Shop agent", null)) shouldContain """${DashboardPage.TITLE_ATTR}="Shop agent""""
     }
   }
 }
