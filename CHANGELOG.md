@@ -497,7 +497,15 @@ All notable changes to this project are documented in this file.
   so 1.0's dashboard showing its paths taken over, and its agent taking them back, could only be told in the past
   tense. `finish-deploy` stops 1.0, starting 1.1 first when no deploy is under way, and `rollback` during a deploy
   removes 1.1, and 1.0's agent takes its paths back. Each prints the agent's own log line, where `deploy` quoted the
-  proxy's, which named the old agent. Tour part 6 deploys, rolls back, and deploys to the end
+  proxy's, which named the old agent. Tour part 4 deploys, rolls back, and deploys to the end
+- The Kubernetes demo runs the agent's connection to the proxy with mutual TLS, where its token crossed in plaintext:
+  `make up` makes a CA and the two certificates with `openssl`, in `build/tls`, and puts them in the `proxy-tls` and
+  `agent-tls` Secrets its values files name. Its new `agent-without-cert` scenario, and tour part 6, start an agent with
+  the token but no client certificate, which the proxy refuses during the TLS handshake
+- The demos' tours repeat less. The agent dashboard's walkthrough is given in full by the basics demo's part 9 and the
+  Ktor demo's part 2, which has a section of its own on the Ktor Demo page; the Spring Boot and Kubernetes dashboard
+  parts and the Ktor demo's proxy outage keep what's their own and point to those. The Ktor tour folds its rush and
+  broken-machine parts into its Grafana part, which runs one rush and its alert, so it has seven parts, not nine
 
 ### Dependencies
 

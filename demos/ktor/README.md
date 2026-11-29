@@ -117,17 +117,15 @@ Tour](#guided-tour).
 |---|---|---|
 | 1. [An app with the agent embedded, and no port open for Prometheus](#1-an-app-with-the-agent-embedded-and-no-port-open-for-prometheus) | The app serves no `/metrics`; the agent inside it reads its registry and sends the metrics out to the proxy | An app on ECS, Cloud Run, or Azure Container Apps is scraped with no port open |
 | 2. [The agent's own dashboard, served from inside the app](#2-the-agents-own-dashboard-served-from-inside-the-app) | The agent's own dashboard, served from inside the app, and Scrape now reading the registry on demand | The agent's side of its connection, turned on from the environment with no rebuild |
-| 3. [The coffee shop's metrics in Grafana](#3-the-coffee-shops-metrics-in-grafana) | The app's business metrics, Ktor's and the JVM's, and the embedded agent on the dashboard the project ships | Framework and runtime metrics come for free, and the agent needs no tooling of its own |
-| 4. [A rush fills the queue, and more baristas drain it](#4-a-rush-fills-the-queue-and-more-baristas-drain-it) | A rush fills the queue and fires an alert, and more baristas drain it | The app's own metrics drive real alerts through the proxy |
-| 5. [The espresso machine breaks, and an alert fires](#5-the-espresso-machine-breaks-and-an-alert-fires) | Espresso orders fail, and an error-rate alert fires | The metrics report a failure, rather than failing with it |
-| 6. [A deploy hands the path to the new version](#6-a-deploy-hands-the-path-to-the-new-version) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs, and 1.0's takes it back when the deploy is rolled back | Rolling deploys keep metrics continuous, and a failed one gives the path back |
-| 7. [The agent's admin endpoints, for debugging it](#7-the-agents-admin-endpoints-for-debugging-it) | `/ping`, `/version`, `/healthcheck`, `/threaddump`, and `/debug`, turned on from the environment | Tools for an agent that won't connect or scrape, with no rebuild |
-| 8. [The proxy goes away, and the shop keeps serving](#8-the-proxy-goes-away-and-the-shop-keeps-serving) | The shop keeps serving and its `/healthcheck` stays healthy while the proxy is down, and the agent reconnects | A proxy outage never becomes an app outage |
-| 9. [The secrets come from the environment](#9-the-secrets-come-from-the-environment) | The app's token and certificate, and the proxy's, come from environment variables rather than files | It fits platforms that pass secrets as environment variables |
+| 3. [The coffee shop's metrics in Grafana, and an alert](#3-the-coffee-shops-metrics-in-grafana-and-an-alert) | The app's business metrics, Ktor's and the JVM's, the embedded agent on the dashboard the project ships, and a rush that fires an alert | Framework and runtime metrics come for free, the agent needs no tooling of its own, and the app's own metrics drive alerts through the proxy |
+| 4. [A deploy hands the path to the new version](#4-a-deploy-hands-the-path-to-the-new-version) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs, and 1.0's takes it back when the deploy is rolled back | Rolling deploys keep metrics continuous, and a failed one gives the path back |
+| 5. [The agent's admin endpoints, for debugging it](#5-the-agents-admin-endpoints-for-debugging-it) | `/ping`, `/version`, `/healthcheck`, `/threaddump`, and `/debug`, turned on from the environment | Tools for an agent that won't connect or scrape, with no rebuild |
+| 6. [The proxy goes away, and the shop keeps serving](#6-the-proxy-goes-away-and-the-shop-keeps-serving) | The shop keeps serving and its `/healthcheck` stays healthy while the proxy is down, and the agent reconnects | A proxy outage never becomes an app outage |
+| 7. [The secrets come from the environment](#7-the-secrets-come-from-the-environment) | The app's token and certificate, and the proxy's, come from environment variables rather than files | It fits platforms that pass secrets as environment variables |
 
 ## Guided Tour
 
-`make tour` walks through these nine parts one step at a time, about 24 minutes in all. To follow them here instead,
+`make tour` walks through these seven parts one step at a time, about 20 minutes in all. To follow them here instead,
 run the scenario commands from `demos/ktor`; most print what to watch. Leave about a minute between parts so the graphs
 catch up.
 
@@ -174,8 +172,8 @@ connection, each path's registration, its scrapes as it saw them, and what it di
   from inside the app, and shows the status, the size, the metric families and samples, and the start of the body. It
   works whether or not the proxy has the path, so when a path doesn't scrape, it tells you whether the agent can read
   the app's metrics.
-- The **Connection** view reads `connected`, to `proxy:50051`, over TLS, with its token set, and in part 8 it says
-  why the agent can't connect: <http://localhost:8394/screens#agent/connection>
+- The **Connection** view reads `connected`, to `proxy:50051`, over TLS, with its token set, and when the agent can't
+  reach the proxy, it says why: <http://localhost:8394/screens#agent/connection>
 - The **Settings** view lists the settings the agent resolved, its token shown only as set:
   <http://localhost:8394/screens#agent/settings>
 - The **Activity** view lists what the agent did, newest first: the two paths `registered`, above `connected`. If the
@@ -189,7 +187,7 @@ The coffee shop's environment turns it on, with nothing in its code: `DASHBOARD_
 unless `DASHBOARD_PASSWORD` sets one, so the demo publishes it on `127.0.0.1`; on a platform, its port would stay on the
 internal network.
 
-### 3. The Coffee Shop's Metrics in Grafana
+### 3. The Coffee Shop's Metrics in Grafana, and an Alert
 
 Open Grafana, <http://localhost:8394/screens#grafana>. It lands on the **Coffee Shop** dashboard.
 
@@ -201,33 +199,21 @@ Open Grafana, <http://localhost:8394/screens#grafana>. It lands on the **Coffee 
   long each scrape through the proxy took.
 - The **Prometheus Agents** link opens the project's agents dashboard, which shows the embedded agent like any other.
 
-### 4. A Rush Fills the Queue, and More Baristas Drain It
-
-The customers order about one and a half drinks a second, which three baristas keep up with.
+Then start a rush:
 
 ```bash
 ./demo.sh rush          # customers order three times as often
-./demo.sh baristas 8    # once the queue has passed 30 and CoffeeQueueBacklog has fired
-./demo.sh calm          # ends the rush, and sends the extra baristas home
+./demo.sh calm          # ends the rush
 ```
 
 Put the status page beside Grafana, <http://localhost:8394/screens#coffee-shop+grafana>. The queue climbs on the
-status page and in **Queue and baristas**. Once it holds 40, the counter turns customers away
-with a 429, and **Orders / sec, by outcome** shows them rejected. Eight baristas drain it.
+status page and in **Queue and baristas**, and once it has passed 30 for 15 seconds, `CoffeeQueueBacklog` fires on
+Prometheus's alerts page, <http://localhost:8394/screens#prometheus/alerts>, from the queue the agent sent through the
+proxy. The proxy and the agent are untouched: the app's metrics report its trouble, as any app's do.
+`./demo.sh baristas 8` drains the queue, and `./demo.sh break-machine` fails the espresso drinks and fires
+`CoffeeShopErrors`, which `fix-machine` resolves; the [Scenario Reference](#scenario-reference) lists them.
 
-### 5. The Espresso Machine Breaks, and an Alert Fires
-
-```bash
-./demo.sh break-machine
-./demo.sh fix-machine   # once CoffeeShopErrors has fired
-```
-
-Every espresso drink fails with a 503, about three orders in four. **Espresso** turns red, the failed orders
-show by outcome and by HTTP status, and within about half a minute `CoffeeShopErrors` fires on Prometheus's alerts
-page: its rule reads the failed orders' share over a 30-second window, and has to stay above one in ten for 10 seconds.
-The proxy and the agent are untouched: the metrics report the failure, they don't fail.
-
-### 6. A Deploy Hands the Path to the New Version
+### 4. A Deploy Hands the Path to the New Version
 
 ```bash
 ./demo.sh deploy          # starts version 1.1 beside 1.0, which keeps running
@@ -251,7 +237,7 @@ Each version's agent has its own dashboard, inside its own app. 1.1's lists the 
 <http://localhost:8394/screens#agent-1-1>. 1.0's stops with its app, and answers again, starting over, after the last
 rollback.
 
-### 7. The Agent's Admin Endpoints, for Debugging It
+### 5. The Agent's Admin Endpoints, for Debugging It
 
 When an embedded agent doesn't connect, or a path doesn't scrape, its admin endpoints show what it's doing. The coffee
 shop's environment turns them on with `ADMIN_ENABLED`, and its `/debug` page with `DEBUG_ENABLED`, with nothing in its
@@ -287,7 +273,7 @@ threads: take `ADMIN_ENABLED` and `DEBUG_ENABLED` out of the app's environment a
 set them again when you need to look. `ADMIN_PORT` moves the port. In code, `setting("admin.enabled", true)` and
 `setting("admin.debugEnabled", true)` do the same, though the environment overrides them.
 
-### 8. The Proxy Goes Away, and the Shop Keeps Serving
+### 6. The Proxy Goes Away, and the Shop Keeps Serving
 
 A health check that restarted the app whenever the proxy was down would turn a proxy outage into an app outage. The
 agent's `/healthcheck` reports the agent itself, not its connection, and the app never waits on its agent, so the shop
@@ -306,19 +292,15 @@ the proxy is back, a link into it can't load, and this part gives each screen's 
 shows an empty AgentId, since the agent has lost its connection, and the proxy it keeps trying, while its
 `/healthcheck` still reads healthy: <http://localhost:8393/debug>
 
+The agent's dashboard reads the outage as any agent's does: its **Connection** view turns `failing`, with the error the
+agent's last try to reach `proxy:50051` got, at <http://localhost:8395/dashboard/connection>, and its **Activity** view
+tells the outage in order once the proxy is back. The basics demo's part 9 walks through both, in
+[A Refused Path, a Lost Proxy](https://prometheus-proxy.com/basics-demo/#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy).
+
 Once the proxy is back, the agent reconnects within a few seconds and registers its paths again, `/debug` shows the
 AgentId the proxy gave it, and the graphs resume, with a gap for the time the proxy was down.
 
-The agent's dashboard shows the outage more directly. Its **Connection** view reads `failing`,
-with the error the agent's last try to reach `proxy:50051` got, and its paths read `pending`. A proxy that's down, a
-wrong port, a refused token, and a TLS mismatch each show there, which makes it the first place to look when an agent
-won't connect: <http://localhost:8395/dashboard/connection>
-
-Once the proxy is back, the newest lines of the dashboard's **Activity** view, read from the bottom up, tell the outage
-in order: `disconnected`, `connect failed`, then `connected` and the paths `registered`. **Problems only** keeps just
-the `connect failed` lines. Open it at <http://localhost:8394/screens#agent/activity>
-
-### 9. The Secrets Come from the Environment
+### 7. The Secrets Come from the Environment
 
 ```bash
 ./demo.sh secrets

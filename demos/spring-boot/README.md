@@ -60,7 +60,7 @@ From a clone of the release, so the scripts match the images:
 git clone -c advice.detachedHead=false --depth 1 --branch 4.7.1 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/spring-boot
 make up      # builds the roastery, starts everything, and prints the screens page's URL
-make tour    # the guided tour, about 11 minutes
+make tour    # the guided tour, about 10 minutes
 make down    # stops it and removes its containers and network
 ```
 
@@ -111,7 +111,7 @@ Tour](#guided-tour).
 | 1. [A Spring Boot app with the agent embedded](#1-a-spring-boot-app-with-the-agent-embedded) | The starter runs the agent from properties in `application.yml`, and logs its secrets only as set | Embedding the agent takes configuration, not code |
 | 2. [The app's metrics, read in-process, through the proxy](#2-the-apps-metrics-read-in-process-through-the-proxy) | No `/actuator/prometheus`: the agent reads the app's registry, and Prometheus scrapes it through the proxy | There's no metrics endpoint to secure |
 | 3. [What Spring Boot's dependency management picked](#3-what-spring-boots-dependency-management-picked) | The versions of the agent's libraries Spring Boot picked, against the agent's own, and how to pin one | You can see what the agent runs with in your app, and fix a conflict |
-| 4. [The proxy goes away, and the roastery stays healthy](#4-the-proxy-goes-away-and-the-roastery-stays-healthy) | With the proxy gone, Actuator reports the agent UNKNOWN and the app UP, and the agent's dashboard says why | A proxy outage never takes the app out of service |
+| 4. [The proxy goes away, and the roastery stays healthy](#4-the-proxy-goes-away-and-the-roastery-stays-healthy) | With the proxy gone, Actuator reports the agent UNKNOWN and the app UP | A proxy outage never takes the app out of service |
 | 5. [A graceful shutdown takes the agent down first](#5-a-graceful-shutdown-takes-the-agent-down-first) | On SIGTERM, the agent stops before Tomcat's graceful shutdown begins | No scrape lands on a half-stopped app during a deploy |
 
 ## Guided Tour
@@ -162,21 +162,18 @@ with each native's classifier, in its own `dependencyManagement`.
 A platform takes an app out of service, or restarts it, when its health check fails. The starter's health indicator
 reports the agent UNKNOWN, not DOWN, when it loses the proxy, so a proxy outage never fails the roastery's health.
 
-The agent serves a dashboard of its own, from inside the roastery: <http://localhost:8494/screens#agent>
-
-Compose turns it on with `PROMETHEUSPROXY_AGENT_DASHBOARD_PORT`, which Spring Boot binds to the starter's
-`prometheus-proxy.agent.dashboard.port`, so `application.yml` needn't change. Its Paths view lists `/roastery_metrics`,
-registered, with its recent scrapes. Select it, and press Scrape now, the circular arrow after the path's name, to have
-the agent read the roastery's registry at once. The Connection view shows its proxy endpoint, the Activity view what has
-happened to the agent, newest first, and the Settings view its settings.
+The agent serves a dashboard of its own, from inside the roastery, which Compose turns on with
+`PROMETHEUSPROXY_AGENT_DASHBOARD_PORT`, bound by Spring Boot to the starter's `prometheus-proxy.agent.dashboard.port`,
+so `application.yml` needn't change. Its views are every agent's, which the Ktor demo's part 2 walks through, in
+[The Agent's Own Dashboard](https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard). Keep it open on its
+Connection view: <http://localhost:8494/screens#agent/connection>
 
 `./demo.sh proxy-stop` stops the proxy, and its dashboard and screens page with it. The agent's dashboard still answers,
-in a screens page you have open or at its own address, <http://localhost:8495/dashboard/connection>: its Connection view
-turns failing, with the error the agent got connecting to the proxy, and its Activity view adds disconnected and connect
-failed. Scrape now still reads the roastery's metrics, since it doesn't need the proxy. `./demo.sh health` then shows
-the agent's component UNKNOWN and the roastery's own health UP, so a platform that checks it keeps the roastery in
-service. `./demo.sh proxy-start` brings the proxy back: the agent connects within a few seconds and registers its path
-again, and its component is UP again.
+in a screens page you have open or at its own address, <http://localhost:8495/dashboard/connection>, and its Connection
+view turns failing, with the error the agent got connecting to the proxy. `./demo.sh health` then shows the agent's
+component UNKNOWN and the roastery's own health UP, so a platform that checks it keeps the roastery in service.
+`./demo.sh proxy-start` brings the proxy back: the agent connects within a few seconds and registers its path again,
+and its component is UP again.
 
 ### 5. A Graceful Shutdown Takes the Agent Down First
 

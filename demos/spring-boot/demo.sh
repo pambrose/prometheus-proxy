@@ -563,7 +563,7 @@ TOUR_PARTS=(
   "2 A Spring Boot app with the agent embedded"
   "2 The app's metrics, read in-process, through the proxy"
   "2 What Spring Boot's dependency management picked"
-  "3 The proxy goes away, and the roastery stays healthy"
+  "2 The proxy goes away, and the roastery stays healthy"
   "2 A graceful shutdown takes the agent down first"
 )
 
@@ -668,17 +668,14 @@ cmd_tour() {
 
   if part 4 "A platform takes an app out of service, or restarts it, when its health check fails. The starter's" \
     "health indicator reports the agent UNKNOWN, not DOWN, when it loses the proxy, so a proxy outage never fails" \
-    "the roastery's health. Here you stop the proxy, and watch Actuator's health and the agent's own dashboard, which" \
-    "runs inside the roastery. The demo turns the dashboard on from the environment, with" \
-    "PROMETHEUSPROXY_AGENT_DASHBOARD_PORT, which Spring Boot binds to the starter's" \
-    "prometheus-proxy.agent.dashboard.port, so application.yml needn't change."; then
-    instruct "Open the roastery agent's dashboard: ${SCREENS_URL}#agent" \
-      "Its Paths view lists the agent's one path, /roastery_metrics, registered, its target in-process, with a strip" \
-      "of its recent scrapes. Select it and press Scrape now, the circular arrow after its name: the agent reads the" \
-      "registry at once, and shows the metrics as Prometheus would get them. Then keep the dashboard open on its" \
-      "Connection view, which reads connected, to proxy:50051. The screens page is the proxy's, so while the proxy" \
-      "is down, a link into it can't load, but the page you have open keeps working, with the agent's dashboard in" \
-      "it: ${SCREENS_URL}#agent/connection"
+    "the roastery's health. Here you stop the proxy, and watch Actuator's health."; then
+    instruct "Open the roastery agent's dashboard on its Connection view: ${SCREENS_URL}#agent/connection" \
+      "It reads connected, to proxy:50051, and turns failing once the proxy has gone. The demo turns the dashboard" \
+      "on from the environment, with PROMETHEUSPROXY_AGENT_DASHBOARD_PORT, which Spring Boot binds to the starter's" \
+      "prometheus-proxy.agent.dashboard.port, so application.yml needn't change. The screens page is the proxy's," \
+      "so while the proxy is down, a link into it can't load, but the page you have open keeps working. Its other" \
+      "views are every agent's, which the Ktor demo's part 2 walks through:" \
+      "https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard"
     step "Stop the proxy, as when a proxy host goes away." -- proxy-stop
     step "Ask Actuator's health how the roastery and its agent are doing, with the proxy gone." -- health
     step "Start the proxy again." -- proxy-start

@@ -136,17 +136,6 @@ The agent reads the app's registry in-process, so Prometheus needs no password, 
 On the proxy dashboard, the embedded agent is an agent like any other: `coffee-shop-1.0`, named after the app's version,
 with two paths, the coffee shop's metrics and its own, and its scrapes as they happen.
 
-The agent has a [dashboard](agent-dashboard.md) of its own, served from inside the app, with its side of the same two
-paths: each one's registration with the proxy, and its recent scrapes as the agent saw them. Select
-`coffee_shop_metrics`, whose target is `in-process`, and **Scrape now** reads the app's registry at once, from inside
-the app, and shows what came back, whether or not the proxy has the path. Its Connection view shows the agent's
-connection to the proxy, and its Activity view what the agent did, in order. Open it at
-<http://localhost:8394/screens#agent>
-
-The coffee shop's environment turns the agent's dashboard on, with nothing in the app's code: `DASHBOARD_ENABLED=true`,
-and a `DASHBOARD_PORT` for each version, 8395 for 1.0 and 8396 for 1.1, which the agent reads itself, over anything the
-app's code sets.
-
 ## Where the Agent Is Configured
 
 The coffee shop configures its agent in code, with no config file. `installPrometheusAgent`, in
@@ -190,14 +179,39 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 | Part | What it shows | Why it matters |
 |---|---|---|
 | 1. An app with the agent embedded, and no port open for Prometheus | The app serves no `/metrics`; the agent inside it reads its registry and sends the metrics out to the proxy | An app on ECS, Cloud Run, or Azure Container Apps is scraped with no port open |
-| 2. The agent's own dashboard, served from inside the app | The agent's own dashboard, served from inside the app, and Scrape now reading the registry on demand | The agent's side of its connection, turned on from the environment with no rebuild |
-| 3. [The coffee shop's metrics in Grafana](#the-coffee-shop-in-grafana) | The app's business metrics, Ktor's and the JVM's, and the embedded agent on the dashboard the project ships | Framework and runtime metrics come for free, and the agent needs no tooling of its own |
-| 4. [A rush fills the queue, and more baristas drain it](#the-coffee-shop-in-grafana) | A rush fills the queue and fires an alert, and more baristas drain it | The app's own metrics drive real alerts through the proxy |
-| 5. [The espresso machine breaks, and an alert fires](#the-coffee-shop-in-grafana) | Espresso orders fail, and an error-rate alert fires | The metrics report a failure, rather than failing with it |
-| 6. [A deploy hands the path to the new version](#a-deploy) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs, and 1.0's takes it back when the deploy is rolled back | Rolling deploys keep metrics continuous, and a failed one gives the path back |
-| 7. [The agent's admin endpoints, for debugging it](#debugging-the-agent) | `/ping`, `/version`, `/healthcheck`, `/threaddump`, and `/debug`, turned on from the environment | Tools for an agent that won't connect or scrape, with no rebuild |
-| 8. [The proxy goes away, and the shop keeps serving](#the-proxy-goes-away) | The shop keeps serving and its `/healthcheck` stays healthy while the proxy is down, and the agent reconnects | A proxy outage never becomes an app outage |
-| 9. [The secrets come from the environment](#secrets-from-the-environment) | The app's token and certificate, and the proxy's, come from environment variables rather than files | It fits platforms that pass secrets as environment variables |
+| 2. [The agent's own dashboard, served from inside the app](#the-agents-own-dashboard) | The agent's own dashboard, served from inside the app, and Scrape now reading the registry on demand | The agent's side of its connection, turned on from the environment with no rebuild |
+| 3. [The coffee shop's metrics in Grafana, and an alert](#the-coffee-shop-in-grafana) | The app's business metrics, Ktor's and the JVM's, the embedded agent on the dashboard the project ships, and a rush that fires an alert | Framework and runtime metrics come for free, the agent needs no tooling of its own, and the app's own metrics drive alerts through the proxy |
+| 4. [A deploy hands the path to the new version](#a-deploy) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs, and 1.0's takes it back when the deploy is rolled back | Rolling deploys keep metrics continuous, and a failed one gives the path back |
+| 5. [The agent's admin endpoints, for debugging it](#debugging-the-agent) | `/ping`, `/version`, `/healthcheck`, `/threaddump`, and `/debug`, turned on from the environment | Tools for an agent that won't connect or scrape, with no rebuild |
+| 6. [The proxy goes away, and the shop keeps serving](#the-proxy-goes-away) | The shop keeps serving and its `/healthcheck` stays healthy while the proxy is down, and the agent reconnects | A proxy outage never becomes an app outage |
+| 7. [The secrets come from the environment](#secrets-from-the-environment) | The app's token and certificate, and the proxy's, come from environment variables rather than files | It fits platforms that pass secrets as environment variables |
+
+## The Agent's Own Dashboard
+
+The proxy's dashboard shows only what reaches the proxy. The agent has a [dashboard](agent-dashboard.md) of its own,
+served from inside the app, with its side: its connection, each path's registration, its scrapes as it saw them, and
+what it did, in order. Every agent's dashboard has the same views, so this walk through them holds for the other demos'
+agents too. Open it at <http://localhost:8394/screens#agent>
+
+- Its **Paths** view lists the agent's two paths, each with a green light; select one and its header reads
+  `registered`: the proxy routes its scrapes to this agent. Beside each are the status of its last scrape and a strip
+  of its recent scrapes, which fills as Prometheus scrapes every five seconds.
+- Select `coffee_shop_metrics`. Its target is `in-process`, the app's registry, which the agent reads itself, and
+  **Recent scrapes** lists the scrapes Prometheus asked for, newest first: when each ran, its status, how long the read
+  took, and the body's size. **Scrape now** reads the registry at once and shows the status, the size, the metric
+  families and samples, and the start of the body, as Prometheus would get it. It works whether or not the proxy has
+  the path, so when a path doesn't scrape, it tells you whether the agent can read the app's metrics.
+- The **Connection** view reads `connected`, to `proxy:50051`, over TLS. When the agent can't reach the proxy, it reads
+  `failing`, with the error the last try got: a proxy that's down, a wrong port, a refused token, and a TLS mismatch
+  each show there.
+- The **Settings** view lists the settings the agent resolved, its token shown only as set.
+- The **Activity** view lists what the agent did, newest first: the two paths `registered`, above `connected`.
+  **Problems only** narrows it to what went wrong.
+
+The coffee shop's environment turns the agent's dashboard on, with nothing in the app's code: `DASHBOARD_ENABLED=true`,
+and a `DASHBOARD_PORT` for each version, 8395 for 1.0 and 8396 for 1.1, which the agent reads itself, over anything the
+app's code sets. It has no login unless `DASHBOARD_PASSWORD` sets one, so the demo publishes it on `127.0.0.1`; on a
+platform, its port would stay on the internal network.
 
 ## The Coffee Shop in Grafana
 
@@ -298,13 +312,12 @@ Prometheus can't reach the proxy, so the graphs stop, Grafana's **Agent** reads 
 fires. The agent's `/debug` page shows an empty AgentId, since the agent has lost its connection, and the proxy it keeps
 trying, while its `/healthcheck` still reads healthy: <http://localhost:8393/debug>
 
-On the agent's dashboard, the Connection view reads `failing`, with the error the agent's last try to reach
-`proxy:50051` got, and its paths read `pending`. It's the first place to look when an agent won't connect:
-<http://localhost:8395/dashboard/connection>
+The agent's dashboard reads the outage as any agent's does: its Connection view turns `failing`, with the error the
+agent's last try got, at <http://localhost:8395/dashboard/connection>, and the
+[Basics Demo](basics-demo.md#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy) walks through it.
 
 `./demo.sh proxy-start` brings the proxy back, and the agent reconnects within a few seconds and registers its paths
-again. The dashboard's Activity view then tells the outage in order, newest first: the paths `registered`,
-`connected`, `connect failed`, and `disconnected`. Open it at <http://localhost:8394/screens#agent/activity>
+again.
 
 ## Secrets from the Environment
 

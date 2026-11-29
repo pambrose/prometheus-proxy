@@ -463,7 +463,7 @@ class DemoScreensLinksTest : StringSpec() {
           ),
       )
 
-    // The Ktor demo's page is the proxy's, which part 8 of its tour stops.
+    // The Ktor demo's page is the proxy's, which part 6 of its tour stops.
     val KTOR =
       ScreensDemo(
         dir = "demos/ktor",
@@ -479,17 +479,17 @@ class DemoScreensLinksTest : StringSpec() {
               before = "\n    ;;",
               directUrl = "\$AGENT_DASHBOARD_URL/connection",
             ),
-            // Part 8 of the tour, from its proxy-stop to its proxy-start.
+            // Part 6 of the tour, from its proxy-stop to its proxy-start.
             ProxyDown(
               file = "demos/ktor/demo.sh",
-              after = listOf("\n  if part 8 ", "-- proxy-stop"),
+              after = listOf("\n  if part 6 ", "-- proxy-stop"),
               before = "-- proxy-start",
               directUrl = "\$AGENT_ADMIN_URL/debug",
             ),
             ProxyDown(
               file = "demos/ktor/README.md",
-              after = listOf("### 8. The Proxy Goes Away"),
-              before = "Once the proxy is back, the newest lines",
+              after = listOf("### 6. The Proxy Goes Away"),
+              before = "Once the proxy is back, the agent reconnects",
               directUrl = "http://localhost:8393/debug",
             ),
             ProxyDown(

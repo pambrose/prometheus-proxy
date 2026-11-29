@@ -7,6 +7,13 @@
 agentToken:
   existingSecret: agent-token
 
+# Mutual TLS on the gRPC port: the proxy's certificate and key, and, with caFile set, the CA an agent's client
+# certificate must be signed by, so the proxy refuses an agent without one before it reads the agent's token. They come
+# from the proxy-tls Secret, which demo.sh creates from the certificates it makes in build/tls.
+tls:
+  secretName: proxy-tls
+  caFile: ca.pem
+
 # The chart leaves the dashboard's port out of its Service; the demo's own NodePort Service, proxy-dashboard
 # (k8s/monitoring.yaml), publishes it. A Service reaches the pod's address, not its loopback, where the chart has the
 # dashboard listen, so here it listens on every interface, and the proxy logs a warning that it has no login. The

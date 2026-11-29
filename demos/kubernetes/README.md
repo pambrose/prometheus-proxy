@@ -5,8 +5,9 @@ A self-contained demo of Prometheus Proxy deployed the way a platform team would
 Prometheus, and a target cluster, behind the "firewall", with a set of simulated services and the agent. Both are
 installed with the project's own Helm charts, from [`charts/`](../../charts). It shows that the target
 cluster exposes nothing, how `kubectl port-forward` reaches the agent's own dashboard inside it all the same, that
-annotating a Service is all it takes for Prometheus to scrape it, that Kubernetes replaces a lost agent by itself, and
-what a change to the agent's config costs next to a change to its targets.
+annotating a Service is all it takes for Prometheus to scrape it, that Kubernetes replaces a lost agent by itself,
+what a change to the agent's config costs next to a change to its targets, and how mutual TLS refuses an agent without a
+certificate.
 Unlike the other demos, it needs kind, `kubectl`, and Helm as well as Docker: see [Quick Start](#quick-start).
 
 It follows the [nginx demo](../nginx), the [network demo](../network), and the [basics demo](../basics): those show
@@ -22,7 +23,7 @@ the deployment itself.
    monitoring:  targets-sync ── watches the Services ──► agent-targets ConfigMap ──► mounted in the agent's pod
                 prometheus-agent (the agent chart): scrapes each Service in the cluster, and serves its dashboard
                 on :8095 in its pod, which kubectl port-forward brings to localhost:8295 (./demo.sh agent-dashboard)
-                    │  gRPC, outbound only, across Docker's kind network
+                    │  gRPC over mutual TLS, outbound only, across Docker's kind network
                     ▼
  pp-monitoring (kind cluster, outside the firewall)
    monitoring:  prometheus-proxy (the proxy chart) ── gRPC NodePort for the agent (agentService)
@@ -99,10 +100,10 @@ every command, and puts back the context that was current when it creates a clus
 
 | Cluster / namespace | Workload | Role |
 |---|---|---|
-| `pp-monitoring` / `monitoring` | `prometheus-proxy` | The proxy, from the `prometheus-proxy` chart (`values/proxy.yaml`). Its dashboard is on, service discovery tells Prometheus about every path the agent registers, and its gRPC port is a NodePort (the chart's `agentService`), for the agent in the other cluster. |
+| `pp-monitoring` / `monitoring` | `prometheus-proxy` | The proxy, from the `prometheus-proxy` chart (`values/proxy.yaml`). Its dashboard is on, service discovery tells Prometheus about every path the agent registers, and its gRPC port is a NodePort (the chart's `agentService`), for the agent in the other cluster, with mutual TLS. |
 | `pp-monitoring` / `monitoring` | `prometheus` | Prometheus, from a plain Deployment (`k8s/monitoring.yaml`). Its one job finds every target through the proxy's `/discovery`, and scrapes each through the proxy, every 5s with a 4s timeout. |
 | `pp-monitoring` / `monitoring` | `proxy-dashboard`, `proxy-scrape`, `prometheus` Services | The demo's NodePort Services, which kind publishes on the host's `127.0.0.1`. The chart leaves the dashboard out of its own Service. |
-| `pp-target` / `monitoring` | `prometheus-agent` | The agent, from the `prometheus-agent` chart (`values/agent.yaml`), named for its pod. It dials the proxy's NodePort on `pp-monitoring`'s node, and its token comes from a Secret. Its one static path is its own metrics; the services come from discovery. Its dashboard is on (`dashboard.enabled`), on port 8095 in its pod only, not on its Service. |
+| `pp-target` / `monitoring` | `prometheus-agent` | The agent, from the `prometheus-agent` chart (`values/agent.yaml`), named for its pod. It dials the proxy's NodePort on `pp-monitoring`'s node over mutual TLS, and its client certificate and token come from Secrets. Its one static path is its own metrics; the services come from discovery. Its dashboard is on (`dashboard.enabled`), on port 8095 in its pod only, not on its Service. |
 | `pp-target` / `monitoring` | `targets-sync` | Lists and watches the Services in `apps`, and writes each annotated `prometheus-proxy/path` into the agent's targets ConfigMap, `agent-targets` (`sync/targets_sync.py`). Part of the demo, not the product. |
 | `pp-target` / `apps` | `orders`, `payments`, `shipping` | The simulated services (`app/services_app.py`), one per pod, each behind a ClusterIP Service annotated `prometheus-proxy/path`. Traffic follows a 5-minute "day". |
 
@@ -123,10 +124,19 @@ helm --kube-context kind-pp-target --namespace monitoring upgrade --install prom
 
 The proxy chart's install also gives the proxy two `env` entries, the addresses its screens page opens the agent's
 dashboard and Prometheus at, and `make up-local` sets the image built from this checkout in place of a release's tag.
-`values/proxy.yaml` and `values/agent.yaml` explain each value they set. On a cloud cluster, the proxy's
-`agentService` is a LoadBalancer, the chart's default, the agent's `proxy.hostname` is its address, the agents' port
-takes TLS from a Secret (`tls.secretName`, in both charts), and the proxy's dashboard requires a login, its password
-in a Secret (`dashboard.login.existingSecret`). [Kubernetes](https://prometheus-proxy.com/kubernetes/) covers each.
+`values/proxy.yaml` and `values/agent.yaml` explain each value they set.
+
+Before either install, `make up` creates the Secrets the values files name: `agent-token` in both clusters, and the
+certificates for the agent's mutual TLS with the proxy, which it makes with `openssl` in `build/tls`: a CA, the proxy's
+certificate, issued to the `pp-monitoring` node's address that the agent dials, and the agent's client certificate.
+`proxy-tls`, in `pp-monitoring`, holds the proxy's certificate and key and the CA, which the chart's `tls.caFile` has
+the proxy require an agent's certificate to be signed by; `agent-tls`, in `pp-target`, holds the agent's and the CA,
+which the agent checks the proxy's against. `make down` deletes `build/tls` with the clusters.
+
+On a cloud cluster, the proxy's `agentService` is a LoadBalancer, the chart's default, the agent's `proxy.hostname` is
+its address, the certificates in the two `tls.secretName` Secrets come from your own CA or from cert-manager, and the
+proxy's dashboard requires a login, its password in a Secret (`dashboard.login.existingSecret`).
+[Kubernetes](https://prometheus-proxy.com/kubernetes/) covers each.
 
 ## What This Demo Shows
 
@@ -140,6 +150,7 @@ Tour](#guided-tour).
 | 3. [Annotate a Service, and Prometheus scrapes it](#3-annotate-a-service-and-prometheus-scrapes-it) | An annotated Service is scraped within seconds, and leaves when the annotation does, with no restart | A team adds monitoring with one annotation |
 | 4. [Kubernetes replaces a deleted agent pod](#4-kubernetes-replaces-a-deleted-agent-pod) | A deleted agent pod is replaced, and the new one registers every path again | The Deployment heals a lost agent by itself, at the cost of a scrape |
 | 5. [A config change and a targets change](#5-a-config-change-and-a-targets-change) | A change to the agent's main config replaces its pod, where part 3's change of targets didn't | Why the chart keeps targets in a ConfigMap of their own |
+| 6. [Mutual TLS refuses an agent without a certificate](#6-mutual-tls-refuses-an-agent-without-a-certificate) | An agent with the token but no client certificate is refused during the TLS handshake | The token crosses only inside TLS, and isn't enough on its own |
 
 ## Guided Tour
 
@@ -160,7 +171,8 @@ These are the earlier demos' proxy and agent, now deployed with their Helm chart
 - `helm list` shows the proxy chart in `pp-monitoring` and the agent chart in `pp-target`: the charts the project
   ships, given nothing but a values file and a config file each, and, for the agent, the proxy's address. `make up`
   printed the two commands, which [The Helm Installs](#the-helm-installs) gives, and `values/proxy.yaml` and
-  `values/agent.yaml` hold what each chart was given.
+  `values/agent.yaml` hold what each chart was given, mutual TLS between the agent and the proxy among it, from the
+  certificates `make up` made in `build/tls`, which part 6 comes back to.
 - Prometheus's config names no target in `pp-target`. Its one job asks the proxy's `/discovery` what to scrape.
 - Open the proxy dashboard in the screens page, <http://localhost:8294/screens#proxy>. One agent is connected, named
   for its pod, `prometheus-agent-<hash>-<id>`, the name `kubectl` shows, with four paths: its own metrics (source
@@ -169,9 +181,8 @@ These are the earlier demos' proxy and agent, now deployed with their Helm chart
 
 ### 2. The Agent's Own Dashboard
 
-The proxy dashboard shows what the proxy sees. The agent's own dashboard shows its side of the firewall: its
-connection, each path's registration and recent scrapes, and its discovery. See
-[Agent Dashboard](https://prometheus-proxy.com/agent-dashboard/) for each view.
+The proxy dashboard shows what the proxy sees. The agent's own dashboard shows its side of the firewall. `pp-target`
+exposes nothing, so it's reached as the chart's notes tell an operator to, with `kubectl port-forward`.
 
 ```bash
 ./demo.sh agent-dashboard   # in a second terminal: kubectl port-forward to the agent's dashboard, until Ctrl-C
@@ -182,18 +193,17 @@ connection, each path's registration and recent scrapes, and its discovery. See
   `localhost:8295` through `pp-target`'s API server to the agent's pod: only someone `kubectl` lets into the cluster
   can reach it.
 - The Paths view lists the agent's four paths, each **registered** with the proxy: `agent_metrics`, **static**, from
-  its config, and the three services, **discovered**, with the cluster-local URLs the agent scrapes. The dots beside
-  each are its recent scrapes, one for each scrape Prometheus sent through the proxy. Open it in the screens page,
-  whose agent tab turns green once the forward runs: <http://localhost:8294/screens#agent>
-- Select `/orders_metrics`. Recent scrapes lists its last scrapes as the agent saw them: the target's status, how long
-  the fetch took, and the body's size. Scrape now has the agent fetch the target at once, from inside `pp-target`, the
-  only place its address resolves: `http://orders.apps.svc.cluster.local:8000/metrics`
-- The Connection view shows the agent connected to the proxy's NodePort, under its pod's name. Under Discovery is the
-  file the chart mounts from `agent-targets`, `/app/discovery/targets.conf`, read every 5 seconds, with its last read.
-  The Settings view shows what the agent resolved from `config/agent.conf`, such as its 3-second scrape timeout.
-- The Activity view lists what the agent did since its pod started, newest first. Read from the bottom, it connected to
-  the proxy, then registered its static path, and its three discovered ones on a line of their own. Each line is in the
-  agent's log too, but the log stays behind the firewall and scrolls away.
+  its config, and the three services, **discovered**, with the cluster-local URLs the agent scrapes. Open it in the
+  screens page, whose agent tab turns green once the forward runs: <http://localhost:8294/screens#agent>
+- Select `/orders_metrics` and press Scrape now: the agent fetches its target at once, from inside `pp-target`, the
+  only place its address resolves, `http://orders.apps.svc.cluster.local:8000/metrics`, and shows what came back.
+- The Connection view also shows, under Discovery, the file the chart mounts from `agent-targets`,
+  `/app/discovery/targets.conf`, read every 5 seconds, which part 3 changes.
+- Every agent's dashboard has the same views: each path's recent scrapes, and its Connection, Settings, and Activity
+  views. The Ktor demo's part 2 walks through them, in
+  [The Agent's Own Dashboard](https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard), and the basics
+  demo's part 9 shows how they read when the proxy goes away, in
+  [A Refused Path, a Lost Proxy](https://prometheus-proxy.com/basics-demo/#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy).
 - Keep it open through the parts that follow. Part 3's new path appears on it. Parts 4 and 5 replace the agent's pod,
   and the port-forward fails at the next request after that: run `./demo.sh agent-dashboard` again to reach the new
   one, whose Activity view starts with only its own connect and registrations, since the agent keeps it in memory.
@@ -274,6 +284,31 @@ The basics demo shows dynamic discovery itself, from a file; this part shows Kub
 ./demo.sh restore-config     # back to config/agent.conf alone: another replacement
 ```
 
+### 6. Mutual TLS Refuses an Agent without a Certificate
+
+The agent and the proxy authenticate each other with mutual TLS: each presents a certificate signed by the demo's CA,
+which `make up` created. The token crosses only inside TLS, and is no longer enough on its own.
+
+```bash
+./demo.sh agent-without-cert        # a second agent, with the token, but no client certificate
+./demo.sh agent-without-cert-stop
+```
+
+- `agent-without-cert` starts a Pod beside the agent's, with its image, its config, and its token, and only `ca.pem`
+  from `agent-tls`, the CA that signed the proxy's certificate: it trusts the proxy, but has no certificate of its own.
+  The proxy's `tls.caFile` has it ask every agent for one, so it ends the handshake with a `certificate_required`
+  alert before it reads any gRPC call, the token's included. The agent logs `Cannot connect to proxy ... using TLS (no
+  mutual auth) - StatusException: UNAVAILABLE: ssl exception`, caused by `TLSV1_ALERT_CERTIFICATE_REQUIRED`, and tries
+  again every 3 seconds.
+- The proxy dashboard still lists one agent, the chart's, and its Activity view shows nothing of `agent-without-cert`:
+  the proxy refused a TLS connection, and never saw an agent. The chart's agent, which mounts all of `agent-tls`, logs
+  `Connected to proxy at ... using TLS with mutual auth` (`make logs`).
+- `openssl x509 -in build/tls/proxy.pem -noout -text` shows the proxy's certificate: issued by the demo's CA, to the
+  `pp-monitoring` node's address the agent dials, under Subject Alternative Name, which is how the agent checks it's
+  talking to the proxy. The agent's, `agent.pem`, is issued for client authentication. On a cluster of your own,
+  they'd come from your CA, or from cert-manager; the website's
+  [TLS Setup](https://prometheus-proxy.com/security/tls/#creating-certificates) covers making them.
+
 ## Scenario Reference
 
 | Command | Effect | How it works |
@@ -282,13 +317,15 @@ The basics demo shows dynamic discovery itself, from a file; this part shows Kub
 | `demo.sh add-service` / `remove-service` | Deploys the search service and then its Service, annotated `prometheus-proxy/path`; or removes the annotation and then deletes both | `kubectl apply` / `kubectl annotate ... prometheus-proxy/path-`; targets-sync rewrites the `agent-targets` ConfigMap, which the kubelet copies into the agent's pod |
 | `demo.sh delete-agent-pod` | Deletes the agent's pod, and reports when its replacement registered and how long scrapes failed | `kubectl delete pod`; the agent's Deployment starts a replacement |
 | `demo.sh change-config` / `restore-config` | Upgrades the agent chart with or without `config/agent-change.conf`, and reports the replacement the same way | `helm upgrade --set-file config=...`; the config's checksum on the pod template makes the Deployment replace the pod |
+| `demo.sh agent-without-cert` / `agent-without-cert-stop` | Starts a second agent with the token and the CA but no client certificate, and shows the proxy refusing it; or removes it | `kubectl apply` of a Pod that mounts only `ca.pem` from `agent-tls`; the proxy's `tls.caFile` requires a client certificate |
 | `demo.sh agent-dashboard` | Forwards `localhost:8295` to the agent's dashboard, in the foreground, until Ctrl-C or the first request after the agent's pod is replaced | `kubectl port-forward deploy/prometheus-agent 8295:8095`, through `pp-target`'s API server |
 | `make tour [PART=n]` | Walks through the guided tour above, from part 1 or the one given, pausing before each step |  |
 | `make status` | Both clusters' pods and Services, the Helm releases, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows a workload's logs: `agent` (the default), `proxy`, `prometheus`, `targets-sync`, or a service |  |
 | `make open` | Opens the proxy's screens page, which holds its dashboard, the agent's, and Prometheus's targets, in the browser |  |
 
-`remove-service` and `restore-config` undo every scenario. For a clean slate, `make down && make up`.
+`remove-service`, `restore-config`, and `agent-without-cert-stop` undo every scenario. For a clean slate,
+`make down && make up`.
 
 ## How It's Put Together
 
@@ -296,8 +333,8 @@ The basics demo shows dynamic discovery itself, from a file; this part shows Kub
 |---|---|
 | `kind/pp-monitoring.yaml` | The monitoring cluster: its node image, and the host ports kind publishes its NodePorts on |
 | `kind/pp-target.yaml` | The target cluster: its node image, no host ports, and the kubelet's 5-second `syncFrequency` for part 3 |
-| `values/proxy.yaml` | The proxy chart's values: the token's Secret, the dashboard, and a NodePort `agentService` |
-| `values/agent.yaml` | The agent chart's values: the token's Secret, discovery from `agent-targets` every 5 seconds, the agent's dashboard, and `AGENT_NAME` from the pod's name |
+| `values/proxy.yaml` | The proxy chart's values: the token's Secret, mutual TLS from `proxy-tls`, the dashboard, and a NodePort `agentService` |
+| `values/agent.yaml` | The agent chart's values: the token's Secret, mutual TLS from `agent-tls`, discovery from `agent-targets` every 5 seconds, the agent's dashboard, and `AGENT_NAME` from the pod's name |
 | `config/proxy.conf` | The proxy's config, which `demo.sh` passes to the chart with `--set-file`: the dashboard, its link into Prometheus, and the screens its screens page holds, whose addresses `demo.sh` gives the proxy through the chart's `env`, and service discovery |
 | `config/agent.conf` | The agent's main config: its scrape timeout, and its one static path, its own metrics |
 | `config/agent-change.conf` | Part 5's change: the agent's JVM metrics, which `change-config` appends to `agent.conf` |
@@ -327,6 +364,10 @@ How `make up` wires the two clusters together:
   ingress instead.
 - **The token.** A random token, in an `agent-token` Secret in each cluster's `monitoring` namespace, which both charts
   read (`agentToken.existingSecret`). `make up` keeps the one either cluster already has.
+- **The certificates.** A CA and two certificates, which `make up` makes with `openssl` (OpenSSL or macOS's LibreSSL)
+  in `build/tls` once, and keeps: the proxy's, issued again when the `pp-monitoring` node's address changes, and the
+  agent's, for client authentication. It puts them in the `proxy-tls` and `agent-tls` Secrets, which the charts mount
+  (`tls.secretName`), and restarts a side whose Secret changed, since each reads its certificates only at startup.
 - **The targets.** targets-sync may list and watch the Services in `apps`, and get and update the one ConfigMap,
   `agent-targets`, and nothing else. A create can't be limited to one name, so `make up` creates the ConfigMap, empty,
   and never applies it again. The demo owns it, not the chart (`discovery.existingConfigMap`), so a `helm upgrade`
@@ -365,17 +406,16 @@ each carries its `launch_id`. One agent per cluster, which Kubernetes replaces i
   created with. Unset it to keep the cluster's port, or `make down` first to move it.
 - **The dashboard shows no agent**: `make logs` shows the agent's log, and `make status` both clusters' pods. The
   agent reaches the proxy through `pp-monitoring`'s node address, which changes if Docker restarts the node:
-  `make up` installs the agent with the current one.
+  `make up` installs the agent with the current one, and issues the proxy a certificate for it.
 - **A Service doesn't appear**: `make logs SERVICE=targets-sync` shows what it wrote, and why it skipped a Service.
 - **kind or Helm is too old**: `demo.sh` needs kind 0.33.0 or later, for its node image, and Helm 3 or 4.
 - **`./demo.sh agent-dashboard` stops with `lost connection to pod`**: the agent's pod was replaced; run it again. If
   it can't listen on 8295, another program holds it: set `KUBERNETES_DEMO_AGENT_DASHBOARD_PORT`. If it says the
   dashboard is off, the agent was installed before the demo turned it on: `make up` upgrades it.
-- The proxy logs warnings at startup that the dashboard has no authentication and listens on all interfaces, which
-  its NodePort Service needs, and that agent tokens cross without TLS, and the agent one that its token crosses without
-  TLS. All are expected here: the token crosses only Docker's `kind` network on this machine, and every published port
-  binds to `127.0.0.1`. The agent's dashboard has no login either, but the chart has it listen on its pod's loopback,
-  where only `kubectl port-forward` reaches it, so the agent doesn't warn about it.
+- The proxy logs a warning at startup that the dashboard has no authentication and listens on all interfaces, which
+  its NodePort Service needs. It's expected here: every published port binds to `127.0.0.1`. The agent's dashboard
+  has no login either, but the chart has it listen on its pod's loopback, where only `kubectl port-forward` reaches
+  it, so the agent doesn't warn about it.
 
 ## The Other Demos
 

@@ -8,6 +8,13 @@
 agentToken:
   existingSecret: agent-token
 
+# Mutual TLS with the proxy: the CA that signed the proxy's certificate, and the agent's own client certificate and
+# key, from the agent-tls Secret, which demo.sh creates from the certificates it makes in build/tls.
+tls:
+  secretName: agent-tls
+  certFile: cert.pem
+  keyFile: key.pem
+
 # The services come from targets-sync, which writes them into agent-targets (k8s/agent-targets.yaml), a ConfigMap the
 # demo owns rather than the chart, so a helm upgrade never puts back an old list. The agent re-reads it every 5
 # seconds and registers or unregisters what changed, without restarting.
