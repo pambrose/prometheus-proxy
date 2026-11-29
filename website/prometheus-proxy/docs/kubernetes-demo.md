@@ -120,6 +120,43 @@ page's agent tab the port.
 
 The charts get nothing but a values file each, a config file, and the proxy's address.
 
+## The Helm Installs
+
+`make up` installs each chart with `helm upgrade --install`, and prints the command as it runs it. From
+`demos/kubernetes`, with the release the docs give:
+
+```bash
+helm --kube-context kind-pp-monitoring --namespace monitoring upgrade --install prometheus-proxy \
+    ../../charts/prometheus-proxy -f values/proxy.yaml --set-file config=config/proxy.conf \
+    --set-string image.tag=<release> --wait --timeout 5m
+helm --kube-context kind-pp-target --namespace monitoring upgrade --install prometheus-agent \
+    ../../charts/prometheus-agent -f values/agent.yaml --set-file config=config/agent.conf \
+    --set proxy.hostname=<pp-monitoring node's address>:<the proxy's gRPC NodePort> \
+    --set-string image.tag=<release> --wait --timeout 5m
+```
+
+The proxy chart's install also gives the proxy two `env` entries, the addresses its screens page opens the agent's
+dashboard and Prometheus at, and `make up-local` sets the image built from this checkout in place of a release's tag.
+
+The proxy's values file turns on its dashboard, and makes its gRPC port a NodePort, the chart's `agentService`, for the
+agent in the other cluster, since kind has no load balancer:
+
+```yaml
+--8<-- "demos/kubernetes/values/proxy.yaml"
+```
+
+The agent's values file gives it its token from the same Secret, its targets from the `agent-targets` ConfigMap, which
+it re-reads every 5 seconds, its dashboard, and its pod's name:
+
+```yaml
+--8<-- "demos/kubernetes/values/agent.yaml"
+```
+
+On a cloud cluster, the proxy's `agentService` is a LoadBalancer, the chart's default, the agent's `proxy.hostname` is
+its address, the agents' port takes TLS from a Secret (`tls.secretName`, in both charts), and the proxy's dashboard
+requires a login, its password in a Secret (`dashboard.login.existingSecret`). [Kubernetes](kubernetes.md) covers
+each.
+
 ## What This Demo Shows
 
 Each part of the guided tour, `make tour`, makes one point. A part's name links to where this page covers it.

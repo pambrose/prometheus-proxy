@@ -103,8 +103,8 @@ shared.
 | Service | Role |
 |---|---|
 | `coffee-shop` | The app, version 1.0: a Ktor server whose built-in customers order over HTTP, and whose baristas brew from a queue. Its metrics, with Ktor's HTTP and the JVM's, are in a Micrometer registry, and it serves no `/metrics`. The agent runs inside it, installed with the [Ktor plugin](ktor-plugin.md) from settings the app builds in code, and reads the registry in-process. Its admin endpoints, `/debug` among them, are on port 8393, for debugging it, and its [dashboard](agent-dashboard.md) on port 8395. |
-| `coffee-shop-next` | Started only by `demo.sh deploy`: version 1.1 of the same image, beside 1.0, as a rolling deploy does. Its agent's dashboard is on port 8396. |
-| `load-balancer` | The coffee shop's one address, on port 8390, as a platform's load balancer is: it sends every request to 1.0, or to 1.1 once a deploy has stopped 1.0. |
+| `coffee-shop-next` | Started only by a deploy (`demo.sh deploy` or `finish-deploy`): version 1.1 of the same image, beside 1.0, as a rolling deploy does. Its agent's dashboard is on port 8396. |
+| `load-balancer` | The coffee shop's one address, on port 8390, as a platform's load balancer is: it sends every request to 1.0, or to 1.1 once `finish-deploy` has stopped 1.0. |
 | `proxy` | The stock proxy image. It takes its TLS certificate and key as [PEM in environment variables](security/tls.md#certificates-as-environment-variables), and the agent's token from one too, with none of them in a file. |
 | `prometheus` | Scrapes the coffee shop's paths through the proxy every 5 seconds, and the proxy's own metrics, and loads the project's alerting rules and the coffee shop's. |
 | `grafana` | Opens on the Coffee Shop dashboard, which links to the two dashboards the project ships. |
@@ -194,7 +194,7 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 | 3. [The coffee shop's metrics in Grafana](#the-coffee-shop-in-grafana) | The app's business metrics, Ktor's and the JVM's, and the embedded agent on the dashboard the project ships | Framework and runtime metrics come for free, and the agent needs no tooling of its own |
 | 4. [A rush fills the queue, and more baristas drain it](#the-coffee-shop-in-grafana) | A rush fills the queue and fires an alert, and more baristas drain it | The app's own metrics drive real alerts through the proxy |
 | 5. [The espresso machine breaks, and an alert fires](#the-coffee-shop-in-grafana) | Espresso orders fail, and an error-rate alert fires | The metrics report a failure, rather than failing with it |
-| 6. [A deploy hands the path to the new version](#a-deploy) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs | Rolling deploys keep metrics continuous, and a failed one gives the path back |
+| 6. [A deploy hands the path to the new version](#a-deploy) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs, and 1.0's takes it back when the deploy is rolled back | Rolling deploys keep metrics continuous, and a failed one gives the path back |
 | 7. [The agent's admin endpoints, for debugging it](#debugging-the-agent) | `/ping`, `/version`, `/healthcheck`, `/threaddump`, and `/debug`, turned on from the environment | Tools for an agent that won't connect or scrape, with no rebuild |
 | 8. [The proxy goes away, and the shop keeps serving](#the-proxy-goes-away) | The shop keeps serving and its `/healthcheck` stays healthy while the proxy is down, and the agent reconnects | A proxy outage never becomes an app outage |
 | 9. [The secrets come from the environment](#secrets-from-the-environment) | The app's token and certificate, and the proxy's, come from environment variables rather than files | It fits platforms that pass secrets as environment variables |
@@ -236,13 +236,17 @@ the coffee shop's status page beside it to watch the queue on both:
   <figcaption>The proxy dashboard's Paths view after a deploy: version 1.1's agent serves both paths</figcaption>
 </figure>
 
-`./demo.sh deploy` starts version 1.1 beside 1.0, then stops 1.0, as a rolling deploy does. 1.1's agent registers the
-same paths with the same token, and the proxy gives each one to the newer registration, so Prometheus scrapes 1.0
-through 1.0's agent, then 1.1 through 1.1's, with no gap in the graphs. The coffee shop keeps one address throughout:
-its load balancer sends requests to 1.0 while it runs, and to 1.1 once it has stopped, so the status page now reads
-Version 1.1. The proxy tells 1.0's agent it gave the paths away, so until 1.0 stops, its own dashboard shows them as
-`retrying`, taken over by `coffee-shop-1.1`, and had 1.1 stopped first, as a failed deploy's new version does, 1.0's
-agent would have taken them back within seconds. `./demo.sh rollback` puts 1.0 back.
+`./demo.sh deploy` starts version 1.1 beside 1.0, as a rolling deploy does, and leaves 1.0 running. 1.1's agent
+registers the same paths with the same token, and the proxy gives each one to the newer registration and tells 1.0's
+agent, which logs a warning that the command prints. While 1.0 runs, its agent's dashboard shows the paths as
+`retrying`, taken over by `coffee-shop-1.1`, and Prometheus scrapes 1.1 through 1.1's agent. Each version's customers
+order from inside their own app, so the graphs go on without a gap.
+
+From there, `./demo.sh finish-deploy` stops 1.0, as the end of the deploy, and the status page, at the same address,
+reads Version 1.1: the coffee shop's load balancer sends requests to 1.0 while it runs, and to 1.1 once it has
+stopped. `./demo.sh rollback` instead removes 1.1, as after a failed deploy, and 1.0's agent takes the paths back
+within seconds, which it logs. After a finished deploy, `rollback` starts 1.0 again, and its agent takes the paths
+from 1.1's.
 
 Each version's agent has its own dashboard, inside its own app, and 1.1's lists the two paths registered:
 <http://localhost:8394/screens#agent-1-1>
@@ -320,7 +324,8 @@ no shell to write a variable to a file, takes its certificate and key as base64 
 | `demo.sh baristas <count>` | Puts this many baristas on shift (1 to 12) | `POST /admin/baristas?count=<count>`: one sent home finishes the drink in hand |
 | `demo.sh calm` | Ends the rush, and keeps three baristas | `POST /admin/rush?on=false` and `/admin/baristas?count=3` |
 | `demo.sh break-machine` / `fix-machine` | Every espresso drink fails, or is served again | `POST /admin/machine?broken=true` / `false` |
-| `demo.sh deploy` / `rollback` | Deploys version 1.1 beside 1.0 and stops 1.0, or puts 1.0 back | Starts `coffee-shop-next` (compose profile `deploy`), whose agent takes the paths, then stops `coffee-shop`, and the load balancer sends the shop's requests to 1.1; `rollback` the other way round |
+| `demo.sh deploy` / `finish-deploy` | Starts version 1.1 beside 1.0, which keeps running, or stops 1.0 to finish the deploy, starting 1.1 first when none is under way | `deploy` starts `coffee-shop-next` (compose profile `deploy`), whose agent takes the paths; `finish-deploy` stops `coffee-shop`, and the load balancer sends the shop's requests to 1.1 |
+| `demo.sh rollback` | Puts 1.0 back, and removes 1.1 | During a deploy, removes `coffee-shop-next`, and 1.0's agent takes its paths back; after one, starts `coffee-shop`, whose agent takes them from 1.1's, then removes `coffee-shop-next` |
 | `demo.sh proxy-stop` / `proxy-start` | Stops or starts the proxy | `docker compose stop` / `start proxy`: the agent retries every 3 seconds until it's back |
 | `demo.sh debug` | Calls each of the agent's admin endpoints, and shows its `/debug` page | `curl` of `/ping`, `/version`, `/healthcheck`, `/threaddump`, and `/debug` on the agent's admin port, which the coffee shop's environment turns on |
 | `demo.sh secrets` | Shows where the secrets come from | The names of the app's and the proxy's variables, and the app's container's files |

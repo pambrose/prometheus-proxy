@@ -121,9 +121,13 @@ Tour](#guided-tour).
 
 ### 1. A Spring Boot App with the Agent Embedded
 
-Open the roastery's status page in the screens page, <http://localhost:8494/screens#roastery>, then run
-`./demo.sh settings`. It shows the settings the starter bound, with the token and the certificate shown only as set, and
-the agent starting and registering `/roastery_metrics`. The proxy dashboard's Agents view,
+Open the roastery's status page in the screens page, <http://localhost:8494/screens#roastery>, and read the roastery's
+whole setup for its agent: one dependency in `app/pom.xml`, the starter, and four properties in
+`app/src/main/resources/application.yml`, the proxy, the token, the certificate, and the name it was issued to, each
+from the environment, with no code of the roastery's own
+([Where the Agent Is Configured](https://prometheus-proxy.com/spring-boot-demo/#where-the-agent-is-configured)).
+Then run `./demo.sh settings`. It shows the settings the starter bound, with the token and the certificate shown only as
+set, and the agent starting and registering `/roastery_metrics`. The proxy dashboard's Agents view,
 <http://localhost:8494/screens#proxy>, lists `roastery-1.0`, named after the version in the app's Spring Boot build
 info. `./demo.sh health` shows the agent in Actuator's `/actuator/health`: UP, with the proxy's address, while it's
 connected, and UNKNOWN, while the app's own health stays UP, when it isn't.

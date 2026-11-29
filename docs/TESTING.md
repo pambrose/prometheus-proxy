@@ -935,6 +935,9 @@ Two support helpers also live here (not test classes themselves):
   TYPE, or UNIT line, with a tab or several blanks between the tokens and a quoted name unquoted, spaces and all, and
   on nothing else: another comment, a keyword with no name, a quote left open, or a line that doesn't start with `#`;
   and `unquote` unescapes a backslash, a quote, and a line feed, and returns null for a quote its range doesn't close
+- **JulToSlf4jTest** — the bridge the fat JARs' launchers install from java.util.logging, which gRPC logs through,
+  to SLF4J (`routeJulToSlf4j`): a java.util.logging record reaches Logback at its level, in place of the console
+  handler a JVM starts with, and a second call installs no second bridge
 - **KeyedThrottleTest** — the at-most-once-an-interval throttle behind the refused-connect WARN: a key passes once and
   not again until its interval is over, a refused call neither restarts the interval nor takes a new mark (a MockK
   time source), each key has its own interval, past its cap the key asked about least recently is forgotten and passes

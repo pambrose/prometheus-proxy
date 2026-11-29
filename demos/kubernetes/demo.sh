@@ -423,15 +423,59 @@ switch_agent_config() {
   watch_replacement "$old" "$start"
 }
 
+# Prints a helm command, as it could be typed in this directory, then runs it, its output aside: the charts and the
+# demo's files by their relative paths, an option and its value kept on one line, and a value with a character the
+# shell would read quoted. run_helm helm <arg>...
+run_helm() {
+  local arg line="" units=() i=0 args=("$@")
+  while ((i < ${#args[@]})); do
+    arg="${args[i]}"
+    case "$arg" in
+    -f | --set | --set-file | --set-string | --kube-context | --namespace | --timeout)
+      units+=("$arg $(shell_word "${args[i + 1]}")")
+      i=$((i + 2))
+      ;;
+    *)
+      units+=("$(shell_word "$arg")")
+      i=$((i + 1))
+      ;;
+    esac
+  done
+  for arg in "${units[@]}"; do
+    if [[ -z "$line" ]]; then
+      line="\$ $arg"
+    elif ((${#line} + ${#arg} + 1 > 100)); then
+      printf '\033[36m%s \\\033[0m\n' "$line"
+      line="    $arg"
+    else
+      line+=" $arg"
+    fi
+  done
+  printf '\033[36m%s\033[0m\n' "$line"
+  "$@" >/dev/null
+}
+
+# An argument as run_helm prints it: the repository's and the demo's directories relative to the demo's, and quoted
+# when the shell would read a character in it. shell_word <argument>
+shell_word() {
+  local word="${1//$REPO_DIR\/charts/../../charts}"
+  word="${word//$DEMO_DIR\//}"
+  if [[ "$word" == *[][*?\ \$\'\"]* ]]; then
+    printf "'%s'" "$word"
+  else
+    printf '%s' "$word"
+  fi
+}
+
 install_monitoring() {
   bold "Installing Prometheus and the proxy chart in $MONITORING"
   if apply_configmap "${MK[@]}" -- monitoring prometheus-config "$DEMO_DIR/prometheus/prometheus.yml"; then
     # Prometheus doesn't notice a changed config file on its own.
     "${MK[@]}" -n monitoring rollout restart deployment/prometheus >/dev/null
   fi
-  "${MH[@]}" upgrade --install prometheus-proxy "$REPO_DIR/charts/prometheus-proxy" \
+  run_helm "${MH[@]}" upgrade --install prometheus-proxy "$REPO_DIR/charts/prometheus-proxy" \
     -f "$DEMO_DIR/values/proxy.yaml" --set-file "config=$DEMO_DIR/config/proxy.conf" "${PROXY_IMAGE_VALUES[@]}" \
-    "${PROXY_ENV_VALUES[@]}" --wait --timeout 5m >/dev/null
+    "${PROXY_ENV_VALUES[@]}" --wait --timeout 5m
   "${MK[@]}" -n monitoring rollout status deployment/prometheus --timeout 180s >/dev/null
 }
 
@@ -455,10 +499,10 @@ install_target() {
     "${TK[@]}" -n apps rollout restart deployment >/dev/null
   fi
   "${TK[@]}" apply -f "$DEMO_DIR/k8s/services.yaml" >/dev/null
-  "${TH[@]}" upgrade --install prometheus-agent "$REPO_DIR/charts/prometheus-agent" \
+  run_helm "${TH[@]}" upgrade --install prometheus-agent "$REPO_DIR/charts/prometheus-agent" \
     -f "$DEMO_DIR/values/agent.yaml" --set-file "config=$DEMO_DIR/config/agent.conf" \
     --set "proxy.hostname=$node_ip:$node_port" "${AGENT_IMAGE_VALUES[@]}" \
-    --wait --timeout 5m >/dev/null
+    --wait --timeout 5m
   "${TK[@]}" -n monitoring rollout status deployment/targets-sync --timeout 180s >/dev/null
   for service in "${SERVICES[@]}"; do
     "${TK[@]}" -n apps rollout status "deployment/$service" --timeout 180s >/dev/null
@@ -1023,6 +1067,14 @@ cmd_tour() {
     "Prometheus. $TARGET, behind the firewall, runs the services and the agent, and exposes nothing."; then
     step "List what runs in each cluster: $TARGET's Services, each cluster's Helm release, and Prometheus's" \
       "scrape config." -- clusters
+    instruct "Read how make up installed the charts: demos/kubernetes/values/proxy.yaml and values/agent.yaml" \
+      "make up ran helm upgrade --install for each chart, and printed the command: the proxy chart in" \
+      "$MONITORING with values/proxy.yaml and config/proxy.conf, and the agent chart in $TARGET with" \
+      "values/agent.yaml, config/agent.conf, and the proxy's address. values/proxy.yaml turns on the dashboard," \
+      "and makes the proxy's gRPC port a NodePort, the chart's agentService, for the agent in the other cluster." \
+      "values/agent.yaml gives the agent its token from a Secret, its targets from a ConfigMap, and its pod's name." \
+      "On a cloud cluster, agentService would be a LoadBalancer, with TLS. The Helm Installs, on the demo's page," \
+      "gives both commands: ${PAGE_URL}#the-helm-installs"
     instruct "Open the demo's screens, on the proxy dashboard: ${SCREENS_URL}#proxy" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's" \
       "dashboard, the agent's, whose tab stays red until part 2 forwards it, and Prometheus. The steps from here" \

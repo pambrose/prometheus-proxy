@@ -97,8 +97,8 @@ shared.
 | Service | Role |
 |---|---|
 | `coffee-shop` | The app, version 1.0 (`app/`): a Ktor server whose built-in customers order over HTTP, and whose baristas brew from a queue. Its metrics, with Ktor's HTTP and the JVM's, are in a Micrometer registry, and it serves no `/metrics`. The prometheus-proxy agent runs inside it, installed with the [Ktor plugin](https://prometheus-proxy.com/ktor-plugin/) from settings the app builds in memory from its environment, and reads the registry in-process. Its admin endpoints, `/debug` among them, are on port 8393, for debugging it, and its [dashboard](https://prometheus-proxy.com/agent-dashboard/) on port 8395. |
-| `coffee-shop-next` | Not started by default. `demo.sh deploy` starts version 1.1 of the same image beside 1.0, as a rolling deploy does. Its agent's dashboard is on port 8396. |
-| `load-balancer` | Caddy (`config/Caddyfile`), the coffee shop's one address, on port 8390, as a platform's load balancer is. It sends every request to 1.0, or to 1.1 once a deploy has stopped 1.0, so the status page, the order counter, and the knobs keep answering at the same URL through a deploy. |
+| `coffee-shop-next` | Not started by default. A deploy (`demo.sh deploy` or `finish-deploy`) starts version 1.1 of the same image beside 1.0, as a rolling deploy does. Its agent's dashboard is on port 8396. |
+| `load-balancer` | Caddy (`config/Caddyfile`), the coffee shop's one address, on port 8390, as a platform's load balancer is. It sends every request to 1.0, or to 1.1 once `finish-deploy` has stopped 1.0, so the status page, the order counter, and the knobs keep answering at the same URL through a deploy. |
 | `proxy` | The stock proxy image, which takes its TLS certificate and key, and the agents' token, from environment variables, with none of them in a file. Its agent port is reachable only on the compose network; its dashboard is on. |
 | `prometheus` | Scrapes the coffee shop's paths through the proxy every 5s, and the proxy's own metrics. It loads the project's alerting rules (`grafana/alerts.yml`) and the coffee shop's (`prometheus/ktor-alerts.yml`). |
 | `grafana` | Opens on the **Coffee Shop** dashboard. The project's own **Prometheus Proxy** and **Prometheus Agents** dashboards (`grafana/*.json`) are linked from its top bar. |
@@ -120,14 +120,14 @@ Tour](#guided-tour).
 | 3. [The coffee shop's metrics in Grafana](#3-the-coffee-shops-metrics-in-grafana) | The app's business metrics, Ktor's and the JVM's, and the embedded agent on the dashboard the project ships | Framework and runtime metrics come for free, and the agent needs no tooling of its own |
 | 4. [A rush fills the queue, and more baristas drain it](#4-a-rush-fills-the-queue-and-more-baristas-drain-it) | A rush fills the queue and fires an alert, and more baristas drain it | The app's own metrics drive real alerts through the proxy |
 | 5. [The espresso machine breaks, and an alert fires](#5-the-espresso-machine-breaks-and-an-alert-fires) | Espresso orders fail, and an error-rate alert fires | The metrics report a failure, rather than failing with it |
-| 6. [A deploy hands the path to the new version](#6-a-deploy-hands-the-path-to-the-new-version) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs | Rolling deploys keep metrics continuous, and a failed one gives the path back |
+| 6. [A deploy hands the path to the new version](#6-a-deploy-hands-the-path-to-the-new-version) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs, and 1.0's takes it back when the deploy is rolled back | Rolling deploys keep metrics continuous, and a failed one gives the path back |
 | 7. [The agent's admin endpoints, for debugging it](#7-the-agents-admin-endpoints-for-debugging-it) | `/ping`, `/version`, `/healthcheck`, `/threaddump`, and `/debug`, turned on from the environment | Tools for an agent that won't connect or scrape, with no rebuild |
 | 8. [The proxy goes away, and the shop keeps serving](#8-the-proxy-goes-away-and-the-shop-keeps-serving) | The shop keeps serving and its `/healthcheck` stays healthy while the proxy is down, and the agent reconnects | A proxy outage never becomes an app outage |
 | 9. [The secrets come from the environment](#9-the-secrets-come-from-the-environment) | The app's token and certificate, and the proxy's, come from environment variables rather than files | It fits platforms that pass secrets as environment variables |
 
 ## Guided Tour
 
-`make tour` walks through these nine parts one step at a time, about 23 minutes in all. To follow them here instead,
+`make tour` walks through these nine parts one step at a time, about 24 minutes in all. To follow them here instead,
 run the scenario commands from `demos/ktor`; most print what to watch. Leave about a minute between parts so the graphs
 catch up.
 
@@ -147,6 +147,13 @@ the proxy.
 
   The coffee shop has no `/metrics`, so it answers 404. The agent reads the app's registry in-process, so Prometheus
   scrapes the proxy at `/coffee_shop_metrics` and needs no password, port, or way into the app.
+- Read the code that embeds the agent, `installPrometheusAgent` in `app/src/main/kotlin/coffeeshop/PrometheusAgent.kt`.
+  It installs the Ktor plugin with the registry that Ktor's metrics and the shop's share, at `coffee_shop_metrics`. Its
+  `agent { }` block names the agent after the app's version, reads the proxy, the token, and the certificate from the
+  environment with `fromEnvironment()`, and serves the agent's own metrics with `agentMetricsAt()`. The plugin starts
+  the agent once the app has loaded, and stops it as the server stops; without `PROMETHEUS_PROXY`, the agent stays off.
+  [Where the Agent Is Configured](https://prometheus-proxy.com/ktor-demo/#where-the-agent-is-configured) walks through
+  it.
 - Open the proxy dashboard, <http://localhost:8394/screens#proxy>. One agent is connected, `coffee-shop-1.0`, named
   after the app's version, with two paths: the coffee shop's metrics, and the agent's own. It connected to the proxy
   over TLS.
@@ -223,20 +230,26 @@ The proxy and the agent are untouched: the metrics report the failure, they don'
 ### 6. A Deploy Hands the Path to the New Version
 
 ```bash
-./demo.sh deploy        # starts version 1.1 beside 1.0, then stops 1.0
-./demo.sh rollback      # puts 1.0 back, so the tour can be run again
+./demo.sh deploy          # starts version 1.1 beside 1.0, which keeps running
+./demo.sh rollback        # removes 1.1, as after a failed deploy: 1.0's agent takes the paths back
+./demo.sh finish-deploy   # deploys again, to the end: starts 1.1, then stops 1.0
+./demo.sh rollback        # puts 1.0 back, so the tour can be run again
 ```
 
 Version 1.1's agent registers the same paths with the same token, and the proxy gives each path to the newer
-registration; the command prints the proxy's log line. 1.0's agent, told so, stays connected without paths until its
-app stops, ready to take them back should 1.1 go away first, as a failed deploy's new version does.
-The coffee shop's page, at the same address, now reads Version 1.1: its load balancer sends requests to 1.0 while it
-runs and to 1.1 once it has stopped. On the proxy dashboard, `coffee-shop-1.1` has the paths, and in Grafana the graphs
-go on without a gap.
+registration and tells 1.0's agent, which logs a warning that `deploy` prints. 1.0 keeps running, and its agent stays
+connected without paths: its dashboard shows them as `retrying`, taken over by `coffee-shop-1.1`. On the proxy
+dashboard, `coffee-shop-1.1` has the paths, and in Grafana the graphs go on without a gap, since each version's
+customers order from inside their own app.
 
-Each version's agent has its own dashboard, inside its own app. 1.1's lists the two paths registered. Until 1.0
-stopped, its dashboard showed them as `retrying`, taken over by `coffee-shop-1.1`. 1.0's dashboard stops with its app,
-and answers again, starting over, after the rollback. 1.1's is at <http://localhost:8394/screens#agent-1-1>
+The first `rollback` removes 1.1, as a failed deploy's new version goes, and 1.0's agent takes the paths back within
+seconds, which it logs. `finish-deploy` then starts 1.1 again and stops 1.0, as the end of a deploy does: the coffee
+shop's page, at the same address, now reads Version 1.1, since its load balancer sends requests to 1.0 while it runs
+and to 1.1 once it has stopped. The last `rollback` starts 1.0, whose agent takes the paths from 1.1's, and removes 1.1.
+
+Each version's agent has its own dashboard, inside its own app. 1.1's lists the two paths registered, at
+<http://localhost:8394/screens#agent-1-1>. 1.0's stops with its app, and answers again, starting over, after the last
+rollback.
 
 ### 7. The Agent's Admin Endpoints, for Debugging It
 
@@ -349,7 +362,8 @@ and frees its resources.
 | `demo.sh baristas <count>` | Puts this many baristas on shift (1 to 12) | `POST /admin/baristas?count=<count>`: one sent home finishes the drink in hand |
 | `demo.sh calm` | Ends the rush, and keeps three baristas | `POST /admin/rush?on=false` and `/admin/baristas?count=3` |
 | `demo.sh break-machine` / `fix-machine` | Every espresso drink fails, or is served again | `POST /admin/machine?broken=true` / `false` |
-| `demo.sh deploy` / `rollback` | Deploys version 1.1 beside 1.0 and stops 1.0, or puts 1.0 back | Starts `coffee-shop-next` (compose profile `deploy`), whose agent takes the paths, then stops `coffee-shop`, and the load balancer sends the shop's requests to 1.1; `rollback` the other way round |
+| `demo.sh deploy` / `finish-deploy` | Starts version 1.1 beside 1.0, which keeps running, or stops 1.0 to finish the deploy, starting 1.1 first when none is under way | `deploy` starts `coffee-shop-next` (compose profile `deploy`), whose agent takes the paths; `finish-deploy` stops `coffee-shop`, and the load balancer sends the shop's requests to 1.1 |
+| `demo.sh rollback` | Puts 1.0 back, and removes 1.1 | During a deploy, removes `coffee-shop-next`, and 1.0's agent takes its paths back; after one, starts `coffee-shop`, whose agent takes them from 1.1's, then removes `coffee-shop-next` |
 | `demo.sh proxy-stop` / `proxy-start` | Stops or starts the proxy | `docker compose stop` / `start proxy`: the agent retries every 3 seconds until it's back |
 | `demo.sh debug` | Calls each of the agent's admin endpoints, and shows its `/debug` page | `curl` of `/ping`, `/version`, `/healthcheck`, `/threaddump`, and `/debug` on the agent's admin port, which the coffee shop's environment turns on |
 | `demo.sh secrets` | Shows where the secrets come from | The names of the app's and the proxy's variables, and the app's container's files |

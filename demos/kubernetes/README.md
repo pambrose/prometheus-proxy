@@ -106,6 +106,28 @@ every command, and puts back the context that was current when it creates a clus
 | `pp-target` / `monitoring` | `targets-sync` | Lists and watches the Services in `apps`, and writes each annotated `prometheus-proxy/path` into the agent's targets ConfigMap, `agent-targets` (`sync/targets_sync.py`). Part of the demo, not the product. |
 | `pp-target` / `apps` | `orders`, `payments`, `shipping` | The simulated services (`app/services_app.py`), one per pod, each behind a ClusterIP Service annotated `prometheus-proxy/path`. Traffic follows a 5-minute "day". |
 
+## The Helm Installs
+
+`make up` installs each chart with `helm upgrade --install`, and prints the command as it runs it. From
+`demos/kubernetes`, with the release the docs give:
+
+```bash
+helm --kube-context kind-pp-monitoring --namespace monitoring upgrade --install prometheus-proxy \
+    ../../charts/prometheus-proxy -f values/proxy.yaml --set-file config=config/proxy.conf \
+    --set-string image.tag=<release> --wait --timeout 5m
+helm --kube-context kind-pp-target --namespace monitoring upgrade --install prometheus-agent \
+    ../../charts/prometheus-agent -f values/agent.yaml --set-file config=config/agent.conf \
+    --set proxy.hostname=<pp-monitoring node's address>:<the proxy's gRPC NodePort> \
+    --set-string image.tag=<release> --wait --timeout 5m
+```
+
+The proxy chart's install also gives the proxy two `env` entries, the addresses its screens page opens the agent's
+dashboard and Prometheus at, and `make up-local` sets the image built from this checkout in place of a release's tag.
+`values/proxy.yaml` and `values/agent.yaml` explain each value they set. On a cloud cluster, the proxy's
+`agentService` is a LoadBalancer, the chart's default, the agent's `proxy.hostname` is its address, the agents' port
+takes TLS from a Secret (`tls.secretName`, in both charts), and the proxy's dashboard requires a login, its password
+in a Secret (`dashboard.login.existingSecret`). [Kubernetes](https://prometheus-proxy.com/kubernetes/) covers each.
+
 ## What This Demo Shows
 
 Each part of the guided tour, `make tour`, makes one point. A part's name links to its section under [Guided
@@ -136,7 +158,9 @@ These are the earlier demos' proxy and agent, now deployed with their Helm chart
 - Every Service in `pp-target` is ClusterIP: nothing in it can be reached from outside, and kind maps no port of it to
   the host but its API server's, for `kubectl`. The agent opened its connection to the proxy; nothing connected in.
 - `helm list` shows the proxy chart in `pp-monitoring` and the agent chart in `pp-target`: the charts the project
-  ships, given nothing but a values file and a config file each, and, for the agent, the proxy's address.
+  ships, given nothing but a values file and a config file each, and, for the agent, the proxy's address. `make up`
+  printed the two commands, which [The Helm Installs](#the-helm-installs) gives, and `values/proxy.yaml` and
+  `values/agent.yaml` hold what each chart was given.
 - Prometheus's config names no target in `pp-target`. Its one job asks the proxy's `/discovery` what to scrape.
 - Open the proxy dashboard in the screens page, <http://localhost:8294/screens#proxy>. One agent is connected, named
   for its pod, `prometheus-agent-<hash>-<id>`, the name `kubectl` shows, with four paths: its own metrics (source

@@ -25,6 +25,14 @@
   -->
 <configuration>
 
+    <!--
+      Sets java.util.logging's levels from this file's: the launchers send java.util.logging, which gRPC logs through,
+      to Logback, so a level set here for an io.grpc logger applies to it, and what it would drop is dropped at once.
+      -->
+    <contextListener class="ch.qos.logback.classic.jul.LevelChangePropagator">
+        <resetJUL>true</resetJUL>
+    </contextListener>
+
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
             <pattern>

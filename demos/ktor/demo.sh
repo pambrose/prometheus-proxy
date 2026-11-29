@@ -163,7 +163,8 @@ Scenarios:
   calm               End the rush and send the extra baristas home
   break-machine      Break the espresso machine, so every espresso drink fails
   fix-machine        Fix it
-  deploy             Deploy version 1.1 of the coffee shop beside 1.0, then stop 1.0
+  deploy             Start version 1.1 of the coffee shop beside 1.0, which keeps running
+  finish-deploy      Stop 1.0, so 1.1 serves the shop (starting 1.1 first if no deploy is under way)
   rollback           Put 1.0 back, and remove 1.1
   proxy-stop         Stop the proxy
   proxy-start        Start it again
@@ -223,23 +224,38 @@ wait_for_version() {
 # Whether a service's container is running, an on-demand one's included: running <service>
 running() { [[ -n "$("${COMPOSE[@]}" "${ON_DEMAND[@]}" ps --quiet --status running "$1" 2>/dev/null)" ]]; }
 
-# The proxy's log lines that match an extended regex, one a line, or nothing.
-proxy_lines() { "${COMPOSE[@]}" logs --no-log-prefix proxy 2>/dev/null | grep -E "$1" || true; }
+# A service's log lines that match an extended regex, one a line, or nothing: service_lines <service> <regex>
+service_lines() { "${COMPOSE[@]}" "${ON_DEMAND[@]}" logs --no-log-prefix "$1" 2>/dev/null | grep -E "$2" || true; }
 
 # How many lines some text has, not counting an empty one.
 count_lines() { grep -c . <<<"$1" || true; }
 
-# How many of the proxy's log lines match an extended regex.
-proxy_count() { count_lines "$(proxy_lines "$1")"; }
+# How many of a service's log lines match an extended regex: service_count <service> <regex>
+service_count() { count_lines "$(service_lines "$1" "$2")"; }
 
-# Whether more than $2 of the proxy's log lines match the extended regex $1, which it keeps in proxy_matches.
-proxy_logged_more() { proxy_matches="$(proxy_lines "$1")" && (($(count_lines "$proxy_matches") > $2)); }
+# Whether more than $3 of service $1's log lines match the extended regex $2, which it keeps in service_matches.
+service_logged_more() { service_matches="$(service_lines "$1" "$2")" && (($(count_lines "$service_matches") > $3)); }
 
-# Prints the proxy's latest log line matching an extended regex, once there are more than [after] of them, waiting up
-# to 30s; prints nothing if none comes. It reads the log once a second: proxy_said <regex> [after]
-proxy_said() {
-  wait_until 30 proxy_logged_more "$1" "${2:-0}" || return 0
-  printf '\033[36mThe proxy logged:\033[0m %s\n' "$(tail -1 <<<"$proxy_matches")"
+# Prints a service's latest log line matching an extended regex, after who logged it, once there are more than [after]
+# of them, waiting up to 30s; prints nothing if none comes. It reads the log once a second:
+# said <service> <who> <regex> [after]
+said() {
+  wait_until 30 service_logged_more "$1" "$3" "${4:-0}" || return 0
+  printf '\033[36m%s logged:\033[0m %s\n' "$2" "$(tail -1 <<<"$service_matches")"
+}
+
+# What 1.0's or 1.1's agent logs when the proxy tells it the other version's agent has taken the coffee shop's path,
+# and what it logs when it takes the path back.
+TAKEN_OVER="Proxy gave path /coffee_shop_metrics to "
+TOOK_BACK="Took back path /coffee_shop_metrics "
+
+# Starts version 1.1 beside 1.0, and prints the warning 1.0's agent logs once the proxy tells it 1.1's took its path.
+start_next() {
+  local taken
+  taken="$(service_count coffee-shop "$TAKEN_OVER")"
+  bold "Deploying version 1.1 beside version 1.0"
+  "${COMPOSE[@]}" --profile deploy up --detach --no-deps --wait coffee-shop-next
+  said coffee-shop "Version 1.0's agent" "$TAKEN_OVER" "$taken"
 }
 
 # Whether version $1 (x.y.z) is later than $2. bash 3.2, macOS's, has no sort -V everywhere, so field by field.
@@ -575,7 +591,7 @@ TOUR_PARTS=(
   "3 The coffee shop's metrics in Grafana"
   "2 A rush fills the queue, and more baristas drain it"
   "2 The espresso machine breaks, and an alert fires"
-  "3 A deploy hands the path to the new version"
+  "4 A deploy hands the path to the new version"
   "2 The agent's admin endpoints, for debugging it"
   "4 The proxy goes away, and the shop keeps serving"
   "2 The secrets come from the environment"
@@ -655,6 +671,14 @@ cmd_tour() {
       "served so far, and refreshes every two seconds."
     step "Look for the coffee shop's /metrics, then read its metrics through the proxy." \
       -- peek
+    instruct "Read the code that embeds the agent: demos/ktor/app/src/main/kotlin/coffeeshop/PrometheusAgent.kt" \
+      "installPrometheusAgent installs the Ktor plugin, install(PrometheusProxyAgent), which serves the registry that" \
+      "Ktor's metrics and the shop's share at the proxy's /coffee_shop_metrics. Its agent { } block names the agent" \
+      "after the app's version, reads the proxy, the token, and the certificate from the environment with" \
+      "fromEnvironment(), and serves the agent's own metrics at /coffee_shop_agent_metrics with agentMetricsAt(). The" \
+      "plugin starts the agent once the app has loaded, and stops it as the server stops. Without PROMETHEUS_PROXY," \
+      "the agent stays off, and the shop serves either way. Where the Agent Is Configured, on the demo's page, walks" \
+      "through it: ${PAGE_URL}#where-the-agent-is-configured"
     instruct "Open the proxy dashboard: ${SCREENS_URL}#proxy" \
       "Its Agents view lists one agent, coffee-shop-1.0, named after the app's version, with two paths: the coffee" \
       "shop's metrics, and the agent's own. The agent connected to the proxy over TLS, and registered them. The" \
@@ -724,18 +748,20 @@ cmd_tour() {
     put_back "fix the machine, once CoffeeShopErrors has fired" fix-machine
   fi
 
-  if part 6 "A deploy starts the new version beside the old one, then stops the old. Each runs its own agent," \
-    "which registers the same path. Here you deploy version 1.1, and watch the path move to it with no gap in the" \
-    "metrics."; then
-    step "Deploy version 1.1, and watch the version the shop answers from on its status page, and the agents on the" \
-      "proxy dashboard's Agents view; Grafana's tab shows the graphs go on. Open the two side by side before you" \
-      "press Enter: ${SCREENS_URL}#coffee-shop+proxy" -- deploy
-    instruct "Open version 1.1's agent dashboard, its tab green now: ${SCREENS_URL}#agent-1-1" \
-      "Each version's agent serves its own dashboard, from inside its own app. 1.1's lists the two paths registered," \
-      "with Prometheus's scrapes arriving, and its Activity view shows it connecting and registering them. 1.0's" \
-      "stopped with its app. Until then, it showed the paths as retrying, taken over by coffee-shop-1.1: the proxy" \
-      "tells an agent when it gives one of its paths to another, and the agent takes the path back if the other" \
-      "goes away first, as a failed deploy's new version does."
+  if part 6 "A rolling deploy starts the new version beside the old one, then stops the old. Each runs its own" \
+    "agent, which registers the same path. Here you deploy version 1.1 and watch the path move to it with no gap in" \
+    "the metrics, roll the deploy back, as after a failure, and watch the path come back, then deploy to the end."; then
+    step "Deploy version 1.1 beside 1.0, and watch the agents on the proxy dashboard's Agents view, beside the" \
+      "version the shop answers from on its status page. Open the two side by side before you press Enter:" \
+      "${SCREENS_URL}#coffee-shop+proxy" -- deploy
+    instruct "Open 1.0's agent dashboard: ${SCREENS_URL}#agent" \
+      "Its Paths view shows both paths as retrying, taken over by coffee-shop-1.1: the proxy tells an agent when it" \
+      "gives one of its paths to another, and the agent takes the path back if the other goes away first. 1.1's" \
+      "dashboard, its tab green now, lists them registered: ${SCREENS_URL}#agent-1-1"
+    step "Roll the deploy back, as you would if 1.1 misbehaved, and watch 1.0's agent dashboard take the paths back" \
+      "within seconds." -- rollback
+    step "Deploy again, to the end this time: 1.1 starts, then 1.0 stops, and the status page reads Version 1.1 at" \
+      "the same address: ${SCREENS_URL}#coffee-shop+proxy" -- finish-deploy
     put_back "put version 1.0 back, so the tour can be run again" rollback
   fi
 
@@ -901,7 +927,6 @@ main() {
     point "The failed orders stop, 'Espresso' turns green, and CoffeeShopErrors resolves."
     ;;
   deploy)
-    local overwrites next_ran=0
     if ! running coffee-shop; then
       if running coffee-shop-next; then
         bold "Version 1.1 already serves the shop, and version 1.0 has stopped: there's nothing to deploy"
@@ -912,41 +937,63 @@ main() {
       fi
       return 0
     fi
-    running coffee-shop-next && next_ran=1
-    overwrites="$(proxy_count "Overwriting path /coffee_shop_metrics")"
-    bold "Deploying version 1.1 beside version 1.0"
-    "${COMPOSE[@]}" --profile deploy up --detach --no-deps --wait coffee-shop-next
-    # A 1.1 that starts now takes the paths from 1.0's agent, which the proxy logs; one already running has them.
-    if ((!next_ran)); then
-      proxy_said "Overwriting path /coffee_shop_metrics" "$overwrites"
+    if running coffee-shop-next; then
+      bold "Version 1.1 already runs beside version 1.0, with its paths: the deploy is under way"
+      follow_up "To finish it, stopping 1.0, run" "$0 finish-deploy"
+      follow_up "To roll it back, removing 1.1, run" "$0 rollback"
+      return 0
     fi
+    start_next
+    bold "Version 1.1 runs beside version 1.0, and has taken its paths"
+    how_it_works "This starts coffee-shop-next, version 1.1 of the same image, which the compose file keeps in a" \
+      "profile of its own, deploy. Its agent registers the same paths as 1.0's, with the same token, and the proxy" \
+      "gives each path to the newer registration and tells 1.0's agent, which logged the warning above. 1.0 keeps" \
+      "running, as it would while a rolling deploy checks the new version, and its agent stays connected, ready to" \
+      "take the paths back should 1.1 go away. The load balancer in front of the shop, its one address, sends" \
+      "requests to 1.0 while it runs."
+    watch_for
+    point "On the proxy dashboard's Agents view, coffee-shop-1.1 has the two paths, and coffee-shop-1.0, still" \
+      "connected, has none: ${SCREENS_URL}#proxy"
+    point "1.0's agent dashboard shows both paths as retrying, taken over by coffee-shop-1.1, and its Activity view" \
+      "says the proxy gave them away: ${SCREENS_URL}#agent"
+    point "Version 1.1's agent has a dashboard of its own, inside its app, which lists the two paths registered:" \
+      "${SCREENS_URL}#agent-1-1"
+    point "The coffee shop's page still reads Version 1.0, since the load balancer sends its requests to 1.0 while" \
+      "it runs. Each version's customers order from inside their own app, so in Grafana the graphs go on without a" \
+      "gap, now from 1.1's metrics."
+    follow_up "To finish the deploy, stopping 1.0, run" "$0 finish-deploy"
+    follow_up "To roll it back, as after a failed deploy, run" "$0 rollback"
+    ;;
+  finish-deploy)
+    if ! running coffee-shop; then
+      if running coffee-shop-next; then
+        bold "Version 1.1 already serves the shop, and version 1.0 has stopped: the deploy is finished"
+        follow_up "To put 1.0 back, run" "$0 rollback"
+      else
+        bold "Neither version of the coffee shop is running, so there's no deploy to finish"
+        follow_up "To start version 1.0 again, run" "$0 rollback"
+      fi
+      return 0
+    fi
+    running coffee-shop-next || start_next
     "${COMPOSE[@]}" stop coffee-shop
     wait_for_version 1.1
     bold "Version 1.1 serves the shop and its paths, and version 1.0 has stopped"
-    how_it_works "This starts coffee-shop-next, version 1.1 of the same image, which the compose file keeps in a" \
-      "profile of its own, deploy. Its agent registers the same paths as 1.0's, with the same token, and the proxy" \
-      "gives each path to the newer registration, as the log line above shows, and tells 1.0's agent. That agent" \
-      "stays connected without paths, ready to take them back should 1.1 go away, until its app stops, which this" \
-      "then does, as the end of a rolling deploy would. The load balancer in front of the shop, its one address," \
-      "sends requests to 1.0 while it runs, and to 1.1 once it has stopped."
+    how_it_works "This stops coffee-shop, as the end of a rolling deploy does, once coffee-shop-next runs, and starts" \
+      "coffee-shop-next first when no deploy was under way. 1.0's agent stops with its app, and the load balancer" \
+      "sends the shop's requests to 1.1 once 1.0 has stopped."
     watch_for
     point "1.1 is a new process, so its counts start from zero, and its queue, baristas, and machine are as the shop" \
       "opened: the knobs now act on it. The coffee shop's page, at the same address, now reads Version 1.1:" \
       "${SCREENS_URL}#coffee-shop"
-    point "On the proxy dashboard's Agents view, coffee-shop-1.1 has the two paths, and coffee-shop-1.0 goes once it" \
-      "stops."
-    point "Version 1.1's agent has a dashboard of its own, inside its app, which lists the two paths registered:" \
-      "${SCREENS_URL}#agent-1-1"
-    point "The proxy told 1.0's agent it gave the paths to 1.1: until 1.0 stopped, its dashboard showed them as" \
-      "retrying, taken over by coffee-shop-1.1. Had 1.1 stopped first, as a failed deploy's does, 1.0's agent would" \
-      "have taken them back within seconds. Its dashboard stopped with its app, and answers again after a rollback:" \
-      "${SCREENS_URL}#agent"
+    point "On the proxy dashboard's Agents view, coffee-shop-1.0 goes, and coffee-shop-1.1 keeps the two paths."
+    point "1.0's agent dashboard stopped with its app, and answers again after a rollback: ${SCREENS_URL}#agent"
     point "In Grafana, the graphs go on without a gap: Prometheus scraped the path through 1.0's agent, then 1.1's," \
       "and rate() takes the counters starting again in its stride."
     follow_up "To put 1.0 back, run" "$0 rollback"
     ;;
   rollback)
-    local overwrites old_ran=0 next_ran=0
+    local taken old_ran=0 next_ran=0
     running coffee-shop && old_ran=1
     running coffee-shop-next && next_ran=1
     if ((old_ran && !next_ran)); then
@@ -954,16 +1001,33 @@ main() {
       follow_up "To deploy version 1.1, run" "$0 deploy"
       return 0
     fi
-    overwrites="$(proxy_count "Overwriting path /coffee_shop_metrics")"
+    if ((old_ran)); then
+      # A deploy under way: once 1.1 has gone, 1.0's agent takes its paths back, which it logs.
+      taken="$(service_count coffee-shop "$TOOK_BACK")"
+      "${COMPOSE[@]}" --profile deploy rm --stop --force coffee-shop-next
+      said coffee-shop "Version 1.0's agent" "$TOOK_BACK" "$taken"
+      wait_for_version 1.0
+      bold "Version 1.1 is removed, and version 1.0's agent has taken its paths back"
+      how_it_works "This stops and removes coffee-shop-next, as a deploy whose new version fails is rolled back. Its" \
+        "agent disconnects, the proxy tells 1.0's agent the paths are free, and that agent registers them again," \
+        "with nothing restarted. 1.0 served the shop's requests throughout."
+      watch_for
+      point "1.0's agent dashboard shows the two paths registered again, and its Activity view has them registered" \
+        "once more after the takeover: ${SCREENS_URL}#agent"
+      point "On the proxy dashboard's Agents view, coffee-shop-1.0 has the paths again, and coffee-shop-1.1 is gone."
+      point "1.0 never stopped, so its counts carry on, and Grafana's graphs go on through the change back."
+      return 0
+    fi
+    # 1.1 alone, after a finished deploy: 1.0, started again, takes the paths from 1.1's agent, which logs it.
+    taken="$(service_count coffee-shop-next "$TAKEN_OVER")"
     "${COMPOSE[@]}" up --detach --no-deps --wait coffee-shop
-    # Only a 1.0 that starts while 1.1 runs takes the paths from 1.1's agent, which the proxy logs.
-    if ((!old_ran && next_ran)); then
-      proxy_said "Overwriting path /coffee_shop_metrics" "$overwrites"
+    if ((next_ran)); then
+      said coffee-shop-next "Version 1.1's agent" "$TAKEN_OVER" "$taken"
     fi
     "${COMPOSE[@]}" --profile deploy rm --stop --force coffee-shop-next
     wait_for_version 1.0
     bold "Version 1.0 serves the shop and its paths again, and version 1.1 is removed"
-    how_it_works "This starts coffee-shop again, whose agent takes the paths back the same way, then stops and" \
+    how_it_works "This starts coffee-shop again, whose agent takes the paths from 1.1's the same way, then stops and" \
       "removes coffee-shop-next. The load balancer sends requests to 1.0 again as soon as it answers."
     watch_for
     point "The coffee shop's page reads Version 1.0 again, starting from zero."
@@ -1060,7 +1124,7 @@ main() {
       "cloud platform they're the service's variables."
     watch_for
     point "The proxy logs only whether each PEM setting is set, never its value, as the line below shows."
-    proxy_said "privateKeyPem: \(set\)"
+    said proxy "The proxy" "privateKeyPem: \(set\)"
     ;;
   "" | help | -h | --help) usage ;;
   *)

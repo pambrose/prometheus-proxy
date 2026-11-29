@@ -92,7 +92,8 @@ An agent serves its metrics on its metrics port, at its proxy path, or both:
 | An embedded agent's      | Everything in its JVM's default registry, the app's metrics too, when they're kept there       | Its own `agent_*` series alone: the app's path carries the JVM's                            |
 
 Prometheus, outside the firewall, can read only the proxy path, so an agent that serves its metrics only to it needs no
-port. The port is for something inside the firewall:
+port, as the [Plain Kotlin Demo](plain-kotlin-demo.md#its-metrics-and-its-agents)'s agents do. The port is for
+something inside the firewall:
 
 - **A scraper on the agent's own network,** such as a Prometheus, Grafana Alloy, or an OpenTelemetry Collector there,
   which reads the agent whether or not it reaches the proxy.

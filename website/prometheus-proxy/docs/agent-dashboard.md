@@ -32,6 +32,16 @@ The agent's own dashboard shows those. It runs on the agent, on a port of its ow
     It listens on all interfaces by default, and without a login the agent logs a warning at startup when it does. Set
     `agent.dashboard.host` (or `--dashboard_host`) to `127.0.0.1` to keep it on the agent's host.
 
+!!! tip "See it running"
+
+    Five demos turn it on. The
+    [Basics Demo](basics-demo.md#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy) shows a refused path
+    and a lost proxy, and Scrape now, and the [Network Demo](network-demo.md#what-this-demo-shows) the proxies an
+    agent fails over between. The
+    [Kubernetes Demo](kubernetes-demo.md#the-agents-own-dashboard-reached-with-kubectl-port-forward) reaches it with
+    `kubectl port-forward`, and the [Ktor Demo](ktor-demo.md#the-app-and-its-agent) and the
+    [Spring Boot Demo](spring-boot-demo.md#the-agents-dashboard) serve it from inside an app.
+
 ## Enabling It
 
 === "Config file"

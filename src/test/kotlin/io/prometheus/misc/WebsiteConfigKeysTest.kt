@@ -198,10 +198,14 @@ class WebsiteConfigKeysTest : StringSpec() {
     // config in.
     private val NOT_KEYS = setOf("agent.conf")
 
-    // Spans shaped like a key that aren't one, on the page named. Getting Started's Helm tab sets the prometheus-agent
-    // chart's proxy.hostname value (charts/prometheus-agent/values.yaml), which the chart passes to the agent as
-    // PROXY_HOSTNAME; the agent's own key is agent.proxy.hostname.
-    private val NOT_KEYS_ON_PAGE = mapOf("getting-started.md" to setOf("proxy.hostname"))
+    // Spans shaped like a key that aren't one, on the page named. Getting Started's Helm tab and the Kubernetes Demo's
+    // Helm installs set the prometheus-agent chart's proxy.hostname value (charts/prometheus-agent/values.yaml), which
+    // the chart passes to the agent as PROXY_HOSTNAME; the agent's own key is agent.proxy.hostname.
+    private val NOT_KEYS_ON_PAGE =
+      mapOf(
+        "getting-started.md" to setOf("proxy.hostname"),
+        "kubernetes-demo.md" to setOf("proxy.hostname"),
+      )
 
     // Keys whose documented default on the page named is the effective one rather than the declared one: an empty
     // logLevel leaves the level the standalone proxy and agent's logback.xml sets, info, which the CLI reference gives.

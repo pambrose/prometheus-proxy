@@ -265,6 +265,9 @@ backlog means agents can't keep up. See [Performance Tuning](advanced.md#perform
   they won't flood INFO on a busy proxy.
 - Use `logLevel = "trace"` for the most verbose output; the legacy `"all"` level was removed
   and now fails fast at startup.
+- gRPC's own log lines come out through Logback with the rest, so a config named with
+  `-Dlogback.configurationFile` sets their levels too, such as `<logger name="io.grpc.netty" level="WARN"/>` to
+  quiet the INFO line and stack trace that a stray connection to the agent port logs.
 
 ## Shutdown
 
@@ -278,3 +281,6 @@ backlog means agents can't keep up. See [Performance Tuning](advanced.md#perform
   shutdown isn't left waiting on the agent: once it's up, `shutdown()` returns, with a warning, and
   the agent goes on stopping on its own. The Ktor plugin and the Spring Boot starter take it as
   their `stop-timeout`, 30 seconds by default.
+- The [Spring Boot Demo](spring-boot-demo.md#a-graceful-shutdown) stops its agent before Tomcat's graceful shutdown
+  begins, and the [Plain Kotlin Demo](plain-kotlin-demo.md#scaling-out-and-in) finishes a worker's order on SIGTERM,
+  then stops its agent.
