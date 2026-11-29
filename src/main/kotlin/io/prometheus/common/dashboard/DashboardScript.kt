@@ -16,7 +16,6 @@
 
 package io.prometheus.common.dashboard
 
-import io.prometheus.common.dashboard.DashboardPage.ANNOUNCER_ID
 import io.prometheus.common.dashboard.DashboardPage.COLUMN_GUIDE_ID
 import io.prometheus.common.dashboard.DashboardPage.COLUMN_GUIDE_TOGGLE_ID
 import io.prometheus.common.dashboard.DashboardPage.COPY_ATTR
@@ -37,7 +36,6 @@ import io.prometheus.common.dashboard.DashboardPage.SCRAPE_URL_ATTR
 import io.prometheus.common.dashboard.DashboardPage.STATUS_ID
 import io.prometheus.common.dashboard.DashboardPage.TITLE_ATTR
 import io.prometheus.common.dashboard.DashboardPage.VIEW_ATTR
-import io.prometheus.common.dashboard.DashboardPage.THEME_BUTTON_ID
 
 /**
  * A dashboard page's one script, which each dashboard's renderer inlines. Apart from the renderers so each stays a size
@@ -69,15 +67,16 @@ internal class DashboardScript(
    * htmx.
    */
   val js =
-    """
+    ThemeScript.JS + "\n" +
+      """
     (function () {
       // htmx 4 runs the inline scripts of content it swaps in, and every back or forward navigation
       // refetches the page and swaps it into <body>, so this script runs again on each one. The body, its
       // listeners, and the socket all survive that swap, so a second run would only stack another set of
       // listeners, and one announce per navigation would become two, then three. A second run only names the theme
-      // button the swap brought, served with a bare name (showTheme, below), which no push redraws.
+      // button the swap brought, through the bar's showTheme, which no push redraws.
       if (window.__${subject}UiInit) { window.__${subject}UiInit(); return; }
-      window.__${subject}UiInit = showTheme;
+      window.__${subject}UiInit = window.dashboardBar.showTheme;
       // The dashboard's base, from the socket's URL. The page's route is what follows it: matched there, rather than by
       // the URL's last segment, a base or a selected row's id named like a view can't be taken for that view.
       var base = (document.body.getAttribute('hx-ws:connect') || '').replace(/\/events$/, '');
@@ -142,13 +141,11 @@ internal class DashboardScript(
       // announcing every pushed counter would make the region unusable.
       var wasDown = false;
       function announceConn(up) {
-        var region = document.getElementById('$ANNOUNCER_ID');
-        if (!region) return;
         // Only transitions are news. Every failed retry closes the socket again, and rewriting the region on
         // each one would re-announce the outage every couple of seconds for as long as it lasts. Nothing to
         // say about the first successful connect either; only a recovery from a real outage.
-        if (!up && !wasDown) region.textContent = 'Connection to the $subject lost. Reconnecting.';
-        else if (up && wasDown) region.textContent = 'Connection to the $subject restored.';
+        if (!up && !wasDown) window.dashboardBar.say('Connection to the $subject lost. Reconnecting.');
+        else if (up && wasDown) window.dashboardBar.say('Connection to the $subject restored.');
       }
       function connected(up) {
         document.body.classList.toggle('ws-down', !up);
@@ -290,7 +287,7 @@ internal class DashboardScript(
         var table = document.querySelector('[$MATCH_COUNT_ATTR]');
         if (!countDue || !bar || !table || Number(bar.getAttribute('$VIEW_ATTR')) < countDue) return;
         countDue = 0;
-        say(table.getAttribute('$MATCH_COUNT_ATTR') + '.');
+        window.dashboardBar.say(table.getAttribute('$MATCH_COUNT_ATTR') + '.');
       }
       document.body.addEventListener('htmx:ws:after:message:incoming', function () {
         applyMark();
@@ -328,10 +325,10 @@ internal class DashboardScript(
         var what = path ? 'Proxy URL' : 'Target URL';
         writeClipboard(path ? proxyUrl(path) : btn.getAttribute('$COPY_ATTR')).then(function () {
           showMark(id, 'copied');
-          say(what + ' copied.');
+          window.dashboardBar.say(what + ' copied.');
         }, function () {
           showMark(id, 'copy-failed');
-          say('Could not copy the ' + what.toLowerCase() + '.');
+          window.dashboardBar.say('Could not copy the ' + what.toLowerCase() + '.');
         });
       }
       // Scrape now: a path's Scrape button has the server scrape it at once, and the result shows in the panel above the
@@ -377,7 +374,7 @@ internal class DashboardScript(
         var result = scrapeResultOf(response, body);
         if (result) {
           panel.replaceChildren(result);
-          say(result.querySelector('[$SAY_ATTR]').getAttribute('$SAY_ATTR'));
+          window.dashboardBar.say(result.querySelector('[$SAY_ATTR]').getAttribute('$SAY_ATTR'));
           return;
         }
         var plain = /^text\/plain/i.test(response.headers.get('Content-Type') || '');
@@ -397,7 +394,7 @@ internal class DashboardScript(
       }
       function refuseScrape(panel, path, reason) {
         showScrapeNotice(panel, path, true, reason);
-        say('Not scraped: /' + path + ', ' + reason + '.');
+        window.dashboardBar.say('Not scraped: /' + path + ', ' + reason + '.');
       }
       // A heading of the script's own, laid out as a result's (ScrapeNowHtml), "not scraped" first for a refusal, with
       // the result's close button; built as text, so nothing an answer holds reaches the page as markup.
@@ -447,11 +444,8 @@ internal class DashboardScript(
         var toggle = document.getElementById('$COLUMN_GUIDE_TOGGLE_ID');
         if (toggle) toggle.focus();
       }
-      // The theme button and the live region's say, which every page with the bar shares (see ThemeScript).
-      ${ThemeScript.indented("      ")}
-      // One listener on <body> for every button in the table, the result panel, the column guide, and the theme button:
-      // the push loop replaces the table every frame, and a back or forward the theme button, so a button's own
-      // listener would last one frame.
+      // One listener on <body> for every button in the table, the result panel, and the column guide:
+      // the push loop replaces the table every frame, so a button's own listener would last one frame.
       document.body.addEventListener('click', function (evt) {
         if (!evt.target.closest) return;
         var copy = evt.target.closest('button.copy');
@@ -461,7 +455,6 @@ internal class DashboardScript(
         if (copy) copyFrom(copy);
         else if (scrape) scrapeNow(scrape);
         else if (evt.target.closest('#$COLUMN_GUIDE_TOGGLE_ID')) showGuide(!guideOpen());
-        else if (evt.target.closest('#$THEME_BUTTON_ID')) cycleTheme();
         else if (panel && evt.target.closest('button.close')) closeScrapeResult(panel);
         else if (guide && evt.target.closest('button.close')) closeGuide();
       });

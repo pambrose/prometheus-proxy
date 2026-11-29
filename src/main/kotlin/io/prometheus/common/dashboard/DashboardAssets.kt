@@ -1,0 +1,80 @@
+/*
+ * Copyright © 2026 Paul Ambrose
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.prometheus.common.dashboard
+
+import java.security.MessageDigest
+
+/**
+ * The dashboards' scripts, `.js` files on the classpath that the pages load as versioned assets. They are read once,
+ * and [VERSION], the first 12 hex characters of the SHA-256 of their bytes in [FILES] order, names the URLs they are
+ * served at ([DIR]), so a URL's content never changes and a browser may keep it for a year.
+ *
+ * The members are declared in initialization order: each reads the ones before it.
+ */
+internal object DashboardAssets {
+  /** The scripts, by file name, in the order [VERSION] hashes them. */
+  val FILES: List<String> = listOf("bar.js")
+
+  private val loaded: Map<String, ByteArray> =
+    load(FILES) { file ->
+      DashboardAssets::class.java.classLoader.getResourceAsStream("$RESOURCE_DIR/$file")?.use { it.readBytes() }
+    }
+
+  /** What the scripts' URLs carry, so a changed script is a new URL. */
+  val VERSION: String = versionOf(FILES.map { it to loaded.getValue(it) })
+
+  /** The path, under a dashboard's base, that serves [FILES]. */
+  val DIR: String = "assets/app/$VERSION"
+
+  /** A script's bytes, or null for a name that isn't one of [FILES]. */
+  fun bytes(file: String): ByteArray? = loaded[file]
+
+  /** A script's text. */
+  fun text(file: String): String = String(loaded.getValue(file), Charsets.UTF_8)
+
+  /** The URL of [file] under [routeBase], which is empty for a dashboard mounted at the root. */
+  fun url(
+    routeBase: String,
+    file: String,
+  ): String {
+    require(file in loaded) { "Unknown dashboard script: $file" }
+    return "$routeBase/$DIR/$file"
+  }
+
+  /**
+   * The version of [files], in order. Each file's name and length are hashed before its bytes, so bytes moved across
+   * a file boundary change it too.
+   */
+  internal fun versionOf(files: List<Pair<String, ByteArray>>): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    files.forEach { (name, bytes) ->
+      digest.update("$name:${bytes.size}:".toByteArray(Charsets.UTF_8))
+      digest.update(bytes)
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }.take(VERSION_LENGTH)
+  }
+
+  /** Each of [names] read with [read] once, failing naming one that [read] finds nothing for. */
+  internal fun load(
+    names: List<String>,
+    read: (String) -> ByteArray?,
+  ): Map<String, ByteArray> =
+    names.associateWith { name -> checkNotNull(read(name)) { "Dashboard script not on the classpath: $name" } }
+
+  private const val RESOURCE_DIR = "io/prometheus/dashboard"
+  private const val VERSION_LENGTH = 12
+}

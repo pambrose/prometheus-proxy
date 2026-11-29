@@ -28,6 +28,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.http.content.CachingOptions
 import io.ktor.http.encodeURLParameter
+import io.ktor.http.withCharset
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.application.createRouteScopedPlugin
@@ -800,6 +801,15 @@ internal class DashboardServer<V : Any, S : Any>(
         call.respondText("Not found", ContentType.Text.Plain, HttpStatusCode.NotFound)
       else
         call.respondBytes(bytes, ContentType.Application.JavaScript, HttpStatusCode.OK)
+    }
+
+    // The dashboards' own scripts, at their version, the same way (DashboardAssets).
+    get("$routeBase/${DashboardAssets.DIR}/{file}") {
+      val bytes = call.parameters["file"]?.let(DashboardAssets::bytes)
+      if (bytes == null)
+        call.respondText("Not found", ContentType.Text.Plain, HttpStatusCode.NotFound)
+      else
+        call.respondBytes(bytes, ContentType.Application.JavaScript.withCharset(Charsets.UTF_8), HttpStatusCode.OK)
     }
 
     // The site's brand marks, the same way. An SVG is a document that can run script, so one opened directly runs

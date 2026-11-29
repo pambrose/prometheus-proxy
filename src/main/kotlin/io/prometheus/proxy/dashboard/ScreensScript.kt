@@ -17,7 +17,6 @@
 package io.prometheus.proxy.dashboard
 
 import io.prometheus.common.dashboard.DashboardScript.Companion.SCREENS_SHOWN
-import io.prometheus.common.dashboard.DashboardPage.THEME_BUTTON_ID
 import io.prometheus.common.dashboard.ThemeScript
 import io.prometheus.proxy.dashboard.Screen.Companion.AGENT_ID_PREFIX
 import io.prometheus.proxy.dashboard.Screen.Companion.ALL_ID
@@ -75,7 +74,8 @@ internal object ScreensScript {
 
   /** The script. */
   val JS =
-    """
+    ThemeScript.JS + "\n" +
+      """
     (function () {
       var HANDOFF_WAIT_MILLIS = $HANDOFF_WAIT_MILLIS;
       var PROBE_INTERVAL_MILLIS = $PROBE_INTERVAL_MILLIS;
@@ -121,9 +121,6 @@ internal object ScreensScript {
       var moreWidth = 0;
       var moreCount = more.querySelector('.count');
       var moreDown = more.querySelector('.crit');
-
-      // The theme button and the live region's say, which every page with the bar shares (see ThemeScript).
-      ${ThemeScript.indented("      ")}
 
       // The elements under root that selector matches, by their screen's id.
       function byScreen(root, selector) {
@@ -440,8 +437,7 @@ internal object ScreensScript {
         if (!evt.target.closest) return;
         var layoutButton = evt.target.closest('.layouts button');
         var bar = evt.target.closest('.pane-bar');
-        if (evt.target.closest('#$THEME_BUTTON_ID')) cycleTheme();
-        else if (layoutButton) setLayout(layoutButton.getAttribute('data-layout'));
+        if (layoutButton) setLayout(layoutButton.getAttribute('data-layout'));
         else if (evt.target.closest('#$HANDOFF_ID button')) becomeThePage();
         else if (bar && layout === 'all' && !evt.target.closest('a, select'))
           select(bar.closest('.pane').getAttribute('data-screen'));

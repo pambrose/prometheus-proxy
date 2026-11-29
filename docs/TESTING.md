@@ -1006,6 +1006,10 @@ Three support helpers also live here (not test classes themselves):
   which a request restarts, and a check that isn't a request doesn't; 7 days after it began however recently used;
   ended by removal, which says whether there was one; the least recently used dropped past the cap, a check that isn't
   a request leaving a session's place in line; and an expired one forgotten
+- **DashboardAssetsTest** (`dashboard/`) — the dashboards' scripts: each of `FILES` loads from the classpath, the
+  version is a 12-character hash prefix that changes with any script's bytes, moved across a file boundary too, an
+  unknown script has no bytes and no url, a missing one fails the load naming it, a url sits under the base or at the
+  root, and `bar.js` guards a second run and owns the theme button's click
 - **DashboardThemeTest** (`dashboard/`) — the dashboards' theme: a dark rule written for the system's dark preference
   unless the page is set to light and for a page set to dark, with a selector or at `:root`; the tokens' dark colours
   under both, and the browser's own widgets following the choice; every text colour (`--ink`, `--ink-2`, `--ink-3`,

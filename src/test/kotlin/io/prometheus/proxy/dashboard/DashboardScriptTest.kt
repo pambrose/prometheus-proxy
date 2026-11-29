@@ -23,12 +23,14 @@ import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
 import io.ktor.http.HttpStatusCode
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.ScrapeNowHtml
 import io.prometheus.common.dashboard.ScrapeNowResult
+import io.prometheus.common.dashboard.ThemeScript
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import io.prometheus.proxy.dashboard.DashboardFixtures.snapshot
 
@@ -186,7 +188,11 @@ class DashboardScriptTest : StringSpec() {
       val page = renderFullPage(snapshot())
       page.substringBefore("</head>") shouldContain DashboardPage.THEME_SCRIPT
       page shouldContain """<button type="button" class="theme" id="${DashboardPage.THEME_BUTTON_ID}""""
-      page shouldContain "else if (evt.target.closest('#${DashboardPage.THEME_BUTTON_ID}')) cycleTheme();"
+      // The bar's script, bar.js's text, comes before the page's own, which leaves the button's click to it.
+      script shouldStartWith ThemeScript.JS
+      script.removePrefix(ThemeScript.JS) shouldNotContain "cycleTheme"
+      script shouldContain "window.__proxyUiInit = window.dashboardBar.showTheme;"
+      script shouldContain "window.dashboardBar.say('Connection to the proxy lost. Reconnecting.')"
       // Light, dark, auto, and around again, from the theme in force.
       page shouldContain "var THEMES = ['light', 'dark', 'auto'];"
       page shouldContain "return THEMES[(THEMES.indexOf(t) + 1) % THEMES.length];"
@@ -320,8 +326,10 @@ class DashboardScriptTest : StringSpec() {
     // re-announce the outage every couple of seconds, so only the transition into it is announced.
     "the page should announce a lost connection once per outage" {
       val page = renderFullPage(snapshot())
-      page shouldContain "if (!up && !wasDown) region.textContent = 'Connection to the proxy lost. Reconnecting.'"
-      page shouldContain "else if (up && wasDown) region.textContent = 'Connection to the proxy restored.'"
+      page shouldContain
+        "if (!up && !wasDown) window.dashboardBar.say('Connection to the proxy lost. Reconnecting.');"
+      page shouldContain
+        "else if (up && wasDown) window.dashboardBar.say('Connection to the proxy restored.');"
     }
 
     // The table is replaced on every push, so a listener attached to a copy button would last one frame.
@@ -385,7 +393,7 @@ class DashboardScriptTest : StringSpec() {
     "the page script should run only once per document, a second run naming the theme button swapped in" {
       val page = renderFullPage(snapshot())
       page shouldContain "if (window.__proxyUiInit) { window.__proxyUiInit(); return; }"
-      page shouldContain "window.__proxyUiInit = showTheme;"
+      page shouldContain "window.__proxyUiInit = window.dashboardBar.showTheme;"
     }
 
     // The extension's default backoff doubles up to a minute and only resets on a successful open, so a

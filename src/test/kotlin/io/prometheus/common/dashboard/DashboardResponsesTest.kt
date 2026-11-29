@@ -25,6 +25,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotBeEmpty
 import io.kotest.matchers.string.shouldNotContain
@@ -40,6 +41,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -266,6 +268,30 @@ class DashboardResponsesTest : StringSpec() {
         // Without a login the pages say nothing of caching, and the versioned assets keep their year.
         responses.getValue("page").headers[HttpHeaders.CacheControl] shouldBe null
         responses.getValue("asset").headers[HttpHeaders.CacheControl].orEmpty() shouldContain "max-age=31536000"
+      }
+    }
+
+    // The dashboards' own scripts, at their version: a year's cache, in UTF-8, the file's bytes, and only those at the
+    // current version; with a login set, behind the page's session as htmx is.
+    "the dashboards' scripts should be served at their version, and nothing else under it" {
+      withServer(TestPorts.DASHBOARD_RESPONSES_CACHING_PORT) {
+        DashboardAssets.FILES.forEach { file ->
+          val response = get("/dashboard/${DashboardAssets.DIR}/$file")
+          response.status shouldBe HttpStatusCode.OK
+          response.headers[HttpHeaders.ContentType] shouldBe "application/javascript; charset=UTF-8"
+          response.headers.getAll(HttpHeaders.CacheControl) shouldBe listOf("max-age=31536000, public")
+          response.readRawBytes().toList() shouldBe DashboardAssets.bytes(file)!!.toList()
+        }
+        get("/dashboard/assets/app/000000000000/bar.js").status shouldBe HttpStatusCode.NotFound
+        get("/dashboard/${DashboardAssets.DIR}/nope.js").status shouldBe HttpStatusCode.NotFound
+      }
+    }
+
+    "with a login set, the dashboards' scripts should need the page's session" {
+      withServer(TestPorts.DASHBOARD_RESPONSES_CACHING_PORT, login = true) {
+        val path = "/dashboard/${DashboardAssets.DIR}/bar.js"
+        get(path).status shouldNotBe HttpStatusCode.OK
+        get(path) { basicAuth(USERNAME, PASSWORD) }.status shouldBe HttpStatusCode.OK
       }
     }
 

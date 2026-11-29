@@ -479,8 +479,11 @@ class ScreensScriptTest : StringSpec() {
     }
 
     "the theme button should work as it does on the dashboards" {
-      ThemeScript.JS.lines().map { it.trim() }.filter { it.isNotEmpty() }.filterNot { it in js } shouldBe emptyList()
-      js shouldContain "if (evt.target.closest('#${DashboardPage.THEME_BUTTON_ID}')) cycleTheme();"
+      // bar.js's text comes first, its own script after, which leaves the click to the bar.
+      js shouldStartWith ThemeScript.JS
+      val own = js.removePrefix(ThemeScript.JS)
+      own shouldNotContain "cycleTheme"
+      own shouldNotContain DashboardPage.THEME_BUTTON_ID
       js shouldNotContain "localStorage.getItem"
     }
   }
