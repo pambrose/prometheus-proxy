@@ -173,7 +173,7 @@ class ScreensHtmlTest : StringSpec() {
         attributeValues("a", "screen", "data-screen") shouldBe ids
         attributeValues("a", "entry", "data-screen") shouldBe ids
         attributeValues("section", "pane", "data-screen") shouldBe ids
-        attributeValues("a", "screen", "title").drop(3) shouldBe ["alpha", "beta"]
+        attributeValues("a", "screen", "title").drop(3) shouldBe ["alpha, through the proxy", "beta, through the proxy"]
         attributeValues("iframe", "frame", "data-url").drop(3) shouldBe
           ["/dashboard/agent-dashboard/LaunchA", "/dashboard/agent-dashboard/LaunchB"]
         attributeValues("iframe", "frame", "data-start").drop(3) shouldBe
@@ -194,6 +194,57 @@ class ScreensHtmlTest : StringSpec() {
         attributeValues("iframe", "frame", "data-url").last() shouldBe "/agent-dashboard/LaunchB"
         this shouldContain """data-agent-list="/agent-screens">"""
       }
+    }
+
+    // An agent shown through the proxy says so: the relay glyph before its name on its tab, its More menu entry, and
+    // its pane's bar, the words after its name for a screen reader, outside the name the search matches, its tooltip
+    // and frame title, and, in every pane's picker, its option in one group after the listed screens'. A listed screen,
+    // a hand-listed agent dashboard included, carries none of it.
+    "an agent's screen should carry the relay glyph and words, and the pickers group the agents" {
+      page(agents = agents, agentScreens = true).apply {
+        attributeValues("iframe", "frame", "title").drop(3) shouldBe
+          ["alpha, through the proxy", "beta, through the proxy"]
+        attributeValues("iframe", "frame", "title").take(3).filter { "through the proxy" in it } shouldBe emptyList()
+        Regex("""<span class="via" aria-hidden="true"></span>""").findAll(this).count() shouldBe 6
+        Regex("""<span class="sr-only">through the proxy</span>""").findAll(this).count() shouldBe 4
+        this shouldContain """<span class="name">alpha</span> <span class="sr-only">through the proxy</span>"""
+        val pickers = Regex("""<select aria-label="Screen in this pane">(.*?)</select>""").findAll(this).toList()
+        pickers.size shouldBe 5
+        pickers.forEach { picker ->
+          val group = picker.groupValues[1].substringAfter("<optgroup", missingDelimiterValue = "")
+          group shouldContain """ label="Through the proxy">"""
+          Regex("""value="([^"]*)"""").findAll(group).map { it.groupValues[1] }.toList() shouldBe
+            ["agent.LaunchA", "agent.LaunchB"]
+          group.substringAfter("</optgroup>") shouldBe ""
+        }
+      }
+      page().apply {
+        this shouldNotContain "class=\"via\""
+        this shouldNotContain "<optgroup"
+      }
+      // An agent's title is the agent's own, so it's escaped there too, words and all.
+      val hostile = AgentRelayRegistry.Tab(launch = "LaunchH", title = "<b>Ops \"A\"</b>", relayUp = true)
+      page(agents = [hostile], agentScreens = true).apply {
+        this shouldNotContain "<b>Ops"
+        Regex("""title="&lt;b&gt;Ops &quot;A&quot;&lt;/b&gt;, through the proxy"""").findAll(this).count() shouldBe 2
+        this shouldContain """<option value="agent.LaunchH">&lt;b&gt;Ops &quot;A&quot;&lt;/b&gt;</option>"""
+      }
+    }
+
+    // The glyph is a signal, a stroked mask in the tab icons' quiet ink, a step up on a hovered tab or entry, which
+    // keeps its width when the name beside it is cut, and in forced colours is painted in the system's text colour,
+    // since forced colours replace the mask's paint.
+    "the relay glyph should be the signal, painted as a mask, quiet, and kept in forced colours" {
+      val css = ScreensCss.CSS
+      val rule = css.substringAfter(".via {", missingDelimiterValue = "").substringBefore("}")
+      rule shouldContain "flex:none;"
+      rule shouldContain "background:var(--ink-3);"
+      rule shouldContain "-webkit-mask:var(--icon)"
+      rule shouldContain "data:image/svg+xml"
+      rule shouldContain "M5.2 5.7a4 4 0 0 0 0 5.6"
+      css shouldContain ".nav a.screen:hover .via, .menu a.entry:hover .via { background:var(--ink-2); }"
+      css.substringAfter("@media (forced-colors: active) {") shouldContain
+        ".via { forced-color-adjust:none; background:CanvasText; }"
     }
 
     // With agent screens off, the page has no agent list to ask for agents that connect.

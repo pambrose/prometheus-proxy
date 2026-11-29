@@ -17,6 +17,7 @@
 package io.prometheus.proxy.dashboard
 
 import io.prometheus.common.dashboard.DashboardCss
+import io.prometheus.common.dashboard.TAB_SVG
 import io.prometheus.proxy.dashboard.ScreensScript.FRAME_HEIGHT
 import io.prometheus.proxy.dashboard.ScreensScript.FRAME_WIDTH
 
@@ -26,6 +27,12 @@ import io.prometheus.proxy.dashboard.ScreensScript.FRAME_WIDTH
  * status dot stands where a view's icon would.
  */
 internal object ScreensCss {
+  // The relay glyph (ScreensHtml.RELAY_GLYPH_CLASS): a signal, its source and two arcs either side, drawn as the
+  // dashboards' tab icons are (TabIcon).
+  private const val RELAY_GLYPH =
+    "<svg $TAB_SVG><circle cx='8' cy='8.5' r='1.25'/>" +
+      "<path d='M5.2 5.7a4 4 0 0 0 0 5.6M10.8 5.7a4 4 0 0 1 0 5.6M3 3.5a7 7 0 0 0 0 10M13 3.5a7 7 0 0 1 0 10'/></svg>"
+
   /** The page's rules. Every colour is a token, and every dark rule goes through [DashboardCss.darkRule]. */
   val CSS =
     """
@@ -55,6 +62,14 @@ internal object ScreensCss {
     .menu a.entry::before { content:""; flex:none; }
     .nav a.screen.up::before, .menu a.entry.up::before { background:var(--ok); }
     .nav a.screen.down::before, .menu a.entry.down::before { background:var(--crit); }
+    /* An agent's screen shown through the proxy: a signal (RELAY_GLYPH) after the dot, before the name, on its tab, its
+       More menu entry, and its pane's bar, a mask in the tab icons' quiet ink, a step up on a hovered tab or entry.
+       It keeps its width when the name beside it is cut. */
+    .via { flex:none; width:14px; height:14px; margin-right:-2px; background:var(--ink-3);
+      --icon:url("data:image/svg+xml,$RELAY_GLYPH");
+      -webkit-mask:var(--icon) center/contain no-repeat; mask:var(--icon) center/contain no-repeat; }
+    .pane-bar .via { width:12px; height:12px; }
+    .nav a.screen:hover .via, .menu a.entry:hover .via { background:var(--ink-2); }
     /* A long name is cut, so one tab can't take the row; its tooltip gives it whole. */
     .nav a.screen .name { min-width:0; max-width:24ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     /* The right pane's screen in Split: a quieter line than the current tab's accent. */
@@ -93,6 +108,9 @@ internal object ScreensCss {
       .menu a.entry:focus-visible { outline-color:Highlight; }
       .menu a.entry.on { color:CanvasText; }
       .menu a.entry.second { box-shadow:inset 2px 0 0 CanvasText; }
+      /* Forced colours replace the mask's paint, so the relay glyph takes the system's text colour, hovered too. */
+      .via { forced-color-adjust:none; background:CanvasText; }
+      .nav a.screen:hover .via, .menu a.entry:hover .via { background:CanvasText; }
     }
     /* One, Split, or All: a segmented control, quiet as the bar's end is, the layout in force on the surface-2 ground. */
     .layouts { display:flex; flex:none; margin:0 0 6px auto; }
