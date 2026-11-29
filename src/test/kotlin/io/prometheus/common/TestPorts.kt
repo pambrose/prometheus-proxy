@@ -269,6 +269,10 @@ object TestPorts {
   const val AGENT_RELAY_HTTP_PORT = 9769
   const val AGENT_RELAY_DASHBOARD_PORT = 9770
 
+  // ProxyRelayPagesTest: a relayed agent's pages on the proxy's dashboard (the agent's gRPC is in-process).
+  const val RELAY_PAGES_HTTP_PORT = 9771
+  const val RELAY_PAGES_DASHBOARD_PORT = 9772
+
   // AgentMetricsProxyPathTest: a standalone agent's own metrics, served through the proxy with no metrics port.
   const val METRICS_PROXY_PATH_HTTP_PORT = 9760
   const val METRICS_PROXY_PATH_GRPC_PORT = 9761

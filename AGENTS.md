@@ -291,6 +291,17 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   or INFO, never a DEBUG repeat, and whose changes wake the push loop). `DashboardPage`, `DashboardScript`, and
   `DashboardCss` are the page, script, and stylesheet both render with, and `RowFilter` and `TableText` the filtered
   tables of both Activity views and the proxy's Paths view.
+  With `proxy.dashboard.agentScreens` on, the proxy's site also serves each relayed agent's dashboard at
+  `<base>/agent-dashboard/<launch>` (`RelayPages`), drawn from `AgentRelayRegistry` with the agent's renderers
+  (`AgentDashboardHtml`, given the proxy's base as `homeBase`, which the assets and Log out are at), behind the proxy's
+  login and `pageGuard`, and with a Scrape now of its own limits (`ScrapeNowLimits`, by launch and path), shown only
+  while the agent's and the proxy's `scrapeNowEnabled` are both on. A session's view is a `ProxyPageView`, the proxy's
+  own `ProxyView` or a relayed page's `RelayView`, whose launch comes from the socket's route, never its query
+  (`DashboardServer`'s `routeParameters`); a relayed page's frames come from the registry's version of the agent's page,
+  so the proxy's pushes redraw none whose agent sent nothing, an agent's change pushes to its own pages alone
+  (`targetedChanges`), and the open sockets per launch are its viewers (`viewsChanged`). A page drawn before the agent's
+  state comes, the usual first draw, since a connected agent's state is kept only while a page of it is open, is
+  `RelayPageHtml`'s waiting page, which holds every region the view's frames fill.
   A client's address, for the limit on wrong logins, their WARNs, the throttle on refused Origin and Host notices, and
   Scrape now's record, comes from `DashboardServer.clientAddress` alone (`TrustedProxies`, from
   `<role>.dashboard.trustedProxies`), which reads `X-Forwarded-For` only from a listed peer, never `Forwarded`; don't

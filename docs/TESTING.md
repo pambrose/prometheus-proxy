@@ -831,6 +831,17 @@ Three support helpers also live here (not test classes themselves):
   naming the browser; a path not registered, without an agent, or on a proxy not running refused; a path at most once a
   cooldown; at most a few at once; a failed scrape-now kept apart from a successful one in the feed; and a scrape-now
   asking for text and marked as the dashboard's, so the agent leaves it out of its scrape metrics
+- **RelayPagesTest** (`dashboard/`) — a relayed agent's pages on the proxy (`RelayPages`, `RelayPageHtml`), drawn
+  from a relay registry fed the full state an agent's differ sends: the agent's renderers under the proxy, with the
+  tab's title, the links and socket at the agent's relay base and the assets and Log out at the proxy's; the notice
+  for an agent disconnected or whose relay is down, with the time of the state it shows; no frame for an unchanged
+  state and view, and one for a new message or state; before the first state, a page that waits, holding every region
+  each view's frames fill and the search, its live region empty and outside them, filled by the first frame; a socket
+  for a launch the registry doesn't hold told so once, keeping the page's title; the Scrape now button only while both
+  the agent and the proxy allow it; Scrape now through the registry, a launch ID that can't be one refused as unknown
+  and an agent that can't be asked refused without spending a cooldown, within limits of its own by launch and path;
+  an agent's change pushing to its own pages alone; the open pages of an agent counted as its viewers, and none of the
+  proxy's own; and a socket's agent named by its route, an invalid launch ID by none the registry holds
 - **RowFilterTest** (`dashboard/`) — the Paths and Activity views' search: a query matching the path, any agent's
   name, the target URL, or the identity (the legacy token by its label, not its internal name), ignoring case, and a
   departed path's agent and identity, from its departure or its last scrape; a path matched with its slash, as its row
@@ -959,7 +970,7 @@ Three support helpers also live here (not test classes themselves):
 - **DashboardServerSecondPageTest** (`dashboard/`) — `DashboardServer` serving a second kind of page over real
   sockets, as the proxy's agent pages, for a site the spec stands in for, with no proxy or agent, ticking once an hour:
   a socket on one of the site's extra event paths shown the site's initial view of its route, and its messages read
-  with the route's parameters, while the base's shows nothing until it says; a targeted change pushing the recent
+  with the route's parameters, never a query's, while the base's shows nothing until it says; a targeted change pushing the recent
   snapshot at once to the pages whose view it matches and to no other, collecting nothing, and one whose collect
   or predicate throws costing only its own push, a run of throwing predicates logged at ERROR once and then at DEBUG;
   an empty frame sent to no page, the last frame's kept value staying; the site told every open page's view as sockets
@@ -1411,6 +1422,15 @@ mechanism that the standard suite cannot reach:
   included, and not logged as wrong; a root mount's login at `/login`; with no password, no login page and no Log out;
   and each login counted in `proxy_dashboard_logins_total` by outcome, a script's right Basic Auth not counted as a
   sign-in
+- **ProxyRelayPagesTest** — a relayed agent's dashboard on a real proxy, with a real agent connected in-process
+  (`proxy.dashboard.agentScreens` on): its Paths page at its launch, waiting for the agent's state while no page of it
+  is open, its other views and a selected path's page, and a 404 for a launch the proxy doesn't hold or one outside the
+  launch ID's pattern; a row click's detail pane, a 204 before any state; its page's socket getting the agent's frames
+  once it says what it shows, its opening having the agent send its state and its closing letting the proxy drop it,
+  and a socket for an unknown launch told the agent is gone; Scrape now through the relay, a 403 without the `HX-Request` header, and the agent's 404 for a path it doesn't
+  know; with a login, a page sent to the login page and Scrape now, `/session`, and the socket refused with a 401, all
+  working once signed in, with Log out at the proxy's dashboard; and with agent screens off, the pages, Scrape now,
+  and the socket all a 404
 - **ProxyScreensTest** — the proxy's screens page on a real proxy (`config/test-configs/web-ui-screens.conf`, two
   screens): with none listed, `/screens` a 404, the root a 302 to the dashboard, and no link to it on the dashboard;
   with screens listed and a login, the root a 302 to `/screens` before any login; with screens, a page of its own with

@@ -50,6 +50,7 @@ import io.prometheus.common.dashboard.SettingsShown
 import io.prometheus.common.dashboard.TabIcon
 import io.prometheus.common.dashboard.kv
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.html.DIV
 import kotlinx.html.FlowContent
 import kotlinx.html.HTML
@@ -99,11 +100,13 @@ internal data class AgentView(
 /**
  * What a page of the agent's dashboard shows when the proxy serves it for the agent (the agent screens relay): the
  * page's [title] and brand, in place of the agent's own, and the [notice] the relay has for it, if any, such as that
- * the agent has gone.
+ * the agent has gone, followed, when [since] is given, by the time of the state the page shows, as a `<time>` the
+ * page's script shows in the viewer's zone.
  */
 internal data class RelayChrome(
   val title: String,
   val notice: String?,
+  val since: Instant? = null,
 )
 
 /**
@@ -144,8 +147,8 @@ internal object AgentDashboardHtml {
   private val SCRIPT =
     DashboardScript(subject = "agent", views = AgentLayout.entries, selectionSegment = SELECTION_SEGMENT).js
 
-  // The same script for a page the proxy serves, whose socket is the proxy's, so a lost one says so.
-  private val RELAY_SCRIPT =
+  /** The same script for a page the proxy serves, whose socket is the proxy's, so a lost one says so. */
+  internal val RELAY_SCRIPT =
     DashboardScript(subject = "proxy", views = AgentLayout.entries, selectionSegment = SELECTION_SEGMENT).js
 
   /** The most path rows the Paths view draws; a longer list says so and is narrowed by the search. */
@@ -192,7 +195,7 @@ internal object AgentDashboardHtml {
       }
       announcer()
       if (relay != null) {
-        div { relayNoticeInner(relay.notice.orEmpty(), oob = false) }
+        div { relayNoticeInner(relay, oob = false) }
       }
       when (layout) {
         AgentLayout.PATHS -> {
@@ -296,19 +299,27 @@ internal object AgentDashboardHtml {
     return DashboardFrame(text, AgentFrameSent(shown, pathList))
   }
 
-  // The pushed notice region of a relayed page, empty when there is no notice, so a cleared one goes; none for the
-  // agent's own page.
-  private fun relayNoticeMarkup(relay: RelayChrome?): String =
-    relay?.let { createHTML().div { relayNoticeInner(it.notice.orEmpty(), oob = true) } }.orEmpty()
+  /**
+   * The pushed notice region of a relayed page, empty when there is no notice, so a cleared one goes; none for the
+   * agent's own page.
+   */
+  internal fun relayNoticeMarkup(relay: RelayChrome?): String =
+    relay?.let { createHTML().div { relayNoticeInner(it, oob = true) } }.orEmpty()
 
-  // The relay's notice, in a region of its own outside the live region, which a push replaces whole.
-  private fun DIV.relayNoticeInner(
-    notice: String,
+  /** The relay's notice, in a region of its own outside the live region, which a push replaces whole. */
+  internal fun DIV.relayNoticeInner(
+    relay: RelayChrome,
     oob: Boolean,
   ) {
     attributes["id"] = RELAY_NOTICE_ID
     if (oob) attributes["hx-swap-oob"] = "true"
+    val notice = relay.notice ?: return
     +notice
+    relay.since?.also {
+      +" Showing its state from "
+      timeOfDay(it)
+      +"."
+    }
   }
 
   /** The detail pane alone, for the `hx-get` a row click issues, which swaps it with `outerHTML`. */

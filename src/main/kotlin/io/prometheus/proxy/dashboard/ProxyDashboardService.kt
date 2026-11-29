@@ -41,35 +41,11 @@ import io.prometheus.common.dashboard.ScrapeNowHtml
 import io.prometheus.common.dashboard.href
 import io.prometheus.proxy.ProxyEvent
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlin.time.Duration.Companion.seconds
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.ActivityTable
 import io.prometheus.common.dashboard.SettingsShown
-
-/**
- * What a session's page shows: its layout and the agent selected in it, from the browser's latest message, and that
- * message's [seq], the count of messages the page had sent.
- *
- * One value rather than separate fields, so a push reads all of them at once. Read separately, a push racing the
- * first message could pair its layout with the selection from before it, and render the detail pane with nothing
- * selected -- the flash a null view exists to prevent.
- *
- * Every frame is stamped with [seq], and the page drops a frame stamped below the count it has sent (see
- * ProxyDashboardHtml.pushFragment). That closes the race between a row click and the push loop: a tick rendered from
- * the previous selection can reach the browser after the click's own swap, and without the stamp it put the previous
- * agent back in the detail pane until the next frame.
- *
- * A data class, as the agent's view is, so a message that repeats what the page shows pushes nothing (see
- * DashboardServer.readViews).
- */
-internal data class ProxyView(
-  val layout: DashboardLayout,
-  val selectedId: String?,
-  val seq: Long,
-  val filter: RowFilter,
-)
 
 /**
  * Operational dashboard, served from its own Ktor server on its own port ([DashboardServer], which every dashboard's
@@ -98,6 +74,14 @@ internal data class ProxyView(
  * history is a drifting value, so the timer covers it, for the same reason backlog depths and eviction
  * countdowns are timer-driven.
  *
+ * ### Relayed agents' pages
+ *
+ * With `proxy.dashboard.agentScreens` on, it also serves each relayed agent's dashboard at
+ * `<base>/agent-dashboard/<launch>` ([RelayPages]), drawn from what the proxy holds of the agent's state with the agent
+ * dashboard's renderers, behind the same login and guards. An agent's change pushes at once to that agent's pages
+ * alone, and the proxy's own pushes send a relayed page nothing unless its agent's state or its view changed. A
+ * relayed page's open socket is what has the agent send its state.
+ *
  * ### Exposure
  *
  * With `proxy.dashboard.password` set, every request needs a session from the login page, or, from a script, the
@@ -113,7 +97,7 @@ internal class ProxyDashboardService(
   // The login every request must carry, from proxy.dashboard.username and password, once a password is set; null, the
   // default, leaves the dashboard open.
   login: DashboardLogin? = null,
-) : DashboardService<ProxyView, ProxySnapshot>() {
+) : DashboardService<ProxyPageView, ProxySnapshot>() {
   private val dashboardConfig = proxy.proxyConfigVals.dashboard
 
   // Null unless proxy.dashboard.scrapeNowEnabled, which leaves the route unregistered, so it answers 404.
@@ -126,8 +110,15 @@ internal class ProxyDashboardService(
   // page: /screens answers 404 and the bar has no link to it.
   private val screens = proxy.options.dashboardScreens
 
+  // Whether the agents' dashboards are served through their connections, proxy.dashboard.agentScreens: off, none of
+  // their pages, nor their sockets, is routed, so each answers 404.
+  private val agentScreens = proxy.options.dashboardAgentScreens
+
+  // The relayed agents' pages, at <base>/agent-dashboard/<launch>, with Scrape now while the proxy's is on.
+  private val relayPages = RelayPages(proxy.relayRegistry, dashboardConfig.scrapeNowEnabled)
+
   private val site =
-    object : DashboardSite<ProxyView, ProxySnapshot> {
+    object : DashboardSite<ProxyPageView, ProxySnapshot> {
       // Topology changes wake the loop; scrape completions do not -- see the class KDoc.
       override val changes: Flow<Any?> = proxy.eventBus.flow.filter { it !is ProxyEvent.ScrapeCompleted }
 
@@ -138,61 +129,55 @@ internal class ProxyDashboardService(
 
       override suspend fun collect(): ProxySnapshot = ProxySnapshot.collect(proxy, settings)
 
-      // The page's one socket is the base's.
-      override val eventPaths = emptyList<String>()
+      // The base's socket, the proxy's own pages', and with agent screens on, each relayed agent's page's. Read as the
+      // server starts, once it has its route base.
+      override val eventPaths: List<String>
+        get() = if (agentScreens) listOf(relayPages.eventPath(server.routeBase)) else emptyList()
 
       // Every request that checks a login counts as one.
       override val quietPaths = emptySet<String>()
 
-      // A page shows nothing until its first message says what.
-      override fun initialView(parameters: Parameters): ProxyView? = null
+      // A page of the proxy's own shows nothing until its first message says what; a relayed agent's page shows its
+      // agent's, named by its route.
+      override fun initialView(parameters: Parameters): ProxyPageView? = relayPages.initialView(parameters)
 
       override fun parseView(
         message: String,
         parameters: Parameters,
-      ): ProxyView =
-        ProxyView(
-          parseLayout(message),
-          DashboardMessage.selection(message),
-          DashboardMessage.seq(message),
-          RowFilter.fromMessage(message),
-        )
+      ): ProxyPageView =
+        relayPages.parseView(message, parameters)
+          ?: ProxyView(
+            parseLayout(message),
+            DashboardMessage.selection(message),
+            DashboardMessage.seq(message),
+            RowFilter.fromMessage(message),
+          )
 
       override fun frame(
         snapshot: ProxySnapshot,
-        view: ProxyView?,
+        view: ProxyPageView?,
         sent: Any?,
         routeBase: String,
-      ): DashboardFrame {
-        val seq = view?.seq ?: 0L
-        val filter = view?.filter ?: RowFilter.NONE
-        // The Activity table goes only when it differs from the one the page shows, see ActivityTable, and the
-        // settings only to a page not yet sent them, see SettingsShown. For another layout neither flag changes
-        // anything.
-        val shown = shownRegion(snapshot, view?.layout, seq, filter)
-        val text =
-          ProxyDashboardHtml.pushFragment(
-            snapshot,
-            view?.selectedId,
-            routeBase,
-            view?.layout,
-            seq,
-            filter,
-            changed = shown != sent,
-          )
-        return DashboardFrame(text, shown)
+      ): DashboardFrame =
+        when (view) {
+          is RelayView -> relayPages.frame(view, sent, routeBase)
+          is ProxyView, null -> proxyFrame(snapshot, view, sent, routeBase)
+        }
+
+      // Every push of the proxy's own goes to every page; an agent's change goes at once to that agent's pages alone.
+      override val targetedChanges: Flow<(ProxyPageView) -> Boolean> = relayPages.targetedChanges
+
+      // The relayed pages with an open socket are what has their agents send their state.
+      override fun viewsChanged(views: List<ProxyPageView?>) = relayPages.viewsChanged(views)
+
+      override fun Route.pages(server: DashboardServer<ProxyPageView, ProxySnapshot>) {
+        pageRoutes(server)
+        if (agentScreens) with(relayPages) { relayRoutes(server) }
       }
-
-      // Every push goes to every page.
-      override val targetedChanges: Flow<(ProxyView) -> Boolean> = emptyFlow()
-
-      // Nothing the proxy serves depends on which pages are open.
-      override fun viewsChanged(views: List<ProxyView?>) = Unit
-
-      override fun Route.pages(server: DashboardServer<ProxyView, ProxySnapshot>) = pageRoutes(server)
     }
 
-  override val server =
+  // Typed, since the site's event paths read its route base.
+  override val server: DashboardServer<ProxyPageView, ProxySnapshot> =
     DashboardServer(
       DashboardSettings(
         role = "proxy",
@@ -212,8 +197,33 @@ internal class ProxyDashboardService(
       site,
     ) { outcome -> proxy.metrics { dashboardLoginCount.labelValues(outcome.metricLabel).inc() } }
 
+  // The frame for a page of the proxy's own showing [view], or nothing yet when it is null.
+  private fun proxyFrame(
+    snapshot: ProxySnapshot,
+    view: ProxyView?,
+    sent: Any?,
+    routeBase: String,
+  ): DashboardFrame {
+    val seq = view?.seq ?: 0L
+    val filter = view?.filter ?: RowFilter.NONE
+    // The Activity table goes only when it differs from the one the page shows, see ActivityTable, and the settings
+    // only to a page not yet sent them, see SettingsShown. For another layout neither flag changes anything.
+    val shown = shownRegion(snapshot, view?.layout, seq, filter)
+    val text =
+      ProxyDashboardHtml.pushFragment(
+        snapshot,
+        view?.selectedId,
+        routeBase,
+        view?.layout,
+        seq,
+        filter,
+        changed = shown != sent,
+      )
+    return DashboardFrame(text, shown)
+  }
+
   // The proxy's pages: the four layouts, an agent's detail, scrape-now, and the screens page.
-  private fun Route.pageRoutes(server: DashboardServer<ProxyView, ProxySnapshot>) {
+  private fun Route.pageRoutes(server: DashboardServer<ProxyPageView, ProxySnapshot>) {
     val routeBase = server.routeBase
     val loginEnabled = server.loginEnabled
     // Outside the base, while screens are listed; with none it's left unrouted, so it answers 404. A page of its own,

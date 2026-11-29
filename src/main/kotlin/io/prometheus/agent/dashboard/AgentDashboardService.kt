@@ -103,17 +103,10 @@ internal class AgentDashboardService(
       // A page shows nothing until its first message says what.
       override fun initialView(parameters: Parameters): AgentView? = null
 
-      // The script sends the selected path as the page's URL has it, percent-encoded.
       override fun parseView(
         message: String,
         parameters: Parameters,
-      ): AgentView =
-        AgentView(
-          DashboardMessage.layout(message, AgentLayout.entries, AgentLayout.PATHS),
-          DashboardMessage.selection(message)?.let { runCatching { it.decodeURLPart() }.getOrNull() },
-          DashboardMessage.seq(message),
-          RowFilter.fromMessage(message),
-        )
+      ): AgentView = agentViewOf(message)
 
       // See AgentDashboardHtml.agentFrame.
       override fun frame(
@@ -204,3 +197,15 @@ internal class AgentDashboardService(
     internal const val LOGIN_HEADING = "Agent Dashboard"
   }
 }
+
+/**
+ * What a page of the agent's dashboard says it shows in [message], a browser's, so untrusted: the agent's own page, or
+ * the proxy's for a relayed agent. The script sends the selected path as the page's URL has it, percent-encoded.
+ */
+internal fun agentViewOf(message: String): AgentView =
+  AgentView(
+    DashboardMessage.layout(message, AgentLayout.entries, AgentLayout.PATHS),
+    DashboardMessage.selection(message)?.let { runCatching { it.decodeURLPart() }.getOrNull() },
+    DashboardMessage.seq(message),
+    RowFilter.fromMessage(message),
+  )

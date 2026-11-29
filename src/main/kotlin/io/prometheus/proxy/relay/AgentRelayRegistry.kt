@@ -614,6 +614,8 @@ internal class AgentRelayRegistry(
 /** How long a disconnected launch is kept after its last viewer left. */
 private val KEEP = 10.minutes
 private val DEFAULT_SCRAPE_TIMEOUT = 12.seconds
-private val LAUNCH_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
+
+/** What a launch ID the proxy accepts is: an agent's own are 15 random alphanumerics. */
+internal val LAUNCH_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 private val WATCH = dashboardRequest { watch = com.google.protobuf.Empty.getDefaultInstance() }
 private val UNWATCH = dashboardRequest { unwatch = com.google.protobuf.Empty.getDefaultInstance() }

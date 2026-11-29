@@ -210,8 +210,9 @@ class DashboardServerSecondPageTest : StringSpec() {
     suspend fun page(
       thing: String? = null,
       token: String? = null,
+      query: String = "",
     ): DefaultClientWebSocketSession {
-      val path = if (thing == null) "/dashboard/events" else "/dashboard/things/$thing/events"
+      val path = (if (thing == null) "/dashboard/events" else "/dashboard/things/$thing/events") + query
       return client.webSocketSession("ws://$LOOPBACK_HOST:$port$path") { session(token) }.also { pages += it }
     }
 
@@ -321,6 +322,14 @@ class DashboardServerSecondPageTest : StringSpec() {
         plain.nextText() shouldBe "snapshot 1"
         plain.send(Frame.Text("rows"))
         plain.nextText() shouldBe "snapshot 1 for rows"
+
+        // The route's own parameters, never the query's, which Ktor's call.parameters puts first: a socket's URL can't
+        // name another thing with one, nor make the base's socket a thing's page.
+        val queried = page(THING_A, query = "?name=b")
+        queried.nextText() shouldBe "snapshot 1 for initial a"
+        queried.send(Frame.Text("rows"))
+        queried.nextText() shouldBe "snapshot 1 for rows@a"
+        page(query = "?name=b").nextText() shouldBe "snapshot 1"
       }
     }
 

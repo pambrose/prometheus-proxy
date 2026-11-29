@@ -48,6 +48,7 @@ import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.RoutingCall
 import io.ktor.server.routing.get
 import io.ktor.server.routing.head
 import io.ktor.server.routing.post
@@ -204,8 +205,8 @@ internal interface DashboardSite<V : Any, S : Any> {
   val quietPaths: Set<String>
 
   /**
-   * What a page on a socket of the route whose [parameters] are given shows before its first message says, or null for
-   * nothing yet. Never throws: the parameters are the browser's.
+   * What a page on a socket of the route whose [parameters] are given, its path's, never its query's, shows before its
+   * first message says, or null for nothing yet. Never throws: the parameters are the browser's.
    */
   fun initialView(parameters: Parameters): V?
 
@@ -825,7 +826,7 @@ internal class DashboardServer<V : Any, S : Any>(
         install(pageGuard)
         webSocket {
           // Read before a slot is claimed, so a site's failure can't leave one claimed.
-          val initialView = site.initialView(call.parameters)
+          val initialView = site.initialView(call.routeParameters)
           if (!reserveSession()) {
             close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Too many dashboard sessions"))
             return@webSocket
@@ -855,6 +856,12 @@ internal class DashboardServer<V : Any, S : Any>(
     }
   }
 
+  // A socket route's own parameters, such as the proxy's agent pages' launch, never its query's, which Ktor's
+  // call.parameters puts ahead of them: a socket's URL can't name another agent with a query, nor make the base's
+  // socket an agent page's. A routed call is always a RoutingCall; anything else keeps every parameter.
+  private val ApplicationCall.routeParameters: Parameters
+    get() = (this as? RoutingCall)?.pathParameters ?: parameters
+
   // Reads what [session]'s page shows from its messages, and pushes it a frame for each change: the first at once, and
   // the rest of a burst at most once a VIEW_PUSH_INTERVAL, the latest last. A message is a few bytes, and its frame can
   // be the page's whole table, so a push for every message would let a client sending them in a loop have the process
@@ -863,7 +870,7 @@ internal class DashboardServer<V : Any, S : Any>(
   private suspend fun DefaultWebSocketServerSession.readViews(session: Session<V>) =
     coroutineScope {
       // The socket route's, which the site reads a message with, as the proxy's agent pages name their agent.
-      val parameters = call.parameters
+      val parameters = call.routeParameters
       val changed = Channel<Unit>(Channel.CONFLATED)
       val pusher =
         launch {

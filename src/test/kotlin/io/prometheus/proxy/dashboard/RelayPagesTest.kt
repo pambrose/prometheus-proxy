@@ -1,0 +1,318 @@
+/*
+ * Copyright © 2026 Paul Ambrose
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:Suppress("UndocumentedPublicClass", "UndocumentedPublicFunction")
+
+package io.prometheus.proxy.dashboard
+
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
+import io.kotest.matchers.types.shouldBeInstanceOf
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.parametersOf
+import io.prometheus.agent.dashboard.AgentDashboardHtml
+import io.prometheus.agent.dashboard.AgentLayout
+import io.prometheus.agent.dashboard.AgentSnapshot
+import io.prometheus.agent.dashboard.RelayChrome
+import io.prometheus.agent.relay.RelayDiffer
+import io.prometheus.common.dashboard.DashboardPage
+import io.prometheus.common.dashboard.DashboardServer
+import io.prometheus.common.dashboard.RowFilter
+import io.prometheus.common.dashboard.ScrapeNowResult
+import io.prometheus.grpc.DashboardRequest
+import io.prometheus.grpc.dashboardUpdate
+import io.prometheus.grpc.relayScrapeSummary
+import io.prometheus.grpc.scrapeNowReply
+import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.relaySnapshot
+import io.prometheus.proxy.relay.relayView
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
+import kotlinx.html.html
+import kotlinx.html.stream.createHTML
+import io.prometheus.agent.dashboard.AgentView as AgentPageView
+
+// The agents' dashboards the proxy serves through the relay, drawn from a registry fed the full state an agent's differ
+// sends, as the agent's stream would.
+class RelayPagesTest : StringSpec() {
+  // A registry whose launch L1 is served by agent 1, its relay up and a page open on it, holding the full state of
+  // [snapshot] when given, as the agent's differ sends it, and its requests to the agent.
+  private class Relayed(
+    snapshot: AgentSnapshot? = relaySnapshot(listOf(relayView("orders"))),
+  ) {
+    val registry = AgentRelayRegistry(MAX_FIELD, MAX_PATHS)
+    val requests: ReceiveChannel<DashboardRequest>
+    val generation: Long
+
+    init {
+      registry.register(AGENT_ID, LAUNCH, snapshot?.agentName ?: "agent-1", "").shouldBeTrue()
+      requests = registry.openRequests(AGENT_ID).shouldNotBeNull()
+      generation = registry.openUpdates(AGENT_ID)
+      registry.viewers(mapOf(LAUNCH to 1))
+      // The watch the open page sent.
+      requests.tryReceive().getOrThrow().hasWatch().shouldBeTrue()
+      snapshot?.also { feed(it) }
+    }
+
+    // Sends the agent's full state of [snapshot], as a new watch would.
+    fun feed(snapshot: AgentSnapshot) =
+      RelayDiffer(AGENT_ID).full(snapshot).forEach { registry.apply(AGENT_ID, generation, it).shouldBeTrue() }
+  }
+
+  private fun page(
+    pages: RelayPages,
+    registry: AgentRelayRegistry,
+    view: AgentPageView = AgentPageView(),
+    loginEnabled: Boolean = false,
+  ) = createHTML().html {
+    with(pages) { renderRelayPage(registry.page(LAUNCH).shouldNotBeNull(), LAUNCH, view, BASE, loginEnabled) }
+  }
+
+  // The ids of the regions a frame replaces out of band.
+  private fun pushedIds(frame: String): List<String> =
+    Regex("""id="([^"]+)" hx-swap-oob="true"""").findAll(frame).map { it.groupValues[1] }.toList()
+
+  init {
+    "a relayed agent's page should draw its paths with the proxy's assets" {
+      val relayed = Relayed()
+      page(RelayPages(relayed.registry, scrapeNowEnabled = true), relayed.registry, loginEnabled = true).apply {
+        this shouldContain "<title>agent-1</title>"
+        this shouldContain """<span class="brand-name">agent-1</span>"""
+        // The links and the socket at the agent's relay base, the assets and Log out at the proxy's.
+        this shouldContain """hx-ws:connect="$RELAY_BASE/events""""
+        this shouldContain """href="$RELAY_BASE/connection""""
+        this shouldContain """hx-get="$RELAY_BASE/paths/orders""""
+        this shouldContain """src="$BASE/${DashboardServer.ASSET_DIR}/htmx.min.js""""
+        this shouldContain """action="$BASE/logout""""
+        this shouldNotContain """src="$RELAY_BASE/assets"""
+        this shouldContain """data-scrape-url="$RELAY_BASE/scrape""""
+        this shouldContain "/orders"
+        // Nothing to say while the agent is connected and its state current.
+        this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}"></div>"""
+      }
+    }
+
+    "a disconnected agent's page should say so, with the time of its state" {
+      val relayed = Relayed()
+      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      relayed.registry.requestsEnded(AGENT_ID, relayed.requests)
+      page(pages, relayed.registry).apply {
+        this shouldContain "The agent's dashboard is unavailable. Showing its state from <time datetime="
+        this shouldContain "/orders"
+      }
+
+      relayed.registry.removed(AGENT_ID)
+      page(pages, relayed.registry).apply {
+        this shouldContain "The agent is disconnected. Showing its state from <time datetime="
+        // Still the last state it got.
+        this shouldContain "/orders"
+      }
+      pages.frame(RelayView(LAUNCH, AgentPageView(seq = 1)), null, BASE).text shouldContain
+        "The agent is disconnected. Showing its state from <time datetime="
+    }
+
+    "an unchanged state and view should push nothing" {
+      val relayed = Relayed()
+      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      val view = RelayView(LAUNCH, AgentPageView(seq = 1))
+      val first = pages.frame(view, null, BASE)
+      first.text shouldStartWith
+        """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true" ${DashboardPage.VIEW_ATTR}="1""""
+      first.text shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}" hx-swap-oob="true""""
+
+      pages.frame(view, first.sent, BASE).text shouldBe ""
+
+      // A new message from the page, or a new state from the agent, pushes again.
+      val next = RelayView(LAUNCH, AgentPageView(seq = 2))
+      pages.frame(next, first.sent, BASE).text shouldContain """${DashboardPage.VIEW_ATTR}="2""""
+      relayed.feed(relaySnapshot(listOf(relayView("orders"), relayView("payments"))))
+      pages.frame(view, first.sent, BASE).text shouldContain "/payments"
+    }
+
+    "before the first state, the page should wait, holding every region a push fills, its live region outside them" {
+      val relayed = Relayed(snapshot = null)
+      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      val chrome = RelayChrome("agent-1", null)
+      AgentLayout.entries.forEach { layout ->
+        val view = AgentPageView(layout)
+        val waiting = page(pages, relayed.registry, view)
+        waiting shouldContain "Waiting for the agent's state…"
+        waiting shouldContain """hx-ws:connect="$RELAY_BASE/events""""
+        waiting shouldContain "<title>agent-1</title>"
+        // The page's script, which says what the page shows, and names the proxy as its socket's end.
+        waiting shouldContain "Connection to the proxy lost. Reconnecting."
+        // Every region a frame for the view replaces is there for it to replace.
+        val ids = pushedIds(AgentDashboardHtml.agentFrame(relaySnapshot(), view, null, RELAY_BASE, chrome).text)
+        ids.shouldNotBeEmpty()
+        ids.forEach { waiting shouldContain """id="$it"""" }
+        // dashboard-constraints.md: the live region stays outside every pushed region.
+        val live = Regex("""<div [^>]*id="${DashboardPage.ANNOUNCER_ID}"[^>]*>(.*?)</div>""").find(waiting)
+        live.shouldNotBeNull().groupValues[1] shouldBe ""
+      }
+      // The search, outside the regions a push replaces, so it works once the state comes.
+      page(pages, relayed.registry, AgentPageView(AgentLayout.PATHS)) shouldContain
+        """id="${DashboardPage.FILTER_QUERY_ID}""""
+      page(pages, relayed.registry, AgentPageView(AgentLayout.ACTIVITY)) shouldContain
+        """id="${DashboardPage.FILTER_QUERY_ID}""""
+
+      val frame = pages.frame(RelayView(LAUNCH, AgentPageView(seq = 3)), null, BASE).text
+      frame shouldStartWith
+        """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true" ${DashboardPage.VIEW_ATTR}="3""""
+      frame shouldContain "Waiting for the agent's state…"
+      frame shouldNotContain DashboardPage.ANNOUNCER_ID
+
+      // The first state fills the page.
+      relayed.feed(relaySnapshot(listOf(relayView("orders"))))
+      pages.frame(RelayView(LAUNCH, AgentPageView(seq = 3)), null, BASE).text.apply {
+        this shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}" hx-swap-oob="true""""
+        this shouldContain "/orders"
+        this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}" hx-swap-oob="true"></div>"""
+      }
+    }
+
+    "a socket for a launch the registry doesn't hold should be told the agent has gone, once" {
+      val pages = RelayPages(AgentRelayRegistry(MAX_FIELD, MAX_PATHS), scrapeNowEnabled = true)
+      val view = RelayView("L9", AgentPageView(seq = 2))
+      val gone = pages.frame(view, null, BASE)
+      gone.text shouldStartWith
+        """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true" ${DashboardPage.VIEW_ATTR}="2""""
+      // The page keeps its title: nothing names the agent any more.
+      gone.text shouldNotContain DashboardPage.TITLE_ATTR
+      gone.text shouldContain "This agent is no longer connected to this proxy."
+      pages.frame(view, gone.sent, BASE).text shouldBe ""
+    }
+
+    "the Scrape now button should show only while both the agent and the proxy allow it" {
+      val selected = AgentPageView(selectedPath = "orders")
+      // The script and the stylesheet name the button's class too, so its id and the panel's route are what say.
+      val button = """id="${DashboardPage.SCRAPE_ID_PREFIX}orders""""
+      val panel = """${DashboardPage.SCRAPE_URL_ATTR}=""""
+      val on = Relayed()
+      page(RelayPages(on.registry, scrapeNowEnabled = true), on.registry, selected).apply {
+        this shouldContain button
+        this shouldContain panel
+      }
+      page(RelayPages(on.registry, scrapeNowEnabled = false), on.registry, selected).apply {
+        this shouldNotContain button
+        this shouldNotContain panel
+      }
+      RelayPages(on.registry, scrapeNowEnabled = false)
+        .frame(RelayView(LAUNCH, selected), null, BASE)
+        .text shouldNotContain button
+
+      val agentOff = Relayed(relaySnapshot(listOf(relayView("orders"))).copy(scrapeNowEnabled = false))
+      page(RelayPages(agentOff.registry, scrapeNowEnabled = true), agentOff.registry, selected) shouldNotContain button
+    }
+
+    "Scrape now should go through the registry, within limits of its own keyed by launch and path" {
+      val relayed = Relayed()
+      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      pages.scrape("bad id!", "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
+        HttpStatusCode.NotFound
+      // An agent the registry can't ask now is refused by it, saying why, without spending the path's cooldown.
+      pages.scrape("L9", "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
+        HttpStatusCode.ServiceUnavailable
+
+      val answering =
+        launch {
+          val request = relayed.requests.receive().scrapeNow
+          request.path shouldBe "orders"
+          request.client shouldBe "10.0.0.1"
+          relayed.registry.apply(
+            AGENT_ID,
+            relayed.generation,
+            dashboardUpdate {
+              scrapeNow =
+                scrapeNowReply {
+                  requestId = request.requestId
+                  summary = relayScrapeSummary {
+                    path = "orders"
+                    statusCode = 200
+                    outcome = "success"
+                  }
+                }
+            },
+          )
+        }
+      val done = async { pages.scrape(LAUNCH, "/orders", "10.0.0.1") }
+      yield()
+      done.await().shouldBeInstanceOf<ScrapeNowResult.Done>().summary.path shouldBe "orders"
+      answering.join()
+
+      // The path's cooldown, under its launch, the leading slash or none.
+      pages.scrape(LAUNCH, "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
+        HttpStatusCode.TooManyRequests
+    }
+
+    "an agent's change should push to its own pages alone" {
+      val relayed = Relayed()
+      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      val change = async { pages.targetedChanges.first() }
+      yield()
+      relayed.feed(relaySnapshot(listOf(relayView("payments"))))
+      val matches = change.await()
+      matches(RelayView(LAUNCH, null)).shouldBeTrue()
+      matches(RelayView("L2", null)).shouldBeFalse()
+      matches(ProxyView(DashboardLayout.AGENT, null, 0L, RowFilter.NONE)).shouldBeFalse()
+    }
+
+    "the open pages of an agent should be its viewers, and none of the proxy's own" {
+      val relayed = Relayed()
+      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      pages.viewsChanged(listOf(RelayView(LAUNCH, null), RelayView(LAUNCH, AgentPageView()), null))
+      relayed.registry.page(LAUNCH).shouldNotBeNull().snapshot.shouldNotBeNull()
+      // A connected agent's copy goes once no page of it is open; the proxy's pages don't count.
+      pages.viewsChanged(listOf(ProxyView(DashboardLayout.AGENT, null, 0L, RowFilter.NONE), null))
+      relayed.requests.tryReceive().getOrThrow().hasUnwatch().shouldBeTrue()
+      relayed.registry.page(LAUNCH).shouldNotBeNull().snapshot.shouldBeNull()
+    }
+
+    "a page's socket should name its agent by the route, and a page of the proxy's own by none" {
+      val pages = RelayPages(AgentRelayRegistry(MAX_FIELD, MAX_PATHS), scrapeNowEnabled = true)
+      pages.initialView(parametersOf(RelayPages.LAUNCH_PARAM, LAUNCH)) shouldBe RelayView(LAUNCH, null)
+      pages.initialView(parametersOf()).shouldBeNull()
+      // A launch ID that can't be one names no agent the registry could hold.
+      pages.initialView(parametersOf(RelayPages.LAUNCH_PARAM, "bad id!")) shouldBe RelayView("", null)
+
+      val message = """{"select":"orders%2Fv1","layout":"CONNECTION","seq":4,"search":"?q=ord"}"""
+      pages.parseView(message, parametersOf(RelayPages.LAUNCH_PARAM, LAUNCH)) shouldBe
+        RelayView(LAUNCH, AgentPageView(AgentLayout.CONNECTION, "orders/v1", 4, RowFilter.of("ord", false)))
+      pages.parseView(message, parametersOf()).shouldBeNull()
+      pages.parseView("not json", parametersOf(RelayPages.LAUNCH_PARAM, LAUNCH)) shouldNotBe null
+    }
+  }
+
+  private companion object {
+    const val AGENT_ID = "1"
+    const val LAUNCH = "L1"
+    const val BASE = "/dashboard"
+    const val RELAY_BASE = "$BASE/${RelayPages.RELAY_SEGMENT}/$LAUNCH"
+    const val MAX_FIELD = 1_000
+    const val MAX_PATHS = 100
+  }
+}
