@@ -27,9 +27,10 @@ message RegisterAgentRequest {
   // proxy in front of the proxy, such as nginx, closes a stream that's quiet for its timeout, and an agent's connection
   // ends when any of its streams does.
   bool stream_keepalives = 10;
-  // Whether the agent offers its dashboard to the proxy's screens page (agent.dashboard.showOnProxy, with the agent's
-  // dashboard on), and so reads readDashboardRequestsFromProxy and writes writeDashboardUpdatesToProxy. Additive both
-  // ways: a proxy predating it ignores it, and an agent predating it leaves it false, which offers nothing.
+  // Whether the agent offers its dashboard to the proxy's screens page (agent.dashboard.showOnProxy, whether or not the
+  // agent's own dashboard is on), and so reads readDashboardRequestsFromProxy and writes writeDashboardUpdatesToProxy.
+  // Additive both ways: a proxy predating it ignores it, and an agent predating it leaves it false, which offers
+  // nothing.
   bool dashboard_relay = 11;
 }
 

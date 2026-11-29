@@ -14,10 +14,10 @@ its own that holds them all, with Prometheus and Grafana.
 
 ### Before you upgrade
 
-- **Every agent now keeps its activity feed and per-path scrape history, though its dashboard is off.** They serve a
-  proxy's `/screens` page while `agent.dashboard.showOnProxy` is on, the default, and are bounded by
-  `agent.dashboard.activityLogSize` and `agent.dashboard.pathHistorySize`. Set `showOnProxy = false` to keep nothing
-  with the dashboard off.
+- **Every agent now keeps its activity feed from startup, though its dashboard is off.** It serves a proxy's `/screens`
+  page while `agent.dashboard.showOnProxy` is on, the default, and is bounded by `agent.dashboard.activityLogSize`. The
+  per-path scrape history is kept, within `agent.dashboard.pathHistorySize`, only with the dashboard on or once a proxy
+  asks for the agent's dashboard. Set `showOnProxy = false` to keep neither with the dashboard off.
 - **Dashboards can be framed again, by any site, unless you refuse it.** 4.7.0 refused framing on every dashboard
   response; 4.7.1 allows it by default. To keep 4.7.0's refusal, set `proxy.dashboard.framingEnabled = false`, and
   `agent.dashboard.framingEnabled = false` on an agent whose dashboard is on: an embedded agent's is

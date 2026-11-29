@@ -55,6 +55,9 @@ import io.prometheus.agent.RuntimeLibraries
 import io.prometheus.agent.connectOutcome
 import io.prometheus.agent.dashboard.AgentDashboardService
 import io.prometheus.agent.dashboard.AgentScrapeNow
+import io.prometheus.agent.dashboard.AgentSettings
+import io.prometheus.agent.dashboard.AgentSnapshot
+import io.prometheus.agent.relay.AgentRelay
 import io.prometheus.agent.discovery.FileDiscoverySource
 import io.prometheus.agent.discovery.PathDiscoveryService
 import io.prometheus.common.scrapeTracingHolder
@@ -82,6 +85,8 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -272,7 +277,9 @@ class Agent(
 
   // Each path's last scrapes as the agent saw them, for its dashboard's history strips and Recent scrapes. Null unless
   // the dashboard is on or the agent shows on the proxy, so with both off nothing is kept that nothing would read.
-  // Bounded by the paths the agent knows: configured, discovered, and registered.
+  // Recording from the start only with the dashboard on: otherwise once a proxy grants the relay (registerAgent), so an
+  // agent no proxy shows pays nothing on its scrapes. Bounded by the paths the agent knows: configured, discovered, and
+  // registered.
   internal val scrapeHistory: AgentScrapeHistory? =
     if (options.dashboardEnabled || showsOnProxy)
       AgentScrapeHistory(
@@ -281,9 +288,31 @@ class Agent(
           pathManager.pathConfigs.size + pathManager.registeredPaths.size +
             pathDiscoveryService?.discoveredEntries.orEmpty().size
         },
+        recording = options.dashboardEnabled,
       )
     else
       null
+
+  // The agent's side of the dashboard relay, which a connection runs once its proxy grants it (see
+  // AgentGrpcService.proxyWantsRelay). Null unless the agent shows on the proxy. Built at the first such connection,
+  // once the agent's services are, so the settings it reads once are the ones the agent runs with.
+  internal val relay: AgentRelay? by lazy {
+    if (showsOnProxy) {
+      val settings = AgentSettings.of(this)
+      AgentRelay(
+        agentId = { agentId },
+        snapshot = { AgentSnapshot.collect(this, settings) },
+        // A write to the activity feed; the first value is the count at the start, which is no change.
+        changes = activityLog?.changes?.drop(1) ?: emptyFlow(),
+        tick = agentConfigVals.dashboard.refreshIntervalSecs.seconds,
+        scrapeNow = scrapeNow,
+        transport = grpcService.relayTransport,
+        keepalive = { grpcService.writeKeepalive },
+      )
+    } else {
+      null
+    }
+  }
 
   // The connection Prometheus can scrape through: open, with the agent's paths registered on it. Null before the
   // first one, between one ending and the next registering, and once the agent stops.
@@ -560,6 +589,15 @@ class Agent(
     launchConnectionTask(connectionContext, "scrapeResultsChannel.send") {
       processScrapeRequests(connectionContext)
     }
+
+    // The dashboard relay, only for a proxy that granted it at this connection's registration. It catches its own
+    // failures and never returns, so it never ends the connection.
+    if (grpcService.proxyWantsRelay)
+      relay?.also { dashboardRelay ->
+        launchConnectionTask(connectionContext, "dashboardRelay") {
+          dashboardRelay.run { isConnectionLive(connectionContext) }
+        }
+      }
   }
 
   // Whether a connection task should keep going: the agent is running and the connection is still open.

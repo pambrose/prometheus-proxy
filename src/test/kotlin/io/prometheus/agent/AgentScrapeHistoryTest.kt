@@ -105,6 +105,17 @@ class AgentScrapeHistoryTest : StringSpec() {
       AgentScrapeHistory(historySize = 5, pathCount = { 0 }).snapshot().shouldBeEmpty()
     }
 
+    // An agent with its dashboard off keeps no history until a proxy grants the relay, which turns recording on.
+    "history should record nothing while recording is off" {
+      val history = AgentScrapeHistory(historySize = 5, pathCount = { 1 }, recording = false)
+      history.record("orders_metrics", record())
+      history.snapshot().shouldBeEmpty()
+
+      history.recording = true
+      history.record("orders_metrics", record())
+      history.snapshot().getValue("orders_metrics").size shouldBe 1
+    }
+
     "a record should hold the body's size before and after the filter, and whether it was gzipped and chunked" {
       AgentScrapeRecord.of(
         results(zipped = ByteArray(2048), rawSize = 90_000, filteredSize = 30_000),

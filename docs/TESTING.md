@@ -279,7 +279,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   minutes and after a connect since, when the activity feed records it once more; and a connect whose registration
   the proxy refuses kept as the endpoint's failure until a registration succeeds, which counts as the connect, in the
   activity feed with its attempt's held lines when it's news and without them when it repeats, by step, though each
-  refusal names a new agent ID, and logged at WARN once, without a stack trace, its repeats at DEBUG
+  refusal names a new agent ID, and logged at WARN once, without a stack trace, its repeats at DEBUG; and for the
+  dashboard relay, registration offering it while the agent shows on the proxy, the proxy's grant noted afresh at each
+  registration, none after a refused one, and turning the scrape history's recording on, the relay's streams on the
+  connection's stub, and its write keepalive the proxy's interval
 - **AgentRefusedConnectTest** — an agent whose proxy, a stand-in served in-process, takes its connects and refuses
   its registration, then every static path, then neither: its activity feed shows the connect and the failure once per
   reason, not on every retry, and the connect and the registered path once it recovers
@@ -313,7 +316,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentScrapeHistoryTest** — each path's last scrapes as the agent saw them: newest first and bounded per path, keyed
   without leading slashes, and past the paths the agent knows and a few gone ones, the path scraped least recently
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as
-  the gRPC service decides, a failure's reason cut and escaped, and a scrape the proxy's dashboard asked for marked
+  the gRPC service decides, a failure's reason cut and escaped, and a scrape the proxy's dashboard asked for marked;
+  and nothing recorded while recording is off, until it's turned on
 - **AgentHttpServiceHeaderTest** — HTTP Accept header handling per-request (prevents stale headers in cached clients)
 - **AgentContextTest** — Agent context unique ID generation, validity, invalidation, ScrapeRequestWrapper management
 - **AgentContextManagerTest** — Context management: add/remove, concurrent access, chunked contexts
@@ -350,7 +354,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   without a leading slash, with its labels, and `--metrics_proxy_path` takes precedence over it; a path of only a
   slash is rejected, and labels without a path are warned of
 - **AgentDashboardWiringTest** — what an agent keeps for its dashboard and a proxy's view of it: the activity feed and
-  scrape history while the dashboard is on or `agent.dashboard.showOnProxy` is (the default), neither with both off, and
+  scrape history while the dashboard is on or `agent.dashboard.showOnProxy` is (the default), neither with both off, the
+  history recording from the start only with the dashboard on, the relay only while the agent shows on the proxy, and
   one Scrape now, null with `scrapeNowEnabled` off, shared by the dashboard and the relay
 - **AgentDashboardOptionsTest** — the agent dashboard's options, `agent.dashboard` and the `--dashboard*` flags, which
   the agent resolves as the proxy resolves its own: off by default, on port 8095 apart from the admin port and the
@@ -504,6 +509,14 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   size limit (20,000 paths too), and `end`; a change's header, changed and removed paths, and overflow batches; and the
   activity feed sent as new head lines over a kept tail, a refolded head line, or whole, and cut to fit a message; a
   retry's countdown not counting as a change, a mass removal sent as a full state, a row, header, and start's settings shrunk to fit; reset needing a new full state
+- **AgentRelayTest** (`relay/`) — the agent's side of the dashboard relay, over a fake transport: `watch` sending a full
+  state, then changes on each write to the activity feed and every tick; `unwatch` stopping them; a second `watch`
+  starting its full state only once the first sender has stopped; a `scrape_now` answered with the agent's result, its
+  refusal, a 404 with Scrape now off, or a 500 for a scrape that throws, which leaves the relay up; a failed or ended
+  request stream, or an update stream the proxy ends, opened again after the pause, the run never ending, a run of
+  failures logged at WARN once, again after the proxy was heard from, and a failure as the connection ends neither
+  logged nor retried; the update stream opening with a keepalive that names the agent, and sending one at the proxy's
+  interval; and nothing opened while the connection isn't live
 
 Three support helpers also live here (not test classes themselves):
 
