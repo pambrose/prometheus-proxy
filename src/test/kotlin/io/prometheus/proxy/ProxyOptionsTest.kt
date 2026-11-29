@@ -25,6 +25,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContain as shouldContainElement
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -50,6 +51,19 @@ class ProxyOptionsTest : StringSpec() {
     "default proxyAgentPort should be $PROXY_AGENT_PORT" {
       val options = proxyOptions(emptyList())
       options.proxyAgentPort shouldBe PROXY_AGENT_PORT
+    }
+
+    "dashboardAgentScreens should be off while the dashboard is off, whatever the setting" {
+      proxyOptions(listOf("-Dproxy.dashboard.agentScreens=true")).dashboardAgentScreens.shouldBeFalse()
+      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true")).dashboardAgentScreens.shouldBeTrue()
+    }
+
+    "agentScreensWarning should name the missing password only when agent screens are on without one" {
+      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true")).agentScreensWarning()
+        .shouldNotBeNull() shouldContain "proxy.dashboard.password"
+      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true", "-Dproxy.dashboard.password=pw"))
+        .agentScreensWarning().shouldBeNull()
+      proxyOptions(listOf("--dashboard")).agentScreensWarning().shouldBeNull()
     }
 
     "sdEnabled should default to false" {

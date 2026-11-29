@@ -54,6 +54,7 @@ import io.prometheus.agent.RequestFailureException
 import io.prometheus.agent.RuntimeLibraries
 import io.prometheus.agent.connectOutcome
 import io.prometheus.agent.dashboard.AgentDashboardService
+import io.prometheus.agent.dashboard.AgentScrapeNow
 import io.prometheus.agent.discovery.FileDiscoverySource
 import io.prometheus.agent.discovery.PathDiscoveryService
 import io.prometheus.common.scrapeTracingHolder
@@ -232,15 +233,27 @@ class Agent(
     scrapeRequestBacklogSize.update { maxOf(it - delta, 0) }
   }
 
+  // Whether a proxy with agent screens on may show this agent's dashboard through its connection
+  // (agent.dashboard.showOnProxy, on by default), which needs the feed and the history below even with the agent's own
+  // dashboard off.
+  internal val showsOnProxy: Boolean = agentConfigVals.dashboard.showOnProxy
+
   // What happened to the agent's connection, paths, discovery, and filters, for its dashboard's activity feed. Null
-  // unless the dashboard is on, as scrapeHistory is. Declared first: the path manager and discovery record into it.
+  // unless the dashboard is on or the agent shows on the proxy, as scrapeHistory is. Declared first: the path manager
+  // and discovery record into it.
   internal val activityLog: AgentActivityLog? =
-    if (options.dashboardEnabled) AgentActivityLog(agentConfigVals.dashboard.activityLogSize) else null
+    if (options.dashboardEnabled || showsOnProxy) AgentActivityLog(agentConfigVals.dashboard.activityLogSize) else null
 
   internal val pathManager = AgentPathManager(this)
   internal val pathDiscoveryService: PathDiscoveryService? = createPathDiscoveryService()
   internal val grpcService = AgentGrpcService(this, options, inProcessServerName)
   internal var agentId: String by nonNullableReference("")
+
+  // The Scrape now of the agent's dashboard and of the proxy's view of it, one so they share its limits. Null unless
+  // agent.dashboard.scrapeNowEnabled, which leaves the route unregistered, so it answers 404.
+  internal val scrapeNow: AgentScrapeNow? by lazy {
+    if (agentConfigVals.dashboard.scrapeNowEnabled) AgentScrapeNow(this) else null
+  }
 
   // The agent's dashboard, on its own port, off unless agent.dashboard.enabled: an agent embedded in another app opens
   // no port of its own unless asked. It renders the agent's paths, target URLs, and proxy endpoints, on a port with no
@@ -258,10 +271,10 @@ class Agent(
       null
 
   // Each path's last scrapes as the agent saw them, for its dashboard's history strips and Recent scrapes. Null unless
-  // the dashboard is on, as the proxy's pathHistory is, so with it off nothing is kept that nothing would read. Bounded
-  // by the paths the agent knows: configured, discovered, and registered.
+  // the dashboard is on or the agent shows on the proxy, so with both off nothing is kept that nothing would read.
+  // Bounded by the paths the agent knows: configured, discovered, and registered.
   internal val scrapeHistory: AgentScrapeHistory? =
-    if (options.dashboardEnabled)
+    if (options.dashboardEnabled || showsOnProxy)
       AgentScrapeHistory(
         historySize = agentConfigVals.dashboard.pathHistorySize,
         pathCount = {

@@ -164,6 +164,21 @@ class ProxyOptions internal constructor(
   internal var dashboardScreens: List<Screen> = emptyList()
     private set
 
+  // Whether agents' dashboards get a /screens tab each, through their connections: proxy.dashboard.agentScreens, which
+  // takes effect only with the dashboard on. A list of settings beside it, config-file only.
+  internal val dashboardAgentScreens: Boolean
+    get() = dashboardEnabled && configVals.proxy.dashboard.agentScreens
+
+  // What an open agent dashboard on the proxy needs said at startup: with agent screens on and no password, anyone who
+  // reaches the dashboard port reads every agent's dashboard, which the agents' own passwords no longer guard. Null
+  // when there is nothing to say.
+  internal fun agentScreensWarning(): String? =
+    if (dashboardAgentScreens && configVals.proxy.dashboard.password.isEmpty())
+      "proxy.dashboard.agentScreens is on with no proxy.dashboard.password: anyone who reaches the dashboard port " +
+        "can read the agents' dashboards through it"
+    else
+      null
+
   // Which pages may frame the dashboard: proxy.dashboard.framingEnabled, and with it false, whether /screens, which
   // frames the proxy's own dashboard, is served. The dashboard's headers and its Settings row both read it.
   internal val dashboardFraming: Framing
@@ -364,6 +379,7 @@ class ProxyOptions internal constructor(
       "proxy.dashboard.path $SCREENS_PATH is where the screens page is served; give the dashboard another path, or " +
         "list no screens"
     }
+    agentScreensWarning()?.also { logger.warn { it } }
     // Off, the dashboard still lets its own /screens frame it (Framing.SAME_ORIGIN), so false means less than it says.
     if (dashboardFraming == Framing.SAME_ORIGIN)
       logger.info {

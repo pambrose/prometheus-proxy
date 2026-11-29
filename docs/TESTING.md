@@ -349,6 +349,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentMetricsProxyPathOptionsTest** — `metricsProxyPath` is none by default, comes from `agent.metrics.proxyPath`
   without a leading slash, with its labels, and `--metrics_proxy_path` takes precedence over it; a path of only a
   slash is rejected, and labels without a path are warned of
+- **AgentDashboardWiringTest** — what an agent keeps for its dashboard and a proxy's view of it: the activity feed and
+  scrape history while the dashboard is on or `agent.dashboard.showOnProxy` is (the default), neither with both off, and
+  one Scrape now, null with `scrapeNowEnabled` off, shared by the dashboard and the relay
 - **AgentDashboardOptionsTest** — the agent dashboard's options, `agent.dashboard` and the `--dashboard*` flags, which
   the agent resolves as the proxy resolves its own: off by default, on port 8095 apart from the admin port and the
   proxy's, path and host defaults, settable from the command line and read from the agent's config, not the proxy's; an

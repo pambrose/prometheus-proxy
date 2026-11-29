@@ -97,6 +97,12 @@ class ConfigValsTest : StringSpec() {
 
     // ==================== Proxy Dashboard Defaults ====================
 
+    "proxy.dashboard.agentScreens should default to false and agent.dashboard.showOnProxy to true" {
+      val configVals = loadDefaultConfigVals()
+      configVals.proxy.dashboard.agentScreens.shouldBeFalse()
+      configVals.agent.dashboard.showOnProxy.shouldBeTrue()
+    }
+
     "proxy dashboard config should have correct defaults" {
       val configVals = loadDefaultConfigVals()
       configVals.proxy.dashboard.apply {

@@ -74,8 +74,9 @@ internal class AgentDashboardService(
 ) : DashboardService<AgentView, AgentSnapshot>() {
   private val dashboardConfig = agent.agentConfigVals.dashboard
 
-  // Null unless agent.dashboard.scrapeNowEnabled, which leaves the route unregistered, so it answers 404.
-  private val scrapeNow = if (dashboardConfig.scrapeNowEnabled) AgentScrapeNow(agent) else null
+  // Null unless agent.dashboard.scrapeNowEnabled, which leaves the route unregistered, so it answers 404. The agent's
+  // own, shared with the proxy's view of the dashboard.
+  private val scrapeNow = agent.scrapeNow
 
   // Read at the first collect, once the agent's services are built, and kept: no setting changes while it runs.
   private val settings by lazy { AgentSettings.of(agent) }
