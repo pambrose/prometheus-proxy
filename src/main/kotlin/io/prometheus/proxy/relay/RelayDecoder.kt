@@ -325,12 +325,11 @@ internal object RelayDecoder {
       refused = proto.refused,
       retrying = proto.retrying,
       retryAt =
-        if (proto.retryInMillis >=
-          0L
-        )
+        if (proto.retryInMillis >= 0L) {
           TimeSource.Monotonic.markNow() + proto.retryInMillis.coerceAtMost(MAX_RETRY_MILLIS).milliseconds
-          else
-          null,
+        } else {
+          null
+        },
       takenOver = proto.takenOver,
     )
 

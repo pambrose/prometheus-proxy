@@ -30,6 +30,8 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldStartWith
+import io.mockk.every
+import io.mockk.spyk
 import io.prometheus.common.BaseOptions.Companion.failOnInvalidConfig
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.TestPorts.PROMETHEUS_PORT
@@ -81,6 +83,12 @@ class ProxyOptionsTest : StringSpec() {
       proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true", "-Dproxy.dashboard.password=pw"))
         .agentScreensWarning().shouldBeNull()
       proxyOptions(listOf("--dashboard")).agentScreensWarning().shouldBeNull()
+      // A password from DASHBOARD_PASSWORD, which the options resolve over the config's, is one too.
+      val fromEnvironment =
+        spyk(proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true"))) {
+          every { dashboardPassword } returns "from-env"
+        }
+      fromEnvironment.agentScreensWarning().shouldBeNull()
     }
 
     "sdEnabled should default to false" {

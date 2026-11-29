@@ -171,9 +171,9 @@ class ProxyOptions internal constructor(
 
   // What an open agent dashboard on the proxy needs said at startup: with agent screens on and no password, anyone who
   // reaches the dashboard port reads every agent's dashboard, which the agents' own passwords no longer guard. Null
-  // when there is nothing to say.
+  // when there is nothing to say. The password is the resolved one, DASHBOARD_PASSWORD's over the config's.
   internal fun agentScreensWarning(): String? =
-    if (dashboardAgentScreens && configVals.proxy.dashboard.password.isEmpty())
+    if (dashboardAgentScreens && dashboardPassword.isEmpty())
       "proxy.dashboard.agentScreens is on with no proxy.dashboard.password: anyone who reaches the dashboard port " +
         "can read the agents' dashboards through it"
     else

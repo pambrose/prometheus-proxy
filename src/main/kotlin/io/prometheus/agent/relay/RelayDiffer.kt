@@ -219,9 +219,8 @@ internal class RelayDiffer(
 
   private fun pathsUpdate(rows: List<RelayPath>): DashboardUpdate =
     update {
-    paths =
-    relayPaths { this.paths.addAll(rows) }
-  }
+      paths = relayPaths { this.paths.addAll(rows) }
+    }
 
   // The row, shrunk until a `paths` message can hold it alone: its history from the oldest, then its filter's patterns
   // from the end, then its url, labels, and name cut short.

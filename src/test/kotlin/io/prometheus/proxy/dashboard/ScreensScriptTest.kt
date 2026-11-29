@@ -275,6 +275,7 @@ class ScreensScriptTest : StringSpec() {
       }
       body("mark") shouldContain "updateMore();"
       body("mark") shouldNotContain "fitTabs"
+      body("mark") shouldNotContain "measureTabs"
     }
 
     "the row should refit when the tabs' width changes, not their height" {
