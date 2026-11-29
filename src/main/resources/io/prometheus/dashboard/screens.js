@@ -468,9 +468,10 @@
 
   // All: each screen lays out at the config's frameWidth, as the stylesheet's tiles do, and is drawn at its tile's
   // width, from the size the observer measured, so no tile forces a layout, and only on a change, since the scale sets
-  // the view's height, which the observer sees again.
+  // the view's height, which the observer sees again. Null where the browser has no ResizeObserver (watch).
+  var sizer = null;
   if (window.ResizeObserver) {
-    var sizer = new ResizeObserver(function (entries) {
+    sizer = new ResizeObserver(function (entries) {
       entries.forEach(function (entry) {
         var view = entry.target;
         var s = String(Math.min(1, entry.contentRect.width / cfg.frameWidth));
