@@ -42,12 +42,12 @@ import io.prometheus.agent.dashboard.PathState
 import io.prometheus.common.dashboard.ScrapeSummary
 import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
-import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TimeSource
+import io.prometheus.proxy.relay.TestClock
 
 class RelayCodecTest : StringSpec() {
   private val at = Instant.fromEpochMilliseconds(1_700_000_000_000L)
@@ -113,11 +113,7 @@ class RelayCodecTest : StringSpec() {
     }
 
     "header should carry the time it was built, from the clock" {
-      val clock =
-        object : Clock {
-          override fun now(): Instant = at
-        }
-      RelayCodec.header(snapshot(null), clock).sentAtMillis shouldBe at.toEpochMilliseconds()
+      RelayCodec.header(snapshot(null), TestClock(at)).sentAtMillis shouldBe at.toEpochMilliseconds()
     }
 
     "header should carry the discovery when the agent has one" {

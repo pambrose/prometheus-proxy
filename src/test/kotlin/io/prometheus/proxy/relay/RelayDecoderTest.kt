@@ -20,7 +20,6 @@ package io.prometheus.proxy.relay
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.inspectors.forAll
-import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -40,9 +39,20 @@ import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.relaySetting
 import io.prometheus.grpc.relaySettingsGroup
 import io.ktor.http.HttpStatusCode
+import io.prometheus.grpc.RelayPathKt
+import com.google.protobuf.UnknownFieldSet
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.prometheus.agent.AgentActivityLog
 
 class RelayDecoderTest : StringSpec() {
   private val cut = relayCut(1_000)
+
+  // A field no proxy knows, as a newer agent's message could hold.
+  private val unknown =
+    UnknownFieldSet.newBuilder().addField(999, UnknownFieldSet.Field.newBuilder().addVarint(7).build()).build()
+
+  // The row [block] builds, as the proxy decodes it, or null for one it refuses.
+  private fun decoded(block: RelayPathKt.Dsl.() -> Unit) = RelayDecoder.pathOf(relayPath(block), cut)
 
   init {
     "a snapshot should come back as it was sent, but for the retry's mark" {
@@ -55,10 +65,7 @@ class RelayDecoderTest : StringSpec() {
         )
       val clock = UpdateClock()
       val copy = RelayCopy(cut, maxPaths = 20_000, clock = clock)
-      RelayDiffer("a1").full(sent).forAll {
-        clock.see(it)
-        copy.apply(it).shouldBeTrue()
-      }
+      copy.feed(RelayDiffer("a1").full(sent), clock)
       val held = copy.snapshot.shouldNotBeNull()
       held.copy(uptime = sent.uptime).withoutRetryMarks() shouldBe sent.withoutRetryMarks()
       held.paths.map { it.failure?.retryAt != null } shouldBe sent.paths.map { it.failure?.retryAt != null }
@@ -66,22 +73,20 @@ class RelayDecoderTest : StringSpec() {
     }
 
     "a path with a character the proxy refuses should be dropped" {
-      RelayDecoder.pathOf(relayPath { path = "bad path" }, cut).shouldBeNull()
-      RelayDecoder.pathOf(relayPath { path = "a?b" }, cut).shouldBeNull()
-      RelayDecoder.pathOf(relayPath { path = "" }, cut).shouldBeNull()
+      decoded { path = "bad path" }.shouldBeNull()
+      decoded { path = "a?b" }.shouldBeNull()
+      decoded { path = "" }.shouldBeNull()
       RelayDecoder.pathOf(relayPath { path = "x".repeat(11) }, relayCut(10)).shouldBeNull()
-      RelayDecoder.pathOf(relayPath { path = "ok" }, cut).shouldNotBeNull()
+      decoded { path = "ok" }.shouldNotBeNull()
     }
 
     "an unknown path state should show as pending, and an unknown activity kind be dropped" {
-      val path = RelayDecoder.pathOf(
-        relayPath {
-        path = "p"
-        state = "WAT"
-        source = "WAT"
-      },
-        cut,
-      ).shouldNotBeNull()
+      val path =
+        decoded {
+          path = "p"
+          state = "WAT"
+          source = "WAT"
+        }.shouldNotBeNull()
       path.state shouldBe PathState.PENDING
       path.source shouldBe PathSource.STATIC
       val entries =
@@ -95,6 +100,35 @@ class RelayDecoderTest : StringSpec() {
       entries.map { it.kind } shouldContainExactly listOf(AgentActivityKind.CONNECTED)
     }
 
+    "a held activity entry should keep no field the proxy doesn't know, and an agent's few paths, but its count" {
+      val entry =
+        relayActivityEntry {
+          kind = AgentActivityKind.CONNECTED.name
+          paths.addAll(List(300) { "p$it" })
+          pathCount = 300
+        }.toBuilder().setUnknownFields(unknown).build()
+      entry.unknownFields.hasField(999).shouldBeTrue()
+      val held = RelayDecoder.heldActivityOf(listOf(entry), relayCut(100)).single()
+      held.unknownFields.asMap().isEmpty().shouldBeTrue()
+      // As many as the agent's own feed names of an entry's paths.
+      held.pathsList shouldContainExactly List(AgentActivityLog.MAX_SAMPLE_PATHS) { "p$it" }
+      held.pathCount shouldBe 300
+    }
+
+    "a header should be held without any field the proxy doesn't know" {
+      val header = RelayCodec.header(relaySnapshot(discovery = relayDiscovery()))
+      val dirty =
+        header.toBuilder().setUnknownFields(unknown).apply {
+          connectionBuilder.setUnknownFields(unknown)
+          discoveryBuilder.setUnknownFields(unknown)
+        }.build()
+      RelayDecoder.headerOf(dirty, relayCut(100)).run {
+        unknownFields.asMap().isEmpty().shouldBeTrue()
+        connection.unknownFields.asMap().isEmpty().shouldBeTrue()
+        discovery.unknownFields.asMap().isEmpty().shouldBeTrue()
+      }
+    }
+
     "an unknown connection state should show as connecting" {
       val header = RelayCodec.header(relaySnapshot()).toBuilder().apply { connectionBuilder.state = "WAT" }.build()
       val snapshot =
@@ -103,24 +137,20 @@ class RelayDecoderTest : StringSpec() {
     }
 
     "a URL's credentials should be redacted again on the proxy" {
-      val path = RelayDecoder.pathOf(
-        relayPath {
-        path = "p"
-        url = "http://bob:pw@host/metrics"
-      },
-        cut,
-      )!!
+      val path =
+        decoded {
+          path = "p"
+          url = "http://bob:pw@host/metrics"
+        }.shouldNotBeNull()
       path.url shouldNotContain "pw"
     }
 
     "history, feed, settings, and lists should be capped" {
-      val path = RelayDecoder.pathOf(
-        relayPath {
-        path = "p"
-        history.addAll(List(150) { relayScrape { } })
-      },
-        cut,
-      )!!
+      val path =
+        decoded {
+          path = "p"
+          history.addAll(List(150) { relayScrape { } })
+        }.shouldNotBeNull()
       path.history.size shouldBe RelayLimits.HISTORY
       RelayDecoder.activityOf(
         List(1_500) { relayActivityEntry { kind = AgentActivityKind.CONNECTED.name } },

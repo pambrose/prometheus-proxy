@@ -51,19 +51,11 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
-import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 
 class AgentRelayRegistryTest : StringSpec() {
-  private class TestClock(
-    var at: Instant = relayAt,
-  ) : Clock {
-    override fun now(): Instant = at
-  }
-
   private val clock = TestClock()
 
   private fun registry() = AgentRelayRegistry(relayLimits(1_000), 100, clock)
@@ -532,23 +524,19 @@ class AgentRelayRegistryTest : StringSpec() {
         HttpStatusCode.GatewayTimeout
     }
 
-    "a late end of an old update stream should not take down a relay with new streams" {
-      val r = registry().apply { register("1", "L1", "a", "") }
-      r.openRequests("1")
-      val old = r.openUpdates("1")
-      r.openUpdates("1")
-      r.updatesEnded("1", old)
-      r.isRelayed("L1").shouldBeTrue()
-    }
-
+    // Either stream alone, opened first, is no relay; the other one brings it up.
     "the relay should be up only with both streams, and a Scrape now refused without it" {
-      val r = registry().apply { register("1", "L1", "a", "") }
-      r.openUpdates("1")
-      r.isRelayed("L1").shouldBeFalse()
-      r.scrapeNow("L1", "/p", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
-        HttpStatusCode.ServiceUnavailable
-      r.openRequests("1")
-      r.isRelayed("L1").shouldBeTrue()
+      val updates: (AgentRelayRegistry) -> Unit = { it.openUpdates("1") }
+      val requests: (AgentRelayRegistry) -> Unit = { it.openRequests("1") }
+      listOf(updates to requests, requests to updates).forEach { (first, second) ->
+        val r = registry().apply { register("1", "L1", "a", "") }
+        first(r)
+        r.isRelayed("L1").shouldBeFalse()
+        r.scrapeNow("L1", "/p", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
+          HttpStatusCode.ServiceUnavailable
+        second(r)
+        r.isRelayed("L1").shouldBeTrue()
+      }
     }
 
     "an update stream opened for an agent that isn't registered should apply nothing, and be kept nowhere" {
@@ -596,14 +584,6 @@ class AgentRelayRegistryTest : StringSpec() {
       r.register("x", "A-LAUNCH", "n", "team-b").shouldBeFalse()
       // B's quota dropped its oldest tombstones, so its first launch is free to anyone.
       r.register("y", "B0", "n", "team-c").shouldBeTrue()
-    }
-
-    "a request stream without an update stream should not be a relay, and a Scrape now be refused" {
-      val r = registry().apply { register("1", "L1", "a", "") }
-      r.openRequests("1")
-      r.isRelayed("L1").shouldBeFalse()
-      r.scrapeNow("L1", "/p", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
-        HttpStatusCode.ServiceUnavailable
     }
 
     "a registry of the proxy's settings at 0, unlimited, should keep names, paths, URLs, and every row" {

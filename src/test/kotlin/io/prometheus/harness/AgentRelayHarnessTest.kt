@@ -24,7 +24,8 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.longs.shouldBeGreaterThan
+import io.kotest.matchers.comparables.shouldBeGreaterThan
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
@@ -45,6 +46,7 @@ import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
 import io.prometheus.metrics.model.registry.PrometheusRegistry
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.server.cio.CIO as ServerCIO
 
@@ -52,7 +54,7 @@ import io.ktor.server.cio.CIO as ServerCIO
 // through the gRPC connection, only while a page of it is open, and a failure of the relay never ends the connection.
 class AgentRelayHarnessTest : StringSpec() {
   init {
-    "a watched agent's paths should reach the proxy's registry, and stop updating once unwatched" {
+    "a watched agent's paths should reach the proxy's registry, and its state go once unwatched" {
       withRelay { proxy, agent, _ ->
         val registry = proxy.relayRegistry
         val launch = agent.launchId
@@ -66,19 +68,21 @@ class AgentRelayHarnessTest : StringSpec() {
             listOf(PATH)
         }
 
+        // The copy goes at once, and an update still in flight, or a tick's, doesn't bring it back.
         registry.viewers(mapOf(launch to 0))
-        // Let an in-flight update land, then the version holds still over several refresh intervals.
-        kotlinx.coroutines.delay(2_500)
-        val settled = registry.page(launch).shouldNotBeNull().version
-        continually(4.seconds) { registry.page(launch).shouldNotBeNull().version shouldBe settled }
+        registry.page(launch).shouldNotBeNull().snapshot.shouldBeNull()
+        continually(2.seconds) { registry.page(launch).shouldNotBeNull().snapshot.shouldBeNull() }
       }
     }
 
-    "an agent with showOnProxy off should get no tab" {
+    // A tab is made only as the proxy answers the registration, so the connection having come up settles it.
+    // showOnProxy off leaves dashboard_relay false in the registration, as an agent from before the relay does;
+    // withRelay has scraped through it.
+    "an agent with showOnProxy off, as one predating the relay, should get no tab" {
       withRelay(agentArgs = listOf("-Dagent.dashboard.showOnProxy=false")) { proxy, agent, _ ->
         agent.isConnectedToProxy.shouldBeTrue()
         agent.grpcService.proxyWantsRelay.shouldBeFalse()
-        continually(3.seconds) { proxy.relayRegistry.tabs().shouldBeEmpty() }
+        proxy.relayRegistry.tabs().shouldBeEmpty()
       }
     }
 
@@ -86,15 +90,7 @@ class AgentRelayHarnessTest : StringSpec() {
       withRelay(agentScreens = false) { proxy, agent, _ ->
         agent.isConnectedToProxy.shouldBeTrue()
         agent.grpcService.proxyWantsRelay.shouldBeFalse()
-        continually(3.seconds) { proxy.relayRegistry.tabs().shouldBeEmpty() }
-      }
-    }
-
-    // showOnProxy off leaves dashboard_relay false in the registration, as an agent from before the relay does.
-    "an agent predating the relay should get no tab, and still be scraped" {
-      withRelay(agentArgs = listOf("-Dagent.dashboard.showOnProxy=false")) { proxy, _, client ->
         proxy.relayRegistry.tabs().shouldBeEmpty()
-        client.get("http://$LOOPBACK_HOST:$AGENT_RELAY_HTTP_PORT/$PATH").status shouldBe HttpStatusCode.OK
       }
     }
 
@@ -114,11 +110,14 @@ class AgentRelayHarnessTest : StringSpec() {
         agent.agentId shouldBe agentId
         agent.isConnectedToProxy.shouldBeTrue()
 
-        // The agent opens its stream again, and a shown page's state moves once more.
+        // The agent's streams end, which takes the relay down, then it opens them again, and the shown page gets a
+        // state from the new ones: none can come from the old ones once the relay is down.
+        eventually(10.seconds) { registry.page(launch).shouldNotBeNull().relayUp.shouldBeFalse() }
+        val downAt = Clock.System.now()
         eventually(15.seconds) {
-          registry.isRelayed(launch).shouldBeTrue()
-          val before = registry.page(launch).shouldNotBeNull().version
-          eventually(5.seconds) { registry.page(launch).shouldNotBeNull().version shouldBeGreaterThan before }
+          val page = registry.page(launch).shouldNotBeNull()
+          page.relayUp.shouldBeTrue()
+          page.stateAt.shouldNotBeNull() shouldBeGreaterThan downAt
         }
         agent.agentId shouldBe agentId
       }

@@ -39,6 +39,8 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TimeSource
+import io.kotest.inspectors.forAll
+import io.kotest.matchers.booleans.shouldBeTrue
 
 internal val relayAt: Instant = Instant.fromEpochMilliseconds(1_700_000_000_000L)
 
@@ -127,6 +129,22 @@ internal fun retryingView(
   failure = RegistrationFailure(ShownFailure("busy", relayAt), false, true, retryAt),
   filter = FilterView(listOf("a"), listOf("b"), 1, 2, "oops"),
 )
+
+/** A clock that reads [at], which a test moves. */
+internal class TestClock(
+  var at: Instant = relayAt,
+) : Clock {
+  override fun now(): Instant = at
+}
+
+/** Applies each of [updates], each accepted, [clock] seeing each first when given. */
+internal fun RelayCopy.feed(
+  updates: List<DashboardUpdate>,
+  clock: UpdateClock? = null,
+) = updates.forAll {
+  clock?.see(it)
+  apply(it).shouldBeTrue()
+}
 
 /** A clock that reads the send time of the next update, so the copy sees no skew, unless [skewMillis] is set. */
 internal class UpdateClock(

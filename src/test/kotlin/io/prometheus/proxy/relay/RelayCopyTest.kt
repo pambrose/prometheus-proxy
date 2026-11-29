@@ -34,11 +34,8 @@ import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
-import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.agent.AgentActivityKind
-import io.prometheus.agent.AgentActivityLog
-import com.google.protobuf.UnknownFieldSet
 import io.prometheus.grpc.relayEndpoint
 import io.prometheus.grpc.relayActivityChange
 import io.prometheus.grpc.relayActivityEntry
@@ -47,17 +44,10 @@ import io.prometheus.grpc.relayPaths
 import io.prometheus.grpc.relayStart
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
 
 class RelayCopyTest : StringSpec() {
   private fun views(vararg names: String) = names.map { relayView(it) }
-
-  private fun RelayCopy.feed(
-    updates: List<DashboardUpdate>,
-    clock: UpdateClock? = null,
-  ) = updates.forAll {
-    clock?.see(it)
-    apply(it).shouldBeTrue()
-  }
 
   init {
     "the copy should show nothing until a full state ends, then the whole of it" {
@@ -91,13 +81,13 @@ class RelayCopyTest : StringSpec() {
       copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e3", "e2", "e1")
     }
 
-    "a change before any start should be refused" {
-      RelayCopy(relayCut(100), 10).apply(dashboardUpdate { change = relayChange { } }).shouldBeFalse()
-    }
-
-    "paths, and an end, before any start should be refused" {
-      RelayCopy(relayCut(100), 10).apply(dashboardUpdate { paths = relayPaths { } }).shouldBeFalse()
-      RelayCopy(relayCut(100), 10).apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeFalse()
+    "a change, paths, or an end before any start, or a start without a header, should be refused" {
+      listOf(
+        dashboardUpdate { change = relayChange { } },
+        dashboardUpdate { paths = relayPaths { } },
+        dashboardUpdate { end = Empty.getDefaultInstance() },
+        dashboardUpdate { start = relayStart { } },
+      ).forAll { RelayCopy(relayCut(100), 10).apply(it).shouldBeFalse() }
     }
 
     "a change during an unfinished full state should be refused" {
@@ -107,18 +97,12 @@ class RelayCopyTest : StringSpec() {
     }
 
     "a message past the limit should be refused" {
-      val big = dashboardUpdate {
-        start =
-        relayStart {
-          header = RelayCodec.header(relaySnapshot())
-          activityChangeCount = 1
-        }
+      val start = relayStart {
+        header = RelayCodec.header(relaySnapshot())
+        activityChangeCount = 1
       }
-      RelayCopy(relayCut(100), 10).apply(big).shouldBeTrue()
-      val huge =
-        dashboardUpdate {
-          agentId = "x".repeat(RelayCodec.MAX_MESSAGE_BYTES + 1)
-        }
+      RelayCopy(relayCut(100), 10).apply(dashboardUpdate { this.start = start }).shouldBeTrue()
+      val huge = dashboardUpdate { agentId = "x".repeat(RelayCodec.MAX_MESSAGE_BYTES + 1) }
       RelayCopy(relayCut(100), 10).apply(huge).shouldBeFalse()
     }
 
@@ -275,72 +259,23 @@ class RelayCopyTest : StringSpec() {
       copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("new")
     }
 
-    "a held activity entry should keep no field the proxy doesn't know, and an agent's few paths, but its count" {
-      val unknown = UnknownFieldSet.newBuilder().addField(
-        999,
-        UnknownFieldSet.Field.newBuilder().addVarint(7).build(),
-      ).build()
-      val entry =
-        relayActivityEntry {
-          kind = AgentActivityKind.CONNECTED.name
-          paths.addAll(List(300) { "p$it" })
-          pathCount = 300
-        }.toBuilder().setUnknownFields(unknown).build()
-      entry.unknownFields.hasField(999).shouldBeTrue()
-      val held = RelayDecoder.heldActivityOf(listOf(entry), relayCut(100)).single()
-      held.unknownFields.asMap().isEmpty().shouldBeTrue()
-      // As many as the agent's own feed names of an entry's paths.
-      held.pathsList shouldContainExactly List(AgentActivityLog.MAX_SAMPLE_PATHS) { "p$it" }
-      held.pathCount shouldBe 300
-    }
-
-    "a header should be held without any field the proxy doesn't know" {
-      val unknown = UnknownFieldSet.newBuilder().addField(
-        999,
-        UnknownFieldSet.Field.newBuilder().addVarint(7).build(),
-      ).build()
-      val header = RelayCodec.header(relaySnapshot(discovery = relayDiscovery()))
-      val dirty =
-        header.toBuilder().setUnknownFields(unknown).apply {
-          connectionBuilder.setUnknownFields(unknown)
-          discoveryBuilder.setUnknownFields(unknown)
-        }.build()
-      RelayDecoder.headerOf(dirty, relayCut(100)).run {
-        unknownFields.asMap().isEmpty().shouldBeTrue()
-        connection.unknownFields.asMap().isEmpty().shouldBeTrue()
-        discovery.unknownFields.asMap().isEmpty().shouldBeTrue()
-      }
-    }
-
-    "a start without a header should be refused" {
-      RelayCopy(relayCut(100), 10).apply(dashboardUpdate { start = relayStart { } }).shouldBeFalse()
-    }
-
     "hostile retry times and send times should not throw, and a negative retry means none" {
-      fun held(
+      // The path's retry mark, as the copy holds it, when the agent sends [retry] and [sentAt].
+      fun retryAt(
         retry: Long,
         sentAt: Long,
-      ): RelayCopy {
+      ): TimeMark? {
         val copy = RelayCopy(relayCut(100), 10)
-        val row =
-          RelayCodec.path(
-            retryingView("p"),
-          ).toBuilder().apply { failureBuilder.retryInMillis = retry }.build()
+        val row = RelayCodec.path(retryingView("p")).toBuilder().apply { failureBuilder.retryInMillis = retry }.build()
         val header = RelayCodec.header(relaySnapshot()).toBuilder().setSentAtMillis(sentAt).build()
         copy.apply(dashboardUpdate { start = relayStart { this.header = header } })
         copy.apply(dashboardUpdate { paths = relayPaths { paths.add(row) } })
         copy.apply(dashboardUpdate { end = Empty.getDefaultInstance() })
-        return copy
+        return copy.snapshot.shouldNotBeNull().paths.single().failure.shouldNotBeNull().retryAt
       }
-      held(
-        Long.MAX_VALUE,
-        1L,
-      ).snapshot.shouldNotBeNull().paths.single().failure.shouldNotBeNull().retryAt.shouldNotBeNull()
-      held(
-        -5L,
-        Long.MAX_VALUE,
-      ).snapshot.shouldNotBeNull().paths.single().failure.shouldNotBeNull().retryAt.shouldBeNull()
-      held(0L, 1L).snapshot.shouldNotBeNull().paths.size shouldBe 1
+      retryAt(retry = Long.MAX_VALUE, sentAt = 1L).shouldNotBeNull()
+      retryAt(retry = -5L, sentAt = Long.MAX_VALUE).shouldBeNull()
+      retryAt(retry = 0L, sentAt = 1L).shouldNotBeNull()
     }
 
     // The skew saturates rather than wrapping around: a send time near the lowest a long holds is a skew far into

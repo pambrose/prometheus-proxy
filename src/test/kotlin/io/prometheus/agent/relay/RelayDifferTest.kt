@@ -32,41 +32,38 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import io.prometheus.agent.AgentActivityEntry
 import io.prometheus.agent.AgentActivityKind
-import io.prometheus.agent.AgentScrapeRecord
-import io.prometheus.agent.PathSource
-import io.prometheus.agent.dashboard.AgentPathView
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.ConnectionState
 import io.prometheus.agent.dashboard.ConnectionView
 import io.prometheus.agent.dashboard.DiscoveryView
 import io.prometheus.agent.dashboard.FilterView
-import io.prometheus.agent.dashboard.PathState
 import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.agent.AgentPathManager.RegistrationFailure
 import io.prometheus.agent.ShownFailure
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 import kotlin.time.TimeSource
+import io.prometheus.proxy.relay.relayAt
+import io.prometheus.proxy.relay.relayView
 
 class RelayDifferTest : StringSpec() {
-  private val at = Instant.fromEpochMilliseconds(1_700_000_000_000L)
-  private val e1 = AgentActivityEntry(at, AgentActivityKind.entries.first(), detail = "one")
-  private val e2 = AgentActivityEntry(at, AgentActivityKind.entries.first(), detail = "two")
-  private val e3 = AgentActivityEntry(at, AgentActivityKind.entries.first(), detail = "three")
+  private val e1 = AgentActivityEntry(relayAt, AgentActivityKind.entries.first(), detail = "one")
+  private val e2 = AgentActivityEntry(relayAt, AgentActivityKind.entries.first(), detail = "two")
+  private val e3 = AgentActivityEntry(relayAt, AgentActivityKind.entries.first(), detail = "three")
 
-  private fun view(
-    name: String,
-    url: String = "http://localhost:9100/metrics",
-    historyPerPath: Int = 0,
-  ) = AgentPathView(
-    path = name,
-    source = PathSource.STATIC,
-    url = url,
-    state = PathState.REGISTERED,
-    history = List(historyPerPath) { AgentScrapeRecord(200, "success", 12L, 100L, 90L, true, false, "", false, at) },
-  )
+  // A feed entry of about a KB.
+  private fun bigEntry(n: Int) =
+    AgentActivityEntry(relayAt, AgentActivityKind.entries.first(), detail = "$n".padEnd(1_000, 'x'))
+
+  // The activity change for a feed of [next] after a full state whose feed was [e2, e1].
+  private fun feedChange(next: List<AgentActivityEntry>) =
+    RelayDiffer("a1")
+      .apply { full(snapshot(activity = listOf(e2, e1), changeCount = 2)) }
+      .changes(snapshot(activity = next, changeCount = 3))
+      .single()
+      .change
+      .activity
 
   private fun snapshot(
     paths: Int = 0,
@@ -86,17 +83,9 @@ class RelayDifferTest : StringSpec() {
       (1..paths)
         .map { "p$it" }
         .filter { it != removed }
-        .map {
-          view(
-            it,
-            if (it ==
-          changedPath
-            )
-          "http://other/metrics"
-          else
-          "http://localhost:9100/metrics",
-            historyPerPath,
-          )
+        .map { name ->
+          val url = if (name == changedPath) "http://other/metrics" else "http://localhost:9100/metrics"
+          relayView(name, url, historyPerPath)
         },
     discovery = null,
     activity = activity,
@@ -151,7 +140,7 @@ class RelayDifferTest : StringSpec() {
 
     // Its row carries the path cut, as every string, so what was sent is known by the path as cut, not whole.
     "a path longer than a row carries should be sent once, and again only when it changes" {
-      val long = view("p".repeat(RelayCodec.MAX_FIELD_CHARS + 100))
+      val long = relayView("p".repeat(RelayCodec.MAX_FIELD_CHARS + 100))
       val differ = RelayDiffer("a1").apply { full(snapshot().copy(paths = listOf(long))) }
       val unchanged = differ.changes(snapshot().copy(paths = listOf(long))).single().change
       unchanged.pathsList.shouldBeEmpty()
@@ -172,8 +161,7 @@ class RelayDifferTest : StringSpec() {
     }
 
     "a feed that grew at its head should send only the new lines" {
-      val differ = RelayDiffer("a1").apply { full(snapshot(activity = listOf(e2, e1), changeCount = 2)) }
-      differ.changes(snapshot(activity = listOf(e3, e2, e1), changeCount = 3)).single().change.activity.run {
+      feedChange(listOf(e3, e2, e1)).run {
         headList.map { it.detail } shouldContainExactly listOf(e3.detail)
         tailFrom shouldBe 0
         changeCount shouldBe 3L
@@ -181,44 +169,33 @@ class RelayDifferTest : StringSpec() {
     }
 
     "a refolded head line should be resent and the rest kept" {
-      val differ = RelayDiffer("a1").apply { full(snapshot(activity = listOf(e2, e1), changeCount = 2)) }
-      val refolded = e2.copy(count = 2)
-      differ.changes(snapshot(activity = listOf(refolded, e1), changeCount = 3)).single().change.activity.run {
+      feedChange(listOf(e2.copy(count = 2), e1)).run {
         headList.map { it.count } shouldContainExactly listOf(2)
         tailFrom shouldBe 1
       }
     }
 
     "a feed that shares nothing with the last should be sent whole" {
-      val differ = RelayDiffer("a1").apply { full(snapshot(activity = listOf(e2, e1), changeCount = 2)) }
-      differ.changes(snapshot(activity = listOf(e3), changeCount = 3)).single().change.activity.run {
+      feedChange(listOf(e3)).run {
         headList.map { it.detail } shouldContainExactly listOf(e3.detail)
         tailFrom shouldBe -1
       }
     }
 
     "a feed whose rest is not the last one's tail should be sent whole" {
-      val differ = RelayDiffer("a1").apply { full(snapshot(activity = listOf(e2, e1), changeCount = 2)) }
-      differ.changes(snapshot(activity = listOf(e1, e3), changeCount = 3)).single().change.activity.run {
+      feedChange(listOf(e1, e3)).run {
         headList.size shouldBe 2
         tailFrom shouldBe -1
       }
     }
 
     "a path whose only change is its remaining retry time should not be resent, unlike one whose retry began or ended" {
-      fun retrying(retryIn: Duration?) =
-        snapshot(paths = 1).let {
-          val failure = RegistrationFailure(
-            ShownFailure("no", at),
-            false,
-            true,
-            retryIn?.let { d ->
-            TimeSource.Monotonic.markNow() +
-            d
-          },
-          )
-          it.copy(paths = it.paths.map { p -> p.copy(failure = failure) })
-        }
+      fun retrying(retryIn: Duration?): AgentSnapshot {
+        val retryAt = retryIn?.let { TimeSource.Monotonic.markNow() + it }
+        val failure =
+          RegistrationFailure(reason = ShownFailure("no", relayAt), refused = false, retrying = true, retryAt = retryAt)
+        return snapshot(paths = 1).let { it.copy(paths = it.paths.map { p -> p.copy(failure = failure) }) }
+      }
       val differ = RelayDiffer("a1").apply { full(retrying(3.seconds)) }
       differ.changes(retrying(1.seconds)).single().change.pathsCount shouldBe 0
       differ.changes(retrying(null)).single().change.pathsCount shouldBe 1
@@ -227,21 +204,20 @@ class RelayDifferTest : StringSpec() {
     }
 
     "an oversized feed should be cut to fit in full and in changes, and later diffs go against what was sent" {
-      fun entry(n: Int) = AgentActivityEntry(at, AgentActivityKind.entries.first(), detail = "$n".padEnd(1_000, 'x'))
       val limit = 8_192
-      val feed = (20 downTo 1).map(::entry)
+      val feed = (20 downTo 1).map(::bigEntry)
       val differ = RelayDiffer("a1", maxMessageBytes = limit)
       val full = differ.full(snapshot(activity = feed, changeCount = 20))
       full.forAll { it.serializedSize shouldBeLessThanOrEqual limit }
       val kept = full.first().start.activityCount
       (kept in 1..19).shouldBeTrue()
       full.first().start.getActivity(0).detail shouldBe feed[0].detail
-      val grown = listOf(entry(21)) + feed
+      val grown = listOf(bigEntry(21)) + feed
       differ.changes(snapshot(activity = grown, changeCount = 21)).single().change.activity.run {
-        headList.map { it.detail } shouldContainExactly listOf(entry(21).detail)
+        headList.map { it.detail } shouldContainExactly listOf(bigEntry(21).detail)
         tailFrom shouldBe 0
       }
-      val flood = (1..30).map { entry(100 + it) }
+      val flood = (1..30).map { bigEntry(100 + it) }
       val changes = differ.changes(snapshot(activity = flood, changeCount = 22))
       changes.forAll { it.serializedSize shouldBeLessThanOrEqual limit }
       changes.single().change.activity.run {
@@ -254,7 +230,7 @@ class RelayDifferTest : StringSpec() {
       val limit = 4_096
       val names = (1..400).map { "path-number-$it" }
 
-      fun many(n: Int) = snapshot().copy(paths = names.take(n).map { view(it) })
+      fun many(n: Int) = snapshot().copy(paths = names.take(n).map { relayView(it) })
       val differ = RelayDiffer("a1", maxMessageBytes = limit).apply { full(many(400)) }
       val updates = differ.changes(many(5))
       updates.forAll { it.serializedSize shouldBeLessThanOrEqual limit }
@@ -265,10 +241,9 @@ class RelayDifferTest : StringSpec() {
     }
 
     "a large activity change with a changed path should keep every message within the limit, the path arriving" {
-      fun entry(n: Int) = AgentActivityEntry(at, AgentActivityKind.entries.first(), detail = "$n".padEnd(1_000, 'x'))
       val limit = 8_192
       val differ = RelayDiffer("a1", maxMessageBytes = limit).apply { full(snapshot(paths = 2)) }
-      val flood = (1..30).map { entry(it) }
+      val flood = (1..30).map { bigEntry(it) }
       val updates = differ.changes(snapshot(paths = 2, changedPath = "p1", activity = flood, changeCount = 5))
       updates.forAll { it.serializedSize shouldBeLessThanOrEqual limit }
       val arrived = updates.filter { it.hasChange() }.flatMap { it.change.pathsList } +
@@ -279,7 +254,7 @@ class RelayDifferTest : StringSpec() {
     "a path row of 1,000 huge filter patterns and a header of 1,000 huge skipped entries should fit the default limit" {
       val huge = "y".repeat(10_000)
       val view =
-        view("p1").copy(filter = FilterView(List(1_000) { huge }, List(1_000) { huge }, 0L, 0L))
+        relayView("p1").copy(filter = FilterView(List(1_000) { huge }, List(1_000) { huge }, 0L, 0L))
       val discovery =
         DiscoveryView(
           "d.conf",

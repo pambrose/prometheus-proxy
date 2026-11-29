@@ -173,7 +173,10 @@ class ProxyScreensTest : StringSpec() {
           // A whole page, with no socket: nothing pushes to it, nor swaps a fragment into it.
           this shouldNotContain "hx-ws:connect"
           this shouldNotContain "hx-swap-oob"
+          // With agent screens off, there's no list to poll.
+          this shouldNotContain "data-agent-list="
         }
+        agentList().status shouldBe HttpStatusCode.NotFound
         page("/dashboard").bodyAsText() shouldContain """<a href="$SCREENS_PATH" class="screens-link""""
       }
     }
@@ -262,11 +265,6 @@ class ProxyScreensTest : StringSpec() {
           bodyAsText() shouldBe "[]"
           headers.getAll(HttpHeaders.CacheControl) shouldBe ["no-store"]
         }
-      }
-      // With agent screens off, there's no list to poll.
-      withProxy {
-        agentList().status shouldBe HttpStatusCode.NotFound
-        page(SCREENS_PATH).bodyAsText() shouldNotContain "data-agent-list="
       }
     }
 

@@ -75,7 +75,6 @@ import io.prometheus.grpc.PathRejectionCause
 import io.prometheus.grpc.ProxyServiceGrpc
 import io.prometheus.grpc.ProxyServiceGrpcKt
 import io.prometheus.grpc.RegisterAgentRequest
-import io.prometheus.grpc.RegisterAgentResponse
 import io.prometheus.grpc.ScrapeResponse
 import io.prometheus.grpc.agentInfo
 import io.prometheus.grpc.dashboardRequest
@@ -940,38 +939,32 @@ class AgentGrpcServiceTest : StringSpec() {
         val history = AgentScrapeHistory(historySize = 5, pathCount = { 1 }, recording = false)
         every { service.agent.scrapeHistory } returns history
 
-        suspend fun register(response: RegisterAgentResponse): Boolean {
+        // Whether the agent notes the proxy wants the relay after a registration the proxy answers so.
+        suspend fun register(
+          valid: Boolean = true,
+          relay: Boolean = false,
+        ): Boolean {
+          val response =
+            registerAgentResponse {
+              this.valid = valid
+              dashboardRelay = relay
+            }
           coEvery { mockStub.registerAgent(any(), any<Metadata>()) } returns response
           runCatching { service.registerAgent(CountDownLatch(1)) }
           return service.proxyWantsRelay
         }
 
-        register(registerAgentResponse { valid = true }).shouldBeFalse()
+        register().shouldBeFalse()
         history.recording.shouldBeFalse()
 
-        register(
-          registerAgentResponse {
-            valid = true
-            dashboardRelay = true
-          },
-        ).shouldBeTrue()
+        register(relay = true).shouldBeTrue()
         history.recording.shouldBeTrue()
 
-        register(registerAgentResponse { valid = true }).shouldBeFalse()
+        register().shouldBeFalse()
 
         // A refused registration grants nothing, though an earlier one did.
-        register(
-          registerAgentResponse {
-            valid = true
-            dashboardRelay = true
-          },
-        ).shouldBeTrue()
-        register(
-          registerAgentResponse {
-            valid = false
-            dashboardRelay = true
-          },
-        ).shouldBeFalse()
+        register(relay = true).shouldBeTrue()
+        register(valid = false, relay = true).shouldBeFalse()
       }
     }
 

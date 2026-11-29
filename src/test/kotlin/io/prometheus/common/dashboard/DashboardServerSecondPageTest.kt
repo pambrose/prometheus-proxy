@@ -55,7 +55,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.util.Collections
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Duration
@@ -81,8 +80,8 @@ class DashboardServerSecondPageTest : StringSpec() {
   // number, and the next [failures] collects throw. A page on a thing's path shows "initial <name>" until it says, and
   // "<message>@<name>" after; a page on the base shows nothing, then its message. A frame names its snapshot and the
   // view it was for, and keeps "kept <view>", but for a page showing QUIET, whose frame is empty and offers "dropped".
-  // Each render's view and the sent it was given are kept in [renders], and announced on [rendered]; each list of views
-  // the server tells it of, on [viewLists].
+  // The last render's view and the sent it was given are kept in [lastRender], and each render is announced on
+  // [rendered]; each list of views the server tells it of, on [viewLists].
   private class TwoPageSite : DashboardSite<String, Int> {
     val changeFlow = MutableSharedFlow<Unit>()
     override val changes: Flow<Any?> = changeFlow
@@ -108,7 +107,8 @@ class DashboardServerSecondPageTest : StringSpec() {
     var viewsFailures = 0
     private val viewsThrew = Channel<Unit>(Channel.UNLIMITED)
 
-    val renders: MutableList<Pair<String?, Any?>> = Collections.synchronizedList(mutableListOf())
+    @Volatile
+    var lastRender: Pair<String?, Any?>? = null
     private val rendered = Channel<String?>(Channel.UNLIMITED)
     private val viewLists = Channel<List<String?>>(Channel.UNLIMITED)
 
@@ -149,7 +149,7 @@ class DashboardServerSecondPageTest : StringSpec() {
       sent: Any?,
       routeBase: String,
     ): DashboardFrame {
-      renders += view to sent
+      lastRender = view to sent
       rendered.trySend(view)
       if (view == QUIET)
         return DashboardFrame("", "dropped")
@@ -394,7 +394,6 @@ class DashboardServerSecondPageTest : StringSpec() {
             thing.nextText() shouldBe "snapshot 1 for initial a"
           }
 
-        logged.count { it.level == Level.ERROR } shouldBe 1
         logged.single { it.level == Level.ERROR }.formattedMessage shouldContain "targeted proxy dashboard change"
         logged.count { it.formattedMessage.startsWith("Targeted dashboard change not matched again") } shouldBe 1
       }
@@ -448,7 +447,7 @@ class DashboardServerSecondPageTest : StringSpec() {
         page.send(Frame.Text("loud"))
 
         page.nextText() shouldBe "snapshot 1 for loud"
-        site.renders.last() shouldBe ("loud" to "kept null")
+        site.lastRender shouldBe ("loud" to "kept null")
       }
     }
 
@@ -523,7 +522,8 @@ class DashboardServerSecondPageTest : StringSpec() {
         plain.close()
         // Once its slot is free, the one socket the cap allows is on the extra path, and a second, on the base, is
         // refused.
-        eventually(PATIENCE) { page(THING_A).nextText() shouldStartWith "snapshot" }
+        eventually(PATIENCE) { server.sessionsOpen shouldBe 0 }
+        page(THING_A).nextText() shouldStartWith "snapshot"
         page().closedWith() shouldBe CloseReason.Codes.TRY_AGAIN_LATER
       }
     }

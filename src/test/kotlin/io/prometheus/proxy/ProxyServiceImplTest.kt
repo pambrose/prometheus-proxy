@@ -287,6 +287,16 @@ class ProxyServiceImplTest : StringSpec() {
     return withContext(GrpcContextElement(context)) { block() }
   }
 
+  // Runs [block] with [agentId] on the gRPC Context as the connection's agent, as ProxyServerInterceptor attaches it,
+  // carried across the block's suspensions as withIdentity carries an identity.
+  private suspend fun <T> withConnectionAgent(
+    agentId: String,
+    block: suspend () -> T,
+  ): T {
+    val context = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, agentId)
+    return withContext(GrpcContextElement(context)) { block() }
+  }
+
   init {
     "connectAgent should succeed when transportFilterDisabled matches" {
       val proxy = createMockProxy(transportFilterDisabled = false)
@@ -1080,22 +1090,14 @@ class ProxyServiceImplTest : StringSpec() {
     }
 
     "registerAgent should grant the relay only to an agent that offers it, on a proxy with agent screens on" {
-      val (proxy, context, registry) = proxyWithRelay()
-      val service = ProxyServiceImpl(proxy)
-
-      service.registerAgent(relayRequest(context.agentId)).dashboardRelay.shouldBeTrue()
-      registry.tabs().map { it.launch } shouldBe listOf("launch-1")
-
-      val (quietProxy, quietContext, quietRegistry) = proxyWithRelay()
-      ProxyServiceImpl(quietProxy).registerAgent(relayRequest(quietContext.agentId, "launch-2", relay = false))
-        .dashboardRelay.shouldBeFalse()
-      quietRegistry.tabs().shouldBeEmpty()
-
-      val (offProxy, offContext, offRegistry) = proxyWithRelay(on = false)
-      ProxyServiceImpl(
-        offProxy,
-      ).registerAgent(relayRequest(offContext.agentId, "launch-3")).dashboardRelay.shouldBeFalse()
-      offRegistry.tabs().shouldBeEmpty()
+      // Agent screens on, the agent offering the relay, and whether it's granted.
+      listOf(Triple(true, true, true), Triple(true, false, false), Triple(false, true, false)).forEach {
+        val (on, offers, granted) = it
+        val (proxy, context, registry) = proxyWithRelay(on = on)
+        val response = ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId, relay = offers))
+        response.dashboardRelay shouldBe granted
+        registry.tabs().map { tab -> tab.launch } shouldBe if (granted) listOf("launch-1") else emptyList()
+      }
     }
 
     "registerAgent should not grant the relay to a context removed while it registered" {
@@ -1170,13 +1172,9 @@ class ProxyServiceImplTest : StringSpec() {
       val keepalive = dashboardUpdate { keepalive = true }
       registry.openRequests(context.agentId)
 
-      val grpcContext = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, context.agentId)
-      val previous = grpcContext.attach()
-      try {
+      withConnectionAgent(context.agentId) {
         ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(flowOf(keepalive, update, end, keepalive)) shouldBe
           EMPTY_INSTANCE
-      } finally {
-        grpcContext.detach(previous)
       }
 
       registry.page("launch-1").shouldNotBeNull().stateAt.shouldNotBeNull()
@@ -1190,17 +1188,13 @@ class ProxyServiceImplTest : StringSpec() {
       registry.openRequests(context.agentId)
       var upDuringStream = false
 
-      val grpcContext = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, context.agentId)
-      val previous = grpcContext.attach()
-      try {
+      withConnectionAgent(context.agentId) {
         ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(
           flow {
             emit(dashboardUpdate { keepalive = true })
             upDuringStream = registry.page("launch-1")?.relayUp == true
           },
         )
-      } finally {
-        grpcContext.detach(previous)
       }
 
       upDuringStream.shouldBeTrue()
@@ -1211,10 +1205,8 @@ class ProxyServiceImplTest : StringSpec() {
       ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
       // A reply to a Scrape now nobody asked for is dropped, so an update the registry refuses is one for a gone agent:
       // removed as the stream's first update arrives.
-      val grpcContext = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, context.agentId)
-      val previous = grpcContext.attach()
       val exception =
-        try {
+        withConnectionAgent(context.agentId) {
           shouldThrow<StatusException> {
             ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(
               flow {
@@ -1223,49 +1215,35 @@ class ProxyServiceImplTest : StringSpec() {
               },
             )
           }
-        } finally {
-          grpcContext.detach(previous)
         }
 
       exception.status.code shouldBe Status.Code.INVALID_ARGUMENT
     }
 
-    "writeDashboardUpdatesToProxy without a filter should bring the relay up at a keepalive naming the agent" {
-      val (proxy, context, registry) = proxyWithRelay(transportFilterDisabled = true)
-      ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
-      registry.openRequests(context.agentId)
-      var relayedDuringStream = false
+    // Without the filter, the first message naming the agent, a keepalive too, fixes it and brings the relay up; a
+    // keepalive naming none fixes nothing.
+    "writeDashboardUpdatesToProxy without a filter should bring the relay up at a keepalive naming the agent only" {
+      listOf(true, false).forEach { namesAgent ->
+        val (proxy, context, registry) = proxyWithRelay(transportFilterDisabled = true)
+        ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
+        registry.openRequests(context.agentId)
+        var relayedDuringStream = false
 
-      ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(
-        flow {
-          emit(
-            dashboardUpdate {
-            agentId = context.agentId
-            keepalive = true
+        ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(
+          flow {
+            emit(
+              dashboardUpdate {
+                if (namesAgent) agentId = context.agentId
+                keepalive = true
+              },
+            )
+            relayedDuringStream = registry.isRelayed("launch-1")
           },
-          )
-          relayedDuringStream = registry.isRelayed("launch-1")
-        },
-      )
+        )
 
-      relayedDuringStream.shouldBeTrue()
-      registry.isRelayed("launch-1").shouldBeFalse()
-    }
-
-    "writeDashboardUpdatesToProxy without a filter should not fix the agent at a keepalive naming none" {
-      val (proxy, context, registry) = proxyWithRelay(transportFilterDisabled = true)
-      ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
-      registry.openRequests(context.agentId)
-      var relayedDuringStream = false
-
-      ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(
-        flow {
-          emit(dashboardUpdate { keepalive = true })
-          relayedDuringStream = registry.isRelayed("launch-1")
-        },
-      )
-
-      relayedDuringStream.shouldBeFalse()
+        relayedDuringStream shouldBe namesAgent
+        registry.isRelayed("launch-1").shouldBeFalse()
+      }
     }
 
     "writeDashboardUpdatesToProxy without a transport filter should refuse a second agent's update" {

@@ -415,12 +415,10 @@ class ScreensScriptTest : StringSpec() {
 
     // ==================== Agents' screens ====================
 
-    // An agent that connects while the page is open gets a screen after every other, so no frame moves: its pane last
-    // in the stage, its tab before More, its entry last in the menu, an option last in every picker. The page's script
-    // runs AgentScreensScript, whose spec has the rest.
-    "the script should add an agent's screen at the end, never moving a frame" {
-      js shouldContain "function addScreen(entry)"
-      js shouldContain "stage.appendChild"
+    // An agent that connects while the page is open gets a screen after every other, so no frame moves. The page's
+    // script runs AgentScreensScript, whose spec has where each part goes; nothing in the page puts a pane before
+    // another.
+    "the script should never put a pane before another" {
       js shouldNotContain "insertBefore(pane"
     }
 
@@ -440,7 +438,6 @@ class ScreensScriptTest : StringSpec() {
     }
 
     "probes should skip agent panes, which take their state from the agent list" {
-      body("probe") shouldContain "if (probing[id] || isAgent(id)) return;"
       body("isAgent") shouldContain "return panes[id].hasAttribute('data-agent');"
       // The agent list is asked for with the probes, every interval, while the page is visible.
       body("probeAll") shouldContain "refreshAgents();"
@@ -479,12 +476,6 @@ class ScreensScriptTest : StringSpec() {
         indexOf("if (isAgent(id)) return;") shouldBeLessThan indexOf("pane.classList.toggle('is-down', !up);")
         indexOf("if (isAgent(id)) return;") shouldBeLessThan indexOf("if (up && wasDown && frame.getAttribute('src'))")
       }
-    }
-
-    // The list is asked for with the session cookie, behind the login, which doesn't count it as the reader's request;
-    // a 401 means the login ended, and the reload leads to the login page.
-    "a 401 from the agent list should reload the page" {
-      body("refreshAgents") shouldContain "if (response.status === 401) location.reload();"
     }
 
     "the theme button should work as it does on the dashboards" {

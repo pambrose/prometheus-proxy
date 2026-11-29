@@ -84,19 +84,26 @@ class RelayPagesTest : StringSpec() {
       snapshot?.also { feed(it) }
     }
 
+    // The relayed pages, with Scrape now on.
+    val pages = RelayPages(registry, scrapeNowEnabled = true)
+
     // Sends the agent's full state of [snapshot], as a new watch would.
     fun feed(snapshot: AgentSnapshot) =
       RelayDiffer(AGENT_ID).full(snapshot).forEach { registry.apply(AGENT_ID, generation, it).shouldBeTrue() }
+
+    // L1's page showing [view], as [relayPages] renders it.
+    fun page(
+      view: AgentPageView = AgentPageView(),
+      loginEnabled: Boolean = false,
+      relayPages: RelayPages = pages,
+    ) = createHTML().html {
+      with(relayPages) { renderRelayPage(registry.page(LAUNCH).shouldNotBeNull(), LAUNCH, view, BASE, loginEnabled) }
+    }
   }
 
-  private fun page(
-    pages: RelayPages,
-    registry: AgentRelayRegistry,
-    view: AgentPageView = AgentPageView(),
-    loginEnabled: Boolean = false,
-  ) = createHTML().html {
-    with(pages) { renderRelayPage(registry.page(LAUNCH).shouldNotBeNull(), LAUNCH, view, BASE, loginEnabled) }
-  }
+  // The start of a frame: the status bar, stamped with the page's message count, [seq].
+  private fun statusBar(seq: Int) =
+    """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true" ${DashboardPage.VIEW_ATTR}="$seq""""
 
   // The ids of the regions a frame replaces out of band.
   private fun pushedIds(frame: String): List<String> =
@@ -105,7 +112,7 @@ class RelayPagesTest : StringSpec() {
   init {
     "a relayed agent's page should draw its paths with the proxy's assets" {
       val relayed = Relayed()
-      page(RelayPages(relayed.registry, scrapeNowEnabled = true), relayed.registry, loginEnabled = true).apply {
+      relayed.page(loginEnabled = true).apply {
         this shouldContain "<title>agent-1</title>"
         this shouldContain """<span class="brand-name">agent-1</span>"""
         // The links and the socket at the agent's relay base, the assets and Log out at the proxy's.
@@ -124,15 +131,15 @@ class RelayPagesTest : StringSpec() {
 
     "a disconnected agent's page should say so, with the time of its state" {
       val relayed = Relayed()
-      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      val pages = relayed.pages
       relayed.registry.requestsEnded(AGENT_ID, relayed.requests)
-      page(pages, relayed.registry).apply {
+      relayed.page().apply {
         this shouldContain "The agent's dashboard is unavailable. Showing its state from <time datetime="
         this shouldContain "/orders"
       }
 
       relayed.registry.removed(AGENT_ID)
-      page(pages, relayed.registry).apply {
+      relayed.page().apply {
         this shouldContain "The agent is disconnected. Showing its state from <time datetime="
         // Still the last state it got.
         this shouldContain "/orders"
@@ -145,9 +152,9 @@ class RelayPagesTest : StringSpec() {
       val views = (1..5).map { relayView("p$it") }
       val rowBytes = RelayCodec.path(views.first()).serializedSize.toLong()
       val relayed = Relayed(relaySnapshot(views), maxCopyBytes = rowBytes * 2 + rowBytes / 2)
-      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      val pages = relayed.pages
       relayed.registry.page(LAUNCH).shouldNotBeNull().truncated.shouldBeTrue()
-      page(pages, relayed.registry).apply {
+      relayed.page().apply {
         this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}">${RelayPageHtml.TRUNCATED}</div>"""
         this shouldContain "/p2"
         this shouldNotContain "/p3"
@@ -156,12 +163,12 @@ class RelayPagesTest : StringSpec() {
 
       // The relay down, or the agent gone, is said instead.
       relayed.registry.requestsEnded(AGENT_ID, relayed.requests)
-      page(pages, relayed.registry).apply {
+      relayed.page().apply {
         this shouldContain RelayPageHtml.UNAVAILABLE
         this shouldNotContain RelayPageHtml.TRUNCATED
       }
       relayed.registry.removed(AGENT_ID)
-      page(pages, relayed.registry).apply {
+      relayed.page().apply {
         this shouldContain RelayPageHtml.DISCONNECTED
         this shouldNotContain RelayPageHtml.TRUNCATED
       }
@@ -169,11 +176,11 @@ class RelayPagesTest : StringSpec() {
 
     "an unchanged state and view should push nothing" {
       val relayed = Relayed()
-      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      val pages = relayed.pages
       val view = RelayView(LAUNCH, AgentPageView(seq = 1))
       val first = pages.frame(view, null, BASE)
       first.text shouldStartWith
-        """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true" ${DashboardPage.VIEW_ATTR}="1""""
+        statusBar(1)
       first.text shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}" hx-swap-oob="true""""
 
       pages.frame(view, first.sent, BASE).text shouldBe ""
@@ -189,7 +196,7 @@ class RelayPagesTest : StringSpec() {
     // title without a new version of its page: its open page is pushed the title at the next tick all the same.
     "a page whose title changes, as a second agent of its name connects, should be pushed the new title" {
       val relayed = Relayed()
-      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      val pages = relayed.pages
       val view = RelayView(LAUNCH, AgentPageView(seq = 1))
       val first = pages.frame(view, null, BASE)
       first.text shouldContain """${DashboardPage.TITLE_ATTR}="agent-1""""
@@ -204,11 +211,11 @@ class RelayPagesTest : StringSpec() {
 
     "before the first state, the page should wait, holding every region a push fills, its live region outside them" {
       val relayed = Relayed(snapshot = null)
-      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      val pages = relayed.pages
       val chrome = RelayChrome("agent-1", null)
       AgentLayout.entries.forEach { layout ->
         val view = AgentPageView(layout)
-        val waiting = page(pages, relayed.registry, view)
+        val waiting = relayed.page(view)
         waiting shouldContain "Waiting for the agent's state…"
         waiting shouldContain """hx-ws:connect="$RELAY_BASE/events""""
         waiting shouldContain "<title>agent-1</title>"
@@ -223,14 +230,14 @@ class RelayPagesTest : StringSpec() {
         live.shouldNotBeNull().groupValues[1] shouldBe ""
       }
       // The search, outside the regions a push replaces, so it works once the state comes.
-      page(pages, relayed.registry, AgentPageView(AgentLayout.PATHS)) shouldContain
+      relayed.page(AgentPageView(AgentLayout.PATHS)) shouldContain
         """id="${DashboardPage.FILTER_QUERY_ID}""""
-      page(pages, relayed.registry, AgentPageView(AgentLayout.ACTIVITY)) shouldContain
+      relayed.page(AgentPageView(AgentLayout.ACTIVITY)) shouldContain
         """id="${DashboardPage.FILTER_QUERY_ID}""""
 
       val frame = pages.frame(RelayView(LAUNCH, AgentPageView(seq = 3)), null, BASE).text
       frame shouldStartWith
-        """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true" ${DashboardPage.VIEW_ATTR}="3""""
+        statusBar(3)
       frame shouldContain "Waiting for the agent's state…"
       frame shouldNotContain DashboardPage.ANNOUNCER_ID
 
@@ -248,7 +255,7 @@ class RelayPagesTest : StringSpec() {
       val view = RelayView("L9", AgentPageView(seq = 2))
       val gone = pages.frame(view, null, BASE)
       gone.text shouldStartWith
-        """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true" ${DashboardPage.VIEW_ATTR}="2""""
+        statusBar(2)
       // The page keeps its title: nothing names the agent any more.
       gone.text shouldNotContain DashboardPage.TITLE_ATTR
       gone.text shouldContain "This agent is no longer connected to this proxy."
@@ -261,11 +268,11 @@ class RelayPagesTest : StringSpec() {
       val button = """id="${DashboardPage.SCRAPE_ID_PREFIX}orders""""
       val panel = """${DashboardPage.SCRAPE_URL_ATTR}=""""
       val on = Relayed()
-      page(RelayPages(on.registry, scrapeNowEnabled = true), on.registry, selected).apply {
+      on.page(selected).apply {
         this shouldContain button
         this shouldContain panel
       }
-      page(RelayPages(on.registry, scrapeNowEnabled = false), on.registry, selected).apply {
+      on.page(selected, relayPages = RelayPages(on.registry, scrapeNowEnabled = false)).apply {
         this shouldNotContain button
         this shouldNotContain panel
       }
@@ -274,12 +281,12 @@ class RelayPagesTest : StringSpec() {
         .text shouldNotContain button
 
       val agentOff = Relayed(relaySnapshot(listOf(relayView("orders"))).copy(scrapeNowEnabled = false))
-      page(RelayPages(agentOff.registry, scrapeNowEnabled = true), agentOff.registry, selected) shouldNotContain button
+      agentOff.page(selected) shouldNotContain button
     }
 
     "Scrape now should go through the registry, within limits of its own keyed by launch and path" {
       val relayed = Relayed()
-      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      val pages = relayed.pages
       pages.scrape("bad id!", "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
         HttpStatusCode.NotFound
       // An agent the registry can't ask now is refused by it, saying why, without spending the path's cooldown.
@@ -319,7 +326,7 @@ class RelayPagesTest : StringSpec() {
 
     "an agent's change should push to its own pages alone" {
       val relayed = Relayed()
-      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      val pages = relayed.pages
       // Subscribed before the change, which a shared flow keeps for no one who comes later.
       val change = async(start = CoroutineStart.UNDISPATCHED) { pages.targetedChanges.first() }
       relayed.feed(relaySnapshot(listOf(relayView("payments"))))
@@ -331,7 +338,7 @@ class RelayPagesTest : StringSpec() {
 
     "the open pages of an agent should be its viewers, and none of the proxy's own" {
       val relayed = Relayed()
-      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      val pages = relayed.pages
       pages.viewsChanged(listOf(RelayView(LAUNCH, null), RelayView(LAUNCH, AgentPageView()), null))
       relayed.registry.page(LAUNCH).shouldNotBeNull().snapshot.shouldNotBeNull()
       // A connected agent's copy goes once no page of it is open; the proxy's pages don't count.

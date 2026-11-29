@@ -26,6 +26,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
@@ -64,7 +65,9 @@ import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.proxy.dashboard.RelayPages
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.server.cio.CIO as ServerCIO
 
@@ -118,10 +121,8 @@ class ProxyRelayPagesTest : StringSpec() {
 
   init {
     "the agent's Paths page should be served at its launch, and 404 for an unknown one" {
-      withRelay { proxy, agent, client ->
+      withRelay { _, agent, client ->
         val launch = agent.launchId
-        eventually(10.seconds) { proxy.relayRegistry.isRelayed(launch).shouldBeTrue() }
-
         client.page(pagePath(launch)).apply {
           status shouldBe HttpStatusCode.OK
           bodyAsText().apply {
@@ -147,12 +148,14 @@ class ProxyRelayPagesTest : StringSpec() {
       withRelay { proxy, agent, client ->
         val registry = proxy.relayRegistry
         val launch = agent.launchId
-        eventually(10.seconds) { registry.isRelayed(launch).shouldBeTrue() }
         registry.page(launch).shouldNotBeNull().snapshot.shouldBeNull()
 
         client.webSocket(socketUrl(launch)) {
-          // At once, before the agent's state comes: the status bar, stamped, and the notice.
-          nextText() shouldStartWith """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true""""
+          // At once, before the agent's state comes: the status bar first (RelayPagesTest pins its markup).
+          nextText().apply {
+            this shouldStartWith "<span"
+            this shouldContain """id="${DashboardPage.STATUS_ID}""""
+          }
           send(Frame.Text("""{"select":null,"layout":"PATHS","seq":1,"search":""}"""))
           firstFrame { """id="${AgentDashboardHtml.PATH_LIST_ID}"""" in it }.apply {
             this shouldContain """${DashboardPage.VIEW_ATTR}="1""""
@@ -163,7 +166,11 @@ class ProxyRelayPagesTest : StringSpec() {
           // A row click swaps in the path's detail pane alone.
           client.rowClick(launch).apply {
             status shouldBe HttpStatusCode.OK
-            bodyAsText() shouldStartWith """<div class="md-detail" id="${AgentDashboardHtml.DETAIL_ID}">"""
+            bodyAsText().apply {
+              this shouldStartWith "<div"
+              this shouldContain """id="${AgentDashboardHtml.DETAIL_ID}""""
+              this shouldNotContain "<html"
+            }
           }
         }
         // With the page's socket closed, nothing watches the agent, and its copy goes.
@@ -180,18 +187,6 @@ class ProxyRelayPagesTest : StringSpec() {
     "a page's socket open before its agent registers should get the agent's state without a reload" {
       PrometheusRegistry.defaultRegistry.clear()
       val serverName = "relay-pages-early-${System.nanoTime()}"
-      // The agent first: it can't connect until the proxy starts, and tries again only after a pause.
-      val agent =
-        startAgent(
-          serverName,
-          args =
-            listOf(
-              "-Dagent.name=$AGENT_NAME",
-              "-Dagent.dashboard.refreshIntervalSecs=1",
-              "-Dagent.internal.reconnectPauseSecs=$RECONNECT_PAUSE_SECS",
-            ),
-          configArgs = CONFIG_ARG,
-        )
       val proxy =
         startProxy(
           serverName,
@@ -205,12 +200,21 @@ class ProxyRelayPagesTest : StringSpec() {
             ),
           configArgs = CONFIG_ARG,
         )
+      // Built, so its launch ID is known, but started only once its page's socket is open.
+      val agent =
+        startAgent(
+          serverName,
+          args = listOf("-Dagent.name=$AGENT_NAME", "-Dagent.dashboard.refreshIntervalSecs=1"),
+          configArgs = CONFIG_ARG,
+          start = false,
+        )
       val client = HttpClient(CIO) { install(WebSockets) }
       try {
         client.webSocket(socketUrl(agent.launchId)) {
           // The proxy doesn't hold the launch yet: its agent hasn't registered.
           nextText() shouldContain "This agent is no longer connected to this proxy."
           send(Frame.Text("""{"select":null,"layout":"PATHS","seq":1,"search":""}"""))
+          withContext(Dispatchers.IO) { agent.startSync() }
           agent.awaitInitialConnection(FRAME_PATIENCE).shouldBeTrue()
           // The agent's state, on the socket that was open before it came.
           firstFrame { """id="${AgentDashboardHtml.PATH_LIST_ID}"""" in it } shouldContain
@@ -223,10 +227,8 @@ class ProxyRelayPagesTest : StringSpec() {
     }
 
     "Scrape now should scrape through the relay, and need the HX-Request header" {
-      withRelay { proxy, agent, client ->
+      withRelay { _, agent, client ->
         val launch = agent.launchId
-        eventually(10.seconds) { proxy.relayRegistry.isRelayed(launch).shouldBeTrue() }
-
         client.scrape(launch).apply {
           status shouldBe HttpStatusCode.OK
           bodyAsText().apply {
@@ -242,10 +244,8 @@ class ProxyRelayPagesTest : StringSpec() {
     }
 
     "with a login set, the agent's pages should need it" {
-      withRelay(login = true) { proxy, agent, client ->
+      withRelay(login = true) { _, agent, client ->
         val launch = agent.launchId
-        eventually(10.seconds) { proxy.relayRegistry.isRelayed(launch).shouldBeTrue() }
-
         client.page(pagePath(launch)).apply {
           status shouldBe HttpStatusCode.SeeOther
           headers[HttpHeaders.Location].shouldNotBeNull() shouldStartWith "/dashboard/login"
@@ -307,7 +307,8 @@ class ProxyRelayPagesTest : StringSpec() {
   }
 
   // A proxy with its dashboard on, agent screens as asked, and a login when asked; a target that answers; and an agent
-  // that registers the target's path, connected in-process; all stopped after.
+  // that registers the target's path, connected in-process, with its relay up when agent screens are on; all stopped
+  // after.
   private suspend fun withRelay(
     agentScreens: Boolean = true,
     login: Boolean = false,
@@ -349,6 +350,7 @@ class ProxyRelayPagesTest : StringSpec() {
       eventually(10.seconds) {
         client.get("http://$LOOPBACK_HOST:$RELAY_PAGES_HTTP_PORT/$PATH").status shouldBe HttpStatusCode.OK
       }
+      if (agentScreens) eventually(10.seconds) { proxy.relayRegistry.isRelayed(agent.launchId).shouldBeTrue() }
       block(proxy, agent, client)
     } finally {
       client.close()
@@ -362,7 +364,6 @@ class ProxyRelayPagesTest : StringSpec() {
     private const val AGENT_NAME = "relay-pages-agent"
     private const val PASSWORD = "relay-secret"
     private const val MAX_FRAMES = 50
-    private const val RECONNECT_PAUSE_SECS = 6
     private val FRAME_PATIENCE = 15.seconds
     private val CONFIG_ARG = listOf("--config", "config/test-configs/path-takeover.conf")
   }

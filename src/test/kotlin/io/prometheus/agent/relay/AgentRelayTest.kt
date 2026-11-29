@@ -36,13 +36,8 @@ import io.kotest.matchers.string.shouldNotBeEmpty
 import io.ktor.http.HttpStatusCode
 import io.mockk.coEvery
 import io.mockk.mockk
-import io.prometheus.agent.PathSource
-import io.prometheus.agent.dashboard.AgentPathView
 import io.prometheus.agent.dashboard.AgentScrapeNow
 import io.prometheus.agent.dashboard.AgentSnapshot
-import io.prometheus.agent.dashboard.ConnectionState
-import io.prometheus.agent.dashboard.ConnectionView
-import io.prometheus.agent.dashboard.PathState
 import io.prometheus.common.captureLogs
 import io.prometheus.common.dashboard.ScrapeNowResult
 import io.prometheus.common.dashboard.ScrapeSummary
@@ -77,6 +72,8 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import io.prometheus.proxy.relay.relaySnapshot
+import io.prometheus.proxy.relay.relayView
 
 /**
  * [AgentRelay], the agent's side of the dashboard relay, over a fake [RelayTransport]: the test feeds the requests and
@@ -126,17 +123,7 @@ class AgentRelayTest : StringSpec() {
       throw StatusException(Status.UNAVAILABLE.withDescription("proxy gone"))
     }
 
-  private fun agentSnapshot(paths: List<String> = listOf("p1", "p2")) =
-    AgentSnapshot(
-      agentName = "agent-1",
-      agentId = "A1",
-      launchId = "L1",
-      uptime = 90.seconds,
-      backlog = 0,
-      connection = ConnectionView(ConnectionState.CONNECTED, emptyList()),
-      paths = paths.map { AgentPathView(it, PathSource.STATIC, "http://localhost:9100/metrics", PathState.REGISTERED) },
-      discovery = null,
-    )
+  private fun agentSnapshot(paths: List<String> = listOf("p1", "p2")) = relaySnapshot(paths.map { relayView(it) })
 
   private val watch = dashboardRequest { watch = Empty.getDefaultInstance() }
   private val unwatch = dashboardRequest { unwatch = Empty.getDefaultInstance() }
