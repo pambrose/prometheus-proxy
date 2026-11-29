@@ -20,6 +20,7 @@ import com.pambrose.common.util.hostInfo
 import io.prometheus.common.MetricBuilders.metricLabel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Parameters
 import io.ktor.http.withCharset
 import io.ktor.server.application.install
 import io.ktor.server.html.respondHtml
@@ -40,6 +41,7 @@ import io.prometheus.common.dashboard.ScrapeNowHtml
 import io.prometheus.common.dashboard.href
 import io.prometheus.proxy.ProxyEvent
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlin.time.Duration.Companion.seconds
 import io.prometheus.common.dashboard.RowFilter
@@ -136,7 +138,19 @@ internal class ProxyDashboardService(
 
       override suspend fun collect(): ProxySnapshot = ProxySnapshot.collect(proxy, settings)
 
-      override fun parseView(message: String): ProxyView =
+      // The page's one socket is the base's.
+      override val eventPaths = emptyList<String>()
+
+      // Every request that checks a login counts as one.
+      override val quietPaths = emptySet<String>()
+
+      // A page shows nothing until its first message says what.
+      override fun initialView(parameters: Parameters): ProxyView? = null
+
+      override fun parseView(
+        message: String,
+        parameters: Parameters,
+      ): ProxyView =
         ProxyView(
           parseLayout(message),
           DashboardMessage.selection(message),
@@ -168,6 +182,12 @@ internal class ProxyDashboardService(
           )
         return DashboardFrame(text, shown)
       }
+
+      // Every push goes to every page.
+      override val targetedChanges: Flow<(ProxyView) -> Boolean> = emptyFlow()
+
+      // Nothing the proxy serves depends on which pages are open.
+      override fun viewsChanged(views: List<ProxyView?>) = Unit
 
       override fun Route.pages(server: DashboardServer<ProxyView, ProxySnapshot>) = pageRoutes(server)
     }

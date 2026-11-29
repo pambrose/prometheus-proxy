@@ -37,6 +37,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Parameters
 import io.ktor.server.routing.Route
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
@@ -50,6 +51,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import java.net.InetSocketAddress
@@ -123,7 +125,20 @@ class DashboardPushTest : StringSpec() {
 
     override fun Route.pages(server: DashboardServer<String, Int>) = Unit
 
-    override fun parseView(message: String) = message
+    override val eventPaths = emptyList<String>()
+
+    override val quietPaths = emptySet<String>()
+
+    override val targetedChanges: Flow<(String) -> Boolean> = emptyFlow()
+
+    override fun initialView(parameters: Parameters): String? = null
+
+    override fun parseView(
+      message: String,
+      parameters: Parameters,
+    ) = message
+
+    override fun viewsChanged(views: List<String?>) = Unit
 
     override fun frame(
       snapshot: Int,

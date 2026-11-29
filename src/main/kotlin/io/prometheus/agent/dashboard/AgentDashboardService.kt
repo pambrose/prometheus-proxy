@@ -19,6 +19,7 @@ package io.prometheus.agent.dashboard
 import io.prometheus.common.MetricBuilders.metricLabel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Parameters
 import io.ktor.http.decodeURLPart
 import io.ktor.http.withCharset
 import io.ktor.server.html.respondHtml
@@ -95,8 +96,20 @@ internal class AgentDashboardService(
 
       override suspend fun collect(): AgentSnapshot = AgentSnapshot.collect(agent, settings)
 
+      // The page's one socket is the base's.
+      override val eventPaths = emptyList<String>()
+
+      // Every request that checks a login counts as one.
+      override val quietPaths = emptySet<String>()
+
+      // A page shows nothing until its first message says what.
+      override fun initialView(parameters: Parameters): AgentView? = null
+
       // The script sends the selected path as the page's URL has it, percent-encoded.
-      override fun parseView(message: String): AgentView =
+      override fun parseView(
+        message: String,
+        parameters: Parameters,
+      ): AgentView =
         AgentView(
           DashboardMessage.layout(message, AgentLayout.entries, AgentLayout.PATHS),
           DashboardMessage.selection(message)?.let { runCatching { it.decodeURLPart() }.getOrNull() },
@@ -121,6 +134,12 @@ internal class AgentDashboardService(
         val text = AgentDashboardHtml.pushFragment(snapshot, view, routeBase, changed = shown != sent)
         return DashboardFrame(text, shown)
       }
+
+      // Every push goes to every page.
+      override val targetedChanges: Flow<(AgentView) -> Boolean> = emptyFlow()
+
+      // Nothing the agent serves depends on which pages are open.
+      override fun viewsChanged(views: List<AgentView?>) = Unit
 
       override fun Route.pages(server: DashboardServer<AgentView, AgentSnapshot>) = pageRoutes(server)
     }

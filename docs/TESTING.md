@@ -754,7 +754,9 @@ Three support helpers also live here (not test classes themselves):
   each layout named by its route, an ended session sent to the login page (a session check on the socket's close, and a
   reload on a refused scrape), the WebSocket connection indicator (both labels in the status region, the lifecycle
   events it flips on and the ones it must not, a close while the tab is hidden ignored, a lost connection announced once
-  per outage, the capped reconnect backoff, and the stylesheet's disconnected treatment), no htmx 2 WebSocket names,
+  per outage, the capped reconnect backoff, and the stylesheet's disconnected treatment), the socket closed while the
+  screens page hides the page's pane, told only by a message from the page's own origin, through htmx's own teardown,
+  its connects cancelled meanwhile, never marked down, and connected again when shown, no htmx 2 WebSocket names,
   history pushes heard on the document, copy clicks from one listener on the body (the clipboard fallback outside a
   secure context, a proxy URL from the page's own host and the scrape port, and the result announced and put back after
   each push), scrape times in the viewer's zone before each swap, one run per document, a second naming the theme
@@ -954,6 +956,16 @@ Three support helpers also live here (not test classes themselves):
   dashboard's page, to the login page; and with
   framing enabled, the default, no response with either header,
   a login's `no-store` and a brand mark's `sandbox` policy kept
+- **DashboardServerSecondPageTest** (`dashboard/`) — `DashboardServer` serving a second kind of page over real
+  sockets, as the proxy's agent pages, for a site the spec stands in for, with no proxy or agent, ticking once an hour:
+  a socket on one of the site's extra event paths shown the site's initial view of its route, and its messages read
+  with the route's parameters, while the base's shows nothing until it says; a targeted change pushing the recent
+  snapshot at once to the pages whose view it matches and to no other, collecting nothing, and one whose collect
+  throws costing only its own push; an empty frame sent to no page, the last frame's kept value staying; the site told
+  every open page's view as sockets open, change what they show, and close; a quiet path's login check not counting
+  as a request, so a login polled there every second ends at its idle limit while one checked by a request doesn't;
+  and an extra path's sockets closed (`VIOLATED_POLICY`) when the push loop finds their login ended, and counted, with
+  the base's, against `maxSessions`, a second socket on either route refused (`TRY_AGAIN_LATER`)
 - **DashboardServiceTest** (`dashboard/`) — a dashboard's service lifecycle over a mocked `DashboardServer`: a
   server that fails to start stopped, so Ktor's shutdown hook and application don't outlive it, with a stop that
   fails attached to the start's failure; and a server that starts stopped only when the service stops

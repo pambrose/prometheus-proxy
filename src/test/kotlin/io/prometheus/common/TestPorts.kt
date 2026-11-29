@@ -335,6 +335,17 @@ object TestPorts {
   const val DASHBOARD_RESPONSES_LOGIN_NEXT_PORT = 11443
   const val DASHBOARD_RESPONSES_BROWSER_BASIC_PORT = 11444
 
+  // DashboardServerSecondPageTest: a DashboardServer per case, serving a site with a second kind of page that the spec
+  // stands in for, with no proxy or agent.
+  const val DASHBOARD_SECOND_PAGE_EXTRA_PORT = 11450
+  const val DASHBOARD_SECOND_PAGE_TARGETED_PORT = 11451
+  const val DASHBOARD_SECOND_PAGE_TARGET_FAILURE_PORT = 11452
+  const val DASHBOARD_SECOND_PAGE_EMPTY_FRAME_PORT = 11453
+  const val DASHBOARD_SECOND_PAGE_VIEWS_PORT = 11454
+  const val DASHBOARD_SECOND_PAGE_QUIET_PORT = 11455
+  const val DASHBOARD_SECOND_PAGE_EXPIRY_PORT = 11456
+  const val DASHBOARD_SECOND_PAGE_CAP_PORT = 11457
+
   // InProcessZipkinTest: the HTTP port of each case's proxy, and a Zipkin port nothing listens on, which the reporter
   // fails to send to without holding up startup, a scrape, or shutdown.
   const val ZIPKIN_UNREACHABLE_PORT = 9710

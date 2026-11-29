@@ -63,9 +63,10 @@ internal class DashboardScript(
   /**
    * The page's script. It reads the selection back out of the URL that hx-push-url already set, and tells the server,
    * so the push loop knows whether this session wants a detail pane. It also runs the connection indicator and the
-   * session check, the table search, the copy and scrape-now buttons, the column guide, the theme button, the tabs'
-   * arrow keys, the tab's title, and the scrape times' conversion to the viewer's zone, the only things on the page
-   * that htmx does not model; everything else is htmx.
+   * session check, the socket's pause while the proxy's screens page hides the page's pane, the table search, the copy
+   * and scrape-now buttons, the column guide, the theme button, the tabs' arrow keys, the tab's title, and the scrape
+   * times' conversion to the viewer's zone, the only things on the page that htmx does not model; everything else is
+   * htmx.
    */
   val js =
     """
@@ -175,7 +176,43 @@ internal class DashboardScript(
           .then(function () { checkingSession = false; });
       }
       document.body.addEventListener('htmx:ws:close', function () {
+        if (paused) return;
         if (!document.hidden) { connected(false); checkSession(); }
+      });
+      // The proxy's screens page holds this page in a frame it never unloads, and tells it whether its pane is shown,
+      // with {screensShown: false} or true, from this page's own origin, the screens page's; a message from any other
+      // origin is ignored, and a page no screens page holds is never told. A hidden pane's page closes its socket, which
+      // frees its session and, for an agent's page on the proxy, stops the agent's updates, and opens it again when
+      // shown, keeping its selection, filter, and scroll. A pause, not an outage, as a hidden tab's: the page is never
+      // marked down, nothing is said, and no session is asked about.
+      //
+      // The pause is htmx's own teardown of the page's htmx (htmx.process with force), the extension's connection with
+      // it: its socket closed, open or still connecting, with the socket's listeners dropped first, so its close
+      // schedules nothing; a reconnect it had scheduled cancelled; and its watch on the tab's visibility removed. So no
+      // path of the extension's can reconnect a paused page. hx-ignore, for that one call, keeps htmx from wiring the
+      // page again at once. A history restore, which can come to a hidden frame from the browser's Back, wires it again,
+      // and its connect is cancelled at the extension's before:connection, which it fires before every connect and
+      // reconnect, and honours. Shown again, the page's htmx is torn down and wired again from its attributes, and its
+      // socket connects at once, as on a page's load, rather than after the extension's backoff.
+      var paused = false;
+      function pause() {
+        if (paused) return;
+        paused = true;
+        conn = null;
+        document.body.setAttribute('hx-ignore', '');
+        try { htmx.process(document.body, true); } finally { document.body.removeAttribute('hx-ignore'); }
+      }
+      function resume() {
+        if (!paused) return;
+        paused = false;
+        htmx.process(document.body, true);
+      }
+      window.addEventListener('message', function (e) {
+        if (e.origin !== location.origin || !e.data || typeof e.data.screensShown !== 'boolean') return;
+        if (e.data.screensShown) resume(); else pause();
+      });
+      document.body.addEventListener('htmx:ws:before:connection', function (evt) {
+        if (paused) evt.preventDefault();
       });
       // htmx 4 dispatches its history events on document, which a listener on <body> never hears.
       document.addEventListener('htmx:after:history:push', announce);
