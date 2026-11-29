@@ -808,7 +808,7 @@ cmd_tour() {
       "a branch office, with a large inventory payload and a small shipping service. Each agent has two links" \
       "through the WAN, one to the primary proxy and one to its standby, and dials the primary first. The" \
       "scenarios change agent-branch's links and leave agent-hq's alone, so agent-hq is the steady reference."
-    instruct "Open the demo's screens: $SCREENS_URL" \
+    instruct "Open the standby proxy's screens page: $SCREENS_URL" \
       "This is the standby proxy's screens page, one browser tab that holds every screen in the demo: the standby's" \
       "own dashboard, the primary's, each agent's, Prometheus, Grafana, and Zipkin. The standby serves it because" \
       "part 4 stops the primary, and no part of the tour stops the standby, so the page stays up through it. An" \

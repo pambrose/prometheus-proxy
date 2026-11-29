@@ -97,7 +97,7 @@ its own that holds them all, with Prometheus and Grafana.
   scrapes, so set `proxy.dashboard.password`, or bind `proxy.dashboard.host` privately, first. In an active/standby pair,
   an agent shows only on the proxy it's connected to. A signal glyph beside such an agent's name tells its tab from a
   screen you listed yourself. A link names the tab by the agent's name, such as `/screens#agent-east/connection`, and
-  still opens the agent after it restarts. Every demo now shows its agents this way.
+  still opens the agent after it restarts, when the agent takes its tab back. Every demo now shows its agents this way.
 - **Behind a reverse proxy, each dashboard user gets a login limit of their own.** List the reverse proxy's address in
   `proxy.dashboard.trustedProxies` (and `agent.dashboard.trustedProxies`), such as `["10.0.0.5"]`, and the dashboard
   takes each client's address from the `X-Forwarded-For` it sends, so one user's wrong passwords no longer lock out

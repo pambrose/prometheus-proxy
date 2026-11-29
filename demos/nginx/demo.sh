@@ -803,7 +803,7 @@ cmd_tour() {
       "agent-legacy, of release 4.6.0, beside a warehouse. Each dials nginx at nginx.test.google.fr:443 over TLS." \
       "nginx ends the TLS and passes each gRPC call on to the proxy's agent port, which only nginx can reach." \
       "Prometheus scrapes both agents' paths through the proxy every 5 seconds."
-    instruct "Open the demo's screens, on the proxy dashboard: ${SCREENS_URL}#proxy" \
+    instruct "Open the proxy's screens page, on the proxy dashboard: ${SCREENS_URL}#proxy" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's dashboard," \
       "the same dashboard through nginx, which part 4 comes to, Prometheus, and agent-current's dashboard, marked" \
       "with a signal, which the proxy shows through the agent's connection. The steps from here link into this page," \

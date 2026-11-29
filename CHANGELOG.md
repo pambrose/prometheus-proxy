@@ -58,7 +58,8 @@ All notable changes to this project are documented in this file.
   screen's by its own (`#agent-east/connection`, `Screen.aliasOf`), unless a listed screen has that id: it opens the
   agent's connected launch, or none while two connected agents give the name, so neither can stand in for the other,
   and the page's address keeps the name, so a link copied from it outlives a restart; the agent list and each agent's
-  pane carry the name's id (`alias`, `data-alias`)
+  pane carry the name's id (`alias`, `data-alias`). A restarted agent, a new launch, takes over its gone tab where it
+  is, green again, its frame reloaded on the new launch's page, rather than getting a second tab beside it
 - `proxy.dashboard.trustedProxies` and `agent.dashboard.trustedProxies`: the reverse proxies, IP addresses or CIDR
   ranges, whose `X-Forwarded-For` gives a dashboard client's address. A request from one takes the header's rightmost
   address that isn't a listed proxy, and any other keeps its peer's, its header ignored; one helper

@@ -185,7 +185,7 @@ its lifecycle beans from the last phase down, so the agent stops first: it disco
 the roastery's path and stops sending scrapes before Spring Boot starts shutting down the rest of the app. The
 roastery's log shows the order. With the proxy dashboard beside the agent's, the agent leaves the Agents view as its
 tab turns red: <http://localhost:8494/screens#proxy+roastery-1-0>
-`./demo.sh start-app` starts it again, and its agent, a new process, gets a new tab, which its name opens.
+`./demo.sh start-app` starts it again, and its agent, a new process, takes its tab back, green again.
 
 ## Scenario Reference
 

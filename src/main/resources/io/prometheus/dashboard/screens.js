@@ -537,9 +537,11 @@
   // Watches a screen's pane: its view's width for All's scale, its tile's place for All's loading, and its frame's
   // loads, each of which tells the page loaded whether its pane is shown.
   function watch(id) {
+    var frame = frameOf(id);
     if (sizer) sizer.observe(panes[id].querySelector('.view'));
     loader.observe(panes[id]);
-    frameOf(id).addEventListener('load', function () { tellShown(id); });
+    // By its pane's id as the frame loads, which an agent's new launch changes (relaunch).
+    frame.addEventListener('load', function () { tellShown(frame.closest('.pane').getAttribute('data-screen')); });
   }
   ids.forEach(watch);
 
@@ -625,31 +627,90 @@
         if (Array.isArray(list)) applyAgents(list);
       }, function () { refreshing = false; });
   }
-  // The agent list: a screen for each agent not on the page yet, at the end (addScreen), the tabs measured again only
-  // then; each listed agent's dot by whether it's connected with its relay up; and each agent's screen the list no
-  // longer names marked down, never removed, so its page keeps its last state until the page reloads. An entry
-  // whose id isn't an agent's is passed over, so none can stand for another screen.
+  // The agent list: a screen for each agent not on the page yet, at the end (addScreen), but for a new launch of an
+  // agent whose screen the list no longer names, as after the agent restarted, which takes that screen over where it
+  // is (relaunch); the tabs measured again only then; each listed agent's dot by whether it's connected with its relay
+  // up; and each agent's screen the list no longer names marked down, never removed, so its page keeps its last state
+  // until the page reloads or the agent comes back. An entry whose id isn't an agent's is passed over, so none can
+  // stand for another screen.
   function applyAgents(list) {
-    var listed = Object.create(null);
+    var entries = list.filter(isAgentEntry);
+    // The screens the list names, those it named already first, which a new launch can't take over.
+    var named = Object.create(null);
+    entries.forEach(function (entry) {
+      if (panes[entry.id]) named[entry.id] = true;
+    });
     // addScreen adds each new agent's id to ids, so a longer list means a screen was added.
     var count = ids.length;
-    list.forEach(function (entry) {
-      var id = applyAgent(entry);
-      if (id) listed[id] = true;
+    var relaunched = false;
+    entries.forEach(function (entry) {
+      if (!panes[entry.id]) {
+        var gone = goneNamesake(aliasOf(entry), named);
+        if (gone) relaunch(gone, entry); else addScreen(entry);
+        relaunched = relaunched || !!gone;
+        named[entry.id] = true;
+      }
+      mark(entry.id, entry.up === true);
     });
     ids.forEach(function (id) {
-      if (isAgent(id) && !listed[id]) mark(id, false);
+      if (isAgent(id) && !named[id]) mark(id, false);
     });
-    if (ids.length > count) screensAdded();
+    if (ids.length > count || relaunched) screensAdded();
   }
-  // An entry of the agent list (applyAgents): its agent's screen added if the page lacks it, and its dot set by whether
-  // it's connected with its relay up. Its id, or '' for an entry whose id isn't an agent's, which is passed over.
-  function applyAgent(entry) {
-    var id = entry && typeof entry.id === 'string' ? entry.id : '';
-    if (!id || id.indexOf(AGENT_ID_PREFIX) !== 0) return '';
-    if (!panes[id]) addScreen(entry);
-    mark(id, entry.up === true);
-    return id;
+  // Whether an entry of the agent list is an agent's, by its id, which only an agent's screen's has.
+  function isAgentEntry(entry) {
+    return !!entry && typeof entry.id === 'string' && entry.id.indexOf(AGENT_ID_PREFIX) === 0;
+  }
+  // An entry's alias, kept only in the form an id has, since the hash is built from it.
+  function aliasOf(entry) {
+    return typeof entry.alias === 'string' && ALIAS.test(entry.alias) ? entry.alias : '';
+  }
+  // The screen a new launch of an agent takes over (relaunch): the last agent's screen of its alias that the list
+  // doesn't name, its launch gone, or null. A namesake the list names, connected beside it, keeps its screen, and the
+  // new launch gets one of its own.
+  function goneNamesake(alias, named) {
+    var gone = ids.filter(function (id) {
+      return !named[id] && isAgent(id) && panes[id].getAttribute('data-alias') === alias;
+    });
+    return alias && gone.length ? gone[gone.length - 1] : null;
+  }
+  // Moves a screen to another id in every place the page keeps it, where it is, so no frame moves (relaunch).
+  function rekey(from, to) {
+    ids[ids.indexOf(from)] = to;
+    [panes, tabs, menuItems, tabWidth, loaded, near].forEach(function (map) {
+      if (from in map) map[to] = map[from];
+      delete map[from];
+    });
+    [panes[to], tabs[to], menuItems[to]].forEach(function (el) { el.setAttribute('data-screen', to); });
+    [tabs[to], menuItems[to]].forEach(function (link) { link.setAttribute('href', '#' + to); });
+    Array.prototype.forEach.call(stage.querySelectorAll('.pane-bar option'), function (option) {
+      if (option.value === from) option.value = to;
+    });
+    if (first === from) first = to;
+    if (second === from) second = to;
+  }
+  // A new launch of an agent taking over the screen of its gone namesake (goneNamesake), as after the agent restarted:
+  // the screen moved to the launch's id (rekey), with the launch's name, from text, and its frame on the launch's
+  // pages, loaded again if it had loaded, with the path a link last gave it, as a listed screen's is when it answers
+  // again.
+  function relaunch(from, entry) {
+    var id = entry.id;
+    var name = String(entry.name);
+    var url = String(entry.url);
+    rekey(from, id);
+    [tabs[id], menuItems[id], panes[id].querySelector('.pane-bar')].forEach(function (el) {
+      el.querySelector('.name').textContent = name;
+    });
+    Array.prototype.forEach.call(stage.querySelectorAll('.pane-bar option'), function (option) {
+      if (option.value === id) option.textContent = name;
+    });
+    var frame = frameOf(id);
+    tabs[id].setAttribute('title', name + ', ' + RELAYED_WORDS);
+    frame.setAttribute('title', name + ', ' + RELAYED_WORDS);
+    frame.setAttribute('data-url', url);
+    frame.setAttribute('data-start', url);
+    if (frame.getAttribute('src')) load(id, loaded[id] === undefined ? null : loaded[id]);
+    else panes[id].querySelector('a.open').setAttribute('href', url);
   }
   // Once the agent list added a screen (applyAgents): the menu filtered again for its search, and the tabs measured
   // again, which they need only then; then the page rendered, or a link followed.
@@ -752,8 +813,7 @@
   function addScreen(entry) {
     var id = entry.id;
     var name = String(entry.name);
-    var alias = typeof entry.alias === 'string' && ALIAS.test(entry.alias) ? entry.alias : '';
-    var pane = newPane(id, name, String(entry.url), alias);
+    var pane = newPane(id, name, String(entry.url), aliasOf(entry));
     var tab = newLink(id, name, 'screen');
     var item = newLink(id, name, 'entry');
     tab.setAttribute('title', name + ', ' + RELAYED_WORDS);

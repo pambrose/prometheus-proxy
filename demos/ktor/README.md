@@ -239,8 +239,7 @@ and to 1.1 once it has stopped. The last `rollback` starts 1.0, whose agent take
 
 Each version's agent has its own dashboard, inside its own app, and its own tab on the screens page, which comes as the
 agent connects. 1.1's lists the two paths registered, at <http://localhost:8394/screens#coffee-shop-1-1>. 1.0's stops
-with its app, its tab turning red, and the last rollback's new 1.0 gets a new tab, which its name opens, its dashboard
-starting over.
+with its app, its tab turning red, and the last rollback's new 1.0 takes the tab back, its dashboard starting over.
 
 ### 5. The Agent's Admin Endpoints, for Debugging It
 

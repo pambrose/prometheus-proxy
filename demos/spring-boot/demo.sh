@@ -632,7 +632,7 @@ cmd_tour() {
       "The roastery, one container and one JVM, with the agent inside it, and outside it the proxy and" \
       "Prometheus, as on a proxy host in the cloud. The roastery roasts a batch of beans every two seconds and" \
       "ships some to the coffee shop every five, and counts both in Micrometer meters."
-    instruct "Open the demo's screens, on the roastery's status page: ${SCREENS_URL}#roastery" \
+    instruct "Open the proxy's screens page, on the roastery's status page: ${SCREENS_URL}#roastery" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's" \
       "dashboard, the roastery's status page, Prometheus, and the agent's dashboard, marked with a signal, which the" \
       "proxy shows through the agent's connection. The steps from here link into this page, so keep it open, and" \
@@ -830,8 +830,8 @@ main() {
       "which connects to the proxy and registers its path again."
     watch_for
     point "roastery-1.0 is back on the proxy dashboard's Agents view, with its path."
-    point "The restarted roastery's agent is a new process, so it gets a new tab on the screens page, which its name" \
-      "opens: ${SCREENS_URL}#roastery-1-0"
+    point "The restarted roastery's agent is a new process, which takes its tab on the screens page back, green" \
+      "again, its dashboard starting over: ${SCREENS_URL}#roastery-1-0"
     ;;
   "" | help | -h | --help) usage ;;
   *)

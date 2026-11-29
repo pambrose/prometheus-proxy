@@ -637,7 +637,7 @@ cmd_tour() {
       "Three agents run behind the firewall. agent-east, in the east data center, scrapes the orders, payments," \
       "inventory, and catalog services. agent-west-1 and agent-west-2, in the west data center, are a redundant" \
       "pair that both serve the shipping service. Outside the firewall are the proxy, Prometheus, and Grafana."
-    instruct "Open the demo's screens: $SCREENS_URL" \
+    instruct "Open the proxy's screens page: $SCREENS_URL" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo. Each tab along its" \
       "top is one of the boxes in the diagram: the proxy's dashboard, Prometheus, Grafana, and each agent's own" \
       "dashboard, marked with a signal, which the proxy shows through the agent's connection, so the browser needs" \
@@ -901,7 +901,8 @@ main() {
     how_it_works "This runs docker compose start $agent. The agent starts as it would anywhere: it dials the proxy," \
       "then registers the paths in its config."
     watch_for
-    point "It reconnects and registers its paths within a few seconds, and appears on the Agents view again."
+    point "It reconnects and registers its paths within a few seconds, and appears on the Agents view again. It's a" \
+      "new process, which takes its tab on the screens page back, green again, its dashboard starting over."
     [[ -z "$(partner "$agent")" ]] || point "On the Paths view, /shipping_metrics shows +1 again."
     ;;
   agent-freeze)

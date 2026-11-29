@@ -521,7 +521,7 @@ class ScreensScriptTest : StringSpec() {
         this shouldContain "near[id] = entry.isIntersecting;"
         this shouldContain "tellShown(id);"
       }
-      body("watch") shouldContain "frameOf(id).addEventListener('load', function () { tellShown(id); });"
+      body("watch") shouldContain "tellShown(frame.closest('.pane').getAttribute('data-screen'));"
       js shouldNotContain "removeAttribute('src')"
     }
 

@@ -663,7 +663,7 @@ cmd_tour() {
       "are the proxy," \
       "Prometheus, and Grafana, as on a proxy host in the cloud, and a load balancer in front of the coffee shop," \
       "its one address, as a platform has."
-    instruct "Open the demo's screens, on the coffee shop's status page: ${SCREENS_URL}#coffee-shop" \
+    instruct "Open the proxy's screens page, on the coffee shop's status page: ${SCREENS_URL}#coffee-shop" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's" \
       "dashboard, the coffee shop, the agent's /debug page, Prometheus, Grafana, and the agent's dashboard, marked" \
       "with a signal, which the proxy shows through the agent's connection. An agent's tab comes when it connects, so" \
@@ -1021,8 +1021,8 @@ main() {
     watch_for
     point "The coffee shop's page reads Version 1.0 again, starting from zero."
     point "coffee-shop-1.0 has the paths again on the Agents view, and coffee-shop-1.1 is gone."
-    point "1.0 is a new process, so its agent has a new tab on the screens page, which its name opens, its" \
-      "dashboard starting over, and 1.1's tab turns red, as its agent has gone with its container:" \
+    point "1.0 is a new process, whose agent takes its tab on the screens page back, green again, its dashboard" \
+      "starting over, and 1.1's tab turns red, as its agent has gone with its container:" \
       "${SCREENS_URL}#coffee-shop-1-0"
     ;;
   proxy-stop)

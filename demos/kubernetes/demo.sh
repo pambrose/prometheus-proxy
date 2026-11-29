@@ -1268,7 +1268,7 @@ cmd_tour() {
       "the certificates with openssl, in build/tls, and part 6 shows what mutual TLS refuses. On a cloud cluster," \
       "agentService would be a LoadBalancer. The Helm Installs, on the demo's page, gives both commands:" \
       "${PAGE_URL}#the-helm-installs"
-    instruct "Open the demo's screens, on the proxy dashboard: ${SCREENS_URL}#proxy" \
+    instruct "Open the proxy's screens page, on the proxy dashboard: ${SCREENS_URL}#proxy" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's dashboard," \
       "Prometheus, and the agent's dashboard, marked with a signal, which the proxy shows through the agent's" \
       "connection. The steps from here link into this page, so keep it open, and each link opens in it. One agent is" \

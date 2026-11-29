@@ -904,7 +904,7 @@ cmd_tour() {
 
   if part 2 "Prometheus scrapes the proxy at the paths the oven's agent registered, and Grafana shows what it" \
     "collected."; then
-    instruct "Open the demo's screens, on Grafana: ${SCREENS_URL}#grafana" \
+    instruct "Open the proxy's screens page, on Grafana: ${SCREENS_URL}#grafana" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's dashboard," \
       "Grafana, Prometheus, and the oven's agent's dashboard. The steps from here link into this page, so keep it" \
       "open, and each link opens in it. Grafana opens on the Bakery dashboard, with no sign-in needed. Its top row is" \
