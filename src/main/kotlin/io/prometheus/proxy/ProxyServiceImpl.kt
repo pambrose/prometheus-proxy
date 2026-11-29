@@ -520,7 +520,8 @@ internal class ProxyServiceImpl(
   override suspend fun writeDashboardUpdatesToProxy(requests: Flow<DashboardUpdate>): Empty {
     val connectionAgentId = ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY.get()
     var agentId = connectionAgentId
-    var generation = 0L
+    // With the connection's agent known, the relay is up from the stream's start, not from its first update.
+    var generation = connectionAgentId?.let { proxy.relayRegistry.openUpdates(it) } ?: 0L
     try {
       requests.collect { update ->
         if (update.keepalive)

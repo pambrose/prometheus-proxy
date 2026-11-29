@@ -1169,6 +1169,28 @@ class ProxyServiceImplTest : StringSpec() {
       registry.page("launch-1")!!.relayUp.shouldBeFalse()
     }
 
+    "writeDashboardUpdatesToProxy should bring the relay up when the stream opens, before any update" {
+      val (proxy, context, registry) = proxyWithRelay()
+      ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
+      registry.openRequests(context.agentId)
+      var upDuringStream = false
+
+      val grpcContext = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, context.agentId)
+      val previous = grpcContext.attach()
+      try {
+        ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(
+          flow {
+            emit(dashboardUpdate { keepalive = true })
+            upDuringStream = registry.page("launch-1")?.relayUp == true
+          },
+        )
+      } finally {
+        grpcContext.detach(previous)
+      }
+
+      upDuringStream.shouldBeTrue()
+    }
+
     "writeDashboardUpdatesToProxy should end with INVALID_ARGUMENT on an update the registry refuses" {
       val (proxy, context, _) = proxyWithRelay()
       ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
