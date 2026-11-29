@@ -67,7 +67,7 @@ precedence over its settings, and `PROXY_HOSTNAME` alone starts it, so give the 
 
 ## A Failed Start, and the Stop
 
-Since 4.7.1, the `agent { }` block can add a failure handler and set a stop timeout. Both are the agent's own
+Since 4.8.0, the `agent { }` block can add a failure handler and set a stop timeout. Both are the agent's own
 settings, the builder's, so they go there, as for any [embedded agent](embedded-api.md#embeddedagentconfig).
 
 An agent that can't start stays off while the app runs on, and the plugin logs why. A handler the block adds with
@@ -128,7 +128,7 @@ environment variable gives:
 | `dashboard.port`, `.host`  |                            | The [agent's dashboard](agent-dashboard.md), off without a port, listening on every interface unless `host` names one, such as `127.0.0.1`                                    |
 | `dashboard.password`       |                            | Requires a login to the dashboard, as `dashboard.username` (`admin` by default)                                                                                               |
 | `required`                 | `false`                    | Whether the app fails to start when the agent can't, or has no proxy                                                                                                          |
-| `stop-timeout`             | `30s`                      | Since 4.7.1, the agent's `stopTimeout`: how long the app's shutdown waits for its stop, more than zero, as a number of seconds or a duration such as `10s` or `PT10S`                      |
+| `stop-timeout`             | `30s`                      | Since 4.8.0, the agent's `stopTimeout`: how long the app's shutdown waits for its stop, more than zero, as a number of seconds or a duration such as `10s` or `PT10S`                      |
 | `settings.<key>`           |                            | Any other [agent setting](configuration/agent.md), by its key under `agent`, such as `settings.scrapeTimeoutSecs = 20`. It takes precedence over the keys above              |
 | `enabled`                  | `true`                     | Whether to run the agent at all                                                                                                                                               |
 

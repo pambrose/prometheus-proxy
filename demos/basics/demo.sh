@@ -61,7 +61,7 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # once it's later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
 # release has yet, set this to the latest release on Docker Hub. 4.7.0 lacks the proxy's screens page, the
-# dashboards' framing, and agent screens, which 4.7.1 brings.
+# dashboards' framing, and agent screens, which 4.8.0 brings.
 NEEDS_RELEASE_AFTER=4.7.0
 # The dashboard password the login scenario gives the proxy. A demo's, in a public file, as Grafana's admin password
 # is: never use it anywhere else.

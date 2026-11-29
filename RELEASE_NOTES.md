@@ -2,15 +2,16 @@
 
 ---
 
-## 4.7.1
+## 4.8.0
 
 _Not yet released_
 
-4.7.1 is for apps that embed the agent, by hand, with the Ktor plugin, or with the Spring Boot starter: an app can now
+4.8.0 is for apps that embed the agent, by hand, with the Ktor plugin, or with the Spring Boot starter: an app can now
 be told why its agent couldn't start, to report it wherever someone will see it, and can cap how long the agent's stop
 holds up its shutdown, to fit the window its platform gives it, such as Cloud Run's 10 seconds. It also lets a page of
 your own, such as a portal, show the proxy's and the agents' dashboards in frames again, and gives the proxy a page of
-its own that holds them all, with Prometheus and Grafana.
+its own that holds them all, with Prometheus and Grafana. That page can show every connected agent's dashboard through
+the agent's own gRPC connection, so an agent behind a firewall needs no port open for it.
 
 ### Before you upgrade
 
@@ -25,7 +26,7 @@ its own that holds them all, with Prometheus and Grafana.
   a non-positive `agent.dashboard.refreshIntervalSecs`, `pathHistorySize`, or `activityLogSize` unless
   `agent.dashboard.showOnProxy = false`.
 - **Dashboards can be framed again, by any site, unless you refuse it.** 4.7.0 refused framing on every dashboard
-  response; 4.7.1 allows it by default. To keep 4.7.0's refusal, set `proxy.dashboard.framingEnabled = false`, and
+  response; 4.8.0 allows it by default. To keep 4.7.0's refusal, set `proxy.dashboard.framingEnabled = false`, and
   `agent.dashboard.framingEnabled = false` on an agent whose dashboard is on: an embedded agent's is
   `setting("dashboard.framingEnabled", false)`, or the Spring Boot starter's or the Ktor plugin's
   `settings.dashboard.framingEnabled`.
@@ -327,7 +328,7 @@ its own that holds them all, with Prometheus and Grafana.
 - **The Agent Configuration page gives the agent's gRPC, admin, and internal settings.** Its new sections give each
   one's default, option, and variable, as the Proxy Configuration page does, such as `agent.grpc.unaryDeadlineSecs`
   (`--unary_deadline_secs`, `UNARY_DEADLINE_SECS`), which no configuration page gave.
-- **Upgrading an Embedded Agent covers 4.7.1.** Its new Upgrading from 4.7.0 section lists each change an app that
+- **Upgrading an Embedded Agent covers 4.8.0.** Its new Upgrading from 4.7.0 section lists each change an app that
   embeds the agent sees, by hand, with the Ktor plugin, or with the Spring Boot starter, and what to do about it.
 - **Find a demo by feature.** The Demos page has a table of features, each with the demos' tour parts that show it,
   and the feature pages link to the demos that show them.

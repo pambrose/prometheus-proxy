@@ -58,7 +58,7 @@ KDoc on the class and each of its members, its `Builder` and every builder metho
   `PROMETHEUS_PROXY_AUTHORITY`); paths scraped with `path` and `scrapeSelf` (credentials percent-encoded into the
   URL) or served in-process with `source` (a `MetricsSource` or a `PrometheusRegistry`); the agent's own metrics on a
   port with `agentMetrics(port)` or at a path in-process with `agentMetricsAt(path)`; its dashboard with `dashboard()`
-  and `dashboardLogin()`; `setting(key, value)` and its precedence; since 4.7.1, the `onFailure` handlers
+  and `dashboardLogin()`; `setting(key, value)` and its precedence; since 4.8.0, the `onFailure` handlers
   `startIfConfigured()` tells of a failed start, `reportFailure(cause)` for a host whose own settings fail first, and
   the `stopTimeout` the started handle's `shutdown()` waits at most; and the values the builder refuses as they're
   given, with `ConfigLoadException`

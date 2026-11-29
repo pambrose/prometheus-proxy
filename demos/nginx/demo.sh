@@ -62,7 +62,7 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # once it's later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
 # release has yet, set this to the latest release on Docker Hub. 4.7.0 lacks the proxy's screens page, the
-# dashboards' framing, the dashboard's trusted proxies, and agent screens, which 4.7.1 brings.
+# dashboards' framing, the dashboard's trusted proxies, and agent screens, which 4.8.0 brings.
 NEEDS_RELEASE_AFTER=4.7.0
 
 # nginx's config variants (nginx/): the agents' entrance, agents-<variant>.conf, and the dashboard's,
