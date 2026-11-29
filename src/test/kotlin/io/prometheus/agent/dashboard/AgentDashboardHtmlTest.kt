@@ -31,6 +31,7 @@ import io.prometheus.agent.AgentScrapeRecord
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.agent.PathSource
 import io.prometheus.agent.ShownFailure
+import io.prometheus.agent.dashboard.AgentDashboardHtml.agentFrame
 import io.prometheus.agent.dashboard.AgentDashboardHtml.renderPage
 import io.prometheus.common.dashboard.DashboardLogo
 import io.prometheus.common.dashboard.DashboardCss
@@ -137,6 +138,18 @@ class AgentDashboardHtmlTest : StringSpec() {
     selected: String? = null,
     layout: AgentLayout = AgentLayout.PATHS,
   ) = createHTML().html { renderPage(snapshot, AgentView(layout, selected), "/dashboard") }
+
+  private fun relayPage(chrome: RelayChrome) =
+    createHTML().html {
+      renderPage(
+        snapshot(),
+        AgentView(),
+        "/dashboard/agent-dashboard/L1",
+        loginEnabled = true,
+        homeBase = "/dashboard",
+        relay = chrome,
+      )
+    }
 
   private fun refusal(
     reason: String = "Agent identity 'team_a' is not authorized to register path /x",
@@ -538,6 +551,98 @@ class AgentDashboardHtmlTest : StringSpec() {
         this shouldContain "Connection to the agent lost. Reconnecting."
         this shouldContain "if (window.__agentUiInit) { window.__agentUiInit(); return; }"
       }
+    }
+
+    "a page drawn for the proxy should load its assets and log out at the proxy's base" {
+      relayPage(RelayChrome("Shop agent", null)).apply {
+        this shouldContain """src="/dashboard/assets/"""
+        this shouldContain """action="/dashboard/logout""""
+        this shouldContain """hx-ws:connect="/dashboard/agent-dashboard/L1/events""""
+        this shouldContain """href="/dashboard/agent-dashboard/L1/connection""""
+        this shouldContain """data-scrape-url="/dashboard/agent-dashboard/L1/scrape""""
+        this shouldNotContain """src="/dashboard/agent-dashboard/L1/assets"""
+      }
+    }
+
+    "a relayed page should use the relay's title, and its script name the proxy" {
+      relayPage(RelayChrome("Shop agent", "agent is gone")).apply {
+        this shouldContain "<title>Shop agent</title>"
+        this shouldContain """<span class="brand-name">Shop agent</span>"""
+        this shouldContain "Connection to the proxy lost. Reconnecting."
+        this shouldContain "if (window.__proxyUiInit) { window.__proxyUiInit(); return; }"
+        this shouldNotContain "Connection to the agent lost"
+      }
+    }
+
+    "the relay notice should be outside the live region, on the page and in every push" {
+      relayPage(RelayChrome("Shop agent", "agent is gone")).apply {
+        this shouldContain """<div id="relay-notice">agent is gone</div>"""
+        val live = Regex("""<div [^>]*id="${DashboardPage.ANNOUNCER_ID}"[^>]*>.*?</div>""").find(this)?.value.orEmpty()
+        live shouldNotContain "relay-notice"
+      }
+      relayPage(RelayChrome("Shop agent", null)) shouldContain """<div id="relay-notice"></div>"""
+      for (layout in AgentLayout.entries) {
+        val push = AgentDashboardHtml.pushFragment(snapshot(), AgentView(layout), "/b", relayNotice = "gone")
+        push shouldContain """<div id="relay-notice" hx-swap-oob="true">gone</div>"""
+        push shouldNotContain DashboardPage.ANNOUNCER_ID
+      }
+      AgentDashboardHtml.pushFragment(snapshot(), AgentView(), "/b") shouldNotContain "relay-notice"
+      page(snapshot()) shouldNotContain "relay-notice"
+    }
+
+    "agentFrame should send the Activity table only when it changed" {
+      val view = AgentView(AgentLayout.ACTIVITY, seq = 3)
+      val first = agentFrame(snapshot(activity = activity), view, null, "/dashboard")
+      first.text shouldContain """id="${AgentDashboardHtml.ACTIVITY_ID}""""
+      val again = agentFrame(snapshot(activity = activity), view, first.sent, "/dashboard")
+      again.text shouldNotContain """id="${AgentDashboardHtml.ACTIVITY_ID}""""
+      agentFrame(snapshot(activity = activity.drop(1)), view, first.sent, "/dashboard").text shouldContain
+        """id="${AgentDashboardHtml.ACTIVITY_ID}""""
+      val settings = agentFrame(snapshot(), AgentView(AgentLayout.SETTINGS, seq = 1), null, "/d")
+      settings.text shouldContain """id="${SettingsHtml.SETTINGS_ID}""""
+      agentFrame(snapshot(), AgentView(AgentLayout.SETTINGS, seq = 1), settings.sent, "/d").text shouldNotContain
+        """id="${SettingsHtml.SETTINGS_ID}""""
+    }
+
+    "agentFrame should leave an unchanged path list out of a push" {
+      val view = AgentView(AgentLayout.PATHS, seq = 1)
+      val snap = snapshot([AgentPathView("orders", PathSource.STATIC, "http://orders/metrics", PathState.REGISTERED)])
+      val first = agentFrame(snap, view, null, "/dashboard")
+      first.text shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}""""
+      val again = agentFrame(snap, view, first.sent, "/dashboard")
+      again.text shouldNotContain """id="${AgentDashboardHtml.PATH_LIST_ID}""""
+      again.text shouldContain """id="${AgentDashboardHtml.DETAIL_ID}""""
+      again.text shouldContain """id="${DashboardPage.STATUS_ID}""""
+      val changed = snap.copy(paths = [snap.paths[0].copy(state = PathState.REFUSED)])
+      agentFrame(changed, view, first.sent, "/dashboard").text shouldContain
+        """id="${AgentDashboardHtml.PATH_LIST_ID}""""
+      agentFrame(snap, view.copy(filter = RowFilter.of("zzz", false)), first.sent, "/dashboard").text shouldContain
+        """id="${AgentDashboardHtml.PATH_LIST_ID}""""
+    }
+
+    "the Paths view should draw at most 500 rows, say how many matched, and search by path" {
+      val many =
+        snapshot((0 until 600).map { AgentPathView("p$it", PathSource.STATIC, "http://t/$it", PathState.REGISTERED) })
+      val all = page(many)
+      Regex("""class="md-row"""").findAll(all).count() shouldBe AgentDashboardHtml.MAX_PATH_ROWS
+      all shouldContain "Showing 500 of 600 paths; search to narrow"
+      all shouldContain """placeholder="Filter by path, target, or name""""
+      all shouldContain """role="search""""
+      val found = createHTML().html { renderPage(many, AgentView(filter = RowFilter.of("/p59", false)), "/dashboard") }
+      Regex("""class="md-row"""").findAll(found).count() shouldBe 11
+      found shouldNotContain "search to narrow"
+      found shouldContain """data-match-count="Showing 11 of 600 paths""""
+      val none = createHTML().html { renderPage(many, AgentView(filter = RowFilter.of("nope", false)), "/dashboard") }
+      none shouldContain "No path matches the filter"
+      val byTarget = createHTML().html { renderPage(many, AgentView(filter = RowFilter.of("t/123", false)), "/d") }
+      Regex("""class="md-row"""").findAll(byTarget).count() shouldBe 1
+    }
+
+    "the Paths view's search should sit outside the pushed list" {
+      val push = AgentDashboardHtml.pushFragment(snapshot(), AgentView(), "/dashboard")
+      push shouldNotContain "role=\"search\""
+      push shouldNotContain "column-guide"
+      page(snapshot()) shouldContain "column-guide"
     }
   }
 }

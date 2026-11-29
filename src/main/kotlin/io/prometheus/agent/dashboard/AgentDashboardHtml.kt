@@ -55,6 +55,13 @@ import kotlinx.html.stream.createHTML
 import kotlinx.html.unsafe
 import kotlin.time.Clock
 import io.prometheus.common.dashboard.RowFilter
+import io.prometheus.common.dashboard.ActivityTable
+import io.prometheus.common.dashboard.DashboardFrame
+import io.prometheus.common.dashboard.SettingsShown
+import io.prometheus.common.dashboard.TableColumn
+import io.prometheus.common.dashboard.DashboardPage.MATCH_COUNT_ATTR
+import io.prometheus.common.dashboard.DashboardPage.renderFilters
+import io.prometheus.common.dashboard.RowFilter.Companion.pathAsShown
 import io.prometheus.agent.dashboard.AgentActivityHtml.renderActivity
 import io.prometheus.agent.dashboard.AgentActivityHtml.activityTable
 import io.prometheus.common.dashboard.DashboardPage.barEnd
@@ -76,7 +83,7 @@ internal enum class AgentLayout(
   override val icon: TabIcon,
   override val searchFields: String = "",
 ) : DashboardView {
-  PATHS("", "Paths", TabIcon.PATHS),
+  PATHS("", "Paths", TabIcon.PATHS, "path, target, or name"),
   CONNECTION("connection", "Connection", TabIcon.CONNECTION),
   ACTIVITY("activity", "Activity", TabIcon.ACTIVITY, "event, path, or detail"),
   SETTINGS("settings", "Settings", TabIcon.SETTINGS),
@@ -92,6 +99,26 @@ internal data class AgentView(
   val selectedPath: String? = null,
   val seq: Long = 0L,
   val filter: RowFilter = RowFilter.NONE,
+)
+
+/**
+ * What a page of the agent's dashboard shows when the proxy serves it for the agent (the agent screens relay): the
+ * page's [title] and brand, in place of the agent's own, and the [notice] the relay has for it, if any, such as that
+ * the agent has gone.
+ */
+internal data class RelayChrome(
+  val title: String,
+  val notice: String?,
+)
+
+/**
+ * What [AgentDashboardHtml.agentFrame] keeps of a pushed frame for the next: [shown] is the Activity table's or the
+ * Settings view's settings, and [pathList] the Paths view's list as last rendered, so a push whose list is the same
+ * leaves it out.
+ */
+internal data class AgentFrameSent(
+  val shown: Any?,
+  val pathList: String?,
 )
 
 /**
@@ -122,6 +149,16 @@ internal object AgentDashboardHtml {
   private val SCRIPT =
     DashboardScript(subject = "agent", views = AgentLayout.entries, selectionSegment = SELECTION_SEGMENT).js
 
+  // The same script for a page the proxy serves, whose socket is the proxy's, so a lost one says so.
+  private val RELAY_SCRIPT =
+    DashboardScript(subject = "proxy", views = AgentLayout.entries, selectionSegment = SELECTION_SEGMENT).js
+
+  /** The most path rows the Paths view draws; a longer list says so and is narrowed by the search. */
+  const val MAX_PATH_ROWS = 500
+
+  /** The region a relay's notice is in, outside the live region and every pushed region but its own. */
+  const val RELAY_NOTICE_ID = "relay-notice"
+
   /** A selected path's URL, under [routeBase]. */
   fun selectionHref(
     routeBase: String,
@@ -130,36 +167,46 @@ internal object AgentDashboardHtml {
 
   /**
    * The full page. Only served on a real navigation; every later update arrives over the socket. With [loginEnabled],
-   * the bar ends in a Log out button.
+   * the bar ends in a Log out button. The proxy serves it for an agent with a [relay], where [routeBase] is the agent's
+   * pages and [homeBase] the proxy's, which the assets and Log out are at.
    */
   fun HTML.renderPage(
     snapshot: AgentSnapshot,
     view: AgentView,
     routeBase: String,
     loginEnabled: Boolean = false,
+    homeBase: String = routeBase,
+    relay: RelayChrome? = null,
   ) {
     val layout = view.layout
     val selectedPath = view.selectedPath
     // Declared so assistive tech pronounces paths and status text as English.
     attributes["lang"] = "en"
-    head { dashboardHead(pageTitle(snapshot), routeBase) }
+    head { dashboardHead(pageTitle(snapshot, relay?.title ?: snapshot.dashboardName), homeBase) }
     body {
       // Loading hx-ws.min.js is what enables the extension; htmx 4 has no hx-ext.
       attributes["hx-ws:connect"] = "$routeBase/events"
       div("bar") {
-        brand(snapshot.dashboardName)
+        brand(relay?.title ?: snapshot.dashboardName)
         tabs(AgentLayout.entries, layout, routeBase)
         barTail {
           span("bar-right") { statusInner(snapshot, oob = false) }
-          barEnd(loginEnabled, routeBase)
+          barEnd(loginEnabled, homeBase)
         }
       }
       announcer()
+      if (relay != null) {
+        div { relayNoticeInner(relay.notice.orEmpty(), oob = false) }
+      }
       when (layout) {
         AgentLayout.PATHS -> {
           if (snapshot.scrapeNowEnabled) scrapeResultPanel(routeBase)
+          // Outside the list, which a push replaces, so the search keeps what is typed in it.
+          renderFilters(routeBase, AgentLayout.PATHS, view.filter, AgentPathListHtml.PATH_COLUMNS)
           main("md") {
-            div("md-list") { pathListInner(snapshot, selectedPath, routeBase, oob = false) }
+            div("md-list") {
+              with(AgentPathListHtml) { pathListInner(snapshot, selectedPath, routeBase, view.filter, oob = false) }
+            }
             div("md-detail") { detailInner(snapshot, selectedPath, oob = false) }
           }
         }
@@ -176,28 +223,32 @@ internal object AgentDashboardHtml {
           main { div { settingsInner(snapshot.settings, oob = false) } }
         }
       }
-      script { unsafe { raw(SCRIPT) } }
+      script { unsafe { raw(if (relay == null) SCRIPT else RELAY_SCRIPT) } }
     }
   }
 
   /**
    * One WebSocket frame carrying the regions [view] shows, as top-level siblings, the status bar first, stamped with
    * the view's message count, as the proxy's are (see ProxyDashboardHtml.pushFragment). A null [view], before the page
-   * says which it shows, carries the status bar alone. [changed] false leaves out the Activity view's table, or the
-   * Settings view's settings, for a page that already shows them (see AgentDashboardService).
+   * says which it shows, carries the status bar alone. [changed] false leaves out the Paths view's list, the Activity
+   * view's table, or the Settings view's settings, for a page that already shows them (see [agentFrame]); [pathList] is
+   * the list as [pathListMarkup] renders it, when the caller has it already. A [relayNotice] adds the notice a proxy's
+   * page shows for the agent.
    */
   fun pushFragment(
     snapshot: AgentSnapshot,
     view: AgentView?,
     routeBase: String,
     changed: Boolean = true,
+    relayNotice: String? = null,
+    pathList: String? = null,
   ): String =
     buildString {
       append(createHTML().span("bar-right") { statusInner(snapshot, oob = true, view?.seq ?: 0L) })
       val selectedPath = view?.selectedPath
       when (view?.layout) {
         AgentLayout.PATHS -> {
-          append(createHTML().div("md-list") { pathListInner(snapshot, selectedPath, routeBase, oob = true) })
+          if (changed) append(pathList ?: AgentPathListHtml.pathListMarkup(snapshot, view, routeBase))
           append(createHTML().div("md-detail") { detailInner(snapshot, selectedPath, oob = true) })
         }
 
@@ -215,7 +266,49 @@ internal object AgentDashboardHtml {
 
         null -> {}
       }
+      if (relayNotice != null) append(createHTML().div { relayNoticeInner(relayNotice, oob = true) })
     }
+
+  /**
+   * The frame for [view] and what it keeps for the next: the Activity table goes only when it differs from the one the
+   * page shows (see [ActivityTable]), the settings only to a page not yet sent them (see [SettingsShown]), and the
+   * Paths view's list only when its markup differs from the one the page last got, which [sent], what the last frame
+   * kept, holds. Both dashboards' sites call it, the agent's own and the proxy's for a relayed agent.
+   */
+  fun agentFrame(
+    snapshot: AgentSnapshot,
+    view: AgentView?,
+    sent: Any?,
+    routeBase: String,
+    relayNotice: String? = null,
+  ): DashboardFrame {
+    val before = sent as? AgentFrameSent
+    val shown =
+      when (view?.layout) {
+        AgentLayout.ACTIVITY -> ActivityTable(snapshot.activityChangeCount, view.seq, view.filter)
+        AgentLayout.SETTINGS -> SettingsShown(view.seq)
+        else -> null
+      }
+    val pathList = if (view?.layout ==
+      AgentLayout.PATHS
+    )
+      AgentPathListHtml.pathListMarkup(snapshot, view, routeBase)
+      else
+      null
+    val changed = if (pathList != null) pathList != before?.pathList else shown != before?.shown
+    val text = pushFragment(snapshot, view, routeBase, changed, relayNotice, pathList)
+    return DashboardFrame(text, AgentFrameSent(shown, pathList))
+  }
+
+  // The relay's notice, in a region of its own outside the live region, which a push replaces whole.
+  private fun DIV.relayNoticeInner(
+    notice: String,
+    oob: Boolean,
+  ) {
+    attributes["id"] = RELAY_NOTICE_ID
+    if (oob) attributes["hx-swap-oob"] = "true"
+    +notice
+  }
 
   /** The detail pane alone, for the `hx-get` a row click issues, which swaps it with `outerHTML`. */
   fun detailFragment(
@@ -243,44 +336,6 @@ internal object AgentDashboardHtml {
     if (unregistered > 0)
       span("crit") { +"$unregistered not registered" }
     span { +"backlog ${snapshot.backlog}" }
-  }
-
-  private fun DIV.pathListInner(
-    snapshot: AgentSnapshot,
-    selectedPath: String?,
-    routeBase: String,
-    oob: Boolean,
-  ) {
-    attributes["id"] = PATH_LIST_ID
-    if (oob) attributes["hx-swap-oob"] = "true"
-    div("md-head") {
-      span { +"Paths" }
-      span { +"${snapshot.paths.size}" }
-    }
-    if (snapshot.paths.isEmpty()) {
-      div("empty") { +"No paths configured or discovered" }
-      return
-    }
-    snapshot.paths.forEach { path ->
-      button(classes = "md-row") {
-        attributes["id"] = "$PATH_ROW_ID_PREFIX${path.path}"
-        attributes["hx-get"] = selectionHref(routeBase, path.path)
-        attributes["hx-target"] = "#$DETAIL_ID"
-        // outerHTML, so the returned #detail replaces the old one in place rather than nesting inside it.
-        attributes["hx-swap"] = "outerHTML"
-        attributes["hx-push-url"] = "true"
-        attributes[PATH_ATTR] = path.path
-        attributes[STATE_ATTR] = path.state.name.lowercase()
-        if (path.path == selectedPath) attributes["aria-current"] = "true"
-        span {
-          span(led(path.state == PathState.REGISTERED)) {}
-          +"/${path.path}"
-          stateTag(path.state)
-        }
-        span("host") { +listOf(path.source.name.lowercase(), path.url.ifEmpty { DASH }).joinToString(" · ") }
-        scrapesLine(path, snapshot.pathHistorySize)
-      }
-    }
   }
 
   private fun DIV.detailInner(
@@ -440,7 +495,7 @@ internal object AgentDashboardHtml {
   // A path's state as a tag, which says what its LED can't: a lamp is binary (docs/DESIGN.md, The No Amber Dot Rule),
   // so retrying is an amber tag beside a red LED, and pending a neutral one. A registered path's green LED says it all,
   // so its tag shows only where the state is the heading, [always].
-  private fun FlowContent.stateTag(
+  internal fun FlowContent.stateTag(
     state: PathState,
     always: Boolean = false,
   ) {
@@ -454,7 +509,7 @@ internal object AgentDashboardHtml {
 
   // An LED's classes, binary as every LED is: a path green while the proxy routes its scrapes here, a connection green
   // while connected, and either red otherwise.
-  private fun led(ok: Boolean): String = if (ok) "led ok" else "led crit"
+  internal fun led(ok: Boolean): String = if (ok) "led ok" else "led crit"
 
   // A connection's state in the status bar, as text, where amber may say what is true but not yet a failure: still
   // connecting, which no failure has interrupted.
@@ -469,8 +524,14 @@ internal object AgentDashboardHtml {
    * The page's title: the dashboard's name, after a count of the problems while there are any, so a dashboard in a
    * background tab still says when something is wrong: each path refused or retrying, and a connection failing.
    */
-  internal fun pageTitle(snapshot: AgentSnapshot): String {
+  internal fun pageTitle(snapshot: AgentSnapshot): String = pageTitle(snapshot, snapshot.dashboardName)
+
+  // The same, under the [brand] a page is shown as: the agent's name, or the proxy's name for it.
+  private fun pageTitle(
+    snapshot: AgentSnapshot,
+    brand: String,
+  ): String {
     val paths = snapshot.paths.count { it.state == PathState.REFUSED || it.state == PathState.RETRYING }
-    return pageTitle(snapshot.dashboardName, paths + if (snapshot.connection.state == ConnectionState.FAILING) 1 else 0)
+    return pageTitle(brand, paths + if (snapshot.connection.state == ConnectionState.FAILING) 1 else 0)
   }
 }

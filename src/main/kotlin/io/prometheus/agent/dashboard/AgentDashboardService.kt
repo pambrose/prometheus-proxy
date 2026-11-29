@@ -42,9 +42,7 @@ import io.prometheus.common.dashboard.href
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlin.time.Duration.Companion.seconds
-import io.prometheus.common.dashboard.ActivityTable
 import io.prometheus.common.dashboard.RowFilter
-import io.prometheus.common.dashboard.SettingsShown
 import kotlinx.coroutines.flow.drop
 
 /**
@@ -117,23 +115,13 @@ internal class AgentDashboardService(
           RowFilter.fromMessage(message),
         )
 
-      // The Activity table goes only when it differs from the one the page shows, see ActivityTable, and the settings
-      // only to a page not yet sent them, see SettingsShown.
+      // See AgentDashboardHtml.agentFrame.
       override fun frame(
         snapshot: AgentSnapshot,
         view: AgentView?,
         sent: Any?,
         routeBase: String,
-      ): DashboardFrame {
-        val shown =
-          when (view?.layout) {
-            AgentLayout.ACTIVITY -> ActivityTable(snapshot.activityChangeCount, view.seq, view.filter)
-            AgentLayout.SETTINGS -> SettingsShown(view.seq)
-            else -> null
-          }
-        val text = AgentDashboardHtml.pushFragment(snapshot, view, routeBase, changed = shown != sent)
-        return DashboardFrame(text, shown)
-      }
+      ): DashboardFrame = AgentDashboardHtml.agentFrame(snapshot, view, sent, routeBase)
 
       // Every push goes to every page.
       override val targetedChanges: Flow<(AgentView) -> Boolean> = emptyFlow()
@@ -183,11 +171,12 @@ internal class AgentDashboardService(
     get("$routeBase/${AgentDashboardHtml.SELECTION_SEGMENT}/{path}") {
       val path = call.parameters["path"]
       val snapshot = server.snapshots.recent()
+      val selectedView = AgentView(selectedPath = path, filter = RowFilter.of(call.request.queryParameters))
       if (DashboardServer.isHtmxSwap(call.request))
         call.respondText(AgentDashboardHtml.detailFragment(snapshot, path), ContentType.Text.Html, HttpStatusCode.OK)
       else
         call.respondHtml {
-          with(AgentDashboardHtml) { renderPage(snapshot, AgentView(selectedPath = path), routeBase, loginEnabled) }
+          with(AgentDashboardHtml) { renderPage(snapshot, selectedView, routeBase, loginEnabled) }
         }
     }
 
