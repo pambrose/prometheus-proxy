@@ -309,6 +309,8 @@ message ScrapeNowRequest {
 
 // What the agent sends about its dashboard. Additive both ways.
 message DashboardUpdate {
+  // The agent sending it, set on every message, keepalives included: without the transport filter, the first message
+  // naming an agent fixes the agent the stream is for.
   string agent_id = 1;
   oneof update_one_of {
     // Begins a full state.

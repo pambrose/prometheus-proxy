@@ -205,12 +205,21 @@ internal class ProxyServiceImpl(
   // Whether the proxy wants the dashboard of the agent that registered as [registration]: agent screens are on, the
   // agent offered it, and the relay registry accepts its launch.
   private fun grantRelay(
-    agentId: String,
+    agentContext: AgentContext,
     registration: RegisterAgentRequest,
-  ): Boolean =
-    proxy.options.dashboardAgentScreens &&
-      registration.dashboardRelay &&
-      proxy.relayRegistry.register(agentId, registration.launchId, registration.agentName, callerIdentityName())
+  ): Boolean {
+    val agentId = agentContext.agentId
+    val registered =
+      proxy.options.dashboardAgentScreens &&
+        registration.dashboardRelay &&
+        proxy.relayRegistry.register(agentId, registration.launchId, registration.agentName, callerIdentityName())
+    // A removal that ran between the lookup and the register invalidated the context first, and its removed() may have
+    // come before the register: undo it here. One that runs after finds the entry and clears it itself.
+    val current =
+      registered && agentContext.isValid() && proxy.agentContextManager.getAgentContext(agentId) === agentContext
+    if (registered && !current) proxy.relayRegistry.removed(agentId)
+    return current
+  }
 
   override suspend fun registerAgent(request: RegisterAgentRequest): RegisterAgentResponse {
     var relayGranted = false
@@ -226,7 +235,7 @@ internal class ProxyServiceImpl(
             // The identity is the operator's name for a token, not an agent-supplied value.
             val registration = boundedRegistration(request, agentContext.agentId)
             agentContext.assignProperties(registration, callerIdentityName())
-            relayGranted = grantRelay(request.agentId, registration)
+            relayGranted = grantRelay(agentContext, registration)
             agentContext.markActivityTime(false)
             logger.info { "Connected to $agentContext" }
             proxy.activityLog?.record(
@@ -517,6 +526,13 @@ internal class ProxyServiceImpl(
   // transport filter disabled, it is the first update's, which the caller must be bound to, and no later update may
   // name another. The registry refusing an update (the stream was superseded, or the agent is gone) ends the stream. A
   // stream's end takes down the relay, not the agent's connection.
+  // Whether [update] fixes the stream's agent (none is fixed yet) or must match it; a keepalive naming none does
+  // neither.
+  private fun namesAgent(
+    update: DashboardUpdate,
+    fixed: String?,
+  ): Boolean = if (update.keepalive && update.agentId.isEmpty()) false else fixed == null || update.agentId.isNotEmpty()
+
   override suspend fun writeDashboardUpdatesToProxy(requests: Flow<DashboardUpdate>): Empty {
     val connectionAgentId = ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY.get()
     var agentId = connectionAgentId
@@ -524,16 +540,21 @@ internal class ProxyServiceImpl(
     var generation = connectionAgentId?.let { proxy.relayRegistry.openUpdates(it) } ?: 0L
     try {
       requests.collect { update ->
+        // Without the transport filter, the first message naming an agent, a keepalive too, fixes it, and the relay
+        // comes up then. A keepalive naming none is skipped; a later message naming another agent ends the stream.
+        if (connectionAgentId == null && namesAgent(update, agentId)) {
+          if (agentId == null) {
+            readableAgentContext(update.agentId, "writeDashboardUpdatesToProxy")
+            agentId = update.agentId
+            generation = proxy.relayRegistry.openUpdates(update.agentId)
+          } else if (update.agentId != agentId) {
+            throw StatusException(
+              Status.PERMISSION_DENIED.withDescription("writeDashboardUpdatesToProxy() named a second agent"),
+            )
+          }
+        }
         if (update.keepalive)
           return@collect
-        if (agentId == null) {
-          agentId = update.agentId
-          readableAgentContext(update.agentId, "writeDashboardUpdatesToProxy")
-        } else if (connectionAgentId == null && update.agentId != agentId) {
-          throw StatusException(
-            Status.PERMISSION_DENIED.withDescription("writeDashboardUpdatesToProxy() named a second agent"),
-          )
-        }
         val agent = agentId.orEmpty()
         if (generation == 0L)
           generation = proxy.relayRegistry.openUpdates(agent)

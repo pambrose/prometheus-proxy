@@ -1098,6 +1098,21 @@ class ProxyServiceImplTest : StringSpec() {
       offRegistry.tabs().shouldBeEmpty()
     }
 
+    "registerAgent should not grant the relay to a context removed while it registered" {
+      val (proxy, context, _) = proxyWithRelay()
+      val registry = spyk(AgentRelayRegistry(0, 0, Clock.System))
+      every { proxy.relayRegistry } returns registry
+      every { registry.register(any(), any(), any(), any()) } answers {
+        callOriginal().also { context.invalidate() }
+      }
+
+      val response = ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
+
+      response.dashboardRelay.shouldBeFalse()
+      registry.tabs().shouldBeEmpty()
+      verify { registry.removed(context.agentId) }
+    }
+
     "registerAgent should refuse the relay when the registry refuses the launch" {
       val (proxy, context, registry) = proxyWithRelay()
 
@@ -1213,6 +1228,44 @@ class ProxyServiceImplTest : StringSpec() {
         }
 
       exception.status.code shouldBe Status.Code.INVALID_ARGUMENT
+    }
+
+    "writeDashboardUpdatesToProxy without a filter should bring the relay up at a keepalive naming the agent" {
+      val (proxy, context, registry) = proxyWithRelay(transportFilterDisabled = true)
+      ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
+      registry.openRequests(context.agentId)
+      var relayedDuringStream = false
+
+      ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(
+        flow {
+          emit(
+            dashboardUpdate {
+            agentId = context.agentId
+            keepalive = true
+          },
+          )
+          relayedDuringStream = registry.isRelayed("launch-1")
+        },
+      )
+
+      relayedDuringStream.shouldBeTrue()
+      registry.isRelayed("launch-1").shouldBeFalse()
+    }
+
+    "writeDashboardUpdatesToProxy without a filter should not fix the agent at a keepalive naming none" {
+      val (proxy, context, registry) = proxyWithRelay(transportFilterDisabled = true)
+      ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
+      registry.openRequests(context.agentId)
+      var relayedDuringStream = false
+
+      ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(
+        flow {
+          emit(dashboardUpdate { keepalive = true })
+          relayedDuringStream = registry.isRelayed("launch-1")
+        },
+      )
+
+      relayedDuringStream.shouldBeFalse()
     }
 
     "writeDashboardUpdatesToProxy without a transport filter should refuse a second agent's update" {
