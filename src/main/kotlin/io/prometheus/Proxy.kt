@@ -60,6 +60,7 @@ import io.prometheus.proxy.ProxyMetrics
 import io.prometheus.proxy.SdTarget
 import io.prometheus.proxy.ProxyOptions
 import io.prometheus.proxy.ProxyPathManager
+import io.prometheus.proxy.relay.AgentRelayRegistry
 import io.prometheus.proxy.RemovalReason
 import io.prometheus.proxy.ScrapeRecord
 import io.prometheus.proxy.ScrapeRequestManager
@@ -205,6 +206,9 @@ class Proxy(
    * Always present, even with the dashboard disabled: emitting into a bus with no subscribers is a no-op.
    */
   internal val eventBus = ProxyEventBus()
+
+  /** The agents' dashboards the proxy relays to its screens page; see [AgentRelayRegistry]. */
+  internal val relayRegistry = AgentRelayRegistry.of(proxyConfigVals.internal)
 
   // Null unless proxy.dashboard.enabled. Off by default, matching the admin and metrics posture: the dashboard shows
   // agent names, hostnames, target URLs and recent activity in one place, on a port with no auth unless
@@ -568,6 +572,7 @@ class Proxy(
     reason: RemovalReason,
   ) {
     val servedPaths = pathManager.removeFromPathManager(agentId, reason)
+    relayRegistry.removed(agentId)
     // Emitted here rather than inside removeFromContextManager so the event's happens-before edge
     // covers BOTH managers. Emitting at removal time let a consumer wake between the two calls and
     // snapshot a path map that still listed the departed agent.

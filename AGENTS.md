@@ -215,6 +215,8 @@ When promoting a type from `internal` to `public`, also add a cross-reference to
 Defined in `src/main/proto/proxy_service.proto` — read it for the current RPC set. Note the defaults that
 aren't in the proto: a scrape result is sent in chunks once its gzipped size reaches `chunkContentSizeKbs` (32 KB), the heartbeat fires every 5s during inactivity, and each stream sends a keepalive after `proxy.internal.streamKeepAliveSecs` (30s) of quiet, so a reverse proxy's idle timeout doesn't close it; the proxy tells the agent the interval for its response streams at registration (`RegisterAgentResponse.stream_keepalive_millis`). On `readRequestsFromProxy` and the two response streams, a side sends keepalives only once the other said at registration that it takes them (the agent's `stream_keepalives`, a nonzero interval from the proxy), since one predating them would take a keepalive for a scrape request or a result. `readPathNoticesFromProxy` sends its keepalive, a `PathNotice` with no path, to every reader, ungated, since every agent that reads that stream ignores one (`AgentPathManager.notePathNotice`). Every wait that ends in a keepalive goes through `receiveCatchingWithin` (`common/Channels.kt`), a `select` with `onTimeout`, never a receive inside `withTimeoutOrNull`, which can take a channel's element as it times out and lose it.
 
+The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `writeDashboardUpdatesToProxy`, which an agent opens only when the registration grants the relay (`dashboard_relay`, set by the agent when it shows on the proxy and echoed by a proxy with agent screens on, so both ways). Their keepalives are ungated, since both streams came in one release and no reader predates them. Every `DashboardUpdate`, keepalives too, carries `agent_id`, since the proxy takes the stream's agent from the first message that names one. A relay failure never ends the agent's connection: the agent logs it and opens the streams again, and the proxy's registry shows the launch connected with its relay down.
+
 ### Key Mechanisms
 
 - **Chunking**: Large metric payloads are split into `ChunkedScrapeResponse` messages to stay within gRPC limits. Configurable via `chunkContentSizeKbs`.
@@ -279,6 +281,22 @@ aren't in the proto: a scrape result is sent in chunks once its gzipped size rea
   `ScrapeTracing.traced`, which tags how its block ended and finishes it. Pass spans explicitly, never put them in
   scope: Brave's current span is thread-local, which coroutines break.
 - **Metric filtering**: `MetricFilter` (per-path `agent.filters`) drops whole metric families in `AgentHttpService` before gzip/chunking; fails open on non-text or non-UTF-8 payloads.
+- **Agent screens**: with `proxy.dashboard.agentScreens` on (and the proxy's dashboard), an agent's dashboard is shown
+  on `/screens` through its gRPC connection, so it needs no port. Both sides say so at registration (`dashboard_relay`:
+  the agent's `agent.dashboard.showOnProxy`, echoed by the proxy), and the agent then opens
+  `readDashboardRequestsFromProxy` and `writeDashboardUpdatesToProxy` (`agent/relay/AgentRelay`). The proxy asks for the
+  state while a page of it is open and the agent sends it whole in batches, then only changes (`RelayDiffer`,
+  `RelayCodec`, bounded by `RelayCodec.MAX_MESSAGE_BYTES`), which `AgentRelayRegistry` keeps as a `RelayCopy` per launch
+  beside its tab, agent, and Scrape nows. The proxy cuts each relayed string to the `proxy.internal` limit for its kind
+  (`RelayCut`, 0 being unlimited), and a copy's rows, feed, and settings, as received, count against
+  `RelayLimits.MAX_COPY_BYTES` (64 MiB): a row past it is dropped and the copy marked `truncated`, which its page says,
+  never the stream ended, which would have the agent send its whole state again, and again. The feed, which the agent's
+  changes index, is held whole, bounded by its own caps (`RelayLimits.FEED` entries of at most
+  `RelayLimits.ENTRY_PATHS`, the agent's `AgentActivityLog.MAX_SAMPLE_PATHS`, paths each). Pages are at
+  `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the screens page lists them
+  through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). Watching is an open socket: a screens-page frame that
+  is hidden, or in All far from the view, closes its socket, so only shown agent tabs hold a session
+  (`proxy.dashboard.maxSessions`). A relay failure never ends the agent's connection.
 - **Dashboard**: Ktor + htmx (WebJar, no CDN) on its own port, fed by the `ProxyEvent` bus; see `proxy/dashboard/`.
   What a dashboard shares, its server, login, guards, versioned assets, sessions, and push loop, is
   `common/dashboard/DashboardServer`, which serves a `DashboardSite`: the proxy's is in `ProxyDashboardService`, and the
@@ -289,6 +307,17 @@ aren't in the proto: a scrape result is sent in chunks once its gzipped size rea
   or INFO, never a DEBUG repeat, and whose changes wake the push loop). `DashboardPage`, `DashboardScript`, and
   `DashboardCss` are the page, script, and stylesheet both render with, and `RowFilter` and `TableText` the filtered
   tables of both Activity views and the proxy's Paths view.
+  With `proxy.dashboard.agentScreens` on, the proxy's site also serves each relayed agent's dashboard at
+  `<base>/agent-dashboard/<launch>` (`RelayPages`), drawn from `AgentRelayRegistry` with the agent's renderers
+  (`AgentDashboardHtml`, given the proxy's base as `homeBase`, which the assets and Log out are at), behind the proxy's
+  login and `pageGuard`, and with a Scrape now of its own limits (`ScrapeNowLimits`, by launch and path), shown only
+  while the agent's and the proxy's `scrapeNowEnabled` are both on. A session's view is a `ProxyPageView`, the proxy's
+  own `ProxyView` or a relayed page's `RelayView`, whose launch comes from the socket's route, never its query
+  (`DashboardServer`'s `routeParameters`); a relayed page's frames come from the registry's version of the agent's page,
+  so the proxy's pushes redraw none whose agent sent nothing, an agent's change pushes to its own pages alone
+  (`targetedChanges`), and the open sockets per launch are its viewers (`viewsChanged`). A page drawn before the agent's
+  state comes, the usual first draw, since a connected agent's state is kept only while a page of it is open, is
+  `RelayPageHtml`'s waiting page, which holds every region the view's frames fill.
   A client's address, for the limit on wrong logins, their WARNs, the throttle on refused Origin and Host notices, and
   Scrape now's record, comes from `DashboardServer.clientAddress` alone (`TrustedProxies`, from
   `<role>.dashboard.trustedProxies`), which reads `X-Forwarded-For` only from a listed peer, never `Forwarded`; don't
@@ -298,14 +327,15 @@ aren't in the proto: a scrape result is sent in chunks once its gzipped size rea
   `extractDashboardIcons` copies only the SVGs `LinkIcon` names into the main resources, so the 7.5 MB WebJar stays off
   the runtime classpath and out of the POM and the fat JARs; a new icon needs its slug in `configureDashboardIcons` too.
   The proxy's screens page, `/screens` (`ProxyDashboardService.SCREENS_PATH`), served while `proxy.dashboard.screens`
-  (checked at startup by `Screen.parseAll`) lists any, is a page of its own outside the base path, which a login may
-  return to (`DashboardSite.outsidePages`) and to which the port's root redirects, before any login
-  (`DashboardSite.home`, `DashboardServer.isRootRedirect`): `ScreensHtml`, `ScreensCss`, and `ScreensScript`, which
-  shares the theme button's script (`ThemeScript`) with the dashboards. Its script shows, hides, and sizes frames, and
-  never moves one in the page, which would reload it. With screens listed, `framingEnabled = false` is
-  `Framing.SAME_ORIGIN` (`frame-ancestors 'self'`), so the page can frame its own dashboard, and the session cookie goes
-  at each outside page as well as the base path (`DashboardServer.cookiePaths`), never at `/` but for a root mount,
-  which would send the token to every app on the host and leave a rollback to 4.7.0 reading a dead root cookie.
+  (checked at startup by `Screen.parseAll`) lists any or agent screens are on (`ProxyOptions.hasScreensPage`), is a page
+  of its own outside the base path, which a login may return to (`DashboardSite.outsidePages`) and to which the port's
+  root redirects, before any login (`DashboardSite.home`, `DashboardServer.isRootRedirect`): `ScreensHtml`,
+  `ScreensCss`, and `ScreensScript`, which shares the theme button's script (`ThemeScript`) with the dashboards. Its
+  script shows, hides, and sizes frames, and never moves one in the page, which would reload it. With screens listed or
+  agent screens on, `framingEnabled = false` is `Framing.SAME_ORIGIN` (`frame-ancestors 'self'`), so the page can frame
+  its own dashboard, and the session cookie goes at each outside page as well as the base path
+  (`DashboardServer.cookiePaths`), never at `/` but for a root mount, which would send the token to every app on the
+  host and leave a rollback to 4.7.0 reading a dead root cookie.
 
 Two load-bearing constraint sets live in `.claude/rules/` (Claude Code loads them when you touch the matching files; other agents should read them first): `dashboard-constraints.md` (dashboard live-region, contrast, and agent-label invariants) and `shadow-jar.md` (fat-JAR service-file merging).
 

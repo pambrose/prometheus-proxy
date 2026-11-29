@@ -122,6 +122,9 @@ internal data class AgentView(
   val proxyEndpoints: List<String> = emptyList(),
   val currentEndpointIndex: Int = 0,
   val identity: String = "",
+  // Whether the agent's own dashboard is a tab on /screens, through its connection (agent screens on, the agent's
+  // relay up).
+  val relayed: Boolean = false,
 ) {
   /**
    * How this agent reached this proxy, when it has failover configured — for example
@@ -207,7 +210,8 @@ internal data class ProxySnapshot(
   val settings: List<SettingsGroup> = emptyList(),
   // The name of the proxy's host, as the machine gives it, which agents report theirs by too.
   val hostName: String = "",
-  // Whether the proxy serves its screens page, proxy.dashboard.screens listing any, which the bar then links to.
+  // Whether the proxy serves its screens page, proxy.dashboard.screens listing any or agent screens on, which the bar
+  // then links to.
   val screensPage: Boolean = false,
 ) {
   /** Which proxy this is, in the bar and the tab's title: its host and the port Prometheus scrapes. */
@@ -425,7 +429,7 @@ internal data class ProxySnapshot(
         pathHistorySize = proxy.proxyConfigVals.dashboard.pathHistorySize,
         settings = settings,
         hostName = hostInfo.hostName,
-        screensPage = proxy.options.dashboardScreens.isNotEmpty(),
+        screensPage = proxy.options.hasScreensPage,
       )
     }
 
@@ -441,6 +445,8 @@ internal data class ProxySnapshot(
           .filterNot { it.isDeparted }
           .flatMap { view -> view.agentIds.map { it to view } }
           .groupBy({ it.first }, { it.second })
+
+      val agentScreens = proxy.options.dashboardAgentScreens
 
       // A copy of the entry set, whose contexts are live: each one's fields are read once, into its view.
       return proxy.agentContextManager.agentContextEntries
@@ -460,6 +466,7 @@ internal data class ProxySnapshot(
             proxyEndpoints = context.proxyEndpoints,
             currentEndpointIndex = context.currentEndpointIndex,
             identity = context.identityName,
+            relayed = agentScreens && proxy.relayRegistry.isRelayed(context.launchId),
           )
         }
         .sortedBy { it.agentName }

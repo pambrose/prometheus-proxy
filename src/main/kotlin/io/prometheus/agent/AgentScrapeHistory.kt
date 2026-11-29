@@ -85,8 +85,10 @@ internal data class AgentScrapeRecord(
  * The last few scrapes of each of the agent's paths, for its dashboard's history strips and Recent scrapes: the agent
  * sees a scrape the proxy doesn't, its target's own status and timing, and what its filter, gzip, and chunking did.
  *
- * Kept only while the agent's dashboard is on, as the proxy keeps its `PathHistory`, so with it off nothing is kept
- * that nothing would read. Each path keeps a ring of [historySize] records.
+ * Kept only while something reads it: the agent's dashboard, or a proxy that shows it on its screens page (the relay,
+ * once a proxy grants it), as the proxy keeps its `PathHistory`. [recording] says whether anything does: off, [record]
+ * keeps nothing, so an agent nothing reads from pays nothing on its scrapes. Each path keeps a ring of [historySize]
+ * records.
  *
  * A path's ring isn't dropped as it unregisters: a reconnect unregisters every path, which would wipe the history at
  * the moment an operator came to read it. Bounded on every write instead: once there are more rings than [pathCount],
@@ -99,21 +101,35 @@ internal data class AgentScrapeRecord(
  * @param historySize records kept per path, `agent.dashboard.pathHistorySize`
  * @param pathCount how many paths the agent knows, configured, discovered, and registered, read only as a path is
  *   first recorded
+ * @param recording whether [record] keeps scrapes from the start: the agent's dashboard is on
  */
 internal class AgentScrapeHistory(
   private val historySize: Int,
   private val pathCount: () -> Int,
   private val maxGonePaths: Int = MAX_GONE_PATHS,
+  recording: Boolean = true,
 ) {
+  /**
+   * Whether [record] keeps a scrape: on from the start with the agent's dashboard on, and turned on, for good, once a
+   * proxy grants the relay; recent scrapes refill within a few scrape intervals.
+   */
+  @Volatile
+  var recording: Boolean = recording
+
   // Each ring evicts its oldest record itself. Access-ordered, so the path scraped least recently is always first, and
   // record() evicts from the front without sorting.
   private val rings = LinkedHashMap<String, EvictingQueue<AgentScrapeRecord>>(INITIAL_CAPACITY, LOAD_FACTOR, true)
 
-  /** Adds one scrape of [path] to its ring, keyed as the path manager keys a path, without its leading slashes. */
+  /**
+   * Adds one scrape of [path] to its ring, keyed as the path manager keys a path, without its leading slashes, while
+   * [recording].
+   */
   fun record(
     path: String,
     record: AgentScrapeRecord,
   ) {
+    if (!recording)
+      return
     val key = AgentPathManager.requestedPathKey(path)
     synchronized(rings) {
       rings[key]?.also {

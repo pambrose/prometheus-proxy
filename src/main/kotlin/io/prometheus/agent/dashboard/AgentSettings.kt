@@ -171,6 +171,7 @@ internal object AgentSettings {
             allowedHosts = allowedHosts,
             framing = Framing.of(framingEnabled),
           ),
+        extra = listOf(Setting("Show on proxy", onOff(showOnProxy))),
       )
     }
 }

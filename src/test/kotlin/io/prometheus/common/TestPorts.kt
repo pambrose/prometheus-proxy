@@ -265,6 +265,14 @@ object TestPorts {
   const val AGENT_DASHBOARD_UI_LOGIN_DASHBOARD_PORT = 9751
   const val AGENT_DASHBOARD_UI_METRICS_PORT = 9753
 
+  // AgentRelayHarnessTest: the proxy's scrape and dashboard ports (the agent's gRPC is in-process).
+  const val AGENT_RELAY_HTTP_PORT = 9769
+  const val AGENT_RELAY_DASHBOARD_PORT = 9770
+
+  // ProxyRelayPagesTest: a relayed agent's pages on the proxy's dashboard (the agent's gRPC is in-process).
+  const val RELAY_PAGES_HTTP_PORT = 9771
+  const val RELAY_PAGES_DASHBOARD_PORT = 9772
+
   // AgentMetricsProxyPathTest: a standalone agent's own metrics, served through the proxy with no metrics port.
   const val METRICS_PROXY_PATH_HTTP_PORT = 9760
   const val METRICS_PROXY_PATH_GRPC_PORT = 9761
@@ -330,6 +338,20 @@ object TestPorts {
   const val DASHBOARD_RESPONSES_ROOT_MOUNT_PORT = 11442
   const val DASHBOARD_RESPONSES_LOGIN_NEXT_PORT = 11443
   const val DASHBOARD_RESPONSES_BROWSER_BASIC_PORT = 11444
+
+  // DashboardServerSecondPageTest: a DashboardServer per case, serving a site with a second kind of page that the spec
+  // stands in for, with no proxy or agent.
+  const val DASHBOARD_SECOND_PAGE_EXTRA_PORT = 11450
+  const val DASHBOARD_SECOND_PAGE_TARGETED_PORT = 11451
+  const val DASHBOARD_SECOND_PAGE_TARGET_FAILURE_PORT = 11452
+  const val DASHBOARD_SECOND_PAGE_EMPTY_FRAME_PORT = 11453
+  const val DASHBOARD_SECOND_PAGE_VIEWS_PORT = 11454
+  const val DASHBOARD_SECOND_PAGE_QUIET_PORT = 11455
+  const val DASHBOARD_SECOND_PAGE_EXPIRY_PORT = 11456
+  const val DASHBOARD_SECOND_PAGE_CAP_PORT = 11457
+  const val DASHBOARD_SECOND_PAGE_END_PORT = 11458
+  const val DASHBOARD_SECOND_PAGE_PREDICATE_FAILURE_PORT = 11459
+  const val DASHBOARD_SECOND_PAGE_VIEWS_FAILURE_PORT = 11460
 
   // InProcessZipkinTest: the HTTP port of each case's proxy, and a Zipkin port nothing listens on, which the reporter
   // fails to send to without holding up startup, a scrape, or shutdown.

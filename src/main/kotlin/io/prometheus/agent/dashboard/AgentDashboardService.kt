@@ -19,13 +19,12 @@ package io.prometheus.agent.dashboard
 import io.prometheus.common.MetricBuilders.metricLabel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Parameters
 import io.ktor.http.decodeURLPart
-import io.ktor.http.withCharset
 import io.ktor.server.html.respondHtml
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
-import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.prometheus.Agent
 import io.prometheus.common.dashboard.DashboardFrame
@@ -36,14 +35,12 @@ import io.prometheus.common.dashboard.DashboardService
 import io.prometheus.common.dashboard.DashboardSettings
 import io.prometheus.common.dashboard.DashboardSite
 import io.prometheus.common.dashboard.Framing
-import io.prometheus.common.dashboard.ScrapeNowHtml
 import io.prometheus.common.dashboard.href
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlin.time.Duration.Companion.seconds
-import io.prometheus.common.dashboard.ActivityTable
 import io.prometheus.common.dashboard.RowFilter
-import io.prometheus.common.dashboard.SettingsShown
+import io.prometheus.common.dashboard.scrapeNowRoute
 import kotlinx.coroutines.flow.drop
 
 /**
@@ -74,8 +71,9 @@ internal class AgentDashboardService(
 ) : DashboardService<AgentView, AgentSnapshot>() {
   private val dashboardConfig = agent.agentConfigVals.dashboard
 
-  // Null unless agent.dashboard.scrapeNowEnabled, which leaves the route unregistered, so it answers 404.
-  private val scrapeNow = if (dashboardConfig.scrapeNowEnabled) AgentScrapeNow(agent) else null
+  // Null unless agent.dashboard.scrapeNowEnabled, which leaves the route unregistered, so it answers 404. The agent's
+  // own, shared with the proxy's view of the dashboard.
+  private val scrapeNow = agent.scrapeNow
 
   // Read at the first collect, once the agent's services are built, and kept: no setting changes while it runs.
   private val settings by lazy { AgentSettings.of(agent) }
@@ -94,32 +92,33 @@ internal class AgentDashboardService(
 
       override suspend fun collect(): AgentSnapshot = AgentSnapshot.collect(agent, settings)
 
-      // The script sends the selected path as the page's URL has it, percent-encoded.
-      override fun parseView(message: String): AgentView =
-        AgentView(
-          DashboardMessage.layout(message, AgentLayout.entries, AgentLayout.PATHS),
-          DashboardMessage.selection(message)?.let { runCatching { it.decodeURLPart() }.getOrNull() },
-          DashboardMessage.seq(message),
-          RowFilter.fromMessage(message),
-        )
+      // The page's one socket is the base's.
+      override val eventPaths = emptyList<String>()
 
-      // The Activity table goes only when it differs from the one the page shows, see ActivityTable, and the settings
-      // only to a page not yet sent them, see SettingsShown.
+      // Every request that checks a login counts as one.
+      override val quietPaths = emptySet<String>()
+
+      // A page shows nothing until its first message says what.
+      override fun initialView(parameters: Parameters): AgentView? = null
+
+      override fun parseView(
+        message: String,
+        parameters: Parameters,
+      ): AgentView = agentViewOf(message)
+
+      // See AgentDashboardHtml.agentFrame.
       override fun frame(
         snapshot: AgentSnapshot,
         view: AgentView?,
         sent: Any?,
         routeBase: String,
-      ): DashboardFrame {
-        val shown =
-          when (view?.layout) {
-            AgentLayout.ACTIVITY -> ActivityTable(snapshot.activityChangeCount, view.seq, view.filter)
-            AgentLayout.SETTINGS -> SettingsShown(view.seq)
-            else -> null
-          }
-        val text = AgentDashboardHtml.pushFragment(snapshot, view, routeBase, changed = shown != sent)
-        return DashboardFrame(text, shown)
-      }
+      ): DashboardFrame = AgentDashboardHtml.agentFrame(snapshot, view, sent, routeBase)
+
+      // Every push goes to every page.
+      override val targetedChanges: Flow<(AgentView) -> Boolean> = emptyFlow()
+
+      // Nothing the agent serves depends on which pages are open.
+      override fun viewsChanged(views: List<AgentView?>) = Unit
 
       override fun Route.pages(server: DashboardServer<AgentView, AgentSnapshot>) = pageRoutes(server)
     }
@@ -167,26 +166,14 @@ internal class AgentDashboardService(
         call.respondText(AgentDashboardHtml.detailFragment(snapshot, path), ContentType.Text.Html, HttpStatusCode.OK)
       else
         call.respondHtml {
-          with(AgentDashboardHtml) { renderPage(snapshot, AgentView(selectedPath = path), routeBase, loginEnabled) }
+          val selectedView = AgentView(selectedPath = path, filter = RowFilter.of(call.request.queryParameters))
+          with(AgentDashboardHtml) { renderPage(snapshot, selectedView, routeBase, loginEnabled) }
         }
     }
 
-    // Behind pageGuard, as the proxy's is: a POST needs the header only the page's own script sends, so no page on
-    // another site can make the agent scrape.
+    // Behind pageGuard, as the proxy's is, so no page on another site can make the agent scrape.
     scrapeNow?.also { scrapes ->
-      route("$routeBase/scrape") {
-        install(server.pageGuard)
-        post {
-          // The address, not the host name, which could cost a reverse DNS lookup on every click.
-          val result =
-            scrapes.scrape(call.request.queryParameters["path"].orEmpty(), server.clientAddress(call.request))
-          call.respondText(
-            ScrapeNowHtml.render(result),
-            ContentType.Text.Html.withCharset(Charsets.UTF_8),
-            result.status,
-          )
-        }
-      }
+      scrapeNowRoute(server, "$routeBase/scrape") { _, path, client -> scrapes.scrape(path, client) }
     }
   }
 
@@ -195,3 +182,15 @@ internal class AgentDashboardService(
     internal const val LOGIN_HEADING = "Agent Dashboard"
   }
 }
+
+/**
+ * What a page of the agent's dashboard says it shows in [message], a browser's, so untrusted: the agent's own page, or
+ * the proxy's for a relayed agent. The script sends the selected path as the page's URL has it, percent-encoded.
+ */
+internal fun agentViewOf(message: String): AgentView =
+  AgentView(
+    DashboardMessage.layout(message, AgentLayout.entries, AgentLayout.PATHS),
+    DashboardMessage.selection(message)?.let { runCatching { it.decodeURLPart() }.getOrNull() },
+    DashboardMessage.seq(message),
+    RowFilter.fromMessage(message),
+  )

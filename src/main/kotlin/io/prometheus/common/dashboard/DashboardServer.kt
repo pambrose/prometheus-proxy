@@ -48,6 +48,7 @@ import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.RoutingCall
 import io.ktor.server.routing.get
 import io.ktor.server.routing.head
 import io.ktor.server.routing.post
@@ -64,6 +65,7 @@ import io.ktor.websocket.readText
 import io.prometheus.BuildConfig
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.KeyedThrottle
+import io.prometheus.common.runCatchingNonFatal
 import io.prometheus.common.dashboard.LoginHtml.renderLogin
 import io.prometheus.proxy.ProxyHttpConfig.configureKtorServer
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -187,8 +189,55 @@ internal interface DashboardSite<V : Any, S : Any> {
    */
   fun Route.pages(server: DashboardServer<V, S>)
 
-  /** What a browser's message on the page's WebSocket says the page shows. Never throws: the message is untrusted. */
-  fun parseView(message: String): V
+  /**
+   * The site's WebSocket routes beside the base's `<base>/events`, as full paths, with any `{parameters}`, such as the
+   * proxy's `<base>/agent-dashboard/{launch}/events`. Each is served as the base's is: behind
+   * [DashboardServer.pageGuard], its sockets counted against `maxSessions`, and checked against their login, and pushed
+   * to, by the push loop. Read once, as the server starts; empty for a site with none.
+   */
+  val eventPaths: List<String>
+
+  /**
+   * The paths whose login check doesn't count as a request (see [DashboardSessions.isValid]), such as the screens
+   * page's poll of its agent list, so a page left open doesn't keep its login from going idle. Empty for a site with
+   * none.
+   */
+  val quietPaths: Set<String>
+
+  /**
+   * What a page on a socket of the route whose [parameters] are given, its path's, never its query's, shows before its
+   * first message says, or null for nothing yet. Never throws: the parameters are the browser's.
+   */
+  fun initialView(parameters: Parameters): V?
+
+  /**
+   * What a browser's [message] on a page's WebSocket, of the route whose [parameters] are given, says the page shows.
+   * Never throws: both are untrusted.
+   */
+  fun parseView(
+    message: String,
+    parameters: Parameters,
+  ): V
+
+  /**
+   * The changes that push to some pages only, at once: each value picks the pages whose view it matches, which are sent
+   * a frame from the recent snapshot, without collecting one unless none is usable, and without waking the push loop.
+   * Read once, as the server starts. A predicate that throws costs its own change, and is logged.
+   *
+   * The server collects it on one coroutine, which renders and sends each change's frames before it takes the next, so
+   * the site must never wait on it: it emits with `tryEmit` into a flow with a buffer, never with a suspending `emit`,
+   * which would hold the emitter, as the relay's stream, for as long as the pushes take. A change a full buffer drops
+   * reaches its pages at the push loop's next tick.
+   */
+  val targetedChanges: Flow<(V) -> Boolean>
+
+  /**
+   * Told every open page's view, null for a page that hasn't said, after sockets open, close, or change what their
+   * pages show, or the server ends a session: a burst is told at once, then at most once a short interval, the latest
+   * last. Called on a coroutine of the server's own, one call at a time, and never under a lock of the server's. A call
+   * that throws is logged, and the next change is told as any other.
+   */
+  fun viewsChanged(views: List<V?>)
 
   /**
    * The frame to push to a page showing [view], or showing nothing yet when it is null, from [snapshot]. [sent] is what
@@ -226,7 +275,14 @@ internal interface DashboardSite<V : Any, S : Any> {
  *   drifting values live: without it, an idle process would freeze its countdowns until the next change. Nothing in
  *   the loop waits on a browser, so no one client can hold up the others' pushes: a session is closed on a coroutine of
  *   its own, and one whose send fails, as once its outgoing buffer is full, is dropped then. A collect that throws is
- *   logged, and the loop carries on at its next wake or tick.
+ *   logged, and the loop carries on at its next wake or tick. A frame the site leaves empty, with nothing new for its
+ *   page, is sent to no one.
+ * - **A second kind of page.** A site's [DashboardSite.eventPaths], such as the proxy's agent pages', are WebSockets
+ *   beside the base's, whose sessions share its set, cap, login checks, and push loop; each page shows the site's
+ *   initial view of its route until it says, and its messages are read with its route's parameters. A site's
+ *   [DashboardSite.targetedChanges], such as an agent's update, push to the pages they match at once, and to no other,
+ *   and the site is told every open page's view as they change ([DashboardSite.viewsChanged]), to do only the work a
+ *   page watches.
  */
 internal class DashboardServer<V : Any, S : Any>(
   val settings: DashboardSettings,
@@ -267,11 +323,15 @@ internal class DashboardServer<V : Any, S : Any>(
     // Closes the socket, with a close frame when given a reason, and drops its connection when not, or when the
     // browser doesn't take the frame in time (see closer). Can wait that long, so called only through end().
     val close: suspend (CloseReason?) -> Unit,
+    // What the page shows until its browser says: the site's initial view of the socket's route (see
+    // DashboardSite.initialView), null for the base's.
+    initialView: V?,
   ) {
-    // Written by this session's socket coroutine and read by the shared push loop, hence @Volatile. Null until the
-    // browser's first message says which page it shows. The browser sends that message as soon as the socket opens.
+    // Written by this session's socket coroutine and read by the shared push loop, hence @Volatile. The initial view
+    // until the browser's first message says which page it shows. The browser sends that message as soon as the socket
+    // opens.
     @Volatile
-    var view: V? = null
+    var view: V? = initialView
 
     // Whether this session's last push failed to render, so a run of failures is logged at ERROR once rather than every
     // refresh.
@@ -291,6 +351,11 @@ internal class DashboardServer<V : Any, S : Any>(
   private val sessions = ConcurrentHashMap.newKeySet<Session<V>>()
   private val wake = Channel<Unit>(Channel.CONFLATED)
 
+  // Sent as a socket opens or closes, or its page's view changes, for the site to be told every open page's view (see
+  // start). Conflated, and read by one coroutine, which reads the views when it tells, so the site is told one call at
+  // a time, outside every lock, and its last call has the views as they are, never a list an earlier call overtook.
+  private val viewChanges = Channel<Unit>(Channel.CONFLATED)
+
   // The push loop's, the change watch's, and each closing socket's. A failure in one is logged through the logger,
   // rather than printed to stderr by the default handler, outside the process's log.
   private val scope =
@@ -299,8 +364,44 @@ internal class DashboardServer<V : Any, S : Any>(
         CoroutineExceptionHandler { _, e -> logger.error(e) { "A ${settings.role} dashboard task failed" } },
     )
 
-  // Whether the push loop's last collect failed, so a run of failures is logged at ERROR once. The push loop's alone.
-  private var collectFailing = false
+  // The push loop's collects, the targeted watch's predicates, and the site's telling of views: each run of failures is
+  // logged at ERROR once, and the rest of it at DEBUG. Each is its own coroutine's alone.
+  private val collectFailures =
+    FailureRun(
+      "Failed to collect the ${settings.role} dashboard's snapshot; trying again at its next change or tick",
+      "Dashboard snapshot not collected again",
+    )
+  private val matchFailures =
+    FailureRun(
+      "Failed to match a targeted ${settings.role} dashboard change to its pages; pushing the next",
+      "Targeted dashboard change not matched again",
+    )
+  private val viewsFailures =
+    FailureRun(
+      "Failed to tell the site the ${settings.role} dashboard's pages' views; telling it at the next change",
+      "Dashboard pages' views not told again",
+    )
+
+  // A run of one kind of failure, for its log: the first at ERROR, with its stack, and the rest at DEBUG, until a
+  // success ends the run, so a failure at every tick or change is logged once rather than each time.
+  private class FailureRun(
+    private val first: String,
+    private val again: String,
+  ) {
+    private var failing = false
+
+    fun succeeded() {
+      failing = false
+    }
+
+    fun failed(e: Throwable) {
+      if (failing)
+        logger.debug { "$again: ${e.simpleClassName}" }
+      else
+        logger.error(e) { first }
+      failing = true
+    }
+  }
 
   // Normalized once. Null when allowedHosts is empty, which turns the Host check off.
   private val hostAllowlist: Set<String>? = hostAllowlist(settings.allowedHosts, settings.allowedOrigins)
@@ -420,7 +521,9 @@ internal class DashboardServer<V : Any, S : Any>(
       return true
     if (isLivenessCheck(request) || isRootRedirect(request))
       return true
-    return logins.isValid(request.cookies[sessionCookie])
+    // A quiet path's check, as the screens page's poll, is no request of the reader's, so a page left open doesn't keep
+    // its login from going idle.
+    return logins.isValid(request.cookies[sessionCookie], counts = path !in site.quietPaths)
   }
 
   // A GET of the bare root while the dashboard isn't mounted there, which only redirects (see rootRedirect), so it
@@ -714,35 +817,51 @@ internal class DashboardServer<V : Any, S : Any>(
     }
   }
 
-  // The page's WebSocket: the frame for what it shows at once, and again as its messages change what it shows.
+  // The page's WebSocket, at the base and at each of the site's eventPaths: the frame for what it shows at once, and
+  // again as its messages change what it shows. Every route's sockets are sessions of the one set, counted against the
+  // one cap, and pushed to, and checked against their login, by the one push loop.
   private fun Route.events() {
-    route("$routeBase/events") {
-      install(pageGuard)
-      webSocket {
-        if (!reserveSession()) {
-          close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Too many dashboard sessions"))
-          return@webSocket
-        }
-        val session =
-          Session<V>(
-            login = if (loginEnabled) call.request.cookies[sessionCookie] else null,
-            send = { text -> outgoing.send(Frame.Text(text)) },
-            // This handler's own coroutine is the connection's: Ktor runs it in a child of the socket's job.
-            close = closer(this, currentCoroutineContext().job),
-          )
-        sessions.add(session)
-        try {
-          // A frame at once, rather than making the browser wait for the first change or tick. The regions that depend
-          // on what the page shows follow its first message (see readViews).
-          push(session, snapshots.recent())
-          readViews(session)
-        } finally {
-          sessions.remove(session)
-          sessionCount -= 1
+    for (path in listOf("$routeBase/events") + site.eventPaths) {
+      route(path) {
+        install(pageGuard)
+        webSocket {
+          // Read before a slot is claimed, so a site's failure can't leave one claimed.
+          val initialView = site.initialView(call.routeParameters)
+          if (!reserveSession()) {
+            close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Too many dashboard sessions"))
+            return@webSocket
+          }
+          val session =
+            Session(
+              login = if (loginEnabled) call.request.cookies[sessionCookie] else null,
+              send = { text -> outgoing.send(Frame.Text(text)) },
+              // This handler's own coroutine is the connection's: Ktor runs it in a child of the socket's job.
+              close = closer(this, currentCoroutineContext().job),
+              initialView = initialView,
+            )
+          sessions.add(session)
+          viewChanges.trySend(Unit)
+          try {
+            // A frame at once, rather than making the browser wait for the first change or tick. The regions that
+            // depend on what the page shows follow its first message (see readViews).
+            push(session, snapshots.recent())
+            readViews(session)
+          } finally {
+            sessions.remove(session)
+            sessionCount -= 1
+            viewChanges.trySend(Unit)
+          }
         }
       }
     }
   }
+
+  // A socket route's own parameters, such as the proxy's agent pages' launch, never its query's, which Ktor's
+  // call.parameters puts ahead of them: a socket's URL can't name another agent with a query, nor make the base's
+  // socket an agent page's. A routed call is always a RoutingCall; anything else gets none, failing closed, rather
+  // than call.parameters, where the query would win again.
+  private val ApplicationCall.routeParameters: Parameters
+    get() = (this as? RoutingCall)?.pathParameters ?: Parameters.Empty
 
   // Reads what [session]'s page shows from its messages, and pushes it a frame for each change: the first at once, and
   // the rest of a burst at most once a VIEW_PUSH_INTERVAL, the latest last. A message is a few bytes, and its frame can
@@ -751,6 +870,8 @@ internal class DashboardServer<V : Any, S : Any>(
   // push from the loop in between renders it too.
   private suspend fun DefaultWebSocketServerSession.readViews(session: Session<V>) =
     coroutineScope {
+      // The socket route's, which the site reads a message with, as the proxy's agent pages name their agent.
+      val parameters = call.routeParameters
       val changed = Channel<Unit>(Channel.CONFLATED)
       val pusher =
         launch {
@@ -758,9 +879,10 @@ internal class DashboardServer<V : Any, S : Any>(
         }
       try {
         for (frame in incoming) {
-          val view = (frame as? Frame.Text)?.let { site.parseView(it.readText()) }
+          val view = (frame as? Frame.Text)?.let { site.parseView(it.readText(), parameters) }
           if (view != null && view != session.view) {
             session.view = view
+            viewChanges.trySend(Unit)
             changed.trySend(Unit)
           }
         }
@@ -797,17 +919,29 @@ internal class DashboardServer<V : Any, S : Any>(
     session: Session<V>,
     reason: CloseReason?,
   ) {
-    if (sessions.remove(session))
+    if (sessions.remove(session)) {
+      // Told at once, not when the socket's close ends, which can wait CLOSE_TIMEOUT for a browser that doesn't answer.
+      viewChanges.trySend(Unit)
       scope.launch { session.close(reason) }
+    }
   }
 
   /** How many browsers have the page open. */
   val sessionsOpen: Int get() = sessions.size
 
-  /** Starts the server, the push loop, and the watch on the site's changes. */
+  /** Starts the server, the push loop, the watches on the site's changes and targeted changes, and telling it views. */
   fun start() {
     server.start()
     scope.launch { pushLoop() }
+    scope.launch { site.targetedChanges.collect { pushToMatching(it) } }
+    // A burst, as a reader's clicks or a socket's messages, is told at once and then at most once an interval.
+    scope.launch {
+      viewChanges.receiveAsFlow().spaced(VIEW_PUSH_INTERVAL).collect {
+        runCatchingNonFatal { site.viewsChanged(sessions.map { it.view }) }
+          .onSuccess { viewsFailures.succeeded() }
+          .onFailure { viewsFailures.failed(it) }
+      }
+    }
     scope.launch {
       site.changes
         // Retire the cached snapshot at each change, so no page renders a state older than it.
@@ -849,21 +983,30 @@ internal class DashboardServer<V : Any, S : Any>(
     }
   }
 
+  // Pushes the recent snapshot at once to the open pages whose view [matches], and to no other, for one of the site's
+  // targeted changes, without waking the push loop. A predicate that throws, or a collect that throws when no snapshot
+  // is usable, costs this push alone; the push loop logs its own collects.
+  private suspend fun pushToMatching(matches: (V) -> Boolean) {
+    val targets =
+      runCatchingNonFatal { sessions.filter { session -> session.view?.let(matches) == true } }
+        .onSuccess { matchFailures.succeeded() }
+        .onFailure { matchFailures.failed(it) }
+        .getOrDefault(emptyList())
+    if (targets.isNotEmpty())
+      runCatchingNonFatal { snapshots.recent() }
+        .onSuccess { snapshot -> targets.forEach { push(it, snapshot) } }
+        .onFailure { logger.debug { "Targeted dashboard push not sent: ${it.simpleClassName}" } }
+  }
+
   // The push loop's snapshot, or null when the collect threw. The loop carries on at its next wake or tick: ending it
   // would leave every page showing live with nothing pushed until a restart. Only the loop's own cancellation, as the
   // server stops, is passed on. The first failure of a run is logged at ERROR, and the rest at DEBUG.
   private suspend fun collectForPush(): S? =
     runCatching { snapshots.fresh() }
-      .onSuccess { collectFailing = false }
+      .onSuccess { collectFailures.succeeded() }
       .onFailure { e ->
         currentCoroutineContext().ensureActive()
-        if (collectFailing)
-          logger.debug { "Dashboard snapshot not collected again: ${e.simpleClassName}" }
-        else
-          logger.error(e) {
-            "Failed to collect the ${settings.role} dashboard's snapshot; trying again at its next change or tick"
-          }
-        collectFailing = true
+        collectFailures.failed(e)
       }.getOrNull()
 
   private suspend fun push(
@@ -874,6 +1017,9 @@ internal class DashboardServer<V : Any, S : Any>(
       // An ended session, still in a loop's pass over the sessions, is rendered for no more.
       if (session !in sessions) return
       val frame = render(session, snapshot) ?: return
+      // Nothing new for the page, as the site says with an empty frame: nothing is sent, and what the last frame kept
+      // stays for the next to compare with.
+      if (frame.text.isEmpty()) return
       // A send fails when the browser has gone, or has stopped reading and filled its buffer, which closes the
       // session's channel. Either way the session is ended now, rather than left to Ktor's pinger, which doesn't close
       // one whose buffer overflowed: left open, it held a slot of maxSessions and was rendered for on every push. Only

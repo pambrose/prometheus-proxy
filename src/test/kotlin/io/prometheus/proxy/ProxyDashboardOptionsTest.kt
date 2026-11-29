@@ -259,19 +259,25 @@ class ProxyDashboardOptionsTest : StringSpec() {
     }
 
     // The screens page is at /screens, so a dashboard based there too would answer for both on one route, and the
-    // page's proxy tab would frame the page itself.
-    "a dashboard path of /screens with screens listed should fail startup, naming the setting" {
+    // page's proxy tab would frame the page itself. Agent screens serve the page too.
+    "a dashboard path of /screens with screens listed, or agent screens on, should fail startup, naming the setting" {
       val screens = """proxy.dashboard.screens = [{ name = "Grafana", url = "http://g:3000" }]"""
+      val refusal =
+        "Invalid configuration: proxy.dashboard.path /screens is where the screens page is served; give the " +
+          "dashboard another path, or list no screens and leave agentScreens off"
       listOf("screens", "/screens", "/screens/").forEach { path ->
         shouldThrow<ConfigLoadException> {
           failOnInvalidConfig(embedded = true) {
             proxyOptionsFromConfig(screens, extraArgs = ["--dashboard", "--dashboard_path", path])
           }
-        }.message shouldBe
-          "Invalid configuration: proxy.dashboard.path /screens is where the screens page is served; give the " +
-          "dashboard another path, or list no screens"
+        }.message shouldBe refusal
       }
-      // Without screens there's no page, so the path is the dashboard's to take.
+      shouldThrow<ConfigLoadException> {
+        failOnInvalidConfig(embedded = true) {
+          proxyOptions(["--dashboard", "--dashboard_path", "screens", "-Dproxy.dashboard.agentScreens=true"])
+        }
+      }.message shouldBe refusal
+      // Without screens or agent screens there's no page, so the path is the dashboard's to take.
       proxyOptions(["--dashboard", "--dashboard_path", "screens"]).dashboardPath shouldBe "screens"
     }
 

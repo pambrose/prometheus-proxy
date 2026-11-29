@@ -67,7 +67,8 @@ class ScreensScriptTest : StringSpec() {
 
     // #nope or #nope+grafana: the page still opens, on the proxy's tab, with no script error (Review Focus 5).
     "a link to a screen the page doesn't have should fall back to the proxy's tab" {
-      body("paneOf") shouldContain "if (!panes[id]) return { id: '${Screen.PROXY_ID}', path: null };"
+      body("paneOf") shouldContain "if (!panes[id]) {"
+      body("paneOf") shouldContain "return { id: '${Screen.PROXY_ID}', path: null };"
     }
 
     // The hash never reaches the server, so the script reads it, and keeps it in step with what the page shows, as a
@@ -93,12 +94,17 @@ class ScreensScriptTest : StringSpec() {
     }
 
     // Moving an iframe in the page reloads it, so layouts only set classes and sizes, and every src is set in one
-    // place.
+    // place. Only an agent's new screen is put in the page, by addScreen, from the elements it has just built, never
+    // one already there; and nothing is reordered, replaced, or removed.
     "no frame should be moved in the page, and every src set by the load rule" {
       Regex("""\.src\s*=""").findAll(js).count() shouldBe 1
       body("setSrc") shouldContain "frame.src = url;"
-      listOf("appendChild", "insertBefore", ".append(", ".prepend(", "replaceChild", ".before(", ".after(")
+      listOf(".append(", ".prepend(", "replaceChild", ".before(", ".after(", "removeChild", ".remove()")
         .filter { it in js } shouldBe emptyList()
+      val outsideAdding = listOf("addScreen", "newPane", "newLink").fold(js) { rest, name ->
+        rest.replace(body(name), "")
+      }
+      listOf("appendChild", "insertBefore").filter { it in outsideAdding } shouldBe emptyList()
     }
 
     // At 720px and under, Split stacks its panes, where auto-placement put them in the page's order, the proxy's first,
@@ -169,13 +175,13 @@ class ScreensScriptTest : StringSpec() {
       // Without the session cookie, so a page left open doesn't keep its login from going idle.
       // A HEAD, so no screen renders a page for it, one at a time for each screen.
       js shouldContain "fetch(frame.getAttribute('data-probe'), {"
-      js shouldContain "method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: signal"
-      body("probe") shouldContain "if (probing[id]) return;"
+      js shouldContain "method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: probeSignal()"
+      body("probe") shouldContain "if (probing[id] || isAgent(id)) return;"
       // A screen whose host drops the request counts as not answering once the interval is up, not when the browser
       // gives up on the connection.
       // Given up before the next round, so that round finds the screen free to check again; and free before it's
       // marked, so a mark that throws can't leave it checked forever.
-      body("probe") shouldContain "AbortSignal.timeout(PROBE_TIMEOUT_MILLIS)"
+      body("probeSignal") shouldContain "AbortSignal.timeout(PROBE_TIMEOUT_MILLIS)"
       ScreensScript.PROBE_TIMEOUT_MILLIS shouldBeLessThan ScreensScript.PROBE_INTERVAL_MILLIS
       body("probe") shouldContain "function () { probing[id] = false; mark(id, true); }"
       body("probe") shouldContain "function () { probing[id] = false; mark(id, false); }"
@@ -269,6 +275,7 @@ class ScreensScriptTest : StringSpec() {
       }
       body("mark") shouldContain "updateMore();"
       body("mark") shouldNotContain "fitTabs"
+      body("mark") shouldNotContain "measureTabs"
     }
 
     "the row should refit when the tabs' width changes, not their height" {
@@ -401,9 +408,74 @@ class ScreensScriptTest : StringSpec() {
     "the All layout should load a tile's frame only once it comes near the stage's view" {
       body("render") shouldContain "if (at >= 0 && layout !== 'all') show(id);"
       js shouldContain "root: stage, rootMargin: '${ScreensScript.ALL_LOAD_MARGIN}'"
-      js shouldContain "if (!isThePage || layout !== 'all') return;"
-      js shouldContain "if (entry.isIntersecting) show(entry.target.getAttribute('data-screen'));"
-      js shouldContain "loader.observe(panes[id]);"
+      js shouldContain "if (entry.isIntersecting && isThePage && layout === 'all') show(id);"
+      body("watch") shouldContain "loader.observe(panes[id]);"
+      js shouldContain "ids.forEach(watch);"
+    }
+
+    // ==================== Agents' screens ====================
+
+    // An agent that connects while the page is open gets a screen after every other, so no frame moves. The page's
+    // script runs AgentScreensScript, whose spec has where each part goes; nothing in the page puts a pane before
+    // another.
+    "the script should never put a pane before another" {
+      js shouldNotContain "insertBefore(pane"
+    }
+
+    // A hash, or a handoff link, that names an agent the page doesn't have yet (one that connected within the last
+    // poll) is remembered, and followed once the list adds it, unless the reader went elsewhere meanwhile.
+    "a link to an agent the page lacks should be followed when the list adds it, unless the reader moved on" {
+      body("paneOf") shouldContain "wanted = { id: id, path: pane.path };"
+      body("paneOf") shouldContain "id.indexOf('${Screen.AGENT_ID_PREFIX}') === 0"
+      body("parseLink") shouldContain "wanted = null;"
+      for (name in listOf("select", "fillRight", "setLayout")) body(name) shouldContain "wanted = null;"
+      body("applyAgents").apply {
+        this shouldContain "var want = wanted && panes[wanted.id] ? wanted : null;"
+        this shouldContain "wanted = null;"
+        this shouldContain "follow({ layout: 'one', panes: [want] });"
+        indexOf("measureTabs();") shouldBeLessThan indexOf("follow({")
+      }
+    }
+
+    "probes should skip agent panes, which take their state from the agent list" {
+      body("isAgent") shouldContain "return panes[id].hasAttribute('data-agent');"
+      // The agent list is asked for with the probes, every interval, while the page is visible.
+      body("probeAll") shouldContain "refreshAgents();"
+    }
+
+    // A frame of this origin, the proxy's dashboard or an agent's on it, closes its socket while its pane is hidden
+    // (DashboardScript), and a frame of another origin never receives the message.
+    "tellShown should post only to the page's own origin" {
+      js shouldContain "postMessage({ screensShown:"
+      js shouldContain "location.origin"
+      body("tellShown").apply {
+        this shouldContain
+          "var shown = panes[id].classList.contains('shown') && (layout !== 'all' || near[id] === true);"
+        this shouldContain "frame.contentWindow.postMessage({ screensShown: shown }, location.origin);"
+      }
+      js shouldNotContain "'*')"
+    }
+
+    // Whenever a pane's visibility changes: as the layout and the screens shown change, as a tile comes near All's view
+    // or leaves it, which never unloads its frame, and as a frame loads, whose page would miss an earlier message.
+    "a frame should be told its pane's state as it changes, and as it loads" {
+      body("render") shouldContain "tellShown(id);"
+      js.substringAfter("var loader = new IntersectionObserver(").substringBefore("}, {").apply {
+        this shouldContain "near[id] = entry.isIntersecting;"
+        this shouldContain "tellShown(id);"
+      }
+      body("watch") shouldContain "frameOf(id).addEventListener('load', function () { tellShown(id); });"
+      js shouldNotContain "removeAttribute('src')"
+    }
+
+    // Its page keeps showing the agent's last state, with a notice of its own, which the cover would hide; and its page
+    // reconnects itself, so it isn't reloaded.
+    "an agent pane should never get the down cover, nor reload when it comes back" {
+      body("mark").apply {
+        indexOf("updateMore();") shouldBeLessThan indexOf("if (isAgent(id)) return;")
+        indexOf("if (isAgent(id)) return;") shouldBeLessThan indexOf("pane.classList.toggle('is-down', !up);")
+        indexOf("if (isAgent(id)) return;") shouldBeLessThan indexOf("if (up && wasDown && frame.getAttribute('src'))")
+      }
     }
 
     "the theme button should work as it does on the dashboards" {

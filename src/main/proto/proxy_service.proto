@@ -27,6 +27,11 @@ message RegisterAgentRequest {
   // proxy in front of the proxy, such as nginx, closes a stream that's quiet for its timeout, and an agent's connection
   // ends when any of its streams does.
   bool stream_keepalives = 10;
+  // Whether the agent offers its dashboard to the proxy's screens page (agent.dashboard.showOnProxy, whether or not the
+  // agent's own dashboard is on), and so reads readDashboardRequestsFromProxy and writes writeDashboardUpdatesToProxy.
+  // Additive both ways: a proxy predating it ignores it, and an agent predating it leaves it false, which offers
+  // nothing.
+  bool dashboard_relay = 11;
 }
 
 message RegisterAgentResponse {
@@ -46,6 +51,10 @@ message RegisterAgentResponse {
   // keepalive, in milliseconds (proxy.internal.streamKeepAliveSecs), which the proxy skips. 0, as from a proxy with
   // keepalives off or one predating them, which would take a keepalive for a result, means none.
   int64 stream_keepalive_millis = 6;
+  // Whether the proxy wants the agent's dashboard (proxy.dashboard.agentScreens, the agent offered it, and its launch ID
+  // was accepted), so the agent calls readDashboardRequestsFromProxy and writeDashboardUpdatesToProxy. Additive both
+  // ways: a proxy predating it leaves it false, which the agent reads as no relay, and an agent predating it ignores it.
+  bool dashboard_relay = 7;
 }
 
 message RegisterPathRequest {
@@ -262,5 +271,237 @@ service ProxyService {
   // it; a proxy predating it answers UNIMPLEMENTED.
   rpc readPathNoticesFromProxy (AgentInfo) returns (stream PathNotice) {
   }
+
+  // The requests of the proxy's screens page for the agent's dashboard, for the connection's lifetime: to start or stop
+  // sending its state, and to scrape a path now, with a keepalive after a while with none. Only an agent the proxy
+  // answered dashboard_relay at registration calls it; a proxy predating it answers UNIMPLEMENTED.
+  rpc readDashboardRequestsFromProxy (AgentInfo) returns (stream DashboardRequest) {
+  }
+
+  // The agent's dashboard state, a full state and then its changes, while the proxy watches it, and the answers to scrape
+  // now requests, with a keepalive after a while with none.
+  rpc writeDashboardUpdatesToProxy (stream DashboardUpdate) returns (google.protobuf.Empty) {
+  }
 }
 
+
+// A request of the proxy's screens page for an agent's dashboard. Additive both ways: an agent ignores a request it
+// doesn't know.
+message DashboardRequest {
+  oneof request_one_of {
+    // A viewer opened the agent's dashboard: send its full state, then its changes.
+    google.protobuf.Empty watch = 1;
+    // The last viewer left: stop sending state.
+    google.protobuf.Empty unwatch = 2;
+    // Scrape a path now, as the dashboard's Scrape now does.
+    ScrapeNowRequest scrape_now = 3;
+  }
+  // No request: the proxy keeping the stream open, which the agent skips.
+  bool keepalive = 4;
+}
+
+message ScrapeNowRequest {
+  // Echoed in the ScrapeNowReply, which pairs the answer with the request.
+  int64 request_id = 1;
+  string path = 2;
+  // The viewer's address, for the scrape's record.
+  string client = 3;
+}
+
+// What the agent sends about its dashboard. Additive both ways.
+message DashboardUpdate {
+  // The agent sending it, set on every message, keepalives included: without the transport filter, the first message
+  // naming an agent fixes the agent the stream is for.
+  string agent_id = 1;
+  oneof update_one_of {
+    // Begins a full state.
+    RelayStart start = 2;
+    // Path rows to add or replace, in a full state or after a change.
+    RelayPaths paths = 3;
+    // Ends a full state.
+    google.protobuf.Empty end = 4;
+    RelayChange change = 5;
+    ScrapeNowReply scrape_now = 6;
+  }
+  // No update: the agent keeping the stream open, which the proxy skips.
+  bool keepalive = 7;
+}
+
+message RelayStart {
+  RelayHeader header = 1;
+  repeated RelaySettingsGroup settings = 2;
+  repeated RelayActivityEntry activity = 3;
+  int64 activity_change_count = 4;
+}
+
+message RelayPaths {
+  repeated RelayPath paths = 1;
+}
+
+message RelayChange {
+  RelayHeader header = 1;
+  repeated string removed_paths = 2;
+  // Absent when the feed didn't change.
+  RelayActivityChange activity = 3;
+  repeated RelayPath paths = 4;
+}
+
+// The new feed is head followed by the old feed from index tail_from; a negative tail_from keeps none of it.
+message RelayActivityChange {
+  repeated RelayActivityEntry head = 1;
+  int32 tail_from = 2;
+  int64 change_count = 3;
+}
+
+message RelayHeader {
+  string agent_name = 1;
+  string agent_id = 2;
+  string launch_id = 3;
+  int64 uptime_millis = 4;
+  int32 backlog = 5;
+  RelayConnection connection = 6;
+  // Absent when the agent has no discovery.
+  RelayDiscovery discovery = 7;
+  int32 path_history_size = 8;
+  bool scrape_now_enabled = 9;
+  // The agent's wall-clock time when it built the update, in epoch milliseconds, so the proxy can correct the agent's
+  // timestamps for clock skew.
+  int64 sent_at_millis = 10;
+}
+
+message RelayConnection {
+  // A ConnectionState name.
+  string state = 1;
+  repeated RelayEndpoint endpoints = 2;
+  // When the agent connected, in epoch milliseconds; 0: unset.
+  int64 since_millis = 3;
+  int32 connects = 4;
+  string transport = 5;
+  bool token_set = 6;
+}
+
+message RelayEndpoint {
+  string spec = 1;
+  bool current = 2;
+  // Absent when the endpoint hasn't failed.
+  RelayFailure failure = 3;
+}
+
+message RelayFailure {
+  string message = 1;
+  int64 at_millis = 2;
+}
+
+message RelayDiscovery {
+  string file = 1;
+  int32 interval_secs = 2;
+  // Absent when the last read succeeded.
+  RelayFailure failure = 3;
+  int32 entries = 4;
+  repeated RelaySkipped skipped = 5;
+  repeated string collisions = 6;
+  repeated string duplicates = 7;
+}
+
+message RelaySkipped {
+  string path = 1;
+  string url = 2;
+}
+
+message RelayPath {
+  string path = 1;
+  // A PathSource name -- STATIC or DISCOVERED.
+  string source = 2;
+  string url = 3;
+  // A PathState name.
+  string state = 4;
+  string name = 5;
+  string labels = 6;
+  // Absent when the path hasn't failed to register.
+  RelayRegistrationFailure failure = 7;
+  // Absent when the path has no filter.
+  RelayFilter filter = 8;
+  // Newest first.
+  repeated RelayScrape history = 9;
+}
+
+message RelayRegistrationFailure {
+  RelayFailure reason = 1;
+  bool refused = 2;
+  bool retrying = 3;
+  // The time left before the retry, in milliseconds; -1: no retry scheduled.
+  int64 retry_in_millis = 4;
+  bool taken_over = 5;
+}
+
+message RelayFilter {
+  repeated string allow = 1;
+  repeated string deny = 2;
+  int64 lines_dropped = 3;
+  int64 bytes_saved = 4;
+  // Why the filter let a scrape through unfiltered; empty: it hasn't.
+  string failed_open = 5;
+}
+
+message RelayScrape {
+  int32 status_code = 1;
+  string outcome = 2;
+  int64 duration_millis = 3;
+  int64 bytes = 4;
+  int64 filtered_bytes = 5;
+  bool gzipped = 6;
+  bool chunked = 7;
+  string failure = 8;
+  bool from_proxy_dashboard = 9;
+  int64 at_millis = 10;
+}
+
+message RelaySettingsGroup {
+  string title = 1;
+  repeated RelaySetting rows = 2;
+}
+
+message RelaySetting {
+  string name = 1;
+  string value = 2;
+  // When the setting changed, in epoch milliseconds; 0: none.
+  int64 at_millis = 3;
+}
+
+message RelayActivityEntry {
+  int64 at_millis = 1;
+  // An AgentActivityKind name.
+  string kind = 2;
+  repeated string paths = 3;
+  int32 count = 4;
+  string detail = 5;
+  string group = 6;
+  int32 path_count = 7;
+}
+
+// The answer to a ScrapeNowRequest: a summary of the scrape that ran, or why it was refused.
+message ScrapeNowReply {
+  int64 request_id = 1;
+  // Set for a scrape that ran.
+  RelayScrapeSummary summary = 2;
+  // Set for a refusal: an HTTP status and its reason.
+  int32 refused_status = 3;
+  string refused_reason = 4;
+}
+
+message RelayScrapeSummary {
+  string path = 1;
+  int32 status_code = 2;
+  string outcome = 3;
+  int64 duration_millis = 4;
+  int64 bytes = 5;
+  string content_type = 6;
+  int32 families = 7;
+  int32 samples = 8;
+  bool has_eof = 9;
+  string failure = 10;
+  string excerpt = 11;
+  bool is_whole = 12;
+  // Absent when the scrape wasn't filtered.
+  optional int64 filtered_bytes = 13;
+}

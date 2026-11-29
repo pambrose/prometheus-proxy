@@ -577,6 +577,7 @@ agent {
 | `agent.dashboard.allowedHosts`                                                                                   | []          | Host names the dashboard answers to; empty turns the check off                    |
 | `agent.dashboard.trustedProxies`                                                                                 | []          | Reverse proxies whose `X-Forwarded-For` gives the client's address                |
 | `agent.dashboard.framingEnabled`                                                                                 | true        | Lets any web page show the dashboard in a frame; false refuses framing            |
+| `agent.dashboard.showOnProxy`                                                                                    | true        | Lets a proxy with `proxy.dashboard.agentScreens` on show this agent's dashboard, on or off its own port |
 
 ## The Agent's Own Metrics
 

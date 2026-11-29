@@ -279,7 +279,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   minutes and after a connect since, when the activity feed records it once more; and a connect whose registration
   the proxy refuses kept as the endpoint's failure until a registration succeeds, which counts as the connect, in the
   activity feed with its attempt's held lines when it's news and without them when it repeats, by step, though each
-  refusal names a new agent ID, and logged at WARN once, without a stack trace, its repeats at DEBUG
+  refusal names a new agent ID, and logged at WARN once, without a stack trace, its repeats at DEBUG; and for the
+  dashboard relay, registration offering it while the agent shows on the proxy, the proxy's grant noted afresh at each
+  registration, none after a refused one, and turning the scrape history's recording on, the relay's streams on the
+  connection's stub, and its write keepalive the proxy's interval
 - **AgentRefusedConnectTest** — an agent whose proxy, a stand-in served in-process, takes its connects and refuses
   its registration, then every static path, then neither: its activity feed shows the connect and the failure once per
   reason, not on every retry, and the connect and the registered path once it recovers
@@ -297,7 +300,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentHttpServiceDashboardTest** — what the HTTP service keeps for the agent's dashboard: a scrape of a path the agent
   serves recorded in its history with the body's size before and after the filter, a scrape the proxy's dashboard
   asked for marked as one and left out of the filter's counts and metrics, which Prometheus's adds to (MockK), one of a
-  path it doesn't serve not recorded, and a failure recorded with its reason; and
+  path it doesn't serve not recorded, a failure recorded with its reason, and no record built while the history isn't
+  recording (MockK); and
   the dashboard's own fetch (`fetchForDashboard`), which returns the filtered body and its size before the filter and
   counts nothing, in the scrape metrics, the filter's counts, or the history (MockK), and says why it failed
 - **AgentActivityLogTest** — the agent dashboard's activity feed: newest first and bounded, a burst of like events one
@@ -313,7 +317,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentScrapeHistoryTest** — each path's last scrapes as the agent saw them: newest first and bounded per path, keyed
   without leading slashes, and past the paths the agent knows and a few gone ones, the path scraped least recently
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as
-  the gRPC service decides, a failure's reason cut and escaped, and a scrape the proxy's dashboard asked for marked
+  the gRPC service decides, a failure's reason cut and escaped, and a scrape the proxy's dashboard asked for marked;
+  and nothing recorded while recording is off, until it's turned on
 - **AgentHttpServiceHeaderTest** — HTTP Accept header handling per-request (prevents stale headers in cached clients)
 - **AgentContextTest** — Agent context unique ID generation, validity, invalidation, ScrapeRequestWrapper management
 - **AgentContextManagerTest** — Context management: add/remove, concurrent access, chunked contexts
@@ -349,13 +354,19 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentMetricsProxyPathOptionsTest** — `metricsProxyPath` is none by default, comes from `agent.metrics.proxyPath`
   without a leading slash, with its labels, and `--metrics_proxy_path` takes precedence over it; a path of only a
   slash is rejected, and labels without a path are warned of
+- **AgentDashboardWiringTest** — what an agent keeps for its dashboard and a proxy's view of it: the activity feed and
+  scrape history while the dashboard is on or `agent.dashboard.showOnProxy` is (the default), neither with both off, the
+  history recording from the start only with the dashboard on, the relay only while the agent shows on the proxy, and
+  one Scrape now, null with `scrapeNowEnabled` off, shared by the dashboard and the relay
 - **AgentDashboardOptionsTest** — the agent dashboard's options, `agent.dashboard` and the `--dashboard*` flags, which
   the agent resolves as the proxy resolves its own: off by default, on port 8095 apart from the admin port and the
   proxy's, path and host defaults, settable from the command line and read from the agent's config, not the proxy's; an
   out-of-range port, an empty path, a blank host, or a non-positive `maxSessions` or `refreshIntervalSecs` refused while
   it is on, with a `ConfigLoadException`; the login off with the username `admin` until a password is set, then logged
   masked; without one, a warning on every interface that names the agent's settings; a non-positive
-  `pathHistorySize` refused while it is on, and logged (`pathHistorySize`, `activityLogSize`); and
+  `pathHistorySize` refused while it is on, and logged (`pathHistorySize`, `activityLogSize`); a non-positive
+  `refreshIntervalSecs`, `pathHistorySize`, or `activityLogSize` refused with it off while the agent shows on the proxy,
+  and unchecked with `showOnProxy` off; and
   `agent.dashboard.trustedProxies` read from the agent's config and logged, an entry that isn't an address or a range
   refused while the dashboard is on, naming the agent's setting, and unchecked while it's off
 - **AgentClientInterceptorTest** — gRPC client interceptor that adds agent-id metadata to outbound calls
@@ -493,6 +504,23 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   a quoted name judged by its name, blanks before it in the braces or not; and why a filter lets a scrape through
   unfiltered, told once per cause, its warning showing the target's content type cut and escaped, and a dashboard's
   preview that it lets through leaving no trace
+- **RelayCodecTest** (`relay/`) — the encoder of the agent's dashboard relay: the header's agent-level parts and its
+  absent discovery, a path's registration failure with its remaining retry (-1 for none), filter, and history, enums as
+  their names, an unset time as 0, strings cut to 4,096 characters (never mid-surrogate), a path's history cut to its
+  newest 100, header and filter lists cut to their first 1,000, the header's send time, and a scrape summary's absent filtered size
+- **RelayDifferTest** (`relay/`) — the differ of the agent's dashboard relay: a full state as `start`, path batches under the
+  size limit (20,000 paths too), and `end`; a change's header, changed and removed paths, and overflow batches; and the
+  activity feed sent as new head lines over a kept tail, a refolded head line, or whole, and cut to fit a message; a
+  retry's countdown not counting as a change, a mass removal sent as a full state, a row, header, and start's settings shrunk to fit; reset needing a new full state
+- **AgentRelayTest** (`relay/`) — the agent's side of the dashboard relay, over a fake transport: `watch` sending a full
+  state, then changes on each write to the activity feed and every tick, those that come while a change waits on a
+  held-up stream sending one more change, not one each; `unwatch` stopping them; a second `watch`
+  starting its full state only once the first sender has stopped; a `scrape_now` answered with the agent's result, its
+  refusal, a 404 with Scrape now off, or a 500 for a scrape that throws, which leaves the relay up; a failed or ended
+  request stream, or an update stream the proxy ends, opened again after the pause, the run never ending, a run of
+  failures logged at WARN once, again after the proxy was heard from, and a failure as the connection ends neither
+  logged nor retried; the update stream opening with a keepalive that names the agent, and sending one at the proxy's
+  interval; and nothing opened while the connection isn't live
 
 Three support helpers also live here (not test classes themselves):
 
@@ -726,7 +754,9 @@ Three support helpers also live here (not test classes themselves):
   each layout named by its route, an ended session sent to the login page (a session check on the socket's close, and a
   reload on a refused scrape), the WebSocket connection indicator (both labels in the status region, the lifecycle
   events it flips on and the ones it must not, a close while the tab is hidden ignored, a lost connection announced once
-  per outage, the capped reconnect backoff, and the stylesheet's disconnected treatment), no htmx 2 WebSocket names,
+  per outage, the capped reconnect backoff, and the stylesheet's disconnected treatment), the socket closed while the
+  screens page hides the page's pane, told only by a message from the page's own origin, through htmx's own teardown,
+  its connects cancelled meanwhile, never marked down, and connected again when shown, no htmx 2 WebSocket names,
   history pushes heard on the document, copy clicks from one listener on the body (the clipboard fallback outside a
   secure context, a proxy URL from the page's own host and the scrape port, and the result announced and put back after
   each push), scrape times in the viewer's zone before each swap, one run per document, a second naming the theme
@@ -775,14 +805,25 @@ Three support helpers also live here (not test classes themselves):
   frame title, and id; the proxy's pane at `/` at a root mount; the theme button, and Log out only with a login; the
   dashboards' head, with the page's styles after it and no socket or htmx; its touch-size buttons as tall as the
   theme button; no bare dark rule; the tab's 7px dot coloured by its
-  state; and the down notice styled only inside its view, apart from a tab's `down` class
+  state; the down notice styled only inside its view, apart from a tab's `down` class; and with agent screens on, the
+  connected agents' screens after the listed ones, `agent.<launch>` ids, panes with `data-agent` and no probe or down
+  notice, the stage naming the agent list, and the agent list's JSON
 - **ScreensScriptTest** (`dashboard/`) — the screens page's script (`ScreensScript`), checked as DashboardScriptTest
   checks the dashboards': links parsed as `all`, `<id>`, `<id>/<path>`, and `<a>+<b>`, an unknown id falling back to the
   proxy's tab; the hash read and kept in step with `history.replaceState`; a path loading and a bare id never
   reloading; every `src` set in one place and no frame moved; a url joined with one slash, and a path's leading
   slashes and backslashes dropped; the handoff over a `BroadcastChannel`, closing the new tab or showing its notice;
   the dots' `no-cors` probe, paused while hidden, in words, reloading a screen that answers again; Left and Right
-  and shift-click; the All grid's scale; and the theme button's script, shared with the dashboards (`ThemeScript`)
+  and shift-click; the All grid's scale; the agent list polled with the probes, reloading on a 401, and an agent's
+  screen added at the end (`addScreen`), moving no frame; probes skipping agents' panes, which get no down cover or
+  reload; `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load; and the
+  theme button's script, shared with the dashboards (`ThemeScript`)
+- **AgentScreensScriptTest** (`dashboard/`) — the agents' part of the screens page's script (`AgentScreensScript`),
+  inlined after the probes: the agent list asked for at the stage's `data-agent-list`, with the session cookie, the
+  `HX-Request` header, `no-store`, and a timeout; a 401 reloading the page and any other refusal changing nothing;
+  only an entry with an `agent.` id applied, each new agent added once, each listed agent's dot set by its relay and
+  an unlisted one marked down, never removed, and the tabs measured only when one is added; a new agent's screen
+  built from text, never markup, matching the page's own markup, and put after every other screen
 - **ActivityHtmlTest** (`dashboard/`) — the Activity view: each line's time, event, agent, path, and detail, newest
   first; problems as crit tags and take-overs as warn tags; a burst's count and first paths, its "and N more" counting
   paths rather than events; dashes for a line with no agent, and an agent not yet registered named by `agentLabel`; the
@@ -801,6 +842,18 @@ Three support helpers also live here (not test classes themselves):
   naming the browser; a path not registered, without an agent, or on a proxy not running refused; a path at most once a
   cooldown; at most a few at once; a failed scrape-now kept apart from a successful one in the feed; and a scrape-now
   asking for text and marked as the dashboard's, so the agent leaves it out of its scrape metrics
+- **RelayPagesTest** (`dashboard/`) — a relayed agent's pages on the proxy (`RelayPages`, `RelayPageHtml`), drawn from a
+  relay registry fed the full state an agent's differ sends: the agent's renderers under the proxy, with the tab's
+  title, the links and socket at the agent's relay base and the assets and Log out at the proxy's; the notice for an
+  agent disconnected or whose relay is down, with the time of the state it shows, and, below those, for a state larger
+  than the proxy keeps; no frame for an unchanged state and view, and one for a new message or state; before the first
+  state, a page that waits, holding every region each view's frames fill and the search, its live region empty and
+  outside them, filled by the first frame; a socket for a launch the registry doesn't hold told so once, keeping the
+  page's title; the Scrape now button only while both the agent and the proxy allow it; Scrape now through the registry,
+  a launch ID that can't be one refused as unknown and an agent that can't be asked refused without spending a cooldown,
+  within limits of its own by launch and path; an agent's change pushing to its own pages alone; the open pages of an
+  agent counted as its viewers, and none of the proxy's own; and a socket's agent named by its route, an invalid launch
+  ID by none the registry holds
 - **RowFilterTest** (`dashboard/`) — the Paths and Activity views' search: a query matching the path, any agent's
   name, the target URL, or the identity (the legacy token by its label, not its internal name), ignoring case, and a
   departed path's agent and identity, from its departure or its last scrape; a path matched with its slash, as its row
@@ -827,8 +880,30 @@ Three support helpers also live here (not test classes themselves):
   (`goneAgentName`), its newest activity line's or scrape's, and none for a connected agent; and `collect`, from a proxy
   built but never started, reading them from the path history and the activity log's lines with their change count,
   and the eviction delay only while the stale-agent check runs
+- **RelayDecoderTest** (`relay/`) — the proxy's decoding of an agent's relayed state: a snapshot coming back as sent
+  but for its retry marks, a path row with an empty, long, or refused character dropped, unknown states and kinds given
+  neutral values, URLs redacted again, history, feed, settings, and lists capped, a scrape summary's optional filtered
+  size, and an agent's times shifted without wrapping
+- **RelayCopyTest** (`relay/`) — the proxy's copy of an agent's state: nothing shown until a full state ends, changes
+  replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit, or with
+  a feed tail past the held feed, paths past `maxPaths` dropped (20,000 held), strings cut, every row and string kept
+  with limits of 0, which are unlimited, and times shifted by the clock skew; a state past the copy's byte budget
+  keeping the rows that fit, its feed and settings counted beside them, with every update taken and the copy marked
+  truncated, as it is past `maxPaths`, and one within it not; and a row's history capped at the header's history size,
+  itself at most 100, and each filter list at 100 patterns
+- **AgentRelayRegistryTest** (`relay/`) — the proxy's registry of relaying agents: tabs for connected agents and titles
+  told apart, launch IDs outside the pattern and launches of another identity refused (a disconnected entry's included),
+  `watch` and `unwatch` following the open sockets and again on a reopened stream, and an agent that registers while its
+  page is open told to watch, as after a proxy restart, a connected agent's copy dropped on unwatch, disconnected
+  launches kept 10 minutes and at most 100, updates of a superseded stream refused, `changes` emitted, a superseded
+  stream's end leaving its successor up, a pinned launch's tombstone outliving its eviction and another identity's
+  churn, the relay up only with both streams, stale updates after a re-watch ignored, and Scrape now answered, refused,
+  timed out, cancelled, or failed when its agent goes or replies from another agent; and a registry of the proxy's
+  `proxy.internal` settings (`AgentRelayRegistry.of`) keeping names, paths, URLs, and every row with each at 0,
+  unlimited, and at the defaults each kind of field to its own limit, and a Scrape now's excerpt whole within the
+  panel's limit, one it cuts no longer called whole
 
-Two support helpers also live here (not test classes themselves):
+Three support helpers also live here (not test classes themselves):
 
 - **ProxyServiceMessages** — what an agent sends `ProxyServiceImpl`, for the specs that call its RPCs directly:
   `resultFrom`, `chunkedHeaderFrom`, `chunkFor`, `transferFrom` (a header, one chunk, and a summary), and
@@ -839,6 +914,8 @@ Two support helpers also live here (not test classes themselves):
   `iconLinks` (a Prometheus and a Grafana link shown as icons), and `renderFullPage` for the page a GET serves, shared
   by every spec in `dashboard/` but `ProxySettingsTest`, and by `PathHistoryTest` and `ProxyWebDashboardTest`, so a
   test names only the field it is about
+- **RelayTestSupport** (`relay/`) — snapshot, path, discovery, settings, and activity builders for the relay specs,
+  `withoutRetryMarks()`, and `UpdateClock`, a clock that reads the next update's send time (plus a set skew)
 
 ### Unit Tests — Common (`common/`)
 
@@ -908,6 +985,19 @@ Two support helpers also live here (not test classes themselves):
   dashboard's page, to the login page; and with
   framing enabled, the default, no response with either header,
   a login's `no-store` and a brand mark's `sandbox` policy kept
+- **DashboardServerSecondPageTest** (`dashboard/`) — `DashboardServer` serving a second kind of page over real
+  sockets, as the proxy's agent pages, for a site the spec stands in for, with no proxy or agent, ticking once an
+  hour: a socket on one of the site's extra event paths shown the site's initial view of its route, and its messages
+  read with the route's parameters, never a query's, while the base's shows nothing until it says; a targeted change
+  pushing the recent snapshot at once to the pages whose view it matches and to no other, collecting nothing, and one
+  whose collect or predicate throws costing only its own push, a run of throwing predicates logged at ERROR once and
+  then at DEBUG; an empty frame sent to no page, the last frame's kept value staying; the site told every open page's
+  view as sockets open, change what they show, and close, a call that throws costing only itself, and a session the
+  server ends (a Log out of a socket that never answers its close) told gone at once, while its socket still holds its
+  slot; a quiet path's login check not counting as a request, so a login polled there every second ends at its idle
+  limit while one checked by a request doesn't; and an extra path's sockets closed (`VIOLATED_POLICY`) when the push
+  loop finds their login ended, and counted, with the base's, against `maxSessions`, a second socket on either route
+  refused (`TRY_AGAIN_LATER`)
 - **DashboardServiceTest** (`dashboard/`) — a dashboard's service lifecycle over a mocked `DashboardServer`: a
   server that fails to start stopped, so Ktor's shutdown hook and application don't outlive it, with a stop that
   fails attached to the start's failure; and a server that starts stopped only when the service stops
@@ -1234,6 +1324,10 @@ mechanism that the standard suite cannot reach:
 - **AdminDefaultPathTest** — Admin endpoints with default paths (ping, version, health, thread dump)
 - **AdminEmptyPathTest** — Admin endpoints with empty paths (disables endpoints)
 - **AdminNonDefaultPathTest** — Admin endpoints with custom paths
+- **AgentRelayHarnessTest** — the dashboard relay, end to end, with a real proxy and agent: a watched agent's paths
+  reaching the proxy's registry and stopping once unwatched, the launch gate (`proxyWantsRelay`), no tab for an agent
+  with `showOnProxy` off or from a proxy with agent screens off, scrapes still answered with no relay, a relay stream
+  that fails while the agent keeps its connection, and a stopped agent's tab dropped
 - **AgentWebDashboardTest** — the agent's dashboard, served by a real agent, and each path row's `data-path` and
   `data-state`, which `demos/basics/bin/screenshots.sh` reads: with its proxy down, failing, with the endpoint's error,
   every path pending, the target's password kept off the page, and its WebSocket pushing the status bar at once and then
@@ -1347,13 +1441,26 @@ mechanism that the standard suite cannot reach:
   included, and not logged as wrong; a root mount's login at `/login`; with no password, no login page and no Log out;
   and each login counted in `proxy_dashboard_logins_total` by outcome, a script's right Basic Auth not counted as a
   sign-in
+- **ProxyRelayPagesTest** — a relayed agent's dashboard on a real proxy, with a real agent connected in-process
+  (`proxy.dashboard.agentScreens` on): its Paths page at its launch, waiting for the agent's state while no page of it
+  is open, its other views and a selected path's page, and a 404 for a launch the proxy doesn't hold or one outside the
+  launch ID's pattern; a row click's detail pane, a 204 before any state; its page's socket getting the agent's frames
+  once it says what it shows, its opening having the agent send its state and its closing letting the proxy drop it, and
+  a socket for an unknown launch told the agent is gone; a socket open before its agent registers, as after the proxy
+  restarts, getting the agent's state without a reload; Scrape now through the relay, a 403 without the `HX-Request`
+  header, and the agent's 404 for a path it doesn't know; with a login, a page sent to the login page and Scrape now,
+  `/session`, and the socket refused with a 401, all working once signed in, with Log out at the proxy's dashboard; and
+  with agent screens off, the pages, Scrape now, and the socket all a 404
 - **ProxyScreensTest** — the proxy's screens page on a real proxy (`config/test-configs/web-ui-screens.conf`, two
   screens): with none listed, `/screens` a 404, the root a 302 to the dashboard, and no link to it on the dashboard;
   with screens listed and a login, the root a 302 to `/screens` before any login; with screens, a page of its own with
   the proxy's tab first and no socket, and the dashboard's bar linking to it; behind the login, a 303 to the login page
   with `/screens` as `next`, and signing in returning there with the session cookie at `/dashboard` and `/screens`;
-  and with
-  `framingEnabled = false`, the dashboard and the page framed only by their own origin, and with no screens, by none
+  with `framingEnabled = false`, the dashboard and the page framed only by their own origin, and with no screens, by none;
+  with `agentScreens` alone, the page served, the root a 302 to it, its framing same-origin, and its agent list empty
+  and `no-store` (a 404 with agent screens off); a connected agent named in the list and on the page, the list a 401
+  without a login, and polling it keeping no session from being the least recently used; and a restarted agent listed
+  under its new launch, its old one gone
 - **TlsMutualAuthRejectionTest** — the negative mutual-TLS path over a real Netty handshake, which the
   in-process TLS specs cannot perform (item 28 in `docs/archive/CODE_REVIEW_JUNE_2026.md`)
 - **TlsPemTest** — TLS over Netty with every certificate and key given as PEM, none as a file: the proxy's as base64

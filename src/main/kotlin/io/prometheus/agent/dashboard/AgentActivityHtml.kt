@@ -98,7 +98,8 @@ internal object AgentActivityHtml {
   private val NOTICE_KINDS = AgentActivityKind.entries.filter { it.isNotice }.joinToString { it.label }
 
   // The table's columns, in order, for its header row and its column guide alike; activityRow renders a cell for each.
-  private val COLUMNS =
+  // The proxy's page for a relayed agent renders the guide before the agent's state comes, which fills the table.
+  val COLUMNS =
     listOf(
       TableColumn(
         label = "Time",

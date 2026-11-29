@@ -43,6 +43,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Parameters
 import io.ktor.http.parameters
 import io.ktor.server.application.install
 import io.ktor.server.html.respondHtml
@@ -102,7 +103,20 @@ class DashboardResponsesTest : StringSpec() {
       }
     }
 
-    override fun parseView(message: String) = message
+    override val eventPaths = emptyList<String>()
+
+    override val quietPaths = emptySet<String>()
+
+    override val targetedChanges: Flow<(String) -> Boolean> = emptyFlow()
+
+    override fun initialView(parameters: Parameters): String? = null
+
+    override fun parseView(
+      message: String,
+      parameters: Parameters,
+    ) = message
+
+    override fun viewsChanged(views: List<String?>) = Unit
 
     override fun frame(
       snapshot: Int,

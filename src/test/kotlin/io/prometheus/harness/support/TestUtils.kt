@@ -79,6 +79,8 @@ object TestUtils {
     ) { startSync() }
   }
 
+  // The agent of these settings, started unless [start] is false, for a spec that needs its launch ID before it
+  // connects.
   fun startAgent(
     serverName: String = "",
     adminEnabled: Boolean = false,
@@ -89,6 +91,7 @@ object TestUtils {
     maxConcurrentClients: Int = -1,
     args: List<String> = emptyList(),
     configArgs: List<String> = CONFIG_ARG,
+    start: Boolean = true,
   ): Agent {
     val agentOptions = agentOptions(
       args = buildList {
@@ -112,7 +115,7 @@ object TestUtils {
       },
       exitOnMissingConfig = false,
     )
-    return Agent(options = agentOptions, inProcessServerName = serverName, testMode = true) { startSync() }
+    return Agent(options = agentOptions, inProcessServerName = serverName, testMode = true) { if (start) startSync() }
   }
 
   /**

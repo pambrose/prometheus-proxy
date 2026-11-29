@@ -25,10 +25,13 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContain as shouldContainElement
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldStartWith
+import io.mockk.every
+import io.mockk.spyk
 import io.prometheus.common.BaseOptions.Companion.failOnInvalidConfig
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.TestPorts.PROMETHEUS_PORT
@@ -36,6 +39,7 @@ import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 import io.prometheus.common.captureLogs
 import io.prometheus.common.proxyOptions
+import io.prometheus.common.dashboard.Framing
 import io.prometheus.common.proxyOptionsFromConfig
 
 class ProxyOptionsTest : StringSpec() {
@@ -50,6 +54,41 @@ class ProxyOptionsTest : StringSpec() {
     "default proxyAgentPort should be $PROXY_AGENT_PORT" {
       val options = proxyOptions(emptyList())
       options.proxyAgentPort shouldBe PROXY_AGENT_PORT
+    }
+
+    "dashboardAgentScreens should be off while the dashboard is off, whatever the setting" {
+      proxyOptions(listOf("-Dproxy.dashboard.agentScreens=true")).dashboardAgentScreens.shouldBeFalse()
+      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true")).dashboardAgentScreens.shouldBeTrue()
+    }
+
+    // Agent screens are the page's tabs too, so they serve it with no screens listed, and with framing off, let it
+    // frame the dashboard, from its own origin only.
+    "hasScreensPage should be on with screens listed or agent screens on, and the framing follow it" {
+      proxyOptions(listOf("--dashboard")).apply {
+        hasScreensPage.shouldBeFalse()
+        dashboardFraming shouldBe Framing.ANY
+      }
+      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true")).hasScreensPage.shouldBeTrue()
+      proxyOptions(listOf("-Dproxy.dashboard.agentScreens=true")).hasScreensPage.shouldBeFalse()
+      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.framingEnabled=false")).dashboardFraming shouldBe
+        Framing.NONE
+      proxyOptions(
+        listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true", "-Dproxy.dashboard.framingEnabled=false"),
+      ).dashboardFraming shouldBe Framing.SAME_ORIGIN
+    }
+
+    "agentScreensWarning should name the missing password only when agent screens are on without one" {
+      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true")).agentScreensWarning()
+        .shouldNotBeNull() shouldContain "proxy.dashboard.password"
+      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true", "-Dproxy.dashboard.password=pw"))
+        .agentScreensWarning().shouldBeNull()
+      proxyOptions(listOf("--dashboard")).agentScreensWarning().shouldBeNull()
+      // A password from DASHBOARD_PASSWORD, which the options resolve over the config's, is one too.
+      val fromEnvironment =
+        spyk(proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true"))) {
+          every { dashboardPassword } returns "from-env"
+        }
+      fromEnvironment.agentScreensWarning().shouldBeNull()
     }
 
     "sdEnabled should default to false" {

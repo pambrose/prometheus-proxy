@@ -104,8 +104,10 @@ class AgentDashboardOptionsTest : StringSpec() {
         shouldBeRejected {
           agentOptionsFromConfig("""agent.dashboard { enabled = true, $name = 0 }""")
         }.message.shouldNotBeNull() shouldContain "dashboard.$name"
-        // Off, it isn't used, so it isn't checked.
-        agentOptionsFromConfig("""agent.dashboard { $name = 0 }""").dashboardEnabled.shouldBeFalse()
+        // Off, and shown on no proxy, it isn't used, so it isn't checked.
+        agentOptionsFromConfig("""agent.dashboard { $name = 0, showOnProxy = false }""")
+          .dashboardEnabled
+          .shouldBeFalse()
       }
     }
 
@@ -116,7 +118,9 @@ class AgentDashboardOptionsTest : StringSpec() {
         shouldBeRejected {
           agentOptionsFromConfig("""agent.dashboard { enabled = true, $name = 0 }""")
         }.message.shouldNotBeNull() shouldContain "dashboard.$name"
-        agentOptionsFromConfig("""agent.dashboard { $name = 0 }""").dashboardEnabled.shouldBeFalse()
+        agentOptionsFromConfig("""agent.dashboard { $name = 0, showOnProxy = false }""")
+          .dashboardEnabled
+          .shouldBeFalse()
       }
       captureLogs<AgentOptions>(Level.INFO) { options(["--dashboard"]) }
         .map { it.formattedMessage }
@@ -124,6 +128,22 @@ class AgentDashboardOptionsTest : StringSpec() {
           this shouldContainElement "dashboard.pathHistorySize: 20"
           this shouldContainElement "dashboard.activityLogSize: 500"
         }
+    }
+
+    // A proxy's view of the dashboard is sent at its refresh interval, from the feed and the history, with the
+    // dashboard off: at 0 the relay would send in a tight loop. The dashboard's own sessions it doesn't use.
+    "a non-positive refresh interval or feed or history size should be refused while the agent shows on the proxy" {
+      listOf("refreshIntervalSecs", "pathHistorySize", "activityLogSize").forEach { name ->
+        listOf(0, -1).forEach { value ->
+          shouldBeRejected {
+            agentOptionsFromConfig("""agent.dashboard { $name = $value }""")
+          }.message.shouldNotBeNull() shouldContain "dashboard.$name must be > 0: $value"
+        }
+        agentOptionsFromConfig("""agent.dashboard { $name = 0, showOnProxy = false }""")
+          .dashboardEnabled
+          .shouldBeFalse()
+      }
+      agentOptionsFromConfig("""agent.dashboard { maxSessions = 0 }""").dashboardEnabled.shouldBeFalse()
     }
 
     "the agent's login should be off, with the username admin, until a password is set" {

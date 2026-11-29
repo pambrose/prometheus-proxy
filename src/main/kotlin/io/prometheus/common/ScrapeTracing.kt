@@ -72,6 +72,8 @@ internal class ScrapeTracing(
     RpcRuleSampler.newBuilder()
       .putRule(methodEquals<RpcRequest>(HEARTBEAT_METHOD), Sampler.NEVER_SAMPLE)
       .putRule(methodEquals<RpcRequest>(PATH_NOTICES_METHOD), Sampler.NEVER_SAMPLE)
+      .putRule(methodEquals<RpcRequest>(DASHBOARD_REQUESTS_METHOD), Sampler.NEVER_SAMPLE)
+      .putRule(methodEquals<RpcRequest>(DASHBOARD_UPDATES_METHOD), Sampler.NEVER_SAMPLE)
       .putRule(Matchers.alwaysMatch<RpcRequest>(), sampler)
       .build()
 
@@ -122,6 +124,10 @@ internal class ScrapeTracing(
     internal val HEARTBEAT_METHOD: String = checkNotNull(ProxyServiceGrpc.getSendHeartBeatMethod().bareMethodName)
     internal val PATH_NOTICES_METHOD: String =
       checkNotNull(ProxyServiceGrpc.getReadPathNoticesFromProxyMethod().bareMethodName)
+    internal val DASHBOARD_REQUESTS_METHOD: String =
+      checkNotNull(ProxyServiceGrpc.getReadDashboardRequestsFromProxyMethod().bareMethodName)
+    internal val DASHBOARD_UPDATES_METHOD: String =
+      checkNotNull(ProxyServiceGrpc.getWriteDashboardUpdatesToProxyMethod().bareMethodName)
 
     /** The proxy's span of a scrape, from Prometheus's request to its answer. */
     const val SCRAPE_SPAN = "scrape"

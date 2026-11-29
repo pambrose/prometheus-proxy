@@ -81,6 +81,12 @@ class ProxySettingsTest : StringSpec() {
     """
 
   init {
+    "the settings should show whether agents' dashboards are shown on the screens page" {
+      ProxySettings.of(proxy(configured)).value("Dashboard", "Agent screens") shouldBe "off"
+      ProxySettings.of(proxy(configured.replace("enabled = true", "enabled = true, agentScreens = true")))
+        .value("Dashboard", "Agent screens") shouldBe "on"
+    }
+
     "the settings should come in groups, in the order an operator reads them" {
       ProxySettings.of(proxy("")).map { it.title } shouldBe
         [

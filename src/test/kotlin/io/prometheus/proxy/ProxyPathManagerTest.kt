@@ -2359,6 +2359,7 @@ class ProxyPathManagerTest : StringSpec() {
           every { currentEndpointIndex } returns 0
           every { pathNotices } returns false
           every { streamKeepalives } returns false
+          every { dashboardRelay } returns false
         },
       )
       val consolidated2 = AgentContext("remote-c2")
@@ -2372,6 +2373,7 @@ class ProxyPathManagerTest : StringSpec() {
           every { currentEndpointIndex } returns 0
           every { pathNotices } returns false
           every { streamKeepalives } returns false
+          every { dashboardRelay } returns false
         },
       )
       val newAgent = AgentContext("remote-new")

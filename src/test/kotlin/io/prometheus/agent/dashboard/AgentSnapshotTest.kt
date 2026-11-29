@@ -218,7 +218,7 @@ class AgentSnapshotTest : StringSpec() {
     }
 
     "with the dashboard off, the agent should keep no history, and Scrape now should follow its setting" {
-      agent("").scrapeHistory.shouldBeNull()
+      agent("agent.dashboard.showOnProxy = false").scrapeHistory.shouldBeNull()
       AgentSnapshot.collect(agent("agent.dashboard.scrapeNowEnabled = false")).apply {
         scrapeNowEnabled.shouldBeFalse()
         paths.forEach { it.history.shouldBeEmpty() }

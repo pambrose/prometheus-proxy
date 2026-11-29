@@ -14,6 +14,16 @@ its own that holds them all, with Prometheus and Grafana.
 
 ### Before you upgrade
 
+- **Every agent now keeps its activity feed from startup, though its dashboard is off.** It serves a proxy's `/screens`
+  page while `agent.dashboard.showOnProxy` is on, the default, and is bounded by `agent.dashboard.activityLogSize`. The
+  per-path scrape history is kept, within `agent.dashboard.pathHistorySize`, only with the dashboard on or once a proxy
+  asks for the agent's dashboard. Set `showOnProxy = false` to keep neither with the dashboard off.
+- **An embedded agent shows on any proxy that asks, and a dashboard that is off still checks its sizes.** An embedded
+  agent, built in code, with the Ktor plugin, or with the Spring Boot starter, appears on any proxy that turns
+  `proxy.dashboard.agentScreens` on, unless it opts out: `setting("dashboard.showOnProxy", false)`, or the Ktor plugin's
+  or the Spring Boot starter's `settings.dashboard.showOnProxy`. An agent with its dashboard off now refuses to start on
+  a non-positive `agent.dashboard.refreshIntervalSecs`, `pathHistorySize`, or `activityLogSize` unless
+  `agent.dashboard.showOnProxy = false`.
 - **Dashboards can be framed again, by any site, unless you refuse it.** 4.7.0 refused framing on every dashboard
   response; 4.7.1 allows it by default. To keep 4.7.0's refusal, set `proxy.dashboard.framingEnabled = false`, and
   `agent.dashboard.framingEnabled = false` on an agent whose dashboard is on: an embedded agent's is
@@ -74,11 +84,18 @@ its own that holds them all, with Prometheus and Grafana.
   framing, in `proxy.dashboard.screens`, and the proxy serves `/screens` on its dashboard's port, where the port's root
   now leads, such as `http://proxy-host:8094/`: a tab per screen after its own dashboard, each with a dot that's green
   while the screen answers, in One, Split, or All layouts. Tabs that don't fit one row go into a More menu with a
-  search, and All scrolls, loading each screen as it comes into view. A link can open a screen, a view in it, or two
+  search, and All scrolls, loading each screen as it comes near the view. A link can open a screen, a view in it, or two
   side by side, such as `/screens#proxy/paths+grafana`, and a link opened while the page is open goes to that page.
   With screens listed, `framingEnabled = false` still lets the page show the proxy's dashboard, from its own origin.
   Behind a reverse proxy, pass `/screens` on as well as `/dashboard`. The basics, network, and Ktor demos' tours now
   run in it.
+- **Agents' dashboards on the screens page, with no port on the agent.** Set `proxy.dashboard.agentScreens = true` with
+  the proxy's dashboard on, and `/screens` gets a tab for each connected agent that allows it, showing the agent's
+  dashboard through its gRPC connection: its Paths, Connection, Activity, and Settings views and Scrape now, behind the
+  proxy's login, whether or not the agent's own dashboard is on. An agent opts out with
+  `agent.dashboard.showOnProxy = false`. Everyone who can read the page sees every agent's names, targets, and recent
+  scrapes, so set `proxy.dashboard.password`, or bind `proxy.dashboard.host` privately, first. In an active/standby pair,
+  an agent shows only on the proxy it's connected to.
 - **Behind a reverse proxy, each dashboard user gets a login limit of their own.** List the reverse proxy's address in
   `proxy.dashboard.trustedProxies` (and `agent.dashboard.trustedProxies`), such as `["10.0.0.5"]`, and the dashboard
   takes each client's address from the `X-Forwarded-For` it sends, so one user's wrong passwords no longer lock out

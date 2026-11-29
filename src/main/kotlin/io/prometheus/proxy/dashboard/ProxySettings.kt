@@ -252,7 +252,10 @@ internal object ProxySettings {
             allowedHosts = allowedHosts,
             framing = options.dashboardFraming,
           ),
-        extra = listOf(Setting("Departed paths kept", secs(departedPathRetentionSecs))) +
+        extra = listOf(
+          Setting("Departed paths kept", secs(departedPathRetentionSecs)),
+          Setting("Agent screens", onOff(options.dashboardAgentScreens)),
+        ) +
           links.ifEmpty { listOf(Setting("Links", "none")) } +
           screens.ifEmpty { listOf(Setting("Screens", "none")) },
       )

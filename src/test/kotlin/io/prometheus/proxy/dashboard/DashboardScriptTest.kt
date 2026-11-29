@@ -232,11 +232,42 @@ class DashboardScriptTest : StringSpec() {
       page shouldContain "addEventListener('htmx:ws:after:connection'"
       page shouldContain "ws-down"
       // before:connection also fires for the first connect on load; reacting to it would flash red before
-      // the initial open, so no listener may be wired for it. ws:error also reports a message that failed
-      // to send or swap on an open socket, so it may not mark the page down either. Asserted as the precise
-      // listener form rather than the bare event name, which the explaining comment legitimately mentions.
-      page shouldNotContain "addEventListener('htmx:ws:before:connection'"
+      // the initial open, so its one listener only cancels a connect while the screens page has the page's pane
+      // hidden (see below), and marks nothing down. ws:error also reports a message that failed to send or swap on an
+      // open socket, so no listener may be wired for it. Asserted as the precise listener form rather than the bare
+      // event name, which the explaining comment legitimately mentions.
+      val beforeConnection =
+        script.substringAfter("addEventListener('htmx:ws:before:connection', function (evt) {").substringBefore("});")
+      beforeConnection.trim() shouldBe "if (paused) evt.preventDefault();"
       page shouldNotContain "addEventListener('htmx:ws:error'"
+    }
+
+    // The proxy's screens page never unloads a frame, so a hidden pane's page would keep its socket, holding one of
+    // maxSessions' slots and, for an agent's page on the proxy, keeping the agent sending. The screens page tells each
+    // same-origin frame whether its pane is shown, and a hidden one closes its socket and keeps the WebSocket extension
+    // from reconnecting, through the extension's own teardown, without showing the page down; shown again, it connects
+    // at once.
+    "a hidden screen should close its socket, which only a same-origin message does" {
+      script shouldContain "screensShown"
+      script shouldContain "e.origin !== location.origin"
+      script shouldContain "if (e.data.screensShown) resume(); else pause();"
+      // htmx's own teardown of the page's htmx, the connection's included (its socket, a reconnect it has scheduled,
+      // and its visibility handler), with hx-ignore keeping htmx from wiring it again; shown again, all of it rewired
+      // from the attributes, which connects at once.
+      body("pause").apply {
+        this shouldContain "paused = true;"
+        this shouldContain "document.body.setAttribute('hx-ignore', '');"
+        this shouldContain "htmx.process(document.body, true);"
+        this shouldContain "document.body.removeAttribute('hx-ignore');"
+        this shouldNotContain "connected("
+      }
+      body("resume").apply {
+        this shouldContain "paused = false;"
+        this shouldContain "htmx.process(document.body, true);"
+      }
+      // A close while paused is the pause's own, which says nothing and asks about no session.
+      script.substringAfter("addEventListener('htmx:ws:close', function () {").substringBefore("});") shouldContain
+        "if (paused) return;\n    if (!document.hidden) { connected(false); checkSession(); }"
     }
 
     // A session that ends while the page is open, by expiring, a Log out elsewhere, or a proxy restart: the socket

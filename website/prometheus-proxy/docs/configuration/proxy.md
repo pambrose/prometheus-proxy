@@ -183,6 +183,7 @@ proxy {
 | `proxy.dashboard.framingEnabled`                                                                                 | true        | Lets any web page show the dashboard in a frame; false refuses framing                             |
 | `proxy.dashboard.links`                                                                                          | []          | Links from each path into other tools, each `{ name = "...", url = "...", icon = "..." }`          |
 | `proxy.dashboard.screens`                                                                                        | []          | Screens `/screens` shows beside the dashboard, each `{ name = "...", url = "...", start = "..." }` |
+| `proxy.dashboard.agentScreens`                                                                                   | false       | A tab on `/screens` for each connected agent that allows it, its dashboard shown through the proxy |
 
 `password` turns on a login, from the dashboard's login page or, for a script, as HTTP Basic Auth, with `username`
 (`admin` unless set). Both are settable as `DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD`, but have no command-line flags,

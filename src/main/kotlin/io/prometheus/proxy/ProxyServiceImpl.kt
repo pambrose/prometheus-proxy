@@ -31,6 +31,8 @@ import io.prometheus.common.ScrapeTracing.Companion.TAG_QUEUE_WAIT
 import io.prometheus.common.AgentValues.truncate
 import io.prometheus.grpc.AgentInfo
 import io.prometheus.grpc.ChunkData
+import io.prometheus.grpc.DashboardRequest
+import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.ChunkedScrapeResponse
 import io.prometheus.grpc.ChunkedScrapeResponse.ChunkOneOfCase
 import io.prometheus.grpc.HeartBeatRequest
@@ -58,6 +60,7 @@ import io.prometheus.grpc.registerPathResponse
 import io.prometheus.grpc.unregisterPathResponse
 import io.prometheus.proxy.ProxyPathManager.PathMetadata
 import io.prometheus.proxy.ProxyPathManager.PathRejection
+import io.prometheus.proxy.relay.RelayStreams
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
@@ -88,6 +91,7 @@ internal class ProxyServiceImpl(
   // Proxy.streamKeepalive), and the longest the streams to an agent wait for something to send: forever when off.
   private val streamKeepalive = proxy.streamKeepalive
   private val keepaliveIdle = if (streamKeepalive.isPositive()) streamKeepalive else Duration.INFINITE
+  private val relayStreams = RelayStreams(proxy, keepaliveIdle, ::readableAgentContext, ::callerIdentityName)
 
   override suspend fun connectAgent(request: Empty): Empty {
     if (proxy.options.transportFilterDisabled) {
@@ -199,6 +203,7 @@ internal class ProxyServiceImpl(
   }
 
   override suspend fun registerAgent(request: RegisterAgentRequest): RegisterAgentResponse {
+    var relayGranted = false
     val failureReason =
       connectionMismatchReason(request.agentId, "registerAgent") ?: run {
         val agentContext = proxy.agentContextManager.getAgentContext(request.agentId)
@@ -209,7 +214,9 @@ internal class ProxyServiceImpl(
         } else {
           identityMismatchReason(agentContext, "registerAgent") ?: run {
             // The identity is the operator's name for a token, not an agent-supplied value.
-            agentContext.assignProperties(boundedRegistration(request, agentContext.agentId), callerIdentityName())
+            val registration = boundedRegistration(request, agentContext.agentId)
+            agentContext.assignProperties(registration, callerIdentityName())
+            relayGranted = relayStreams.grantRelay(agentContext, registration)
             agentContext.markActivityTime(false)
             logger.info { "Connected to $agentContext" }
             proxy.activityLog?.record(
@@ -231,6 +238,7 @@ internal class ProxyServiceImpl(
       agentId = request.agentId
       // writeResponsesToProxy and writeChunkedResponsesToProxy skip them.
       streamKeepaliveMillis = streamKeepalive.inWholeMilliseconds
+      dashboardRelay = isValid && relayGranted
       if (!isValid) {
         // Smart-cast to non-null: isValid == false implies failureReason != null.
         reason = failureReason
@@ -470,6 +478,17 @@ internal class ProxyServiceImpl(
         if (notices.isEmpty()) emit(KEEPALIVE_NOTICE) else notices.forEach { emit(it) }
       }
     }
+
+  // The relay streams of the proxy's screens page: see RelayStreams.
+  override fun readDashboardRequestsFromProxy(request: AgentInfo): Flow<DashboardRequest> =
+    flow {
+      relayStreams.readRequests(readableAgentContext(request.agentId, "readDashboardRequestsFromProxy")) { emit(it) }
+    }
+
+  override suspend fun writeDashboardUpdatesToProxy(requests: Flow<DashboardUpdate>): Empty {
+    relayStreams.writeUpdates(requests)
+    return EMPTY_INSTANCE
+  }
 
   /**
    * The context whose scrape requests or path notices this connection may read: [agentId]'s, from one lookup.

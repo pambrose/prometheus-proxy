@@ -463,6 +463,8 @@ class ProxyMetricsTest : StringSpec() {
           "sendHeartBeat",
           "readRequestsFromProxy",
           "readPathNoticesFromProxy",
+          "readDashboardRequestsFromProxy",
+          "writeDashboardUpdatesToProxy",
           "writeResponsesToProxy",
         )
       labels("proxy_dashboard_logins", "outcome") shouldBe setOf("success", "failure", "blocked")

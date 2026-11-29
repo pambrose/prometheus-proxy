@@ -399,7 +399,16 @@ class AgentOptions internal constructor(
       }
     }
 
-    with(agentConfigVals.dashboard) {
+    assignDashboardConfigVals(agentConfigVals.dashboard)
+
+    validateInternalConfigVals(agentConfigVals.internal)
+    validateDiscoveryConfigVals(agentConfigVals.discovery)
+
+    assignLogLevel("agent", AGENT_LOG_LEVEL, agentConfigVals.logLevel)
+  }
+
+  private fun assignDashboardConfigVals(dashboard: ConfigVals.Agent.Dashboard) {
+    with(dashboard) {
       assignDashboardOptions(
         "agent",
         DashboardConfig(
@@ -418,17 +427,15 @@ class AgentOptions internal constructor(
         logger,
       )
       // At 0 no path would keep a scrape, so every path's history strip and Recent scrapes would stay empty, and the
-      // activity feed would keep no line.
-      if (dashboardEnabled) {
+      // activity feed would keep no line; a negative size can't even build a path's ring, which would fail its scrapes
+      // once recording. The agent keeps both for a proxy's view of its dashboard too, which it sends at the refresh
+      // interval, a wait of 0 returning at once, spinning a thread, as the push loop's would.
+      if (dashboardEnabled || showOnProxy) {
+        logger.requirePositive("dashboard.refreshIntervalSecs", refreshIntervalSecs)
         logger.requirePositive("dashboard.pathHistorySize", pathHistorySize)
         logger.requirePositive("dashboard.activityLogSize", activityLogSize)
       }
     }
-
-    validateInternalConfigVals(agentConfigVals.internal)
-    validateDiscoveryConfigVals(agentConfigVals.discovery)
-
-    assignLogLevel("agent", AGENT_LOG_LEVEL, agentConfigVals.logLevel)
   }
 
   private fun assignProxyHostname(proxy: ConfigVals.Agent.Proxy) {

@@ -77,6 +77,8 @@ import io.prometheus.grpc.ProxyServiceGrpcKt
 import io.prometheus.grpc.RegisterAgentRequest
 import io.prometheus.grpc.ScrapeResponse
 import io.prometheus.grpc.agentInfo
+import io.prometheus.grpc.dashboardRequest
+import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.heartBeatResponse
 import io.prometheus.grpc.registerAgentResponse
 import io.prometheus.grpc.registerPathResponse
@@ -97,6 +99,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -114,6 +117,7 @@ import kotlin.concurrent.atomics.update
 import kotlin.reflect.full.callSuspend
 import kotlin.reflect.full.declaredMemberFunctions
 import kotlin.reflect.jvm.isAccessible
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -908,6 +912,91 @@ class AgentGrpcServiceTest : StringSpec() {
     // 0.
     "the response streams should send no keepalive when the proxy gives no interval" {
       firstResponses(keepaliveMillis = 0) shouldBe (null to null)
+    }
+
+    // ==================== Dashboard Relay ====================
+
+    // What makes a proxy with agent screens on ask for the agent's dashboard, which only an agent showing it may say.
+    "registerAgent should offer the relay while the agent shows on the proxy" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
+        val requests = mutableListOf<RegisterAgentRequest>()
+        coEvery { mockStub.registerAgent(capture(requests), any<Metadata>()) } returns
+          registerAgentResponse { valid = true }
+
+        every { service.agent.showsOnProxy } returns true
+        service.registerAgent(CountDownLatch(1))
+        every { service.agent.showsOnProxy } returns false
+        service.registerAgent(CountDownLatch(1))
+
+        requests.map { it.dashboardRelay } shouldBe listOf(true, false)
+      }
+    }
+
+    // The proxy decides at each registration, so a reconnect to a proxy that doesn't want it opens no relay stream; its
+    // grant turns the scrape history's recording on, which the relayed dashboard reads.
+    "registerAgent should note whether the proxy wants the relay" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
+        val history = AgentScrapeHistory(historySize = 5, pathCount = { 1 }, recording = false)
+        every { service.agent.scrapeHistory } returns history
+
+        // Whether the agent notes the proxy wants the relay after a registration the proxy answers so.
+        suspend fun register(
+          valid: Boolean = true,
+          relay: Boolean = false,
+        ): Boolean {
+          val response =
+            registerAgentResponse {
+              this.valid = valid
+              dashboardRelay = relay
+            }
+          coEvery { mockStub.registerAgent(any(), any<Metadata>()) } returns response
+          runCatching { service.registerAgent(CountDownLatch(1)) }
+          return service.proxyWantsRelay
+        }
+
+        register().shouldBeFalse()
+        history.recording.shouldBeFalse()
+
+        register(relay = true).shouldBeTrue()
+        history.recording.shouldBeTrue()
+
+        register().shouldBeFalse()
+
+        // A refused registration grants nothing, though an earlier one did.
+        register(relay = true).shouldBeTrue()
+        register(valid = false, relay = true).shouldBeFalse()
+      }
+    }
+
+    "the relay transport should read the requests and write the updates on the connection's stub" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, stub ->
+        every { stub.readDashboardRequestsFromProxy(any(), any()) } returns
+          flowOf(dashboardRequest { keepalive = true })
+        coEvery { stub.writeDashboardUpdatesToProxy(any(), any()) } returns EMPTY_INSTANCE
+
+        service.relayTransport.requests().toList().single().keepalive.shouldBeTrue()
+        verify { stub.readDashboardRequestsFromProxy(match { it.agentId == "test-agent-123" }, any()) }
+
+        val updates = flowOf(dashboardUpdate { keepalive = true })
+        service.relayTransport.write(updates)
+        coVerify { stub.writeDashboardUpdatesToProxy(updates, any()) }
+      }
+    }
+
+    "the relay's write keepalive should be the interval the proxy gave at registration" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
+        suspend fun keepaliveAfter(millis: Long): Duration {
+          coEvery { mockStub.registerAgent(any(), any<Metadata>()) } returns registerAgentResponse {
+            valid = true
+            streamKeepaliveMillis = millis
+          }
+          service.registerAgent(CountDownLatch(1))
+          return service.writeKeepalive
+        }
+
+        keepaliveAfter(30_000) shouldBe 30.seconds
+        keepaliveAfter(0) shouldBe Duration.INFINITE
+      }
     }
 
     "registerAgent should throw RequestFailureException on invalid response" {

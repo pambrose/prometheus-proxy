@@ -47,7 +47,10 @@ import io.prometheus.common.Utils.parseEndpointList
 import io.prometheus.common.runCatchingNonFatal
 import io.prometheus.common.receiveCatchingWithin
 import io.prometheus.common.Utils.sanitizeUrl
+import io.prometheus.agent.relay.RelayTransport
 import io.prometheus.grpc.ChunkedScrapeResponse
+import io.prometheus.grpc.DashboardRequest
+import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.ProxyServiceGrpcKt
 import io.prometheus.grpc.RegisterPathRequestKt
 import io.prometheus.grpc.RegisterPathResponse
@@ -174,6 +177,33 @@ internal class AgentGrpcService(
   // them, which would take one for a result.
   @Volatile
   private var responseKeepalive = Duration.INFINITE
+
+  /**
+   * Whether the proxy this connection registered with wants the agent's dashboard
+   * (`RegisterAgentResponse.dashboard_relay`), so the connection runs the relay ([Agent.relay]). False before each
+   * registration, and after one that fails.
+   */
+  @Volatile
+  internal var proxyWantsRelay = false
+
+  /** How long the relay's update stream goes with no update before it sends a keepalive, as the response streams do. */
+  internal val writeKeepalive: Duration get() = responseKeepalive
+
+  /** The relay's streams on the connection's current stub, for the agent the proxy registered. */
+  internal val relayTransport: RelayTransport =
+    object : RelayTransport {
+      override fun requests(): Flow<DashboardRequest> =
+        grpcStub.readDashboardRequestsFromProxy(
+          agentInfo {
+            require(agent.agentId.isNotBlank()) { BLANK_AGENT_ID_MSG }
+            agentId = agent.agentId
+          },
+        )
+
+      override suspend fun write(updates: Flow<DashboardUpdate>) {
+        val _ = grpcStub.writeDashboardUpdatesToProxy(updates)
+      }
+    }
 
   // Latched by shutDownChannelPermanently() and never cleared: the agent is stopping for good, so no
   // further channel may be created. Read and written only under grpcLock, which is what makes the
@@ -580,6 +610,8 @@ internal class AgentGrpcService(
   ): String = tokenRefusal(proxyHost, hasToken = options.agentToken.isNotEmpty(), said = said.message)
 
   suspend fun registerAgent(initialConnectionLatch: CountDownLatch) {
+    // Only this registration's answer grants the relay.
+    proxyWantsRelay = false
     val request =
       registerAgentRequest {
         require(agent.agentId.isNotBlank()) { BLANK_AGENT_ID_MSG }
@@ -602,6 +634,8 @@ internal class AgentGrpcService(
         pathNotices = true
         // readRequestsFromProxy skips them.
         streamKeepalives = true
+        // A proxy with agent screens on then asks for the agent's dashboard (agent.dashboard.showOnProxy).
+        dashboardRelay = agent.showsOnProxy
       }
     unaryStub().registerAgent(request)
       .also { response ->
@@ -615,6 +649,12 @@ internal class AgentGrpcService(
             "Sending stream keepalives to proxy $agentHostName after $responseKeepalive without a result"
           else
             "Sending no stream keepalives to proxy $agentHostName: it gives no interval"
+        }
+        if (response.dashboardRelay) {
+          // The relayed dashboard shows each path's recent scrapes, which the history keeps from now on.
+          agent.scrapeHistory?.recording = true
+          proxyWantsRelay = true
+          logger.info { "Proxy $agentHostName shows this agent's dashboard on its screens page" }
         }
       }
     initialConnectionLatch.countDown()
