@@ -83,7 +83,7 @@ AGENT_ADMIN_URL="http://localhost:${KTOR_DEMO_AGENT_ADMIN_PORT:-8393}"
 AGENT_DASHBOARD_URL="http://localhost:${KTOR_DEMO_AGENT_DASHBOARD_PORT:-8395}/dashboard"
 # The proxy's screens page, which holds every screen above in one browser tab (proxy.conf's screens). The tour links
 # into it: ${SCREENS_URL}#<screen>, #<screen>/<view>, or #<screen>+<screen> for two side by side. It's the proxy's, so
-# while part 8 has the proxy stopped, the tour gives each screen's own address instead.
+# while part 6 has the proxy stopped, the tour gives each screen's own address instead.
 SCREENS_URL="http://localhost:${KTOR_DEMO_DASHBOARD_PORT:-8394}/screens"
 # The proxy's dashboard port's root, which leads to the screens page: the short address make up prints.
 SCREENS_HOME_URL="http://localhost:${KTOR_DEMO_DASHBOARD_PORT:-8394}/"
@@ -588,12 +588,10 @@ check_tour_from() {
 TOUR_PARTS=(
   "2 An app with the agent embedded, and no port open for Prometheus"
   "3 The agent's own dashboard, served from inside the app"
-  "3 The coffee shop's metrics in Grafana"
-  "2 A rush fills the queue, and more baristas drain it"
-  "2 The espresso machine breaks, and an alert fires"
+  "4 The coffee shop's metrics in Grafana, and an alert"
   "4 A deploy hands the path to the new version"
   "2 The agent's admin endpoints, for debugging it"
-  "4 The proxy goes away, and the shop keeps serving"
+  "3 The proxy goes away, and the shop keeps serving"
   "2 The secrets come from the environment"
 )
 
@@ -665,7 +663,7 @@ cmd_tour() {
       "its one address, as a platform has."
     instruct "Open the demo's screens, on the coffee shop's status page: ${SCREENS_URL}#coffee-shop" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's" \
-      "dashboard, the coffee shop, its agent's dashboard, 1.1's (whose tab stays red until part 6's deploy starts" \
+      "dashboard, the coffee shop, its agent's dashboard, 1.1's (whose tab stays red until part 4's deploy starts" \
       "it), the agent's /debug page, Prometheus, and Grafana. The steps from here link into this page, so keep it" \
       "open, and each link opens in it. The status page shows the queue, the baristas on shift, and the drinks" \
       "served so far, and refreshes every two seconds."
@@ -682,7 +680,7 @@ cmd_tour() {
     instruct "Open the proxy dashboard: ${SCREENS_URL}#proxy" \
       "Its Agents view lists one agent, coffee-shop-1.0, named after the app's version, with two paths: the coffee" \
       "shop's metrics, and the agent's own. The agent connected to the proxy over TLS, and registered them. The" \
-      "version in its name is what makes part 6's deploy, from 1.0 to 1.1, plain on the dashboard."
+      "version in its name is what makes part 4's deploy, from 1.0 to 1.1, plain on the dashboard."
   fi
 
   if part 2 "The proxy's dashboard shows only what reaches the proxy. The agent serves a dashboard of its own," \
@@ -702,9 +700,9 @@ cmd_tour() {
       "works whether or not the proxy has the path, so when a path doesn't scrape, it tells you whether the agent can" \
       "read the app's metrics. It leaves no trace in Recent scrapes or the agent's metrics."
     instruct "Open the dashboard's Connection view: ${SCREENS_URL}#agent/connection" \
-      "It reads connected, to proxy:50051, the one proxy endpoint the coffee shop gives its agent, over TLS. In" \
-      "part 8, when the proxy goes away, this view says why the agent can't connect. The Settings view, the last" \
-      "tab, lists the settings the agent resolved, its token shown only as set: ${SCREENS_URL}#agent/settings"
+      "It reads connected, to proxy:50051, the one proxy endpoint the coffee shop gives its agent, over TLS. When" \
+      "the agent can't reach the proxy, this view says why. The Settings view, the last tab, lists the settings the" \
+      "agent resolved, its token shown only as set: ${SCREENS_URL}#agent/settings"
     instruct "Open the dashboard's Activity view: ${SCREENS_URL}#agent/activity" \
       "It lists what the agent did, newest first: registered, the two paths on one line, above connected, to" \
       "proxy:50051, from when the app started. If the agent tried before the proxy was listening, a connect failed" \
@@ -718,9 +716,8 @@ cmd_tour() {
   fi
 
   if part 3 "Prometheus scrapes the proxy at the paths the agent registered, and Grafana shows what it" \
-    "collected."; then
-    instruct "Open Grafana, and look at the top section, 'The coffee shop, scraped through its embedded agent':" \
-      "${SCREENS_URL}#grafana" \
+    "collected. The shop's own metrics drive alerts through the proxy as any app's do, as a rush shows."; then
+    instruct "Open Grafana's section 'The coffee shop, scraped through its embedded agent': ${SCREENS_URL}#grafana" \
       "Grafana opens on the 'Coffee Shop' dashboard, with no sign-in needed. The section's first row is the shop" \
       "right now: drinks served a minute, the queue, the baristas, the rush, the espresso" \
       "machine, whether Prometheus's last scrape through the proxy succeeded, and whether the agent is connected" \
@@ -731,24 +728,17 @@ cmd_tour() {
       "scrape through the proxy took. Nothing in the app had to change for Prometheus to get them. The 'Prometheus" \
       "Agents' link at the top opens the dashboard the project ships for its agents, which shows the embedded agent" \
       "like any other, so it needs no tooling of its own."
+    step "Start a rush, which triples the orders, and watch the queue on the coffee shop's status page and in" \
+      "Grafana. Open the two side by side before you press Enter: ${SCREENS_URL}#coffee-shop+grafana" -- rush
+    instruct "Once CoffeeQueueBacklog has fired, find the rest of the shop's story in the Scenario Reference:" \
+      "The alert fired on the queue the agent sent through the proxy, from the app's own registry, with the proxy" \
+      "and the agent untouched: the app's metrics report its trouble, as any app's do. baristas 8 drains the queue," \
+      "and break-machine fails the espresso drinks and fires CoffeeShopErrors, each a scenario of its own:" \
+      "${PAGE_URL}#scenario-reference"
+    put_back "end the rush" calm
   fi
 
-  if part 4 "The shop's customers order about one and a half drinks a second, which three baristas keep up" \
-    "with. Here a rush triples the orders, and you watch the queue grow, then drain once more baristas are on" \
-    "shift."; then
-    step "Start a rush, and watch the queue on the coffee shop's status page and in Grafana. Open the two side by" \
-      "side before you press Enter: ${SCREENS_URL}#coffee-shop+grafana" -- rush
-    step "Once the queue has passed 30 and CoffeeQueueBacklog has fired, put eight baristas on shift." -- baristas 8
-    put_back "end the rush, and send the extra baristas home" calm
-  fi
-
-  if part 5 "Every espresso drink needs the espresso machine. Here it breaks, so those orders fail, and the" \
-    "coffee shop's error rate fires an alert in Prometheus."; then
-    step "Break the espresso machine." -- break-machine
-    put_back "fix the machine, once CoffeeShopErrors has fired" fix-machine
-  fi
-
-  if part 6 "A rolling deploy starts the new version beside the old one, then stops the old. Each runs its own" \
+  if part 4 "A rolling deploy starts the new version beside the old one, then stops the old. Each runs its own" \
     "agent, which registers the same path. Here you deploy version 1.1 and watch the path move to it with no gap in" \
     "the metrics, roll the deploy back, as after a failure, and watch the path come back, then deploy to the end."; then
     step "Deploy version 1.1 beside 1.0, and watch the agents on the proxy dashboard's Agents view, beside the" \
@@ -765,7 +755,7 @@ cmd_tour() {
     put_back "put version 1.0 back, so the tour can be run again" rollback
   fi
 
-  if part 7 "When an embedded agent doesn't connect, or a path doesn't scrape, its admin endpoints show what" \
+  if part 5 "When an embedded agent doesn't connect, or a path doesn't scrape, its admin endpoints show what" \
     "it's doing. The coffee shop's environment turns them on with ADMIN_ENABLED, and its /debug page with" \
     "DEBUG_ENABLED, with nothing in its code."; then
     step "Call each of the agent's admin endpoints, and read its /debug page." -- debug
@@ -777,34 +767,26 @@ cmd_tour() {
       "same, though the environment overrides them."
   fi
 
-  if part 8 "A health check that restarted the app whenever the proxy was down would turn a proxy outage into an" \
+  if part 6 "A health check that restarted the app whenever the proxy was down would turn a proxy outage into an" \
     "app outage. The agent's /healthcheck reports the agent itself, not its connection, and the app never waits on" \
     "its agent. Here the proxy goes away: the shop keeps serving and stays healthy while its metrics stop, then" \
-    "resume on their own, and the agent's dashboard and /debug page show it losing the proxy and finding it" \
-    "again."; then
+    "resume on their own."; then
     step "Stop the proxy." -- proxy-stop
-    instruct "Open the Connection view of the agent's dashboard on its own: $AGENT_DASHBOARD_URL/connection" \
+    instruct "Open the agent's /healthcheck on its own: $AGENT_ADMIN_URL/healthcheck" \
       "The screens page is the proxy's, so while the proxy is down, a link into it can't load; the page you have" \
-      "open keeps working, and until the proxy is back, these steps give each screen's own address. Once the" \
-      "agent's first try to reconnect has failed, it reads failing, and under Proxy endpoints, proxy:50051 shows" \
-      "the error the last try got. A proxy that's down, a wrong port, a refused token, and a TLS mismatch each" \
-      "show there, which makes it the first place to look when an agent won't connect. On the Paths view, both" \
-      "paths read pending. The tab's title counts the failing connection as a problem, so a dashboard in a" \
-      "background tab still says so."
-    instruct "Open the agent's /debug page on its own: $AGENT_ADMIN_URL/debug" \
-      "Its AgentId is empty: the agent has lost its connection, and has no ID until the proxy gives it one" \
-      "again. ProxyHost is the proxy it keeps trying. Its /healthcheck still reads healthy, since it reports the" \
-      "agent's own state, not its connection: $AGENT_ADMIN_URL/healthcheck"
+      "open keeps working, and until the proxy is back, these steps give each screen's own address. /healthcheck" \
+      "still reads healthy, since it reports the agent's own state, not its connection, so a platform that checks it" \
+      "keeps the shop in service. On the agent's /debug page, the AgentId is empty: the agent has lost its" \
+      "connection, and has no ID until the proxy gives it one again. ProxyHost is the proxy it keeps trying:" \
+      "$AGENT_ADMIN_URL/debug"
+    instruct "See how an agent's dashboard reads a lost proxy in the basics demo's part 9." \
+      "The Connection view the output above points to, and the Activity view once the proxy is back, read the" \
+      "outage as any agent's do. The basics demo's part 9 walks through both:" \
+      "https://prometheus-proxy.com/basics-demo/#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy"
     step "Once CoffeeShopDown has fired, start the proxy again." -- proxy-start
-    instruct "Open the Activity view of the agent's dashboard: ${SCREENS_URL}#agent/activity" \
-      "Its newest lines, read from the bottom up, tell the outage in order: disconnected, when the proxy went," \
-      "connect failed, with the error, then connected and the two paths registered once the proxy was back. The" \
-      "agent logs each of these too, but the feed keeps them together, in order. Check Problems only, and the" \
-      "connect failed lines are all that's left. The /debug page's AgentId is back too, the one the proxy gave the" \
-      "agent when it reconnected: ${SCREENS_URL}#debug"
   fi
 
-  if part 9 "The coffee shop and the proxy hold a token and TLS certificates, and neither reads them from a" \
+  if part 7 "The coffee shop and the proxy hold a token and TLS certificates, and neither reads them from a" \
     "file: the setup a platform that passes secrets as environment variables needs."; then
     step "Show where the coffee shop and the proxy get their secrets." -- secrets
     instruct "Read the website's Cloud Platforms page: https://prometheus-proxy.com/cloud-platforms/" \

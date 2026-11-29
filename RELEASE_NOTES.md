@@ -316,6 +316,12 @@ its own that holds them all, with Prometheus and Grafana.
 - **The Ktor demo's deploy shows the takeover and the reclaim.** `./demo.sh deploy` now leaves version 1.0 running
   beside 1.1, so its agent's dashboard shows the paths taken over; `./demo.sh finish-deploy` stops 1.0, and
   `./demo.sh rollback` during a deploy removes 1.1, and 1.0's agent takes the paths back.
+- **The Kubernetes demo runs mutual TLS.** `make up` makes a CA and certificates for the proxy and the agent, and both
+  charts use them, so the agent's token no longer crosses in plaintext. A new tour part shows the proxy refusing an
+  agent that has the token but no client certificate.
+- **The demo tours repeat less.** The basics and Ktor demos walk through the agent's dashboard in full, and the other
+  demos' tours point to them rather than repeat it. The Ktor tour runs one rush in its Grafana part, in place of two
+  parts about the coffee shop, and is down to seven parts.
 
 ## 4.7.0
 

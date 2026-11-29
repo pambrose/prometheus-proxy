@@ -282,7 +282,9 @@ The environment variables point the proxy at the files under `/app/certs`.
 The agent needs a `Secret` of its own, in its own namespace: the CA that signed the proxy's certificate,
 plus a client certificate and key for mutual TLS, given in the same three variables. Each chart's `tls`
 values (`tls.secretName` and the file names in it) set this up from such a `Secret`. See
-[TLS Setup](security/tls.md) for the full configuration, including mutual authentication.
+[TLS Setup](security/tls.md) for the full configuration, including mutual authentication. The
+[Kubernetes Demo](kubernetes-demo.md#mutual-tls-refuses-an-agent-without-a-certificate) runs both charts with mutual
+TLS, from Secrets it makes with `openssl`, and shows the proxy refusing an agent without a client certificate.
 
 ## Health Probes & Resources
 

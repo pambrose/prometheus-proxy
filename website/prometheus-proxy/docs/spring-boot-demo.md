@@ -152,7 +152,7 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 | 1. A Spring Boot app with the agent embedded | The starter runs the agent from properties in `application.yml`, and logs its secrets only as set | Embedding the agent takes configuration, not code |
 | 2. The app's metrics, read in-process, through the proxy | No `/actuator/prometheus`: the agent reads the app's registry, and Prometheus scrapes it through the proxy | There's no metrics endpoint to secure |
 | 3. [What Spring Boot's dependency management picked](#spring-boots-versions-of-the-agents-libraries) | The versions of the agent's libraries Spring Boot picked, against the agent's own, and how to pin one | You can see what the agent runs with in your app, and fix a conflict |
-| 4. [The proxy goes away, and the roastery stays healthy](#the-agents-dashboard) | With the proxy gone, Actuator reports the agent UNKNOWN and the app UP, and the agent's dashboard says why | A proxy outage never takes the app out of service |
+| 4. [The proxy goes away, and the roastery stays healthy](#the-agents-dashboard) | With the proxy gone, Actuator reports the agent UNKNOWN and the app UP | A proxy outage never takes the app out of service |
 | 5. [A graceful shutdown takes the agent down first](#a-graceful-shutdown) | On SIGTERM, the agent stops before Tomcat's graceful shutdown begins | No scrape lands on a half-stopped app during a deploy |
 
 ## Spring Boot's Versions of the Agent's Libraries
@@ -191,19 +191,16 @@ services:
 It has no password here, so the agent warns at startup, in the roastery's log, that it listens on all interfaces
 without a login; the demo publishes its port on `127.0.0.1` only.
 
-Its Paths view lists `/roastery_metrics`, registered, with the recent scrapes the proxy asked for. Select it, and
-**Scrape now**, the circular arrow after the path's name, has the agent read the roastery's registry at once. The
-Activity view lists what has happened to the agent, newest first, the Connection view its proxy endpoint, and the
-Settings view the settings it resolved.
+Its views are every agent's, which the [Ktor Demo](ktor-demo.md#the-agents-own-dashboard) walks through: each path's
+recent scrapes and Scrape now, its connection, its settings, and its activity.
 
 A platform takes an app out of service, or restarts it, when its health check fails, so a proxy outage mustn't fail the
 roastery's. `./demo.sh proxy-stop` stops the proxy, and the proxy's dashboard and screens page with it, but the agent's
 dashboard still answers, in a screens page you have open or at its own address,
-<http://localhost:8495/dashboard/connection>. Its Connection view turns failing, with the error the agent got connecting
-to the proxy, and its Activity view adds disconnected and connect failed. Scrape now still reads the roastery's metrics,
-since it doesn't need the proxy. `./demo.sh health` then shows the agent's component UNKNOWN, not DOWN, and the
-roastery's own health UP, so a platform that checks it keeps the roastery in service. `./demo.sh proxy-start` brings the
-proxy back: the agent connects within a few seconds and registers its path again, and its component is UP again.
+<http://localhost:8495/dashboard/connection>, and its Connection view turns failing, with the error the agent got
+connecting to the proxy. `./demo.sh health` then shows the agent's component UNKNOWN, not DOWN, and the roastery's own
+health UP, so a platform that checks it keeps the roastery in service. `./demo.sh proxy-start` brings the proxy back:
+the agent connects within a few seconds and registers its path again, and its component is UP again.
 
 ## A Graceful Shutdown
 

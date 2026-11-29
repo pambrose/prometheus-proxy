@@ -42,6 +42,9 @@ MIN_KIND_VERSION=0.33.0
 # The services `make up` deploys (k8s/services.yaml); part 3 adds search (k8s/search.yaml).
 SERVICES=(orders payments shipping)
 
+# Where make up keeps the certificates for the agent's mutual TLS with the proxy (ensure_tls); git ignores build/.
+TLS_DIR="$DEMO_DIR/build/tls"
+
 # The host port a pp-monitoring NodePort is published on, from the node container's port mappings, or nothing, as
 # when the cluster isn't there.
 published_port() {
@@ -150,6 +153,8 @@ Scenarios:
   delete-agent-pod         Delete the agent's pod; its Deployment starts another
   change-config            Upgrade the agent chart with a changed main config, which replaces the agent's pod
   restore-config           Upgrade it with the original config again
+  agent-without-cert       Start a second agent with the token but no client certificate, which the proxy refuses
+  agent-without-cert-stop  Remove it
 
 Services: ${SERVICES[*]} (search after add-service)
 EOF
@@ -200,6 +205,7 @@ check_tools() {
   need helm "install Helm 3 or 4: https://helm.sh/docs/intro/install/"
   # Without curl, the wait for each service would retry until its deadline and then blame the service.
   need curl "install curl; the demo uses it to wait for each service to answer"
+  need openssl "install OpenSSL or LibreSSL; the demo makes the certificates for the agent's mutual TLS with it"
   kind_version="$(kind version | sed -nE 's/^kind v([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')"
   [[ -n "$kind_version" ]] || die "can't read kind's version from '$(kind version)'"
   version_at_least "$kind_version" "$MIN_KIND_VERSION" ||
@@ -294,22 +300,24 @@ build_images() {
   done
 }
 
-# Creates or updates a ConfigMap from files; succeeds only if an existing one changed, so its users can be restarted:
-# a pod doesn't rerun a script, or reread a config, that changed under it.
-# apply_configmap <kubectl...> -- <namespace> <name> <file>...
-apply_configmap() {
+# Creates or updates a ConfigMap or a Secret from files, each a path or key=path; succeeds only if an existing one
+# changed, so its users can be restarted: a pod doesn't rerun a script, or reread a config or a certificate, that
+# changed under it. apply_files <kubectl...> -- <configmap|secret> <namespace> <name> <file>...
+apply_files() {
   local -a kc=()
-  local namespace name result file
+  local kind namespace name result file
   while [[ "$1" != -- ]]; do
     kc+=("$1")
     shift
   done
   shift
-  namespace="$1" name="$2"
-  shift 2
+  kind="$1" namespace="$2" name="$3"
+  shift 3
+  local -a create=(create "$kind")
+  [[ "$kind" == secret ]] && create+=(generic)
   local -a from=()
   for file in "$@"; do from+=("--from-file=$file"); done
-  result="$("${kc[@]}" -n "$namespace" create configmap "$name" "${from[@]}" --dry-run=client -o yaml |
+  result="$("${kc[@]}" -n "$namespace" "${create[@]}" "$name" "${from[@]}" --dry-run=client -o yaml |
     "${kc[@]}" apply -f -)"
   [[ "$result" == *" configured" ]]
 }
@@ -328,6 +336,66 @@ ensure_token() {
       kubectl --context "$kc" -n monitoring create secret generic agent-token --from-file=token=/dev/stdin \
         --dry-run=client -o yaml | kubectl --context "$kc" apply -f - >/dev/null
   done
+}
+
+# The address of pp-monitoring's node on Docker's kind network, which every kind node is on: the agent dials the
+# proxy's gRPC NodePort there, so it's also the address the proxy's certificate is issued to.
+monitoring_node_ip() {
+  docker inspect -f '{{with index .NetworkSettings.Networks "kind"}}{{.IPAddress}}{{end}}' "$MONITORING-control-plane"
+}
+
+# Signs a certificate with the demo's CA, for a new key: build/tls/<name>.pem and <name>-key.pem.
+# issue_cert <name> <common name> <extension>...
+issue_cert() {
+  local name="$1" cn="$2"
+  shift 2
+  if ! openssl req -new -newkey rsa:2048 -nodes -keyout "$TLS_DIR/$name-key.pem" -out "$TLS_DIR/$name.csr" \
+    -subj "/CN=$cn" 2>/dev/null ||
+    ! openssl x509 -req -in "$TLS_DIR/$name.csr" -CA "$TLS_DIR/ca.pem" -CAkey "$TLS_DIR/ca-key.pem" -days 825 \
+      -set_serial "0x$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" -extfile <(printf '%s\n' "$@") \
+      -out "$TLS_DIR/$name.pem" 2>/dev/null; then
+    die "openssl couldn't issue the $name certificate in $TLS_DIR"
+  fi
+  rm -f "$TLS_DIR/$name.csr"
+}
+
+# Mutual TLS between the agent and the proxy, each presenting a certificate the demo's CA signed: the CA, the proxy's
+# certificate for its node's address, and the agent's client certificate, written to build/tls once, and put in a
+# Secret in each cluster, proxy-tls in pp-monitoring and agent-tls in pp-target, which values/proxy.yaml and
+# values/agent.yaml name. The proxy's certificate is issued again when its node's address changes, as when the cluster
+# is created again. Each side reads its certificates only at startup, so a Secret that changed restarts its pod, after
+# its chart's upgrade (PROXY_TLS_CHANGED, AGENT_TLS_CHANGED). ensure_tls <the pp-monitoring node's address>
+PROXY_TLS_CHANGED=0
+AGENT_TLS_CHANGED=0
+ensure_tls() {
+  local node_ip="$1"
+  mkdir -p "$TLS_DIR"
+  if [[ ! -s "$TLS_DIR/ca.pem" || ! -s "$TLS_DIR/ca-key.pem" ]]; then
+    bold "Creating a certificate authority, and certificates for the proxy and the agent, in build/tls"
+    rm -f "$TLS_DIR"/*.pem
+    if ! openssl req -new -newkey rsa:2048 -nodes -keyout "$TLS_DIR/ca-key.pem" -out "$TLS_DIR/ca.csr" \
+      -subj "/CN=Prometheus Proxy Kubernetes demo CA" 2>/dev/null ||
+      ! openssl x509 -req -in "$TLS_DIR/ca.csr" -signkey "$TLS_DIR/ca-key.pem" -days 825 -out "$TLS_DIR/ca.pem" \
+        -extfile <(printf '%s\n' "basicConstraints=critical,CA:TRUE" "keyUsage=critical,keyCertSign,cRLSign") \
+        2>/dev/null; then
+      die "openssl couldn't create the demo's certificate authority in $TLS_DIR"
+    fi
+    rm -f "$TLS_DIR/ca.csr"
+  fi
+  if ! openssl x509 -in "$TLS_DIR/proxy.pem" -noout -text 2>/dev/null |
+    grep -Eq "IP Address:${node_ip//./\\.}([^0-9]|\$)"; then
+    issue_cert proxy prometheus-proxy "subjectAltName=IP:$node_ip" "extendedKeyUsage=serverAuth"
+  fi
+  [[ -s "$TLS_DIR/agent.pem" && -s "$TLS_DIR/agent-key.pem" ]] ||
+    issue_cert agent prometheus-agent "extendedKeyUsage=clientAuth"
+  if apply_files "${MK[@]}" -- secret monitoring proxy-tls "cert.pem=$TLS_DIR/proxy.pem" \
+    "key.pem=$TLS_DIR/proxy-key.pem" "ca.pem=$TLS_DIR/ca.pem"; then
+    PROXY_TLS_CHANGED=1
+  fi
+  if apply_files "${TK[@]}" -- secret monitoring agent-tls "cert.pem=$TLS_DIR/agent.pem" \
+    "key.pem=$TLS_DIR/agent-key.pem" "ca.pem=$TLS_DIR/ca.pem"; then
+    AGENT_TLS_CHANGED=1
+  fi
 }
 
 wait_for() {
@@ -469,22 +537,22 @@ shell_word() {
 
 install_monitoring() {
   bold "Installing Prometheus and the proxy chart in $MONITORING"
-  if apply_configmap "${MK[@]}" -- monitoring prometheus-config "$DEMO_DIR/prometheus/prometheus.yml"; then
+  if apply_files "${MK[@]}" -- configmap monitoring prometheus-config "$DEMO_DIR/prometheus/prometheus.yml"; then
     # Prometheus doesn't notice a changed config file on its own.
     "${MK[@]}" -n monitoring rollout restart deployment/prometheus >/dev/null
   fi
   run_helm "${MH[@]}" upgrade --install prometheus-proxy "$REPO_DIR/charts/prometheus-proxy" \
     -f "$DEMO_DIR/values/proxy.yaml" --set-file "config=$DEMO_DIR/config/proxy.conf" "${PROXY_IMAGE_VALUES[@]}" \
     "${PROXY_ENV_VALUES[@]}" --wait --timeout 5m
+  if ((PROXY_TLS_CHANGED)); then
+    "${MK[@]}" -n monitoring rollout restart deployment/prometheus-proxy >/dev/null
+    "${MK[@]}" -n monitoring rollout status deployment/prometheus-proxy --timeout 180s >/dev/null
+  fi
   "${MK[@]}" -n monitoring rollout status deployment/prometheus --timeout 180s >/dev/null
 }
 
 install_target() {
-  local node_ip node_port service
-  # The agent dials the proxy's gRPC NodePort on pp-monitoring's node, at its address on Docker's kind network, which
-  # every kind node is on.
-  node_ip="$(docker inspect -f '{{with index .NetworkSettings.Networks "kind"}}{{.IPAddress}}{{end}}' \
-    "$MONITORING-control-plane")"
+  local node_ip="$1" node_port service
   node_port="$("${MK[@]}" -n monitoring get service prometheus-proxy-agents -o jsonpath='{.spec.ports[0].nodePort}')"
   [[ -n "$node_ip" && -n "$node_port" ]] || die "can't find the proxy's gRPC NodePort on $MONITORING"
 
@@ -492,10 +560,10 @@ install_target() {
   if ! "${TK[@]}" -n monitoring get configmap agent-targets >/dev/null 2>&1; then
     "${TK[@]}" create -f "$DEMO_DIR/k8s/agent-targets.yaml" >/dev/null
   fi
-  if apply_configmap "${TK[@]}" -- monitoring targets-sync-script "$DEMO_DIR/sync/targets_sync.py"; then
+  if apply_files "${TK[@]}" -- configmap monitoring targets-sync-script "$DEMO_DIR/sync/targets_sync.py"; then
     "${TK[@]}" -n monitoring rollout restart deployment/targets-sync >/dev/null
   fi
-  if apply_configmap "${TK[@]}" -- apps services-app "$DEMO_DIR/app/services_app.py"; then
+  if apply_files "${TK[@]}" -- configmap apps services-app "$DEMO_DIR/app/services_app.py"; then
     "${TK[@]}" -n apps rollout restart deployment >/dev/null
   fi
   "${TK[@]}" apply -f "$DEMO_DIR/k8s/services.yaml" >/dev/null
@@ -503,6 +571,10 @@ install_target() {
     -f "$DEMO_DIR/values/agent.yaml" --set-file "config=$DEMO_DIR/config/agent.conf" \
     --set "proxy.hostname=$node_ip:$node_port" "${AGENT_IMAGE_VALUES[@]}" \
     --wait --timeout 5m
+  if ((AGENT_TLS_CHANGED)); then
+    "${TK[@]}" -n monitoring rollout restart deployment/prometheus-agent >/dev/null
+    "${TK[@]}" -n monitoring rollout status deployment/prometheus-agent --timeout 180s >/dev/null
+  fi
   "${TK[@]}" -n monitoring rollout status deployment/targets-sync --timeout 180s >/dev/null
   for service in "${SERVICES[@]}"; do
     "${TK[@]}" -n apps rollout status "deployment/$service" --timeout 180s >/dev/null
@@ -580,13 +652,17 @@ start_demo() {
     kind load docker-image "$AGENT_IMAGE" --name "$TARGET"
   fi
 
-  # Each cluster's own objects first: their namespaces hold the token's Secrets. Prometheus and targets-sync wait for
-  # the ConfigMaps install_monitoring and install_target create.
+  # Each cluster's own objects first: their namespaces hold the token's and the certificates' Secrets. Prometheus and
+  # targets-sync wait for the ConfigMaps install_monitoring and install_target create.
   "${MK[@]}" apply -f "$DEMO_DIR/k8s/monitoring.yaml" >/dev/null
   "${TK[@]}" apply -f "$DEMO_DIR/k8s/target.yaml" >/dev/null
+  local node_ip
+  node_ip="$(monitoring_node_ip)"
+  [[ -n "$node_ip" ]] || die "can't find $MONITORING's node address on Docker's kind network"
   ensure_token
+  ensure_tls "$node_ip"
   install_monitoring
-  install_target
+  install_target "$node_ip"
 
   wait_for "$SCREENS_URL" "The proxy's screens page"
   wait_for "$PROMETHEUS_URL/-/ready" "Prometheus"
@@ -607,6 +683,7 @@ cmd_down() {
       kind delete cluster --name "$name"
     fi
   done
+  rm -rf "${TLS_DIR:?}"
 }
 
 cmd_status() {
@@ -857,6 +934,109 @@ cmd_restore_config() {
   fi
 }
 
+# The Pod agent-without-cert starts: the real agent's image, config, and token, and the CA that signed the proxy's
+# certificate, the one file it mounts from agent-tls, with no client certificate. It has none of the chart's labels,
+# so agent_pods never counts it. agent_without_cert_pod <image> <pull policy> <proxy address>
+agent_without_cert_pod() {
+  cat <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: agent-without-cert
+  namespace: monitoring
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: agent
+      image: $1
+      imagePullPolicy: $2
+      env:
+        - name: AGENT_NAME
+          value: agent-without-cert
+        - name: PROXY_HOSTNAME
+          value: "$3"
+        - name: AGENT_CONFIG
+          value: /app/config/agent.conf
+        - name: AGENT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: agent-token
+              key: token
+        - name: TRUST_CERT_COLLECTION_FILE_PATH
+          value: /app/certs/ca.pem
+      volumeMounts:
+        - name: config
+          mountPath: /app/config
+          readOnly: true
+        - name: certs
+          mountPath: /app/certs
+          readOnly: true
+  volumes:
+    - name: config
+      configMap:
+        name: prometheus-agent
+    - name: certs
+      secret:
+        secretName: agent-tls
+        items:
+          - key: ca.pem
+            path: ca.pem
+EOF
+}
+
+# A second agent beside the real one, which trusts the proxy's certificate but has none of its own to show, so the
+# proxy refuses its connection during the TLS handshake, before it reads any of the agent's calls or its token.
+cmd_agent_without_cert() {
+  local container='{.spec.template.spec.containers[0]' image policy hostname deadline refusal
+  local -a deployment=("${TK[@]}" -n monitoring get deployment prometheus-agent -o)
+  if "${TK[@]}" -n monitoring get pod agent-without-cert >/dev/null 2>&1; then
+    echo "  agent-without-cert is running already; $0 agent-without-cert-stop removes it."
+    return
+  fi
+  image="$("${deployment[@]}" "jsonpath=$container.image}" 2>/dev/null)" ||
+    die "the agent isn't installed in $TARGET; start the demo with '$MAKE_NAME up'"
+  policy="$("${deployment[@]}" "jsonpath=$container.imagePullPolicy}")"
+  hostname="$("${deployment[@]}" "jsonpath=$container.env[?(@.name==\"PROXY_HOSTNAME\")].value}")"
+  bold "Starting agent-without-cert in $TARGET: the agent's image, config, and token, and the CA from agent-tls," \
+    "but no client certificate"
+  printf '\033[36m$ %s\033[0m\n' "kubectl --context kind-$TARGET apply -f -   # the Pod, from agent_without_cert_pod"
+  agent_without_cert_pod "$image" "$policy" "$hostname" | "${TK[@]}" apply -f - >/dev/null
+  "${TK[@]}" -n monitoring wait --for=condition=Ready pod/agent-without-cert --timeout=120s >/dev/null ||
+    die "agent-without-cert didn't start; see 'kubectl --context kind-$TARGET -n monitoring describe pod" \
+      "agent-without-cert'"
+  deadline=$((SECONDS + 60))
+  until refusal="$("${TK[@]}" -n monitoring logs agent-without-cert 2>/dev/null |
+    grep -E 'Cannot connect to proxy|CERTIFICATE_REQUIRED' | head -2)" && [[ "$refusal" == *CERTIFICATE_REQUIRED* ]]; do
+    ((SECONDS < deadline)) || die "agent-without-cert logged no refusal within 60s; see" \
+      "'kubectl --context kind-$TARGET -n monitoring logs agent-without-cert'"
+    sleep 1
+  done
+  bold "What agent-without-cert logged, its first try to connect, and why it failed:"
+  sed -E -e 's/ \[Agent agent-without-cert\]$//' -e 's/^Caused by: [^:]*: /  Caused by: /' <<<"$refusal"
+  how_it_works "This applies a Pod, agent-without-cert, beside the agent's, with the agent's image and config, its" \
+    "token from agent-token, and only ca.pem from agent-tls: the CA that signed the proxy's certificate, so the" \
+    "agent trusts the proxy, but not the agent's own certificate and key. The proxy's caFile, in values/proxy.yaml," \
+    "makes it ask every agent for a client certificate signed by that CA, and end the handshake of one that has" \
+    "none, before it reads any gRPC call, so it never reads the token."
+  watch_for
+  point "The agent tried TLS without mutual auth, and the proxy ended the handshake with a certificate_required" \
+    "alert, TLSV1_ALERT_CERTIFICATE_REQUIRED. The agent tries again every 3 seconds, logging only that it" \
+    "disconnected."
+  point "The proxy dashboard still lists one agent, the chart's, and its Activity view shows nothing of" \
+    "agent-without-cert: the proxy refused a TLS connection, and never saw an agent: ${SCREENS_URL}#proxy"
+  point "The real agent's pod mounts all of agent-tls, and connects with its client certificate, as" \
+    "'$0 logs' shows: Connected to proxy at $hostname using TLS with mutual auth."
+  follow_up "To remove it, run" "$0 agent-without-cert-stop"
+}
+
+cmd_agent_without_cert_stop() {
+  if ! "${TK[@]}" -n monitoring get pod agent-without-cert >/dev/null 2>&1; then
+    echo "  agent-without-cert isn't running."
+    return
+  fi
+  show kubectl --context "kind-$TARGET" -n monitoring delete pod agent-without-cert
+}
+
 # The tour: the presenter's script (README.md), one part at a time. It numbers each part's steps, and waits for Enter
 # after each one, and before it runs a scenario.
 TOUR_FROM=1
@@ -999,10 +1179,11 @@ check_tour_from() {
 # Each part's title, after about how many minutes it takes to show.
 TOUR_PARTS=(
   "3 Two clusters, no inbound access"
-  "3 The agent's own dashboard"
+  "2 The agent's own dashboard"
   "3 Annotate a Service, and Prometheus scrapes it"
   "3 Kubernetes replaces a deleted agent pod"
   "3 A config change and a targets change"
+  "3 Mutual TLS refuses an agent without a certificate"
 )
 
 # The tour's last words: how to start it again, the other demos, in the order the docs site's Demos page gives them,
@@ -1071,10 +1252,12 @@ cmd_tour() {
       "make up ran helm upgrade --install for each chart, and printed the command: the proxy chart in" \
       "$MONITORING with values/proxy.yaml and config/proxy.conf, and the agent chart in $TARGET with" \
       "values/agent.yaml, config/agent.conf, and the proxy's address. values/proxy.yaml turns on the dashboard," \
-      "and makes the proxy's gRPC port a NodePort, the chart's agentService, for the agent in the other cluster." \
-      "values/agent.yaml gives the agent its token from a Secret, its targets from a ConfigMap, and its pod's name." \
-      "On a cloud cluster, agentService would be a LoadBalancer, with TLS. The Helm Installs, on the demo's page," \
-      "gives both commands: ${PAGE_URL}#the-helm-installs"
+      "makes the proxy's gRPC port a NodePort, the chart's agentService, for the agent in the other cluster, and" \
+      "requires mutual TLS on it, from the proxy-tls Secret. values/agent.yaml gives the agent its token from a" \
+      "Secret, its client certificate from agent-tls, its targets from a ConfigMap, and its pod's name. make up made" \
+      "the certificates with openssl, in build/tls, and part 6 shows what mutual TLS refuses. On a cloud cluster," \
+      "agentService would be a LoadBalancer. The Helm Installs, on the demo's page, gives both commands:" \
+      "${PAGE_URL}#the-helm-installs"
     instruct "Open the demo's screens, on the proxy dashboard: ${SCREENS_URL}#proxy" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's" \
       "dashboard, the agent's, whose tab stays red until part 2 forwards it, and Prometheus. The steps from here" \
@@ -1086,34 +1269,24 @@ cmd_tour() {
   fi
 
   if part 2 "The proxy dashboard shows what the proxy sees. The agent's own dashboard shows its side of the" \
-    "firewall: its connection, each path's registration and recent scrapes, and its discovery. $TARGET exposes" \
-    "nothing, and the agent chart leaves the dashboard off the agent's Service, so here you reach it as the chart's" \
-    "notes tell an operator to, with kubectl port-forward, and keep it open for the parts that follow."; then
+    "firewall. $TARGET exposes nothing, and the agent chart leaves the dashboard off the agent's Service, so here" \
+    "you reach it as the chart's notes tell an operator to, with kubectl port-forward, and keep it open for the parts" \
+    "that follow."; then
     instruct "In a second terminal, in demos/kubernetes, run ./demo.sh agent-dashboard" \
       "It runs kubectl port-forward, which carries localhost:$AGENT_DASHBOARD_PORT through $TARGET's API server to" \
       "port 8095 in the agent's pod, and listens on localhost only. Nothing new is exposed: only someone kubectl" \
       "lets into $TARGET can reach the dashboard. values/agent.yaml turns it on, with the chart's dashboard.enabled."
-    instruct "Open the agent's dashboard: ${SCREENS_URL}#agent" \
+    instruct "Open the agent's dashboard, select /orders_metrics, and press Scrape now: ${SCREENS_URL}#agent" \
       "Its tab in the screens page turned green once the forward began. The Paths view lists the agent's four" \
       "paths, each registered with the proxy: agent_metrics, static, from its config, and the three services," \
-      "discovered, with the cluster-local URLs the agent scrapes. The dots beside each are its recent scrapes, one" \
-      "for each scrape Prometheus sent through the proxy, green for a success."
-    instruct "Select /orders_metrics, then press Scrape now." \
-      "Recent scrapes lists the path's last scrapes as the agent saw them: when each ran, the target's status, how" \
-      "long the fetch took, and the body's size. Scrape now has the agent fetch the target at once, and shows the" \
-      "result above the list: its status, its metric families and samples, and the start of the body. The agent" \
-      "fetched it from inside $TARGET, the only place its address resolves:" \
-      "http://orders.apps.svc.cluster.local:8000/metrics"
-    instruct "Open the Connection view: ${SCREENS_URL}#agent/connection" \
-      "The agent is connected to the proxy's NodePort on $MONITORING's node, under its pod's name. Under Discovery" \
-      "is the file the chart mounts from the agent-targets ConfigMap, /app/discovery/targets.conf, read every 5" \
-      "seconds, with three entries and its last read ok. The Settings view, the last tab, shows what the agent" \
-      "resolved from config/agent.conf, such as its 3-second scrape timeout: ${SCREENS_URL}#agent/settings"
-    instruct "Open the Activity view: ${SCREENS_URL}#agent/activity" \
-      "It lists what the agent did since its pod started, newest first. From the bottom: it connected to the proxy," \
-      "then registered its static path, and its three discovered ones on a line of their own. Each line is in the" \
-      "agent's log too, but the log stays behind the firewall and scrolls away. The agent keeps the list in" \
-      "memory, so each new pod starts its own."
+      "discovered, with the cluster-local URLs the agent scrapes. Scrape now has the agent fetch" \
+      "http://orders.apps.svc.cluster.local:8000/metrics at once, from inside $TARGET, the only place that address" \
+      "resolves, and shows what came back. Its Connection view also shows the discovery file the chart mounts from" \
+      "the agent-targets ConfigMap, which part 3 changes: ${SCREENS_URL}#agent/connection"
+    instruct "See the dashboard's other views in the Ktor demo's part 2." \
+      "Every agent's dashboard has the same views: each path's recent scrapes, its Connection, Settings, and" \
+      "Activity. The Ktor demo's part 2 walks through them, and the basics demo's part 9 shows how they read when" \
+      "the proxy goes away: https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard"
   fi
 
   if part 3 "targets-sync, a small controller in this demo, watches the Services in the apps namespace and writes" \
@@ -1146,6 +1319,20 @@ cmd_tour() {
       restore-config
   fi
 
+  if part 6 "The agent and the proxy authenticate each other with mutual TLS: each presents a certificate signed" \
+    "by the demo's CA, which make up created. The token crosses only inside TLS, and is no longer enough on its" \
+    "own. Here an agent with the token but no certificate of its own tries to connect."; then
+    step "Start a second agent beside the real one, with its token and the CA that signed the proxy's certificate," \
+      "but no client certificate." -- agent-without-cert
+    instruct "Read the proxy's certificate: openssl x509 -in build/tls/proxy.pem -noout -text" \
+      "Run it in demos/kubernetes. make up issued it with the demo's CA, build/tls/ca.pem, to the address the agent dials, the $MONITORING" \
+      "node's, under Subject Alternative Name, which is how the agent checks it's talking to the proxy. The agent's," \
+      "agent.pem, is issued for client authentication. Both go into the clusters as Secrets, proxy-tls and" \
+      "agent-tls; on a cluster of your own, they'd come from your CA, or from cert-manager. The website's TLS Setup" \
+      "page covers making them: https://prometheus-proxy.com/security/tls/#creating-certificates"
+    put_back "remove the agent without a certificate" agent-without-cert-stop
+  fi
+
   wait_after_output "Press Enter to finish the tour"
   blank_line
   tour_ending kubernetes
@@ -1169,6 +1356,8 @@ main() {
   delete-agent-pod) cmd_delete_agent_pod ;;
   change-config) cmd_change_config ;;
   restore-config) cmd_restore_config ;;
+  agent-without-cert) cmd_agent_without_cert ;;
+  agent-without-cert-stop) cmd_agent_without_cert_stop ;;
   "" | help | -h | --help) usage ;;
   *)
     usage >&2
