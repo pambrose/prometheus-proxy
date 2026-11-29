@@ -50,9 +50,13 @@ import kotlin.time.Instant
  * A launch's entry outlives its agent: it is kept, disconnected, while a viewer has its page open, and for
  * [KEEP] after the last viewer left, at most [MAX_DISCONNECTED] of them, the oldest dropped first. Entries are swept
  * by `register`, `removed`, `viewers`, `tabs`, and `page`, so no timer runs. An evicted entry of a non-empty identity
- * leaves a tombstone for [KEEP], at most [MAX_TOMBSTONES] of them, so another identity can't take its launch by pushing
- * it out. An entry's identity is pinned for its whole life, so a
- * launch ID can't be taken over by an agent of another identity, as long as the entry is kept.
+ * leaves a tombstone for [KEEP], at most [MAX_TOMBSTONES_PER_IDENTITY] for each identity, the identity's own oldest
+ * dropped first, so no other identity can take its launch by pushing it out. An entry's identity is pinned for its
+ * whole life, so a launch ID can't be taken over by an agent of another identity, as long as the entry or its
+ * tombstone is kept.
+ *
+ * The relay is up while the agent has a current request channel ([openRequests]) and a current update generation
+ * ([openUpdates]), and neither has ended.
  *
  * @param maxFieldLength the longest an agent-supplied string is kept
  * @param maxPaths the most paths a copy holds
@@ -87,7 +91,7 @@ internal class AgentRelayRegistry(
     var agentId: String?,
     var idleSince: Instant,
   ) {
-    var relayUp = false
+    var updatesUp = false
     var requests: Channel<DashboardRequest>? = null
     var copy: RelayCopy? = null
     var sockets = 0
@@ -95,6 +99,8 @@ internal class AgentRelayRegistry(
     var version = 0L
 
     val connected: Boolean get() = agentId != null
+
+    val relayUp: Boolean get() = requests != null && updatesUp
   }
 
   private class Tombstone(
@@ -196,9 +202,10 @@ internal class AgentRelayRegistry(
       synchronized(lock) {
         byAgent[agentId]?.let { entry ->
           entry.requests?.close()
+          // What was asked of the old channel is never answered.
+          failPending(agentId, fx, "The agent's dashboard relay restarted")
           val fresh = Channel<DashboardRequest>(REQUEST_CAPACITY)
           entry.requests = fresh
-          entry.relayUp = true
           if (entry.sockets > 0) fresh.trySend(WATCH)
           bump(entry, fx)
           fresh
@@ -209,10 +216,22 @@ internal class AgentRelayRegistry(
   }
 
   /** A new generation of [agentId]'s update stream; an older stream's updates are refused from now on. */
-  fun openUpdates(agentId: String): Long =
-    synchronized(lock) {
-      (++lastGeneration).also { generations[agentId] = it }
-    }
+  fun openUpdates(agentId: String): Long {
+    val fx = Effects()
+    val generation =
+      synchronized(lock) {
+        // An agent not registered gets a generation nothing is applied under, and none is kept.
+        byAgent[agentId]?.let { entry ->
+          (++lastGeneration).also {
+            generations[agentId] = it
+            entry.updatesUp = true
+            bump(entry, fx)
+          }
+        } ?: 0L
+      }
+    flush(fx)
+    return generation
+  }
 
   /**
    * Applies what [agentId]'s update stream of [generation] sent: a Scrape now's reply to the one waiting for it, or a
@@ -249,10 +268,9 @@ internal class AgentRelayRegistry(
     val fx = Effects()
     synchronized(lock) {
       byAgent[agentId]?.takeIf { it.requests === requests }?.also {
-        it.relayUp = false
         it.requests?.close()
         it.requests = null
-        failPending(agentId, fx)
+        failPending(agentId, fx, "The agent's dashboard relay ended")
         bump(it, fx)
       }
     }
@@ -266,8 +284,8 @@ internal class AgentRelayRegistry(
   ) {
     val fx = Effects()
     synchronized(lock) {
-      byAgent[agentId]?.takeIf { generations[agentId] == generation && it.relayUp }?.also {
-        it.relayUp = false
+      byAgent[agentId]?.takeIf { generations[agentId] == generation && it.updatesUp }?.also {
+        it.updatesUp = false
         bump(it, fx)
       }
     }
@@ -379,7 +397,8 @@ internal class AgentRelayRegistry(
     val agentId = entry.agentId ?: return
     byAgent.remove(agentId)
     entry.agentId = null
-    entry.relayUp = false
+    entry.updatesUp = false
+    generations.remove(agentId)
     entry.requests?.close()
     entry.requests = null
     entry.idleSince = clock.now()
@@ -390,12 +409,13 @@ internal class AgentRelayRegistry(
   private fun failPending(
     agentId: String,
     fx: Effects,
+    reason: String = "The agent disconnected",
   ) {
     pending.entries.removeAll { (_, waiting) ->
       (waiting.agentId == agentId).also {
-        if (it)
-          fx.done +=
-          waiting.reply to ScrapeNowResult.Refused(HttpStatusCode.ServiceUnavailable, "The agent disconnected")
+        if (it) {
+          fx.done += waiting.reply to ScrapeNowResult.Refused(HttpStatusCode.ServiceUnavailable, reason)
+        }
       }
     }
   }
@@ -450,8 +470,10 @@ internal class AgentRelayRegistry(
     fx: Effects,
   ): Boolean {
     pending[reply.requestId]?.takeIf { it.agentId == agentId }?.also {
+      // The result first, so one that throws leaves the waiter to its timeout with nothing half done.
+      val result = resultOf(reply)
       pending.remove(reply.requestId)
-      fx.done += it.reply to resultOf(reply)
+      fx.done += it.reply to result
     }
     return true
   }
@@ -477,7 +499,7 @@ internal class AgentRelayRegistry(
     val entry = byLaunch[launch]
     val requests = entry?.requests
     val agentId = entry?.agentId
-    if (agentId == null || requests == null) return 0L to unavailable()
+    if (agentId == null || requests == null || !entry.relayUp) return 0L to unavailable()
     if (pending.values.count { it.agentId == agentId } >= MAX_PENDING) return 0L to tooMany()
     val id = ++lastRequestId
     val request =
@@ -514,15 +536,23 @@ internal class AgentRelayRegistry(
     if (excess > 0) gone += kept.filter { it.sockets == 0 }.sortedBy { it.idleSince }.take(excess)
     gone.forEach {
       byLaunch.remove(it.launch)
-      if (it.identity.isNotEmpty()) tombstones[it.launch] = Tombstone(it.identity, now)
+      if (it.identity.isNotEmpty()) tombstone(it, now)
       fx.changed += it.launch
     }
-    // Oldest first, since a tombstone is put back at the end.
+    // Oldest first, since a tombstone is put at the end.
     val old = tombstones.entries.iterator()
-    while (old.hasNext()) {
-      val tomb = old.next().value
-      if (now - tomb.droppedAt >= KEEP || tombstones.size > MAX_TOMBSTONES) old.remove() else break
-    }
+    while (old.hasNext() && now - old.next().value.droppedAt >= KEEP) old.remove()
+  }
+
+  // Leaves a tombstone of the entry, dropping its identity's oldest when the identity is over its quota.
+  private fun tombstone(
+    entry: Entry,
+    now: Instant,
+  ) {
+    tombstones.remove(entry.launch)
+    tombstones[entry.launch] = Tombstone(entry.identity, now)
+    val own = tombstones.entries.filter { it.value.identity == entry.identity }
+    own.take((own.size - MAX_TOMBSTONES_PER_IDENTITY).coerceAtLeast(0)).forEach { tombstones.remove(it.key) }
   }
 
   private fun flush(fx: Effects) {
@@ -537,8 +567,8 @@ internal class AgentRelayRegistry(
     /** The most disconnected launches kept. */
     const val MAX_DISCONNECTED = 100
 
-    /** The most tombstones kept of launches an identity held. */
-    const val MAX_TOMBSTONES = 10_000
+    /** The most tombstones kept of launches one identity held. */
+    const val MAX_TOMBSTONES_PER_IDENTITY = 1_000
     private const val MAX_PENDING = 32
     private const val REQUEST_CAPACITY = 64
     private const val CHANGE_BUFFER = 256

@@ -850,7 +850,8 @@ Three support helpers also live here (not test classes themselves):
   told apart, launch IDs outside the pattern and launches of another identity refused (a disconnected entry's included),
   `watch` and `unwatch` following the open sockets and again on a reopened stream, a connected agent's copy dropped on
   unwatch, disconnected launches kept 10 minutes and at most 100, updates of a superseded stream refused, `changes`
-  emitted, a superseded stream's end leaving its successor up, a pinned launch's tombstone outliving its eviction, stale
+  emitted, a superseded stream's end leaving its successor up, a pinned launch's tombstone outliving its eviction
+  and another identity's churn, the relay up only with both streams, stale
   updates after a re-watch ignored, and Scrape now answered, refused, timed out, cancelled, or failed when its agent goes
   or replies from another agent
 

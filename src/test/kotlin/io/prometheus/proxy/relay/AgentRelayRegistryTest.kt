@@ -114,6 +114,7 @@ class AgentRelayRegistryTest : StringSpec() {
 
     "a reopened request stream should be told to watch again while a socket is open" {
       val r = registry().apply { register("1", "L1", "a", "") }
+      r.openUpdates("1")
       val first = r.openRequests("1")!!
       r.viewers(mapOf("L1" to 1))
       first.next().hasWatch().shouldBeTrue()
@@ -269,6 +270,7 @@ class AgentRelayRegistryTest : StringSpec() {
       r.register("1", "L1", "a", "")
       r.register("2", "L2", "b", "")
       val requests = r.openRequests("1")!!
+      r.openUpdates("1")
       val g2 = r.openUpdates("2")
       val result = async { r.scrapeNow("L1", "/p", "c", 100.milliseconds) }
       yield()
@@ -288,6 +290,7 @@ class AgentRelayRegistryTest : StringSpec() {
     "scrapeNow should time out, and fail at once for an agent that goes" {
       val r = registry().apply { register("1", "L1", "a", "") }
       r.openRequests("1")
+      r.openUpdates("1")
       r.scrapeNow("L1", "/p", "c", 50.milliseconds)
         .shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe HttpStatusCode.GatewayTimeout
       val result = async { r.scrapeNow("L1", "/p", "c") }
@@ -296,7 +299,7 @@ class AgentRelayRegistryTest : StringSpec() {
       result.await().shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe HttpStatusCode.ServiceUnavailable
     }
 
-    "scrapeNow should refuse a launch that isn't connected or relayed, and a full queue" {
+    "scrapeNow should refuse a launch that isn't connected or relayed, and past 32 waiting" {
       val r = registry()
       r.scrapeNow("none", "/p", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
         HttpStatusCode.ServiceUnavailable
@@ -304,6 +307,7 @@ class AgentRelayRegistryTest : StringSpec() {
       r.scrapeNow("L1", "/p", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
         HttpStatusCode.ServiceUnavailable
       val requests = r.openRequests("1")!!
+      r.openUpdates("1")
       val waiting = (1..32).map { async { r.scrapeNow("L1", "/p", "c", 10.seconds) } }
       yield()
       r.scrapeNow("L1", "/p", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
@@ -317,7 +321,7 @@ class AgentRelayRegistryTest : StringSpec() {
       }
     }
 
-    "applying a state should emit the launch on changes, and an invalid update return false" {
+    "applying a state should emit the launch on changes, and the launch be named" {
       val r = registry().apply { register("1", "L1", "a", "") }
       r.viewers(mapOf("L1" to 1))
       val g = r.openUpdates("1")
@@ -333,6 +337,7 @@ class AgentRelayRegistryTest : StringSpec() {
     "the end of a superseded request stream should leave its successor up" {
       val r = registry().apply { register("1", "L1", "a", "") }
       val old = r.openRequests("1")!!
+      r.openUpdates("1")
       val current = r.openRequests("1")!!
       r.requestsEnded("1", old)
       r.isRelayed("L1").shouldBeTrue()
@@ -353,6 +358,7 @@ class AgentRelayRegistryTest : StringSpec() {
     "the end of the current request stream should fail a waiting Scrape now at once" {
       val r = registry().apply { register("1", "L1", "a", "") }
       val requests = r.openRequests("1")!!
+      r.openUpdates("1")
       val result = async { r.scrapeNow("L1", "/p", "c", 10.seconds) }
       yield()
       r.requestsEnded("1", requests)
@@ -442,6 +448,7 @@ class AgentRelayRegistryTest : StringSpec() {
     "a cancelled Scrape now should leave nothing waiting" {
       val r = registry().apply { register("1", "L1", "a", "") }
       val requests = r.openRequests("1")!!
+      r.openUpdates("1")
       repeat(40) {
         val job = async { r.scrapeNow("L1", "/p", "c", 10.seconds) }
         yield()
@@ -450,6 +457,72 @@ class AgentRelayRegistryTest : StringSpec() {
       }
       r.scrapeNow("L1", "/p", "c", 10.milliseconds).shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
         HttpStatusCode.GatewayTimeout
+    }
+
+    "a late end of an old update stream should not take down a relay with new streams" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      r.openRequests("1")
+      val old = r.openUpdates("1")
+      r.openUpdates("1")
+      r.updatesEnded("1", old)
+      r.isRelayed("L1").shouldBeTrue()
+    }
+
+    "the relay should be up only with both streams, and a Scrape now refused without it" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      r.openUpdates("1")
+      r.isRelayed("L1").shouldBeFalse()
+      r.scrapeNow("L1", "/p", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
+        HttpStatusCode.ServiceUnavailable
+      r.openRequests("1")
+      r.isRelayed("L1").shouldBeTrue()
+    }
+
+    "an update stream opened for an agent that isn't registered should apply nothing, and be kept nowhere" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      r.removed("1")
+      val g = r.openUpdates("1")
+      g shouldBe 0L
+      r.apply("1", g, fullState().first()).shouldBeFalse()
+    }
+
+    "a reopened request stream should fail the Scrape nows waiting on the old one" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      r.openRequests("1")
+      r.openUpdates("1")
+      val result = async { r.scrapeNow("L1", "/p", "c", 10.seconds) }
+      yield()
+      r.openRequests("1")
+      result.await().shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe HttpStatusCode.ServiceUnavailable
+    }
+
+    "a full request channel should refuse a Scrape now as too many" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      val requests = r.openRequests("1")!!
+      r.openUpdates("1")
+      // 64 control messages fill the channel, which the pending limit doesn't count.
+      repeat(64) { r.viewers(mapOf("L1" to (it + 1) % 2)) }
+      r.scrapeNow("L1", "/p", "c", 10.milliseconds).shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
+        HttpStatusCode.TooManyRequests
+      requests.tryReceive().isSuccess.shouldBeTrue()
+    }
+
+    "one identity's churn should not remove another identity's tombstone, and its own oldest should go" {
+      clock.at = relayAt
+      val r = registry()
+      r.register("a", "A-LAUNCH", "n", "team-a")
+      r.removed("a")
+      clock.at += 6.minutes
+      (0..AgentRelayRegistry.MAX_TOMBSTONES_PER_IDENTITY + 100).forEach {
+        r.register("b$it", "B$it", "n", "team-b")
+        r.removed("b$it")
+      }
+      clock.at += 5.minutes
+      r.page("A-LAUNCH").shouldBeNull()
+      // Past KEEP the entry is swept to a tombstone, which still holds the launch.
+      r.register("x", "A-LAUNCH", "n", "team-b").shouldBeFalse()
+      // B's quota dropped its oldest tombstones, so its first launch is free to anyone.
+      r.register("y", "B0", "n", "team-c").shouldBeTrue()
     }
   }
 }
