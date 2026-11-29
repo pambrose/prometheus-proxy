@@ -370,7 +370,10 @@ Decoding rules: unknown `state` → `PathState.PENDING`, unknown `source` → `P
 `maxFieldLength`, or fails `AgentValues.pathCharacterProblem` is dropped; URLs (path, skipped discovery entries) go
 through `Utils.sanitizeUrl` then `cut.text`; every other string through `cut.text`. Caps: history per path 100, the
 feed 1,000 entries, 50 settings groups of at most 200 rows, endpoints, filter lists, and discovery lists 1,000 each
-(constants in a `RelayLimits` object in `RelayDecoder.kt`); paths beyond `maxPaths` are dropped.
+(constants in a `RelayLimits` object in `RelayDecoder.kt`); paths beyond `maxPaths` are dropped. Clock skew (design
+review): `RelayCopy` takes a `Clock` (default `Clock.System`) and, at each `start` and `change`, computes
+`skew = receivedAt − header.sent_at_millis`; every agent wall-clock `Instant` it decodes (connection since, failures,
+scrapes, activity, settings rows) is shifted by that skew (`sent_at_millis` 0: no shift).
 `RelayCopy` invalid updates: `paths` or `change` before any `start`; `end` without a `start`; a message whose
 `serializedSize` exceeds `RelayCodec.MAX_MESSAGE_BYTES`; a `RelayActivityChange` whose `tail_from` exceeds the held
 feed's size.
@@ -400,6 +403,7 @@ feed's size.
 "an agent's 20,000 paths should all be held" { /* RelayDiffer full of 20,000 → copy.snapshot.paths.size == 20,000 */ }
 "a feed change past the held feed should be refused" { ... tailFrom = held + 1 → false }
 "strings should be cut to maxFieldLength" { /* agent name of 5,000 chars, RelayCut(64) → length 64 */ }
+"agent times should be shifted by the clock skew" { /* sent_at 10s behind the copy's clock → a scrape at T shows at T+10s */ }
 ```
 
 - [ ] **Step 2: Run to verify they fail.**
@@ -421,7 +425,6 @@ feed's size.
 
 ```kotlin
 internal class AgentRelayRegistry(maxFieldLength: Int, maxPaths: Int, clock: Clock = Clock.System) {
-  data class Viewers(val shown: Int, val total: Int)
   data class Tab(val launch: String, val title: String, val connected: Boolean, val relayUp: Boolean)
   data class Page(val title: String, val snapshot: AgentSnapshot?, val connected: Boolean, val relayUp: Boolean,
                   val stateAt: Instant?, val version: Long)
@@ -429,9 +432,10 @@ internal class AgentRelayRegistry(maxFieldLength: Int, maxPaths: Int, clock: Clo
   fun register(agentId: String, launch: String, name: String, identity: String): Boolean
   fun removed(agentId: String)
   fun openRequests(agentId: String): ReceiveChannel<DashboardRequest>?
-  fun apply(agentId: String, update: DashboardUpdate): Boolean
+  fun openUpdates(agentId: String): Long                     // a new update stream's generation; supersedes older ones
+  fun apply(agentId: String, generation: Long, update: DashboardUpdate): Boolean
   fun relayEnded(agentId: String)
-  fun viewers(byLaunch: Map<String, Viewers>)
+  fun viewers(byLaunch: Map<String, Int>)                   // open sockets per launch
   suspend fun scrapeNow(launch: String, path: String, client: String, timeout: Duration = 12.seconds): ScrapeNowResult
   fun tabs(): List<Tab>                                       // connected agents' tabs, sorted by title
   fun page(launch: String): Page?
@@ -440,12 +444,16 @@ internal class AgentRelayRegistry(maxFieldLength: Int, maxPaths: Int, clock: Clo
 ```
 
 Rules: one lock, a leaf (never held while calling out). `register` refuses a launch failing the launch-ID pattern, or
-held by a connected agent of another non-empty identity; a launch held by a connected agent of the same identity moves
-to the new agent ID (the newest context wins). `openRequests` returns a fresh channel (capacity 64; the previous one
-closed), marks the relay up, and queues `watch` first when the launch has a shown viewer; `relayEnded` marks it down. `viewers` sends `watch` on the first shown viewer
-and `unwatch` when none is left, and keeps a disconnected launch only while `total > 0`. `removed` marks the launch
+held by an entry (connected or not) of another non-empty identity — an entry's identity is pinned for its whole life;
+a launch held by an agent of the same identity moves to the new agent ID (the newest context wins). `openRequests` returns a fresh channel (capacity 64; the previous one
+closed), marks the relay up, and queues `watch` first when the launch has an open socket; `relayEnded` marks it down. `viewers` (open sockets per launch) sends `watch`
+on the first socket and `unwatch` when none is left. Memory (design review): a connected launch's copy is dropped on
+`unwatch`; a disconnected launch is kept until 10 minutes after its last socket closed, and at most 100 disconnected
+launches are kept (oldest dropped first). `openUpdates` returns a new generation for the agent; `apply` with an older
+generation returns false (the superseded stream ends). `removed` marks the launch
 disconnected, closes its request channel, and fails its pending Scrape nows with `Refused(ServiceUnavailable, …)`.
-`scrapeNow` sends `scrape_now` with a fresh request ID and waits for the reply via `apply`; past `timeout` it returns
+`scrapeNow` sends `scrape_now` with a fresh request ID, bound to the agent ID it was sent to (a reply applied for any
+other agent ID is ignored), and waits for the reply via `apply`; past `timeout` it returns
 `Refused(GatewayTimeout, "The agent didn't answer in time")`; a launch not connected or not relayed returns
 `Refused(ServiceUnavailable, …)`; a full request channel returns `Refused(TooManyRequests, …)`. Titles are
 `ProxyDashboardHtml.agentLabel(name)`, with `" (" + launch.take(6) + ")"` added when two tabs would share one.
@@ -460,13 +468,18 @@ disconnected, closes its request channel, and fails its pending Scrape nows with
 }
 "the first shown viewer should send watch, and the last to go unwatch" {
   val r = registry().apply { register("1", "L1", "a", "") }; val requests = r.openRequests("1")!!
-  r.viewers(mapOf("L1" to Viewers(shown = 1, total = 1))); requests.receive().hasWatch().shouldBeTrue()
-  r.viewers(mapOf("L1" to Viewers(shown = 0, total = 1))); requests.receive().hasUnwatch().shouldBeTrue()
+  r.viewers(mapOf("L1" to 1)); requests.receive().hasWatch().shouldBeTrue()
+  r.viewers(mapOf("L1" to 0)); requests.receive().hasUnwatch().shouldBeTrue()
 }
-"a reopened request stream should be told to watch again while a viewer is shown" { ... }
+"a reopened request stream should be told to watch again while a socket is open" { ... }
+"a connected agent's copy should be dropped on unwatch" { ... page("L1")!!.snapshot.shouldBeNull() }
+"a disconnected launch should be kept 10 minutes after its last socket, and at most 100 of them" { /* test clock */ }
+"an update from a superseded stream should be refused" { val g1 = openUpdates("1"); openUpdates("1"); apply("1", g1, u).shouldBeFalse() }
+"a Scrape now reply from another agent should be ignored" { ... }
+"a launch whose disconnected entry is still kept should be refused to another identity" { ... }
 "a restarted agent's new launch should get its own tab, the old one kept, disconnected, while a page shows it" {
-  // L1 viewed (total 1) then removed; L2 registers → page("L1")!!.connected == false; tabs() == [L2's]
-  // viewers(L1 total 0) → page("L1") == null
+  // L1 has a socket, then is removed; L2 registers → page("L1")!!.connected == false; tabs() == [L2's]
+  // viewers(L1 to 0), 10 minutes later on the test clock → page("L1") == null
 }
 "two agents of the same name should get different titles" { tabs().map { it.title }.toSet() shouldHaveSize 2 }
 "scrapeNow should return the agent's reply" { /* apply(scrape_now reply with the request's id) → Done(summary) */ }
@@ -500,7 +513,8 @@ proxy.relayRegistry.register(agentId, launchId, agentName, identityName)`. `read
 context up with `readableAgentContext`, take `relayRegistry.openRequests(agentId)` (end at once when null), and emit
 each request, a keepalive after `keepaliveIdle` with none (`receiveCatchingWithin`), until the channel closes or the
 proxy stops; its end calls `relayEnded`. `writeDashboardUpdatesToProxy`: the agent is `CONNECTION_AGENT_ID_KEY.get()`;
-with the transport filter disabled, the first non-keepalive message's `agent_id`, which must pass `isCallerBoundTo`
+it takes `relayRegistry.openUpdates(agentId)`'s generation once the agent is known and passes it to every `apply`;
+with the transport filter disabled, the agent is the first non-keepalive message's `agent_id`, which must pass `isCallerBoundTo`
 (else `PERMISSION_DENIED`); a later message naming another agent ends the stream with `PERMISSION_DENIED`; keepalives
 are skipped; `relayRegistry.apply` returning false ends it with `INVALID_ARGUMENT`; its end (`finally`) calls
 `relayEnded`. `releaseRemovedAgent` calls `relayRegistry.removed(agentId)` after the path manager's removal.
@@ -560,13 +574,16 @@ internal class AgentRelay(
 `AgentGrpcService`: `registerAgent` sets `dashboardRelay = agent.showsOnProxy`; `@Volatile internal var proxyWantsRelay`
 from `response.dashboardRelay` (false before each registration); `internal val relayTransport: RelayTransport` over
 `grpcStub.readDashboardRequestsFromProxy(agentInfo { agentId })` and `grpcStub.writeDashboardUpdatesToProxy(...)`;
-`internal val writeKeepalive: Duration get() = responseKeepalive`. `Agent`: `internal val relay: AgentRelay? by lazy`
+`internal val writeKeepalive: Duration get() = responseKeepalive`. Scrape history recording (design review): `AgentScrapeHistory` gains `@Volatile var recording: Boolean` (`record` is a
+no-op while false), set true at construction with `agent.dashboard.enabled`, and by `registerAgent` once a response
+grants the relay; fix Task 1's "Before you upgrade" line in both changelogs to say the feed is kept from startup and
+scrape history only once a proxy grants the relay (or with the dashboard on). `Agent`: `internal val relay: AgentRelay? by lazy`
 (null unless `showsOnProxy`), and in `launchConnectionTasks`:
 `if (grpcService.proxyWantsRelay) relay?.also { r -> launchConnectionTask(connectionContext, "dashboardRelay") { r.run { isConnectionLive(connectionContext) } } }`.
 
 `run`: while `isLive()`, one attempt in a `coroutineScope`: a writer coroutine writes a flow over a `Channel(1)` of
-updates (a keepalive after `keepalive()` with none, `receiveCatchingWithin`); the requests are collected: `watch` starts
-a sender coroutine (a fresh `RelayDiffer`: `full(snapshot())`, then `changes(snapshot())` on each `changes` emission,
+updates (a keepalive after `keepalive()` with none, `receiveCatchingWithin`); the requests are collected: `watch` cancels
+and joins any previous sender, then starts a sender coroutine (a fresh `RelayDiffer`: `full(snapshot())`, then `changes(snapshot())` on each `changes` emission,
 spaced with `DashboardServer`'s `Flow.spaced(250.milliseconds)`, and every `tick`), `unwatch` cancels it, `scrape_now`
 launches `scrapeNow.scrape(path, client)` and writes a `ScrapeNowReply` (a refusal `Refused(NotFound, …)` when
 `scrapeNow` is null). An attempt that ends, by failure or because a stream completed, is followed by `retryPause`; a
@@ -587,6 +604,9 @@ false, `awaitCancellation()`. `run` never returns.
   // transport.requests() throws twice then works; run keeps going; the third attempt receives watch
 }
 "an idle write stream should send keepalives" { ... keepalive = 100.ms → keepalive updates recorded }
+"a second watch should start a fresh full state only after the first sender stopped" { ... no change after the second start belongs to the first }
+// AgentScrapeHistoryTest
+"history should record nothing while recording is off" { ... }
 // AgentGrpcServiceTest
 "registerAgent should offer the relay while the agent shows on the proxy" { ... request.dashboardRelay.shouldBeTrue() }
 "registerAgent should note whether the proxy wants the relay" { ... proxyWantsRelay follows response.dashboardRelay }
@@ -648,12 +668,11 @@ false, `awaitCancellation()`. `run` never returns.
 **Files:**
 - Modify: `src/main/kotlin/io/prometheus/common/dashboard/DashboardServer.kt` (`DashboardSite` :162-203; `events()`
   :718; `readViews` :752; `push` :869; `needsNoLogin` :417; `start()` :808)
-- Modify: `src/main/kotlin/io/prometheus/common/dashboard/DashboardMessage.kt`
 - Modify: `src/main/kotlin/io/prometheus/common/dashboard/DashboardScript.kt` (`announce` :105-114)
 - Modify: `src/main/kotlin/io/prometheus/agent/dashboard/AgentDashboardService.kt`,
   `src/main/kotlin/io/prometheus/proxy/dashboard/ProxyDashboardService.kt` (implement the new members trivially)
 - Test: `src/test/kotlin/io/prometheus/common/dashboard/DashboardServerSecondPageTest.kt` (create),
-  `.../DashboardMessageTest.kt`, `.../DashboardScriptTest.kt`
+  `.../DashboardScriptTest.kt`
 
 **Interfaces:**
 - Produces, on `DashboardSite<V, S>` (abstract members, no defaults, so no `$DefaultImpls` class):
@@ -668,9 +687,10 @@ fun viewsChanged(views: List<V?>)                    // every open session's vie
 ```
 - `DashboardServer`: a frame whose `text` is empty is not sent (and `sent` is kept); the push loop's login sweep
   covers every session, whichever route opened it.
-- `DashboardMessage.shown(text: String): Boolean` (true unless the message's `shown` is `false`).
-- `DashboardScript`: the view message gains `shown: screensShown`; `var screensShown = true`; a `message` listener
-  takes `{screensShown: <boolean>}` only from `location.origin` and, on a change, announces.
+- `DashboardScript` (design review): a `message` listener takes `{screensShown: <boolean>}` only from
+  `location.origin`; on `false` it closes the page's socket and keeps the WebSocket extension from reconnecting, without
+  marking the page down (no `ws-down`, no live-region message, as for a hidden document); on `true` it reconnects. A
+  page with no such message (every page outside the screens page) behaves as today. The view message is unchanged.
 
 - [ ] **Step 1: Write the failing tests** (`DashboardServerSecondPageTest` runs a `DashboardServer` with a test site
   over a real port, as the existing `DashboardServer` specs do):
@@ -685,11 +705,9 @@ fun viewsChanged(views: List<V?>)                    // every open session's vie
 }
 "sockets on an extra event path should close when the login expires" { ... SESSION_ENDED close reason }
 "sockets on an extra event path should count against maxSessions" { /* maxSessions = 1: a second socket, either route, closes TRY_AGAIN_LATER */ }
-// DashboardMessageTest
-"shown should be false only for a message that says so" { shown("""{"shown":false}""").shouldBeFalse(); shown("{}").shouldBeTrue() }
 // DashboardScriptTest
-"the view message should carry shown, which only a same-origin message changes" {
-  js shouldContain "shown: screensShown"; js shouldContain "e.origin !== location.origin"
+"a hidden screen should close its socket, which only a same-origin message does" {
+  js shouldContain "screensShown"; js shouldContain "e.origin !== location.origin"
 }
 ```
 
@@ -710,11 +728,18 @@ fun viewsChanged(views: List<V?>)                    // every open session's vie
 - Test: `src/test/kotlin/io/prometheus/agent/dashboard/AgentDashboardHtmlTest.kt`
 
 **Interfaces:**
-- Produces: `fun HTML.renderPage(snapshot: AgentSnapshot, view: AgentView, routeBase: String, loginEnabled: Boolean = false, homeBase: String = routeBase, relayNotice: String? = null)`
-  (`homeBase` builds the assets and the logout form; a non-null `relayNotice` renders `div#relay-notice`, outside the
-  live region); `fun pushFragment(snapshot: AgentSnapshot, view: AgentView?, routeBase: String, changed: Boolean = true, relayNotice: String? = null): String`
+- Produces: `internal data class RelayChrome(val title: String, val notice: String?)`;
+  `fun HTML.renderPage(snapshot: AgentSnapshot, view: AgentView, routeBase: String, loginEnabled: Boolean = false, homeBase: String = routeBase, relay: RelayChrome? = null)`
+  (`homeBase` builds the assets and the logout form; with `relay`, the page's title and brand use `relay.title`, it
+  renders `div#relay-notice` (holding `relay.notice`, empty when null) outside the live region, and its script's
+  lost-socket message names the proxy — a second `DashboardScript` built with subject `"proxy"`); `fun pushFragment(snapshot: AgentSnapshot, view: AgentView?, routeBase: String, changed: Boolean = true, relayNotice: String? = null): String`
   (appends `div#relay-notice` with `hx-swap-oob` when non-null); `fun agentFrame(snapshot: AgentSnapshot, view: AgentView?, sent: Any?, routeBase: String, relayNotice: String? = null): DashboardFrame`
-  (the `ActivityTable` / `SettingsShown` logic now in `AgentDashboardService.site.frame`, which calls it).
+  (the `ActivityTable` / `SettingsShown` logic now in `AgentDashboardService.site.frame`, which calls it). The Paths
+  view at scale (design review): `AgentLayout.PATHS` gets search fields `"path, target, or name"` and the filter form,
+  matching with `RowFilter` (a path as its row shows it, with its slash); the list draws at most
+  `MAX_PATH_ROWS = 500` matching rows, then `Showing 500 of N paths; search to narrow` (N the matching count); and
+  `agentFrame` leaves `#path-list`'s region out of a push when its rendered text equals the one the page last got
+  (kept in `sent`). The agent's own page gets all of this from the same renderers.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -727,6 +752,9 @@ fun viewsChanged(views: List<V?>)                    // every open session's vie
 }
 "the relay notice should be outside the live region, on the page and in every push" { ... }
 "agentFrame should send the Activity table only when it changed" { ... }
+"the Paths view should draw at most 500 rows, say how many matched, and search by path" { /* 600 paths → 500 rows + "Showing 500 of 600 paths"; ?q=p59 → its rows */ }
+"agentFrame should leave an unchanged path list out of a push" { ... }
+"a relayed page should use the relay's title, and its script name the proxy" { ... }
 ```
 
 - [ ] **Step 2: Run to verify they fail.** `./gradlew test --tests 'io.prometheus.agent.dashboard.AgentDashboardHtmlTest'` → FAIL.
@@ -747,25 +775,26 @@ fun viewsChanged(views: List<V?>)                    // every open session's vie
 **Interfaces:**
 - Consumes: `AgentRelayRegistry` (Task 5), `DashboardSite` members (Task 7), `renderPage` / `agentFrame` (Task 8).
 - Produces: `internal sealed interface ProxyPageView`; `ProxyView : ProxyPageView`;
-  `internal data class RelayView(val launch: String, val agent: AgentPageView?, val shown: Boolean) : ProxyPageView`
+  `internal data class RelayView(val launch: String, val agent: AgentPageView?) : ProxyPageView`
   (import `io.prometheus.agent.dashboard.AgentView as AgentPageView`; the proxy has its own `AgentView`);
   `internal class RelayPages(registry: AgentRelayRegistry, scrapeNowEnabled: Boolean)` with
   `fun Route.relayRoutes(server: DashboardServer<ProxyPageView, ProxySnapshot>)` and
   `fun frame(view: RelayView, sent: Any?, routeBase: String): DashboardFrame`; `RELAY_SEGMENT = "agent-dashboard"`.
 
 Routes, under `"$routeBase/agent-dashboard/{launch}"`: each `AgentLayout`'s page; `paths/{path}` (detail fragment for
-an htmx swap, whole page otherwise, as the agent's own); `session` (204); `scrape` (POST, behind `pageGuard`, the
-proxy's `ScrapeNowLimits` keyed `"$launch/$path"`, then `registry.scrapeNow(launch, path, server.clientAddress(...))`,
+an htmx swap, whole page otherwise, as the agent's own); `session` (204); `scrape` (POST, behind `pageGuard`, a
+`ScrapeNowLimits` of the relay's own (apart from the proxy's button's) keyed `"$launch/$path"`, then `registry.scrapeNow(launch, path, server.clientAddress(...))`,
 answered with `ScrapeNowHtml.render`); the WebSocket via `eventPaths = listOf("$routeBase/agent-dashboard/{launch}/events")`.
-An unknown launch, or one failing the launch-ID pattern, is a 404. Every page renders with `homeBase = routeBase` and
-`relayNotice` when the agent is disconnected ("The agent is disconnected. Showing its state from <time>.") or its relay
+A page request for an unknown launch, or one failing the launch-ID pattern, is a 404; a socket for a valid launch the
+registry doesn't hold gets frames with the notice "This agent is no longer connected to this proxy." Every page renders with `homeBase = routeBase` and
+`RelayChrome(title = the registry's tab title, notice = …)`, the notice set when the agent is disconnected ("The agent is disconnected. Showing its state from <time>.") or its relay
 is down ("The agent's dashboard is unavailable. Showing its state from <time>."), and "Waiting for the agent's state…"
 before the first one. The button shows only while both `snapshot.scrapeNowEnabled` and `proxy.dashboard.scrapeNowEnabled`.
 `frame` returns an empty frame when the registry's `version` and the view are what `sent` recorded.
-The proxy's site: `initialView` → `RelayView(launch, null, true)` on a relay route; `parseView` → `RelayView` with
-`DashboardMessage.shown` there, `ProxyView` elsewhere; `targetedChanges` maps `registry.changes` to
-`{ it is RelayView && it.launch == launch }`; `viewsChanged` counts shown and total `RelayView`s per launch into
-`registry.viewers`.
+The proxy's site: `initialView` → `RelayView(launch, null)` on a relay route; `parseView` → `RelayView` there,
+`ProxyView` elsewhere; `targetedChanges` maps `registry.changes` to
+`{ it is RelayView && it.launch == launch }`; `viewsChanged` counts the open sessions with a `RelayView` per launch into
+`registry.viewers` (a hidden page has closed its socket, so it isn't counted).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -819,7 +848,10 @@ carry `data-agent` and no `data-probe`. Script: `refreshAgents()` runs with the 
 while visible), fetching the list with `credentials: 'same-origin'` and the `HX-Request` header; a new entry gets
 `addScreen` (append the pane to `#stage`, a tab before `#screens-more`, a menu entry, an `<option>` in every pane's
 picker; push to `ids`, set `panes`/`tabs`/`menuItems`; measure its tab; observe it with the sizer and the loader; then
-`render()`); a listed one is `mark`ed by `up`, an unlisted agent pane marked down (never removed). `probe(id)` skips
+`render()`); a listed one is `mark`ed by `up`, an unlisted agent pane marked down (never removed). For agent panes (design
+review), `mark` sets the tab's and menu entry's state only: never the pane's `is-down` cover (which would hide the last
+state the page keeps showing) and never a reload on recovery. A 401 from the list reloads the page. Tabs are measured
+(`measureTabs`/`fitTabs`) only when `addScreen` changed the set, not on every poll. `probe(id)` skips
 `data-agent` panes. `tellShown(id)` posts `{screensShown: <pane is shown, and in view in All>}` to the frame's window
 at `location.origin`; it runs from `render()`, the loader's callback, and each frame's `load`. Frames are still loaded
 only through `setSrc`, and nothing moves.
@@ -835,6 +867,8 @@ only through `setSrc`, and nothing moves.
 }
 "probes should skip agent panes, which take their state from the agent list" { ... }
 "tellShown should post only to the page's own origin" { js shouldContain "postMessage({ screensShown:"; js shouldContain "location.origin" }
+"an agent pane should never get the down cover, nor reload when it comes back" { ... }
+"a 401 from the agent list should reload the page" { ... }
 // ProxyScreensTest (harness)
 "agent screens alone should serve /screens, frame it same-origin, and redirect the root there" { ... }
 "the agent list should name each connected agent, and not keep a login alive" { ... }
@@ -893,10 +927,12 @@ only through `setSrc`, and nothing moves.
   - `embedded-agent.md` row:
     `` | Show it on the proxy | `setting("dashboard.showOnProxy", false)` | `agent.dashboard.showOnProxy` | `settings.dashboard.showOnProxy` |   | ``.
   - `web-dashboard.md`: what agent screens show, that they need no port on the agent, the password warning (set
-    `proxy.dashboard.password` or bind `proxy.dashboard.host` privately), raising `proxy.dashboard.maxSessions` for many
-    agents, and that only agents connected to this proxy appear. `agent-dashboard.md`: `showOnProxy`, independent of
+    `proxy.dashboard.password` or bind `proxy.dashboard.host` privately), that only shown agent tabs hold a session
+    (`proxy.dashboard.maxSessions`), that only agents connected to this proxy appear, and that an active/standby pair
+    shows an agent's tab only on the proxy it's connected to. `agent-dashboard.md`: `showOnProxy`, independent of
     `agent.dashboard.enabled`.
-  - Changelog and release notes: the feature, under New Features.
+  - Changelog and release notes: the feature, under New Features; under "Before you upgrade", that embedded agents
+    appear on any proxy that turns `agentScreens` on unless they opt out.
 - [ ] **Step 2: Run the docs specs.**
   `./gradlew unitTest --rerun --tests 'io.prometheus.misc.*'` → PASS (`WebsiteConfigKeysTest`, `CliReferenceTest`,
   `ConfigFileKeysTest`, `TestingGuideTest`). Then `make build-site`.

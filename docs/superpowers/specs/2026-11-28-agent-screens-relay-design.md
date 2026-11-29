@@ -76,6 +76,11 @@ It's for whoever runs the proxy and Prometheus, usually from outside the firewal
   paths, whose search couldn't reach past the cap without sending the page's search text to the agent).
 - **No login required:** agent screens work on a proxy dashboard without a password, as the dashboard itself does,
   with a warning at startup (chosen over refusing to start, and over read-only tabs without a login).
+- **The design review's points (2026-11-28):** the user had the design reviewed and asked that what's useful be
+  adopted: hidden agent tabs close their sockets; scrape history records only once needed; the Paths view searches and
+  caps the rows it draws; the registry bounds its memory, gives update streams generations, ties Scrape now replies to
+  their agent, and keeps an entry's identity; agent tabs keep their last state visible; clock skew is corrected; and
+  the docs note active/standby pairs and embedded agents. Its watch-ID suggestion was declined (see "On the proxy").
 
 ## Constraints
 
@@ -122,7 +127,7 @@ It's for whoever runs the proxy and Prometheus, usually from outside the firewal
   the agent then sends its dashboard state (what `AgentSnapshot` holds) as protobuf, and the proxy serves the agent's
   four views through its own login, guards, sessions, and push loop, drawing them with the agent dashboard's own
   renderers (`AgentDashboardHtml`). Traffic grows with watched agents, not viewers; nothing a browser sends reaches an
-  agent; the browser's script is the agent page's own, with one field added (see "Watching means shown"). The cost: the state needs a protobuf form kept in step with the dashboard,
+  agent; the browser's script is the agent page's own, which closes its socket while its pane is hidden (see "Watching means an open socket"). The cost: the state needs a protobuf form kept in step with the dashboard,
   and the proxy draws the views at its own version (an older agent's missing fields show as a dash, a newer agent's
   additions wait for the proxy's upgrade).
 - **Dropped:** agents advertising a URL for their dashboard (the browser can't reach it, which is the problem), and the
@@ -156,10 +161,13 @@ call whether the builder and the starter get a typed method or property of their
 
 Today an agent keeps its activity feed (`AgentActivityLog`) and per-path scrape history (`AgentScrapeHistory`) only with
 `agent.dashboard.enabled` on. The relayed dashboard needs both, and the feed must hold what happened before anyone
-opened the tab, so an agent with `showOnProxy` on keeps both from startup. Both are bounded
-(`agent.dashboard.activityLogSize`, 500 lines; `agent.dashboard.pathHistorySize`, 20 per path). This is a behavior
-change for every agent after upgrade (a little memory, a record per scrape) and goes under "Before you upgrade" in the
-notes. (My call: the alternative, keeping them only once a proxy asks, would show an empty feed on first view.)
+opened the tab, so an agent with `showOnProxy` on keeps its feed from startup (`agent.dashboard.activityLogSize`, 500
+lines, written only on the connection's, paths', discovery's, and filters' events: cheap). Its scrape history, which
+records on every scrape and at 20,000 paths holds 400,000 records, records only while the agent's own dashboard is on or
+once a proxy grants the relay (`RegisterAgentResponse.dashboard_relay`); recent scrapes refill within a few scrape
+intervals (adopted from the design review). The feed is a behavior change for every agent after upgrade and goes under
+"Before you upgrade" in the notes, with the note that embedded agents appear on any proxy that turns agent screens on
+unless they opt out.
 
 ### Protocol
 
@@ -249,16 +257,32 @@ never depends on the path's earlier rows.
 its relay up, and how many pages watch it. It lives beside `AgentContextManager`, not inside `AgentContext`'s locked
 lifecycle: the registry hears of a context's removal through the existing removal path and marks the agent
 disconnected, so `ProxyRegistry.tla`'s actions are unchanged (my call; the builder confirms it holds, or updates the
-spec).
+spec). From the design review, the registry also:
 
-**Watching means shown** (my call). The screens page never unloads a frame, and a browser reports a frame's visibility
-from its top-level tab, so a hidden pane's page keeps its socket; counted as watching, every agent a reader had ever
-clicked through would send updates for as long as the screens page stayed open. So the agent page's script adds to the
-view message it already sends whether its frame is shown, which a same-origin page can read from its frame element
-(hidden by `display:none`, or out of All's view), and the proxy counts a page as watching only while it's shown. The
-first shown page of an agent sends `watch`; when none is left, the proxy sends `unwatch`. A page shown again announces
-itself, and its first frame waits for the agent's next state, one round trip. The proxy's own pages and the agent's own
-port, which no screens page hides, send no such field and count as shown.
+- **bounds its memory:** a connected agent's copy is dropped when nobody watches it (a new `watch` brings a full state
+  anyway), and a disconnected agent's is kept for 10 minutes after its last viewer leaves, at most 100 of them, the
+  oldest dropped first;
+- **gives each update stream a generation:** a newer `writeDashboardUpdatesToProxy` stream for an agent replaces an
+  older one, whose updates are then refused, so two streams can never interleave into one copy;
+- **ties a pending Scrape now to the agent it was sent to,** ignoring a reply from any other;
+- **keeps each entry's auth identity for its whole life,** disconnected included, so an agent of another identity
+  can't claim a launch whose tab is still open.
+
+The agent finishes one `watch` before it starts the next (it stops and joins the old sender first), and a full state
+always resets the proxy's copy, so updates from an earlier watch can't be applied to a later one's copy; no watch ID is
+needed.
+
+**Watching means an open socket** (adopted from the design review). The screens page never unloads a frame, and a
+browser reports a frame's visibility from its top-level tab, so a hidden pane's page would keep its socket: every agent a
+reader had clicked through would keep sending, and every hidden frame would hold one of `proxy.dashboard.maxSessions`'
+slots (50 by default), which a few readers clicking through a fleet would exhaust, locking out the proxy's own pages.
+So the screens page, which knows each pane's visibility in every layout, tells each same-origin frame when its pane is
+shown or hidden (a `postMessage` to `location.origin`, and again on the frame's `load`), and a hidden agent page closes
+its socket, without showing "reconnecting", and opens it again when shown; the frame keeps its page, selection, filter,
+and scroll. A page's socket is then the only thing that watches: the first open socket of an agent sends `watch`, and
+when none is left, the proxy sends `unwatch`. A page shown again gets its first frame once the agent's next state
+arrives, one round trip. A socket for a launch the registry no longer holds gets a frame saying "This agent is no
+longer connected to this proxy."
 
 **Identity.** A tab and its URLs are keyed by the agent's launch ID, which stays the same across reconnects, so an open
 tab survives one; the agent's name, through `agentLabel()`, is its title, with enough of the launch ID added to tell
@@ -287,11 +311,22 @@ second mount sharing the server's login, guards, and assets, or one site whose v
 
 The agent view adds one thing the agent's own page lacks: while the agent is disconnected or its relay is down, the
 page keeps showing the last state it got, with a notice saying so and when the state is from, in a region outside the
-pushed ones (the live region rule).
+pushed ones (the live region rule). Its title is the tab's (`agentLabel()`, with the launch ID's tiebreaker), and its
+lost-socket message names the proxy, whose socket it is.
+
+**The Paths view at scale** (adopted from the design review). The Paths view draws every row on every push today, which
+at 20,000 paths is 10 to 12 MB of HTML per viewer every 2 seconds. It gets a search (the `RowFilter` the Activity view
+uses, matching a path as its row shows it), draws at most 500 matching rows with "Showing 500 of N paths; search to
+narrow", and isn't pushed when nothing in it changed. The search runs over the proxy's whole copy, so every path stays
+reachable. The agent's own page gets the same, from the same renderers.
+
+The proxy also corrects the agent's wall-clock times (connected since, failures, scrapes, activity) for clock skew,
+from the update's `sent_at_millis` and the time it arrived.
 
 **Scrape now** in an agent view posts to `<base>/agent-dashboard/<launch>/scrape?path=…` behind `pageGuard`. On the
-agent, the relay builds its own `AgentScrapeNow` (today one exists only with `agent.dashboard.enabled` on). The proxy checks
-its own Scrape now limits (`ScrapeNowLimits`, as its own button does), sends `scrape_now` to that agent with a request
+agent, the relay uses the agent's one `AgentScrapeNow`, shared with its own dashboard. The proxy checks Scrape now
+limits of its own for relayed scrapes (a `ScrapeNowLimits` apart from its own button's, keyed by launch and path, so a
+slow agent can't starve the proxy's button and one agent's cooldown never holds another's), sends `scrape_now` to that agent with a request
 ID, waits for the result a little past the agent's own 10-second timeout, and draws it with `ScrapeNowHtml`. An agent
 that doesn't answer in time, or disconnects meanwhile, gets the panel's usual failure. The button shows only while both
 the agent's `agent.dashboard.scrapeNowEnabled` (from its state) and the proxy's `proxy.dashboard.scrapeNowEnabled` are
@@ -311,15 +346,20 @@ refused.
 - **Live list:** the page asks the proxy for the agent list (ID, title, connected, relay up) on its existing probe
   interval (5 seconds, while visible), behind the login, which checks the session without counting the request as
   activity (`DashboardSessions.isValid` with `counts = false`, as the push loop checks it): the probes send no cookie
-  so that a page left open doesn't keep its login from going idle, and the list keeps that rule. An agent that connects meanwhile gets a tab and pane added at
-  the end, which moves no existing frame. One that leaves keeps its tab and pane, marked down, showing its last state,
-  until the page reloads; one that reconnects (same launch) is marked up again. A restarted agent has a new launch, so
-  a new tab. A reload lists only connected agents. Agent tabs take their dots from this list rather than a probe each.
+  so that a page left open doesn't keep its login from going idle, and the list keeps that rule; a 401 from it reloads
+  the page, which leads to the login page. An agent that connects meanwhile gets a tab, a pane, a menu entry, and an
+  option in every pane's picker, added at the end, which moves no existing frame; the tabs are measured again only
+  when the set of tabs changes. One that leaves keeps its tab and pane, its dot down, showing its last state with the
+  page's own notice, until the page reloads: an agent tab never gets the pane's opaque down cover, which would hide
+  that state, and isn't reloaded when it comes back. One that reconnects (same launch) is marked up again. A restarted
+  agent has a new launch, so a new tab. A reload lists only connected agents. Agent tabs take their dots from this list
+  rather than a probe each.
 - **Frames:** an agent tab's frame loads `<base>/agent-dashboard/<launch>/` under the same load rule as every frame (`setSrc`,
   first shown, All's lazy loading).
-- **Sessions:** each loaded agent frame holds one WebSocket session on the proxy's dashboard, counted against
-  `proxy.dashboard.maxSessions` (default 50) like any page, and All never unloads a frame. The docs tell an operator
-  with many agents to raise the cap (my call; a separate cap or unloading would change the screens page's rules).
+- **Sessions:** each shown agent frame holds one WebSocket session on the proxy's dashboard, counted against
+  `proxy.dashboard.maxSessions` (default 50) like any page; a hidden one holds none (see "Watching means an open
+  socket"), so only the shown panes count: one in One, two in Split, the tiles in view in All. The docs say so, and that
+  an active/standby pair shows an agent's tab only on the proxy it's connected to.
 
 The proxy's own dashboard links each relayed agent, in its Agents view's detail pane, to its tab on `/screens` (my
 call: small, and it joins the two views).
@@ -350,14 +390,14 @@ The builder sets the final split; a natural one, each step shippable on its own 
 ## Calls I Made (for review)
 
 - The setting names, and the agent views at `<base>/agent-dashboard/<launch>/`.
-- Every agent keeping its feed and history while `showOnProxy` is on.
+- Every agent keeping its activity feed while `showOnProxy` is on (its scrape history records only once a proxy grants
+  the relay, or with its own dashboard on, from the design review).
 - A relay failure never ending the connection.
 - The relay sharing the agent's connection, kept small and never holding its window, rather than a second connection.
-- Watching means shown: the agent page reports whether its frame is shown, and only shown pages keep an agent sending.
 - Tabs keyed by launch ID, titled with `agentLabel()`; agents of the same auth identity trusted with each other's
   launch IDs, as they are with each other's paths.
 - The relay registry outside `AgentContext`'s lifecycle.
 - Scrape now needing both sides enabled.
-- Agent pages counting against `maxSessions`.
+- Agent pages counting against `maxSessions`, hidden ones holding no socket (from the design review).
 - The proxy dashboard's link to an agent's tab.
 - The demos as a follow-up.
