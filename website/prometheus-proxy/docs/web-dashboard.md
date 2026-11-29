@@ -560,7 +560,10 @@ An agent's dashboard needs a port on the agent that the proxy's users can reach,
 doesn't offer. With `proxy.dashboard.agentScreens = true`, the proxy shows each connected agent's dashboard itself,
 through the agent's own gRPC connection, so the agent opens no port and the dashboard need not be turned on there. Each
 agent that allows it gets a tab after the listed screens, named for the agent, with a dot that's green while the agent
-is connected and its relay is up, and the same pane, layouts, and links as any screen, by its tab's id,
+is connected and its relay is up, and a signal glyph before its name, which says it's shown through the proxy, so
+it's told from a screen in the list, an agent's own dashboard listed by its URL included. Its tooltip and a screen
+reader say "through the proxy" too, and each pane's picker lists such agents in a group of their own. It has the same
+pane, layouts, and links as any screen, by its tab's id,
 `agent.<launch>`, which the agent's Settings view shows as its launch ID. The agent's own page is served by the proxy at
 `/dashboard/agent-dashboard/<launch>/`, under the dashboard's base path, behind the dashboard's login.
 
