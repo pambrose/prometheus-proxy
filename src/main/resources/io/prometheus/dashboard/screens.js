@@ -34,7 +34,7 @@
 //   gets a screen at the end, which moves no frame, and each agent's dot follows whether it's connected with its
 //   relay up; an agent's screen is never removed, never covered while down, and never reloaded when it's back.
 // - Shown or hidden. Each frame of the page's own origin is told whether its pane is shown, and in All, near the
-//   grid's view, so a hidden dashboard closes its socket (DashboardScript).
+//   grid's view, so a hidden dashboard closes its socket (dashboard.js).
 // - Left and Right through the tabs. The theme button is bar.js's.
 //
 // The page hands it one value, frameWidth, as JSON in its tag's data-config (ScreensScript.config). The ids and names
@@ -186,7 +186,7 @@
   // Tells a screen's page whether its pane is shown, and in All, whether its tile is near the grid's view, where
   // its frame loads: a page of this origin, the proxy's dashboard or an agent's on it, closes its socket while
   // hidden, freeing its session and, for an agent's, stopping the agent's updates, and opens it again when shown
-  // (DashboardScript). Posted to this page's own origin only, which a frame of another origin never receives; and
+  // (dashboard.js). Posted to this page's own origin only, which a frame of another origin never receives; and
   // again as each frame loads (watch), since a page that loads after its pane changed would miss it.
   function tellShown(id) {
     var frame = frameOf(id);

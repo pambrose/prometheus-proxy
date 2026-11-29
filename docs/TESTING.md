@@ -85,7 +85,7 @@ make ktor-demo-check  # Build the Ktor demo's coffee shop against this checkout 
 make plain-kotlin-demo-check    # Build the plain Kotlin demo's oven against this checkout (CI's consumer-check job)
 make ci               # The CI workflow's jobs, run in turn: TLA+, alerting rules (`make check-rules`), Helm
                       #   charts (`make helm-lint`), the docs site (`make build-site`), the consumer check and
-                      #   the demos built against it, and the build job (`make ci-build`: MINI tests +
+                      #   the demos built against it, and the build job (`make ci-build`: the scripts' syntax check, MINI tests +
                       #   coverage floors); needs Docker
 ```
 
@@ -858,13 +858,12 @@ Three support helpers also live here (not test classes themselves):
   asking for text and marked as the dashboard's, so the agent leaves it out of its scrape metrics
 - **RelayPagesTest** (`dashboard/`) — a relayed agent's pages on the proxy (`RelayPages`, `RelayPageHtml`), drawn from a
   relay registry fed the full state an agent's differ sends: the agent's renderers under the proxy, with the tab's
-  title, the links and socket at the agent's relay base and the assets, the scripts (`bar.js` and `dashboard.js`,
-  naming the proxy as its socket's end), and Log out at the proxy's; the notice for an
-  agent disconnected or whose relay is down, with the time of the state it shows, and, below those, for a state larger
-  than the proxy keeps; no frame for an unchanged state and view, and one for a new message or state; before the first
-  state, a page that waits, with the same scripts, holding every region each view's frames fill and the search, its
-  live region empty and
-  outside them, filled by the first frame; a socket for a launch the registry doesn't hold told so once, keeping the
+  title, the links and socket at the agent's relay base and the assets, the scripts (`bar.js` and `dashboard.js`, naming
+  the proxy as its socket's end), and Log out at the proxy's; the notice for an agent disconnected or whose relay is
+  down, with the time of the state it shows, and, below those, for a state larger than the proxy keeps; no frame for an
+  unchanged state and view, and one for a new message or state; before the first state, a page that waits, with the
+  same scripts, holding every region each view's frames fill and the search, its live region empty and outside them,
+  filled by the first frame; a socket for a launch the registry doesn't hold told so once, keeping the
   page's title; the Scrape now button only while both the agent and the proxy allow it; Scrape now through the registry,
   a launch ID that can't be one refused as unknown and an agent that can't be asked refused without spending a cooldown,
   within limits of its own by launch and path; an agent's change pushing to its own pages alone; the open pages of an

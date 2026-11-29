@@ -22,13 +22,11 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * The Kotlin side of the dashboards' script, `dashboard.js` ([DashboardAssets]), which each dashboard's page loads
- * after the bar's, `bar.js`, and whose head says what it does in the browser: the selection and the view it tells the
- * server, the connection indicator and the session check, the socket's pause on the screens page, the search, the copy
- * and scrape-now buttons, the column guide, the tabs' arrow keys, the tab's title, and the scrape times in the
- * viewer's zone. The proxy's dashboard, the agent's, and a relayed agent's page on the proxy run the same script; what
- * differs by dashboard is handed to it in its tag ([config]). The ids and names it spells as literals are held to
- * Kotlin's by `DashboardScriptContractTest`, and its own sizes and times are literals in the file.
+ * The Kotlin side of the dashboards' script, `dashboard.js` ([DashboardAssets]), which says what it does in the
+ * browser: the per-page config each dashboard hands it in its tag ([config]) and the key of the message the screens
+ * page sends it ([SCREENS_SHOWN]). The proxy's dashboard, the agent's, and a relayed agent's page on the proxy run the
+ * same script. The ids and names it spells as literals are held to Kotlin's by `DashboardScriptContractTest`, and its
+ * own sizes and times are literals in the file.
  */
 internal object DashboardScript {
   /** The key of the screens page's message saying whether a frame's pane is shown, which a page's script reads. */

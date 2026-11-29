@@ -118,7 +118,7 @@ internal fun DashboardView.href(routeBase: String): String =
   if (segment.isEmpty()) routeBase.ifEmpty { "/" } else "$routeBase/$segment"
 
 /**
- * What every dashboard page shares: the ids and attributes its script ([DashboardScript]) reads, the head that loads
+ * What every dashboard page shares: the ids and attributes its script (`dashboard.js`) reads, the head that loads
  * htmx and the stylesheet, the tabs, the connection indicator, the live region, and Log out. Each dashboard's renderer
  * builds its own regions around these, so the script and the pages can't drift apart.
  */
@@ -241,7 +241,7 @@ internal object DashboardPage {
    * re-announces the new view as soon as it opens.
    *
    * Links in a `<nav>` with `aria-current`, not ARIA tabs: each opens a page of its own, which `role="tab"` would
-   * misstate. The page's script adds the arrow keys (see DashboardScript). Each link's class gives it its view's icon,
+   * misstate. The page's script adds the arrow keys (see dashboard.js). Each link's class gives it its view's icon,
    * which the stylesheet draws before its title, so its name is its title alone.
    */
   fun FlowContent.tabs(
@@ -296,7 +296,7 @@ internal object DashboardPage {
    * moves to the next, in that order, wrapping. The stylesheet draws the icon from `<html data-theme>`, which the head
    * sets before the page draws, so it is right before the script runs. Its name and tooltip, which name the theme in
    * force and the next, are the page's script's, which reads the theme the head applied from this browser's storage,
-   * which the server can't know, and sets and stores the next on a press (see DashboardScript); until then it is
+   * which the server can't know, and sets and stores the next on a press (see bar.js); until then it is
    * named [THEME_LABEL].
    */
   fun FlowContent.themeButton() {
@@ -358,7 +358,7 @@ internal object DashboardPage {
 
   /**
    * A time, or a dash when there is none. Rendered as `<time datetime="…Z">` with the time of day in the server's
-   * zone, which the page's script replaces with the viewer's (see DashboardScript).
+   * zone, which the page's script replaces with the viewer's (see dashboard.js).
    */
   fun FlowOrPhrasingContent.timeOfDay(at: Instant?) {
     if (at == null) {
@@ -380,7 +380,7 @@ internal object DashboardPage {
    * Both sit outside the table's out-of-band region, so a push never replaces the input someone is typing in, nor
    * closes the guide someone is reading. The search is a plain GET form, so it works without the page's script, by
    * navigating to `?q=…&problems=1`; the script applies a change as it is typed instead, and keeps the URL in step, and
-   * opens and closes the guide (see DashboardScript).
+   * opens and closes the guide (see dashboard.js).
    */
   fun FlowContent.renderFilters(
     routeBase: String,
@@ -448,7 +448,7 @@ internal object DashboardPage {
   }
 
   /**
-   * Where a scrape-now's result shows, filled by the page's script from the route it names (see DashboardScript).
+   * Where a scrape-now's result shows, filled by the page's script from the route it names (see dashboard.js).
    * Rendered outside every pushed region, so a push never clears a result someone is reading.
    */
   fun FlowContent.scrapeResultPanel(routeBase: String) {

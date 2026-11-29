@@ -304,12 +304,14 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   connection, path registration failures, filters, discovery, and each path's recent scrapes (`AgentScrapeHistory`,
   filled by `AgentHttpService.fetchScrapeUrl`) through `AgentSnapshot`, serves the agent's own Scrape now
   (`AgentScrapeNow`), and shows an Activity feed (`AgentActivityLog`, recorded where the agent logs each event at WARN
-  or INFO, never a DEBUG repeat, and whose changes wake the push loop). `DashboardPage`, `DashboardScript`, and
-  `DashboardCss` are the page, script, and stylesheet both render with (the dashboards' script is still inline, carrying
-  `bar.js`'s text, which the screens page already loads as a file), and `RowFilter` and `TableText` the filtered
+  or INFO, never a DEBUG repeat, and whose changes wake the push loop). `DashboardPage` and
+  `DashboardCss` are the page and stylesheet both render with, `dashboard.js` their script (`DashboardScript` is its
+  Kotlin side: the per-page config and the message key), and `RowFilter` and `TableText` the filtered
   tables of both Activity views and the proxy's Paths view.
   The scripts are files, `bar.js` (the theme button and live region, `window.dashboardBar`, which guards against htmx
-  re-running it when a swap brings it back) and `screens.js`, in `src/main/resources/io/prometheus/dashboard/`, which
+  re-running it when a swap brings it back), `screens.js` (the screens page's, reading `cfg.frameWidth`), and
+  `dashboard.js` (the proxy's, the agent's, and a relayed agent's pages, reading `cfg.subject`, `cfg.layouts`,
+  `cfg.defaultLayout`, and `cfg.selectionSegment`); every page with the bar loads `bar.js`, then its own script. They sit in `src/main/resources/io/prometheus/dashboard/`, which
   `DashboardAssets` serves from `assets/app/<version>/` (`DashboardServer.assetRoutes`): `VERSION` is the first 12 hex
   digits of a SHA-256 over each file's name, length, and bytes, so an edit changes the URL and the year-long cache never
   holds a stale script, and `appScript` renders the tag with the page's `data-config`. A constant a script relies on

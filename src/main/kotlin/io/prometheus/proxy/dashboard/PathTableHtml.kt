@@ -354,7 +354,7 @@ internal object PathTableHtml {
   /**
    * A button that copies [what] for [path] to the clipboard; [value] puts what it copies in an attribute.
    *
-   * The page's script does the copying (see DashboardScript). The [id] is built from the path, which is unique in the
+   * The page's script does the copying (see dashboard.js). The [id] is built from the path, which is unique in the
    * table, because the push loop replaces the whole table every frame: htmx gives focus back to the element whose id
    * the focused one had, so a keyboard user keeps their place, and the script puts the copied mark back on the button
    * with that id until the mark expires.
