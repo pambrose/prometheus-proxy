@@ -1,0 +1,466 @@
+/*
+ * Copyright © 2026 Paul Ambrose
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package io.prometheus.proxy.relay
+
+import io.ktor.http.HttpStatusCode
+import io.prometheus.agent.dashboard.AgentSnapshot
+import io.prometheus.common.dashboard.ScrapeNowResult
+import io.prometheus.grpc.DashboardRequest
+import io.prometheus.grpc.DashboardUpdate
+import io.prometheus.grpc.ScrapeNowReply
+import io.prometheus.grpc.dashboardRequest
+import io.prometheus.grpc.scrapeNowRequest
+import io.prometheus.proxy.dashboard.ProxyDashboardHtml.agentLabel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+
+/**
+ * What the proxy holds of the agents that relay their dashboards: for each launch, the agent now serving it, the
+ * [RelayCopy] of its state while a viewer has the page open, the channel of requests to the agent, and the Scrape nows
+ * waiting for an answer.
+ *
+ * One lock guards it all, and it is a leaf: nothing is called out while it is held. A channel is only ever sent to with
+ * `trySend`, and what must wake someone (a [changes] emission, a waiting Scrape now) is done once the lock is released.
+ *
+ * A launch's entry outlives its agent: it is kept, disconnected, while a viewer has its page open, and for
+ * [KEEP] after the last viewer left, at most [MAX_DISCONNECTED] of them, the oldest dropped first. Entries are swept
+ * whenever the registry is read or written, so no timer runs. An entry's identity is pinned for its whole life, so a
+ * launch ID can't be taken over by an agent of another identity, as long as the entry is kept.
+ *
+ * @param maxFieldLength the longest an agent-supplied string is kept
+ * @param maxPaths the most paths a copy holds
+ */
+internal class AgentRelayRegistry(
+  private val maxFieldLength: Int,
+  private val maxPaths: Int,
+  private val clock: Clock = Clock.System,
+) {
+  /** A launch's tab on the screens page. */
+  data class Tab(
+    val launch: String,
+    val title: String,
+    val connected: Boolean,
+    val relayUp: Boolean,
+  )
+
+  /** A launch's page: what its copy shows, and whether the agent is there to update it. */
+  data class Page(
+    val title: String,
+    val snapshot: AgentSnapshot?,
+    val connected: Boolean,
+    val relayUp: Boolean,
+    val stateAt: Instant?,
+    val version: Long,
+  )
+
+  private class Entry(
+    val launch: String,
+    val identity: String,
+    var name: String,
+    var agentId: String?,
+    var idleSince: Instant,
+  ) {
+    var relayUp = false
+    var requests: Channel<DashboardRequest>? = null
+    var copy: RelayCopy? = null
+    var sockets = 0
+    var stateAt: Instant? = null
+    var version = 0L
+
+    val connected: Boolean get() = agentId != null
+  }
+
+  private class Pending(
+    val agentId: String,
+    val reply: CompletableDeferred<ScrapeNowResult>,
+  )
+
+  // What is done after the lock is released.
+  private class Effects {
+    val changed = mutableListOf<String>()
+    val failed = mutableListOf<CompletableDeferred<ScrapeNowResult>>()
+  }
+
+  private val lock = Any()
+  private val byLaunch = LinkedHashMap<String, Entry>()
+  private val byAgent = HashMap<String, Entry>()
+  private val generations = HashMap<String, Long>()
+  private val pending = HashMap<Long, Pending>()
+  private var lastGeneration = 0L
+  private var lastRequestId = 0L
+  private val cut = RelayCut(maxFieldLength)
+
+  // A change is a launch to look at again, not a state: a subscriber too slow to keep up loses the oldest launches
+  // named, and every page it shows is read whole (with its version) when it does look. tryEmit never suspends.
+  private val changeFlow =
+    MutableSharedFlow<String>(extraBufferCapacity = CHANGE_BUFFER, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+  /** A launch whose page changed. */
+  val changes: Flow<String> = changeFlow.asSharedFlow()
+
+  /**
+   * Registers [agentId] as the agent serving [launch]; false when the launch ID isn't one, or an entry of another
+   * identity holds it. An agent of the same identity takes the launch over: the newest context wins.
+   */
+  fun register(
+    agentId: String,
+    launch: String,
+    name: String,
+    identity: String,
+  ): Boolean {
+    if (!LAUNCH_ID.matches(launch)) return false
+    val fx = Effects()
+    val accepted =
+      synchronized(lock) {
+        sweep(fx)
+        val held = byLaunch[launch]
+        if (held != null && held.identity.isNotEmpty() && held.identity != identity) {
+          false
+        } else {
+          // An agent ID serves one launch: a registration under a new launch lets go of the old one.
+          byAgent[agentId]?.takeIf { it.launch != launch }?.also { disconnect(it, fx) }
+          val entry = held ?: Entry(launch, identity, "", null, clock.now()).also { byLaunch[launch] = it }
+          entry.takeIf { it.agentId != agentId }?.also { disconnect(it, fx) }
+          entry.name = cut.text(name)
+          entry.agentId = agentId
+          byAgent[agentId] = entry
+          bump(entry, fx)
+          true
+        }
+      }
+    flush(fx)
+    return accepted
+  }
+
+  /** [agentId]'s connection ended: its launch is disconnected, and its Scrape nows fail. */
+  fun removed(agentId: String) {
+    val fx = Effects()
+    synchronized(lock) {
+      byAgent[agentId]?.also { disconnect(it, fx) }
+      generations.remove(agentId)
+      sweep(fx)
+    }
+    flush(fx)
+  }
+
+  /** A new channel of requests to [agentId], the previous one closed; null for an agent not registered. */
+  fun openRequests(agentId: String): ReceiveChannel<DashboardRequest>? {
+    val fx = Effects()
+    val channel =
+      synchronized(lock) {
+        byAgent[agentId]?.let { entry ->
+          entry.requests?.close()
+          val fresh = Channel<DashboardRequest>(REQUEST_CAPACITY)
+          entry.requests = fresh
+          entry.relayUp = true
+          if (entry.sockets > 0) fresh.trySend(WATCH)
+          bump(entry, fx)
+          fresh
+        }
+      }
+    flush(fx)
+    return channel
+  }
+
+  /** A new generation of [agentId]'s update stream; an older stream's updates are refused from now on. */
+  fun openUpdates(agentId: String): Long =
+    synchronized(lock) {
+      (++lastGeneration).also { generations[agentId] = it }
+    }
+
+  /**
+   * Applies what [agentId]'s update stream of [generation] sent: a Scrape now's reply to the one waiting for it, or a
+   * state's part to the launch's copy. False when the stream should end: it was superseded, the agent is gone, or the
+   * copy refuses the update.
+   */
+  fun apply(
+    agentId: String,
+    generation: Long,
+    update: DashboardUpdate,
+  ): Boolean {
+    val fx = Effects()
+    val accepted =
+      synchronized(lock) {
+        val entry = byAgent[agentId]
+        when {
+          generations[agentId] != generation || entry == null -> false
+          update.hasScrapeNow() -> answer(agentId, update.scrapeNow)
+          else -> applyState(entry, update, fx)
+        }
+      }
+    flush(fx)
+    return accepted
+  }
+
+  /** [agentId]'s request stream ended: its relay is down, though its launch stays connected. */
+  fun relayEnded(agentId: String) {
+    val fx = Effects()
+    synchronized(lock) {
+      byAgent[agentId]?.takeIf { it.relayUp }?.also {
+        it.relayUp = false
+        it.requests?.close()
+        it.requests = null
+        bump(it, fx)
+      }
+    }
+    flush(fx)
+  }
+
+  /**
+   * The open sockets of each launch's page: `watch` goes to the agent with the first one, and `unwatch` with the last,
+   * whose copy a connected agent's launch then lets go of. A launch not named has none.
+   */
+  fun viewers(byLaunch: Map<String, Int>) {
+    val fx = Effects()
+    synchronized(lock) {
+      this.byLaunch.values.forEach { watchers(it, byLaunch[it.launch] ?: 0, fx) }
+      sweep(fx)
+    }
+    flush(fx)
+  }
+
+  /**
+   * Has the agent serving [launch] scrape [path] for [client], and waits up to [timeout] for its summary. Refused
+   * when the launch isn't a connected, relayed one, the agent's queue is full, it goes before it answers, or it
+   * doesn't answer in time.
+   */
+  suspend fun scrapeNow(
+    launch: String,
+    path: String,
+    client: String,
+    timeout: Duration = DEFAULT_SCRAPE_TIMEOUT,
+  ): ScrapeNowResult {
+    val reply = CompletableDeferred<ScrapeNowResult>()
+    val (id, refused) = synchronized(lock) { enqueue(launch, path, client, reply) }
+    return refused
+      ?: withTimeoutOrNull(timeout) { reply.await() }
+      ?: synchronized(lock) { pending.remove(id) }.let {
+        ScrapeNowResult.Refused(HttpStatusCode.GatewayTimeout, "The agent didn't answer in time")
+      }
+  }
+
+  /** The tabs of connected agents, by title. */
+  fun tabs(): List<Tab> {
+    val fx = Effects()
+    val tabs =
+      synchronized(lock) {
+        sweep(fx)
+        byLaunch.values
+          .filter { it.connected }
+          .map { Tab(it.launch, titleOf(it), connected = true, relayUp = it.relayUp) }
+          .sortedBy { it.title }
+      }
+    flush(fx)
+    return tabs
+  }
+
+  /** [launch]'s page, or null when it isn't kept. */
+  fun page(launch: String): Page? {
+    val fx = Effects()
+    val page =
+      synchronized(lock) {
+        sweep(fx)
+        byLaunch[launch]?.let {
+          Page(titleOf(it), it.copy?.snapshot, it.connected, it.relayUp, it.stateAt, it.version)
+        }
+      }
+    flush(fx)
+    return page
+  }
+
+  /** True while [launch]'s agent is connected and its relay is up. */
+  fun isRelayed(launch: String): Boolean =
+    synchronized(lock) { byLaunch[launch]?.let { it.connected && it.relayUp } == true }
+
+  // The title of the launch's tab, with the start of its ID when another connected tab has the same name.
+  private fun titleOf(entry: Entry): String {
+    val title = agentLabel(entry.name)
+    val shared = byLaunch.values.any { it !== entry && it.connected && agentLabel(it.name) == title }
+    return if (shared) "$title (${entry.launch.take(SHORT_LAUNCH)})" else title
+  }
+
+  private fun bump(
+    entry: Entry,
+    fx: Effects,
+  ) {
+    entry.version++
+    fx.changed += entry.launch
+  }
+
+  // Makes the entry's agent let go of it: its requests and waiting Scrape nows end.
+  private fun disconnect(
+    entry: Entry,
+    fx: Effects,
+  ) {
+    val agentId = entry.agentId ?: return
+    byAgent.remove(agentId)
+    entry.agentId = null
+    entry.relayUp = false
+    entry.requests?.close()
+    entry.requests = null
+    entry.idleSince = clock.now()
+    pending.entries.removeAll { (_, waiting) ->
+      (waiting.agentId == agentId).also { if (it) fx.failed += waiting.reply }
+    }
+    bump(entry, fx)
+  }
+
+  private fun watchers(
+    entry: Entry,
+    count: Int,
+    fx: Effects,
+  ) {
+    val before = entry.sockets
+    entry.sockets = count
+    when {
+      before == 0 && count > 0 -> {
+        entry.requests?.trySend(WATCH)
+      }
+
+      before > 0 && count == 0 -> {
+        entry.idleSince = clock.now()
+        entry.requests?.trySend(UNWATCH)
+        if (entry.connected) {
+          entry.copy = null
+          entry.stateAt = null
+          bump(entry, fx)
+        }
+      }
+    }
+  }
+
+  private fun applyState(
+    entry: Entry,
+    update: DashboardUpdate,
+    fx: Effects,
+  ): Boolean {
+    // A state still in flight when the last viewer left isn't held.
+    if (entry.sockets == 0 && entry.connected && entry.copy == null) return true
+    val copy = entry.copy ?: RelayCopy(cut, maxPaths, clock).also { entry.copy = it }
+    val before = copy.version
+    return copy.apply(update).also {
+      if (it && copy.version != before) {
+        entry.stateAt = clock.now()
+        bump(entry, fx)
+      }
+    }
+  }
+
+  // The reply to a Scrape now goes to the one waiting for it, if the agent it was sent to is the one answering.
+  private fun answer(
+    agentId: String,
+    reply: ScrapeNowReply,
+  ): Boolean {
+    pending[reply.requestId]?.takeIf { it.agentId == agentId }?.also {
+      pending.remove(reply.requestId)
+      it.reply.complete(resultOf(reply))
+    }
+    return true
+  }
+
+  private fun resultOf(reply: ScrapeNowReply): ScrapeNowResult =
+    if (reply.hasSummary()) {
+      ScrapeNowResult.Done(RelayDecoder.summaryOf(reply.summary, cut))
+    } else {
+      val status = reply.refusedStatus
+      ScrapeNowResult.Refused(
+        if (status in MIN_REFUSED..MAX_REFUSED) HttpStatusCode.fromValue(status) else HttpStatusCode.BadGateway,
+        cut.text(reply.refusedReason),
+      )
+    }
+
+  // Sends the request, and returns its ID, or the refusal when it can't be sent.
+  private fun enqueue(
+    launch: String,
+    path: String,
+    client: String,
+    reply: CompletableDeferred<ScrapeNowResult>,
+  ): Pair<Long, ScrapeNowResult?> {
+    val entry = byLaunch[launch]
+    val requests = entry?.requests
+    val agentId = entry?.agentId
+    if (agentId == null || requests == null) return 0L to unavailable()
+    val id = ++lastRequestId
+    val request =
+      dashboardRequest {
+        scrapeNow =
+          scrapeNowRequest {
+            requestId = id
+            this.path = path
+            this.client = client
+          }
+      }
+    pending[id] = Pending(agentId, reply)
+    val sent = requests.trySend(request)
+    if (sent.isSuccess) return id to null
+    pending.remove(id)
+    return id to
+      if (sent.isClosed) {
+        unavailable()
+      } else {
+        ScrapeNowResult.Refused(HttpStatusCode.TooManyRequests, "The agent has too many requests waiting")
+      }
+  }
+
+  private fun unavailable() = ScrapeNowResult.Refused(HttpStatusCode.ServiceUnavailable, "The agent isn't connected")
+
+  // Drops what has been kept too long: disconnected entries nobody has watched for KEEP, and the oldest past the cap.
+  private fun sweep(fx: Effects) {
+    val now = clock.now()
+    val gone = byLaunch.values.filter { !it.connected && it.sockets == 0 && now - it.idleSince >= KEEP }.toMutableList()
+    val kept = byLaunch.values.filter { !it.connected && it !in gone }
+    val excess = kept.size - MAX_DISCONNECTED
+    if (excess > 0) gone += kept.filter { it.sockets == 0 }.sortedBy { it.idleSince }.take(excess)
+    gone.forEach {
+      byLaunch.remove(it.launch)
+      fx.changed += it.launch
+    }
+  }
+
+  private fun flush(fx: Effects) {
+    fx.failed.forEach { it.complete(unavailable().copy(reason = "The agent disconnected")) }
+    fx.changed.forEach { changeFlow.tryEmit(it) }
+  }
+
+  companion object {
+    /** How long a disconnected launch is kept after its last viewer left. */
+    val KEEP = 10.minutes
+
+    /** The most disconnected launches kept. */
+    const val MAX_DISCONNECTED = 100
+    private const val REQUEST_CAPACITY = 64
+    private const val CHANGE_BUFFER = 256
+    private const val SHORT_LAUNCH = 6
+    private const val MIN_REFUSED = 400
+    private const val MAX_REFUSED = 599
+    private val DEFAULT_SCRAPE_TIMEOUT = 12.seconds
+    private val LAUNCH_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
+    private val WATCH = dashboardRequest { watch = com.google.protobuf.Empty.getDefaultInstance() }
+    private val UNWATCH = dashboardRequest { unwatch = com.google.protobuf.Empty.getDefaultInstance() }
+  }
+}
