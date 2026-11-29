@@ -43,10 +43,12 @@ import io.ktor.http.parameters
 import io.prometheus.Agent
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADER
 import io.prometheus.common.dashboard.DashboardSessions
 import io.prometheus.common.dashboard.LoginHtml
+import io.prometheus.common.dashboard.scriptSrcs
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
@@ -62,9 +64,10 @@ import kotlin.time.Duration.Companion.seconds
  * The proxy's screens page on a real proxy, over the Netty transport: `/screens` with screens listed and without, the
  * port's root, which leads to it while screens are listed, before any login, and to the dashboard without them,
  * behind the dashboard's login, which sets its cookie at `/screens` as well as the dashboard's path and returns to the
- * page, and the framing the dashboard sends with `framingEnabled = false` once the page has to frame it. With
- * `agentScreens` on, the page is served with no screens listed, and lists the connected agents, as does the agent list
- * its script polls, behind the login without keeping it alive. The page's markup is `ScreensHtmlTest`'s.
+ * page, whose scripts it then serves to the session, and the framing the dashboard sends with
+ * `framingEnabled = false` once the page has to frame it. With `agentScreens` on, the page is served with no screens
+ * listed, and lists the connected agents, as does the agent list its script polls, behind the login without keeping it
+ * alive. The page's markup is `ScreensHtmlTest`'s.
  */
 class ProxyScreensTest : StringSpec() {
   private val base = "http://$LOOPBACK_HOST:$DASHBOARD_PORT"
@@ -193,7 +196,8 @@ class ProxyScreensTest : StringSpec() {
     }
 
     // The link's hash never reaches the server; the login page carries it (LoginHtmlTest). The cookie goes at /screens
-    // as well as the dashboard's path, or a browser wouldn't send it to the page, outside the base.
+    // as well as the dashboard's path, or a browser wouldn't send it to the page, outside the base. The page's scripts
+    // are files under the dashboard's base (DashboardAssets), behind the login too, which the session gets.
     "behind the login, /screens should send a browser to the login page, and signing in return to it" {
       withProxy(password = PASSWORD) {
         page(SCREENS_PATH).apply {
@@ -219,7 +223,17 @@ class ProxyScreensTest : StringSpec() {
         cookies.map { it.substringAfter("; Path=").substringBefore(";") } shouldBe ["/dashboard", SCREENS_PATH]
         val session = cookies.last()
         val token = session.substringAfter("=").substringBefore(";")
-        get("$base$SCREENS_PATH") { header(HttpHeaders.Cookie, "$cookie=$token") }.status shouldBe HttpStatusCode.OK
+        val screens = get("$base$SCREENS_PATH") { header(HttpHeaders.Cookie, "$cookie=$token") }
+        screens.status shouldBe HttpStatusCode.OK
+        val scripts = scriptSrcs(screens.bodyAsText())
+        scripts shouldBe listOf("bar.js", "screens.js").map { DashboardAssets.url("/dashboard", it) }
+        scripts.forEach { src ->
+          get("$base$src") { session(token) }.apply {
+            status shouldBe HttpStatusCode.OK
+            contentType()?.withoutParameters() shouldBe ContentType.Application.JavaScript
+          }
+          get("$base$src").status shouldBe HttpStatusCode.Unauthorized
+        }
       }
     }
 

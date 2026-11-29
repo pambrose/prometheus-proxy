@@ -331,6 +331,7 @@ All notable changes to this project are documented in this file.
 
 ### Build & Tooling
 
+- The dashboards' scripts are files, served as cached, versioned assets, and `make js-check` checks their syntax in CI
 - `make check-rules`, which CI's `rules` job runs, unit-tests `grafana/alerts.yml`'s `ProxyScrapeSuccessRateLow` with
   promtool (`etc/promtool/alerts-test.yml`), a proxy none of whose scrapes succeeded included
 - `make release` ends by printing the GitHub release's link and the one step left, the Homebrew tap, where it asked

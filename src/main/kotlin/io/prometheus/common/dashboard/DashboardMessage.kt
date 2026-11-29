@@ -23,7 +23,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 /**
- * What a dashboard page's script sends on its WebSocket ([DashboardScript]): `{"select": …, "layout": …, "seq": …,
+ * What a dashboard page's script sends on its WebSocket (`dashboard.js`): `{"select": …, "layout": …, "seq": …,
  * "search": …}`, read field by field, each defaulting on anything unexpected rather than throwing inside the socket's
  * loop.
  */

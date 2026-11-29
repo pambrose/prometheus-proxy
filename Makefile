@@ -1,7 +1,7 @@
 .PHONY: default help stop clean clean-all stubs build tibuild refresh jars \
         tests medium-tests xxl-tests nh-tests ip-tests netty-tests tls-tests \
         lincheck-tests tla-checks tla-checks-full check-rules helm-lint zizmor codescene \
-        container-tests scaling-tests all-tests ci ci-build consumer-check spring-boot-demo-check ktor-demo-check \
+        container-tests scaling-tests all-tests ci ci-build js-check consumer-check spring-boot-demo-check ktor-demo-check \
         plain-kotlin-demo-check demos-up demos-up-local demos-down screenshots \
         _publish-consumer-check regen-certs \
         docker-build docker-scan docker-clean docker-clean-dry \
@@ -404,8 +404,23 @@ screenshots:
 # build, since the fat JARs are container-tests', helm-smoke's, and image-scan's to build and test. --continue still
 # runs the tests past a lint failure, and writes the coverage report when a coverage floor fails, but not when a test
 # fails: the kover tasks depend on the test task, so Gradle skips them.
-ci-build:  ## The CI workflow's build job: compile, lint, detekt, the tests, and the coverage floors (MINI harness)
+ci-build: js-check  ## The CI workflow's build job: the dashboard scripts' syntax, compile, lint, detekt, the tests, and the coverage floors (MINI harness)
 	HARNESS_CONFIG=MINI $(GRADLE) --continue clean check koverVerify koverVerifyPerClass koverXmlReport koverLog
+
+# The dashboards' scripts are files (DASHBOARD_SCRIPTS_DIR), which nothing else parses until a browser loads them, and
+# a syntax error in one stops the whole page's script. node --check reads each without running it. Without node it
+# fails in CI (the CI variable is set there) rather than checking nothing, and skips elsewhere.
+DASHBOARD_SCRIPTS_DIR := src/main/resources/io/prometheus/dashboard
+
+js-check:  ## Check the syntax of the dashboards' scripts (src/main/resources/io/prometheus/dashboard/*.js) with node
+	@if ! command -v node >/dev/null 2>&1; then \
+		if [ -n "$$CI" ]; then echo "js-check: node is not installed" >&2; exit 1; fi; \
+		echo "js-check: node is not installed, skipping"; exit 0; \
+	fi; \
+	set -- $(DASHBOARD_SCRIPTS_DIR)/*.js; \
+	if [ ! -e "$$1" ]; then echo "js-check: no .js file in $(DASHBOARD_SCRIPTS_DIR)" >&2; exit 1; fi; \
+	for f in "$$@"; do node --check "$$f" || exit 1; done; \
+	echo "js-check: checked $$# script(s)"
 
 # CI's consumer-check job. A Maven build that embeds the agent resolves the published POM by Maven's rules, which the
 # repo's Gradle builds don't follow, so this publishes the artifact to the local Maven repository, needing no GPG key,

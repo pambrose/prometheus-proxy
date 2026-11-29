@@ -24,9 +24,12 @@ import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.LoginHtml
+import io.prometheus.common.dashboard.inlineScripts
+import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.proxy.dashboard.DashboardFixtures.PROXY_NAME
 import io.prometheus.proxy.dashboard.ScreensHtml.renderScreens
 import io.prometheus.proxy.relay.AgentRelayRegistry
@@ -35,8 +38,8 @@ import kotlinx.html.stream.createHTML
 
 /**
  * The proxy's screens page, [ScreensHtml]: a tab and a pane per screen, the proxy's first, the markup its script
- * ([ScreensScript]) reads, every name escaped, and the dashboards' head, tabs, and bar. Its route and login are
- * `ProxyScreensTest`'s, and its script's behavior `ScreensScriptTest`'s.
+ * (`screens.js`, [ScreensScript]) reads, every name escaped, the dashboards' head, tabs, and bar, and its scripts'
+ * tags. Its route and login are `ProxyScreensTest`'s, and its script's behavior `ScreensScriptTest`'s.
  */
 class ScreensHtmlTest : StringSpec() {
   private val screens =
@@ -326,12 +329,27 @@ class ScreensHtmlTest : StringSpec() {
         this shouldContain DashboardCss.CSS
         this shouldContain ScreensCss.CSS
         indexOf(ScreensCss.CSS) shouldBeGreaterThan indexOf(DashboardCss.CSS)
-        this shouldContain "<script>${ScreensScript.JS}</script>"
         // A page of its own: no socket, which the dashboard's pages open, and no htmx, which nothing on it uses.
         this shouldNotContain "hx-ws:connect"
         this shouldNotContain "htmx.min.js"
         this shouldNotContain "hx-ws.min.js"
         this shouldNotContain "htmx-config"
+      }
+    }
+
+    // The scripts are files (DashboardAssets), at the dashboard's base, which the page sits outside, at the version
+    // their bytes name: bar.js first, which owns the theme button, then the page's own, with the one value it reads in
+    // its tag. Only the head's theme script stays inline, which runs before the page draws.
+    "the page should load bar.js, then screens.js with its config, at a base path and at the root" {
+      listOf("/dashboard", "").forEach { routeBase ->
+        val html = page(routeBase = routeBase)
+        scriptTags(html) shouldBe
+          listOf(
+            "$routeBase/assets/app/${DashboardAssets.VERSION}/bar.js" to null,
+            "$routeBase/assets/app/${DashboardAssets.VERSION}/screens.js" to ScreensScript.config(),
+          )
+        Regex("""<script\b""").findAll(html).count() shouldBe 3
+        inlineScripts(html) shouldBe listOf(DashboardPage.THEME_SCRIPT)
       }
     }
 

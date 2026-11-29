@@ -106,11 +106,11 @@ class DashboardThemeTest : StringSpec() {
     // every other page on the origin of a change to storage, never the page that made it, so each follows the change,
     // as the head applies a stored theme, and says nothing, since the press was made, and said, in another page.
     "a theme set in another page on this origin should apply at once, unsaid" {
-      ThemeScript.JS
+      scriptText("bar.js")
         .substringAfter("window.addEventListener('storage', function (evt) {", missingDelimiterValue = "")
         .substringBefore("});")
         .apply {
-          this shouldContain "if (evt.key !== '${DashboardPage.THEME_KEY}') return;"
+          this shouldContain "if (evt.key !== THEME_KEY) return;"
           this shouldContain "var t = evt.newValue;"
           this shouldContain
             "if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);"

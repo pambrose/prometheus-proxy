@@ -33,6 +33,7 @@ import io.prometheus.common.dashboard.DashboardPage.timeOfDay
 import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.DashboardView
 import io.prometheus.common.dashboard.TabIcon
+import io.prometheus.common.dashboard.pageScripts
 import kotlinx.html.DIV
 import kotlinx.html.FlowContent
 import io.prometheus.proxy.ScrapeRecord
@@ -52,7 +53,6 @@ import kotlinx.html.head
 import kotlinx.html.main
 import kotlinx.html.meta
 import kotlinx.html.nav
-import kotlinx.html.script
 import kotlinx.html.section
 import kotlinx.html.span
 import kotlinx.html.stream.createHTML
@@ -190,10 +190,11 @@ internal object ProxyDashboardHtml {
           main { div { settingsInner(snapshot.settings, oob = false) } }
         }
       }
-      // What htmx does not model (see DashboardScript): above all, telling the server which agent THIS session is
-      // viewing, so the push loop knows whether to send a detail pane. hx-push-url already puts the selection in
-      // the URL, so this reads it back rather than tracking state of its own.
-      script { unsafe { raw(SCRIPT) } }
+      // What htmx does not model (dashboard.js, DashboardScript): above all, telling the server which agent THIS
+      // session is viewing, so the push loop knows whether to send a detail pane. hx-push-url already puts the
+      // selection in the URL, so it reads it back rather than tracking state of its own. The bar's script, then the
+      // page's own, with the proxy's values.
+      pageScripts(routeBase, "dashboard.js", SCRIPT_CONFIG)
     }
   }
 
@@ -511,10 +512,10 @@ internal object ProxyDashboardHtml {
   private fun pageTitle(snapshot: ProxySnapshot): String =
     pageTitle(snapshot.dashboardName, snapshot.paths.count { it.isProblem })
 
-  // The page's script (DashboardScript), for the proxy's layouts: the agent layout at the base, an agent selected at
-  // agents/<id>.
-  private val SCRIPT =
-    DashboardScript(subject = "proxy", views = DashboardLayout.entries, selectionSegment = "agents").js
+  // The values the page's script (dashboard.js, DashboardScript) reads, for the proxy's layouts: the agent layout at
+  // the base, an agent selected at agents/<id>.
+  private val SCRIPT_CONFIG =
+    DashboardScript.config(subject = "proxy", views = DashboardLayout.entries, selectionSegment = "agents")
 
   private const val UNASSIGNED = "Unassigned"
 }

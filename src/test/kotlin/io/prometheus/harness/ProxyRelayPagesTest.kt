@@ -55,10 +55,12 @@ import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts.RELAY_PAGES_DASHBOARD_PORT
 import io.prometheus.common.TestPorts.RELAY_PAGES_HTTP_PORT
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADER
 import io.prometheus.common.dashboard.LoginHtml
+import io.prometheus.common.dashboard.scriptSrcs
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
@@ -72,8 +74,8 @@ import kotlin.time.Duration.Companion.seconds
 import io.ktor.server.cio.CIO as ServerCIO
 
 // A relayed agent's dashboard on a real proxy, with a real agent connected: its pages at its launch under the proxy's
-// dashboard, its page's socket, which is what makes the agent send its state, and Scrape now through the relay, all
-// behind the proxy's guards and login.
+// dashboard, its scripts at the proxy's, its page's socket, which is what makes the agent send its state, and Scrape
+// now through the relay, all behind the proxy's guards and login.
 class ProxyRelayPagesTest : StringSpec() {
   private val base = "http://$LOOPBACK_HOST:$RELAY_PAGES_DASHBOARD_PORT"
   private val cookie = DashboardServer.cookieName("proxy", RELAY_PAGES_DASHBOARD_PORT)
@@ -130,6 +132,14 @@ class ProxyRelayPagesTest : StringSpec() {
             this shouldContain """hx-ws:connect="${pagePath(launch)}/events""""
             // No page of it was open, so the proxy holds none of its state until this page's socket asks.
             this shouldContain "Waiting for the agent's state…"
+            // Its scripts at the proxy's dashboard, which serves them, not under the agent's pages, which don't.
+            scriptSrcs(this) shouldBe listOf("bar.js", "dashboard.js").map { DashboardAssets.url("/dashboard", it) }
+            scriptSrcs(this).forEach { src ->
+              client.get("$base$src").apply {
+                status shouldBe HttpStatusCode.OK
+                headers[HttpHeaders.ContentType] shouldBe "application/javascript; charset=UTF-8"
+              }
+            }
           }
         }
         client.page("${pagePath(launch)}/connection").status shouldBe HttpStatusCode.OK
@@ -255,10 +265,18 @@ class ProxyRelayPagesTest : StringSpec() {
         refusedHandshake(client, launch) shouldContain "401"
 
         val token = logIn(client)
-        client.page(pagePath(launch), token).apply {
-          status shouldBe HttpStatusCode.OK
-          // Log out, at the proxy's dashboard, which the session belongs to.
-          bodyAsText() shouldContain """action="/dashboard/logout""""
+        val scripts =
+          client.page(pagePath(launch), token).run {
+            status shouldBe HttpStatusCode.OK
+            // Log out, at the proxy's dashboard, which the session belongs to.
+            bodyAsText() shouldContain """action="/dashboard/logout""""
+            scriptSrcs(bodyAsText())
+          }
+        // Its scripts, behind the login as the page is, which the session gets.
+        scripts shouldBe listOf("bar.js", "dashboard.js").map { DashboardAssets.url("/dashboard", it) }
+        scripts.forEach { src ->
+          client.get("$base$src") { session(token) }.status shouldBe HttpStatusCode.OK
+          client.get("$base$src").status shouldBe HttpStatusCode.Unauthorized
         }
         client.get("$base${pagePath(launch)}/session") { session(token) }.status shouldBe HttpStatusCode.NoContent
         client.scrape(launch, token = token).status shouldBe HttpStatusCode.OK

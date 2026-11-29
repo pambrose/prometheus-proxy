@@ -18,6 +18,8 @@
 
 package io.prometheus.harness
 
+import io.prometheus.common.dashboard.scriptSrcs
+import io.prometheus.common.dashboard.scriptText
 import io.prometheus.common.registeredCounts
 import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot
@@ -65,6 +67,7 @@ import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_DOWN_GRPC_PORT
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_GRPC_PORT
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_HTTP_PORT
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_LOGIN_DASHBOARD_PORT
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADER
@@ -201,6 +204,18 @@ class AgentWebDashboardTest : StringSpec() {
             this shouldContain
               """${AgentDashboardHtml.PATH_ATTR}="agent_dash_forbidden_metrics" ${AgentDashboardHtml.STATE_ATTR}="refused""""
             this shouldContain "1 not registered"
+          }
+        }
+
+        // The page's scripts, from the URLs it names, each its file's bytes as JavaScript: the bar's, then the
+        // dashboard's.
+        val scripts = scriptSrcs(client.get("$base/dashboard").bodyAsText())
+        scripts shouldBe listOf("bar.js", "dashboard.js").map { DashboardAssets.url("/dashboard", it) }
+        scripts.zip(listOf("bar.js", "dashboard.js")).forEach { (src, file) ->
+          client.get("$base$src").apply {
+            status shouldBe HttpStatusCode.OK
+            headers[HttpHeaders.ContentType] shouldBe "application/javascript; charset=UTF-8"
+            bodyAsText() shouldBe scriptText(file)
           }
         }
 

@@ -23,6 +23,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.string.shouldContain
 import io.prometheus.common.TestPorts.PROXY_DASHBOARD_PORT
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardServer.Companion.ASSET_DIR
 import io.prometheus.containers.support.ContainerTestSupport.agentContainer
 import io.prometheus.containers.support.ContainerTestSupport.containerTestsEnabled
@@ -87,6 +88,15 @@ class ContainersWebDashboardTest : StringSpec() {
           }
           eventually(30.seconds) {
             httpClient.bodyOf("$uiUrl/dashboard/$ASSET_DIR/hx-ws.min.js") shouldContain "registerExtension"
+          }
+          // So must the dashboards' own scripts, the bar's and the page's, files under the main resources, at the
+          // version of their bytes, which the JAR built from these sources carries as this classpath does.
+          eventually(30.seconds) {
+            httpClient.bodyOf("$uiUrl${DashboardAssets.url("/dashboard", "bar.js")}") shouldContain "dashboardBar"
+          }
+          eventually(30.seconds) {
+            httpClient.bodyOf("$uiUrl${DashboardAssets.url("/dashboard", "dashboard.js")}") shouldContain
+              "document.currentScript.dataset.config"
           }
 
           // The detail fragment is what a row click fetches; it must carry the agent's registered path.

@@ -91,7 +91,7 @@ class AgentRelayTest : StringSpec() {
     val requests = Channel<DashboardRequest>(UNLIMITED)
     val written = Channel<DashboardUpdate>(UNLIMITED)
     val attempts = AtomicInt(0)
-    private val writes = AtomicInt(0)
+    val writes = AtomicInt(0)
 
     override fun requests(): Flow<DashboardRequest> =
       flow {
@@ -429,8 +429,11 @@ class AgentRelayTest : StringSpec() {
     "an update stream the proxy ends should be opened again after the pause, with a request stream" {
       val transport = FakeTransport(writesEnded = 1)
       withRelay(transport) {
-        // The first attempt's request stream would take the watch, and end with it.
-        until { transport.attempts.load() == 2 }
+        // The first attempt's request stream would take the watch, and end with it. Counted by the update streams,
+        // since the first attempt can end before its request stream opens, its update stream ending before the
+        // reader starts; by the second update stream, the first attempt's reader is gone, and the watch waits for the
+        // second's.
+        until { transport.writes.load() == 2 }
         transport.requests.send(watch)
 
         transport.fullState().first().hasStart().shouldBeTrue()

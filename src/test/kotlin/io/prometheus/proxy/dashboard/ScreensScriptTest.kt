@@ -21,23 +21,29 @@ package io.prometheus.proxy.dashboard
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeLessThan
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
-import io.prometheus.common.dashboard.ThemeScript
+import io.prometheus.common.dashboard.functionBody
+import io.prometheus.common.dashboard.scriptText
 
 /**
- * The screens page's script, [ScreensScript], checked as `DashboardScriptTest` checks the dashboards': the links into
- * the page, the rule that a link with a path loads it and a bare id never reloads, the handoff of a link to a page
- * already open, the dots, and the theme button, which it shares with the dashboards ([ThemeScript]).
+ * The screens page's script, `screens.js` ([DashboardAssets], [ScreensScript]), checked as `DashboardScriptTest` checks
+ * the dashboards': the links into the page, the rule that a link with a path loads it and a bare id never reloads, the
+ * handoff of a link to a page already open, the dots, the one value the page hands it, and the theme button, which it
+ * leaves to `bar.js`.
  */
 class ScreensScriptTest : StringSpec() {
-  private val js = ScreensScript.JS
+  private val js = scriptText("screens.js")
 
-  // The body of the script's function [name], up to the next function at the script's top level, two spaces in.
-  private fun body(name: String) = js.substringAfter("function $name(").substringBefore("\n  function ")
+  private fun body(name: String) = js.functionBody(name)
+
+  // The number the script gives its variable [name], as the file writes it.
+  private fun literal(name: String) = Regex("""var $name = (\d+);""").find(js).shouldNotBeNull().groupValues[1].toInt()
 
   init {
     // ==================== Links ====================
@@ -68,7 +74,7 @@ class ScreensScriptTest : StringSpec() {
     // #nope or #nope+grafana: the page still opens, on the proxy's tab, with no script error (Review Focus 5).
     "a link to a screen the page doesn't have should fall back to the proxy's tab" {
       body("paneOf") shouldContain "if (!panes[id]) {"
-      body("paneOf") shouldContain "return { id: '${Screen.PROXY_ID}', path: null };"
+      body("paneOf") shouldContain "return { id: PROXY_ID, path: null };"
     }
 
     // The hash never reaches the server, so the script reads it, and keeps it in step with what the page shows, as a
@@ -112,7 +118,7 @@ class ScreensScriptTest : StringSpec() {
     // tabs' marks. Each shown pane carries its slot, which places it in its column side by side and in its row
     // stacked, so the panes follow first and second while the page's order, and each frame's place in it, stay.
     "Split should place each pane in its slot, side by side or stacked, whatever the page's order" {
-      body("render").apply {
+      body("renderPane").apply {
         this shouldContain "if (layout === 'all' || at < 0) panes[id].style.removeProperty('--slot');"
         this shouldContain "else panes[id].style.setProperty('--slot', String(at + 1));"
       }
@@ -150,11 +156,25 @@ class ScreensScriptTest : StringSpec() {
     // A link opened while the page is open hands itself to that page and closes the new tab, or says it couldn't.
     "a page opened with a link should hand it to a copy already open, and close itself" {
       js shouldContain "new BroadcastChannel('prometheus-proxy-screens')"
-      js shouldContain "HANDOFF_WAIT_MILLIS = ${ScreensScript.HANDOFF_WAIT_MILLIS}"
+      literal("HANDOFF_WAIT_MILLIS") shouldBeGreaterThan 0
+      js shouldContain "setTimeout(function () { if (!handedOver) becomeThePage(); }, HANDOFF_WAIT_MILLIS);"
       js shouldContain "channel.postMessage({ type: 'link', link: link, id: ticket });"
-      js shouldContain "if (data.type === 'link' && isThePage) {"
-      js shouldContain "channel.postMessage({ type: 'taken', id: data.id });"
-      js shouldContain "window.close();"
+      // Each message by its type: a link the page follows and answers, and the answer to this copy's own link.
+      js shouldContain "onChannel.link = takeLink;"
+      js shouldContain "onChannel.taken = linkTaken;"
+      js shouldContain "var onChannel = Object.create(null);"
+      body("takeLink").apply {
+        this shouldContain "if (!isThePage) return;"
+        this shouldContain "follow(parseLink(String(data.link)));"
+        this shouldContain "channel.postMessage({ type: 'taken', id: data.id });"
+      }
+      // Only the answer to its own ticket, only while it waits to hand its link, and only once.
+      body("linkTaken").apply {
+        this shouldContain "if (data.id !== ticket) return;"
+        this shouldContain "if (isThePage || handedOver) return;"
+        this shouldContain "handedOver = true;"
+        this shouldContain "window.close();"
+      }
       // The notice the page renders hidden, for a browser that won't let the script close its tab.
       js shouldContain "var handoff = document.getElementById('${ScreensHtml.HANDOFF_ID}');"
       js shouldContain "setTimeout(function () { handoff.hidden = false; }, 100);"
@@ -165,7 +185,7 @@ class ScreensScriptTest : StringSpec() {
       js shouldContain "if (link && channel) {"
       js.substringAfter("if (link && channel) {").substringAfter("} else {").trimStart() shouldStartWith
         "becomeThePage();"
-      body("becomeThePage") shouldContain "follow(parseLink(link || '${Screen.PROXY_ID}'));"
+      body("becomeThePage") shouldContain "follow(parseLink(link || PROXY_ID));"
     }
 
     // ==================== The dots ====================
@@ -182,14 +202,18 @@ class ScreensScriptTest : StringSpec() {
       // Given up before the next round, so that round finds the screen free to check again; and free before it's
       // marked, so a mark that throws can't leave it checked forever.
       body("probeSignal") shouldContain "AbortSignal.timeout(PROBE_TIMEOUT_MILLIS)"
-      ScreensScript.PROBE_TIMEOUT_MILLIS shouldBeLessThan ScreensScript.PROBE_INTERVAL_MILLIS
+      literal("PROBE_TIMEOUT_MILLIS") shouldBeLessThan literal("PROBE_INTERVAL_MILLIS")
       body("probe") shouldContain "function () { probing[id] = false; mark(id, true); }"
       body("probe") shouldContain "function () { probing[id] = false; mark(id, false); }"
-      js shouldContain "PROBE_INTERVAL_MILLIS = ${ScreensScript.PROBE_INTERVAL_MILLIS}"
       js shouldContain "document.addEventListener('visibilitychange'"
       js shouldContain "if (document.hidden) return;"
       // A screen that comes back reloads its frame, now if it's shown, else when it next is.
-      body("mark") shouldContain "if (up && wasDown && frame.getAttribute('src'))"
+      body("mark") shouldContain "var cameBack = up && tab.classList.contains('down');"
+      body("coverPane").apply {
+        this shouldContain "if (cameBack && frameOf(id).getAttribute('src')) {"
+        this shouldContain "pane.setAttribute('data-reload', '');"
+        this shouldContain "if (pane.classList.contains('shown')) show(id);"
+      }
       // Only on a change, so a probe that finds the screen as it was touches nothing.
       body("mark") shouldContain "if (tab.classList.contains(up ? 'up' : 'down')) return;"
     }
@@ -212,8 +236,8 @@ class ScreensScriptTest : StringSpec() {
       // Nor change what it would show, or move focus, so Stay here finds it as the link left it.
       listOf("select", "fillRight", "setLayout").filterNot { "if (!isThePage) return;" in body(it) } shouldBe
         emptyList()
-      // Every one of the page's own: the tabs' Left and Right, the More menu's keys, and the panes' pickers, not the
-      // theme's change listener (ThemeScript), which changes nothing a copy shows.
+      // Every one of the page's own: the tabs' Left and Right, the More menu's keys, and the panes' pickers. The
+      // theme's listeners are bar.js's, and change nothing a copy shows.
       listOf("addEventListener('keydown', function", "addEventListener('change', function").forEach { listener ->
         val handlers = js.split(listener).drop(1).map { it.substringBefore("});") }
         handlers.size shouldBeGreaterThan 0
@@ -222,7 +246,7 @@ class ScreensScriptTest : StringSpec() {
     }
 
     "each dot should say its state in words, for a screen reader" {
-      body("mark") shouldContain "var text = up ? 'up' : 'not answering';"
+      body("markLinks") shouldContain "var text = up ? 'up' : 'not answering';"
     }
 
     // ==================== Tabs, layouts, and the theme ====================
@@ -230,7 +254,9 @@ class ScreensScriptTest : StringSpec() {
     "the tabs should step with Left and Right, and shift-click fill the right pane" {
       js shouldContain "evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight'"
       js shouldContain "if (evt.shiftKey) fillRight(id); else select(id);"
-      js shouldContain "evt.metaKey || evt.ctrlKey"
+      // A modified click, or another button's, opens the link elsewhere, as a link does.
+      body("onScreenClick") shouldContain "if (!link || opensElsewhere(evt)) return;"
+      body("opensElsewhere") shouldContain "return evt.metaKey || evt.ctrlKey || evt.altKey || evt.button !== 0;"
       // Not a held key, which would load every screen on the way.
       js shouldContain "evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.repeat"
     }
@@ -274,8 +300,10 @@ class ScreensScriptTest : StringSpec() {
         this shouldNotContain "fitTabs"
       }
       body("mark") shouldContain "updateMore();"
-      body("mark") shouldNotContain "fitTabs"
-      body("mark") shouldNotContain "measureTabs"
+      listOf("mark", "markLinks", "coverPane").forEach { name ->
+        body(name) shouldNotContain "fitTabs"
+        body(name) shouldNotContain "measureTabs"
+      }
     }
 
     "the row should refit when the tabs' width changes, not their height" {
@@ -295,7 +323,7 @@ class ScreensScriptTest : StringSpec() {
     }
 
     "each entry should mark the current screen, the right pane's, and its screen's state" {
-      body("render").apply {
+      body("renderPane").apply {
         this shouldContain "var isSecond = layout === 'split' && id === second;"
         this shouldContain "markLink(tabs[id], current, isSecond, 'page');"
         this shouldContain "markLink(menuItems[id], current, isSecond, 'true');"
@@ -306,8 +334,8 @@ class ScreensScriptTest : StringSpec() {
         this shouldContain
           "if (current) link.setAttribute('aria-current', currentValue); else link.removeAttribute('aria-current');"
       }
-      body("mark").apply {
-        this shouldContain "[tab, menuItems[id]].forEach(function (link) {"
+      body("markLinks").apply {
+        this shouldContain "[tabs[id], menuItems[id]].forEach(function (link) {"
         this shouldContain "link.classList.toggle('down', !up);"
         this shouldContain "link.querySelector('.state').textContent = text;"
       }
@@ -359,7 +387,7 @@ class ScreensScriptTest : StringSpec() {
     // the menu's left, its search and every name's start, off the screen.
     "the menu should stay inside the window on both sides" {
       body("placeMenu").apply {
-        this shouldContain "var menuWidth = Math.min(${ScreensScript.MENU_WIDTH}, width - 32);"
+        this shouldContain "var menuWidth = Math.min(320, width - 32);"
         this shouldContain "menu.style.width = menuWidth + 'px';"
         this shouldContain "Math.max(8, Math.min(width - rect.right, width - menuWidth - 8))"
       }
@@ -391,9 +419,13 @@ class ScreensScriptTest : StringSpec() {
       Regex("""navWidth = width;\s+closeMenu\(\);""").containsMatchIn(js) shouldBe true
     }
 
+    // The width a screen lays out at is the stylesheet's too (ScreensCss), so the page hands it over in the script's
+    // tag (ScreensHtml), the one value the script reads from Kotlin.
     "the All layout should scale each frame to its tile, laid out at 1280 by 800" {
+      js shouldContain "var cfg = JSON.parse(document.currentScript.dataset.config);"
+      Regex("""cfg\.(\w+)""").findAll(js).map { it.groupValues[1] }.toSet() shouldBe setOf("frameWidth")
       js shouldContain "new ResizeObserver("
-      js shouldContain "var s = String(Math.min(1, entry.contentRect.width / ${ScreensScript.FRAME_WIDTH}));"
+      js shouldContain "var s = String(Math.min(1, entry.contentRect.width / cfg.frameWidth));"
       js shouldContain "if (view.style.getPropertyValue('--s') !== s) view.style.setProperty('--s', s);"
       ScreensCss.CSS shouldContain "width:${ScreensScript.FRAME_WIDTH}px; height:${ScreensScript.FRAME_HEIGHT}px;"
     }
@@ -406,8 +438,8 @@ class ScreensScriptTest : StringSpec() {
 
     // Every screen is a live page, a dashboard with its socket, so All loads the tiles near the view, not 33 at once.
     "the All layout should load a tile's frame only once it comes near the stage's view" {
-      body("render") shouldContain "if (at >= 0 && layout !== 'all') show(id);"
-      js shouldContain "root: stage, rootMargin: '${ScreensScript.ALL_LOAD_MARGIN}'"
+      body("renderPane") shouldContain "if (at >= 0 && layout !== 'all') show(id);"
+      js shouldContain "root: stage, rootMargin: '50% 0px'"
       js shouldContain "if (entry.isIntersecting && isThePage && layout === 'all') show(id);"
       body("watch") shouldContain "loader.observe(panes[id]);"
       js shouldContain "ids.forEach(watch);"
@@ -415,9 +447,8 @@ class ScreensScriptTest : StringSpec() {
 
     // ==================== Agents' screens ====================
 
-    // An agent that connects while the page is open gets a screen after every other, so no frame moves. The page's
-    // script runs AgentScreensScript, whose spec has where each part goes; nothing in the page puts a pane before
-    // another.
+    // An agent that connects while the page is open gets a screen after every other, so no frame moves. Where each
+    // part goes is AgentScreensScriptTest's; nothing in the page puts a pane before another.
     "the script should never put a pane before another" {
       js shouldNotContain "insertBefore(pane"
     }
@@ -426,10 +457,10 @@ class ScreensScriptTest : StringSpec() {
     // poll) is remembered, and followed once the list adds it, unless the reader went elsewhere meanwhile.
     "a link to an agent the page lacks should be followed when the list adds it, unless the reader moved on" {
       body("paneOf") shouldContain "wanted = { id: id, path: pane.path };"
-      body("paneOf") shouldContain "id.indexOf('${Screen.AGENT_ID_PREFIX}') === 0"
+      body("paneOf") shouldContain "id.indexOf(AGENT_ID_PREFIX) === 0"
       body("parseLink") shouldContain "wanted = null;"
       for (name in listOf("select", "fillRight", "setLayout")) body(name) shouldContain "wanted = null;"
-      body("applyAgents").apply {
+      body("screensAdded").apply {
         this shouldContain "var want = wanted && panes[wanted.id] ? wanted : null;"
         this shouldContain "wanted = null;"
         this shouldContain "follow({ layout: 'one', panes: [want] });"
@@ -444,7 +475,7 @@ class ScreensScriptTest : StringSpec() {
     }
 
     // A frame of this origin, the proxy's dashboard or an agent's on it, closes its socket while its pane is hidden
-    // (DashboardScript), and a frame of another origin never receives the message.
+    // (dashboard.js), and a frame of another origin never receives the message.
     "tellShown should post only to the page's own origin" {
       js shouldContain "postMessage({ screensShown:"
       js shouldContain "location.origin"
@@ -459,7 +490,7 @@ class ScreensScriptTest : StringSpec() {
     // Whenever a pane's visibility changes: as the layout and the screens shown change, as a tile comes near All's view
     // or leaves it, which never unloads its frame, and as a frame loads, whose page would miss an earlier message.
     "a frame should be told its pane's state as it changes, and as it loads" {
-      body("render") shouldContain "tellShown(id);"
+      body("renderPane") shouldContain "tellShown(id);"
       js.substringAfter("var loader = new IntersectionObserver(").substringBefore("}, {").apply {
         this shouldContain "near[id] = entry.isIntersecting;"
         this shouldContain "tellShown(id);"
@@ -473,15 +504,21 @@ class ScreensScriptTest : StringSpec() {
     "an agent pane should never get the down cover, nor reload when it comes back" {
       body("mark").apply {
         indexOf("updateMore();") shouldBeLessThan indexOf("if (isAgent(id)) return;")
-        indexOf("if (isAgent(id)) return;") shouldBeLessThan indexOf("pane.classList.toggle('is-down', !up);")
-        indexOf("if (isAgent(id)) return;") shouldBeLessThan indexOf("if (up && wasDown && frame.getAttribute('src'))")
+        indexOf("if (isAgent(id)) return;") shouldBeLessThan indexOf("coverPane(id, up, cameBack);")
       }
+      // The cover and the reload are coverPane's alone, which mark calls only past an agent's return.
+      body("coverPane") shouldContain "pane.classList.toggle('is-down', !up);"
+      Regex("""coverPane\(""").findAll(js).count() shouldBe 2
+      Regex("""'is-down'""").findAll(js).count() shouldBe 1
+      Regex("""'data-reload', ''""").findAll(js).count() shouldBe 1
     }
 
-    "the theme button should work as it does on the dashboards" {
-      ThemeScript.JS.lines().map { it.trim() }.filter { it.isNotEmpty() }.filterNot { it in js } shouldBe emptyList()
-      js shouldContain "if (evt.target.closest('#${DashboardPage.THEME_BUTTON_ID}')) cycleTheme();"
-      js shouldNotContain "localStorage.getItem"
+    // The page loads bar.js first (ScreensHtmlTest), which owns the theme button: its name, its listeners, and the
+    // click that cycles the theme.
+    "the theme button should be left to bar.js" {
+      js shouldNotContain "cycleTheme"
+      js shouldNotContain DashboardPage.THEME_BUTTON_ID
+      js shouldNotContain "localStorage"
     }
   }
 }

@@ -87,7 +87,7 @@ class DemoScreensLinksTest : StringSpec() {
 
   private fun ScreensDemo.isScreen(id: String) = id == Screen.PROXY_ID || id in screenIds.getValue(this)
 
-  // A link's panes, split as the page splits them (ScreensScript's splitPanes): at the first + that a screen's id
+  // A link's panes, split as the page splits them (screens.js's splitPanes): at the first + that a screen's id
   // follows, alone or before its path, since a + elsewhere is part of a pane's query.
   private fun ScreensDemo.panes(link: String): List<String> {
     var at = link.indexOf('+')

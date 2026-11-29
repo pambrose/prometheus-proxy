@@ -21,6 +21,7 @@ import io.prometheus.common.dashboard.DashboardPage.announcer
 import io.prometheus.common.dashboard.DashboardPage.barEnd
 import io.prometheus.common.dashboard.DashboardPage.dashboardHead
 import io.prometheus.common.dashboard.LoginHtml
+import io.prometheus.common.dashboard.pageScripts
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.A
 import kotlinx.html.ButtonType
@@ -38,7 +39,6 @@ import kotlinx.html.li
 import kotlinx.html.main
 import kotlinx.html.nav
 import kotlinx.html.option
-import kotlinx.html.script
 import kotlinx.html.section
 import kotlinx.html.select
 import kotlinx.html.span
@@ -54,9 +54,9 @@ import kotlinx.serialization.json.put
  * The proxy's screens page, `/screens`: the proxy's own dashboard, every screen `proxy.dashboard.screens` lists, and,
  * with `proxy.dashboard.agentScreens` on, each connected agent's dashboard through its connection, a tab and a pane
  * each, in One, Split, or All. A page of its own, not a view under the dashboard's bar, which nothing pushes to: its
- * script ([ScreensScript]) runs it in the browser from the markup here, adding a screen for each agent that connects
- * later from the agent list ([agentList]), and its styles ([ScreensCss]) follow the dashboards' stylesheet, whose head,
- * tabs, and bar's end it reuses.
+ * script (`screens.js`, [ScreensScript]), loaded after the bar's, runs it in the browser from the markup here, adding a
+ * screen for each agent that connects later from the agent list ([agentList]), and its styles ([ScreensCss]) follow
+ * the dashboards' stylesheet, whose head, tabs, and bar's end it reuses.
  */
 internal object ScreensHtml {
   /** The tabs' `<nav>`, which the script steps through with Left and Right. */
@@ -166,7 +166,8 @@ internal object ScreensHtml {
         if (page.agentScreens) attributes["data-agent-list"] = agentListPath(page.routeBase)
         all.forEach { screen -> pane(screen, all, probeOf(screen, page.routeBase)) }
       }
-      script { unsafe { raw(ScreensScript.JS) } }
+      // The bar's script, then the page's own, with the one value it reads.
+      pageScripts(page.routeBase, "screens.js", ScreensScript.config())
     }
   }
 

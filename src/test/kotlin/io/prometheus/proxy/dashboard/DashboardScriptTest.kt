@@ -19,45 +19,59 @@
 package io.prometheus.proxy.dashboard
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeLessThan
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.http.HttpStatusCode
+import io.prometheus.agent.dashboard.AgentDashboardHtml
+import io.prometheus.agent.dashboard.AgentLayout
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.ScrapeNowHtml
 import io.prometheus.common.dashboard.ScrapeNowResult
+import io.prometheus.common.dashboard.functionBody
+import io.prometheus.common.dashboard.scriptTags
+import io.prometheus.common.dashboard.scriptText
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import io.prometheus.proxy.dashboard.DashboardFixtures.snapshot
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /**
- * The page's script, [DashboardScript], and the htmx it runs on: the frames it drops, the arrow keys between views,
- * the column guide's button, close button, and Escape, the scrape-now request, the connection indicator (both its
- * labels, the WebSocket lifecycle and its reconnect backoff, and the stylesheet that switches them), the copy buttons,
- * scrape times in the viewer's zone, and htmx's config and assets.
+ * The dashboards' script, `dashboard.js` ([DashboardAssets]), read from its file, and the htmx it runs on: the frames
+ * it drops, the arrow keys between views, the column guide's button, close button, and Escape, the scrape-now request,
+ * the connection indicator (both its labels, the WebSocket lifecycle and its reconnect backoff, and the stylesheet that
+ * switches them), the copy buttons, scrape times in the viewer's zone, the four values the page hands it, and htmx's
+ * config and assets. The page's tags for it are `ProxyDashboardHtmlTest`'s and `AgentDashboardHtmlTest`'s.
  */
 class DashboardScriptTest : StringSpec() {
-  private val script = DashboardScript(
-    subject = "proxy",
-    views = DashboardLayout.entries,
-    selectionSegment = "agents",
-  ).js
+  private val js = scriptText("dashboard.js")
 
-  // The body of the script's function [name], up to the next function at the script's top level, two spaces in.
-  private fun body(name: String) = script.substringAfter("function $name(").substringBefore("\n  function ")
+  private fun body(name: String) = js.functionBody(name)
+
+  // The script's code, without its comments, which name htmx's functions in words.
+  private val code = js.lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+
+  // The values [page] hands dashboard.js, as JSON in its tag's data-config.
+  private fun configOf(page: String): JsonObject =
+    scriptTags(page).single { it.first.endsWith("/dashboard.js") }.second.shouldNotBeNull()
 
   init {
     // ==================== Frames, views, and scrape-now ====================
 
     "the page script should count its messages and drop frames stamped below the count" {
-      val page = renderFullPage(snapshot())
-      page shouldContain "seq: seq"
-      page shouldContain "addEventListener('htmx:ws:before:message:incoming'"
-      page shouldContain "evt.preventDefault()"
+      js shouldContain "seq: seq"
+      js shouldContain "addEventListener('htmx:ws:before:message:incoming'"
+      js shouldContain "evt.preventDefault()"
       // Anchored at the start of the frame, on the attribute the server writes.
-      page shouldContain """/^<span[^>]*\s${DashboardPage.VIEW_ATTR}="""
+      js shouldContain """/^<span[^>]*\s${DashboardPage.VIEW_ATTR}="""
     }
 
     // Left and Right open the neighbouring view from anywhere on the page, not only from a focused tab: a click on a
@@ -65,63 +79,57 @@ class DashboardScriptTest : StringSpec() {
     // alone, so the arrows still move the caret in the search, as is a modified key: Alt+Left is the browser's Back.
     // A tab that had focus gets it back on the page that opens, so a keyboard user's next arrow keeps going from it.
     "the page script should switch views with the arrow keys from anywhere but a text field" {
-      val page = renderFullPage(snapshot(), DashboardLayout.PATH)
+      renderFullPage(snapshot(), DashboardLayout.PATH) shouldContain
+        """<nav class="nav" id="${DashboardPage.NAV_ID}">"""
 
-      page shouldContain """<nav class="nav" id="${DashboardPage.NAV_ID}">"""
-      page shouldContain "evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight'"
-      page shouldContain "evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.repeat"
-      page shouldContain "if (typingIn(evt.target)) return;"
-      page shouldContain
-        "var from = focusedTab || document.querySelector('#${DashboardPage.NAV_ID} a[aria-current=\"page\"]');"
-      page shouldContain "(tabs.indexOf(from) + step + tabs.length) % tabs.length"
+      js shouldContain "evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight'"
+      js shouldContain "evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.repeat"
+      js shouldContain "if (typingIn(evt.target)) return;"
+      js shouldContain "var from = focusedTab || document.querySelector(TABS + '[aria-current=\"page\"]');"
+      js shouldContain "(tabs.indexOf(from) + step + tabs.length) % tabs.length"
       // The gate that left the arrows working only from a focused tab.
-      page shouldNotContain
-        "var tab = evt.target.closest('#${DashboardPage.NAV_ID} a');\n        if (!tab) return;"
-      page shouldContain "window.location.assign(next.href);"
-      page shouldContain "arrowedTo === window.location.pathname"
+      js shouldNotContain "var tab = evt.target.closest(TABS);\n    if (!tab) return;"
+      js shouldContain "window.location.assign(next.href);"
+      js shouldContain "arrowedTo === window.location.pathname"
+      // Kept per dashboard, so an arrow on the proxy's page never focuses a tab on an agent's.
+      js shouldContain "var TAB_FOCUS_KEY = cfg.subject + '-dashboard-tab-focus';"
     }
 
     // From the listeners on <body>, as the other buttons are. Closing it hands focus back to its button. Escape closes
     // it from anywhere but a field being typed in, so it works after a mouse click in Safari, which leaves focus on
     // <body>, and Escape in the search still clears the search.
     "the page script should open and close the column guide from its button, its close button, and Escape" {
-      val page = renderFullPage(snapshot(), DashboardLayout.PATH)
-      val toggle = DashboardPage.COLUMN_GUIDE_TOGGLE_ID
-
-      page shouldContain "else if (evt.target.closest('#$toggle')) showGuide(!guideOpen());"
-      page shouldContain "toggle.setAttribute('aria-expanded', open ? 'true' : 'false');"
-      page shouldContain "else if (guide && evt.target.closest('button.close')) closeGuide();"
-      page shouldContain "if (guideOpen() && !typingIn(evt.target)) closeGuide();"
-      page.substringAfter("function closeGuide() {").substringBefore("}") shouldContain "toggle.focus();"
+      js shouldContain "else if (evt.target.closest('#' + GUIDE_TOGGLE_ID)) showGuide(!guideOpen());"
+      js shouldContain "toggle.setAttribute('aria-expanded', open ? 'true' : 'false');"
+      js shouldContain "else if (guide && evt.target.closest('button.close')) closeGuide();"
+      js shouldContain "if (guideOpen() && !typingIn(evt.target)) closeGuide();"
+      js.substringAfter("function closeGuide() {").substringBefore("}") shouldContain "toggle.focus();"
     }
 
     // A request of the script's own, carrying the header the route requires, so another site's page can't send it.
     "the page script should post a scrape-now with htmx's header and put the result in the panel" {
-      val page = renderFullPage(snapshot())
-
-      page shouldContain "closest('button.scrape-now')"
-      page shouldContain "method: 'POST', headers: { '${DashboardServer.HX_REQUEST_HEADER}': 'true' }"
-      page shouldContain "panel.replaceChildren(result);"
+      js shouldContain "closest('button.scrape-now')"
+      js shouldContain "method: 'POST', headers: { '${DashboardServer.HX_REQUEST_HEADER}': 'true' }"
+      js shouldContain "panel.replaceChildren(result);"
       // Closing the panel hands focus back to the button that filled it.
-      page shouldContain "function closeScrapeResult(panel)"
+      js shouldContain "function closeScrapeResult(panel)"
     }
 
     // A slow scrape's answer that came after a later click's, or after the panel was closed, wrote over the later
     // result, or into the closed panel, and was said. Each request is numbered, and a close counts as one, so only the
     // latest request's answer shows.
     "a scrape-now's answer should show only while its request is the latest, and never once the panel is closed" {
-      script shouldContain "var scrapeSeq = 0;"
+      js shouldContain "var scrapeSeq = 0;"
       body("scrapeNow").apply {
         this shouldContain "scrapeSeq += 1;\n    var mine = scrapeSeq;"
         // On the response, before a 401's reload, and again once its body is in, or it fails.
         this shouldContain "if (mine !== scrapeSeq) return null;"
         this shouldContain
           "if (answer && mine === scrapeSeq) showScrapeAnswer(panel, path, answer.response, answer.body);"
-        this shouldContain "if (mine === scrapeSeq) refuseScrape(panel, path, 'no answer from the proxy');"
+        this shouldContain "if (mine === scrapeSeq) refuseScrape(panel, path, 'no answer from the ' + cfg.subject);"
       }
       body("closeScrapeResult") shouldContain "scrapeSeq += 1;"
     }
-
     // A scrape in flight, a refusal the guard answers in plain text, a reverse proxy's error page, or no answer at all
     // left the panel open with no close button, and Escape closes only the column guide, so it stayed until a reload.
     "the scrape-now panel should have its close button in every state" {
@@ -148,9 +156,16 @@ class DashboardScriptTest : StringSpec() {
     "only the scrape-now route's own result should reach the panel as markup" {
       body("scrapeResultOf").apply {
         this shouldContain "if (!/^text\\/html/i.test(response.headers.get('Content-Type') || '')) return null;"
+        this shouldContain "var root = onlyElementOf(body);"
+        this shouldContain "return root && isScrapeResult(root) ? root : null;"
+      }
+      body("onlyElementOf").apply {
         this shouldContain "var parsed = document.createElement('template');"
-        this shouldContain "parsed.content.children.length === 1"
-        this shouldContain "head.matches('div.sr-head[${DashboardPage.SAY_ATTR}]')"
+        this shouldContain "return parsed.content.children.length === 1 ? parsed.content.firstElementChild : null;"
+      }
+      body("isScrapeResult").apply {
+        this shouldContain "var head = root.firstElementChild;"
+        this shouldContain "root.tagName === 'DIV' && !!head && head.matches('div.sr-head[${DashboardPage.SAY_ATTR}]')"
       }
       body("showScrapeAnswer").apply {
         this shouldContain "var result = scrapeResultOf(response, body);"
@@ -159,8 +174,8 @@ class DashboardScriptTest : StringSpec() {
       }
       body("textSpan") shouldContain "span.textContent = text;"
       // The template's alone: nothing else in the script parses markup.
-      Regex("""\.innerHTML\s*=""").findAll(script).map { it.value }.toList() shouldBe listOf(".innerHTML =")
-      body("scrapeResultOf") shouldContain "parsed.innerHTML = body;"
+      Regex("""\.innerHTML\s*=""").findAll(js).map { it.value }.toList() shouldBe listOf(".innerHTML =")
+      body("onlyElementOf") shouldContain "parsed.innerHTML = body;"
     }
 
     // ==================== The search ====================
@@ -168,7 +183,7 @@ class DashboardScriptTest : StringSpec() {
     // Typing schedules the search, and a "Problems only" change within its debounce applied the filter at once and
     // again when the timer ran out: two announces, and the count said twice.
     "a Problems only change should apply the filter once, in place of a search still waiting" {
-      script.substringAfter("addEventListener('change', function (evt) {").substringBefore("});").apply {
+      js.substringAfter("addEventListener('change', function (evt) {").substringBefore("});").apply {
         this shouldContain "clearTimeout(filterTimer);"
         indexOf("clearTimeout(filterTimer);") shouldBeLessThan indexOf("applyFilter();")
       }
@@ -181,36 +196,114 @@ class DashboardScriptTest : StringSpec() {
       body("applyFilter") shouldContain "var search = params.toString().replace(/\\+/g, '%20');"
     }
 
-    // Light, dark, or auto, from the bar's button, kept in this browser; the head applies it before the page draws.
+    // Light, dark, or auto, from the bar's button, kept in this browser; the head applies it before the page draws. The
+    // button is bar.js's, which the page loads before dashboard.js, and which names the button a back or forward swaps
+    // in.
     "the page should apply a stored theme in its head, and each press of its theme button should set the next" {
       val page = renderFullPage(snapshot())
       page.substringBefore("</head>") shouldContain DashboardPage.THEME_SCRIPT
       page shouldContain """<button type="button" class="theme" id="${DashboardPage.THEME_BUTTON_ID}""""
-      page shouldContain "else if (evt.target.closest('#${DashboardPage.THEME_BUTTON_ID}')) cycleTheme();"
-      // Light, dark, auto, and around again, from the theme in force.
-      page shouldContain "var THEMES = ['light', 'dark', 'auto'];"
-      page shouldContain "return THEMES[(THEMES.indexOf(t) + 1) % THEMES.length];"
-      page shouldContain "var t = nextTheme(currentTheme());"
-      page shouldContain "localStorage.setItem('${DashboardPage.THEME_KEY}', t)"
-      // The theme in force is the page's own, as the head applied it, so a store that refuses writes can't stick it.
-      page shouldContain "return document.documentElement.getAttribute('data-theme') || 'auto';"
-      page.substringAfter("function currentTheme") shouldNotContain "localStorage.getItem"
-      // The button's name and tooltip name the theme in force, auto's with the system's theme, which they follow as it
-      // changes, and the next.
-      page shouldContain "label += '. Press for ' + nextTheme(current) + '.';"
-      page shouldContain "btn.setAttribute('aria-label', label);"
-      page shouldNotContain "aria-pressed"
-      page shouldContain "matchMedia('(prefers-color-scheme: dark)')"
-      page shouldContain "systemDark.addEventListener('change', showTheme)"
+      page.indexOf("/bar.js\"") shouldBeLessThan page.indexOf("/dashboard.js\"")
+      // The page's own script names neither the button nor the live region, and announces through the bar.
+      js shouldNotContain "cycleTheme"
+      js shouldNotContain DashboardPage.THEME_BUTTON_ID
+      js shouldNotContain DashboardPage.ANNOUNCER_ID
+      js shouldNotContain "showTheme"
+      js shouldContain "window.dashboardBar.say('Connection to the ' + cfg.subject + ' lost. Reconnecting.')"
+      scriptText("bar.js").apply {
+        // Light, dark, auto, and around again, from the theme in force.
+        this shouldContain "var THEMES = ['light', 'dark', 'auto'];"
+        this shouldContain "return THEMES[(THEMES.indexOf(t) + 1) % THEMES.length];"
+        this shouldContain "var t = nextTheme(currentTheme());"
+        this shouldContain "localStorage.setItem(THEME_KEY, t)"
+        // The theme in force is the page's own, as the head applied it, so a store that refuses writes can't stick it.
+        this shouldContain "return document.documentElement.getAttribute('data-theme') || 'auto';"
+        substringAfter("function currentTheme") shouldNotContain "localStorage.getItem"
+        // The button's name and tooltip name the theme in force, auto's with the system's theme, which they follow as
+        // it changes, and the next.
+        this shouldContain "label += '. Press for ' + nextTheme(current) + '.';"
+        this shouldContain "btn.setAttribute('aria-label', label);"
+        this shouldNotContain "aria-pressed"
+        this shouldContain "matchMedia('(prefers-color-scheme: dark)')"
+        this shouldContain "systemDark.addEventListener('change', showTheme)"
+      }
       // Outside every pushed region, so no frame resets it.
       ProxyDashboardHtml.pushFragment(snapshot(), null, "/dashboard") shouldNotContain DashboardPage.THEME_BUTTON_ID
     }
 
     // The script tells the server which layout the page shows, from its URL, on every announce. The map comes from
-    // DashboardLayout, so a new layout can't be left out of it.
+    // DashboardLayout, handed to the script in its tag, so a new layout can't be left out of it.
     "the page script should name each layout by its route" {
-      renderFullPage(snapshot()) shouldContain
-        """var LAYOUTS = {"paths":"PATH","activity":"ACTIVITY","settings":"SETTINGS"};"""
+      configOf(renderFullPage(snapshot()))["layouts"] shouldBe
+        buildJsonObject {
+          put("paths", "PATH")
+          put("activity", "ACTIVITY")
+          put("settings", "SETTINGS")
+        }
+      body("layout") shouldContain
+        "return Object.prototype.hasOwnProperty.call(cfg.layouts, r) ? cfg.layouts[r] : cfg.defaultLayout;"
+    }
+
+    // ==================== The page's values ====================
+
+    // The values that differ by dashboard come in the script's tag, as JSON, and nothing else does: the ids and names
+    // it spells are DashboardScriptContractTest's.
+    "the script should read the page's four values from its tag's config" {
+      js shouldContain "var cfg = JSON.parse(document.currentScript.dataset.config);"
+      Regex("""cfg\.(\w+)""").findAll(js).map { it.groupValues[1] }.toSet() shouldBe
+        setOf("subject", "layouts", "defaultLayout", "selectionSegment")
+    }
+
+    // Each dashboard's values, from its views: the one at the base is the default, and each other one is named by its
+    // route's segment. The agent's views are the agent's page's and a relayed page's, the subject naming the socket's
+    // end, the agent or the proxy.
+    "the config should carry the subject, each layout by its route, the default layout, and the selection's segment" {
+      DashboardScript.config("proxy", DashboardLayout.entries, "agents") shouldBe
+        buildJsonObject {
+          put("subject", "proxy")
+          putJsonObject("layouts") {
+            put("paths", "PATH")
+            put("activity", "ACTIVITY")
+            put("settings", "SETTINGS")
+          }
+          put("defaultLayout", "AGENT")
+          put("selectionSegment", "agents")
+        }
+      DashboardScript.config("agent", AgentLayout.entries, AgentDashboardHtml.SELECTION_SEGMENT) shouldBe
+        buildJsonObject {
+          put("subject", "agent")
+          putJsonObject("layouts") {
+            put("connection", "CONNECTION")
+            put("activity", "ACTIVITY")
+            put("settings", "SETTINGS")
+          }
+          put("defaultLayout", "PATHS")
+          put("selectionSegment", "paths")
+        }
+    }
+
+    // A selected row's route is the segment, a slash, and an id with no slash, as `<base>/agents/<id>`: matched as a
+    // prefix, never by a RegExp built from the page's values.
+    "a selected row's id should be the route after the selection's segment, matched by prefix" {
+      body("selectedId").apply {
+        this shouldContain "var prefix = cfg.selectionSegment + '/';"
+        this shouldContain "r.indexOf(prefix) === 0"
+        this shouldContain "id.indexOf('/') < 0"
+      }
+      js shouldNotContain "RegExp("
+    }
+
+    // htmx and the bar's script (its say and showTheme too) are globals of other scripts on the page, named through
+    // window, so a linter needs no globals list.
+    "the script should name htmx and the bar's script through window" {
+      // A global's member or call, unqualified; an event's name, such as 'htmx:ws:close', is neither.
+      Regex("""(?<![\w.$])((htmx|dashboardBar)\s*[.(\[]|(say|showTheme)\s*\()""")
+        .findAll(code)
+        .map { it.value }
+        .toList()
+        .shouldBeEmpty()
+      code shouldContain "window.htmx.process(document.body, true);"
+      code shouldContain "window.dashboardBar.say("
     }
 
     // ==================== Connection indicator ====================
@@ -227,19 +320,18 @@ class DashboardScriptTest : StringSpec() {
     // The whole point: the WebSocket extension reconnects on its own, and these handlers are what makes
     // that effort visible. A close must mark the page down; an open must clear it.
     "the page script should flip the connection state on the WebSocket lifecycle events" {
-      val page = renderFullPage(snapshot())
-      page shouldContain "addEventListener('htmx:ws:close'"
-      page shouldContain "addEventListener('htmx:ws:after:connection'"
-      page shouldContain "ws-down"
+      js shouldContain "addEventListener('htmx:ws:close'"
+      js shouldContain "addEventListener('htmx:ws:after:connection'"
+      js shouldContain "ws-down"
       // before:connection also fires for the first connect on load; reacting to it would flash red before
       // the initial open, so its one listener only cancels a connect while the screens page has the page's pane
       // hidden (see below), and marks nothing down. ws:error also reports a message that failed to send or swap on an
       // open socket, so no listener may be wired for it. Asserted as the precise listener form rather than the bare
       // event name, which the explaining comment legitimately mentions.
       val beforeConnection =
-        script.substringAfter("addEventListener('htmx:ws:before:connection', function (evt) {").substringBefore("});")
+        js.substringAfter("addEventListener('htmx:ws:before:connection', function (evt) {").substringBefore("});")
       beforeConnection.trim() shouldBe "if (paused) evt.preventDefault();"
-      page shouldNotContain "addEventListener('htmx:ws:error'"
+      js shouldNotContain "addEventListener('htmx:ws:error'"
     }
 
     // The proxy's screens page never unloads a frame, so a hidden pane's page would keep its socket, holding one of
@@ -248,25 +340,25 @@ class DashboardScriptTest : StringSpec() {
     // from reconnecting, through the extension's own teardown, without showing the page down; shown again, it connects
     // at once.
     "a hidden screen should close its socket, which only a same-origin message does" {
-      script shouldContain "screensShown"
-      script shouldContain "e.origin !== location.origin"
-      script shouldContain "if (e.data.screensShown) resume(); else pause();"
+      js shouldContain "screensShown"
+      js shouldContain "e.origin !== location.origin"
+      js shouldContain "if (e.data.screensShown) resume(); else pause();"
       // htmx's own teardown of the page's htmx, the connection's included (its socket, a reconnect it has scheduled,
       // and its visibility handler), with hx-ignore keeping htmx from wiring it again; shown again, all of it rewired
       // from the attributes, which connects at once.
       body("pause").apply {
         this shouldContain "paused = true;"
         this shouldContain "document.body.setAttribute('hx-ignore', '');"
-        this shouldContain "htmx.process(document.body, true);"
+        this shouldContain "window.htmx.process(document.body, true);"
         this shouldContain "document.body.removeAttribute('hx-ignore');"
         this shouldNotContain "connected("
       }
       body("resume").apply {
         this shouldContain "paused = false;"
-        this shouldContain "htmx.process(document.body, true);"
+        this shouldContain "window.htmx.process(document.body, true);"
       }
       // A close while paused is the pause's own, which says nothing and asks about no session.
-      script.substringAfter("addEventListener('htmx:ws:close', function () {").substringBefore("});") shouldContain
+      js.substringAfter("addEventListener('htmx:ws:close', function () {").substringBefore("});") shouldContain
         "if (paused) return;\n    if (!document.hidden) { connected(false); checkSession(); }"
     }
 
@@ -274,16 +366,15 @@ class DashboardScriptTest : StringSpec() {
     // closes, the page asks whether it may still use the dashboard, and on a 401 reloads, which the server answers with
     // the login page. A scrape refused with a 401 does the same, rather than showing the refusal in the panel.
     "the page script should send an expired session to the login page" {
-      val page = renderFullPage(snapshot())
-      page shouldContain "function checkSession()"
-      page shouldContain "fetch(base + '/session'"
-      page shouldContain "if (response.status === 401) location.reload();"
+      js shouldContain "function checkSession()"
+      js shouldContain "fetch(base + '/session'"
+      js shouldContain "if (response.status === 401) location.reload();"
       // Only on a page with a login, which has Log out, and one check at a time: every failed reconnect closes the
       // socket again.
-      page shouldContain "if (checkingSession || !document.getElementById('${DashboardPage.LOGOUT_ID}')) return;"
+      js shouldContain "if (checkingSession || !document.getElementById('${DashboardPage.LOGOUT_ID}')) return;"
       Regex("""addEventListener\('htmx:ws:close', function \(\) \{[^}]*checkSession\(\)""")
-        .containsMatchIn(page) shouldBe true
-      page shouldContain "if (response.status === 401) { location.reload(); return null; }"
+        .containsMatchIn(js) shouldBe true
+      js shouldContain "if (response.status === 401) { location.reload(); return null; }"
     }
 
     // htmx 4 renamed every WebSocket event and attribute. A listener left on an htmx 2 name never fires,
@@ -291,10 +382,10 @@ class DashboardScriptTest : StringSpec() {
     // deprecation warning on every load; and hx-ext no longer exists.
     "the page should use no htmx 2 WebSocket names" {
       val page = renderFullPage(snapshot())
-      page shouldNotContain "htmx:wsOpen"
-      page shouldNotContain "htmx:wsClose"
-      page shouldNotContain "htmx:wsError"
-      page shouldNotContain "htmx:pushedIntoHistory"
+      js shouldNotContain "htmx:wsOpen"
+      js shouldNotContain "htmx:wsClose"
+      js shouldNotContain "htmx:wsError"
+      js shouldNotContain "htmx:pushedIntoHistory"
       page shouldNotContain " ws-connect="
       page shouldNotContain "hx-ext="
       page shouldNotContain "wsReconnectDelay"
@@ -303,89 +394,90 @@ class DashboardScriptTest : StringSpec() {
     // htmx 4 dispatches its history events on document, not <body>. A listener on the body would never
     // hear a row click push its URL, so the server would keep pushing the previous agent's detail pane.
     "the page should listen for history pushes on the document" {
-      val page = renderFullPage(snapshot())
-      page shouldContain "document.addEventListener('htmx:after:history:push', announce)"
-      page shouldContain "window.addEventListener('popstate', announce)"
+      js shouldContain "document.addEventListener('htmx:after:history:push', announce)"
+      js shouldContain "window.addEventListener('popstate', announce)"
     }
 
     // The extension closes the socket of a hidden tab and reopens it when the tab is shown. That pause must
     // not read as an outage, or every tab switch would turn the beacon red and announce a lost connection.
     "the page should ignore a close made while the tab is hidden" {
-      val page = renderFullPage(snapshot())
       // Nor ask about its session: a hidden tab gives up its socket on purpose.
-      page shouldContain "if (!document.hidden) { connected(false); checkSession(); }"
+      js shouldContain "if (!document.hidden) { connected(false); checkSession(); }"
     }
 
     // Each failed reconnect attempt closes the socket again. Writing the live region on every close would
     // re-announce the outage every couple of seconds, so only the transition into it is announced.
     "the page should announce a lost connection once per outage" {
-      val page = renderFullPage(snapshot())
-      page shouldContain "if (!up && !wasDown) region.textContent = 'Connection to the proxy lost. Reconnecting.'"
-      page shouldContain "else if (up && wasDown) region.textContent = 'Connection to the proxy restored.'"
+      js shouldContain
+        "if (!up && !wasDown) window.dashboardBar.say('Connection to the ' + cfg.subject + ' lost. Reconnecting.');"
+      js shouldContain
+        "else if (up && wasDown) window.dashboardBar.say('Connection to the ' + cfg.subject + ' restored.');"
     }
 
     // The table is replaced on every push, so a listener attached to a copy button would last one frame.
     "the page should handle copy clicks from one listener on the body" {
-      val page = renderFullPage(snapshot())
-      page shouldContain "document.body.addEventListener('click'"
-      page shouldContain "evt.target.closest('button.copy')"
-      page shouldContain "btn.getAttribute('${DashboardPage.COPY_ATTR}')"
+      js shouldContain "document.body.addEventListener('click'"
+      js shouldContain "evt.target.closest('button.copy')"
+      js shouldContain "btn.getAttribute('${DashboardPage.COPY_ATTR}')"
     }
 
     // navigator.clipboard is undefined outside a secure context, and the dashboard is usually plain http on
     // a LAN address. Without the fallback the button would do nothing on exactly the pages that use it most.
     "the page should copy without the clipboard API outside a secure context" {
-      val page = renderFullPage(snapshot())
-      page shouldContain "if (navigator.clipboard && window.isSecureContext) return"
-      page shouldContain "document.execCommand('copy')"
+      js shouldContain "if (navigator.clipboard && window.isSecureContext) return"
+      js shouldContain "document.execCommand('copy')"
     }
 
     // The proxy URL's host is the one the viewer opened the dashboard at, which the proxy can't know: a name or address
     // it is reached by from outside, or through a port forward. The scrape port is plain HTTP.
     "the page should build a proxy URL from its own host and the proxy's scrape port" {
-      val page = renderFullPage(snapshot())
-      page shouldContain "'http://' + window.location.hostname + ':'"
-      page shouldContain "document.body.getAttribute('${DashboardPage.SCRAPE_PORT_ATTR}')"
-      page shouldContain "btn.getAttribute('${DashboardPage.PROXY_PATH_ATTR}')"
+      js shouldContain "'http://' + window.location.hostname + ':'"
+      js shouldContain "document.body.getAttribute('${DashboardPage.SCRAPE_PORT_ATTR}')"
+      js shouldContain "btn.getAttribute('${DashboardPage.PROXY_PATH_ATTR}')"
     }
 
     // A push that lands while the mark is showing replaces the marked button with an unmarked one.
     // After each push: the copy result back on its button, the title's problem count, and a new filter's row count.
     "the page should put a copy result back on the button, and update the title, after each push" {
-      val page = renderFullPage(snapshot())
       val handler =
-        page
+        js
           .substringAfter("addEventListener('htmx:ws:after:message:incoming', function () {")
           .substringBefore("});")
 
       handler shouldContain "applyMark();"
       handler shouldContain "updateTitle();"
       handler shouldContain "sayCount();"
+      // A new filter's count, said once, and only once the frame shown is one rendered from the filter's message.
+      body("sayCount").apply {
+        this shouldContain "if (!countDue || shownBefore(countDue)) return;"
+        this shouldContain "countDue = 0;"
+      }
+      body("shownBefore") shouldContain
+        "return !bar || Number(bar.getAttribute('${DashboardPage.VIEW_ATTR}')) < n;"
     }
 
     // Converted in the fragment before the swap rather than in the page after it, so no frame shows the proxy's zone
     // between the two, and once for the times the page was served with.
     "the page should show scrape times in the viewer's zone before each swap" {
-      val page = renderFullPage(snapshot())
-      page shouldContain "localTimes(document);"
-      page shouldContain "document.addEventListener('htmx:before:swap'"
-      page shouldContain "if (task.fragment) localTimes(task.fragment);"
+      js shouldContain "localTimes(document);"
+      js shouldContain "document.addEventListener('htmx:before:swap'"
+      js shouldContain "if (task.fragment) localTimes(task.fragment);"
     }
 
     // The mark is an icon and a colour, neither of which reaches a screen reader.
     "the page should announce the result of a copy" {
-      val page = renderFullPage(snapshot())
-      page shouldContain "say(what + ' copied.')"
-      page shouldContain "say('Could not copy the ' + what.toLowerCase() + '.')"
+      js shouldContain "window.dashboardBar.say(what + ' copied.')"
+      js shouldContain "window.dashboardBar.say('Could not copy the ' + what.toLowerCase() + '.')"
     }
 
-    // htmx 4 refetches the page on every back or forward and runs the inline scripts of what it swaps in.
-    // Without the guard each navigation would stack another set of listeners. The swap brings a new theme button,
-    // served with a bare name, so a second run names it, and does nothing else.
-    "the page script should run only once per document, a second run naming the theme button swapped in" {
-      val page = renderFullPage(snapshot())
-      page shouldContain "if (window.__proxyUiInit) { window.__proxyUiInit(); return; }"
-      page shouldContain "window.__proxyUiInit = showTheme;"
+    // htmx 4 refetches the page on every back or forward and runs the scripts of what it swaps in, a script tag with
+    // a src included. Without the guard each navigation would stack another set of listeners. The swap brings a new
+    // theme button, served with a bare name, which bar.js's own second run names, so a second run of this one does
+    // nothing. Kept per dashboard, by the subject the page hands the script, and read first, before the guard.
+    "the page script should run only once per document, a second run doing nothing" {
+      js shouldContain "if (window['__' + cfg.subject + 'UiInit']) return;"
+      js shouldContain "window['__' + cfg.subject + 'UiInit'] = true;"
+      js.indexOf("var cfg = ") shouldBeLessThan js.indexOf("if (window['__' + cfg.subject + 'UiInit'])")
     }
 
     // The extension's default backoff doubles up to a minute and only resets on a successful open, so a
@@ -421,6 +513,9 @@ class DashboardScriptTest : StringSpec() {
       DashboardServer.ASSET_DIR shouldContain DashboardServer.HTMX_VERSION
       page shouldContain """src="/dashboard/${DashboardServer.ASSET_DIR}/htmx.min.js""""
       page shouldContain """src="/dashboard/${DashboardServer.ASSET_DIR}/hx-ws.min.js""""
+      // The dashboards' own scripts, under a version of their own bytes.
+      page shouldContain """src="/dashboard/${DashboardAssets.DIR}/bar.js""""
+      page shouldContain """src="/dashboard/${DashboardAssets.DIR}/dashboard.js""""
     }
 
     "the stylesheet should define the disconnected treatment and hide it by default" {
