@@ -52,8 +52,9 @@ lists its targets). The root `Makefile`'s demo targets, `demos-up`, `demos-up-lo
 demo's `up`, `up-local`, or `down` in turn (its `DEMOS` list), and keep going past a demo that fails.
 Each demo's `make screenshots`, which `make help` leaves out, retakes its website page's screenshots with its
 `bin/screenshots.sh`; those scripts source the repository's `bin/screenshots-lib.sh`, which holds what they share
-(finding Chrome, the captures and their window sizes, the waits, the agent-row reads, the WebP), so change a shared
-step there, not in one demo's script. The root `make screenshots` (`bin/screenshots-all.sh`), which `make help` leaves
+(finding Chrome, the captures and their window sizes, the waits, the agent-row reads, `shoot_relayed`, which holds an
+agent's page as the proxy shows it open while a shot of its tab is taken, the WebP), so change a shared step there, not
+in one demo's script. The root `make screenshots` (`bin/screenshots-all.sh`), which `make help` leaves
 out too, takes every demo's at once: it starts the demos built from the checkout one at a time, since they share the
 `:local` images and the checkout's Gradle build, and runs each one's script in the background as soon as it's up,
 logging to `build/screenshots/<demo>.log` (`DEMOS="nginx ktor"` takes some). Its recipe gets the make that ran it
@@ -294,9 +295,12 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   changes index, is held whole, bounded by its own caps (`RelayLimits.FEED` entries of at most
   `RelayLimits.ENTRY_PATHS`, the agent's `AgentActivityLog.MAX_SAMPLE_PATHS`, paths each). Pages are at
   `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the screens page lists them
-  through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). Watching is an open socket: a screens-page frame that
-  is hidden, or in All far from the view, closes its socket, so only shown agent tabs hold a session
-  (`proxy.dashboard.maxSessions`). A relay failure never ends the agent's connection.
+  through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). A link names an agent's tab by the id its agent's
+  name gives (`Screen.aliasOf`, carried as `alias` / `data-alias`), as a listed screen's by its own, since the tab's
+  own id holds the launch ID. Every demo turns `agentScreens` on, its hand-listed agent screens left commented out,
+  but for the network standby's, which keeps them, as it shows only the agents that failed over to it. Watching is an
+  open socket: a screens-page frame that is hidden, or in All far from the view, closes its socket, so only shown agent
+  tabs hold a session (`proxy.dashboard.maxSessions`). A relay failure never ends the agent's connection.
 - **Dashboard**: Ktor + htmx (WebJar, no CDN) on its own port, fed by the `ProxyEvent` bus; see `proxy/dashboard/`.
   What a dashboard shares, its server, login, guards, versioned assets, sessions, and push loop, is
   `common/dashboard/DashboardServer`, which serves a `DashboardSite`: the proxy's is in `ProxyDashboardService`, and the

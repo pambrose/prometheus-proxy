@@ -65,7 +65,7 @@ class ScreensScriptTest : StringSpec() {
     "a + in a pane's query should stay in its path, and only a + before a screen's id split the link" {
       body("splitPanes").apply {
         this shouldContain "var at = text.indexOf('+');"
-        this shouldContain "if (panes[rest.split('/')[0]]) return [text.slice(0, at), rest];"
+        this shouldContain "if (screenOf(rest.split('/')[0])) return [text.slice(0, at), rest];"
         this shouldContain "at = text.indexOf('+', at + 1);"
         this shouldContain "return [text];"
       }
@@ -73,8 +73,35 @@ class ScreensScriptTest : StringSpec() {
 
     // #nope or #nope+grafana: the page still opens, on the proxy's tab, with no script error (Review Focus 5).
     "a link to a screen the page doesn't have should fall back to the proxy's tab" {
-      body("paneOf") shouldContain "if (!panes[id]) {"
+      body("paneOf") shouldContain "var id = screenOf(pane.id);"
+      body("paneOf") shouldContain "if (!id) {"
       body("paneOf") shouldContain "return { id: PROXY_ID, path: null };"
+      body("paneOf") shouldContain "return { id: id, path: pane.path };"
+    }
+
+    // An agent's screen's id holds its launch ID, new each time the agent starts, so a link names it by its agent's
+    // name, the id the name gives (its data-alias, ScreensHtmlTest), as a listed screen's link names it: an id no
+    // screen has opens the agent's screen of that alias that isn't marked down, else the last, and never one for an
+    // empty alias. An agent names itself, so two connected namesakes open neither, and the link the proxy's tab,
+    // rather than letting one stand in for the other.
+    "a link should name an agent's screen by its agent's name, the one connected now, and no namesake" {
+      body("screenOf") shouldContain "return panes[id] ? id : agentNamed(id);"
+      body("agentNamed").apply {
+        this shouldContain "return panes[id].getAttribute('data-alias') === alias;"
+        this shouldContain "return !tabs[id].classList.contains('down');"
+        this shouldContain "if (live.length > 1) return null;"
+        this shouldContain "return live.length ? live[0] : named[named.length - 1] || null;"
+      }
+    }
+
+    // The hash names an agent's screen as a link would, by its agent's name, while that name opens it, so a link taken
+    // from the address bar opens the agent after it restarts; a namesake no longer connected keeps its own id.
+    "the hash should name an agent's screen by its agent's name while the name opens it" {
+      body("linkOf") shouldContain "var name = linkName(id);"
+      body("linkName").apply {
+        this shouldContain "var alias = panes[id].getAttribute('data-alias');"
+        this shouldContain "return alias && screenOf(alias) === id ? alias : id;"
+      }
     }
 
     // The hash never reaches the server, so the script reads it, and keeps it in step with what the page shows, as a
@@ -456,14 +483,13 @@ class ScreensScriptTest : StringSpec() {
     // A hash, or a handoff link, that names an agent the page doesn't have yet (one that connected within the last
     // poll) is remembered, and followed once the list adds it, unless the reader went elsewhere meanwhile.
     "a link to an agent the page lacks should be followed when the list adds it, unless the reader moved on" {
-      body("paneOf") shouldContain "wanted = { id: id, path: pane.path };"
-      body("paneOf") shouldContain "id.indexOf(AGENT_ID_PREFIX) === 0"
+      body("paneOf") shouldContain "if (!wanted && agentList) wanted = { id: pane.id, path: pane.path };"
       body("parseLink") shouldContain "wanted = null;"
       for (name in listOf("select", "fillRight", "setLayout")) body(name) shouldContain "wanted = null;"
       body("screensAdded").apply {
-        this shouldContain "var want = wanted && panes[wanted.id] ? wanted : null;"
+        this shouldContain "var id = wanted ? screenOf(wanted.id) : null;"
         this shouldContain "wanted = null;"
-        this shouldContain "follow({ layout: 'one', panes: [want] });"
+        this shouldContain "follow({ layout: 'one', panes: [{ id: id, path: path }] });"
         indexOf("measureTabs();") shouldBeLessThan indexOf("follow({")
       }
     }
@@ -495,7 +521,7 @@ class ScreensScriptTest : StringSpec() {
         this shouldContain "near[id] = entry.isIntersecting;"
         this shouldContain "tellShown(id);"
       }
-      body("watch") shouldContain "frameOf(id).addEventListener('load', function () { tellShown(id); });"
+      body("watch") shouldContain "tellShown(frame.closest('.pane').getAttribute('data-screen'));"
       js shouldNotContain "removeAttribute('src')"
     }
 

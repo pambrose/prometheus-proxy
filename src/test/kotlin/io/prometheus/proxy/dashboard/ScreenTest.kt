@@ -41,6 +41,16 @@ class ScreenTest : StringSpec() {
       Screen.idOf("  Ops / On-Call!  ") shouldBe "ops-on-call"
     }
 
+    // An agent's screen answers to its agent's name in links, as a listed screen does to its own, but never as the
+    // proxy's tab or the grid, which the page keeps for itself, or with no letter or digit to give an id.
+    "an agent's screen's alias should be the id its agent's name gives, unless the page keeps it" {
+      Screen.aliasOf("agent-east") shouldBe "agent-east"
+      Screen.aliasOf("coffee-shop-1.0") shouldBe "coffee-shop-1-0"
+      Screen.aliasOf("Proxy") shouldBe ""
+      Screen.aliasOf("all") shouldBe ""
+      Screen.aliasOf("…") shouldBe ""
+    }
+
     "start should default to empty, and a listed screen keep its order" {
       Screen
         .parseAll([grafana, Screen.Entry(name = "agent-east", url = "http://a:8095/dashboard")])

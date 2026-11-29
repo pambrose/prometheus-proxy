@@ -52,8 +52,8 @@ it starts in under a minute, even without a network connection.
 
 Then open the proxy's [screens page](https://prometheus-proxy.com/web-dashboard/#screens), one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, the same dashboard through nginx,
-agent-current's dashboard, and Prometheus. `make open` opens it, and the guided tour's links open in it:
-<http://localhost:8594/>
+Prometheus, and agent-current's dashboard, which the proxy shows through the agent's gRPC connection, and so through
+nginx. `make open` opens it, and the guided tour's links open in it: <http://localhost:8594/>
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -119,8 +119,9 @@ proxy's agent port, which only nginx can reach.
 ```
 
 - An agent connects with three calls: `connectAgentWithTransportFilterDisabled`, `registerAgent`, and `registerPath`
-  for each path. Its streams, four for agent-current and three for agent-legacy, which has no stream of path notices,
-  stay open while it's connected, so nginx logs one only when it ends.
+  for each path. Its streams, six for agent-current and three for agent-legacy, which has neither the stream of path
+  notices nor the two that show an agent's dashboard on the proxy's screens page, stay open while it's connected, so
+  nginx logs one only when it ends.
 - nginx counts all an agent sends on a stream as one request body, and stops a body at `client_max_body_size`, 1 MB by
   default, so a stream of results, open while the agent is connected, would end with 413 once its results added up to
   a megabyte. Every entrance in `nginx/` turns the limit off with `client_max_body_size 0`, as any nginx in front of the

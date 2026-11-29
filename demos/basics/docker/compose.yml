@@ -9,7 +9,7 @@
 # are one level up, and the repository root three.
 #
 # The proxy's screens page, http://localhost:8094/screens, holds every dashboard, Prometheus, and Grafana in one browser
-# tab (proxy.conf's screens), so the reader needn't keep track of their URLs.
+# tab (proxy.conf's screens and agentScreens), so the reader needn't keep track of their URLs.
 #
 # Every published port binds to 127.0.0.1 only: the proxy's dashboard has no login unless ./demo.sh login turns it on,
 # the agents' dashboards have none, Grafana lets anyone view it without signing in, and its admin password is the
@@ -54,7 +54,8 @@ services:
       # password sits in a file. Empty, as make up leaves it, turns it off.
       DASHBOARD_PASSWORD: ${DEMO_DASHBOARD_PASSWORD:-}
       # Where a browser on this machine reaches each screen of the proxy's screens page (proxy.conf's screens), on the
-      # host ports published below, so a port moved with its DEMO_*_PORT moves its screen too.
+      # host ports published below, so a port moved with its DEMO_*_PORT moves its screen too. The agents' are for the
+      # agent screens proxy.conf has commented out, so they work once added back.
       DEMO_AGENT_EAST_URL: http://localhost:${DEMO_AGENT_EAST_DASHBOARD_PORT:-8095}/dashboard
       DEMO_AGENT_WEST_1_URL: http://localhost:${DEMO_AGENT_WEST_1_DASHBOARD_PORT:-8096}/dashboard
       DEMO_AGENT_WEST_2_URL: http://localhost:${DEMO_AGENT_WEST_2_DASHBOARD_PORT:-8097}/dashboard

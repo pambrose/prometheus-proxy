@@ -68,8 +68,10 @@ The first `make up` pulls the images and builds the oven, which takes a few minu
 minute.
 
 Then open the proxy's [screens page](https://prometheus-proxy.com/web-dashboard/#screens), one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, Grafana, and Prometheus. The ovens have none:
-they serve nothing. `make open` opens it, and the guided tour's links open in it: <http://localhost:8694/>
+every screen in the demo, each in a tab of its own: the proxy's dashboard, Grafana, Prometheus, and each oven's agent's
+dashboard. The ovens serve no HTTP, so the proxy shows each agent's dashboard through the agent's connection, in a tab
+named after the agent, `oven-<host name>`. `make open` opens it, and the guided tour's links open in it:
+<http://localhost:8694/>
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -296,7 +298,7 @@ and frees its resources.
 | `make tour [PART=n]` | Walks through the guided tour above, from part 1 or the one given, pausing before each step |  |
 | `make status` | The containers, the ovens and their paths, the queue, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
-| `make open` | Opens the proxy's screens page, which holds its dashboard, Grafana, and Prometheus, in the browser |  |
+| `make open` | Opens the proxy's screens page, which holds its dashboard, Grafana, Prometheus, and the ovens' agents' dashboards, in the browser |  |
 
 ## How It's Put Together
 
@@ -307,7 +309,7 @@ and frees its resources.
 | `app/Dockerfile` | Builds the oven's image: compiled inside Docker against the latest release (`make up`), or from the build on the host (`make up-local`), on the Temurin JRE, whose shell `demo.sh sockets` reads `/proc` with |
 | `counter/counter.sh` | The counter: the trickle of orders, and a rush |
 | `docker/compose.yml` | The services, their ports, their images, the ovens' settings, and the misconfigured ovens' |
-| `config/proxy.conf` | The proxy's dashboard and its screens page's screens, metrics, and service discovery; its token comes from the environment |
+| `config/proxy.conf` | The proxy's dashboard, its screens page's screens and agent screens, metrics, and service discovery; its token comes from the environment |
 | `prometheus/prometheus.yml` | One job from the proxy's service discovery, with the agents' metrics as a job of their own, and the proxy's own metrics |
 | `grafana/` | The provisioned datasource, dashboard folder, and Bakery dashboard |
 | `Makefile` | The demo's targets: `make up`, `make up-local`, `down`, `status`, `open`, `tour`, and `logs`, which `make help` lists, and `screenshots`, which it leaves out, since it's for maintaining the site |

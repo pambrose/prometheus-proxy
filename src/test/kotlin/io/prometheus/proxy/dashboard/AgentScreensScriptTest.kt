@@ -45,7 +45,7 @@ class AgentScreensScriptTest : StringSpec() {
 
   private fun body(name: String) = js.functionBody(name)
 
-  private val tab = AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", relayUp = true)
+  private val tab = AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", relayUp = true, name = "alpha")
 
   // A screens page with agent screens on, and [tab]'s agent connected.
   private val page =
@@ -100,10 +100,9 @@ class AgentScreensScriptTest : StringSpec() {
     // Only an entry whose id is a string with the agents' prefix, which the list gives every agent and no written
     // screen's id can have, so no entry can stand for the proxy's tab, the grid, or a written screen.
     "only an entry with an agent's id should be applied" {
-      body("applyAgent").apply {
-        this shouldContain "var id = entry && typeof entry.id === 'string' ? entry.id : '';"
-        this shouldContain "if (!id || id.indexOf(AGENT_ID_PREFIX) !== 0) return '';"
-      }
+      body("applyAgents") shouldContain "var entries = list.filter(isAgentEntry);"
+      body("isAgentEntry") shouldContain
+        "return !!entry && typeof entry.id === 'string' && entry.id.indexOf(AGENT_ID_PREFIX) === 0;"
       ScreensHtml.agentList([tab], "/dashboard") shouldContain """"id":"${Screen.AGENT_ID_PREFIX}LaunchA""""
       listOf(Screen.PROXY_ID, Screen.ALL_ID, Screen.idOf("Grafana")).filter {
         it.startsWith(Screen.AGENT_ID_PREFIX)
@@ -113,27 +112,65 @@ class AgentScreensScriptTest : StringSpec() {
     // The list's agents are added once each, a listed one's dot set by whether its relay is up, and an agent no longer
     // listed marked down, its screen kept, never removed. The tabs are measured again only when the set changed.
     "the agent list should add each new agent once, set each agent's dot, and measure the tabs only when one is added" {
-      body("applyAgent").apply {
-        this shouldContain "if (!panes[id]) addScreen(entry);"
-        this shouldContain "mark(id, entry.up === true);"
-        this shouldContain "return id;"
-      }
       body("applyAgents").apply {
+        this shouldContain "if (panes[entry.id]) named[entry.id] = true;"
         this shouldContain "var count = ids.length;"
-        this shouldContain "if (id) listed[id] = true;"
-        this shouldContain "if (isAgent(id) && !listed[id]) mark(id, false);"
+        this shouldContain "if (gone) relaunch(gone, entry); else addScreen(entry);"
+        this shouldContain "named[entry.id] = true;"
+        this shouldContain "mark(entry.id, entry.up === true);"
+        this shouldContain "if (isAgent(id) && !named[id]) mark(id, false);"
         // addScreen adds each new agent's id to ids, so a longer list means a screen was added.
-        this shouldContain "if (ids.length > count) screensAdded();"
+        this shouldContain "if (ids.length > count || relaunched) screensAdded();"
       }
       body("addScreen") shouldContain "ids.push(id);"
       body("screensAdded").apply {
         this shouldContain "filterMenu();"
         indexOf("measureTabs();") shouldBeLessThan indexOf("render();")
       }
-      listOf("refreshAgents", "applyAgents", "applyAgent", "addScreen").forEach { name ->
+      listOf("refreshAgents", "applyAgents", "addScreen", "relaunch", "rekey").forEach { name ->
         body(name) shouldNotContain "measureTabs"
       }
       listOf("remove()", "removeChild", "replaceChild").filter { it in js } shouldBe emptyList()
+    }
+
+    // A restarted agent is a new launch, with a screen id of its own, so it would get a second tab beside its old one,
+    // marked down. Instead a new launch takes over the screen of its alias whose launch the list no longer names, the
+    // last such, where it is, so no frame moves: the screen is moved to the launch's id everywhere the page keeps it,
+    // takes the launch's name, as text, and its frame the launch's pages, reloaded if it had loaded, with the path a
+    // link last gave it. A namesake the list names, connected beside it, keeps its screen, and the launch gets its own.
+    "a new launch of an agent should take over its gone namesake's screen, and never a connected namesake's" {
+      body("goneNamesake").apply {
+        this shouldContain "return !named[id] && isAgent(id) && panes[id].getAttribute('data-alias') === alias;"
+        this shouldContain "return alias && gone.length ? gone[gone.length - 1] : null;"
+      }
+      body("applyAgents").apply {
+        this shouldContain "var gone = goneNamesake(aliasOf(entry), named);"
+        // The screens the list names are known before any entry is applied, so a launch that left in this same round
+        // can be taken over, and one still listed can't.
+        indexOf("named[entry.id] = true;") shouldBeLessThan indexOf("var count = ids.length;")
+      }
+      body("rekey").apply {
+        this shouldContain "ids[ids.indexOf(from)] = to;"
+        this shouldContain "[panes, tabs, menuItems, tabWidth, loaded, near].forEach(function (map) {"
+        this shouldContain "el.setAttribute('data-screen', to);"
+        this shouldContain "link.setAttribute('href', '#' + to);"
+        this shouldContain "if (option.value === from) option.value = to;"
+        this shouldContain "if (first === from) first = to;"
+        this shouldContain "if (second === from) second = to;"
+      }
+      body("relaunch").apply {
+        this shouldContain "rekey(from, id);"
+        this shouldContain "el.querySelector('.name').textContent = name;"
+        this shouldContain "option.textContent = name;"
+        this shouldContain "frame.setAttribute('data-url', url);"
+        this shouldContain "frame.setAttribute('data-start', url);"
+        this shouldContain "if (frame.getAttribute('src')) load(id, loaded[id] === undefined ? null : loaded[id]);"
+        this shouldNotContain "innerHTML"
+        this shouldNotContain "insertBefore"
+      }
+      // A frame's load tells its pane's page by the pane's id as it loads, which a takeover changes.
+      body("watch") shouldContain
+        "frame.addEventListener('load', function () { tellShown(frame.closest('.pane').getAttribute('data-screen')); });"
     }
 
     // Its name is the agent's, so it goes in as text, never as markup: every element is created and given its text with
@@ -168,6 +205,22 @@ class AgentScreensScriptTest : StringSpec() {
       body("addScreen") shouldContain "tab.setAttribute('title', name + ', ' + RELAYED_WORDS);"
     }
 
+    // A new agent's pane carries the id its agent's name gives, which a link names it by, as the page renders an
+    // agent's (ScreensHtml), and only in the form Screen.idOf gives one, since the hash is built from it.
+    "a new agent's pane should carry its alias, only in an id's characters" {
+      body("addScreen") shouldContain "var pane = newPane(id, name, String(entry.url), aliasOf(entry));"
+      body("aliasOf") shouldContain
+        "return typeof entry.alias === 'string' && ALIAS.test(entry.alias) ? entry.alias : '';"
+      body("newPane") shouldContain "if (alias) pane.setAttribute('data-alias', alias);"
+      // The script's form takes every alias Screen.aliasOf gives, and nothing a hash could read otherwise: no character
+      // a link gives a meaning, nor an agent's screen's id.
+      val form = Regex(Regex("""var ALIAS = /(.+)/;""").find(js)?.groupValues?.get(1).orEmpty())
+      listOf("agent-east", "Coffee Shop 1.0", "oven-7f3a", "x").map { Screen.aliasOf(it) }.filterNot {
+        form.matches(it)
+      } shouldBe emptyList()
+      listOf("", "agent.L1", "a/b", "a+b", "a#b", "A", "a b").filter { form.matches(it) } shouldBe emptyList()
+    }
+
     // An agent's option goes in its picker's group of agents, after the listed screens' options, the group made only
     // where the picker has none, as one the page rendered with its agents, so no picker gets a second.
     "an agent's option should go in its picker's group, made once" {
@@ -193,7 +246,7 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldNotContain "'down'"
         this shouldNotContain ".src"
       }
-      page shouldContain """<section class="pane" data-screen="agent.LaunchA" data-agent="">"""
+      page shouldContain """<section class="pane" data-screen="agent.LaunchA" data-agent="" data-alias="alpha">"""
       listOf(
         "Screen in this pane",
         "Open in a tab ↗",
@@ -214,7 +267,7 @@ class AgentScreensScriptTest : StringSpec() {
     // last in the menu, an option last in every picker; then it's watched as every pane is.
     "a new agent's screen should go after every other, never moving a frame" {
       body("addScreen").apply {
-        this shouldContain "var pane = newPane(id, name, String(entry.url));"
+        this shouldContain "var pane = newPane(id, name, String(entry.url), aliasOf(entry));"
         this shouldContain "stage.appendChild(pane);"
         this shouldContain "nav.insertBefore(tab, more);"
         this shouldContain "menu.querySelector('.entries').appendChild(element('li')).appendChild(item);"

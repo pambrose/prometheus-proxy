@@ -125,9 +125,9 @@ internal object ScreensHtml {
   fun agentListPath(routeBase: String) = "$routeBase/$AGENT_LIST_SEGMENT"
 
   /**
-   * The agent list the page's script polls, as JSON: for each of [tabs], in order, its screen's id, name, and url, as
-   * the page renders them, under [routeBase], and whether its agent is connected with its relay up, which its tab's dot
-   * shows.
+   * The agent list the page's script polls, as JSON: for each of [tabs], in order, its screen's id, name, alias, and
+   * url, as the page renders them, under [routeBase], and whether its agent is connected with its relay up, which its
+   * tab's dot shows.
    */
   fun agentList(
     tabs: List<AgentRelayRegistry.Tab>,
@@ -139,14 +139,15 @@ internal object ScreensHtml {
         addJsonObject {
           put("id", screen.id)
           put("name", screen.name)
+          put("alias", screen.alias)
           put("url", screen.url)
           put("up", tab.relayUp)
         }
       }
     }.toString()
 
-  // An agent's screen: its tab's id, the launch ID after a prefix no listed screen's id can have, its title, and its
-  // pages on the proxy, at its relay base, where it opens.
+  // An agent's screen: its tab's id, the launch ID after a prefix no listed screen's id can have, its title, its
+  // pages on the proxy, at its relay base, where it opens, and the id its agent's name gives, which a link names it by.
   private fun agentScreen(
     tab: AgentRelayRegistry.Tab,
     routeBase: String,
@@ -155,6 +156,7 @@ internal object ScreensHtml {
     name = tab.title,
     url = RelayPages.relayBase(routeBase, tab.launch),
     start = "",
+    alias = Screen.aliasOf(tab.name),
   )
 
   /** The page [page] describes. */
@@ -309,7 +311,8 @@ internal object ScreensHtml {
   // holding its frame, which the script gives a src the first time the pane shows, and what it says while the screen
   // isn't answering, where the script checks it, at [probe]. An agent's, with no probe, takes its state from the agent
   // list, and has no such notice: its page keeps showing the agent's last state, with a notice of its own. An agent's
-  // shown through the proxy has the relay glyph before its name, and the words in its frame's title.
+  // shown through the proxy has the relay glyph before its name, and the words in its frame's title, and carries the
+  // id its agent's name gives, which a link names it by.
   private fun FlowContent.pane(
     screen: Screen,
     all: List<Screen>,
@@ -319,6 +322,7 @@ internal object ScreensHtml {
     section("pane") {
       attributes["data-screen"] = screen.id
       if (probe == null) attributes["data-agent"] = ""
+      if (screen.alias.isNotEmpty()) attributes["data-alias"] = screen.alias
       div("pane-bar") {
         if (screen.relayed) relayGlyph()
         span("name") { +screen.name }

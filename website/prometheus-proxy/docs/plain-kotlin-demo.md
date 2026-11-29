@@ -87,8 +87,10 @@ The first `make up` pulls the images and builds the oven, which takes a few minu
 minute.
 
 Then open the proxy's [screens page](web-dashboard.md#screens), <http://localhost:8694/>, one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, Grafana, and Prometheus. The ovens have none:
-they serve nothing. `make open` opens it, and the tour's links open in it.
+every screen in the demo, each in a tab of its own: the proxy's dashboard, Grafana, Prometheus, and each oven's agent's
+dashboard. The ovens serve no HTTP, so the proxy shows each agent's dashboard through the agent's connection
+([agent screens](web-dashboard.md#agent-screens)), in a tab named after the agent, `oven-<host name>`. `make open` opens
+it, and the tour's links open in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -295,7 +297,7 @@ log, and stop it, and each oven bakes:
 | `make tour [PART=n]` | Walks through every scenario, from part 1 or the one given, pausing before each step |  |
 | `make status` | The containers, the ovens and their paths, the queue, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
-| `make open` | Opens the proxy's screens page, which holds its dashboard, Grafana, and Prometheus, in the browser |  |
+| `make open` | Opens the proxy's screens page, which holds its dashboard, Grafana, Prometheus, and the ovens' agents' dashboards, in the browser |  |
 
 ## Going Further
 

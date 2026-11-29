@@ -119,7 +119,7 @@ class AgentRelayRegistryTest : StringSpec() {
     "a registered agent should get a tab, and a removed one lose it" {
       val r = registry()
       r.register("1", "L1", "a", "").shouldBeTrue()
-      r.tabs() shouldBe listOf(AgentRelayRegistry.Tab("L1", "a", relayUp = false))
+      r.tabs() shouldBe listOf(AgentRelayRegistry.Tab("L1", "a", relayUp = false, name = "a"))
       r.removed("1")
       r.tabs().shouldBeEmpty()
     }
@@ -278,6 +278,8 @@ class AgentRelayRegistryTest : StringSpec() {
       val titles = r.tabs().map { it.title }
       titles shouldHaveSize 3
       titles.toSet() shouldHaveSize 3
+      // Each tab keeps its agent's name, without the start of its ID, which a link into the screens page names it by.
+      r.tabs().map { it.name } shouldBe listOf("a", "a", "b")
       r.page("abc123-1")!!.title.startsWith("a (").shouldBeTrue()
       r.page("L3")!!.title shouldBe "b"
     }

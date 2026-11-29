@@ -66,9 +66,10 @@ step "The proxy's dashboard beside the agent's"
 agent="$(agent_id roastery-1.0)"
 [[ -n "$agent" ]] || die "roastery-1.0 isn't connected"
 # The screens page as part 5 of the tour opens it, before the roastery stops: roastery-1.0 selected in the proxy
-# dashboard's Agents view, beside the agent's own dashboard with its path selected, so each shows its recent scrapes
-# rather than a prompt to select one. Its panes are dashboards, so it takes less virtual time than Grafana's.
-shoot_screens screens "proxy/agents/$agent+agent/paths/roastery_metrics" 8000
+# dashboard's Agents view, beside the agent's own dashboard, shown through the proxy, with its path selected, so each
+# shows its recent scrapes rather than a prompt to select one. Its panes are dashboards, so it takes less virtual time
+# than Grafana's.
+shoot_relayed roastery-1-0 shoot_screens screens "proxy/agents/$agent+roastery-1-0/paths/roastery_metrics" 8000
 
 write_webp screens
 step "Done"

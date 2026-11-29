@@ -63,6 +63,9 @@ load_saved_ports() {
   done <"$file"
 }
 
+# The flags every headless Chrome the scripts start takes: a capture's (capture) and a page held open (hold_relay).
+CHROME_FLAGS=(--headless=new --disable-gpu --no-first-run --no-default-browser-check)
+
 find_chrome() {
   local candidate
   for candidate in "${CHROME:-}" "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
@@ -103,11 +106,13 @@ start_shots() {
   trap finish EXIT
 }
 
-# The exit trap: the script's restore, where it defines one, then the work directory goes.
+# The exit trap: the script's restore, where it defines one, then a page hold_relay keeps open, and the work directory
+# goes.
 finish() {
   if declare -F restore >/dev/null; then
     restore
   fi
+  release_relay
   rm -rf "$WORK"
 }
 
@@ -180,6 +185,60 @@ has_scrapes() {
   [[ -n "$count" ]] && ((count >= $2))
 }
 
+# An agent's dashboard as the proxy shows it, through the agent's connection (proxy.dashboard.agentScreens): its page's
+# address, from the proxy's agent list, by the id a link names the agent's tab by, its name's (the list's alias). Empty
+# while no agent of that name is connected. relay_url <alias>
+relay_url() {
+  local path
+  path="$(curl -fsS "$DASHBOARD_URL/agent-screens" 2>/dev/null |
+    grep -oE "\"alias\":\"$1\",\"url\":\"[^\"]+\"" | tail -1 | sed -E 's/.*"url":"([^"]+)"/\1/')" || true
+  [[ -z "$path" ]] || echo "${DASHBOARD_URL%/dashboard}$path"
+}
+
+# Whether the proxy's agent list has a connected agent whose tab the alias names. relay_listed <alias>
+relay_listed() { [[ -n "$(relay_url "$1")" ]]; }
+
+# Whether the proxy draws an agent's page, at its relay_url, from the agent's state, rather than as its waiting page.
+relay_has_state() {
+  local html
+  html="$(curl -fsS "$1" 2>/dev/null)" && [[ -n "$html" && "$html" != *"Waiting for the agent"* ]]
+}
+
+# Keeps an agent's dashboard, as the proxy shows it, open in a headless Chrome of its own until release_relay, and waits
+# until the proxy holds the agent's state, which it keeps only while a page of the agent is open. A screens-page shot of
+# an agent's tab opens its frame under virtual time, which skips past the state's coming over the frame's WebSocket, so
+# without one the frame shows its waiting page; with one, the frame's first draw is the agent's state. An agent that's
+# reconnecting is waited for, and its launch keeps the page's address. One at a time. hold_relay <alias>
+RELAY_PID=""
+RELAY_PROFILE=""
+hold_relay() {
+  local url
+  wait_until "the proxy to list $1's tab" relay_listed "$1"
+  url="$(relay_url "$1")"
+  RELAY_PROFILE="$(mktemp -d)"
+  "$CHROME_BIN" "${CHROME_FLAGS[@]}" --user-data-dir="$RELAY_PROFILE" --remote-debugging-port=0 "$url" >/dev/null 2>&1 &
+  RELAY_PID=$!
+  wait_until "the proxy to hold $1's state, with a page of it open" relay_has_state "$url"
+}
+
+# Closes the page hold_relay keeps open, if any.
+release_relay() {
+  [[ -n "$RELAY_PID" ]] || return 0
+  kill "$RELAY_PID" 2>/dev/null || true
+  wait "$RELAY_PID" 2>/dev/null || true
+  rm -rf "$RELAY_PROFILE"
+  RELAY_PID=""
+}
+
+# Runs a shot of an agent's tab, a shoot command and its arguments, with the agent's page held open (hold_relay).
+# shoot_relayed <alias> <command> [argument]...
+shoot_relayed() {
+  hold_relay "$1"
+  shift
+  "$@"
+  release_relay
+}
+
 # The addresses, each a host:port, that captures find refusing connections, for a screen whose container is paused.
 # The screens page checks each screen with a request it gives up on after a few seconds, but a paused container's port
 # takes the connection and never answers, and virtual time doesn't pass while a request is pending, so the check never
@@ -202,7 +261,7 @@ capture() {
   [[ "$timing" == --* ]] || timing="--virtual-time-budget=$timing"
   [[ "$theme" == dark ]] || scheme=1
   profile="$(mktemp -d)"
-  "$CHROME_BIN" --headless=new --disable-gpu --hide-scrollbars --no-first-run --no-default-browser-check \
+  "$CHROME_BIN" "${CHROME_FLAGS[@]}" --hide-scrollbars \
     --user-data-dir="$profile" --force-device-scale-factor="$SCALE" --blink-settings=preferredColorScheme=$scheme \
     ${REFUSED_RULES:+"--host-resolver-rules=$REFUSED_RULES"} \
     --window-size="$width,$height" "$timing" --screenshot="$png" "$url" >/dev/null 2>&1

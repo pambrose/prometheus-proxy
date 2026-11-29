@@ -71,9 +71,10 @@ The first `make up` pulls the images and builds the coffee shop, which takes a f
 under a minute.
 
 Then open the proxy's [screens page](web-dashboard.md#screens), <http://localhost:8394/>, one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, the coffee shop, its agent's dashboard, 1.1's
-after a deploy, the agent's `/debug` page, Prometheus, and Grafana. `make open` opens it, and the tour's links open in
-it.
+every screen in the demo, each in a tab of its own: the proxy's dashboard, the coffee shop, the agent's `/debug` page,
+Prometheus, Grafana, and each version's agent dashboard, which the proxy shows through the agent's connection
+([agent screens](web-dashboard.md#agent-screens)), 1.1's after a deploy. `make open` opens it, and the tour's links open
+in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -191,7 +192,8 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 The proxy's dashboard shows only what reaches the proxy. The agent has a [dashboard](agent-dashboard.md) of its own,
 served from inside the app, with its side: its connection, each path's registration, its scrapes as it saw them, and
 what it did, in order. Every agent's dashboard has the same views, so this walk through them holds for the other demos'
-agents too. Open it at <http://localhost:8394/screens#agent>
+agents too. The screens page shows it through the proxy, in a tab named after the agent:
+<http://localhost:8394/screens#coffee-shop-1-0>
 
 - Its **Paths** view lists the agent's two paths, each with a green light; select one and its header reads
   `registered`: the proxy routes its scrapes to this agent. Beside each are the status of its last scrape and a strip
@@ -208,9 +210,11 @@ agents too. Open it at <http://localhost:8394/screens#agent>
 - The **Activity** view lists what the agent did, newest first: the two paths `registered`, above `connected`.
   **Problems only** narrows it to what went wrong.
 
-The coffee shop's environment turns the agent's dashboard on, with nothing in the app's code: `DASHBOARD_ENABLED=true`,
-and a `DASHBOARD_PORT` for each version, 8395 for 1.0 and 8396 for 1.1, which the agent reads itself, over anything the
-app's code sets. It has no login unless `DASHBOARD_PASSWORD` sets one, so the demo publishes it on `127.0.0.1`; on a
+The screens page's tab needs nothing from the app: the proxy turns agent screens on, and an agent shows its dashboard
+there unless `setting("dashboard.showOnProxy", false)`, in the plugin's `agent { }`, says not to. The coffee shop's
+environment also serves it on a port of its own, which the tour reads while the proxy is down, with nothing in the app's
+code: `DASHBOARD_ENABLED=true`, and a `DASHBOARD_PORT` for each version, 8395 for 1.0 and 8396 for 1.1, which the agent
+reads itself, over anything the app's code sets. It has no login unless `DASHBOARD_PASSWORD` sets one, so the demo publishes it on `127.0.0.1`; on a
 platform, its port would stay on the internal network.
 
 ## The Coffee Shop in Grafana
@@ -262,8 +266,8 @@ stopped. `./demo.sh rollback` instead removes 1.1, as after a failed deploy, and
 within seconds, which it logs. After a finished deploy, `rollback` starts 1.0 again, and its agent takes the paths
 from 1.1's.
 
-Each version's agent has its own dashboard, inside its own app, and 1.1's lists the two paths registered:
-<http://localhost:8394/screens#agent-1-1>
+Each version's agent has its own dashboard, inside its own app, and its own tab on the screens page, which comes as the
+agent connects. 1.1's lists the two paths registered: <http://localhost:8394/screens#coffee-shop-1-1>
 
 ## Debugging the Agent
 

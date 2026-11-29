@@ -80,7 +80,9 @@ Then open the standby proxy's [screens page](web-dashboard.md#screens), <http://
 holds every screen in the demo, each in a tab of its own: both proxies' dashboards, each agent's, Prometheus, Grafana,
 and Zipkin. The standby serves it, since no part of the tour stops the standby, while the primary stops in
 [a scenario below](#the-primary-proxy-stops-and-the-agents-fail-over-to-the-standby);
-`./demo.sh proxy-down proxy-standby` takes the page down with it. `make open` opens it, and the tour's links open in it.
+`./demo.sh proxy-down proxy-standby` takes the page down with it. An agent also gets a tab marked with a signal, its
+dashboard shown through the standby ([agent screens](web-dashboard.md#agent-screens)), once it connects to the
+standby, as it does when the primary stops. `make open` opens it, and the tour's links open in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 

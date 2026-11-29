@@ -67,8 +67,9 @@ make down    # stops it and removes its containers and network
 The first build downloads Maven's dependencies, which takes a few minutes.
 
 Then open the proxy's [screens page](https://prometheus-proxy.com/web-dashboard/#screens), one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, the roastery's status page, its agent's
-dashboard, and Prometheus. `make open` opens it, and the guided tour's links open in it: <http://localhost:8494/>
+every screen in the demo, each in a tab of its own: the proxy's dashboard, the roastery's status page, Prometheus, and
+the agent's dashboard, which the proxy shows through the agent's connection. `make open` opens it, and the guided
+tour's links open in it: <http://localhost:8494/>
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -162,15 +163,17 @@ with each native's classifier, in its own `dependencyManagement`.
 A platform takes an app out of service, or restarts it, when its health check fails. The starter's health indicator
 reports the agent UNKNOWN, not DOWN, when it loses the proxy, so a proxy outage never fails the roastery's health.
 
-The agent serves a dashboard of its own, from inside the roastery, which Compose turns on with
-`PROMETHEUSPROXY_AGENT_DASHBOARD_PORT`, bound by Spring Boot to the starter's `prometheus-proxy.agent.dashboard.port`,
-so `application.yml` needn't change. Its views are every agent's, which the Ktor demo's part 2 walks through, in
-[The Agent's Own Dashboard](https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard). Keep it open on its
-Connection view: <http://localhost:8494/screens#agent/connection>
+The agent has a dashboard of its own, from inside the roastery, which the screens page shows through the proxy, in a
+tab named after the agent: <http://localhost:8494/screens#roastery-1-0/connection>. Its views are every agent's, which
+the Ktor demo's part 2 walks through, in
+[The Agent's Own Dashboard](https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard). The agent serves it on a
+port of its own too, which Compose turns on with `PROMETHEUSPROXY_AGENT_DASHBOARD_PORT`, bound by Spring Boot to the
+starter's `prometheus-proxy.agent.dashboard.port`, so `application.yml` needn't change. Keep that one open on its
+Connection view: <http://localhost:8495/dashboard/connection>
 
-`./demo.sh proxy-stop` stops the proxy, and its dashboard and screens page with it. The agent's dashboard still answers,
-in a screens page you have open or at its own address, <http://localhost:8495/dashboard/connection>, and its Connection
-view turns failing, with the error the agent got connecting to the proxy. `./demo.sh health` then shows the agent's
+`./demo.sh proxy-stop` stops the proxy, and its dashboard and screens page with it, the agent's tab included, since it
+comes through the proxy. The agent's own dashboard still answers, at <http://localhost:8495/dashboard/connection>, and
+its Connection view turns failing, with the error the agent got connecting to the proxy. `./demo.sh health` then shows the agent's
 component UNKNOWN and the roastery's own health UP, so a platform that checks it keeps the roastery in service.
 `./demo.sh proxy-start` brings the proxy back: the agent connects within a few seconds and registers its path again,
 and its component is UP again.
@@ -181,8 +184,8 @@ and its component is UP again.
 its lifecycle beans from the last phase down, so the agent stops first: it disconnects from the proxy, which drops
 the roastery's path and stops sending scrapes before Spring Boot starts shutting down the rest of the app. The
 roastery's log shows the order. With the proxy dashboard beside the agent's, the agent leaves the Agents view as its
-own dashboard stops: <http://localhost:8494/screens#proxy+agent>
-`./demo.sh start-app` starts it again.
+tab turns red: <http://localhost:8494/screens#proxy+roastery-1-0>
+`./demo.sh start-app` starts it again, and its agent, a new process, takes its tab back, green again.
 
 ## Scenario Reference
 

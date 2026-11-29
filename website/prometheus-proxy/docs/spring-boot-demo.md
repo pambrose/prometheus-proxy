@@ -88,8 +88,9 @@ The first `make up` pulls the images and builds the roastery, which takes a few 
 a minute.
 
 Then open the proxy's [screens page](web-dashboard.md#screens), <http://localhost:8494/>, one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, the roastery's status page, its agent's
-dashboard, and Prometheus. `make open` opens it, and the tour's links open in it.
+every screen in the demo, each in a tab of its own: the proxy's dashboard, the roastery's status page, Prometheus, and
+the agent's dashboard, which the proxy shows through the agent's connection
+([agent screens](web-dashboard.md#agent-screens)). `make open` opens it, and the tour's links open in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -175,10 +176,11 @@ library it manages. An app on Spring Boot 4.0 or 4.1 sets two of them, as
 
 ## The Agent's Dashboard
 
-The agent serves a [dashboard](agent-dashboard.md) of its own, from inside the roastery:
-<http://localhost:8494/screens#agent>
+The agent has a [dashboard](agent-dashboard.md) of its own, from inside the roastery, which the screens page shows
+through the proxy, in a tab named after the agent: <http://localhost:8494/screens#roastery-1-0>
 
-The demo's compose file turns it on with an environment variable, which Spring Boot binds to the starter's
+That tab needs nothing from the roastery. The agent serves the dashboard on a port of its own too, which the demo's
+compose file turns on with an environment variable, which Spring Boot binds to the starter's
 `prometheus-proxy.agent.dashboard.port`, so `application.yml` needn't change:
 
 ```yaml
@@ -195,9 +197,9 @@ Its views are every agent's, which the [Ktor Demo](ktor-demo.md#the-agents-own-d
 recent scrapes and Scrape now, its connection, its settings, and its activity.
 
 A platform takes an app out of service, or restarts it, when its health check fails, so a proxy outage mustn't fail the
-roastery's. `./demo.sh proxy-stop` stops the proxy, and the proxy's dashboard and screens page with it, but the agent's
-dashboard still answers, in a screens page you have open or at its own address,
-<http://localhost:8495/dashboard/connection>, and its Connection view turns failing, with the error the agent got
+roastery's. `./demo.sh proxy-stop` stops the proxy, and the proxy's dashboard and screens page with it, the agent's tab
+included, but the agent's dashboard still answers at its own address, <http://localhost:8495/dashboard/connection>, and
+its Connection view turns failing, with the error the agent got
 connecting to the proxy. `./demo.sh health` then shows the agent's component UNKNOWN, not DOWN, and the roastery's own
 health UP, so a platform that checks it keeps the roastery in service. `./demo.sh proxy-start` brings the proxy back:
 the agent connects within a few seconds and registers its path again, and its component is UP again.
@@ -215,8 +217,8 @@ Commencing graceful shutdown. Waiting for active requests to complete
 Graceful shutdown complete
 ```
 
-With the proxy dashboard beside the agent's, the agent leaves the Agents view as its own dashboard stops:
-<http://localhost:8494/screens#proxy+agent>
+With the proxy dashboard beside the agent's, the agent leaves the Agents view as its tab turns red:
+<http://localhost:8494/screens#proxy+roastery-1-0>
 
 <figure markdown="span">
   ![roastery-1.0's recent scrapes on the proxy's dashboard beside the same scrapes on the agent's own, before the roastery stops](images/spring-boot-demo/screens.webp#only-dark){ loading=lazy }

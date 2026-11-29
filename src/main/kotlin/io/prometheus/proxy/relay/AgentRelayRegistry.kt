@@ -69,11 +69,15 @@ internal class AgentRelayRegistry(
   private val clock: Clock = Clock.System,
   private val maxCopyBytes: Long = RelayLimits.MAX_COPY_BYTES,
 ) {
-  /** A connected launch's tab on the screens page. */
+  /**
+   * A connected launch's tab on the screens page: its [title], which adds the start of the launch ID to the agent's
+   * [name] while another connected tab has the same name, and the [name], which a link into the page names it by.
+   */
   data class Tab(
     val launch: String,
     val title: String,
     val relayUp: Boolean,
+    val name: String,
   )
 
   /**
@@ -370,7 +374,7 @@ internal class AgentRelayRegistry(
         val counts = labelCounts()
         byLaunch.values
           .filter { it.connected }
-          .map { Tab(it.launch, titleOf(it, counts), relayUp = it.relayUp) }
+          .map { Tab(it.launch, titleOf(it, counts), relayUp = it.relayUp, name = agentLabel(it.name)) }
           .sortedBy { it.title }
       }
     flush(fx)
