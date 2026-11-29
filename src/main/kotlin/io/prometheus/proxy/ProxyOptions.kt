@@ -179,10 +179,15 @@ class ProxyOptions internal constructor(
     else
       null
 
+  // Whether the dashboard serves /screens: while proxy.dashboard.screens lists any, or agent screens are on, whose tabs
+  // are the page's. Its route, the root's redirect to it, its session cookie's path, and the framing all follow it.
+  internal val hasScreensPage: Boolean
+    get() = dashboardScreens.isNotEmpty() || dashboardAgentScreens
+
   // Which pages may frame the dashboard: proxy.dashboard.framingEnabled, and with it false, whether /screens, which
   // frames the proxy's own dashboard, is served. The dashboard's headers and its Settings row both read it.
   internal val dashboardFraming: Framing
-    get() = Framing.of(configVals.proxy.dashboard.framingEnabled, hasScreens = dashboardScreens.isNotEmpty())
+    get() = Framing.of(configVals.proxy.dashboard.framingEnabled, hasScreens = hasScreensPage)
 
   /**
    * Disables the gRPC server reflection service on the Proxy.
@@ -375,9 +380,9 @@ class ProxyOptions internal constructor(
     logger.info { "dashboard.screens: ${dashboardScreens.joinToString { it.logged }.ifEmpty { "(none)" }}" }
     // The screens page is at /screens, outside the dashboard's path, so a dashboard based there too would answer for
     // both on one route, and the page's proxy tab would frame the page itself.
-    require(dashboardScreens.isEmpty() || "/" + dashboardPath.trim('/') != SCREENS_PATH) {
+    require(!hasScreensPage || "/" + dashboardPath.trim('/') != SCREENS_PATH) {
       "proxy.dashboard.path $SCREENS_PATH is where the screens page is served; give the dashboard another path, or " +
-        "list no screens"
+        "list no screens and leave agentScreens off"
     }
     agentScreensWarning()?.also { logger.warn { it } }
     // Off, the dashboard still lets its own /screens frame it (Framing.SAME_ORIGIN), so false means less than it says.

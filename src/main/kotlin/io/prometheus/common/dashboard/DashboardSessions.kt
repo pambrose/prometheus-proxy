@@ -107,7 +107,8 @@ internal class DashboardSessions(
     /** A session's longest life, 7 days, which the cookie's `Max-Age` gives too. */
     const val MAX_AGE_SECS = 604_800
 
-    private const val MAX_SESSIONS = 1_000
+    /** The most sessions kept, the least recently used ending first once there are more. */
+    const val MAX_SESSIONS = 1_000
     private const val TOKEN_BYTES = 32
     private const val INITIAL_CAPACITY = 16
     private const val LOAD_FACTOR = 0.75f

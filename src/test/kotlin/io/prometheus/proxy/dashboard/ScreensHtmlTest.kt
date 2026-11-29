@@ -29,6 +29,7 @@ import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.LoginHtml
 import io.prometheus.proxy.dashboard.DashboardFixtures.PROXY_NAME
 import io.prometheus.proxy.dashboard.ScreensHtml.renderScreens
+import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
 
@@ -46,11 +47,22 @@ class ScreensHtmlTest : StringSpec() {
       ],
     )
 
+  // Two connected agents, by title, as the relay registry lists them: the first's relay up, the second's down.
+  private val agents =
+    [
+      AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", connected = true, relayUp = true),
+      AgentRelayRegistry.Tab(launch = "LaunchB", title = "beta", connected = true, relayUp = false),
+    ]
+
   private fun page(
     screens: List<Screen> = this.screens,
     routeBase: String = "/dashboard",
     loginEnabled: Boolean = false,
-  ) = createHTML().html { renderScreens(ScreensHtml.Page(PROXY_NAME, routeBase, screens, loginEnabled)) }
+    agents: List<AgentRelayRegistry.Tab> = emptyList(),
+    agentScreens: Boolean = false,
+  ) = createHTML().html {
+    renderScreens(ScreensHtml.Page(PROXY_NAME, routeBase, screens, loginEnabled, agents, agentScreens))
+  }
 
   // The values of [attribute] on the elements of [tag] with [cssClass], in the page's order.
   private fun String.attributeValues(
@@ -145,6 +157,63 @@ class ScreensHtmlTest : StringSpec() {
         Regex("""<option value="grafana">Grafana</option>""").findAll(this).count() shouldBe 2
         Regex("""<option value="grafana" selected="selected">Grafana</option>""").findAll(this).count() shouldBe 1
       }
+    }
+
+    // ==================== Agents' screens ====================
+
+    // An agent's tab follows the written screens, in the registry's order, by title, with an id no written screen's can
+    // have (Screen.idOf gives no dot). Its dot comes from the agent list, not a probe, and its pane has no down cover,
+    // since its page keeps showing the agent's last state with a notice of its own.
+    "agent screens should follow the written ones, with agent. ids and no probe" {
+      val ids = ["proxy", "agent-east", "grafana", "agent.LaunchA", "agent.LaunchB"]
+      page(agents = agents, agentScreens = true).apply {
+        attributeValues("a", "screen", "data-screen") shouldBe ids
+        attributeValues("a", "entry", "data-screen") shouldBe ids
+        attributeValues("section", "pane", "data-screen") shouldBe ids
+        attributeValues("a", "screen", "title").drop(3) shouldBe ["alpha", "beta"]
+        attributeValues("iframe", "frame", "data-url").drop(3) shouldBe
+          ["/dashboard/agent-dashboard/LaunchA", "/dashboard/agent-dashboard/LaunchB"]
+        attributeValues("iframe", "frame", "data-start").drop(3) shouldBe
+          ["/dashboard/agent-dashboard/LaunchA", "/dashboard/agent-dashboard/LaunchB"]
+        attributeValues("iframe", "frame", "data-probe") shouldBe
+          ["/dashboard/session", "http://a:8095/dashboard", "http://g:3000", "", ""]
+        Regex("""<section class="pane" data-screen="agent\.LaunchA" data-agent="">""").containsMatchIn(this) shouldBe
+          true
+        Regex("""<section\b[^>]*\sdata-agent=""").findAll(this).count() shouldBe 2
+        this shouldNotContain "alpha isn't answering."
+        // Every pane's picker offers them, each selected in its own.
+        Regex("""<option value="agent.LaunchB">beta</option>""").findAll(this).count() shouldBe 4
+        Regex("""<option value="agent.LaunchB" selected="selected">beta</option>""").findAll(this).count() shouldBe 1
+        this shouldContain
+          """<main class="stage one" id="${ScreensHtml.STAGE_ID}" data-agent-list="/dashboard/agent-screens">"""
+      }
+      page(routeBase = "", agents = agents, agentScreens = true).apply {
+        attributeValues("iframe", "frame", "data-url").last() shouldBe "/agent-dashboard/LaunchB"
+        this shouldContain """data-agent-list="/agent-screens">"""
+      }
+    }
+
+    // With agent screens off, the page has no agent list to ask for agents that connect.
+    "with agent screens off, the page should name no agent list" {
+      page().apply {
+        this shouldContain """<main class="stage one" id="${ScreensHtml.STAGE_ID}">"""
+        this shouldNotContain "data-agent-list="
+        Regex("""<section\b[^>]*\sdata-agent=""").containsMatchIn(this) shouldBe false
+      }
+    }
+
+    // What the page's script reads to add a tab for an agent that connects, and to set each agent's dot: the same id,
+    // name, and url the page renders an agent's screen with.
+    "the agent list should give each agent's id, name, url, and whether its relay is up" {
+      ScreensHtml.agentList(agents, "/dashboard") shouldBe
+        """[{"id":"agent.LaunchA","name":"alpha","url":"/dashboard/agent-dashboard/LaunchA","up":true},""" +
+        """{"id":"agent.LaunchB","name":"beta","url":"/dashboard/agent-dashboard/LaunchB","up":false}]"""
+      ScreensHtml.agentList(emptyList(), "/dashboard") shouldBe "[]"
+      val quoted = AgentRelayRegistry.Tab(launch = "L1", title = "a \"b\" <c>", connected = true, relayUp = true)
+      ScreensHtml.agentList([quoted], "") shouldBe
+        """[{"id":"agent.L1","name":"a \"b\" <c>","url":"/agent-dashboard/L1","up":true}]"""
+      ScreensHtml.agentListPath("/dashboard") shouldBe "/dashboard/agent-screens"
+      ScreensHtml.agentListPath("") shouldBe "/agent-screens"
     }
 
     // ==================== The More menu ====================

@@ -63,6 +63,12 @@ internal data class Screen(
     /** The id of the All layout's grid in links into the page. */
     const val ALL_ID = "all"
 
+    /**
+     * What an agent's tab id starts with, before its launch ID, with `proxy.dashboard.agentScreens` on: a dot, which
+     * [idOf] never gives, so an agent's tab and a listed screen's never share an id.
+     */
+    const val AGENT_ID_PREFIX = "agent."
+
     /** The most screens a page lists, beside the proxy's own. */
     const val MAX_SCREENS = 32
 

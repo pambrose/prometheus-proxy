@@ -44,6 +44,11 @@ import io.prometheus.proxy.dashboard.ScreensHtml.STAGE_ID
  *   screen, with a search, and its entries work as tabs do.
  * - **Dots.** Each screen is probed every few seconds, while the page is visible, with a request that can't read the
  *   answer and succeeds whenever the screen answers. A screen that comes back reloads its frame.
+ * - **Agents.** With `proxy.dashboard.agentScreens` on, the agent list is asked for with the probes: an agent that
+ *   connects gets a screen at the end, which moves no frame, and each agent's dot follows whether it's connected with
+ *   its relay up; an agent's screen is never removed, never covered while down, and never reloaded when it's back.
+ * - **Shown or hidden.** Each frame of the page's own origin is told whether its pane is shown, and in All, near the
+ *   grid's view, so a hidden dashboard closes its socket ([io.prometheus.common.dashboard.DashboardScript]).
  * - **The theme button**, as on the dashboards ([ThemeScript]), and Left and Right through the tabs.
  */
 internal object ScreensScript {
@@ -90,12 +95,14 @@ internal object ScreensScript {
       });
       var tabs = byScreen(nav, 'a.screen');
       var menuItems = byScreen(menu, 'a.entry');
-      // What the page shows: the layout, the screen alone or on the left, and the one on the right in Split; and the
-      // path each screen last loaded from a link, or null once it loaded its start, which the hash shows.
+      // What the page shows: the layout, the screen alone or on the left, and the one on the right in Split; the path
+      // each screen last loaded from a link, or null once it loaded its start, which the hash shows; and whether each
+      // tile is near All's view, from the loader.
       var layout = 'one';
       var first = '$PROXY_ID';
       var second = null;
       var loaded = Object.create(null);
+      var near = Object.create(null);
       // Whether this copy is the page, which follows links other copies hand it; false while it waits to hand its own.
       var isThePage = false;
       var handedOver = false;
@@ -119,6 +126,10 @@ internal object ScreensScript {
       }
       function frameOf(id) {
         return panes[id].querySelector('iframe');
+      }
+      // Whether a screen is an agent's, whose dot comes from the agent list (refreshAgents) rather than a probe.
+      function isAgent(id) {
+        return panes[id].hasAttribute('data-agent');
       }
       // Where a screen starts, its url and its start, which the page renders joined (ScreensHtml).
       function startUrl(frame) {
@@ -181,6 +192,7 @@ internal object ScreensScript {
           markLink(tabs[id], current, isSecond, 'page');
           markLink(menuItems[id], current, isSecond, 'true');
           if (at >= 0 && layout !== 'all') show(id);
+          tellShown(id);
         });
         Array.prototype.forEach.call(document.querySelectorAll('.layouts button'), function (b) {
           b.setAttribute('aria-pressed', String(b.getAttribute('data-layout') === layout));
@@ -188,6 +200,17 @@ internal object ScreensScript {
         fitTabs();
         var hash = layout === 'all' ? '$ALL_ID' : shown.map(linkOf).join('+');
         history.replaceState(null, '', '#' + hash);
+      }
+      // Tells a screen's page whether its pane is shown, and in All, whether its tile is near the grid's view, where
+      // its frame loads: a page of this origin, the proxy's dashboard or an agent's on it, closes its socket while
+      // hidden, freeing its session and, for an agent's, stopping the agent's updates, and opens it again when shown
+      // (DashboardScript). Posted to this page's own origin only, which a frame of another origin never receives; and
+      // again as each frame loads (watch), since a page that loads after its pane changed would miss it.
+      function tellShown(id) {
+        var frame = frameOf(id);
+        if (!frame.getAttribute('src') || !frame.contentWindow) return;
+        var shown = panes[id].classList.contains('shown') && (layout !== 'all' || near[id] === true);
+        frame.contentWindow.postMessage({ screensShown: shown }, location.origin);
       }
       // Marks a tab or a menu entry current, and as the right pane's in Split; the tab is the page's current link
       // (aria-current page), its entry only marked current, so the page has one.
@@ -453,9 +476,6 @@ internal object ScreensScript {
             if (view.style.getPropertyValue('--s') !== s) view.style.setProperty('--s', s);
           });
         });
-        ids.forEach(function (id) {
-          sizer.observe(panes[id].querySelector('.view'));
-        });
         // The row refits when the tabs' width changes, as the window's does, not on a change in their height.
         var navWidth = -1;
         var tabSizer = new ResizeObserver(function (entries) {
@@ -469,20 +489,30 @@ internal object ScreensScript {
       }
 
       // All: a tile's frame loads once the tile comes near the grid's view, by the load rule (show), so the grid
-      // starts the screens a reader can see, not every one at once. A frame never unloads.
+      // starts the screens a reader can see, not every one at once. A tile that comes near, or leaves, tells its page
+      // (tellShown), in every layout, since a hidden pane leaves it too. A frame never unloads.
       var loader = new IntersectionObserver(function (entries) {
-        if (!isThePage || layout !== 'all') return;
         entries.forEach(function (entry) {
-          if (entry.isIntersecting) show(entry.target.getAttribute('data-screen'));
+          var id = entry.target.getAttribute('data-screen');
+          near[id] = entry.isIntersecting;
+          if (entry.isIntersecting && isThePage && layout === 'all') show(id);
+          tellShown(id);
         });
       }, { root: stage, rootMargin: '$ALL_LOAD_MARGIN' });
-      ids.forEach(function (id) {
+      // Watches a screen's pane: its view's width for All's scale, its tile's place for All's loading, and its frame's
+      // loads, each of which tells the page loaded whether its pane is shown.
+      function watch(id) {
+        if (sizer) sizer.observe(panes[id].querySelector('.view'));
         loader.observe(panes[id]);
-      });
+        frameOf(id).addEventListener('load', function () { tellShown(id); });
+      }
+      ids.forEach(watch);
 
-      // Marks a screen up or down from its probe, on its tab and its menu entry, in words for a screen reader, and on
-      // its pane, when that changes. A screen that answers again reloads its frame, at once if it's shown, else when it
-      // next shows (show).
+      // Marks a screen up or down from its probe, or an agent's from the agent list, on its tab and its menu entry, in
+      // words for a screen reader, and on its pane, when that changes. A screen that answers again reloads its frame,
+      // at once if it's shown, else when it next shows (show). An agent's pane is neither covered nor reloaded: its
+      // page keeps showing the agent's last state, with a notice of its own, which the cover would hide, and
+      // reconnects itself.
       function mark(id, up) {
         var tab = tabs[id];
         if (tab.classList.contains(up ? 'up' : 'down')) return;
@@ -495,8 +525,9 @@ internal object ScreensScript {
           link.classList.toggle('down', !up);
           link.querySelector('.state').textContent = text;
         });
-        pane.classList.toggle('is-down', !up);
         updateMore();
+        if (isAgent(id)) return;
+        pane.classList.toggle('is-down', !up);
         if (up && wasDown && frame.getAttribute('src')) {
           pane.setAttribute('data-reload', '');
           if (pane.classList.contains('shown')) show(id);
@@ -507,10 +538,10 @@ internal object ScreensScript {
       // going idle, as the dashboards' pages don't. One at a time for each screen, so a slow one doesn't pile them up,
       // and given up before the next round, so a host that drops the request is marked as not answering then, not when
       // the browser gives up on the connection, and the next round finds it free. Freed before it's marked, so a mark
-      // that throws can't leave it checked forever.
+      // that throws can't leave it checked forever. Not an agent's screen, whose state the agent list gives.
       var probing = Object.create(null);
       function probe(id) {
-        if (probing[id]) return;
+        if (probing[id] || isAgent(id)) return;
         probing[id] = true;
         var frame = frameOf(id);
         var signal = window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(PROBE_TIMEOUT_MILLIS) : undefined;
@@ -522,7 +553,12 @@ internal object ScreensScript {
       function probeAll() {
         if (document.hidden) return;
         ids.forEach(probe);
+        refreshAgents();
       }
+
+      // The agents' screens, with agent screens on: the agent list, asked for with the probes, and a screen added for
+      // each agent that connects (see AgentScreensScript).
+      ${AgentScreensScript.indented("      ")}
       // Only the page checks its screens, from when it becomes the page: a copy that hands its link over shows none.
       var probingStarted = false;
       function startProbing() {

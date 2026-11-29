@@ -18,12 +18,15 @@ package io.prometheus.proxy.dashboard
 
 import com.pambrose.common.util.hostInfo
 import io.prometheus.common.MetricBuilders.metricLabel
+import io.ktor.http.CacheControl
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
+import io.ktor.http.content.CachingOptions
 import io.ktor.http.withCharset
 import io.ktor.server.application.install
 import io.ktor.server.html.respondHtml
+import io.ktor.server.plugins.cachingheaders.caching
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -106,13 +109,16 @@ internal class ProxyDashboardService(
   // Read at the first collect, once the proxy's services are built, and kept: no setting changes while it runs.
   private val settings by lazy { ProxySettings.of(proxy) }
 
-  // The screens /screens shows beside the dashboard, proxy.dashboard.screens, checked at startup. With none, there's no
-  // page: /screens answers 404 and the bar has no link to it.
+  // The screens /screens shows beside the dashboard, proxy.dashboard.screens, checked at startup.
   private val screens = proxy.options.dashboardScreens
 
   // Whether the agents' dashboards are served through their connections, proxy.dashboard.agentScreens: off, none of
-  // their pages, nor their sockets, is routed, so each answers 404.
+  // their pages, nor their sockets, nor the screens page's agent list, is routed, so each answers 404.
   private val agentScreens = proxy.options.dashboardAgentScreens
+
+  // Whether /screens is served, with screens listed or agent screens on. Without it, /screens answers 404 and the bar
+  // has no link to it.
+  private val hasScreensPage = proxy.options.hasScreensPage
 
   // The relayed agents' pages, at <base>/agent-dashboard/<launch>, with Scrape now while the proxy's is on.
   private val relayPages = RelayPages(proxy.relayRegistry, dashboardConfig.scrapeNowEnabled)
@@ -122,10 +128,10 @@ internal class ProxyDashboardService(
       // Topology changes wake the loop; scrape completions do not -- see the class KDoc.
       override val changes: Flow<Any?> = proxy.eventBus.flow.filter { it !is ProxyEvent.ScrapeCompleted }
 
-      override val outsidePages = if (screens.isEmpty()) emptySet() else setOf(SCREENS_PATH)
+      override val outsidePages = if (hasScreensPage) setOf(SCREENS_PATH) else emptySet()
 
       // The screens page holds the dashboard as well as the other screens, so the root leads there while it's served.
-      override val home = if (screens.isEmpty()) null else SCREENS_PATH
+      override val home = if (hasScreensPage) SCREENS_PATH else null
 
       override suspend fun collect(): ProxySnapshot = ProxySnapshot.collect(proxy, settings)
 
@@ -134,8 +140,11 @@ internal class ProxyDashboardService(
       override val eventPaths: List<String>
         get() = if (agentScreens) listOf(relayPages.eventPath(server.routeBase)) else emptyList()
 
-      // Every request that checks a login counts as one.
-      override val quietPaths = emptySet<String>()
+      // The screens page's poll of its agent list, which its script sends every few seconds while the page is open, so
+      // a page left open doesn't keep its login from going idle. It reads server, as eventPaths does, once built.
+      override val quietPaths: Set<String> by lazy {
+        if (agentScreens) setOf(ScreensHtml.agentListPath(server.routeBase)) else emptySet()
+      }
 
       // A page of the proxy's own shows nothing until its first message says what; a relayed agent's page shows its
       // agent's, named by its route.
@@ -226,15 +235,8 @@ internal class ProxyDashboardService(
   private fun Route.pageRoutes(server: DashboardServer<ProxyPageView, ProxySnapshot>) {
     val routeBase = server.routeBase
     val loginEnabled = server.loginEnabled
-    // Outside the base, while screens are listed; with none it's left unrouted, so it answers 404. A page of its own,
-    // which nothing pushes to, rendered from what startup settled: the screens, and the proxy's name, as its bar gives
-    // it, without collecting a snapshot.
-    val screensPage by lazy {
-      val proxyName = ProxySnapshot.dashboardName(hostInfo.hostName, proxy.scrapePort)
-      ScreensHtml.Page(proxyName, routeBase, screens, loginEnabled)
-    }
-    if (screens.isNotEmpty())
-      get(SCREENS_PATH) { call.respondHtml { with(ScreensHtml) { renderScreens(screensPage) } } }
+    if (hasScreensPage)
+      screensRoutes(server)
     get(server.basePath) {
       val snapshot = server.snapshots.recent()
       call.respondHtml {
@@ -296,11 +298,37 @@ internal class ProxyDashboardService(
     }
   }
 
+  // The screens page, outside the base, while it's served; otherwise left unrouted, so it answers 404. A page of its
+  // own, which nothing pushes to, rendered from what startup settled, the screens and the proxy's name, as its bar
+  // gives it, without collecting a snapshot, and with agent screens on, the agents connected now. With agent screens
+  // on, the agent list its script polls for agents that connect later, behind the login, which doesn't count it as a
+  // request (quietPaths), and never cached, so each poll reads the registry.
+  private fun Route.screensRoutes(server: DashboardServer<ProxyPageView, ProxySnapshot>) {
+    val routeBase = server.routeBase
+    val proxyName by lazy { ProxySnapshot.dashboardName(hostInfo.hostName, proxy.scrapePort) }
+    get(SCREENS_PATH) {
+      val agents = if (agentScreens) proxy.relayRegistry.tabs() else emptyList()
+      val page = ScreensHtml.Page(proxyName, routeBase, screens, server.loginEnabled, agents, agentScreens)
+      call.respondHtml { with(ScreensHtml) { renderScreens(page) } }
+    }
+    if (agentScreens)
+      route(ScreensHtml.agentListPath(routeBase)) {
+        install(server.pageGuard)
+        get {
+          call.caching = CachingOptions(CacheControl.NoStore(null))
+          call.respondText(ScreensHtml.agentList(proxy.relayRegistry.tabs(), routeBase), ContentType.Application.Json)
+        }
+      }
+  }
+
   companion object {
     /** The login page's heading, under the logo and the product's name. */
     internal const val LOGIN_HEADING = "Proxy Dashboard"
 
-    /** The path of the screens page, outside the dashboard's base, served while `proxy.dashboard.screens` lists any. */
+    /**
+     * The path of the screens page, outside the dashboard's base, served while `proxy.dashboard.screens` lists any or
+     * `proxy.dashboard.agentScreens` is on.
+     */
     internal const val SCREENS_PATH = "/screens"
 
     /**

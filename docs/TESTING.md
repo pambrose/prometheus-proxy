@@ -805,14 +805,20 @@ Three support helpers also live here (not test classes themselves):
   frame title, and id; the proxy's pane at `/` at a root mount; the theme button, and Log out only with a login; the
   dashboards' head, with the page's styles after it and no socket or htmx; its touch-size buttons as tall as the
   theme button; no bare dark rule; the tab's 7px dot coloured by its
-  state; and the down notice styled only inside its view, apart from a tab's `down` class
+  state; the down notice styled only inside its view, apart from a tab's `down` class; and with agent screens on, the
+  connected agents' screens after the listed ones, `agent.<launch>` ids, panes with `data-agent` and no probe or down
+  notice, the stage naming the agent list, and the agent list's JSON
 - **ScreensScriptTest** (`dashboard/`) — the screens page's script (`ScreensScript`), checked as DashboardScriptTest
   checks the dashboards': links parsed as `all`, `<id>`, `<id>/<path>`, and `<a>+<b>`, an unknown id falling back to the
   proxy's tab; the hash read and kept in step with `history.replaceState`; a path loading and a bare id never
   reloading; every `src` set in one place and no frame moved; a url joined with one slash, and a path's leading
   slashes and backslashes dropped; the handoff over a `BroadcastChannel`, closing the new tab or showing its notice;
   the dots' `no-cors` probe, paused while hidden, in words, reloading a screen that answers again; Left and Right
-  and shift-click; the All grid's scale; and the theme button's script, shared with the dashboards (`ThemeScript`)
+  and shift-click; the All grid's scale; the agent list's poll, reloading on a 401, adding an agent's screen at the
+  end (`addScreen`, from text, no frame moved), marking a listed agent by its relay and an unlisted one down, and
+  measuring the tabs only when one is added; probes skipping agents' panes, which get no down cover or reload;
+  `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load; and the theme
+  button's script, shared with the dashboards (`ThemeScript`)
 - **ActivityHtmlTest** (`dashboard/`) — the Activity view: each line's time, event, agent, path, and detail, newest
   first; problems as crit tags and take-overs as warn tags; a burst's count and first paths, its "and N more" counting
   paths rather than events; dashes for a line with no agent, and an agent not yet registered named by `agentLabel`; the
@@ -1437,8 +1443,12 @@ mechanism that the standard suite cannot reach:
   with screens listed and a login, the root a 302 to `/screens` before any login; with screens, a page of its own with
   the proxy's tab first and no socket, and the dashboard's bar linking to it; behind the login, a 303 to the login page
   with `/screens` as `next`, and signing in returning there with the session cookie at `/dashboard` and `/screens`;
-  and with
-  `framingEnabled = false`, the dashboard and the page framed only by their own origin, and with no screens, by none
+  with
+  `framingEnabled = false`, the dashboard and the page framed only by their own origin, and with no screens, by none;
+  with `agentScreens` alone, the page served, the root a 302 to it, its framing same-origin, and its agent list empty
+  and `no-store` (a 404 with agent screens off); a connected agent named in the list and on the page, the list a 401
+  without a login, and polling it keeping no session from being the least recently used; and a restarted agent listed
+  under its new launch, its old one gone
 - **TlsMutualAuthRejectionTest** — the negative mutual-TLS path over a real Netty handshake, which the
   in-process TLS specs cannot perform (item 28 in `docs/archive/CODE_REVIEW_JUNE_2026.md`)
 - **TlsPemTest** — TLS over Netty with every certificate and key given as PEM, none as a file: the proxy's as base64

@@ -21,6 +21,8 @@ import io.prometheus.common.dashboard.DashboardPage.announcer
 import io.prometheus.common.dashboard.DashboardPage.barEnd
 import io.prometheus.common.dashboard.DashboardPage.dashboardHead
 import io.prometheus.common.dashboard.LoginHtml
+import io.prometheus.proxy.dashboard.RelayPages.Companion.RELAY_SEGMENT
+import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.A
 import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
@@ -45,12 +47,17 @@ import kotlinx.html.strong
 import kotlinx.html.style
 import kotlinx.html.ul
 import kotlinx.html.unsafe
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.put
 
 /**
- * The proxy's screens page, `/screens`: the proxy's own dashboard and every screen `proxy.dashboard.screens` lists, a
- * tab and a pane each, in One, Split, or All. A page of its own, not a view under the dashboard's bar, which nothing
- * pushes to: its script ([ScreensScript]) runs it in the browser from the markup here, and its styles ([ScreensCss])
- * follow the dashboards' stylesheet, whose head, tabs, and bar's end it reuses.
+ * The proxy's screens page, `/screens`: the proxy's own dashboard, every screen `proxy.dashboard.screens` lists, and,
+ * with `proxy.dashboard.agentScreens` on, each connected agent's dashboard through its connection, a tab and a pane
+ * each, in One, Split, or All. A page of its own, not a view under the dashboard's bar, which nothing pushes to: its
+ * script ([ScreensScript]) runs it in the browser from the markup here, adding a screen for each agent that connects
+ * later from the agent list ([agentList]), and its styles ([ScreensCss]) follow the dashboards' stylesheet, whose head,
+ * tabs, and bar's end it reuses.
  */
 internal object ScreensHtml {
   /** The tabs' `<nav>`, which the script steps through with Left and Right. */
@@ -71,6 +78,9 @@ internal object ScreensHtml {
   /** The More menu's search field. */
   const val SEARCH_ID = "screens-search"
 
+  /** The route segment of the agent list, under the dashboard's base, which the page's script polls. */
+  const val AGENT_LIST_SEGMENT = "agent-screens"
+
   /** The page's title, before the proxy's name; its bar names the product, as the login pages do. */
   private const val TITLE = "Screens"
 
@@ -81,19 +91,61 @@ internal object ScreensHtml {
    * @param routeBase the dashboard's base, normalized, which the proxy's tab opens at (`/` at a root mount)
    * @param screens the screens after the proxy's, in the config's order
    * @param loginEnabled whether the bar ends in Log out
+   * @param agents the agents connected as the page is asked for, by title, whose screens follow [screens]
+   * @param agentScreens whether `proxy.dashboard.agentScreens` is on, so the page's script polls the agent list for
+   *   agents that connect later
    */
   data class Page(
     val proxyName: String,
     val routeBase: String,
     val screens: List<Screen>,
     val loginEnabled: Boolean,
+    val agents: List<AgentRelayRegistry.Tab> = emptyList(),
+    val agentScreens: Boolean = false,
+  )
+
+  /** The agent list's route under [routeBase], the dashboard's base, normalized. */
+  fun agentListPath(routeBase: String) = "$routeBase/$AGENT_LIST_SEGMENT"
+
+  /**
+   * The agent list the page's script polls, as JSON: for each of [tabs], in order, its screen's id, name, and url, as
+   * the page renders them, under [routeBase], and whether its agent is connected with its relay up, which its tab's dot
+   * shows.
+   */
+  fun agentList(
+    tabs: List<AgentRelayRegistry.Tab>,
+    routeBase: String,
+  ): String =
+    buildJsonArray {
+      tabs.forEach { tab ->
+        val screen = agentScreen(tab, routeBase)
+        addJsonObject {
+          put("id", screen.id)
+          put("name", screen.name)
+          put("url", screen.url)
+          put("up", tab.connected && tab.relayUp)
+        }
+      }
+    }.toString()
+
+  // An agent's screen: its tab's id, the launch ID after a prefix no listed screen's id can have, its title, and its
+  // pages on the proxy, at its relay base, where it opens.
+  private fun agentScreen(
+    tab: AgentRelayRegistry.Tab,
+    routeBase: String,
+  ) = Screen(
+    id = Screen.AGENT_ID_PREFIX + tab.launch,
+    name = tab.title,
+    url = "$routeBase/$RELAY_SEGMENT/${tab.launch}",
+    start = "",
   )
 
   /** The page [page] describes. */
   fun HTML.renderScreens(page: Page) {
-    // The proxy's own dashboard first, always, at its base, with no start.
+    // The proxy's own dashboard first, always, at its base, with no start; the agents' last.
     val proxy = Screen(id = Screen.PROXY_ID, name = page.proxyName, url = page.routeBase.ifEmpty { "/" }, start = "")
-    val all = listOf(proxy) + page.screens
+    val agents = page.agents.map { agentScreen(it, page.routeBase) }
+    val all = listOf(proxy) + page.screens + agents
     attributes["lang"] = "en"
     head {
       dashboardHead("$TITLE · ${page.proxyName}", page.routeBase, htmx = false) {
@@ -112,6 +164,7 @@ internal object ScreensHtml {
       handoffNotice()
       main("stage one") {
         attributes["id"] = STAGE_ID
+        if (page.agentScreens) attributes["data-agent-list"] = agentListPath(page.routeBase)
         all.forEach { screen -> pane(screen, all, probeOf(screen, page.routeBase)) }
       }
       script { unsafe { raw(ScreensScript.JS) } }
@@ -215,23 +268,31 @@ internal object ScreensHtml {
   }
 
   // Where the script checks whether a screen answers: the proxy's own at its session route, which answers at once,
-  // with a 401 behind a login and a 204 without, where its dashboard's page renders every agent; any other at its url.
+  // with a 401 behind a login and a 204 without, where its dashboard's page renders every agent; an agent's nowhere,
+  // since the agent list says whether it's up; any other at its url.
   private fun probeOf(
     screen: Screen,
     routeBase: String,
-  ) = if (screen.id == Screen.PROXY_ID) "$routeBase/session" else screen.url
+  ): String? =
+    when {
+      screen.id == Screen.PROXY_ID -> "$routeBase/session"
+      screen.id.startsWith(Screen.AGENT_ID_PREFIX) -> null
+      else -> screen.url
+    }
 
   // A screen's pane: its bar, with its name, a picker of every screen for Split, and Open in a tab, and its view,
   // holding its frame, which the script gives a src the first time the pane shows, and what it says while the screen
-  // isn't answering.
+  // isn't answering, where the script checks it, at [probe]. An agent's, with no probe, takes its state from the agent
+  // list, and has no such notice: its page keeps showing the agent's last state, with a notice of its own.
   private fun FlowContent.pane(
     screen: Screen,
     all: List<Screen>,
-    probe: String,
+    probe: String?,
   ) {
     val start = screen.startUrl
     section("pane") {
       attributes["data-screen"] = screen.id
+      if (probe == null) attributes["data-agent"] = ""
       div("pane-bar") {
         span("name") { +screen.name }
         select {
@@ -256,12 +317,13 @@ internal object ScreensHtml {
           attributes["title"] = screen.name
           attributes["data-url"] = screen.url
           attributes["data-start"] = start
-          attributes["data-probe"] = probe
+          probe?.also { attributes["data-probe"] = it }
         }
-        div("down") {
-          strong { +"${screen.name} isn't answering." }
-          span { +"Its pane reloads once it answers." }
-        }
+        if (probe != null)
+          div("down") {
+            strong { +"${screen.name} isn't answering." }
+            span { +"Its pane reloads once it answers." }
+          }
       }
     }
   }

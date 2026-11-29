@@ -37,6 +37,7 @@ import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 import io.prometheus.common.captureLogs
 import io.prometheus.common.proxyOptions
+import io.prometheus.common.dashboard.Framing
 import io.prometheus.common.proxyOptionsFromConfig
 
 class ProxyOptionsTest : StringSpec() {
@@ -56,6 +57,22 @@ class ProxyOptionsTest : StringSpec() {
     "dashboardAgentScreens should be off while the dashboard is off, whatever the setting" {
       proxyOptions(listOf("-Dproxy.dashboard.agentScreens=true")).dashboardAgentScreens.shouldBeFalse()
       proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true")).dashboardAgentScreens.shouldBeTrue()
+    }
+
+    // Agent screens are the page's tabs too, so they serve it with no screens listed, and with framing off, let it
+    // frame the dashboard, from its own origin only.
+    "hasScreensPage should be on with screens listed or agent screens on, and the framing follow it" {
+      proxyOptions(listOf("--dashboard")).apply {
+        hasScreensPage.shouldBeFalse()
+        dashboardFraming shouldBe Framing.ANY
+      }
+      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true")).hasScreensPage.shouldBeTrue()
+      proxyOptions(listOf("-Dproxy.dashboard.agentScreens=true")).hasScreensPage.shouldBeFalse()
+      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.framingEnabled=false")).dashboardFraming shouldBe
+        Framing.NONE
+      proxyOptions(
+        listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true", "-Dproxy.dashboard.framingEnabled=false"),
+      ).dashboardFraming shouldBe Framing.SAME_ORIGIN
     }
 
     "agentScreensWarning should name the missing password only when agent screens are on without one" {
