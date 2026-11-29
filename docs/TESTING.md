@@ -842,17 +842,18 @@ Three support helpers also live here (not test classes themselves):
   naming the browser; a path not registered, without an agent, or on a proxy not running refused; a path at most once a
   cooldown; at most a few at once; a failed scrape-now kept apart from a successful one in the feed; and a scrape-now
   asking for text and marked as the dashboard's, so the agent leaves it out of its scrape metrics
-- **RelayPagesTest** (`dashboard/`) — a relayed agent's pages on the proxy (`RelayPages`, `RelayPageHtml`), drawn
-  from a relay registry fed the full state an agent's differ sends: the agent's renderers under the proxy, with the
-  tab's title, the links and socket at the agent's relay base and the assets and Log out at the proxy's; the notice
-  for an agent disconnected or whose relay is down, with the time of the state it shows; no frame for an unchanged
-  state and view, and one for a new message or state; before the first state, a page that waits, holding every region
-  each view's frames fill and the search, its live region empty and outside them, filled by the first frame; a socket
-  for a launch the registry doesn't hold told so once, keeping the page's title; the Scrape now button only while both
-  the agent and the proxy allow it; Scrape now through the registry, a launch ID that can't be one refused as unknown
-  and an agent that can't be asked refused without spending a cooldown, within limits of its own by launch and path;
-  an agent's change pushing to its own pages alone; the open pages of an agent counted as its viewers, and none of the
-  proxy's own; and a socket's agent named by its route, an invalid launch ID by none the registry holds
+- **RelayPagesTest** (`dashboard/`) — a relayed agent's pages on the proxy (`RelayPages`, `RelayPageHtml`), drawn from a
+  relay registry fed the full state an agent's differ sends: the agent's renderers under the proxy, with the tab's
+  title, the links and socket at the agent's relay base and the assets and Log out at the proxy's; the notice for an
+  agent disconnected or whose relay is down, with the time of the state it shows, and, below those, for a state larger
+  than the proxy keeps; no frame for an unchanged state and view, and one for a new message or state; before the first
+  state, a page that waits, holding every region each view's frames fill and the search, its live region empty and
+  outside them, filled by the first frame; a socket for a launch the registry doesn't hold told so once, keeping the
+  page's title; the Scrape now button only while both the agent and the proxy allow it; Scrape now through the registry,
+  a launch ID that can't be one refused as unknown and an agent that can't be asked refused without spending a cooldown,
+  within limits of its own by launch and path; an agent's change pushing to its own pages alone; the open pages of an
+  agent counted as its viewers, and none of the proxy's own; and a socket's agent named by its route, an invalid launch
+  ID by none the registry holds
 - **RowFilterTest** (`dashboard/`) — the Paths and Activity views' search: a query matching the path, any agent's
   name, the target URL, or the identity (the legacy token by its label, not its internal name), ignoring case, and a
   departed path's agent and identity, from its departure or its last scrape; a path matched with its slash, as its row
@@ -886,18 +887,21 @@ Three support helpers also live here (not test classes themselves):
 - **RelayCopyTest** (`relay/`) — the proxy's copy of an agent's state: nothing shown until a full state ends, changes
   replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit, or with
   a feed tail past the held feed, paths past `maxPaths` dropped (20,000 held), strings cut, every row and string kept
-  with limits of 0, which are unlimited, and times shifted by the clock skew
+  with limits of 0, which are unlimited, and times shifted by the clock skew; a state past the copy's byte budget
+  keeping the rows that fit, its feed and settings counted beside them, with every update taken and the copy marked
+  truncated, as it is past `maxPaths`, and one within it not; and a row's history capped at the header's history size,
+  itself at most 100, and each filter list at 100 patterns
 - **AgentRelayRegistryTest** (`relay/`) — the proxy's registry of relaying agents: tabs for connected agents and titles
   told apart, launch IDs outside the pattern and launches of another identity refused (a disconnected entry's included),
-  `watch` and `unwatch` following the open sockets and again on a reopened stream, and an agent that registers while
-  its page is open told to watch, as after a proxy restart, a connected agent's copy dropped on
-  unwatch, disconnected launches kept 10 minutes and at most 100, updates of a superseded stream refused, `changes`
-  emitted, a superseded stream's end leaving its successor up, a pinned launch's tombstone outliving its eviction
-  and another identity's churn, the relay up only with both streams, stale
-  updates after a re-watch ignored, and Scrape now answered, refused, timed out, cancelled, or failed when its agent goes
-  or replies from another agent; and a registry of the proxy's `proxy.internal` settings (`AgentRelayRegistry.of`)
-  keeping names, paths, URLs, and every row with each at 0, unlimited, and at the defaults each kind of field to its
-  own limit, and a Scrape now's excerpt whole within the panel's limit, one it cuts no longer called whole
+  `watch` and `unwatch` following the open sockets and again on a reopened stream, and an agent that registers while its
+  page is open told to watch, as after a proxy restart, a connected agent's copy dropped on unwatch, disconnected
+  launches kept 10 minutes and at most 100, updates of a superseded stream refused, `changes` emitted, a superseded
+  stream's end leaving its successor up, a pinned launch's tombstone outliving its eviction and another identity's
+  churn, the relay up only with both streams, stale updates after a re-watch ignored, and Scrape now answered, refused,
+  timed out, cancelled, or failed when its agent goes or replies from another agent; and a registry of the proxy's
+  `proxy.internal` settings (`AgentRelayRegistry.of`) keeping names, paths, URLs, and every row with each at 0,
+  unlimited, and at the defaults each kind of field to its own limit, and a Scrape now's excerpt whole within the
+  panel's limit, one it cuts no longer called whole
 
 Three support helpers also live here (not test classes themselves):
 
@@ -1441,12 +1445,12 @@ mechanism that the standard suite cannot reach:
   (`proxy.dashboard.agentScreens` on): its Paths page at its launch, waiting for the agent's state while no page of it
   is open, its other views and a selected path's page, and a 404 for a launch the proxy doesn't hold or one outside the
   launch ID's pattern; a row click's detail pane, a 204 before any state; its page's socket getting the agent's frames
-  once it says what it shows, its opening having the agent send its state and its closing letting the proxy drop it,
-  and a socket for an unknown launch told the agent is gone; a socket open before its agent registers, as after the
-  proxy restarts, getting the agent's state without a reload; Scrape now through the relay, a 403 without the
-  `HX-Request` header, and the agent's 404 for a path it doesn't know; with a login, a page sent to the login page and
-  Scrape now, `/session`, and the socket refused with a 401, all working once signed in, with Log out at the proxy's
-  dashboard; and with agent screens off, the pages, Scrape now, and the socket all a 404
+  once it says what it shows, its opening having the agent send its state and its closing letting the proxy drop it, and
+  a socket for an unknown launch told the agent is gone; a socket open before its agent registers, as after the proxy
+  restarts, getting the agent's state without a reload; Scrape now through the relay, a 403 without the `HX-Request`
+  header, and the agent's 404 for a path it doesn't know; with a login, a page sent to the login page and Scrape now,
+  `/session`, and the socket refused with a 401, all working once signed in, with Log out at the proxy's dashboard; and
+  with agent screens off, the pages, Scrape now, and the socket all a 404
 - **ProxyScreensTest** — the proxy's screens page on a real proxy (`config/test-configs/web-ui-screens.conf`, two
   screens): with none listed, `/screens` a 404, the root a 302 to the dashboard, and no link to it on the dashboard;
   with screens listed and a login, the root a 302 to `/screens` before any login; with screens, a page of its own with

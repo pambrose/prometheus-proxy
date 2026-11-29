@@ -61,11 +61,13 @@ import kotlin.time.Instant
  *
  * @param limits the longest each kind of agent-supplied string is kept
  * @param maxPaths the most paths a copy holds, where 0 is unlimited
+ * @param maxCopyBytes the most bytes a copy holds (see [RelayCopy])
  */
 internal class AgentRelayRegistry(
   limits: RelayFieldLimits,
   private val maxPaths: Int,
   private val clock: Clock = Clock.System,
+  private val maxCopyBytes: Long = RelayLimits.MAX_COPY_BYTES,
 ) {
   /** A launch's tab on the screens page. */
   data class Tab(
@@ -75,7 +77,10 @@ internal class AgentRelayRegistry(
     val relayUp: Boolean,
   )
 
-  /** A launch's page: what its copy shows, and whether the agent is there to update it. */
+  /**
+   * A launch's page: what its copy shows, whether the agent is there to update it, and whether the copy holds only part
+   * of the agent's state ([RelayCopy.truncated]).
+   */
   data class Page(
     val title: String,
     val snapshot: AgentSnapshot?,
@@ -83,6 +88,7 @@ internal class AgentRelayRegistry(
     val relayUp: Boolean,
     val stateAt: Instant?,
     val version: Long,
+    val truncated: Boolean = false,
   )
 
   private class Entry(
@@ -386,7 +392,15 @@ internal class AgentRelayRegistry(
       synchronized(lock) {
         sweep(fx)
         byLaunch[launch]?.let {
-          Page(titleOf(it, labelCounts()), it.copy?.snapshot, it.connected, it.relayUp, it.stateAt, it.version)
+          Page(
+            title = titleOf(it, labelCounts()),
+            snapshot = it.copy?.snapshot,
+            connected = it.connected,
+            relayUp = it.relayUp,
+            stateAt = it.stateAt,
+            version = it.version,
+            truncated = it.copy?.truncated == true,
+          )
         }
       }
     flush(fx)
@@ -480,7 +494,7 @@ internal class AgentRelayRegistry(
     fx: Effects,
   ): Boolean {
     if (isStale(entry, update)) return true
-    val copy = entry.copy ?: RelayCopy(cut, maxPaths, clock).also { entry.copy = it }
+    val copy = entry.copy ?: RelayCopy(cut, maxPaths, clock, maxCopyBytes).also { entry.copy = it }
     val before = copy.version
     return copy.apply(update).also {
       if (it && copy.version != before) {

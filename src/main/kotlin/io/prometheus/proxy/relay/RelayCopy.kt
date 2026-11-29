@@ -31,29 +31,75 @@ import kotlin.time.Clock
 
 /**
  * The proxy's copy of one agent's dashboard state, built from the [DashboardUpdate]s it relays: a full state (`start`,
- * `paths`, `end`), then changes. Everything is bounded as [RelayDecoder] says, and at most [maxPaths] paths are held.
- * Not thread safe for writes: the one task reading the agent's stream applies updates; [snapshot] and [version] are
- * safe to read from another thread.
+ * `paths`, `end`), then changes. Everything is bounded as [RelayDecoder] says, at most [maxPaths] paths are held, and
+ * the rows, the activity feed, and the settings together within [maxBytes], each counted at the size it was received
+ * at. A row past either is dropped, and the copy says it's [truncated], rather than the stream ended, which would have
+ * the agent send its whole state again, and again. Not thread safe for writes: the one task reading the agent's stream
+ * applies updates; [snapshot], [truncated], and [version] are safe to read from another thread.
  *
  * @param maxPaths the most paths held, `proxy.internal.maxPathsPerAgent`, where 0 is unlimited
  * @param clock the proxy's clock, which the agent's send time is compared to for the skew between them
+ * @param maxBytes the most bytes held, [RelayLimits.MAX_COPY_BYTES]
  */
 internal class RelayCopy(
   private val cut: RelayCut,
   maxPaths: Int,
   private val clock: Clock = Clock.System,
+  private val maxBytes: Long = RelayLimits.MAX_COPY_BYTES,
 ) {
   private val maxPaths = unlimitedAtZero(maxPaths)
 
-  // The agent's state as the copy holds it, [cut] being the one its rows were decoded with.
+  // The agent's state as the copy holds it, [rowCut] being the cut its rows were decoded with, and its size: each held
+  // row's, feed entry's, and settings group's.
   private class State(
     var header: RelayHeader,
     val settings: List<SettingsGroup>,
-    var activity: List<RelayActivityEntry>,
+    private val settingsBytes: Long,
+    activity: List<RelayActivityEntry>,
     var changeCount: Long,
     val rowCut: RelayCut,
   ) {
     val paths = HashMap<String, AgentPathView>()
+    private val rowBytes = HashMap<String, Int>()
+    private var pathBytes = 0L
+
+    // Whether a row was dropped: the state is shown in part until the next full state, as a dropped row is sent again
+    // only when it changes.
+    var truncated = false
+
+    var activity: List<RelayActivityEntry> = activity
+      set(value) {
+        field = value
+        feedBytes = bytesOf(value)
+      }
+    private var feedBytes = bytesOf(activity)
+
+    // Holds [view], of [size] bytes as received, when there's room for it, and otherwise lets go of the row it would
+    // replace, which no longer shows the agent's state.
+    fun hold(
+      view: AgentPathView,
+      size: Int,
+      maxPaths: Int,
+      maxBytes: Long,
+    ): Boolean {
+      val held = rowBytes[view.path]
+      val replaced = held ?: 0
+      val bytesAfter = settingsBytes + feedBytes + pathBytes - replaced + size
+      val room = (held != null || paths.size < maxPaths) && bytesAfter <= maxBytes
+      if (room) {
+        paths[view.path] = view
+        rowBytes[view.path] = size
+        pathBytes += size - replaced
+      } else {
+        remove(view.path)
+      }
+      return room
+    }
+
+    fun remove(path: String) {
+      paths.remove(path)
+      rowBytes.remove(path)?.also { pathBytes -= it }
+    }
   }
 
   // A full state that hasn't ended, and the state the copy shows.
@@ -63,6 +109,11 @@ internal class RelayCopy(
   /** What the copy shows: null until a full state ends. */
   @Volatile
   var snapshot: AgentSnapshot? = null
+    private set
+
+  /** Whether the copy shows only part of the agent's state: a row was dropped, past [maxPaths] or [maxBytes]. */
+  @Volatile
+  var truncated: Boolean = false
     private set
 
   /** Bumped on every visible change. */
@@ -101,10 +152,12 @@ internal class RelayCopy(
   private fun start(start: RelayStart): Boolean {
     if (!start.hasHeader()) return false
     val rowCut = skewOf(start.header)
+    val settings = start.settingsList.take(RelayLimits.SETTINGS_GROUPS)
     building =
       State(
         RelayDecoder.headerOf(start.header, rowCut),
-        RelayDecoder.settingsOf(start.settingsList, rowCut),
+        RelayDecoder.settingsOf(settings, rowCut),
+        settings.sumOf { it.serializedSize.toLong() },
         RelayDecoder.heldActivityOf(start.activityList, rowCut),
         start.activityChangeCount,
         rowCut,
@@ -141,20 +194,21 @@ internal class RelayCopy(
       state.activity = (head + tail).take(RelayLimits.FEED)
       state.changeCount = feed.changeCount
     }
-    change.removedPathsList.forEach { state.paths.remove(it) }
+    change.removedPathsList.forEach { state.remove(it) }
     put(state, change.pathsList, rowCut)
     publish(state)
     return true
   }
 
+  // Holds each row there's room for, with at most the header's history size of its scrapes.
   private fun put(
     state: State,
     rows: List<RelayPath>,
     rowCut: RelayCut = state.rowCut,
   ) {
     for (row in rows) {
-      val view = RelayDecoder.pathOf(row, rowCut) ?: continue
-      if (view.path in state.paths || state.paths.size < maxPaths) state.paths[view.path] = view
+      val view = RelayDecoder.pathOf(row, rowCut, state.header.pathHistorySize) ?: continue
+      if (!state.hold(view, row.serializedSize, maxPaths, maxBytes)) state.truncated = true
     }
   }
 
@@ -168,6 +222,9 @@ internal class RelayCopy(
         RelayDecoder.activityOf(state.activity, cut.withSkew(0L)),
         state.changeCount,
       )
+    truncated = state.truncated
     version++
   }
 }
+
+private fun bytesOf(entries: List<RelayActivityEntry>): Long = entries.sumOf { it.serializedSize.toLong() }

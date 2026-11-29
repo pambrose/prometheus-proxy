@@ -36,6 +36,7 @@ import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.agent.dashboard.AgentLayout
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.RelayChrome
+import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
@@ -46,6 +47,7 @@ import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.scrapeNowReply
 import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.RelayLimits
 import io.prometheus.proxy.relay.relayLimits
 import io.prometheus.proxy.relay.relaySnapshot
 import io.prometheus.proxy.relay.relayView
@@ -66,8 +68,9 @@ class RelayPagesTest : StringSpec() {
   // [snapshot] when given, as the agent's differ sends it, and its requests to the agent.
   private class Relayed(
     snapshot: AgentSnapshot? = relaySnapshot(listOf(relayView("orders"))),
+    maxCopyBytes: Long = RelayLimits.MAX_COPY_BYTES,
   ) {
-    val registry = AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS)
+    val registry = AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS, maxCopyBytes = maxCopyBytes)
     val requests: ReceiveChannel<DashboardRequest>
     val generation: Long
 
@@ -136,6 +139,32 @@ class RelayPagesTest : StringSpec() {
       }
       pages.frame(RelayView(LAUNCH, AgentPageView(seq = 1)), null, BASE).text shouldContain
         "The agent is disconnected. Showing its state from <time datetime="
+    }
+
+    "a page of an agent whose state is larger than the proxy keeps should say it shows part of it while connected" {
+      val views = (1..5).map { relayView("p$it") }
+      val rowBytes = RelayCodec.path(views.first()).serializedSize.toLong()
+      val relayed = Relayed(relaySnapshot(views), maxCopyBytes = rowBytes * 2 + rowBytes / 2)
+      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      relayed.registry.page(LAUNCH).shouldNotBeNull().truncated.shouldBeTrue()
+      page(pages, relayed.registry).apply {
+        this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}">${RelayPageHtml.TRUNCATED}</div>"""
+        this shouldContain "/p2"
+        this shouldNotContain "/p3"
+      }
+      pages.frame(RelayView(LAUNCH, AgentPageView(seq = 1)), null, BASE).text shouldContain RelayPageHtml.TRUNCATED
+
+      // The relay down, or the agent gone, is said instead.
+      relayed.registry.requestsEnded(AGENT_ID, relayed.requests)
+      page(pages, relayed.registry).apply {
+        this shouldContain RelayPageHtml.UNAVAILABLE
+        this shouldNotContain RelayPageHtml.TRUNCATED
+      }
+      relayed.registry.removed(AGENT_ID)
+      page(pages, relayed.registry).apply {
+        this shouldContain RelayPageHtml.DISCONNECTED
+        this shouldNotContain RelayPageHtml.TRUNCATED
+      }
     }
 
     "an unchanged state and view should push nothing" {

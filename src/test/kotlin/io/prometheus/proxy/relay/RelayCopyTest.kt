@@ -24,10 +24,13 @@ import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.prometheus.agent.dashboard.AgentSnapshot
+import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.grpc.DashboardUpdate
@@ -116,10 +119,72 @@ class RelayCopyTest : StringSpec() {
       RelayCopy(relayCut(100), 10).apply(huge).shouldBeFalse()
     }
 
-    "paths past maxPaths should be dropped" {
+    "paths past maxPaths should be dropped, and the copy say it shows part of the state" {
       val copy = RelayCopy(relayCut(1_000), maxPaths = 2)
       copy.feed(RelayDiffer("a1").full(relaySnapshot(views("a", "b", "c", "d", "e"))))
       copy.snapshot.shouldNotBeNull().paths.size shouldBe 2
+      copy.truncated.shouldBeTrue()
+    }
+
+    "a full state past the copy's budget should keep the rows that fit, go on, and say it shows part of the state" {
+      RelayLimits.MAX_COPY_BYTES shouldBe 64L * 1024 * 1024
+      val rows = views("p1", "p2", "p3", "p4", "p5", "p6")
+      val rowBytes = RelayCodec.path(rows.first()).serializedSize.toLong()
+      val differ = RelayDiffer("a1")
+      val copy = RelayCopy(relayCut(1_000), maxPaths = 100, maxBytes = rowBytes * 4 + rowBytes / 2)
+      // Every update is taken: the stream never ends over the budget, which would have the agent send it all again.
+      copy.feed(differ.full(relaySnapshot(rows)))
+      copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly listOf("p1", "p2", "p3", "p4")
+      copy.truncated.shouldBeTrue()
+
+      // A path removed makes room for a row that changes, and the copy still shows part of the state.
+      val moved = rows.drop(1).map { if (it.path == "p5") it.copy(url = "http://other/m") else it }
+      copy.feed(differ.changes(relaySnapshot(moved)))
+      copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly listOf("p2", "p3", "p4", "p5")
+      copy.truncated.shouldBeTrue()
+    }
+
+    "a copy within its budget should hold every row, and not say it shows part of the state" {
+      val copy = RelayCopy(relayCut(1_000), 100)
+      copy.feed(RelayDiffer("a1").full(relaySnapshot(views("a", "b", "c"))))
+      copy.snapshot.shouldNotBeNull().paths.size shouldBe 3
+      copy.truncated.shouldBeFalse()
+    }
+
+    "the feed and the settings should count against the budget beside the rows" {
+      val rows = views("p1", "p2", "p3", "p4", "p5", "p6")
+      val budget = RelayCodec.path(rows.first()).serializedSize.toLong() * rows.size
+
+      fun held(snapshot: AgentSnapshot) =
+        RelayCopy(relayCut(1_000), 100, maxBytes = budget).apply { feed(RelayDiffer("a1").full(snapshot)) }
+
+      held(relaySnapshot(rows)).truncated.shouldBeFalse()
+      held(relaySnapshot(rows, activity = relayActivity(3))).apply {
+        truncated.shouldBeTrue()
+        snapshot.shouldNotBeNull().paths.size shouldBeLessThan rows.size
+      }
+      held(relaySnapshot(rows, settings = relaySettings())).truncated.shouldBeTrue()
+    }
+
+    "a row should keep at most the header's history size of scrapes, and 100 of each filter's lists" {
+      val many = List(300) { "pattern$it" }
+      val row = relayView("a", history = 80).copy(filter = FilterView(many, many, 0, 0))
+      val copy = RelayCopy(relayCut(1_000), 10)
+      // relaySnapshot's history size is 50.
+      copy.feed(RelayDiffer("a1").full(relaySnapshot(listOf(row))))
+      copy.snapshot.shouldNotBeNull().paths.single().apply {
+        history.size shouldBe 50
+        filter.shouldNotBeNull().allow shouldBe many.take(RelayLimits.FILTER_PATTERNS)
+        filter.shouldNotBeNull().deny.size shouldBe RelayLimits.FILTER_PATTERNS
+      }
+
+      // A history size past 100 is held as 100, as many as a row keeps.
+      val big = RelayCopy(relayCut(1_000), 10)
+      big.feed(RelayDiffer("a1").full(relaySnapshot(listOf(relayView("a", history = 150))).copy(pathHistorySize = 500)))
+      big.snapshot.shouldNotBeNull().apply {
+        pathHistorySize shouldBe RelayLimits.HISTORY
+        paths.single().history.size shouldBe RelayLimits.HISTORY
+      }
     }
 
     "a copy of limits at 0, unlimited, should keep every row and string" {

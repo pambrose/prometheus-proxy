@@ -67,11 +67,17 @@ internal object RelayLimits {
   /** The paths a held activity entry names; its `path_count` stays as sent. */
   const val ENTRY_PATHS = 100
 
-  /** The endpoints, filter patterns, and discovery lists, each. */
+  /** The endpoints and discovery lists, each. */
   const val LIST = 1_000
 
   /** The characters of free text kept, as many as the agent sends of any string. */
   const val TEXT = 4_096
+
+  /** The patterns kept of each of a filter's lists. */
+  const val FILTER_PATTERNS = 100
+
+  /** The bytes a copy holds of an agent's rows, activity feed, and settings, as received. */
+  const val MAX_COPY_BYTES: Long = 64L * 1024 * 1024
 }
 
 /**
@@ -108,10 +114,14 @@ internal object RelayDecoder {
       activityChangeCount = activityChangeCount,
     )
 
-  /** The path row, or null for one the proxy refuses: empty, too long, or with a character a path can't have. */
+  /**
+   * The path row, with at most [maxHistory] of its scrapes, or null for one the proxy refuses: empty, too long, or with
+   * a character a path can't have.
+   */
   fun pathOf(
     proto: RelayPath,
     cut: RelayCut,
+    maxHistory: Int = RelayLimits.HISTORY,
   ): AgentPathView? {
     val path = proto.path
     if (!cut.keepsPath(path)) return null
@@ -124,7 +134,7 @@ internal object RelayDecoder {
       labels = cut.labels(proto.labels),
       failure = if (proto.hasFailure()) registrationFailureOf(proto.failure, cut) else null,
       filter = if (proto.hasFilter()) filterOf(proto, cut) else null,
-      history = proto.historyList.take(RelayLimits.HISTORY).map { scrapeOf(it, cut) },
+      history = proto.historyList.take(maxHistory.coerceIn(0, RelayLimits.HISTORY)).map { scrapeOf(it, cut) },
     )
   }
 
@@ -195,7 +205,8 @@ internal object RelayDecoder {
         .setUptimeMillis(proto.uptimeMillis)
         .setBacklog(proto.backlog)
         .setConnection(connectionHeaderOf(proto.connection, cut))
-        .setPathHistorySize(proto.pathHistorySize)
+        // As many scrapes as a row keeps, at most.
+        .setPathHistorySize(proto.pathHistorySize.coerceIn(0, RelayLimits.HISTORY))
         .setScrapeNowEnabled(proto.scrapeNowEnabled)
         .setSentAtMillis(proto.sentAtMillis)
     if (proto.hasDiscovery()) b.discovery = discoveryHeaderOf(proto.discovery, cut)
@@ -329,8 +340,8 @@ internal object RelayDecoder {
   ): FilterView {
     val proto = path.filter
     return FilterView(
-      allow = proto.allowList.take(RelayLimits.LIST).map(cut::text),
-      deny = proto.denyList.take(RelayLimits.LIST).map(cut::text),
+      allow = proto.allowList.take(RelayLimits.FILTER_PATTERNS).map(cut::text),
+      deny = proto.denyList.take(RelayLimits.FILTER_PATTERNS).map(cut::text),
       linesDropped = proto.linesDropped,
       bytesSaved = proto.bytesSaved,
       failedOpen = proto.failedOpen.takeIf { it.isNotEmpty() }?.let(cut::text),

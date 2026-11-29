@@ -281,16 +281,20 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   `ScrapeTracing.traced`, which tags how its block ended and finishes it. Pass spans explicitly, never put them in
   scope: Brave's current span is thread-local, which coroutines break.
 - **Metric filtering**: `MetricFilter` (per-path `agent.filters`) drops whole metric families in `AgentHttpService` before gzip/chunking; fails open on non-text or non-UTF-8 payloads.
-- **Agent screens**: with `proxy.dashboard.agentScreens` on (and the proxy's dashboard), an agent's dashboard is shown on
-  `/screens` through its gRPC connection, so it needs no port. Both sides say so at registration (`dashboard_relay`: the
-  agent's `agent.dashboard.showOnProxy`, echoed by the proxy), and the agent then opens `readDashboardRequestsFromProxy`
-  and `writeDashboardUpdatesToProxy` (`agent/relay/AgentRelay`). The proxy asks for the state while a page of it is open
-  and the agent sends it whole in batches, then only changes (`RelayDiffer`, `RelayCodec`, bounded by
-  `RelayCodec.MAX_MESSAGE_BYTES`), which `AgentRelayRegistry` keeps as a `RelayCopy` per launch beside its tab, agent,
-  and Scrape nows. Pages are at `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the
-  screens page lists them through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). Watching is an open socket:
-  a screens-page frame that is hidden, or in All far from the view, closes its socket, so only shown agent tabs hold a
-  session (`proxy.dashboard.maxSessions`). A relay failure never ends the agent's connection.
+- **Agent screens**: with `proxy.dashboard.agentScreens` on (and the proxy's dashboard), an agent's dashboard is shown
+  on `/screens` through its gRPC connection, so it needs no port. Both sides say so at registration (`dashboard_relay`:
+  the agent's `agent.dashboard.showOnProxy`, echoed by the proxy), and the agent then opens
+  `readDashboardRequestsFromProxy` and `writeDashboardUpdatesToProxy` (`agent/relay/AgentRelay`). The proxy asks for the
+  state while a page of it is open and the agent sends it whole in batches, then only changes (`RelayDiffer`,
+  `RelayCodec`, bounded by `RelayCodec.MAX_MESSAGE_BYTES`), which `AgentRelayRegistry` keeps as a `RelayCopy` per launch
+  beside its tab, agent, and Scrape nows. The proxy cuts each relayed string to the `proxy.internal` limit for its kind
+  (`RelayCut`, 0 being unlimited), and a copy holds at most `RelayLimits.MAX_COPY_BYTES` (64 MiB) of rows, feed, and
+  settings, as received: a row past it is dropped and the copy marked `truncated`, which its page says, never the stream
+  ended, which would have the agent send its whole state again, and again. Pages are at
+  `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the screens page lists them
+  through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). Watching is an open socket: a screens-page frame that
+  is hidden, or in All far from the view, closes its socket, so only shown agent tabs hold a session
+  (`proxy.dashboard.maxSessions`). A relay failure never ends the agent's connection.
 - **Dashboard**: Ktor + htmx (WebJar, no CDN) on its own port, fed by the `ProxyEvent` bus; see `proxy/dashboard/`.
   What a dashboard shares, its server, login, guards, versioned assets, sessions, and push loop, is
   `common/dashboard/DashboardServer`, which serves a `DashboardSite`: the proxy's is in `ProxyDashboardService`, and the
