@@ -24,7 +24,7 @@ import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
-import io.kotest.matchers.string.shouldStartWith
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.proxy.dashboard.ScreensHtml.renderScreens
 import io.prometheus.proxy.relay.AgentRelayRegistry
@@ -32,17 +32,18 @@ import kotlinx.html.html
 import kotlinx.html.stream.createHTML
 
 /**
- * The agents' part of the screens page's script, [AgentScreensScript], checked as `ScreensScriptTest` checks the rest:
- * that the page's script runs it, that it asks for the agent list the page names, with the session and the page's
- * header, and reloads on a 401, that it applies only an agent's entry, adding each new one once, and that it builds a
- * new agent's screen from text, as the page renders one, after every other screen. The list's route is
- * `ProxyScreensTest`'s, and its JSON `ScreensHtmlTest`'s.
+ * The agents' part of the screens page's script, `screens.js` ([DashboardAssets]), checked as `ScreensScriptTest`
+ * checks the rest: that it runs inside the page's script, after the probes, that it asks for the agent list the page
+ * names, with the session and the page's header, and reloads on a 401, that it applies only an agent's entry, adding
+ * each new one once, and that it builds a new agent's screen from text, as the page renders one, after every other
+ * screen. The list's route is `ProxyScreensTest`'s, and its JSON `ScreensHtmlTest`'s.
  */
 class AgentScreensScriptTest : StringSpec() {
-  private val js = AgentScreensScript.JS
+  private val js = DashboardAssets.text("screens.js")
 
-  // The body of the script's function [name], up to the next function at its top level.
-  private fun body(name: String) = js.substringAfter("function $name(").substringBefore("\nfunction ")
+  // The body of the script's function [name], up to the next function at its top level, inside the file's IIFE, two
+  // spaces in.
+  private fun body(name: String) = js.substringAfter("function $name(").substringBefore("\n  function ")
 
   private val tab = AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", relayUp = true)
 
@@ -53,14 +54,11 @@ class AgentScreensScriptTest : StringSpec() {
     }
 
   init {
-    // Inlined into the page's script, whose state it reads, after the probes that ask for the list.
-    "the page's script should run the agents' part inside its own, after the probes" {
-      val page = ScreensScript.JS
-      js.lines().map { it.trim() }.filter { it.isNotEmpty() }.filterNot { it in page } shouldBe emptyList()
-      page.indexOf("function refreshAgents(") shouldBeGreaterThan page.indexOf("function probeAll(")
-      page.indexOf("function addScreen(") shouldBeLessThan page.lastIndexOf("})();")
-      AgentScreensScript.indented("  ") shouldStartWith "// The agents connected"
-      AgentScreensScript.indented("  ") shouldContain "\n  function refreshAgents() {"
+    // Inside the page's script, whose state it reads, after the probes that ask for the list.
+    "the agents' part should run inside the page's script, after the probes" {
+      js.indexOf("function refreshAgents(") shouldBeGreaterThan js.indexOf("function probeAll(")
+      js.indexOf("function addScreen(") shouldBeLessThan js.lastIndexOf("})();")
+      js shouldContain "\n  function refreshAgents() {"
     }
 
     // The page names the list's route on its stage only with agent screens on, so without them the script asks for
@@ -102,9 +100,9 @@ class AgentScreensScriptTest : StringSpec() {
     // Only an entry whose id is a string with the agents' prefix, which the list gives every agent and no written
     // screen's id can have, so no entry can stand for the proxy's tab, the grid, or a written screen.
     "only an entry with an agent's id should be applied" {
-      body("applyAgents").apply {
+      body("applyAgent").apply {
         this shouldContain "var id = entry && typeof entry.id === 'string' ? entry.id : '';"
-        this shouldContain "if (!id || id.indexOf('${Screen.AGENT_ID_PREFIX}') !== 0) return;"
+        this shouldContain "if (!id || id.indexOf('${Screen.AGENT_ID_PREFIX}') !== 0) return '';"
       }
       ScreensHtml.agentList([tab], "/dashboard") shouldContain """"id":"${Screen.AGENT_ID_PREFIX}LaunchA""""
       listOf(Screen.PROXY_ID, Screen.ALL_ID, Screen.idOf("Grafana")).filter {
@@ -115,15 +113,26 @@ class AgentScreensScriptTest : StringSpec() {
     // The list's agents are added once each, a listed one's dot set by whether its relay is up, and an agent no longer
     // listed marked down, its screen kept, never removed. The tabs are measured again only when the set changed.
     "the agent list should add each new agent once, set each agent's dot, and measure the tabs only when one is added" {
-      body("applyAgents").apply {
-        this shouldContain "if (!panes[id]) {"
-        this shouldContain "addScreen(entry);"
+      body("applyAgent").apply {
+        this shouldContain "if (!panes[id]) addScreen(entry);"
         this shouldContain "mark(id, entry.up === true);"
-        this shouldContain "if (isAgent(id) && !listed[id]) mark(id, false);"
-        indexOf("if (!added) return;") shouldBeLessThan indexOf("measureTabs();")
-        this shouldContain "render();"
+        this shouldContain "return id;"
       }
-      body("refreshAgents") shouldNotContain "measureTabs"
+      body("applyAgents").apply {
+        this shouldContain "var count = ids.length;"
+        this shouldContain "if (id) listed[id] = true;"
+        this shouldContain "if (isAgent(id) && !listed[id]) mark(id, false);"
+        // addScreen adds each new agent's id to ids, so a longer list means a screen was added.
+        this shouldContain "if (ids.length > count) screensAdded();"
+      }
+      body("addScreen") shouldContain "ids.push(id);"
+      body("screensAdded").apply {
+        this shouldContain "filterMenu();"
+        indexOf("measureTabs();") shouldBeLessThan indexOf("render();")
+      }
+      listOf("refreshAgents", "applyAgents", "applyAgent", "addScreen").forEach { name ->
+        body(name) shouldNotContain "measureTabs"
+      }
       listOf("remove()", "removeChild", "replaceChild").filter { it in js } shouldBe emptyList()
     }
 

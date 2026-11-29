@@ -1,0 +1,769 @@
+/*
+ * Copyright © 2026 Paul Ambrose
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// The screens page's script (ScreensHtml), which the page loads after bar.js, the bar's script. It reads the page's
+// markup, a tab and a pane per screen, and runs what the page does in the browser:
+//
+// - Layouts. One, Split, and All show, hide, and size panes, and never move one in the page, which would reload its
+//   frame. A frame loads the first time its pane shows, in All once its tile nears the grid's view, and keeps its
+//   place from then on.
+// - Links. The hash says what to show: all, <id>, <id>/<path>, or two of those joined by +. A link with a path loads
+//   it, reloading a screen already loaded; a bare id only brings a screen up, keeping the reader's place in it. The
+//   hash is kept in step with what the page shows, with no history entry.
+// - The handoff. A page opened with a link asks over a BroadcastChannel whether a copy is open; if one answers, it
+//   follows the link, and this copy closes itself, or says it couldn't.
+// - The row. The tabs fit one row: those that don't fit are hidden, never moved, keeping the selected screen's, and
+//   the More button says how many the row leaves out and how many of those aren't answering. Its menu lists every
+//   screen, with a search, and its entries work as tabs do.
+// - Dots. Each screen is probed every few seconds, while the page is visible, with a request that can't read the
+//   answer and succeeds whenever the screen answers. A screen that comes back reloads its frame.
+// - Agents. With proxy.dashboard.agentScreens on, the agent list is asked for with the probes: an agent that connects
+//   gets a screen at the end, which moves no frame, and each agent's dot follows whether it's connected with its
+//   relay up; an agent's screen is never removed, never covered while down, and never reloaded when it's back.
+// - Shown or hidden. Each frame of the page's own origin is told whether its pane is shown, and in All, near the
+//   grid's view, so a hidden dashboard closes its socket (DashboardScript).
+// - Left and Right through the tabs. The theme button is bar.js's.
+//
+// The page hands it one value, frameWidth, as JSON in its tag's data-config (ScreensScript.config). The ids and names
+// it spells that Kotlin spells too are held to Kotlin's by DashboardScriptContractTest.
+(function () {
+  // The page's values, as JSON in this script's tag (ScreensScript.config): frameWidth, the width a screen lays out at
+  // in the All grid, which the stylesheet lays the tiles out at too (ScreensCss).
+  var cfg = JSON.parse(document.currentScript.dataset.config);
+  // How long a page opened with a link waits for a copy already open to take it.
+  var HANDOFF_WAIT_MILLIS = 300;
+  // How often each screen's dot is checked, while the page is visible.
+  var PROBE_INTERVAL_MILLIS = 5000;
+  // How long a check waits for a screen to answer: less than the interval, so the next check finds it free.
+  var PROBE_TIMEOUT_MILLIS = 4000;
+  // A probe's signal, which gives it up after PROBE_TIMEOUT_MILLIS, where the browser can.
+  function probeSignal() {
+    return window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(PROBE_TIMEOUT_MILLIS) : undefined;
+  }
+  var stage = document.getElementById('stage');
+  var nav = document.getElementById('screen-nav');
+  var handoff = document.getElementById('handoff');
+  var more = document.getElementById('screens-more');
+  var menu = document.getElementById('screens-menu');
+  var search = document.getElementById('screens-search');
+  // Each screen's pane, tab, and More menu entry by its id, and the ids in the page's order, the proxy's first.
+  // Objects without a prototype, so an id such as "constructor" names only a screen.
+  var ids = [];
+  var panes = Object.create(null);
+  Array.prototype.forEach.call(stage.querySelectorAll('section.pane'), function (pane) {
+    var id = pane.getAttribute('data-screen');
+    ids.push(id);
+    panes[id] = pane;
+  });
+  var tabs = byScreen(nav, 'a.screen');
+  var menuItems = byScreen(menu, 'a.entry');
+  // What the page shows: the layout, the screen alone or on the left, and the one on the right in Split; the path
+  // each screen last loaded from a link, or null once it loaded its start, which the hash shows; and whether each
+  // tile is near All's view, from the loader.
+  var layout = 'one';
+  var first = 'proxy';
+  var second = null;
+  var loaded = Object.create(null);
+  var near = Object.create(null);
+  // Whether this copy is the page, which follows links other copies hand it; false while it waits to hand its own.
+  var isThePage = false;
+  // The agent screen a link named before the page had it (paneOf), which the agent list may add; null once the
+  // reader chooses another screen or layout.
+  var wanted = null;
+  var handedOver = false;
+  // The row's fit (fitTabs): each tab's width with the gap after it, measured once, and the More button's at its
+  // widest label.
+  var tabWidth = Object.create(null);
+  var moreWidth = 0;
+  var moreCount = more.querySelector('.count');
+  var moreDown = more.querySelector('.crit');
+
+  // The elements under root that selector matches, by their screen's id.
+  function byScreen(root, selector) {
+    var found = Object.create(null);
+    Array.prototype.forEach.call(root.querySelectorAll(selector), function (el) {
+      found[el.getAttribute('data-screen')] = el;
+    });
+    return found;
+  }
+  function frameOf(id) {
+    return panes[id].querySelector('iframe');
+  }
+  // Whether a screen is an agent's, whose dot comes from the agent list (refreshAgents) rather than a probe.
+  function isAgent(id) {
+    return panes[id].hasAttribute('data-agent');
+  }
+  // Where a screen starts, its url and its start, which the page renders joined (ScreensHtml).
+  function startUrl(frame) {
+    return frame.getAttribute('data-start');
+  }
+  // A link's path, after the screen's url with one slash between; empty is the url itself, and a query alone
+  // follows it with none, since the dashboards don't take /dashboard/ for /dashboard. Its leading slashes and
+  // backslashes go, so at a root mount, where the proxy's url is /, a path can't join to //host, which a browser
+  // reads as another site.
+  function pathUrl(frame, path) {
+    var url = frame.getAttribute('data-url');
+    var rest = path.replace(/^[\/\\]+/, '');
+    if (rest === '') return url;
+    if (rest.charAt(0) === '?') return url + rest;
+    return url.replace(/\/+$/, '') + '/' + rest;
+  }
+  // The one place a frame's src is set: by the load rule (load), and for a screen that answers again (mark). The
+  // pane's Open in a tab follows it.
+  function setSrc(frame, url) {
+    frame.src = url;
+    var pane = frame.closest('.pane');
+    pane.removeAttribute('data-reload');
+    pane.querySelector('a.open').setAttribute('href', url);
+  }
+  // Loads a link's path into a screen's frame, or its start when the path is null, and remembers which.
+  function load(id, path) {
+    var frame = frameOf(id);
+    setSrc(frame, path === null ? startUrl(frame) : pathUrl(frame, path));
+    loaded[id] = path;
+  }
+  // Shows a screen's frame: its start the first time, and again if the screen came back while it was hidden;
+  // otherwise as it was, so a screen keeps the reader's place.
+  function show(id) {
+    var frame = frameOf(id);
+    if (!frame.getAttribute('src')) load(id, null);
+    else if (panes[id].hasAttribute('data-reload')) setSrc(frame, frame.getAttribute('src'));
+  }
+  function otherThan(id) {
+    return second && second !== id ? second : ids.filter(function (o) { return o !== id; })[0];
+  }
+  function linkOf(id) {
+    var path = loaded[id];
+    return path === null || path === undefined ? id : id + '/' + path;
+  }
+  // Shows the layout and its screens, marks the tabs and the layout buttons, and puts it in the hash; nothing in a
+  // copy that isn't the page, which shows its handoff notice until Stay here makes it the page. A shown pane's
+  // slot, 1 for the screen alone or on the left and 2 for the right, places it in its column side by side and in
+  // its row where Split stacks (ScreensCss), so the panes follow first and second, not the page's order.
+  function render() {
+    if (!isThePage) return;
+    stage.className = 'stage ' + layout;
+    var shown = shownIds();
+    ids.forEach(function (id) { renderPane(id, shown.indexOf(id)); });
+    Array.prototype.forEach.call(document.querySelectorAll('.layouts button'), function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-layout') === layout));
+    });
+    fitTabs();
+    var hash = layout === 'all' ? 'all' : shown.map(linkOf).join('+');
+    history.replaceState(null, '', '#' + hash);
+  }
+  // The screens the layout shows, in their slots' order: every one in All, the left and the right in Split, else one.
+  function shownIds() {
+    if (layout === 'all') return ids;
+    return layout === 'split' ? [first, second] : [first];
+  }
+  // A screen's part of render: its pane shown in its slot, at, or hidden, at -1; its tab and menu entry marked; its
+  // frame loaded by the load rule where it shows alone or in Split, as the loader does in All; and its page told.
+  function renderPane(id, at) {
+    var current = layout !== 'all' && id === first;
+    var isSecond = layout === 'split' && id === second;
+    panes[id].classList.toggle('shown', at >= 0);
+    if (layout === 'all' || at < 0) panes[id].style.removeProperty('--slot');
+    else panes[id].style.setProperty('--slot', String(at + 1));
+    markLink(tabs[id], current, isSecond, 'page');
+    markLink(menuItems[id], current, isSecond, 'true');
+    if (at >= 0 && layout !== 'all') show(id);
+    tellShown(id);
+  }
+  // Tells a screen's page whether its pane is shown, and in All, whether its tile is near the grid's view, where
+  // its frame loads: a page of this origin, the proxy's dashboard or an agent's on it, closes its socket while
+  // hidden, freeing its session and, for an agent's, stopping the agent's updates, and opens it again when shown
+  // (DashboardScript). Posted to this page's own origin only, which a frame of another origin never receives; and
+  // again as each frame loads (watch), since a page that loads after its pane changed would miss it.
+  function tellShown(id) {
+    var frame = frameOf(id);
+    if (!frame.getAttribute('src') || !frame.contentWindow) return;
+    var shown = panes[id].classList.contains('shown') && (layout !== 'all' || near[id] === true);
+    frame.contentWindow.postMessage({ screensShown: shown }, location.origin);
+  }
+  // Marks a tab or a menu entry current, and as the right pane's in Split; the tab is the page's current link
+  // (aria-current page), its entry only marked current, so the page has one.
+  function markLink(link, current, isSecond, currentValue) {
+    link.classList.toggle('on', current);
+    link.classList.toggle('second', isSecond);
+    if (current) link.setAttribute('aria-current', currentValue); else link.removeAttribute('aria-current');
+  }
+  // The More button's label: how many screens the row leaves out, and how many of those aren't answering.
+  function labelMore(out, down) {
+    moreCount.textContent = String(out);
+    moreDown.textContent = down ? ' · ' + down + ' down' : '';
+  }
+  // Measures each tab once, shown and in bold, as the current one is, so selecting a tab never pushes its neighbour
+  // out; and the More button at its widest label, every screen out and every one down, so a dot changing colour
+  // never moves a tab. Every change first, then every reading, so the page lays out once.
+  function measureTabs() {
+    var wasOn = ids.filter(function (id) { return tabs[id].classList.contains('on'); });
+    nav.classList.remove('tight');
+    ids.forEach(function (id) {
+      tabs[id].classList.remove('out');
+      tabs[id].classList.add('on');
+    });
+    more.hidden = false;
+    labelMore(ids.length, ids.length);
+    var gap = parseFloat(getComputedStyle(nav).columnGap) || 0;
+    ids.forEach(function (id) { tabWidth[id] = tabs[id].getBoundingClientRect().width + gap; });
+    moreWidth = more.getBoundingClientRect().width;
+    ids.forEach(function (id) { tabs[id].classList.toggle('on', wasOn.indexOf(id) >= 0); });
+    more.hidden = true;
+  }
+  // Fits the tabs to one row, in the list's order, hiding (out) those from the first that doesn't fit beside the
+  // More button on. The selected screen's tab, and in Split the right pane's, stays, its room kept first; a hidden
+  // tab takes none, so a kept one follows the others with nothing moved. In All no tab is current, and none is
+  // kept. Where even the kept tabs and More are wider than the row, the row is tight: the tabs shrink, their names
+  // cut, rather than spill over the layout buttons.
+  function fitTabs() {
+    var room = nav.clientWidth;
+    var kept = layout === 'split' ? [first, second] : layout === 'one' ? [first] : [];
+    var widthOf = function (sum, id) { return sum + tabWidth[id]; };
+    var row = ids;
+    var tight = false;
+    if (ids.reduce(widthOf, 0) > room) {
+      var used = kept.reduce(widthOf, moreWidth);
+      tight = used > room;
+      var full = false;
+      row = ids.filter(function (id) {
+        if (kept.indexOf(id) >= 0) return true;
+        full = full || used + tabWidth[id] > room;
+        if (!full) used += tabWidth[id];
+        return !full;
+      });
+    }
+    ids.forEach(function (id) { tabs[id].classList.toggle('out', row.indexOf(id) < 0); });
+    nav.classList.toggle('tight', tight);
+    updateMore();
+  }
+  // The More button: how many screens the row leaves out, and how many of those aren't answering, in words too;
+  // hidden while every tab fits. It never refits the row, which keeps room for its widest label.
+  function updateMore() {
+    var out = ids.filter(function (id) { return tabs[id].classList.contains('out'); });
+    var down = out.filter(function (id) { return tabs[id].classList.contains('down'); }).length;
+    var label = 'More screens: ' + out.length + ' hidden';
+    labelMore(out.length, down);
+    more.setAttribute('aria-label', down ? label + ', ' + down + ' not answering' : label);
+    more.hidden = out.length === 0;
+  }
+  // A link's pane, or the proxy's tab, with no path, for an id the page doesn't have.
+  function paneOf(pane) {
+    var id = pane.id;
+    if (!panes[id]) {
+      // An agent that connected within the last poll isn't on the page yet: its link is followed once the agent list
+      // adds it (applyAgents), unless the reader goes elsewhere first.
+      if (!wanted && id.indexOf('agent.') === 0) wanted = { id: id, path: pane.path };
+      return { id: 'proxy', path: null };
+    }
+    return pane;
+  }
+  // A link's panes, split at the first + that a screen's id follows, alone or before its path: a + elsewhere is
+  // part of a pane's query, where a plain form writes a space as +. The dashboards' search writes one as %20, so
+  // a search whose next word is a screen's id can't split.
+  function splitPanes(text) {
+    var at = text.indexOf('+');
+    while (at >= 0) {
+      var rest = text.slice(at + 1);
+      if (panes[rest.split('/')[0]]) return [text.slice(0, at), rest];
+      at = text.indexOf('+', at + 1);
+    }
+    return [text];
+  }
+  // A link into the page: all, <id>, <id>/<path>, or two of those joined by +, the left pane's first.
+  function parseLink(text) {
+    wanted = null;
+    if (text === 'all') return { layout: 'all', panes: [] };
+    var parts = splitPanes(text).map(function (part) {
+      var slash = part.indexOf('/');
+      return paneOf({ id: slash < 0 ? part : part.slice(0, slash), path: slash < 0 ? null : part.slice(slash + 1) });
+    });
+    return { layout: parts.length > 1 ? 'split' : 'one', panes: parts };
+  }
+  // Follows a link: its layout and its screens, loading each pane's path when it has one, and bringing up a bare
+  // id's screen as it was.
+  function follow(link) {
+    layout = link.layout;
+    if (link.panes.length) first = link.panes[0].id;
+    if (layout === 'split') second = link.panes[1].id === first ? otherThan(first) : link.panes[1].id;
+    link.panes.forEach(function (pane) {
+      if (pane.path !== null) load(pane.id, pane.path);
+    });
+    render();
+  }
+  // A tab's click: its screen alone, or on the left in Split, trading places with the right pane's if it was there.
+  function select(id) {
+    if (!isThePage) return;
+    wanted = null;
+    if (layout === 'all') layout = 'one';
+    if (layout === 'split' && id === second) second = first;
+    first = id;
+    render();
+  }
+  // A tab's shift-click: its screen in the right pane, in Split.
+  function fillRight(id) {
+    if (!isThePage) return;
+    wanted = null;
+    if (id === first) return;
+    second = id;
+    layout = 'split';
+    render();
+  }
+  function setLayout(next) {
+    if (!isThePage) return;
+    wanted = null;
+    layout = next;
+    if (layout === 'split' && lacksSecond()) second = otherThan(first);
+    render();
+  }
+  // Whether Split lacks a right screen of its own: none chosen yet, or the left one's.
+  function lacksSecond() {
+    return !second || second === first;
+  }
+  function typingIn(el) {
+    var tag = el.tagName;
+    return el.isContentEditable || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'INPUT';
+  }
+  // Closes the More menu if it's open; nothing where the browser has no popovers, whose selector would throw.
+  function closeMenu() {
+    if (menu.hidePopover && menu.matches(':popover-open')) menu.hidePopover();
+  }
+  // Sizes the menu, 320px or the window's width less 32px, and places it under the More button, their
+  // right edges aligned, at least 8px in from the window's on both sides: at a phone's width More can sit nearer
+  // the left edge than the menu is wide.
+  function placeMenu() {
+    var rect = more.getBoundingClientRect();
+    var width = document.documentElement.clientWidth;
+    var menuWidth = Math.min(320, width - 32);
+    menu.style.width = menuWidth + 'px';
+    menu.style.top = Math.round(rect.bottom + 4) + 'px';
+    menu.style.right = Math.round(Math.max(8, Math.min(width - rect.right, width - menuWidth - 8))) + 'px';
+  }
+  // Narrows the menu to the screens whose name holds the search's text, in any case; empty, it shows them all.
+  function filterMenu() {
+    var query = search.value.trim().toLowerCase();
+    ids.forEach(function (id) {
+      var entry = menuItems[id];
+      entry.parentNode.hidden = entry.querySelector('.name').textContent.toLowerCase().indexOf(query) < 0;
+    });
+  }
+  // The entries the search leaves, in the menu's order.
+  function visibleEntries() {
+    return ids.map(function (id) { return menuItems[id]; }).filter(function (entry) {
+      return !entry.parentNode.hidden;
+    });
+  }
+  // A tab's or a menu entry's click: its screen alone, or on the right in Split with shift, closing the menu. A
+  // modified click opens the link elsewhere, as a link does, where the page there hands it back here.
+  function onScreenClick(evt) {
+    var link = evt.target.closest && evt.target.closest('a.screen, a.entry');
+    if (!link || opensElsewhere(evt)) return;
+    evt.preventDefault();
+    var id = link.getAttribute('data-screen');
+    if (evt.shiftKey) fillRight(id); else select(id);
+    closeMenu();
+  }
+  // Whether a click opens its link elsewhere, as a modified click, or another button's, does.
+  function opensElsewhere(evt) {
+    return evt.metaKey || evt.ctrlKey || evt.altKey || evt.button !== 0;
+  }
+
+  nav.addEventListener('click', onScreenClick);
+  menu.addEventListener('click', onScreenClick);
+  // A click into a screen goes to its frame's document, which the menu's light dismiss never sees, and takes focus
+  // out of this window, so the menu closes then.
+  window.addEventListener('blur', closeMenu);
+  search.addEventListener('input', filterMenu);
+  // Opening the menu places it and starts a fresh search, before it shows, so it never draws a frame out of place.
+  menu.addEventListener('beforetoggle', function (evt) {
+    if (evt.newState !== 'open') return;
+    placeMenu();
+    search.value = '';
+    filterMenu();
+  });
+  // Its search takes focus as the menu shows (autofocus), and again here, where a browser didn't; closing the menu
+  // from inside it returns focus to the button.
+  menu.addEventListener('toggle', function (evt) {
+    if (evt.newState === 'open') search.focus();
+    else if (menu.contains(document.activeElement) || document.activeElement === document.body) more.focus();
+  });
+  // In the menu, Down and Up move between the search and the entries it leaves, and Enter in the search opens the
+  // first of them; with none left, neither does anything. Enter's default is prevented, or its keypress would reach
+  // the More button, which the closing menu hands focus to, and open the menu again.
+  menu.addEventListener('keydown', function (evt) {
+    if (!isThePage) return;
+    var list = visibleEntries();
+    if (evt.key === 'Enter' && evt.target === search) {
+      evt.preventDefault();
+      if (list.length) list[0].click();
+      return;
+    }
+    if (evt.key !== 'ArrowDown' && evt.key !== 'ArrowUp') return;
+    evt.preventDefault();
+    var at = list.indexOf(evt.target);
+    var next = evt.key === 'ArrowDown' ? list[at + 1] : at <= 0 ? search : list[at - 1];
+    if (next) next.focus();
+  });
+  document.body.addEventListener('click', function (evt) {
+    if (!evt.target.closest) return;
+    var layoutButton = evt.target.closest('.layouts button');
+    var bar = evt.target.closest('.pane-bar');
+    if (layoutButton) setLayout(layoutButton.getAttribute('data-layout'));
+    else if (evt.target.closest('#handoff button')) becomeThePage();
+    else if (bar && layout === 'all' && !evt.target.closest('a, select'))
+      select(bar.closest('.pane').getAttribute('data-screen'));
+  });
+  // A pane's screen picker, in Split: the pane's slot takes the screen picked, which trades places with the other
+  // pane's if it was there. The picker goes back to naming its own pane's screen, which is now hidden.
+  stage.addEventListener('change', function (evt) {
+    if (!isThePage) return;
+    var picker = evt.target.closest && evt.target.closest('.pane-bar select');
+    if (!picker) return;
+    var own = picker.closest('.pane').getAttribute('data-screen');
+    var picked = picker.value;
+    picker.value = own;
+    if (own === first) {
+      select(picked);
+    } else {
+      if (picked === first) first = second;
+      second = picked;
+      render();
+    }
+  });
+  // Left and Right step through the tabs, from a focused tab or the current one, wrapping, as the dashboards' do.
+  // Not while typing, nor with a modifier, nor a held key, which would load every screen on the way, not from
+  // inside a frame, whose keys are its own, nor from the More menu, which would change the screen behind it.
+  document.body.addEventListener('keydown', function (evt) {
+    if (!isThePage) return;
+    if (evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight') return;
+    if (evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.repeat || !evt.target.closest) return;
+    if (evt.target.closest('#screens-menu')) return;
+    if (typingIn(evt.target)) return;
+    var focusedTab = evt.target.closest('#screen-nav a');
+    var from = focusedTab ? focusedTab.getAttribute('data-screen') : first;
+    var next = ids[(ids.indexOf(from) + (evt.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length];
+    evt.preventDefault();
+    select(next);
+    if (focusedTab) tabs[next].focus();
+  });
+  window.addEventListener('hashchange', function () {
+    if (isThePage) follow(parseLink(location.hash.slice(1)));
+  });
+
+  // All: each screen lays out at the config's frameWidth, as the stylesheet's tiles do, and is drawn at its tile's
+  // width, from the size the observer measured, so no tile forces a layout, and only on a change, since the scale sets
+  // the view's height, which the observer sees again.
+  if (window.ResizeObserver) {
+    var sizer = new ResizeObserver(function (entries) {
+      entries.forEach(function (entry) {
+        var view = entry.target;
+        var s = String(Math.min(1, entry.contentRect.width / cfg.frameWidth));
+        if (view.style.getPropertyValue('--s') !== s) view.style.setProperty('--s', s);
+      });
+    });
+    // The row refits when the tabs' width changes, as the window's does, not on a change in their height.
+    var navWidth = -1;
+    var tabSizer = new ResizeObserver(function (entries) {
+      var width = entries[0].contentRect.width;
+      if (width === navWidth) return;
+      navWidth = width;
+      closeMenu();
+      fitTabs();
+    });
+    tabSizer.observe(nav);
+  }
+
+  // All: a tile's frame loads once the tile comes near the grid's view, within half the grid's height above or below
+  // it, by the load rule (show), so the grid starts the screens a reader can see, not every one at once. A tile that
+  // comes near, or leaves, tells its page (tellShown), in every layout, since a hidden pane leaves it too. A frame
+  // never unloads.
+  var loader = new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      var id = entry.target.getAttribute('data-screen');
+      near[id] = entry.isIntersecting;
+      if (entry.isIntersecting && isThePage && layout === 'all') show(id);
+      tellShown(id);
+    });
+  }, { root: stage, rootMargin: '50% 0px' });
+  // Watches a screen's pane: its view's width for All's scale, its tile's place for All's loading, and its frame's
+  // loads, each of which tells the page loaded whether its pane is shown.
+  function watch(id) {
+    if (sizer) sizer.observe(panes[id].querySelector('.view'));
+    loader.observe(panes[id]);
+    frameOf(id).addEventListener('load', function () { tellShown(id); });
+  }
+  ids.forEach(watch);
+
+  // Marks a screen up or down from its probe, or an agent's from the agent list, on its tab and its menu entry, in
+  // words for a screen reader, and on its pane, when that changes. A screen that answers again reloads its frame,
+  // at once if it's shown, else when it next shows (show). An agent's pane is neither covered nor reloaded: its
+  // page keeps showing the agent's last state, with a notice of its own, which the cover would hide, and
+  // reconnects itself.
+  function mark(id, up) {
+    var tab = tabs[id];
+    if (tab.classList.contains(up ? 'up' : 'down')) return;
+    var cameBack = up && tab.classList.contains('down');
+    markLinks(id, up);
+    updateMore();
+    if (isAgent(id)) return;
+    coverPane(id, up, cameBack);
+  }
+  // A screen's tab and menu entry marked up or down, in words too.
+  function markLinks(id, up) {
+    var text = up ? 'up' : 'not answering';
+    [tabs[id], menuItems[id]].forEach(function (link) {
+      link.classList.toggle('up', up);
+      link.classList.toggle('down', !up);
+      link.querySelector('.state').textContent = text;
+    });
+  }
+  // A screen's pane, never an agent's (mark): covered while the screen is down, and once it comes back, its frame, if
+  // it had loaded, reloaded, at once if it's shown, else when it next shows (show).
+  function coverPane(id, up, cameBack) {
+    var pane = panes[id];
+    pane.classList.toggle('is-down', !up);
+    if (cameBack && frameOf(id).getAttribute('src')) {
+      pane.setAttribute('data-reload', '');
+      if (pane.classList.contains('shown')) show(id);
+    }
+  }
+  // A request the page can't read, which succeeds whenever the screen answers and fails when its port doesn't. A
+  // HEAD, so no screen renders a page for it, and with no cookie, so a page left open doesn't keep its login from
+  // going idle, as the dashboards' pages don't. One at a time for each screen, so a slow one doesn't pile them up,
+  // and given up before the next round, so a host that drops the request is marked as not answering then, not when
+  // the browser gives up on the connection, and the next round finds it free. Freed before it's marked, so a mark
+  // that throws can't leave it checked forever. Not an agent's screen, whose state the agent list gives.
+  var probing = Object.create(null);
+  function probe(id) {
+    if (probing[id] || isAgent(id)) return;
+    probing[id] = true;
+    var frame = frameOf(id);
+    fetch(frame.getAttribute('data-probe'), {
+      method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: probeSignal()
+    })
+      .then(
+        function () { probing[id] = false; mark(id, true); },
+        function () { probing[id] = false; mark(id, false); }
+      );
+  }
+  function probeAll() {
+    if (document.hidden) return;
+    ids.forEach(probe);
+    refreshAgents();
+  }
+
+  // The agents' screens, with agent screens on (proxy.dashboard.agentScreens): the agent list (ScreensHtml.agentList),
+  // asked for with the probes, a screen added at the end for each agent that connects (addScreen), which moves no
+  // frame, and each agent's dot set from the list. An agent's screen is never removed: one the list no longer names is
+  // marked down.
+  // The agents connected to the proxy, with agent screens on, the page's agent list route, asked for with the probes.
+  // With the session cookie, behind the login, which doesn't count the request as the reader's (the site's quiet
+  // paths), and with the header the page's script sends with each request. A 401 means the login ended: the reload
+  // leads to the login page. One at a time, given up before the next round, and freed before the list is applied,
+  // as a probe is.
+  var agentList = stage.getAttribute('data-agent-list');
+  var refreshing = false;
+  function refreshAgents() {
+    if (!agentList || refreshing) return;
+    refreshing = true;
+    fetch(agentList, {
+      cache: 'no-store', credentials: 'same-origin', headers: { 'HX-Request': 'true' }, signal: probeSignal()
+    })
+      .then(function (response) {
+        if (response.status === 401) location.reload();
+        return response.ok ? response.json() : null;
+      })
+      .then(function (list) {
+        refreshing = false;
+        if (Array.isArray(list)) applyAgents(list);
+      }, function () { refreshing = false; });
+  }
+  // The agent list: a screen for each agent not on the page yet, at the end (addScreen), the tabs measured again only
+  // then; each listed agent's dot by whether it's connected with its relay up; and each agent's screen the list no
+  // longer names marked down, never removed, so its page keeps its last state until the page reloads. An entry
+  // whose id isn't an agent's is passed over, so none can stand for another screen.
+  function applyAgents(list) {
+    var listed = Object.create(null);
+    // addScreen adds each new agent's id to ids, so a longer list means a screen was added.
+    var count = ids.length;
+    list.forEach(function (entry) {
+      var id = applyAgent(entry);
+      if (id) listed[id] = true;
+    });
+    ids.forEach(function (id) {
+      if (isAgent(id) && !listed[id]) mark(id, false);
+    });
+    if (ids.length > count) screensAdded();
+  }
+  // An entry of the agent list (applyAgents): its agent's screen added if the page lacks it, and its dot set by whether
+  // it's connected with its relay up. Its id, or '' for an entry whose id isn't an agent's, which is passed over.
+  function applyAgent(entry) {
+    var id = entry && typeof entry.id === 'string' ? entry.id : '';
+    if (!id || id.indexOf('agent.') !== 0) return '';
+    if (!panes[id]) addScreen(entry);
+    mark(id, entry.up === true);
+    return id;
+  }
+  // Once the agent list added a screen (applyAgents): the menu filtered again for its search, and the tabs measured
+  // again, which they need only then; then the page rendered, or a link followed.
+  function screensAdded() {
+    filterMenu();
+    measureTabs();
+    // A link that named an agent added just now: followed as if the hash had named it from the start.
+    var want = wanted && panes[wanted.id] ? wanted : null;
+    if (want) {
+      wanted = null;
+      follow({ layout: 'one', panes: [want] });
+    } else {
+      render();
+    }
+  }
+  // A new element, of tag, with cls its class and text its text, each if given.
+  function element(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text) el.textContent = text;
+    return el;
+  }
+  function newOption(id, name) {
+    var option = element('option', '', name);
+    option.value = id;
+    return option;
+  }
+  // A screen's name, as its tab gives it.
+  function nameOf(id) {
+    return tabs[id].querySelector('.name').textContent;
+  }
+  // A new screen's tab or menu entry, as the page renders them (ScreensHtml): a link to its id, its name, and its
+  // state in words, checking until it's marked.
+  function newLink(id, name, cls) {
+    var link = element('a', cls);
+    link.setAttribute('href', '#' + id);
+    link.setAttribute('data-screen', id);
+    link.appendChild(element('span', 'name', name));
+    link.appendChild(document.createTextNode(' '));
+    link.appendChild(element('span', 'sr-only state', 'checking'));
+    return link;
+  }
+  // A new agent's pane, as the page renders one (ScreensHtml): its bar, with its name, a picker of every screen, and
+  // Open in a tab, and its view, holding its frame with no src, which the load rule gives it the first time it shows.
+  function newPane(id, name, url) {
+    var pane = element('section', 'pane');
+    pane.setAttribute('data-screen', id);
+    pane.setAttribute('data-agent', '');
+    var bar = pane.appendChild(element('div', 'pane-bar'));
+    bar.appendChild(element('span', 'name', name));
+    var picker = bar.appendChild(element('select'));
+    picker.setAttribute('aria-label', 'Screen in this pane');
+    ids.forEach(function (other) { picker.appendChild(newOption(other, nameOf(other))); });
+    var open = bar.appendChild(element('a', 'open', 'Open in a tab ↗'));
+    open.setAttribute('href', url);
+    open.setAttribute('target', '_blank');
+    open.setAttribute('rel', 'noopener');
+    var frame = pane.appendChild(element('div', 'view')).appendChild(element('iframe', 'frame'));
+    frame.setAttribute('title', name);
+    frame.setAttribute('data-url', url);
+    frame.setAttribute('data-start', url);
+    return pane;
+  }
+  // Adds an agent's screen from the agent list after every screen the page has, so no frame moves: its pane last in
+  // the stage, its tab last before the More button, its entry last in the menu, and an option for it last in every
+  // pane's picker. Built from text, never markup, since its name is the agent's. The caller measures the tabs and
+  // renders once for all it adds (applyAgents).
+  function addScreen(entry) {
+    var id = entry.id;
+    var name = String(entry.name);
+    var pane = newPane(id, name, String(entry.url));
+    var tab = newLink(id, name, 'screen');
+    var item = newLink(id, name, 'entry');
+    tab.setAttribute('title', name);
+    stage.appendChild(pane);
+    nav.insertBefore(tab, more);
+    menu.querySelector('.entries').appendChild(element('li')).appendChild(item);
+    Array.prototype.forEach.call(stage.querySelectorAll('.pane-bar select'), function (picker) {
+      picker.appendChild(newOption(id, name));
+    });
+    pane.querySelector('select').value = id;
+    ids.push(id);
+    panes[id] = pane;
+    tabs[id] = tab;
+    menuItems[id] = item;
+    watch(id);
+  }
+  // Only the page checks its screens, from when it becomes the page: a copy that hands its link over shows none.
+  var probingStarted = false;
+  function startProbing() {
+    if (probingStarted) return;
+    probingStarted = true;
+    document.addEventListener('visibilitychange', probeAll);
+    setInterval(probeAll, PROBE_INTERVAL_MILLIS);
+    probeAll();
+  }
+
+  // The tabs' widths, before the first render fits them, and again once the fonts are in, which can change them.
+  measureTabs();
+  if (document.fonts) document.fonts.ready.then(function () { measureTabs(); fitTabs(); });
+
+  // The handoff. A page opened with a link asks whether a copy is open on this origin; one that is follows the link
+  // and answers, and this one closes, or, where the browser won't let it, says where the link went and offers to
+  // stay. With no answer within the wait, or no link, this copy is the page.
+  var link = location.hash.slice(1);
+  var ticket = String(Math.random()).slice(2);
+  var channel = null;
+  try {
+    channel = new BroadcastChannel('prometheus-proxy-screens');
+  } catch (e) {
+    // No channel, where the browser has none or won't open one here: no handoff, and this copy is the page.
+  }
+  function becomeThePage() {
+    isThePage = true;
+    handoff.hidden = true;
+    follow(parseLink(link || 'proxy'));
+    startProbing();
+  }
+  // A link another copy hands this one, if it's the page: followed, and answered, so that copy closes.
+  function takeLink(data) {
+    if (!isThePage) return;
+    follow(parseLink(String(data.link)));
+    channel.postMessage({ type: 'taken', id: data.id });
+  }
+  // The answer to this copy's own link, while it waits to hand it, once: it closes, or, where the browser won't let
+  // it, shows its notice.
+  function linkTaken(data) {
+    if (data.id !== ticket) return;
+    if (isThePage || handedOver) return;
+    handedOver = true;
+    window.close();
+    setTimeout(function () { handoff.hidden = false; }, 100);
+  }
+  // Each message by its type, in an object without a prototype, so a type such as "constructor" names no handler.
+  var onChannel = Object.create(null);
+  onChannel.link = takeLink;
+  onChannel.taken = linkTaken;
+  if (channel) {
+    channel.onmessage = function (evt) {
+      var data = evt.data || {};
+      var handle = onChannel[data.type];
+      if (handle) handle(data);
+    };
+  }
+  if (link && channel) {
+    channel.postMessage({ type: 'link', link: link, id: ticket });
+    setTimeout(function () { if (!handedOver) becomeThePage(); }, HANDOFF_WAIT_MILLIS);
+  } else {
+    becomeThePage();
+  }
+})();

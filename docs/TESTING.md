@@ -805,21 +805,25 @@ Three support helpers also live here (not test classes themselves):
   frame title, and id; the proxy's pane at `/` at a root mount; the theme button, and Log out only with a login; the
   dashboards' head, with the page's styles after it and no socket or htmx; its touch-size buttons as tall as the
   theme button; no bare dark rule; the tab's 7px dot coloured by its
-  state; the down notice styled only inside its view, apart from a tab's `down` class; and with agent screens on, the
+  state; the down notice styled only inside its view, apart from a tab's `down` class; its scripts, `bar.js` then
+  `screens.js` with a `data-config` that parses to `ScreensScript.config()`, at the current version, under a base path
+  and at the root, and no inline script but the head's theme one; and with agent screens on, the
   connected agents' screens after the listed ones, `agent.<launch>` ids, panes with `data-agent` and no probe or down
   notice, the stage naming the agent list, and the agent list's JSON
-- **ScreensScriptTest** (`dashboard/`) — the screens page's script (`ScreensScript`), checked as DashboardScriptTest
-  checks the dashboards': links parsed as `all`, `<id>`, `<id>/<path>`, and `<a>+<b>`, an unknown id falling back to the
-  proxy's tab; the hash read and kept in step with `history.replaceState`; a path loading and a bare id never
-  reloading; every `src` set in one place and no frame moved; a url joined with one slash, and a path's leading
-  slashes and backslashes dropped; the handoff over a `BroadcastChannel`, closing the new tab or showing its notice;
-  the dots' `no-cors` probe, paused while hidden, in words, reloading a screen that answers again; Left and Right
-  and shift-click; the All grid's scale; the agent list polled with the probes, reloading on a 401, and an agent's
-  screen added at the end (`addScreen`), moving no frame; probes skipping agents' panes, which get no down cover or
-  reload; `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load; and the
-  theme button's script, shared with the dashboards (`ThemeScript`)
-- **AgentScreensScriptTest** (`dashboard/`) — the agents' part of the screens page's script (`AgentScreensScript`),
-  inlined after the probes: the agent list asked for at the stage's `data-agent-list`, with the session cookie, the
+- **ScreensScriptTest** (`dashboard/`) — the screens page's script, `screens.js`, read through `DashboardAssets`,
+  checked as DashboardScriptTest checks the dashboards': links parsed as `all`, `<id>`, `<id>/<path>`, and
+  `<a>+<b>`, an unknown id falling back to the proxy's tab; the hash read and kept in step with
+  `history.replaceState`; a path loading and a bare id never reloading; every `src` set in one place and no frame
+  moved; a url joined with one slash, and a path's leading slashes and backslashes dropped; the handoff over a
+  `BroadcastChannel`, closing the new tab or showing its notice; the dots' `no-cors` probe, paused while hidden, in
+  words, reloading a screen that answers again, its timeout under its interval, both read off the file's literals;
+  Left and Right and shift-click; the All grid's scale, at the `frameWidth` it reads from its tag's config
+  (`ScreensScript.config()`, the only key it reads); the agent list polled with the probes, reloading on a 401, and
+  an agent's screen added at the end (`addScreen`), moving no frame; probes skipping agents' panes, which get no down
+  cover or reload; `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load; and
+  the theme button left to `bar.js`, the script naming neither `cycleTheme` nor the button
+- **AgentScreensScriptTest** (`dashboard/`) — the agents' part of the screens page's script, in `screens.js` after the
+  probes: the agent list asked for at the stage's `data-agent-list`, with the session cookie, the
   `HX-Request` header, `no-store`, and a timeout; a 401 reloading the page and any other refusal changing nothing;
   only an entry with an `agent.` id applied, each new agent added once, each listed agent's dot set by its relay and
   an unlisted one marked down, never removed, and the tabs measured only when one is added; a new agent's screen
@@ -1010,6 +1014,11 @@ Three support helpers also live here (not test classes themselves):
   version is a 12-character hash prefix that changes with any script's bytes, moved across a file boundary too, an
   unknown script has no bytes and no url, a missing one fails the load naming it, a url sits under the base or at the
   root, and `bar.js` guards a second run and owns the theme button's click
+- **DashboardScriptContractTest** (`dashboard/`) — the Kotlin constants each dashboard script spells as a literal, a
+  table per file of `DashboardAssets.FILES`, each constant as the snippet its file spells it in, built from the
+  constant, so a constant renamed in Kotlin alone fails the build: for `bar.js`, the theme button's id, the live
+  region's, and the theme's storage key; for `screens.js`, the page's element ids, the proxy's, the grid's, and the
+  agents' screen ids, the `HX-Request` header, and the message key that tells a frame whether its pane is shown
 - **DashboardThemeTest** (`dashboard/`) — the dashboards' theme: a dark rule written for the system's dark preference
   unless the page is set to light and for a page set to dark, with a selector or at `:root`; the tokens' dark colours
   under both, and the browser's own widgets following the choice; every text colour (`--ink`, `--ink-2`, `--ink-3`,
@@ -1459,7 +1468,8 @@ mechanism that the standard suite cannot reach:
   screens): with none listed, `/screens` a 404, the root a 302 to the dashboard, and no link to it on the dashboard;
   with screens listed and a login, the root a 302 to `/screens` before any login; with screens, a page of its own with
   the proxy's tab first and no socket, and the dashboard's bar linking to it; behind the login, a 303 to the login page
-  with `/screens` as `next`, and signing in returning there with the session cookie at `/dashboard` and `/screens`;
+  with `/screens` as `next`, and signing in returning there with the session cookie at `/dashboard` and `/screens`,
+  the page's two scripts, `bar.js` and `screens.js`, a 200 with the JS type for the session and a 401 without it;
   with `framingEnabled = false`, the dashboard and the page framed only by their own origin, and with no screens, by none;
   with `agentScreens` alone, the page served, the root a 302 to it, its framing same-origin, and its agent list empty
   and `no-store` (a 404 with agent screens off); a connected agent named in the list and on the page, the list a 401

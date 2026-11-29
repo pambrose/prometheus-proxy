@@ -29,7 +29,6 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
-import io.prometheus.common.dashboard.DashboardPage.appScript
 import kotlinx.html.div
 import kotlinx.html.stream.createHTML
 import kotlinx.serialization.json.Json
@@ -40,7 +39,7 @@ import kotlinx.serialization.json.put
 class DashboardAssetsTest : StringSpec() {
   init {
     "every script should load from the classpath" {
-      DashboardAssets.FILES shouldBe listOf("bar.js")
+      DashboardAssets.FILES shouldBe listOf("bar.js", "screens.js")
       DashboardAssets.FILES.forAll { DashboardAssets.bytes(it).shouldNotBeNull().size shouldBeGreaterThan 0 }
     }
 

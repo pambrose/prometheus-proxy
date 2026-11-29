@@ -17,6 +17,9 @@
 package io.prometheus.common.dashboard
 
 import java.security.MessageDigest
+import kotlinx.html.FlowContent
+import kotlinx.html.script
+import kotlinx.serialization.json.JsonObject
 
 /**
  * The dashboards' scripts, `.js` files on the classpath that the pages load as versioned assets. They are read once,
@@ -27,7 +30,7 @@ import java.security.MessageDigest
  */
 internal object DashboardAssets {
   /** The scripts, by file name, in the order [VERSION] hashes them. */
-  val FILES: List<String> = listOf("bar.js")
+  val FILES: List<String> = listOf("bar.js", "screens.js")
 
   private val loaded: Map<String, ByteArray> =
     load(FILES) { file ->
@@ -77,4 +80,19 @@ internal object DashboardAssets {
 
   private const val RESOURCE_DIR = "io/prometheus/dashboard"
   private const val VERSION_LENGTH = 12
+}
+
+/**
+ * A dashboard script's tag, at the end of the page: its [file] under [routeBase], as [DashboardAssets.url] names it,
+ * and the page's [config] as the `data-config` attribute, which the script reads back as JSON. kotlinx.html escapes
+ * the attribute, and no attribute is written for a null [config].
+ */
+internal fun FlowContent.appScript(
+  routeBase: String,
+  file: String,
+  config: JsonObject? = null,
+) {
+  script(src = DashboardAssets.url(routeBase, file)) {
+    if (config != null) attributes["data-config"] = config.toString()
+  }
 }
