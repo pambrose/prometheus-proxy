@@ -28,6 +28,13 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
+import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.common.dashboard.DashboardPage.appScript
+import kotlinx.html.div
+import kotlinx.html.stream.createHTML
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** [DashboardAssets]: the scripts load from the classpath, and their version and URLs follow their bytes. */
 class DashboardAssetsTest : StringSpec() {
@@ -77,5 +84,21 @@ class DashboardAssetsTest : StringSpec() {
       bar shouldContain "'${DashboardPage.THEME_KEY}'"
       bar shouldContain "window.dashboardBar = { say: say, showTheme: showTheme };"
     }
+
+    "a script tag should carry its config as JSON that parses back exactly" {
+      val config = buildJsonObject {
+        put("subject", "a \"quoted\" <name> & co")
+        put("frameWidth", 1280)
+      }
+      val html = createHTML().div { appScript("/dashboard", "bar.js", config) }
+      html shouldContain "src=\"${DashboardAssets.url("/dashboard", "bar.js")}\""
+      val attr = Regex("data-config=\"([^\"]*)\"").find(html).shouldNotBeNull().groupValues[1]
+      Json.parseToJsonElement(attr.unescapeHtml()) shouldBe config
+      createHTML().div { appScript("", "bar.js") } shouldNotContain "data-config"
+    }
   }
+
+  // The attribute's escaping, undone: `&amp;` last, so an escaped `&quot;` isn't unescaped twice.
+  private fun String.unescapeHtml(): String =
+    replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }

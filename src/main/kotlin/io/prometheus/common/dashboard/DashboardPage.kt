@@ -50,6 +50,7 @@ import kotlinx.html.section
 import kotlinx.html.dl
 import kotlinx.html.dt
 import kotlinx.html.dd
+import kotlinx.serialization.json.JsonObject
 
 /**
  * One of a dashboard's views, as its tabs, its routes, and its page's script know it: an enum entry's [name], the route
@@ -122,6 +123,7 @@ internal fun DashboardView.href(routeBase: String): String =
  * htmx and the stylesheet, the tabs, the connection indicator, the live region, and Log out. Each dashboard's renderer
  * builds its own regions around these, so the script and the pages can't drift apart.
  */
+@Suppress("TooManyFunctions")
 internal object DashboardPage {
   const val STATUS_ID = "status-bar"
   const val ANNOUNCER_ID = "conn-announce"
@@ -340,6 +342,21 @@ internal object DashboardPage {
         attributes["aria-label"] = LOGOUT_LABEL
         attributes["title"] = LOGOUT_LABEL
       }
+    }
+  }
+
+  /**
+   * A dashboard script's tag, at the end of the page: its [file] under [routeBase], as [DashboardAssets.url] names it,
+   * and the page's [config] as the `data-config` attribute, which the script reads back as JSON. kotlinx.html escapes
+   * the attribute, and no attribute is written for a null [config].
+   */
+  fun FlowContent.appScript(
+    routeBase: String,
+    file: String,
+    config: JsonObject? = null,
+  ) {
+    script(src = DashboardAssets.url(routeBase, file)) {
+      if (config != null) attributes["data-config"] = config.toString()
     }
   }
 
