@@ -120,7 +120,7 @@ class AgentRelayRegistryTest : StringSpec() {
       val second = r.openRequests("1")!!
       first.tryReceive().isClosed.shouldBeTrue()
       second.next().hasWatch().shouldBeTrue()
-      r.relayEnded("1")
+      r.requestsEnded("1", second)
       r.isRelayed("L1").shouldBeFalse()
       r.page("L1")!!.relayUp.shouldBeFalse()
       r.openRequests("1")
@@ -171,7 +171,10 @@ class AgentRelayRegistryTest : StringSpec() {
       val r = registry().apply { register("1", "L1", "a", "") }
       r.viewers(mapOf("L1" to 1))
       val g = r.openUpdates("1")
-      r.apply("1", g, dashboardUpdate { end = com.google.protobuf.Empty.getDefaultInstance() }).shouldBeFalse()
+      // Without a copy anything but a start is ignored; a change in the middle of a full state is refused.
+      r.apply("1", g, dashboardUpdate { end = com.google.protobuf.Empty.getDefaultInstance() }).shouldBeTrue()
+      r.apply("1", g, fullState().first()).shouldBeTrue()
+      r.apply("1", g, dashboardUpdate { change = io.prometheus.grpc.relayChange { } }).shouldBeFalse()
     }
 
     "a launch whose disconnected entry is still kept should be refused to another identity" {
@@ -267,15 +270,17 @@ class AgentRelayRegistryTest : StringSpec() {
       r.register("2", "L2", "b", "")
       val requests = r.openRequests("1")!!
       val g2 = r.openUpdates("2")
-      val result = async { r.scrapeNow("L1", "/p", "c", 1.seconds) }
+      val result = async { r.scrapeNow("L1", "/p", "c", 100.milliseconds) }
       yield()
       val id = requests.receive().scrapeNow.requestId
-      val stray = dashboardUpdate {
-        scrapeNow = scrapeNowReply {
-        requestId = id
-        refusedStatus = 404
-      }
-      }
+      val stray =
+        dashboardUpdate {
+          scrapeNow =
+            scrapeNowReply {
+              requestId = id
+              refusedStatus = 404
+            }
+        }
       r.apply("2", g2, stray).shouldBeTrue()
       result.await().shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe HttpStatusCode.GatewayTimeout
     }
@@ -298,13 +303,18 @@ class AgentRelayRegistryTest : StringSpec() {
       r.register("1", "L1", "a", "")
       r.scrapeNow("L1", "/p", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
         HttpStatusCode.ServiceUnavailable
-      r.openRequests("1")
-      val waiting = (1..64).map { async { r.scrapeNow("L1", "/p", "c", 1.seconds) } }
+      val requests = r.openRequests("1")!!
+      val waiting = (1..32).map { async { r.scrapeNow("L1", "/p", "c", 10.seconds) } }
       yield()
       r.scrapeNow("L1", "/p", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
         HttpStatusCode.TooManyRequests
+      // Room is left for the control messages.
+      r.viewers(mapOf("L1" to 1))
+      generateSequence { requests.tryReceive().getOrNull() }.last().hasWatch().shouldBeTrue()
       r.removed("1")
-      waiting.forEach { it.await() }
+      waiting.forEach {
+        it.await().shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe HttpStatusCode.ServiceUnavailable
+      }
     }
 
     "applying a state should emit the launch on changes, and an invalid update return false" {
@@ -318,9 +328,128 @@ class AgentRelayRegistryTest : StringSpec() {
       seen.await() shouldBe "L1"
       job.cancel()
       r.page("L1")!!.version shouldBeGreaterThan 0L
-      val bad = dashboardUpdate { end = com.google.protobuf.Empty.getDefaultInstance() }
-      // An end with no full state building is refused by the copy.
-      r.apply("1", g, bad).shouldBeFalse()
+    }
+
+    "the end of a superseded request stream should leave its successor up" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      val old = r.openRequests("1")!!
+      val current = r.openRequests("1")!!
+      r.requestsEnded("1", old)
+      r.isRelayed("L1").shouldBeTrue()
+      current.tryReceive().isClosed.shouldBeFalse()
+    }
+
+    "the end of a superseded update stream should have no effect" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      r.openRequests("1")
+      val old = r.openUpdates("1")
+      val current = r.openUpdates("1")
+      r.updatesEnded("1", old)
+      r.isRelayed("L1").shouldBeTrue()
+      r.updatesEnded("1", current)
+      r.isRelayed("L1").shouldBeFalse()
+    }
+
+    "the end of the current request stream should fail a waiting Scrape now at once" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      val requests = r.openRequests("1")!!
+      val result = async { r.scrapeNow("L1", "/p", "c", 10.seconds) }
+      yield()
+      r.requestsEnded("1", requests)
+      result.await().shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe HttpStatusCode.ServiceUnavailable
+    }
+
+    "a stale change after a re-watch should be ignored, and a following state shown" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      r.openRequests("1")
+      val g = r.openUpdates("1")
+      r.viewers(mapOf("L1" to 1))
+      val full = fullState()
+      r.feed("1", g, full)
+      r.viewers(mapOf("L1" to 0))
+      r.viewers(mapOf("L1" to 1))
+      val change = RelayDiffer("1").also {
+        it.full(relaySnapshot(listOf(relayView("p"))))
+      }.changes(relaySnapshot(listOf(relayView("p"), relayView("q"))))
+      r.feed("1", g, change)
+      r.page("L1")!!.snapshot.shouldBeNull()
+      r.feed("1", g, full)
+      r.page("L1")!!.snapshot.shouldNotBeNull().paths shouldHaveSize 1
+    }
+
+    "a pinned launch pushed out by others should stay refused to another identity" {
+      clock.at = relayAt
+      val r = registry()
+      r.register("p", "PINNED", "a", "team-a")
+      r.removed("p")
+      clock.at += 1.seconds
+      repeat(101) {
+        r.register("a$it", "L$it", "n", "")
+        r.removed("a$it")
+        clock.at += 1.seconds
+      }
+      r.page("PINNED").shouldBeNull()
+      r.register("x", "PINNED", "a", "team-b").shouldBeFalse()
+      r.register("y", "PINNED", "a", "team-a").shouldBeTrue()
+      r.removed("y")
+      clock.at += 11.minutes
+      r.page("PINNED").shouldBeNull()
+      r.register("x", "PINNED", "a", "team-b").shouldBeFalse()
+      clock.at += 11.minutes
+      r.register("x", "PINNED", "a", "team-b").shouldBeTrue()
+    }
+
+    "a launch watched while disconnected should outlive 10 minutes, and go 10 minutes after its last socket" {
+      clock.at = relayAt
+      val r = registry().apply { register("1", "L1", "a", "") }
+      r.viewers(mapOf("L1" to 1))
+      r.removed("1")
+      clock.at += 30.minutes
+      r.page("L1").shouldNotBeNull()
+      r.viewers(mapOf("L1" to 0))
+      clock.at += 10.minutes - 1.seconds
+      r.page("L1").shouldNotBeNull()
+      clock.at += 2.seconds
+      r.page("L1").shouldBeNull()
+    }
+
+    "launches with open sockets should be exempt from the cap of 100" {
+      clock.at = relayAt
+      val r = registry()
+      val open = mutableMapOf<String, Int>()
+      repeat(105) {
+        r.register("a$it", "L$it", "n", "")
+        open["L$it"] = 1
+        r.viewers(open)
+        r.removed("a$it")
+        clock.at += 1.seconds
+      }
+      (0..104).forEach { r.page("L$it").shouldNotBeNull() }
+    }
+
+    "a reconnect with no viewers should not show the old connection's state" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      r.openRequests("1")
+      val g = r.openUpdates("1")
+      r.viewers(mapOf("L1" to 1))
+      r.feed("1", g, fullState())
+      r.removed("1")
+      r.viewers(mapOf("L1" to 0))
+      r.register("2", "L1", "a", "")
+      r.page("L1")!!.snapshot.shouldBeNull()
+    }
+
+    "a cancelled Scrape now should leave nothing waiting" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      val requests = r.openRequests("1")!!
+      repeat(40) {
+        val job = async { r.scrapeNow("L1", "/p", "c", 10.seconds) }
+        yield()
+        job.cancel()
+        requests.tryReceive()
+      }
+      r.scrapeNow("L1", "/p", "c", 10.milliseconds).shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
+        HttpStatusCode.GatewayTimeout
     }
   }
 }
