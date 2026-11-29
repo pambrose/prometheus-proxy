@@ -171,11 +171,11 @@ internal class AgentDashboardService(
     get("$routeBase/${AgentDashboardHtml.SELECTION_SEGMENT}/{path}") {
       val path = call.parameters["path"]
       val snapshot = server.snapshots.recent()
-      val selectedView = AgentView(selectedPath = path, filter = RowFilter.of(call.request.queryParameters))
       if (DashboardServer.isHtmxSwap(call.request))
         call.respondText(AgentDashboardHtml.detailFragment(snapshot, path), ContentType.Text.Html, HttpStatusCode.OK)
       else
         call.respondHtml {
+          val selectedView = AgentView(selectedPath = path, filter = RowFilter.of(call.request.queryParameters))
           with(AgentDashboardHtml) { renderPage(snapshot, selectedView, routeBase, loginEnabled) }
         }
     }

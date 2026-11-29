@@ -667,5 +667,24 @@ class AgentDashboardHtmlTest : StringSpec() {
         """${DashboardPage.TITLE_ATTR}="Agent: agent-7""""
       relayPage(RelayChrome("Shop agent", null)) shouldContain """${DashboardPage.TITLE_ATTR}="Shop agent""""
     }
+
+    "a selected path beyond row 500 should still draw its detail" {
+      val many =
+        snapshot((0 until 600).map { AgentPathView("p$it", PathSource.STATIC, "http://t/$it", PathState.REGISTERED) })
+      val html = page(many, selected = "p599")
+      html shouldNotContain """id="path-row-p599""""
+      html shouldContain """<div class="hero-title">"""
+      html shouldContain "/p599"
+      html shouldContain "http://t/599"
+    }
+
+    "going from Paths to Connection and back should send the path list again" {
+      val snap = snapshot([AgentPathView("orders", PathSource.STATIC, "http://orders/metrics", PathState.REGISTERED)])
+      val paths = agentFrame(snap, AgentView(AgentLayout.PATHS, seq = 1), null, "/d")
+      val away = agentFrame(snap, AgentView(AgentLayout.CONNECTION, seq = 2), paths.sent, "/d")
+      away.text shouldNotContain """id="${AgentDashboardHtml.PATH_LIST_ID}""""
+      agentFrame(snap, AgentView(AgentLayout.PATHS, seq = 3), away.sent, "/d").text shouldContain
+        """id="${AgentDashboardHtml.PATH_LIST_ID}""""
+    }
   }
 }

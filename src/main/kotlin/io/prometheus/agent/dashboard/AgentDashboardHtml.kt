@@ -18,8 +18,11 @@ package io.prometheus.agent.dashboard
 
 import io.ktor.http.encodeURLPathPart
 import io.prometheus.agent.AgentPathManager.RegistrationFailure
+import io.prometheus.agent.dashboard.AgentActivityHtml.activityTable
+import io.prometheus.agent.dashboard.AgentActivityHtml.renderActivity
 import io.prometheus.agent.dashboard.AgentScrapesHtml.recentScrapes
-import io.prometheus.agent.dashboard.AgentScrapesHtml.scrapesLine
+import io.prometheus.common.dashboard.ActivityTable
+import io.prometheus.common.dashboard.DashboardFrame
 import io.prometheus.common.dashboard.DashboardLogo.brand
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardPage.DASH
@@ -27,11 +30,13 @@ import io.prometheus.common.dashboard.DashboardPage.STATUS_ID
 import io.prometheus.common.dashboard.DashboardPage.TITLE_ATTR
 import io.prometheus.common.dashboard.DashboardPage.VIEW_ATTR
 import io.prometheus.common.dashboard.DashboardPage.announcer
+import io.prometheus.common.dashboard.DashboardPage.barEnd
+import io.prometheus.common.dashboard.DashboardPage.barTail
 import io.prometheus.common.dashboard.DashboardPage.connectionIndicator
 import io.prometheus.common.dashboard.DashboardPage.dashboardHead
 import io.prometheus.common.dashboard.DashboardPage.humanize
-import io.prometheus.common.dashboard.kv
 import io.prometheus.common.dashboard.DashboardPage.pageTitle
+import io.prometheus.common.dashboard.DashboardPage.renderFilters
 import io.prometheus.common.dashboard.DashboardPage.scrapeNowButton
 import io.prometheus.common.dashboard.DashboardPage.scrapeResultPanel
 import io.prometheus.common.dashboard.DashboardPage.size
@@ -39,13 +44,17 @@ import io.prometheus.common.dashboard.DashboardPage.tabs
 import io.prometheus.common.dashboard.DashboardPage.timeOfDay
 import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.DashboardView
+import io.prometheus.common.dashboard.RowFilter
+import io.prometheus.common.dashboard.SettingsHtml.settingsInner
+import io.prometheus.common.dashboard.SettingsShown
 import io.prometheus.common.dashboard.TabIcon
+import io.prometheus.common.dashboard.kv
+import kotlin.time.Clock
 import kotlinx.html.DIV
 import kotlinx.html.FlowContent
 import kotlinx.html.HTML
 import kotlinx.html.SPAN
 import kotlinx.html.body
-import kotlinx.html.button
 import kotlinx.html.div
 import kotlinx.html.head
 import kotlinx.html.main
@@ -53,20 +62,6 @@ import kotlinx.html.script
 import kotlinx.html.span
 import kotlinx.html.stream.createHTML
 import kotlinx.html.unsafe
-import kotlin.time.Clock
-import io.prometheus.common.dashboard.RowFilter
-import io.prometheus.common.dashboard.ActivityTable
-import io.prometheus.common.dashboard.DashboardFrame
-import io.prometheus.common.dashboard.SettingsShown
-import io.prometheus.common.dashboard.TableColumn
-import io.prometheus.common.dashboard.DashboardPage.MATCH_COUNT_ATTR
-import io.prometheus.common.dashboard.DashboardPage.renderFilters
-import io.prometheus.common.dashboard.RowFilter.Companion.pathAsShown
-import io.prometheus.agent.dashboard.AgentActivityHtml.renderActivity
-import io.prometheus.agent.dashboard.AgentActivityHtml.activityTable
-import io.prometheus.common.dashboard.DashboardPage.barEnd
-import io.prometheus.common.dashboard.DashboardPage.barTail
-import io.prometheus.common.dashboard.SettingsHtml.settingsInner
 
 /**
  * Which view of the agent's dashboard a session is looking at: its paths, where each stands with the proxy; its
@@ -247,13 +242,8 @@ internal object AgentDashboardHtml {
     buildString {
       append(
         createHTML().span("bar-right") {
-        statusInner(
-          snapshot,
-          oob = true,
-          relay?.title ?: snapshot.dashboardName,
-        view?.seq ?: 0L,
-        )
-      },
+          statusInner(snapshot, oob = true, brand = snapshot.shownAs(relay), viewSeq = view?.seq ?: 0L)
+        },
       )
       val selectedPath = view?.selectedPath
       when (view?.layout) {
@@ -299,12 +289,8 @@ internal object AgentDashboardHtml {
         AgentLayout.SETTINGS -> SettingsShown(view.seq)
         else -> null
       }
-    val pathList = if (view?.layout ==
-      AgentLayout.PATHS
-    )
-      AgentPathListHtml.pathListMarkup(snapshot, view, routeBase)
-      else
-      null
+    val pathList =
+      if (view?.layout == AgentLayout.PATHS) AgentPathListHtml.pathListMarkup(snapshot, view, routeBase) else null
     val changed = if (pathList != null) pathList != before?.pathList else shown != before?.shown
     val text = pushFragment(snapshot, view, routeBase, changed, relay, pathList)
     return DashboardFrame(text, AgentFrameSent(shown, pathList))
