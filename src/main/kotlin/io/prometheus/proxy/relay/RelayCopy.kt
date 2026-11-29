@@ -32,10 +32,12 @@ import kotlin.time.Clock
 /**
  * The proxy's copy of one agent's dashboard state, built from the [DashboardUpdate]s it relays: a full state (`start`,
  * `paths`, `end`), then changes. Everything is bounded as [RelayDecoder] says, at most [maxPaths] paths are held, and
- * the rows, the activity feed, and the settings together within [maxBytes], each counted at the size it was received
+ * the rows in what the activity feed and the settings leave of [maxBytes], each counted at the size it was received
  * at. A row past either is dropped, and the copy says it's [truncated], rather than the stream ended, which would have
- * the agent send its whole state again, and again. Not thread safe for writes: the one task reading the agent's stream
- * applies updates; [snapshot], [truncated], and [version] are safe to read from another thread.
+ * the agent send its whole state again, and again. The feed, which the agent's changes index, is held whole, within its
+ * own caps: [RelayLimits.FEED] entries, each naming at most [RelayLimits.ENTRY_PATHS] paths. Not thread safe for
+ * writes: the one task reading the agent's stream applies updates; [snapshot], [truncated], and [version] are safe to
+ * read from another thread.
  *
  * @param maxPaths the most paths held, `proxy.internal.maxPathsPerAgent`, where 0 is unlimited
  * @param clock the proxy's clock, which the agent's send time is compared to for the skew between them

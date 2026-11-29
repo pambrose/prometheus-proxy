@@ -36,6 +36,7 @@ import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.agent.AgentActivityKind
+import io.prometheus.agent.AgentActivityLog
 import com.google.protobuf.UnknownFieldSet
 import io.prometheus.grpc.relayEndpoint
 import io.prometheus.grpc.relayActivityChange
@@ -272,7 +273,7 @@ class RelayCopyTest : StringSpec() {
       copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("new")
     }
 
-    "a held activity entry should keep no field the proxy doesn't know, and at most 100 paths, but its path count" {
+    "a held activity entry should keep no field the proxy doesn't know, and an agent's few paths, but its count" {
       val unknown = UnknownFieldSet.newBuilder().addField(
         999,
         UnknownFieldSet.Field.newBuilder().addVarint(7).build(),
@@ -286,7 +287,8 @@ class RelayCopyTest : StringSpec() {
       entry.unknownFields.hasField(999).shouldBeTrue()
       val held = RelayDecoder.heldActivityOf(listOf(entry), relayCut(100)).single()
       held.unknownFields.asMap().isEmpty().shouldBeTrue()
-      held.pathsCount shouldBe RelayLimits.ENTRY_PATHS
+      // As many as the agent's own feed names of an entry's paths.
+      held.pathsList shouldContainExactly List(AgentActivityLog.MAX_SAMPLE_PATHS) { "p$it" }
       held.pathCount shouldBe 300
     }
 

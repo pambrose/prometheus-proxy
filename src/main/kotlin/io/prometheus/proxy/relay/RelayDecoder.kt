@@ -19,6 +19,7 @@ package io.prometheus.proxy.relay
 import io.ktor.http.HttpStatusCode
 import io.prometheus.agent.AgentActivityEntry
 import io.prometheus.agent.AgentActivityKind
+import io.prometheus.agent.AgentActivityLog
 import io.prometheus.agent.AgentPathManager.RegistrationFailure
 import io.prometheus.agent.AgentScrapeRecord
 import io.prometheus.agent.PathSource
@@ -64,8 +65,11 @@ internal object RelayLimits {
   /** The rows of a settings group. */
   const val SETTINGS_ROWS = 200
 
-  /** The paths a held activity entry names; its `path_count` stays as sent. */
-  const val ENTRY_PATHS = 100
+  /**
+   * The paths a held activity entry names, as many as the agent's own feed names of one, so a hostile agent's feed is
+   * no larger than an honest one's; its `path_count` stays as sent.
+   */
+  const val ENTRY_PATHS = AgentActivityLog.MAX_SAMPLE_PATHS
 
   /** The endpoints and discovery lists, each. */
   const val LIST = 1_000
