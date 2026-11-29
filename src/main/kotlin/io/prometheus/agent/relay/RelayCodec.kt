@@ -67,12 +67,18 @@ internal object RelayCodec {
   /** The largest a relay message may serialize to, which the encoders' callers keep each message within. */
   const val MAX_MESSAGE_BYTES = 1_048_576
 
+  // The most characters any string of a message keeps, so a message's size is bounded by its row counts.
+  private const val MAX_FIELD_CHARS = 4_096
+
+  // The most scrape records a path sends, the newest.
+  private const val MAX_HISTORY = 100
+
   /** The agent-level parts of [snapshot]: everything but its paths, settings, and activity. */
   fun header(snapshot: AgentSnapshot): RelayHeader =
     relayHeader {
-      agentName = snapshot.agentName
-      agentId = snapshot.agentId
-      launchId = snapshot.launchId
+      agentName = cut(snapshot.agentName)
+      agentId = cut(snapshot.agentId)
+      launchId = cut(snapshot.launchId)
       uptimeMillis = snapshot.uptime.inWholeMilliseconds
       backlog = snapshot.backlog
       connection = connection(snapshot.connection)
@@ -84,26 +90,26 @@ internal object RelayCodec {
   /** One path row, with its failure, filter, and scrape history. */
   fun path(view: AgentPathView): RelayPath =
     relayPath {
-      path = view.path
+      path = cut(view.path)
       source = view.source.name
-      url = view.url
+      url = cut(view.url)
       state = view.state.name
-      name = view.name
-      labels = view.labels
+      name = cut(view.name)
+      labels = cut(view.labels)
       view.failure?.also { failure = registrationFailure(it) }
       view.filter?.also { filter = filter(it) }
-      history.addAll(view.history.map(::scrape))
+      history.addAll(view.history.take(MAX_HISTORY).map(::scrape))
     }
 
   fun settings(groups: List<SettingsGroup>): List<RelaySettingsGroup> =
     groups.map { group ->
       relaySettingsGroup {
-        title = group.title
+        title = cut(group.title)
         rows.addAll(
           group.rows.map { row ->
             relaySetting {
-              name = row.name
-              value = row.value
+              name = cut(row.name)
+              value = cut(row.value)
               atMillis = millis(row.at)
             }
           },
@@ -116,36 +122,44 @@ internal object RelayCodec {
       relayActivityEntry {
         atMillis = entry.at.toEpochMilliseconds()
         kind = entry.kind.name
-        paths.addAll(entry.paths)
+        paths.addAll(entry.paths.map(::cut))
         count = entry.count
-        detail = entry.detail
-        group = entry.group
+        detail = cut(entry.detail)
+        group = cut(entry.group)
         pathCount = entry.pathCount
       }
     }
 
   fun summary(summary: ScrapeSummary): RelayScrapeSummary =
     relayScrapeSummary {
-      path = summary.path
+      path = cut(summary.path)
       statusCode = summary.statusCode.value
-      outcome = summary.outcome
+      outcome = cut(summary.outcome)
       durationMillis = summary.durationMillis
       bytes = summary.bytes
-      contentType = summary.contentType
+      contentType = cut(summary.contentType)
       families = summary.families
       samples = summary.samples
       hasEof = summary.hasEof
-      failure = summary.failure
-      excerpt = summary.excerpt
+      failure = cut(summary.failure)
+      excerpt = cut(summary.excerpt)
       isWhole = summary.isWhole
       summary.filteredBytes?.also { filteredBytes = it }
+    }
+
+  // A string cut to MAX_FIELD_CHARS, never in the middle of a surrogate pair.
+  private fun cut(text: String): String =
+    when {
+      text.length <= MAX_FIELD_CHARS -> text
+      text[MAX_FIELD_CHARS - 1].isHighSurrogate() -> text.take(MAX_FIELD_CHARS - 1)
+      else -> text.take(MAX_FIELD_CHARS)
     }
 
   private fun millis(at: Instant?): Long = at?.toEpochMilliseconds() ?: 0L
 
   private fun failure(shown: ShownFailure): RelayFailure =
     relayFailure {
-      message = shown.message
+      message = cut(shown.message)
       atMillis = shown.at.toEpochMilliseconds()
     }
 
@@ -155,33 +169,33 @@ internal object RelayCodec {
       endpoints.addAll(view.endpoints.map(::endpoint))
       sinceMillis = millis(view.since)
       connects = view.connects
-      transport = view.transport
+      transport = cut(view.transport)
       tokenSet = view.tokenSet
     }
 
   private fun endpoint(view: EndpointView): RelayEndpoint =
     relayEndpoint {
-      spec = view.spec
+      spec = cut(view.spec)
       current = view.current
       view.failure?.also { failure = failure(it) }
     }
 
   private fun discovery(view: DiscoveryView): RelayDiscovery =
     relayDiscovery {
-      file = view.file
+      file = cut(view.file)
       intervalSecs = view.intervalSecs
       view.failure?.also { failure = failure(it) }
       entries = view.entries
       skipped.addAll(
         view.skipped.map { (skippedPath, skippedUrl) ->
           relaySkipped {
-            path = skippedPath
-            url = skippedUrl
+            path = cut(skippedPath)
+            url = cut(skippedUrl)
           }
         },
       )
-      collisions.addAll(view.collisions)
-      duplicates.addAll(view.duplicates)
+      collisions.addAll(view.collisions.map(::cut))
+      duplicates.addAll(view.duplicates.map(::cut))
     }
 
   private fun registrationFailure(view: RegistrationFailure): RelayRegistrationFailure =
@@ -195,23 +209,23 @@ internal object RelayCodec {
 
   private fun filter(view: FilterView): RelayFilter =
     relayFilter {
-      allow.addAll(view.allow)
-      deny.addAll(view.deny)
+      allow.addAll(view.allow.map(::cut))
+      deny.addAll(view.deny.map(::cut))
       linesDropped = view.linesDropped
       bytesSaved = view.bytesSaved
-      failedOpen = view.failedOpen.orEmpty()
+      failedOpen = cut(view.failedOpen.orEmpty())
     }
 
   private fun scrape(record: AgentScrapeRecord): RelayScrape =
     relayScrape {
       statusCode = record.statusCode
-      outcome = record.outcome
+      outcome = cut(record.outcome)
       durationMillis = record.durationMillis
       bytes = record.bytes
       filteredBytes = record.filteredBytes
       gzipped = record.gzipped
       chunked = record.chunked
-      failure = record.failure
+      failure = cut(record.failure)
       fromProxyDashboard = record.fromProxyDashboard
       atMillis = record.at.toEpochMilliseconds()
     }

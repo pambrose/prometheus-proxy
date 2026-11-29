@@ -166,6 +166,37 @@ class RelayCodecTest : StringSpec() {
       }
     }
 
+    "strings should be cut to 4,096 characters, and a path's history to its newest 100 records" {
+      val long = "x".repeat(10_000)
+      val record = AgentScrapeRecord(200, "success", 12L, 100L, 90L, true, false, "", true, at)
+      val view =
+        pathView().copy(
+          url = long,
+          labels = long,
+          history = List(150) { record.copy(durationMillis = it.toLong()) },
+        )
+      RelayCodec.path(view).run {
+        url.length shouldBe 4_096
+        labels.length shouldBe 4_096
+        historyList shouldHaveSize 100
+        historyList.first().durationMillis shouldBe 0L
+        historyList.last().durationMillis shouldBe 99L
+      }
+      RelayCodec.activity(listOf(AgentActivityEntry(at, AgentActivityKind.PATH_REFUSED, listOf(long), 1, long)))
+        .single()
+        .run {
+          detail.length shouldBe 4_096
+          pathsList.single().length shouldBe 4_096
+        }
+      RelayCodec.settings(listOf(SettingsGroup("G", listOf(Setting("n", long))))).single().rowsList.single()
+        .value.length shouldBe 4_096
+    }
+
+    "a cut should not end in half a surrogate pair" {
+      val text = "x".repeat(4_095) + "\uD83D\uDE00"
+      RelayCodec.path(pathView().copy(url = text)).url shouldBe "x".repeat(4_095)
+    }
+
     "summary should carry every field, the filtered size absent when unset" {
       val summary =
         ScrapeSummary("p", HttpStatusCode.OK, "success", 250.milliseconds, 10L, "text/plain", 1, 2, true, "", "x", true)

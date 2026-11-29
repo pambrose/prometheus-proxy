@@ -23,6 +23,7 @@ import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.DashboardUpdateKt
 import io.prometheus.grpc.RelayActivityChange
+import io.prometheus.grpc.RelayActivityEntry
 import io.prometheus.grpc.RelayPath
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayActivityChange
@@ -44,23 +45,32 @@ internal class RelayDiffer(
   private var sentActivity: List<AgentActivityEntry> = emptyList()
   private var sentChangeCount = 0L
 
+  // How many entries of the feed are sent, fewer once a message couldn't hold them all.
+  private var feedLimit = Int.MAX_VALUE
+
   // What an update adds around its message: the agent ID, and the oneof field's tag and length prefix.
   private val envelopeBytes = CodedOutputStream.computeStringSize(1, agentId) + ENVELOPE_SLACK_BYTES
 
   /** A full state of [snapshot]: `start`, the paths in batches, then `end`. */
   fun full(snapshot: AgentSnapshot): List<DashboardUpdate> {
     val rows = snapshot.paths.map(RelayCodec::path)
-    val start =
+    feedLimit = Int.MAX_VALUE
+    val bare =
       relayStart {
         header = RelayCodec.header(snapshot)
         settings.addAll(RelayCodec.settings(snapshot.settings))
-        activity.addAll(RelayCodec.activity(snapshot.activity))
         activityChangeCount = snapshot.activityChangeCount
       }
+    // The newest entries that fit; the feed the proxy holds is exactly what is sent.
+    val encoded = RelayCodec.activity(snapshot.activity)
+    val kept =
+      fitCount(encoded, encoded.size, maxMessageBytes - envelopeBytes - bare.serializedSize, START_ACTIVITY_FIELD)
+    if (kept < encoded.size) feedLimit = kept
+    val start = bare.toBuilder().addAllActivity(encoded.take(kept)).build()
     val updates = mutableListOf(update { this.start = start })
     updates += batches(rows)
     updates += update { end = Empty.getDefaultInstance() }
-    remember(snapshot, rows)
+    remember(snapshot.activity.take(kept), snapshot.activityChangeCount, rows)
     return updates
   }
 
@@ -69,14 +79,23 @@ internal class RelayDiffer(
     val before = checkNotNull(sentPaths) { "changes() needs a full() first" }
     val rows = snapshot.paths.map(RelayCodec::path)
     val now = rows.associateBy { it.path }
-    val changed = rows.filter { before[it.path] != it }
+    val changed = rows.filter { before[it.path] != normalized(it) }
+    val removed = before.keys.filter { it !in now }
+    val header = RelayCodec.header(snapshot)
+    var feed = sentActivity
+    var activityChange: RelayActivityChange? = null
+    if (snapshot.activityChangeCount != sentChangeCount) {
+      val fixed =
+        CodedOutputStream.computeMessageSize(1, header) + removed.sumOf { CodedOutputStream.computeStringSize(2, it) }
+      val result = activityChange(snapshot, maxMessageBytes - envelopeBytes - fixed - ACTIVITY_SLACK_BYTES)
+      activityChange = result.change
+      feed = result.sent
+    }
     val head =
       relayChange {
-        header = RelayCodec.header(snapshot)
-        removedPaths.addAll(before.keys.filter { it !in now })
-        if (snapshot.activityChangeCount != sentChangeCount) {
-          activity = activityChange(snapshot)
-        }
+        this.header = header
+        removedPaths.addAll(removed)
+        activityChange?.also { activity = it }
       }
     var size = head.serializedSize + envelopeBytes
     var fitting = 0
@@ -89,7 +108,7 @@ internal class RelayDiffer(
     val first = update { change = head.toBuilder().addAllPaths(changed.take(fitting)).build() }
     val updates = mutableListOf(first)
     updates += batches(changed.drop(fitting))
-    remember(snapshot, rows)
+    remember(feed, snapshot.activityChangeCount, rows)
     return updates
   }
 
@@ -98,29 +117,73 @@ internal class RelayDiffer(
     sentPaths = null
     sentActivity = emptyList()
     sentChangeCount = 0L
+    feedLimit = Int.MAX_VALUE
   }
 
   private fun remember(
-    snapshot: AgentSnapshot,
+    feed: List<AgentActivityEntry>,
+    changeCount: Long,
     rows: List<RelayPath>,
   ) {
-    sentPaths = rows.associateBy { it.path }
-    sentActivity = snapshot.activity
-    sentChangeCount = snapshot.activityChangeCount
+    sentPaths = rows.associate { it.path to normalized(it) }
+    sentActivity = feed
+    sentChangeCount = changeCount
   }
 
-  private fun activityChange(snapshot: AgentSnapshot): RelayActivityChange {
-    val feed = snapshot.activity
+  // A row as compared: any scheduled retry equals any other, since the proxy counts the time down itself.
+  private fun normalized(row: RelayPath): RelayPath =
+    if (row.hasFailure() && row.failure.retryInMillis >= 0L) {
+      row.toBuilder().apply { failureBuilder.retryInMillis = 0L }.build()
+    } else {
+      row
+    }
+
+  private class FeedChange(
+    val change: RelayActivityChange,
+    val sent: List<AgentActivityEntry>,
+  )
+
+  // The feed's change within [budget] bytes: new head lines over a kept tail, else the whole feed, cut to fit.
+  private fun activityChange(
+    snapshot: AgentSnapshot,
+    budget: Int,
+  ): FeedChange {
+    val feed = snapshot.activity.take(feedLimit)
+    val encoded = RelayCodec.activity(feed)
     val headSize = feed.indexOfFirst { it in sentActivity }.let { if (it < 0) feed.size else it }
     val tailFrom = if (headSize < feed.size) sentActivity.indexOf(feed[headSize]) else -1
     val rest = feed.subList(headSize, feed.size)
     val keepsTail = tailFrom >= 0 && rest == sentActivity.drop(tailFrom).take(rest.size)
-    val sent = if (keepsTail) feed.subList(0, headSize) else feed
-    return relayActivityChange {
-      head.addAll(RelayCodec.activity(sent))
-      this.tailFrom = if (keepsTail) tailFrom else -1
-      changeCount = snapshot.activityChangeCount
+    val natural = if (keepsTail) headSize else feed.size
+    val fits = fitCount(encoded, natural, budget, CHANGE_ACTIVITY_FIELD) == natural
+    val sentHead = if (fits) natural else fitCount(encoded, feed.size, budget, CHANGE_ACTIVITY_FIELD)
+    if (!fits) feedLimit = sentHead
+    val tail = if (fits && keepsTail) tailFrom else -1
+    return FeedChange(
+      relayActivityChange {
+        head.addAll(encoded.take(sentHead))
+        this.tailFrom = tail
+        changeCount = snapshot.activityChangeCount
+      },
+      if (fits) feed else feed.take(sentHead),
+    )
+  }
+
+  // How many of the first [upTo] [entries] fit in [budget] bytes as repeated field [field].
+  private fun fitCount(
+    entries: List<RelayActivityEntry>,
+    upTo: Int,
+    budget: Int,
+    field: Int,
+  ): Int {
+    var used = 0
+    var count = 0
+    while (count < upTo) {
+      used += CodedOutputStream.computeMessageSize(field, entries[count])
+      if (used > budget) break
+      count++
     }
+    return count
   }
 
   // The rows in `paths` updates, each as full as the limit allows, tracking the running size.
@@ -164,6 +227,11 @@ internal class RelayDiffer(
   private companion object {
     const val PATHS_FIELD = 1
     const val CHANGE_PATHS_FIELD = 4
+    const val START_ACTIVITY_FIELD = 3
+    const val CHANGE_ACTIVITY_FIELD = 1
+
+    // The activity field's tag and length prefix, and its tail_from and change_count.
+    const val ACTIVITY_SLACK_BYTES = 32
 
     // The oneof field's tag (1 byte) and its length prefix (at most 5).
     const val ENVELOPE_SLACK_BYTES = 6

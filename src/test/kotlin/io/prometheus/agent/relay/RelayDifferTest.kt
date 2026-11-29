@@ -35,8 +35,12 @@ import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.ConnectionState
 import io.prometheus.agent.dashboard.ConnectionView
 import io.prometheus.agent.dashboard.PathState
+import io.prometheus.agent.AgentPathManager.RegistrationFailure
+import io.prometheus.agent.ShownFailure
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 
 class RelayDifferTest : StringSpec() {
   private val at = Instant.fromEpochMilliseconds(1_700_000_000_000L)
@@ -157,6 +161,51 @@ class RelayDifferTest : StringSpec() {
       val differ = RelayDiffer("a1").apply { full(snapshot(activity = listOf(e2, e1), changeCount = 2)) }
       differ.changes(snapshot(activity = listOf(e1, e3), changeCount = 3)).single().change.activity.run {
         headList.size shouldBe 2
+        tailFrom shouldBe -1
+      }
+    }
+
+    "a path whose only change is its remaining retry time should not be resent, unlike one whose retry began or ended" {
+      fun retrying(retryIn: Duration?) =
+        snapshot(paths = 1).let {
+          val failure = RegistrationFailure(
+            ShownFailure("no", at),
+            false,
+            true,
+            retryIn?.let { d ->
+            TimeSource.Monotonic.markNow() +
+            d
+          },
+          )
+          it.copy(paths = it.paths.map { p -> p.copy(failure = failure) })
+        }
+      val differ = RelayDiffer("a1").apply { full(retrying(3.seconds)) }
+      differ.changes(retrying(1.seconds)).single().change.pathsCount shouldBe 0
+      differ.changes(retrying(null)).single().change.pathsCount shouldBe 1
+      differ.changes(retrying(null)).single().change.pathsCount shouldBe 0
+      differ.changes(retrying(2.seconds)).single().change.pathsCount shouldBe 1
+    }
+
+    "an oversized feed should be cut to fit in full and in changes, and later diffs go against what was sent" {
+      fun entry(n: Int) = AgentActivityEntry(at, AgentActivityKind.entries.first(), detail = "$n".padEnd(1_000, 'x'))
+      val limit = 8_192
+      val feed = (20 downTo 1).map(::entry)
+      val differ = RelayDiffer("a1", maxMessageBytes = limit)
+      val full = differ.full(snapshot(activity = feed, changeCount = 20))
+      full.forAll { it.serializedSize shouldBeLessThanOrEqual limit }
+      val kept = full.first().start.activityCount
+      (kept in 1..19).shouldBeTrue()
+      full.first().start.getActivity(0).detail shouldBe feed[0].detail
+      val grown = listOf(entry(21)) + feed
+      differ.changes(snapshot(activity = grown, changeCount = 21)).single().change.activity.run {
+        headList.map { it.detail } shouldContainExactly listOf(entry(21).detail)
+        tailFrom shouldBe 0
+      }
+      val flood = (1..30).map { entry(100 + it) }
+      val changes = differ.changes(snapshot(activity = flood, changeCount = 22))
+      changes.forAll { it.serializedSize shouldBeLessThanOrEqual limit }
+      changes.single().change.activity.run {
+        (headCount in 1..29).shouldBeTrue()
         tailFrom shouldBe -1
       }
     }
