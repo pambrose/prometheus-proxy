@@ -42,7 +42,7 @@ import io.prometheus.grpc.relaySettingsGroup
 import io.ktor.http.HttpStatusCode
 
 class RelayDecoderTest : StringSpec() {
-  private val cut = RelayCut(1_000)
+  private val cut = relayCut(1_000)
 
   init {
     "a snapshot should come back as it was sent, but for the retry's mark" {
@@ -69,7 +69,7 @@ class RelayDecoderTest : StringSpec() {
       RelayDecoder.pathOf(relayPath { path = "bad path" }, cut).shouldBeNull()
       RelayDecoder.pathOf(relayPath { path = "a?b" }, cut).shouldBeNull()
       RelayDecoder.pathOf(relayPath { path = "" }, cut).shouldBeNull()
-      RelayDecoder.pathOf(relayPath { path = "x".repeat(11) }, RelayCut(10)).shouldBeNull()
+      RelayDecoder.pathOf(relayPath { path = "x".repeat(11) }, relayCut(10)).shouldBeNull()
       RelayDecoder.pathOf(relayPath { path = "ok" }, cut).shouldNotBeNull()
     }
 
@@ -152,8 +152,8 @@ class RelayDecoderTest : StringSpec() {
     }
 
     "a time shifted past the range should clamp, not wrap" {
-      RelayCut(10, Long.MAX_VALUE).instant(Long.MAX_VALUE - 1).shouldNotBeNull()
-      RelayCut(10, 5_000L).instant(1_000L).toEpochMilliseconds() shouldBe 6_000L
+      relayCut(10, Long.MAX_VALUE).instant(Long.MAX_VALUE - 1).shouldNotBeNull()
+      relayCut(10, 5_000L).instant(1_000L).toEpochMilliseconds() shouldBe 6_000L
     }
   }
 }

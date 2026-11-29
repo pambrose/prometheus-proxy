@@ -31,8 +31,6 @@ import io.prometheus.agent.dashboard.DiscoveryView
 import io.prometheus.agent.dashboard.EndpointView
 import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.dashboard.PathState
-import io.prometheus.common.AgentValues
-import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.dashboard.ScrapeSummary
 import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
@@ -71,43 +69,15 @@ internal object RelayLimits {
 
   /** The endpoints, filter patterns, and discovery lists, each. */
   const val LIST = 1_000
-}
 
-/**
- * Cuts the strings the proxy keeps of an agent's, to [maxFieldLength], and shifts the agent's wall-clock times by
- * [skewMillis], the proxy's clock less the agent's, so they read in the proxy's time.
- */
-internal class RelayCut(
-  val maxFieldLength: Int,
-  val skewMillis: Long = 0L,
-) {
-  /** [value], cut to [maxFieldLength], never in the middle of a surrogate pair. */
-  fun text(value: String): String =
-    when {
-      value.length <= maxFieldLength -> value
-      maxFieldLength > 0 && value[maxFieldLength - 1].isHighSurrogate() -> value.take(maxFieldLength - 1)
-      else -> value.take(maxFieldLength)
-    }
-
-  /** The agent's [epochMillis] in the proxy's time. */
-  fun instant(epochMillis: Long): Instant {
-    val shifted = epochMillis + skewMillis
-    // A sum that wrapped around is clamped to the end it overflowed.
-    val safe = if (((epochMillis xor shifted) and (skewMillis xor shifted)) < 0L) {
-      if (skewMillis < 0L) Long.MIN_VALUE else Long.MAX_VALUE
-    } else {
-      shifted
-    }
-    return Instant.fromEpochMilliseconds(safe)
-  }
-
-  /** This cut with the clock skew [millis]. */
-  fun withSkew(millis: Long): RelayCut = RelayCut(maxFieldLength, millis)
+  /** The characters of free text kept, as many as the agent sends of any string. */
+  const val TEXT = 4_096
 }
 
 /**
  * Decodes the relay's protocol messages into the dashboard's views, bounding each as the proxy must for values an agent
- * supplies: strings cut, lists capped, unknown names given a neutral value, and URLs redacted again.
+ * supplies: strings cut, each kind to its own limit ([RelayCut]), lists capped, unknown names given a neutral value,
+ * and URLs redacted again.
  */
 internal object RelayDecoder {
   // A retry further off than this is clamped to it, so a hostile value can't overflow a time mark.
@@ -144,24 +114,19 @@ internal object RelayDecoder {
     cut: RelayCut,
   ): AgentPathView? {
     val path = proto.path
-    if (!isAcceptablePath(path, cut)) return null
+    if (!cut.keepsPath(path)) return null
     return AgentPathView(
       path = path,
       source = PathSource.entries.firstOrNull { it.name == proto.source } ?: PathSource.STATIC,
-      url = cut.text(sanitizeUrl(proto.url)),
+      url = cut.url(proto.url),
       state = PathState.entries.firstOrNull { it.name == proto.state } ?: PathState.PENDING,
-      name = cut.text(proto.name),
-      labels = cut.text(proto.labels),
+      name = cut.field(proto.name),
+      labels = cut.labels(proto.labels),
       failure = if (proto.hasFailure()) registrationFailureOf(proto.failure, cut) else null,
       filter = if (proto.hasFilter()) filterOf(proto, cut) else null,
       history = proto.historyList.take(RelayLimits.HISTORY).map { scrapeOf(it, cut) },
     )
   }
-
-  private fun isAcceptablePath(
-    path: String,
-    cut: RelayCut,
-  ): Boolean = path.isNotEmpty() && path.length <= cut.maxFieldLength && AgentValues.pathCharacterProblem(path) == null
 
   fun settingsOf(
     protos: List<RelaySettingsGroup>,
@@ -169,9 +134,9 @@ internal object RelayDecoder {
   ): List<SettingsGroup> =
     protos.take(RelayLimits.SETTINGS_GROUPS).map { group ->
       SettingsGroup(
-        cut.text(group.title),
+        cut.field(group.title),
         group.rowsList.take(RelayLimits.SETTINGS_ROWS).map {
-          Setting(cut.text(it.name), cut.text(it.value), if (it.atMillis == 0L) null else cut.instant(it.atMillis))
+          Setting(cut.field(it.name), cut.text(it.value), if (it.atMillis == 0L) null else cut.instant(it.atMillis))
         },
       )
     }
@@ -185,10 +150,10 @@ internal object RelayDecoder {
       AgentActivityEntry(
         at = cut.instant(proto.atMillis),
         kind = kind,
-        paths = proto.pathsList.take(RelayLimits.LIST).map(cut::text),
+        paths = proto.pathsList.take(RelayLimits.LIST).map(cut::path),
         count = proto.count,
         detail = cut.text(proto.detail),
-        group = cut.text(proto.group),
+        group = cut.field(proto.group),
         pathCount = proto.pathCount,
       )
     }
@@ -205,11 +170,11 @@ internal object RelayDecoder {
       // A fresh message, never the agent's, so a field this proxy doesn't know can't be held.
       RelayActivityEntry.newBuilder()
         .setAtMillis(cut.instant(it.atMillis).toEpochMilliseconds())
-        .setKind(cut.text(it.kind))
-        .addAllPaths(it.pathsList.take(RelayLimits.ENTRY_PATHS).map(cut::text))
+        .setKind(cut.field(it.kind))
+        .addAllPaths(it.pathsList.take(RelayLimits.ENTRY_PATHS).map(cut::path))
         .setCount(it.count)
         .setDetail(cut.text(it.detail))
-        .setGroup(cut.text(it.group))
+        .setGroup(cut.field(it.group))
         .setPathCount(it.pathCount)
         .build()
     }
@@ -224,9 +189,9 @@ internal object RelayDecoder {
   ): RelayHeader {
     val b =
       RelayHeader.newBuilder()
-        .setAgentName(cut.text(proto.agentName))
-        .setAgentId(cut.text(proto.agentId))
-        .setLaunchId(cut.text(proto.launchId))
+        .setAgentName(cut.field(proto.agentName))
+        .setAgentId(cut.field(proto.agentId))
+        .setLaunchId(cut.field(proto.launchId))
         .setUptimeMillis(proto.uptimeMillis)
         .setBacklog(proto.backlog)
         .setConnection(connectionHeaderOf(proto.connection, cut))
@@ -243,38 +208,41 @@ internal object RelayDecoder {
   ): RelayConnection {
     val b =
       RelayConnection.newBuilder()
-        .setState(cut.text(connection.state))
+        .setState(cut.field(connection.state))
         .setConnects(connection.connects)
-        .setTransport(cut.text(connection.transport))
+        .setTransport(cut.field(connection.transport))
         .setTokenSet(connection.tokenSet)
     if (connection.sinceMillis != 0L) b.sinceMillis = cut.instant(connection.sinceMillis).toEpochMilliseconds()
     connection.endpointsList.take(RelayLimits.LIST).forEach { endpoint ->
-      val eb = RelayEndpoint.newBuilder().setSpec(cut.text(endpoint.spec)).setCurrent(endpoint.current)
+      val eb = RelayEndpoint.newBuilder().setSpec(cut.field(endpoint.spec)).setCurrent(endpoint.current)
       if (endpoint.hasFailure()) eb.failure = failureOf(endpoint.failure, cut)
       b.addEndpoints(eb)
     }
     return b.build()
   }
 
+  /** The summary of a Scrape now, whose excerpt isn't whole once the proxy cut it, whatever the agent said. */
   fun summaryOf(
     proto: RelayScrapeSummary,
     cut: RelayCut,
-  ): ScrapeSummary =
-    ScrapeSummary(
-      path = cut.text(proto.path),
+  ): ScrapeSummary {
+    val excerpt = cut.excerpt(proto.excerpt)
+    return ScrapeSummary(
+      path = cut.path(proto.path),
       statusCode = HttpStatusCode.fromValue(proto.statusCode),
-      outcome = cut.text(proto.outcome),
+      outcome = cut.field(proto.outcome),
       duration = proto.durationMillis.milliseconds,
       bytes = proto.bytes,
-      contentType = cut.text(proto.contentType),
+      contentType = cut.field(proto.contentType),
       families = proto.families,
       samples = proto.samples,
       hasEof = proto.hasEof,
       failure = cut.text(proto.failure),
-      excerpt = cut.text(proto.excerpt),
-      isWhole = proto.isWhole,
+      excerpt = excerpt,
+      isWhole = proto.isWhole && excerpt.length == proto.excerpt.length,
       filteredBytes = if (proto.hasFilteredBytes()) proto.filteredBytes else null,
     )
+  }
 
   private fun discoveryHeaderOf(
     proto: RelayDiscovery,
@@ -287,7 +255,7 @@ internal object RelayDecoder {
         .setEntries(proto.entries)
     if (proto.hasFailure()) b.failure = failureOf(proto.failure, cut)
     proto.skippedList.take(RelayLimits.LIST).forEach {
-      b.addSkipped(RelaySkipped.newBuilder().setPath(cut.text(it.path)).setUrl(cut.text(sanitizeUrl(it.url))))
+      b.addSkipped(RelaySkipped.newBuilder().setPath(cut.text(it.path)).setUrl(cut.url(it.url)))
     }
     b.addAllCollisions(proto.collisionsList.take(RelayLimits.LIST).map(cut::text))
     b.addAllDuplicates(proto.duplicatesList.take(RelayLimits.LIST).map(cut::text))
@@ -375,7 +343,7 @@ internal object RelayDecoder {
   ): AgentScrapeRecord =
     AgentScrapeRecord(
       statusCode = proto.statusCode,
-      outcome = cut.text(proto.outcome),
+      outcome = cut.field(proto.outcome),
       durationMillis = proto.durationMillis,
       bytes = proto.bytes,
       filteredBytes = proto.filteredBytes,

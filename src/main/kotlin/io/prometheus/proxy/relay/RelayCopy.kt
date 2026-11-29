@@ -35,13 +35,16 @@ import kotlin.time.Clock
  * Not thread safe for writes: the one task reading the agent's stream applies updates; [snapshot] and [version] are
  * safe to read from another thread.
  *
+ * @param maxPaths the most paths held, `proxy.internal.maxPathsPerAgent`, where 0 is unlimited
  * @param clock the proxy's clock, which the agent's send time is compared to for the skew between them
  */
 internal class RelayCopy(
   private val cut: RelayCut,
-  private val maxPaths: Int,
+  maxPaths: Int,
   private val clock: Clock = Clock.System,
 ) {
+  private val maxPaths = unlimitedAtZero(maxPaths)
+
   // The agent's state as the copy holds it, [cut] being the one its rows were decoded with.
   private class State(
     var header: RelayHeader,

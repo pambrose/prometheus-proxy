@@ -885,8 +885,8 @@ Three support helpers also live here (not test classes themselves):
   size, and an agent's times shifted without wrapping
 - **RelayCopyTest** (`relay/`) — the proxy's copy of an agent's state: nothing shown until a full state ends, changes
   replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit, or with
-  a feed tail past the held feed, paths past `maxPaths` dropped (20,000 held), strings cut, and times shifted by the
-  clock skew
+  a feed tail past the held feed, paths past `maxPaths` dropped (20,000 held), strings cut, every row and string kept
+  with limits of 0, which are unlimited, and times shifted by the clock skew
 - **AgentRelayRegistryTest** (`relay/`) — the proxy's registry of relaying agents: tabs for connected agents and titles
   told apart, launch IDs outside the pattern and launches of another identity refused (a disconnected entry's included),
   `watch` and `unwatch` following the open sockets and again on a reopened stream, a connected agent's copy dropped on
@@ -894,7 +894,9 @@ Three support helpers also live here (not test classes themselves):
   emitted, a superseded stream's end leaving its successor up, a pinned launch's tombstone outliving its eviction
   and another identity's churn, the relay up only with both streams, stale
   updates after a re-watch ignored, and Scrape now answered, refused, timed out, cancelled, or failed when its agent goes
-  or replies from another agent
+  or replies from another agent; and a registry of the proxy's `proxy.internal` settings (`AgentRelayRegistry.of`)
+  keeping names, paths, URLs, and every row with each at 0, unlimited, and at the defaults each kind of field to its
+  own limit, and a Scrape now's excerpt whole within the panel's limit, one it cuts no longer called whole
 
 Three support helpers also live here (not test classes themselves):
 

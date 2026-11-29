@@ -22,6 +22,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
@@ -29,7 +30,14 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.http.HttpStatusCode
+import io.prometheus.agent.AgentActivityEntry
+import io.prometheus.agent.AgentActivityKind
+import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.relay.RelayDiffer
+import io.prometheus.common.dashboard.ScrapeSummary
+import io.prometheus.common.dashboard.Setting
+import io.prometheus.common.dashboard.SettingsGroup
+import io.prometheus.common.proxyOptions
 import io.prometheus.common.dashboard.ScrapeNowResult
 import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.DashboardUpdate
@@ -37,6 +45,7 @@ import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.scrapeNowReply
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.first
@@ -57,7 +66,7 @@ class AgentRelayRegistryTest : StringSpec() {
 
   private val clock = TestClock()
 
-  private fun registry() = AgentRelayRegistry(1_000, 100, clock)
+  private fun registry() = AgentRelayRegistry(relayLimits(1_000), 100, clock)
 
   private fun fullState(name: String = "a") =
     RelayDiffer("1").full(relaySnapshot(listOf(relayView("p")), agentName = name))
@@ -69,6 +78,50 @@ class AgentRelayRegistryTest : StringSpec() {
   ) = updates.forEach { apply(agentId, generation, it).shouldBeTrue() }
 
   private fun ReceiveChannel<DashboardRequest>.next(): DashboardRequest = tryReceive().getOrThrow()
+
+  // A registry as the proxy builds one, of its proxy.internal settings: the defaults, but for any [overrides] sets.
+  private fun settingsRegistry(vararg overrides: String): AgentRelayRegistry {
+    val internal = proxyOptions(overrides.map { "-Dproxy.internal.$it" }).configVals.proxy.internal
+    return AgentRelayRegistry.of(internal, clock)
+  }
+
+  // What the registry shows of [snapshot], sent whole by agent 1 for launch L1 while a page of it is open.
+  private fun AgentRelayRegistry.watched(snapshot: AgentSnapshot): AgentSnapshot {
+    register("1", "L1", snapshot.agentName, "").shouldBeTrue()
+    openRequests("1")
+    val generation = openUpdates("1")
+    viewers(mapOf("L1" to 1))
+    feed("1", generation, RelayDiffer("1").full(snapshot))
+    return page("L1").shouldNotBeNull().snapshot.shouldNotBeNull()
+  }
+
+  // What agent 1 of launch L1 on [r] answers a Scrape now with, as the agent would: [excerpt], said whole or not.
+  private suspend fun CoroutineScope.scrapedExcerpt(
+    r: AgentRelayRegistry,
+    excerpt: String,
+    whole: Boolean,
+  ): ScrapeSummary {
+    val requests = r.openRequests("1").shouldNotBeNull()
+    val generation = r.openUpdates("1")
+    val result = async { r.scrapeNow("L1", "/p", "c") }
+    yield()
+    val reply =
+      dashboardUpdate {
+        scrapeNow =
+          scrapeNowReply {
+            requestId = requests.receive().scrapeNow.requestId
+            summary =
+              relayScrapeSummary {
+                path = "/p"
+                statusCode = 200
+                this.excerpt = excerpt
+                isWhole = whole
+              }
+          }
+      }
+    r.apply("1", generation, reply).shouldBeTrue()
+    return result.await().shouldBeInstanceOf<ScrapeNowResult.Done>().summary
+  }
 
   init {
     "a registered agent should get a tab, and a removed one lose it" {
@@ -531,6 +584,69 @@ class AgentRelayRegistryTest : StringSpec() {
       r.isRelayed("L1").shouldBeFalse()
       r.scrapeNow("L1", "/p", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
         HttpStatusCode.ServiceUnavailable
+    }
+
+    "a registry of the proxy's settings at 0, unlimited, should keep names, paths, URLs, and every row" {
+      val r =
+        settingsRegistry(
+          "maxAgentFieldLength=0",
+          "maxPathsPerAgent=0",
+          "maxPathLength=0",
+          "maxTargetUrlLength=0",
+          "maxLabelsSizeBytes=0",
+        )
+      val url = "http://localhost:9100/metrics"
+      val labels = """{"team":"orders"}"""
+      val sent = relaySnapshot(listOf(relayView("p", url).copy(labels = labels), relayView("q")), agentName = "agent-a")
+      r.watched(sent).apply {
+        agentName shouldBe "agent-a"
+        paths.map { it.path } shouldContainExactly listOf("p", "q")
+        paths.first().url shouldBe url
+        paths.first().labels shouldBe labels
+      }
+      r.tabs().single().title shouldBe "agent-a"
+    }
+
+    "at the proxy's default settings, each relayed field should be kept to its own limit" {
+      val path = "p".repeat(400)
+      val url = "http://host/" + "u".repeat(988)
+      val labels = """{"k":"${"v".repeat(992)}"}"""
+      val value = "s".repeat(1_000)
+      val detail = "d".repeat(1_000)
+      url.length shouldBe 1_000
+      labels.length shouldBe 1_000
+      val sent =
+        relaySnapshot(
+          listOf(relayView(path, url).copy(labels = labels)),
+          settings = listOf(SettingsGroup("Agent", listOf(Setting("name", value)))),
+          activity = listOf(AgentActivityEntry(relayAt, AgentActivityKind.CONNECTED, detail = detail)),
+          agentName = "n".repeat(300),
+        )
+      settingsRegistry().watched(sent).apply {
+        paths.single().path shouldBe path
+        paths.single().url shouldBe url
+        paths.single().labels shouldBe labels
+        settings.single().rows.single().value shouldBe value
+        activity.single().detail shouldBe detail
+        // A name, at proxy.internal.maxAgentFieldLength.
+        agentName.length shouldBe 256
+      }
+    }
+
+    "a Scrape now's excerpt should arrive whole within the panel's limit, and a cut one not be called whole" {
+      val short = "a 1\n".repeat(375)
+      short.length shouldBe 1_500
+      settingsRegistry().apply { register("1", "L1", "a", "") }.also { r ->
+        scrapedExcerpt(r, short, whole = true).apply {
+          excerpt shouldBe short
+          isWhole.shouldBeTrue()
+        }
+        scrapedExcerpt(r, short, whole = false).isWhole.shouldBeFalse()
+        scrapedExcerpt(r, "x".repeat(3_000), whole = true).apply {
+          excerpt.length shouldBe ScrapeSummary.MAX_EXCERPT_CHARS
+          isWhole.shouldBeFalse()
+        }
+      }
     }
 
     "an old update stream ending while current should leave the relay up once a new one opens" {

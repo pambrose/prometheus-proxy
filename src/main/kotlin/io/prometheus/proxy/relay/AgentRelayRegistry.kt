@@ -18,6 +18,7 @@ package io.prometheus.proxy.relay
 
 import io.ktor.http.HttpStatusCode
 import io.prometheus.agent.dashboard.AgentSnapshot
+import io.prometheus.common.ConfigVals
 import io.prometheus.common.dashboard.ScrapeNowResult
 import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.DashboardUpdate
@@ -58,11 +59,11 @@ import kotlin.time.Instant
  * The relay is up while the agent has a current request channel ([openRequests]) and a current update generation
  * ([openUpdates]), and neither has ended.
  *
- * @param maxFieldLength the longest an agent-supplied string is kept
- * @param maxPaths the most paths a copy holds
+ * @param limits the longest each kind of agent-supplied string is kept
+ * @param maxPaths the most paths a copy holds, where 0 is unlimited
  */
 internal class AgentRelayRegistry(
-  private val maxFieldLength: Int,
+  limits: RelayFieldLimits,
   private val maxPaths: Int,
   private val clock: Clock = Clock.System,
 ) {
@@ -127,7 +128,7 @@ internal class AgentRelayRegistry(
   private val pending = HashMap<Long, Pending>()
   private var lastGeneration = 0L
   private var lastRequestId = 0L
-  private val cut = RelayCut(maxFieldLength)
+  private val cut = RelayCut(limits)
 
   // A change is a launch to look at again, not a state: a subscriber too slow to keep up loses the oldest launches
   // named, and every page it shows is read whole (with its version) when it does look. tryEmit never suspends.
@@ -199,7 +200,7 @@ internal class AgentRelayRegistry(
       entry.stateAt = null
     }
     entry.takeIf { it.agentId != agentId }?.also { disconnect(it, fx) }
-    entry.name = cut.text(name)
+    entry.name = cut.field(name)
     entry.agentId = agentId
     byAgent[agentId] = entry
     bump(entry, fx)
@@ -597,6 +598,12 @@ internal class AgentRelayRegistry(
   }
 
   companion object {
+    /** A registry of the proxy's [internal] settings, each 0 (unlimited) as unlimited, as the proxy reads it. */
+    fun of(
+      internal: ConfigVals.Proxy2.Internal2,
+      clock: Clock = Clock.System,
+    ): AgentRelayRegistry = AgentRelayRegistry(RelayFieldLimits.of(internal), internal.maxPathsPerAgent, clock)
+
     /** The most disconnected launches kept. */
     const val MAX_DISCONNECTED = 100
 

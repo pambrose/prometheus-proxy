@@ -42,6 +42,15 @@ import kotlin.time.TimeSource
 
 internal val relayAt: Instant = Instant.fromEpochMilliseconds(1_700_000_000_000L)
 
+/** Every kind of relayed value's limit at [max], or unlimited at 0. */
+internal fun relayLimits(max: Int): RelayFieldLimits = RelayFieldLimits.of(max, max, max, max)
+
+/** A cut of every kind of relayed value at [max], shifting times by [skewMillis]. */
+internal fun relayCut(
+  max: Int,
+  skewMillis: Long = 0L,
+): RelayCut = RelayCut(relayLimits(max), skewMillis)
+
 internal fun relayScrape(n: Int = 0) =
   AgentScrapeRecord(200, "success", 12L + n, 100L, 90L, true, false, "", false, relayAt)
 

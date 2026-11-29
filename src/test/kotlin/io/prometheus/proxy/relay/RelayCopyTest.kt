@@ -55,7 +55,7 @@ class RelayCopyTest : StringSpec() {
 
   init {
     "the copy should show nothing until a full state ends, then the whole of it" {
-      val copy = RelayCopy(RelayCut(1_000), 100)
+      val copy = RelayCopy(relayCut(1_000), 100)
       val updates = RelayDiffer("a1", maxMessageBytes = 4_096).full(relaySnapshot(views("a", "b", "c")))
       updates.dropLast(1).forAll { copy.apply(it).shouldBeTrue() }
       copy.snapshot.shouldBeNull()
@@ -65,7 +65,7 @@ class RelayCopyTest : StringSpec() {
 
     "changes should replace, add, and remove paths, and bump the version" {
       val differ = RelayDiffer("a1")
-      val copy = RelayCopy(RelayCut(1_000), 100)
+      val copy = RelayCopy(relayCut(1_000), 100)
       copy.feed(differ.full(relaySnapshot(views("a", "b", "c"))))
       val before = copy.version
       before shouldBeGreaterThan 0L
@@ -79,23 +79,23 @@ class RelayCopyTest : StringSpec() {
 
     "an activity change should replace the head over a kept tail" {
       val differ = RelayDiffer("a1")
-      val copy = RelayCopy(RelayCut(1_000), 100)
+      val copy = RelayCopy(relayCut(1_000), 100)
       copy.feed(differ.full(relaySnapshot(activity = relayActivity(2))))
       copy.feed(differ.changes(relaySnapshot(activity = relayActivity(3))))
       copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e3", "e2", "e1")
     }
 
     "a change before any start should be refused" {
-      RelayCopy(RelayCut(100), 10).apply(dashboardUpdate { change = relayChange { } }).shouldBeFalse()
+      RelayCopy(relayCut(100), 10).apply(dashboardUpdate { change = relayChange { } }).shouldBeFalse()
     }
 
     "paths, and an end, before any start should be refused" {
-      RelayCopy(RelayCut(100), 10).apply(dashboardUpdate { paths = relayPaths { } }).shouldBeFalse()
-      RelayCopy(RelayCut(100), 10).apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeFalse()
+      RelayCopy(relayCut(100), 10).apply(dashboardUpdate { paths = relayPaths { } }).shouldBeFalse()
+      RelayCopy(relayCut(100), 10).apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeFalse()
     }
 
     "a change during an unfinished full state should be refused" {
-      val copy = RelayCopy(RelayCut(100), 10)
+      val copy = RelayCopy(relayCut(100), 10)
       copy.apply(dashboardUpdate { start = relayStart { header = RelayCodec.header(relaySnapshot()) } }).shouldBeTrue()
       copy.apply(dashboardUpdate { change = relayChange { } }).shouldBeFalse()
     }
@@ -108,29 +108,39 @@ class RelayCopyTest : StringSpec() {
           activityChangeCount = 1
         }
       }
-      RelayCopy(RelayCut(100), 10).apply(big).shouldBeTrue()
+      RelayCopy(relayCut(100), 10).apply(big).shouldBeTrue()
       val huge =
         dashboardUpdate {
           agentId = "x".repeat(RelayCodec.MAX_MESSAGE_BYTES + 1)
         }
-      RelayCopy(RelayCut(100), 10).apply(huge).shouldBeFalse()
+      RelayCopy(relayCut(100), 10).apply(huge).shouldBeFalse()
     }
 
     "paths past maxPaths should be dropped" {
-      val copy = RelayCopy(RelayCut(1_000), maxPaths = 2)
+      val copy = RelayCopy(relayCut(1_000), maxPaths = 2)
       copy.feed(RelayDiffer("a1").full(relaySnapshot(views("a", "b", "c", "d", "e"))))
       copy.snapshot.shouldNotBeNull().paths.size shouldBe 2
     }
 
+    "a copy of limits at 0, unlimited, should keep every row and string" {
+      val copy = RelayCopy(relayCut(0), maxPaths = 0)
+      copy.feed(RelayDiffer("a1").full(relaySnapshot(views("a", "b", "c"), agentName = "agent-a")))
+      copy.snapshot.shouldNotBeNull().apply {
+        agentName shouldBe "agent-a"
+        paths.map { it.path } shouldContainExactly listOf("a", "b", "c")
+        paths.first().url shouldBe "http://localhost:9100/metrics"
+      }
+    }
+
     "an agent's 20,000 paths should all be held" {
-      val copy = RelayCopy(RelayCut(1_000), maxPaths = 20_000)
+      val copy = RelayCopy(relayCut(1_000), maxPaths = 20_000)
       copy.feed(RelayDiffer("a1").full(relaySnapshot((1..20_000).map { relayView("p$it", history = 5) })))
       copy.snapshot.shouldNotBeNull().paths.size shouldBe 20_000
     }
 
     "a feed change past the held feed should be refused" {
       val differ = RelayDiffer("a1")
-      val copy = RelayCopy(RelayCut(1_000), 100)
+      val copy = RelayCopy(relayCut(1_000), 100)
       copy.feed(differ.full(relaySnapshot(activity = relayActivity(2))))
       val bad =
         dashboardUpdate {
@@ -162,7 +172,7 @@ class RelayCopyTest : StringSpec() {
       }
 
       val known = AgentActivityKind.CONNECTED.name
-      val copy = RelayCopy(RelayCut(1_000), 100)
+      val copy = RelayCopy(relayCut(1_000), 100)
       val header = RelayCodec.header(relaySnapshot())
       copy.apply(
         dashboardUpdate {
@@ -209,7 +219,7 @@ class RelayCopyTest : StringSpec() {
           pathCount = 300
         }.toBuilder().setUnknownFields(unknown).build()
       entry.unknownFields.hasField(999).shouldBeTrue()
-      val held = RelayDecoder.heldActivityOf(listOf(entry), RelayCut(100)).single()
+      val held = RelayDecoder.heldActivityOf(listOf(entry), relayCut(100)).single()
       held.unknownFields.asMap().isEmpty().shouldBeTrue()
       held.pathsCount shouldBe RelayLimits.ENTRY_PATHS
       held.pathCount shouldBe 300
@@ -226,7 +236,7 @@ class RelayCopyTest : StringSpec() {
           connectionBuilder.setUnknownFields(unknown)
           discoveryBuilder.setUnknownFields(unknown)
         }.build()
-      RelayDecoder.headerOf(dirty, RelayCut(100)).run {
+      RelayDecoder.headerOf(dirty, relayCut(100)).run {
         unknownFields.asMap().isEmpty().shouldBeTrue()
         connection.unknownFields.asMap().isEmpty().shouldBeTrue()
         discovery.unknownFields.asMap().isEmpty().shouldBeTrue()
@@ -234,7 +244,7 @@ class RelayCopyTest : StringSpec() {
     }
 
     "a start without a header should be refused" {
-      RelayCopy(RelayCut(100), 10).apply(dashboardUpdate { start = relayStart { } }).shouldBeFalse()
+      RelayCopy(relayCut(100), 10).apply(dashboardUpdate { start = relayStart { } }).shouldBeFalse()
     }
 
     "hostile retry times and send times should not throw, and a negative retry means none" {
@@ -242,7 +252,7 @@ class RelayCopyTest : StringSpec() {
         retry: Long,
         sentAt: Long,
       ): RelayCopy {
-        val copy = RelayCopy(RelayCut(100), 10)
+        val copy = RelayCopy(relayCut(100), 10)
         val row =
           RelayCodec.path(
             retryingView("p"),
@@ -265,7 +275,7 @@ class RelayCopyTest : StringSpec() {
     }
 
     "an over-long endpoint list should be capped" {
-      val copy = RelayCopy(RelayCut(100), 10)
+      val copy = RelayCopy(relayCut(100), 10)
       val header =
         RelayCodec.header(relaySnapshot()).toBuilder().apply {
           connectionBuilder.clearEndpoints().addAllEndpoints(List(5_000) { relayEndpoint { spec = "e$it" } })
@@ -276,14 +286,14 @@ class RelayCopyTest : StringSpec() {
     }
 
     "strings should be cut to maxFieldLength" {
-      val copy = RelayCopy(RelayCut(64), 10)
+      val copy = RelayCopy(relayCut(64), 10)
       copy.feed(RelayDiffer("a1").full(relaySnapshot(agentName = "n".repeat(5_000))))
       copy.snapshot.shouldNotBeNull().agentName.length shouldBe 64
     }
 
     "agent times should be shifted by the clock skew" {
       val clock = UpdateClock(skewMillis = 10_000L)
-      val copy = RelayCopy(RelayCut(1_000), 10, clock)
+      val copy = RelayCopy(relayCut(1_000), 10, clock)
       val sent = relaySnapshot(views("a").map { it.copy(history = listOf(relayScrape())) })
       copy.feed(RelayDiffer("a1").full(sent), clock)
       val held = copy.snapshot.shouldNotBeNull()

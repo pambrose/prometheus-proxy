@@ -73,6 +73,7 @@ import io.prometheus.grpc.relayHeader
 import io.prometheus.grpc.relayStart
 import io.prometheus.grpc.scrapeNowReply
 import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.relayLimits
 import kotlin.time.Clock
 import io.prometheus.grpc.chunkData
 import io.prometheus.grpc.chunkedScrapeResponse
@@ -239,7 +240,7 @@ class ProxyServiceImplTest : StringSpec() {
   ): Triple<Proxy, AgentContext, AgentRelayRegistry> {
     val proxy = createMockProxy(transportFilterDisabled = transportFilterDisabled)
     every { proxy.options.dashboardAgentScreens } returns on
-    val registry = AgentRelayRegistry(0, 0, Clock.System)
+    val registry = AgentRelayRegistry(relayLimits(0), 0, Clock.System)
     every { proxy.relayRegistry } returns registry
     val agentContext = AgentContext("remote-addr")
     every { proxy.agentContextManager.getAgentContext(agentContext.agentId) } returns agentContext
@@ -1100,7 +1101,7 @@ class ProxyServiceImplTest : StringSpec() {
 
     "registerAgent should not grant the relay to a context removed while it registered" {
       val (proxy, context, _) = proxyWithRelay()
-      val registry = spyk(AgentRelayRegistry(0, 0, Clock.System))
+      val registry = spyk(AgentRelayRegistry(relayLimits(0), 0, Clock.System))
       every { proxy.relayRegistry } returns registry
       every { registry.register(any(), any(), any(), any()) } answers {
         callOriginal().also { context.invalidate() }

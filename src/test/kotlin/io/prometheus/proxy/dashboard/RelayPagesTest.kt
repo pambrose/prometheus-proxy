@@ -46,6 +46,7 @@ import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.scrapeNowReply
 import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.relayLimits
 import io.prometheus.proxy.relay.relaySnapshot
 import io.prometheus.proxy.relay.relayView
 import kotlinx.coroutines.CoroutineStart
@@ -66,7 +67,7 @@ class RelayPagesTest : StringSpec() {
   private class Relayed(
     snapshot: AgentSnapshot? = relaySnapshot(listOf(relayView("orders"))),
   ) {
-    val registry = AgentRelayRegistry(MAX_FIELD, MAX_PATHS)
+    val registry = AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS)
     val requests: ReceiveChannel<DashboardRequest>
     val generation: Long
 
@@ -214,7 +215,7 @@ class RelayPagesTest : StringSpec() {
     }
 
     "a socket for a launch the registry doesn't hold should be told the agent has gone, once" {
-      val pages = RelayPages(AgentRelayRegistry(MAX_FIELD, MAX_PATHS), scrapeNowEnabled = true)
+      val pages = RelayPages(AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS), scrapeNowEnabled = true)
       val view = RelayView("L9", AgentPageView(seq = 2))
       val gone = pages.frame(view, null, BASE)
       gone.text shouldStartWith
@@ -311,7 +312,7 @@ class RelayPagesTest : StringSpec() {
     }
 
     "a page's socket should name its agent by the route, and a page of the proxy's own by none" {
-      val pages = RelayPages(AgentRelayRegistry(MAX_FIELD, MAX_PATHS), scrapeNowEnabled = true)
+      val pages = RelayPages(AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS), scrapeNowEnabled = true)
       pages.initialView(parametersOf(RelayPages.LAUNCH_PARAM, LAUNCH)) shouldBe RelayView(LAUNCH, null)
       pages.initialView(parametersOf()).shouldBeNull()
       // A launch ID that can't be one names no agent the registry could hold.
