@@ -57,6 +57,7 @@ import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
 import io.prometheus.common.registeredSnapshot
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.DashboardServer.Companion.ASSET_DIR
@@ -73,9 +74,9 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * The dashboard with a login, `proxy.dashboard.password`, over the Netty transport: the login page and its session
- * cookie, Log out, and Basic Auth for scripts. Each spec starts its own proxy, on the same ports, one after another, so
- * no spec's sessions or throttled warnings reach another's. Split from [ProxyWebDashboardTest], whose specs all run
- * without a login.
+ * cookie, which the page's JavaScript files need as the page does, Log out, and Basic Auth for scripts. Each spec
+ * starts its own proxy, on the same ports, one after another, so no spec's sessions or throttled warnings reach
+ * another's. Split from [ProxyWebDashboardTest], whose specs all run without a login.
  */
 class ProxyWebDashboardLoginTest : StringSpec() {
   private val base = "http://$LOOPBACK_HOST:$DASHBOARD_PORT"
@@ -271,12 +272,26 @@ class ProxyWebDashboardLoginTest : StringSpec() {
     "with the session cookie, the dashboard should work" {
       withProxy {
         val token = loggedIn()
-        page("/dashboard", token).apply {
-          status shouldBe HttpStatusCode.OK
-          // Behind a login, a page is never kept in the browser's cache, to be shown again after Log out, or framed.
-          headers[HttpHeaders.CacheControl] shouldBe "no-store"
-          headers["Content-Security-Policy"].orEmpty() shouldContain "frame-ancestors 'none'"
-          bodyAsText() shouldContain """id="${DashboardPage.LOGOUT_ID}""""
+        val scripts =
+          page("/dashboard", token).run {
+            status shouldBe HttpStatusCode.OK
+            // Behind a login, a page is never kept in the browser's cache, to be shown again after Log out, or framed.
+            headers[HttpHeaders.CacheControl] shouldBe "no-store"
+            headers["Content-Security-Policy"].orEmpty() shouldContain "frame-ancestors 'none'"
+            bodyAsText() shouldContain """id="${DashboardPage.LOGOUT_ID}""""
+            Regex("""<script src="([^"]+)"""").findAll(bodyAsText().substringAfter("<body")).map { it.groupValues[1] }
+          }.toList()
+        // The page's own scripts, from the URLs it names, behind the login as the page is: the bar's, then the
+        // dashboard's, each its file's bytes as JavaScript to the session, kept for a year, and a 401 without it.
+        scripts shouldBe listOf("bar.js", "dashboard.js").map { DashboardAssets.url("/dashboard", it) }
+        scripts.zip(listOf("bar.js", "dashboard.js")).forEach { (src, file) ->
+          get("$base$src") { session(token) }.apply {
+            status shouldBe HttpStatusCode.OK
+            headers[HttpHeaders.ContentType] shouldBe "application/javascript; charset=UTF-8"
+            headers[HttpHeaders.CacheControl].orEmpty() shouldContain "max-age=31536000"
+            bodyAsText() shouldBe DashboardAssets.text(file)
+          }
+          get("$base$src").status shouldBe HttpStatusCode.Unauthorized
         }
         sessionStatus(token) shouldBe HttpStatusCode.NoContent
         page("/dashboard/login", token).apply {

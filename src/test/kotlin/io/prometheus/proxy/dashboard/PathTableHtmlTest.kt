@@ -23,6 +23,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.proxy.dashboard.DashboardFixtures.PROXY_NAME
 import io.prometheus.common.dashboard.DashboardPage
@@ -400,10 +401,10 @@ class PathTableHtmlTest : StringSpec() {
     }
 
     "the page script should send the URL's query, which holds the filter, with every announce" {
-      val page = renderFullPage(snapshot())
-
-      page shouldContain "search: window.location.search"
-      page shouldContain "history.replaceState"
+      DashboardAssets.text("dashboard.js").apply {
+        this shouldContain "search: window.location.search"
+        this shouldContain "history.replaceState"
+      }
     }
 
     // The socket carries the URL's query as is, so it reads the same as the /paths route does.

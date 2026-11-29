@@ -33,6 +33,7 @@ import io.prometheus.agent.PathSource
 import io.prometheus.agent.ShownFailure
 import io.prometheus.agent.dashboard.AgentDashboardHtml.agentFrame
 import io.prometheus.agent.dashboard.AgentDashboardHtml.renderPage
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardLogo
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.common.dashboard.DashboardPage
@@ -41,6 +42,11 @@ import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.common.dashboard.SettingsHtml
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -49,8 +55,8 @@ import kotlin.time.TestTimeSource
 /**
  * [AgentDashboardHtml]: the agent dashboard's markup, from snapshots built here. Every value a path, a proxy, or a
  * target supplies escaped; an en dash for a value never given; the empty and gone states; the regions a push carries
- * for each view; the title's count of problems; and when a refused path is tried again. The routes are covered live
- * in `AgentWebDashboardTest`.
+ * for each view; the title's count of problems; when a refused path is tried again; and the page's scripts' tags, for
+ * the agent's own page and one the proxy draws. The routes are covered live in `AgentWebDashboardTest`.
  */
 class AgentDashboardHtmlTest : StringSpec() {
   private val at = Instant.parse("2026-11-21T12:00:00Z")
@@ -149,6 +155,28 @@ class AgentDashboardHtmlTest : StringSpec() {
         homeBase = "/dashboard",
         relay = chrome,
       )
+    }
+
+  // The scripts [page] loads after its head, each its src and its data-config, parsed, or null for none.
+  private fun scriptTags(page: String): List<Pair<String, JsonElement?>> =
+    Regex("""<script src="([^"]*)"(?: data-config="([^"]*)")?></script>""")
+      .findAll(page.substringAfter("<body"))
+      .map { m -> m.groupValues[1] to m.groupValues[2].takeIf { it.isNotEmpty() }?.let { parsed(it) } }
+      .toList()
+
+  private fun parsed(attr: String) = Json.parseToJsonElement(attr.replace("&quot;", "\""))
+
+  // The values dashboard.js reads on the agent's pages, its socket's end named [subject].
+  private fun agentConfig(subject: String) =
+    buildJsonObject {
+      put("subject", subject)
+      putJsonObject("layouts") {
+        put("connection", "CONNECTION")
+        put("activity", "ACTIVITY")
+        put("settings", "SETTINGS")
+      }
+      put("defaultLayout", "PATHS")
+      put("selectionSegment", AgentDashboardHtml.SELECTION_SEGMENT)
     }
 
   private fun refusal(
@@ -547,9 +575,23 @@ class AgentDashboardHtmlTest : StringSpec() {
       val snapshot = snapshot([AgentPathView("a b", PathSource.STATIC, "", PathState.PENDING)])
       page(snapshot).apply {
         this shouldContain """hx-get="/dashboard/paths/a%20b""""
-        this shouldContain """var LAYOUTS = {"connection":"CONNECTION","activity":"ACTIVITY","settings":"SETTINGS"};"""
-        this shouldContain "Connection to the agent lost. Reconnecting."
-        this shouldContain "if (window.__agentUiInit) { window.__agentUiInit(); return; }"
+        scriptTags(this).last().second shouldBe agentConfig("agent")
+      }
+    }
+
+    // The scripts are files (DashboardAssets), at the dashboard's base, at the version their bytes name: bar.js first,
+    // which owns the theme button and the live region, then dashboard.js, with the agent's values in its tag. Only the
+    // head's theme script stays inline, which runs before the page draws.
+    "each view's page should load bar.js, then dashboard.js with the agent's values, and no other script of its own" {
+      AgentLayout.entries.forEach { layout ->
+        val html = page(snapshot(), layout = layout)
+        scriptTags(html) shouldBe
+          listOf(
+            DashboardAssets.url("/dashboard", "bar.js") to null,
+            DashboardAssets.url("/dashboard", "dashboard.js") to agentConfig("agent"),
+          )
+        Regex("""<script>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).findAll(html).map { it.groupValues[1] }
+          .toList() shouldBe listOf(DashboardPage.THEME_SCRIPT)
       }
     }
 
@@ -561,6 +603,9 @@ class AgentDashboardHtmlTest : StringSpec() {
         this shouldContain """href="/dashboard/agent-dashboard/L1/connection""""
         this shouldContain """data-scrape-url="/dashboard/agent-dashboard/L1/scrape""""
         this shouldNotContain """src="/dashboard/agent-dashboard/L1/assets"""
+        // The scripts too, which no route under the agent's pages serves.
+        scriptTags(this).map { it.first } shouldBe
+          listOf("bar.js", "dashboard.js").map { "/dashboard/assets/app/${DashboardAssets.VERSION}/$it" }
       }
     }
 
@@ -568,9 +613,10 @@ class AgentDashboardHtmlTest : StringSpec() {
       relayPage(RelayChrome("Shop agent", "agent is gone")).apply {
         this shouldContain "<title>Shop agent</title>"
         this shouldContain """<span class="brand-name">Shop agent</span>"""
-        this shouldContain "Connection to the proxy lost. Reconnecting."
-        this shouldContain "if (window.__proxyUiInit) { window.__proxyUiInit(); return; }"
-        this shouldNotContain "Connection to the agent lost"
+        // The agent's views, with the proxy as its socket's end, which a lost connection names.
+        scriptTags(this).last().second shouldBe agentConfig("proxy")
+        Regex("""<script>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).findAll(this).map { it.groupValues[1] }
+          .toList() shouldBe listOf(DashboardPage.THEME_SCRIPT)
       }
     }
 

@@ -28,6 +28,7 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldNotStartWith
 import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.common.dashboard.DashboardMessage
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.common.TestPorts
 import io.prometheus.common.dashboard.DashboardLogo
@@ -46,13 +47,17 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * The dashboard's renderer, [ProxyDashboardHtml]: the Agents view's list and detail pane, the pushes' out-of-band
  * regions and view stamp, tolerant parsing of what a browser sends, the status bar, accessibility, an agent's
  * identity, the data the demo's screenshot script reads, and the page's links and nav. The Paths view's long-standing
  * columns are in [PathColumnsHtmlTest], its newer ones and its search in [PathTableHtmlTest], the Activity view in
- * [ActivityHtmlTest], and the page's script in [DashboardScriptTest].
+ * [ActivityHtmlTest], and the page's script, `dashboard.js`, whose tags the page carries, in [DashboardScriptTest].
  */
 class ProxyDashboardHtmlTest : StringSpec() {
   private fun path(
@@ -435,8 +440,11 @@ class ProxyDashboardHtmlTest : StringSpec() {
       html shouldContain """id="${DashboardPage.ANNOUNCER_ID}""""
       html shouldContain """aria-live="polite""""
       html shouldContain """role="status""""
-      html shouldContain "Connection to the proxy lost"
-      html shouldContain "Connection to the proxy restored"
+      // What the page's script says there, naming the subject the page hands it, the proxy (see the page's tags).
+      DashboardAssets.text("dashboard.js").apply {
+        this shouldContain "say('Connection to the ' + cfg.subject + ' lost. Reconnecting.')"
+        this shouldContain "say('Connection to the ' + cfg.subject + ' restored.')"
+      }
     }
 
     // A region the push loop rewrites would re-announce itself on every frame; this one is written only by the
@@ -560,6 +568,39 @@ class ProxyDashboardHtmlTest : StringSpec() {
       page shouldNotContain "\"//"
       // The Agents link is the root itself, which must stay "/" rather than collapse to an empty href.
       page shouldContain """href="/" class="tab-agents on""""
+    }
+
+    // The scripts are files (DashboardAssets), at the dashboard's base, at the version their bytes name: bar.js first,
+    // which owns the theme button and the live region, then dashboard.js, with the proxy's values in its tag. Only the
+    // head's theme script stays inline, which runs before the page draws.
+    "each view's page should load bar.js, then dashboard.js with the proxy's values, at a base path and at the root" {
+      val config =
+        buildJsonObject {
+          put("subject", "proxy")
+          putJsonObject("layouts") {
+            put("paths", "PATH")
+            put("activity", "ACTIVITY")
+            put("settings", "SETTINGS")
+          }
+          put("defaultLayout", "AGENT")
+          put("selectionSegment", "agents")
+        }
+      listOf("/dashboard", "").forEach { routeBase ->
+        DashboardLayout.entries.forEach { layout ->
+          val page = renderFullPage(snapshot(), layout, routeBase)
+          val tags =
+            Regex("""<script src="([^"]*)"(?: data-config="([^"]*)")?></script>""")
+              .findAll(page.substringAfter("<body"))
+              .map { it.groupValues[1] to it.groupValues[2] }
+              .toList()
+          tags.map { it.first } shouldBe
+            listOf("bar.js", "dashboard.js").map { "$routeBase/assets/app/${DashboardAssets.VERSION}/$it" }
+          tags.first().second shouldBe ""
+          Json.parseToJsonElement(tags.last().second.replace("&quot;", "\"")) shouldBe config
+          Regex("""<script>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).findAll(page).map { it.groupValues[1] }
+            .toList() shouldBe listOf(DashboardPage.THEME_SCRIPT)
+        }
+      }
     }
 
     // Which proxy this is, its host and the port Prometheus scrapes, so two proxies' dashboards are told apart at a

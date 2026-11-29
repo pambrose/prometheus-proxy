@@ -48,6 +48,7 @@ import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.SettingsHtml.settingsInner
 import io.prometheus.common.dashboard.SettingsShown
 import io.prometheus.common.dashboard.TabIcon
+import io.prometheus.common.dashboard.appScript
 import io.prometheus.common.dashboard.kv
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -60,10 +61,8 @@ import kotlinx.html.body
 import kotlinx.html.div
 import kotlinx.html.head
 import kotlinx.html.main
-import kotlinx.html.script
 import kotlinx.html.span
 import kotlinx.html.stream.createHTML
-import kotlinx.html.unsafe
 
 /**
  * Which view of the agent's dashboard a session is looking at: its paths, where each stands with the proxy; its
@@ -144,13 +143,14 @@ internal object AgentDashboardHtml {
   /** The route segment a selected path follows: `<base>/paths/<path>`. */
   const val SELECTION_SEGMENT = "paths"
 
-  // The page's script (DashboardScript), for the agent's views: Paths at the base, a path selected at paths/<path>.
-  private val SCRIPT =
-    DashboardScript(subject = "agent", views = AgentLayout.entries, selectionSegment = SELECTION_SEGMENT).js
+  // The values the page's script (dashboard.js, DashboardScript) reads, for the agent's views: Paths at the base, a
+  // path selected at paths/<path>.
+  private val SCRIPT_CONFIG =
+    DashboardScript.config(subject = "agent", views = AgentLayout.entries, selectionSegment = SELECTION_SEGMENT)
 
-  /** The same script for a page the proxy serves, whose socket is the proxy's, so a lost one says so. */
-  internal val RELAY_SCRIPT =
-    DashboardScript(subject = "proxy", views = AgentLayout.entries, selectionSegment = SELECTION_SEGMENT).js
+  // The same for a page the proxy serves, whose socket is the proxy's, so a lost one says so.
+  private val RELAY_SCRIPT_CONFIG =
+    DashboardScript.config(subject = "proxy", views = AgentLayout.entries, selectionSegment = SELECTION_SEGMENT)
 
   /** The region a relay's notice is in, outside the live region and every pushed region but its own. */
   const val RELAY_NOTICE_ID = "relay-notice"
@@ -218,7 +218,8 @@ internal object AgentDashboardHtml {
   /**
    * The page around a layout's [regions], which [renderPage] shares with the proxy's page for a relayed agent whose
    * state hasn't come: titled [title] and branded [name], its links and socket at [routeBase], its assets and Log out
-   * at [homeBase], with [status] in the bar, and for a [relay], its notice and the proxy's script.
+   * at [homeBase], with [status] in the bar, and for a [relay], its notice and the script's values for the proxy's
+   * socket.
    */
   internal fun HTML.pageShell(
     name: String,
@@ -250,7 +251,10 @@ internal object AgentDashboardHtml {
         div { relayNoticeInner(relay, oob = false) }
       }
       regions()
-      script { unsafe { raw(if (relay == null) SCRIPT else RELAY_SCRIPT) } }
+      // The bar's script first, which owns the theme button, then the page's own, with its values. At [homeBase], the
+      // proxy's for a relayed page, since no asset is served under the agent's pages.
+      appScript(homeBase, "bar.js")
+      appScript(homeBase, "dashboard.js", if (relay == null) SCRIPT_CONFIG else RELAY_SCRIPT_CONFIG)
     }
   }
 

@@ -39,7 +39,7 @@ import kotlinx.serialization.json.put
 class DashboardAssetsTest : StringSpec() {
   init {
     "every script should load from the classpath" {
-      DashboardAssets.FILES shouldBe listOf("bar.js", "screens.js")
+      DashboardAssets.FILES shouldBe listOf("bar.js", "screens.js", "dashboard.js")
       DashboardAssets.FILES.forAll { DashboardAssets.bytes(it).shouldNotBeNull().size shouldBeGreaterThan 0 }
     }
 

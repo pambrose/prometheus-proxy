@@ -38,6 +38,7 @@ import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.RelayChrome
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
+import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.RowFilter
@@ -59,6 +60,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import io.prometheus.agent.dashboard.AgentView as AgentPageView
 
 // The agents' dashboards the proxy serves through the relay, drawn from a registry fed the full state an agent's differ
@@ -109,6 +113,19 @@ class RelayPagesTest : StringSpec() {
   private fun pushedIds(frame: String): List<String> =
     Regex("""id="([^"]+)" hx-swap-oob="true"""").findAll(frame).map { it.groupValues[1] }.toList()
 
+  // The scripts [page] loads after its head, each its src and its data-config as given, empty for none.
+  private fun scriptTags(page: String): List<Pair<String, String>> =
+    Regex("""<script src="([^"]*)"(?: data-config="([^"]*)")?></script>""")
+      .findAll(page.substringAfter("<body"))
+      .map { it.groupValues[1] to it.groupValues[2] }
+      .toList()
+
+  // The subject a relayed page hands dashboard.js, which its announcements name as its socket's end.
+  private fun subjectOf(page: String): String {
+    val config = Json.parseToJsonElement(scriptTags(page).last().second.replace("&quot;", "\"")).jsonObject
+    return config.getValue("subject").jsonPrimitive.content
+  }
+
   init {
     "a relayed agent's page should draw its paths with the proxy's assets" {
       val relayed = Relayed()
@@ -122,6 +139,11 @@ class RelayPagesTest : StringSpec() {
         this shouldContain """src="$BASE/${DashboardServer.ASSET_DIR}/htmx.min.js""""
         this shouldContain """action="$BASE/logout""""
         this shouldNotContain """src="$RELAY_BASE/assets"""
+        // The page's scripts at the proxy's base, under which they're served, and the agent's under the proxy, its
+        // socket's end.
+        scriptTags(this).map { it.first } shouldBe
+          listOf("bar.js", "dashboard.js").map { "$BASE/assets/app/${DashboardAssets.VERSION}/$it" }
+        subjectOf(this) shouldBe "proxy"
         this shouldContain """data-scrape-url="$RELAY_BASE/scrape""""
         this shouldContain "/orders"
         // Nothing to say while the agent is connected and its state current.
@@ -220,7 +242,9 @@ class RelayPagesTest : StringSpec() {
         waiting shouldContain """hx-ws:connect="$RELAY_BASE/events""""
         waiting shouldContain "<title>agent-1</title>"
         // The page's script, which says what the page shows, and names the proxy as its socket's end.
-        waiting shouldContain "Connection to the proxy lost. Reconnecting."
+        scriptTags(waiting).map { it.first } shouldBe
+          listOf("bar.js", "dashboard.js").map { DashboardAssets.url(BASE, it) }
+        subjectOf(waiting) shouldBe "proxy"
         // Every region a frame for the view replaces is there for it to replace.
         val ids = pushedIds(AgentDashboardHtml.agentFrame(relaySnapshot(), view, null, RELAY_BASE, chrome).text)
         ids.shouldNotBeEmpty()
