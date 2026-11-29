@@ -56,6 +56,9 @@
   // The proxy's own screen's id, and the start of each agent's screen's id.
   var PROXY_ID = 'proxy';
   var AGENT_ID_PREFIX = 'agent.';
+  // What an agent's screen is shown through, in words, and its group's label in the pickers, as ScreensHtml has them.
+  var RELAYED_WORDS = 'through the proxy';
+  var RELAYED_GROUP = 'Through the proxy';
   var stage = document.getElementById('stage');
   var nav = document.getElementById('screen-nav');
   var handoff = document.getElementById('handoff');
@@ -649,54 +652,81 @@
   function nameOf(id) {
     return tabs[id].querySelector('.name').textContent;
   }
-  // A new screen's tab or menu entry, as the page renders them (ScreensHtml): a link to its id, its name, and its
-  // state in words, checking until it's marked.
+  // The glyph that marks an agent's screen shown through the proxy, which the stylesheet draws, hidden from a screen
+  // reader, which hears the words instead.
+  function relayGlyph() {
+    var glyph = element('span', 'via');
+    glyph.setAttribute('aria-hidden', 'true');
+    return glyph;
+  }
+  // A new agent's tab or menu entry, as the page renders an agent's (ScreensHtml): a link to its id, the relay glyph,
+  // its name, the words after it, outside the name the search matches, and its state in words, checking until it's
+  // marked.
   function newLink(id, name, cls) {
     var link = element('a', cls);
     link.setAttribute('href', '#' + id);
     link.setAttribute('data-screen', id);
+    link.appendChild(relayGlyph());
     link.appendChild(element('span', 'name', name));
+    link.appendChild(document.createTextNode(' '));
+    link.appendChild(element('span', 'sr-only', RELAYED_WORDS));
     link.appendChild(document.createTextNode(' '));
     link.appendChild(element('span', 'sr-only state', 'checking'));
     return link;
   }
-  // A new agent's pane, as the page renders one (ScreensHtml): its bar, with its name, a picker of every screen, and
-  // Open in a tab, and its view, holding its frame with no src, which the load rule gives it the first time it shows.
+  // Adds [id]'s option to [picker]: a listed screen's on the picker, an agent's in its group of agents, after the
+  // listed screens', made the first time the picker needs it, unless the page rendered it with its agents.
+  function addOption(picker, id, name) {
+    if (id.indexOf(AGENT_ID_PREFIX) !== 0) {
+      picker.appendChild(newOption(id, name));
+      return;
+    }
+    var group = picker.querySelector('optgroup');
+    if (!group) {
+      group = picker.appendChild(element('optgroup'));
+      group.setAttribute('label', RELAYED_GROUP);
+    }
+    group.appendChild(newOption(id, name));
+  }
+  // A new agent's pane, as the page renders one (ScreensHtml): its bar, with the relay glyph, its name, a picker of
+  // every screen, and Open in a tab, and its view, holding its frame with no src, which the load rule gives it the
+  // first time it shows, titled with how it's shown.
   function newPane(id, name, url) {
     var pane = element('section', 'pane');
     pane.setAttribute('data-screen', id);
     pane.setAttribute('data-agent', '');
     var bar = pane.appendChild(element('div', 'pane-bar'));
+    bar.appendChild(relayGlyph());
     bar.appendChild(element('span', 'name', name));
     var picker = bar.appendChild(element('select'));
     picker.setAttribute('aria-label', 'Screen in this pane');
-    ids.forEach(function (other) { picker.appendChild(newOption(other, nameOf(other))); });
+    ids.forEach(function (other) { addOption(picker, other, nameOf(other)); });
     var open = bar.appendChild(element('a', 'open', 'Open in a tab ↗'));
     open.setAttribute('href', url);
     open.setAttribute('target', '_blank');
     open.setAttribute('rel', 'noopener');
     var frame = pane.appendChild(element('div', 'view')).appendChild(element('iframe', 'frame'));
-    frame.setAttribute('title', name);
+    frame.setAttribute('title', name + ', ' + RELAYED_WORDS);
     frame.setAttribute('data-url', url);
     frame.setAttribute('data-start', url);
     return pane;
   }
   // Adds an agent's screen from the agent list after every screen the page has, so no frame moves: its pane last in
   // the stage, its tab last before the More button, its entry last in the menu, and an option for it last in every
-  // pane's picker. Built from text, never markup, since its name is the agent's. The caller measures the tabs and
-  // renders once for all it adds (applyAgents).
+  // pane's picker, in its group of agents. Built from text, never markup, since its name is the agent's. The caller
+  // measures the tabs, the glyph included, and renders once for all it adds (applyAgents).
   function addScreen(entry) {
     var id = entry.id;
     var name = String(entry.name);
     var pane = newPane(id, name, String(entry.url));
     var tab = newLink(id, name, 'screen');
     var item = newLink(id, name, 'entry');
-    tab.setAttribute('title', name);
+    tab.setAttribute('title', name + ', ' + RELAYED_WORDS);
     stage.appendChild(pane);
     nav.insertBefore(tab, more);
     menu.querySelector('.entries').appendChild(element('li')).appendChild(item);
     Array.prototype.forEach.call(stage.querySelectorAll('.pane-bar select'), function (picker) {
-      picker.appendChild(newOption(id, name));
+      addOption(picker, id, name);
     });
     pane.querySelector('select').value = id;
     ids.push(id);

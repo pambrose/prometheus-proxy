@@ -52,7 +52,9 @@ All notable changes to this project are documented in this file.
   and its Scrape now; a hidden tab holds no session, and the agent sends its state only while one is open. Set a
   `proxy.dashboard.password`, or bind `proxy.dashboard.host` privately, first: every agent's names, targets, and
   recent scrapes show to whoever can read the page. An active/standby pair shows an agent only on the proxy it's
-  connected to
+  connected to. Such an agent's tab, More menu entry, and pane bar carry a signal glyph, with "through the proxy" in
+  its tooltip and for screen readers, and each pane's picker lists those agents in a "Through the proxy" group, so a
+  tab shown through the proxy is told from a listed one
 - `proxy.dashboard.trustedProxies` and `agent.dashboard.trustedProxies`: the reverse proxies, IP addresses or CIDR
   ranges, whose `X-Forwarded-For` gives a dashboard client's address. A request from one takes the header's rightmost
   address that isn't a listed proxy, and any other keeps its peer's, its header ignored; one helper

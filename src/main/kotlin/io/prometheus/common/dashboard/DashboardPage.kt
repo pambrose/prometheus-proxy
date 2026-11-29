@@ -65,8 +65,9 @@ internal interface DashboardView {
   val searchFields: String
 }
 
-// What every tab icon's SVG shares: a 16-unit box, drawn in strokes, black, as a mask takes only its shape.
-private const val TAB_SVG =
+// What every tab icon's SVG shares: a 16-unit box, drawn in strokes, black, as a mask takes only its shape. The screens
+// page's relay glyph (ScreensCss) is drawn the same way.
+internal const val TAB_SVG =
   "xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' " +
     "stroke-linecap='round' stroke-linejoin='round'"
 

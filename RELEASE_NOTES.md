@@ -95,7 +95,8 @@ its own that holds them all, with Prometheus and Grafana.
   proxy's login, whether or not the agent's own dashboard is on. An agent opts out with
   `agent.dashboard.showOnProxy = false`. Everyone who can read the page sees every agent's names, targets, and recent
   scrapes, so set `proxy.dashboard.password`, or bind `proxy.dashboard.host` privately, first. In an active/standby pair,
-  an agent shows only on the proxy it's connected to.
+  an agent shows only on the proxy it's connected to. A signal glyph beside such an agent's name tells its tab from a
+  screen you listed yourself.
 - **Behind a reverse proxy, each dashboard user gets a login limit of their own.** List the reverse proxy's address in
   `proxy.dashboard.trustedProxies` (and `agent.dashboard.trustedProxies`), such as `["10.0.0.5"]`, and the dashboard
   takes each client's address from the `X-Forwarded-For` it sends, so one user's wrong passwords no longer lock out

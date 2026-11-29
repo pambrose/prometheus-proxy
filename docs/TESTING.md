@@ -820,7 +820,11 @@ Three support helpers also live here (not test classes themselves):
   `screens.js` with a `data-config` that parses to `ScreensScript.config()`, at the current version, under a base path
   and at the root, and no inline script but the head's theme one; and with agent screens on, the
   connected agents' screens after the listed ones, `agent.<launch>` ids, panes with `data-agent` and no probe or down
-  notice, the stage naming the agent list, and the agent list's JSON
+  notice, the stage naming the agent list, and the agent list's JSON; and each agent's screen marked as shown through
+  the proxy: the relay glyph on its tab, entry, and pane bar, the words after its name, outside the name, and in its
+  tooltip and frame title, a hostile agent name escaped with them, every picker's agents in one "Through the proxy"
+  group after the listed screens', none of it on a listed screen, and the glyph's mask, its hover, and its
+  forced-colours paint
 - **ScreensScriptTest** (`dashboard/`) — the screens page's script, `screens.js`, read through `DashboardAssets`,
   checked as DashboardScriptTest checks the dashboards': links parsed as `all`, `<id>`, `<id>/<path>`, and
   `<a>+<b>`, an unknown id falling back to the proxy's tab; the hash read and kept in step with
@@ -838,7 +842,9 @@ Three support helpers also live here (not test classes themselves):
   `HX-Request` header, `no-store`, and a timeout; a 401 reloading the page and any other refusal changing nothing;
   only an entry with an `agent.` id applied, each new agent added once, each listed agent's dot set by its relay and
   an unlisted one marked down, never removed, and the tabs measured only when one is added; a new agent's screen
-  built from text, never markup, matching the page's own markup, and put after every other screen
+  built from text, never markup, matching the page's own markup, with the relay glyph (`relayGlyph`), the words, and
+  its option in each picker's group, made only where the picker has none (`addOption`), and put after every other
+  screen
 - **ActivityHtmlTest** (`dashboard/`) — the Activity view: each line's time, event, agent, path, and detail, newest
   first; problems as crit tags and take-overs as warn tags; a burst's count and first paths, its "and N more" counting
   paths rather than events; dashes for a line with no agent, and an agent not yet registered named by `agentLabel`; the
@@ -1031,7 +1037,8 @@ Three support helpers also live here (not test classes themselves):
   table per file of `DashboardAssets.FILES`, each constant as the snippet its file spells it in, built from the
   constant, so a constant renamed in Kotlin alone fails the build: for `bar.js`, the theme button's id, the live
   region's, and the theme's storage key; for `screens.js`, the page's element ids, the proxy's, the grid's, and the
-  agents' screen ids, the `HX-Request` header, and the message key that tells a frame whether its pane is shown; for
+  agents' screen ids, the `HX-Request` header, the message key that tells a frame whether its pane is shown, and the
+  relay glyph's class, the words an agent's screen is shown through, and its picker group's label; for
   `dashboard.js`, the dashboards' element ids and attributes (the status bar, the tabs, the search, the column guide,
   the scrape-now panel and buttons, the copy buttons, Log out), the search's parameters, the `HX-Request` header, the
   screens page's message key, and the scrape-now result's close button's name

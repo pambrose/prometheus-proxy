@@ -28,6 +28,7 @@ import kotlinx.html.ButtonType
 import kotlinx.html.FlowContent
 import kotlinx.html.HTML
 import kotlinx.html.InputType
+import kotlinx.html.OPTION
 import kotlinx.html.a
 import kotlinx.html.body
 import kotlinx.html.button
@@ -38,6 +39,7 @@ import kotlinx.html.input
 import kotlinx.html.li
 import kotlinx.html.main
 import kotlinx.html.nav
+import kotlinx.html.optGroup
 import kotlinx.html.option
 import kotlinx.html.section
 import kotlinx.html.select
@@ -79,6 +81,22 @@ internal object ScreensHtml {
 
   /** The route segment of the agent list, under the dashboard's base, which the page's script polls. */
   const val AGENT_LIST_SEGMENT = "agent-screens"
+
+  /**
+   * The class of the glyph that marks an agent's screen shown through the proxy, on its tab, its More menu entry, and
+   * its pane's bar, which the stylesheet draws ([ScreensCss]). `screens.js` spells it too, held to this by
+   * `DashboardScriptContractTest`.
+   */
+  const val RELAY_GLYPH_CLASS = "via"
+
+  /**
+   * What an agent's screen is shown through, in words: after its name for a screen reader, and in its tooltip and its
+   * frame's title. `screens.js` spells it too.
+   */
+  const val THROUGH_PROXY = "through the proxy"
+
+  /** The label of the group of agents' screens in each pane's picker. `screens.js` spells it too. */
+  const val THROUGH_PROXY_GROUP = "Through the proxy"
 
   /** The page's title, before the proxy's name; its bar names the product, as the login pages do. */
   private const val TITLE = "Screens"
@@ -173,13 +191,14 @@ internal object ScreensHtml {
 
   // A tab per screen, the dashboards' own (DashboardPage.tabs), each a link to its screen's id in the page, with its
   // status dot where a view's icon would be, which a visually hidden word says too. The proxy's is current until the
-  // script reads the link the page was opened with. A long name is cut, and the tooltip gives it whole.
+  // script reads the link the page was opened with. A long name is cut, and the tooltip gives it whole, with how an
+  // agent's is shown.
   private fun FlowContent.tabs(screens: List<Screen>) {
     nav("nav") {
       attributes["id"] = NAV_ID
       attributes["aria-label"] = "Screens"
       screens.forEach { screen ->
-        screenLink(screen, "screen", "page") { attributes["title"] = screen.name }
+        screenLink(screen, "screen", "page") { attributes["title"] = screen.fullName }
       }
       moreButton()
     }
@@ -187,7 +206,8 @@ internal object ScreensHtml {
 
   // A tab or a menu entry: a link to its screen's id in the page, the proxy's current, with [current] its
   // aria-current, then the screen's name and its state in a visually hidden word, which the script keeps in step with
-  // the dot.
+  // the dot. An agent's shown through the proxy has the relay glyph before its name, and the words after it, outside
+  // the name, which the More menu's search matches.
   private fun FlowContent.screenLink(
     screen: Screen,
     cssClass: String,
@@ -199,8 +219,13 @@ internal object ScreensHtml {
       attributes["data-screen"] = screen.id
       if (on) attributes["aria-current"] = current
       extra()
+      if (screen.relayed) relayGlyph()
       span("name") { +screen.name }
       +" "
+      if (screen.relayed) {
+        span("sr-only") { +THROUGH_PROXY }
+        +" "
+      }
       span("sr-only state") { +"checking" }
     }
   }
@@ -276,14 +301,15 @@ internal object ScreensHtml {
   ): String? =
     when {
       screen.id == Screen.PROXY_ID -> "$routeBase/session"
-      screen.id.startsWith(Screen.AGENT_ID_PREFIX) -> null
+      screen.relayed -> null
       else -> screen.url
     }
 
   // A screen's pane: its bar, with its name, a picker of every screen for Split, and Open in a tab, and its view,
   // holding its frame, which the script gives a src the first time the pane shows, and what it says while the screen
   // isn't answering, where the script checks it, at [probe]. An agent's, with no probe, takes its state from the agent
-  // list, and has no such notice: its page keeps showing the agent's last state, with a notice of its own.
+  // list, and has no such notice: its page keeps showing the agent's last state, with a notice of its own. An agent's
+  // shown through the proxy has the relay glyph before its name, and the words in its frame's title.
   private fun FlowContent.pane(
     screen: Screen,
     all: List<Screen>,
@@ -294,17 +320,9 @@ internal object ScreensHtml {
       attributes["data-screen"] = screen.id
       if (probe == null) attributes["data-agent"] = ""
       div("pane-bar") {
+        if (screen.relayed) relayGlyph()
         span("name") { +screen.name }
-        select {
-          attributes["aria-label"] = "Screen in this pane"
-          all.forEach { other ->
-            option {
-              value = other.id
-              if (other.id == screen.id) selected = true
-              +other.name
-            }
-          }
-        }
+        picker(screen, all)
         a(classes = "open") {
           href = start
           target = "_blank"
@@ -314,7 +332,7 @@ internal object ScreensHtml {
       }
       div("view") {
         iframe(classes = "frame") {
-          attributes["title"] = screen.name
+          attributes["title"] = screen.fullName
           attributes["data-url"] = screen.url
           attributes["data-start"] = start
           probe?.also { attributes["data-probe"] = it }
@@ -327,4 +345,43 @@ internal object ScreensHtml {
       }
     }
   }
+
+  // A pane's picker of every screen, for Split, its own selected: the listed screens, then the agents' shown through
+  // the proxy, in a group of their own, since an option can't carry the glyph.
+  private fun FlowContent.picker(
+    own: Screen,
+    all: List<Screen>,
+  ) {
+    val (agents, listed) = all.partition { it.relayed }
+    select {
+      attributes["aria-label"] = "Screen in this pane"
+      listed.forEach { other -> option { screenOption(other, own) } }
+      if (agents.isNotEmpty())
+        optGroup(THROUGH_PROXY_GROUP) { agents.forEach { other -> option { screenOption(other, own) } } }
+    }
+  }
+
+  // A picker's option for [screen], selected in [own]'s pane.
+  private fun OPTION.screenOption(
+    screen: Screen,
+    own: Screen,
+  ) {
+    value = screen.id
+    if (screen.id == own.id) selected = true
+    +screen.name
+  }
+
+  // The glyph that marks an agent's screen shown through the proxy, which the stylesheet draws; its words are said
+  // apart, so a screen reader skips it.
+  private fun FlowContent.relayGlyph() {
+    span(RELAY_GLYPH_CLASS) { attributes["aria-hidden"] = "true" }
+  }
+
+  // Whether this is an agent's screen, shown through the proxy, by its id's prefix, which no listed screen's id has.
+  private val Screen.relayed: Boolean
+    get() = id.startsWith(Screen.AGENT_ID_PREFIX)
+
+  // The screen's name, and for an agent's, how it's shown: its tab's tooltip and its frame's title.
+  private val Screen.fullName: String
+    get() = if (relayed) "$name, $THROUGH_PROXY" else name
 }
