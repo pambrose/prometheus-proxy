@@ -300,7 +300,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentHttpServiceDashboardTest** — what the HTTP service keeps for the agent's dashboard: a scrape of a path the agent
   serves recorded in its history with the body's size before and after the filter, a scrape the proxy's dashboard
   asked for marked as one and left out of the filter's counts and metrics, which Prometheus's adds to (MockK), one of a
-  path it doesn't serve not recorded, and a failure recorded with its reason; and
+  path it doesn't serve not recorded, a failure recorded with its reason, and no record built while the history isn't
+  recording (MockK); and
   the dashboard's own fetch (`fetchForDashboard`), which returns the filtered body and its size before the filter and
   counts nothing, in the scrape metrics, the filter's counts, or the history (MockK), and says why it failed
 - **AgentActivityLogTest** — the agent dashboard's activity feed: newest first and bounded, a burst of like events one
@@ -363,7 +364,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   out-of-range port, an empty path, a blank host, or a non-positive `maxSessions` or `refreshIntervalSecs` refused while
   it is on, with a `ConfigLoadException`; the login off with the username `admin` until a password is set, then logged
   masked; without one, a warning on every interface that names the agent's settings; a non-positive
-  `pathHistorySize` refused while it is on, and logged (`pathHistorySize`, `activityLogSize`); and
+  `pathHistorySize` refused while it is on, and logged (`pathHistorySize`, `activityLogSize`); a non-positive
+  `refreshIntervalSecs`, `pathHistorySize`, or `activityLogSize` refused with it off while the agent shows on the proxy,
+  and unchecked with `showOnProxy` off; and
   `agent.dashboard.trustedProxies` read from the agent's config and logged, an entry that isn't an address or a range
   refused while the dashboard is on, naming the agent's setting, and unchecked while it's off
 - **AgentClientInterceptorTest** — gRPC client interceptor that adds agent-id metadata to outbound calls
@@ -510,7 +513,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   activity feed sent as new head lines over a kept tail, a refolded head line, or whole, and cut to fit a message; a
   retry's countdown not counting as a change, a mass removal sent as a full state, a row, header, and start's settings shrunk to fit; reset needing a new full state
 - **AgentRelayTest** (`relay/`) — the agent's side of the dashboard relay, over a fake transport: `watch` sending a full
-  state, then changes on each write to the activity feed and every tick; `unwatch` stopping them; a second `watch`
+  state, then changes on each write to the activity feed and every tick, those that come while a change waits on a
+  held-up stream sending one more change, not one each; `unwatch` stopping them; a second `watch`
   starting its full state only once the first sender has stopped; a `scrape_now` answered with the agent's result, its
   refusal, a 404 with Scrape now off, or a 500 for a scrape that throws, which leaves the relay up; a failed or ended
   request stream, or an update stream the proxy ends, opened again after the pause, the run never ending, a run of

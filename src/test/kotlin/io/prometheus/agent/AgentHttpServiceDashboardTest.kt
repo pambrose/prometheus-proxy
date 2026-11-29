@@ -38,6 +38,7 @@ import io.ktor.server.routing.routing
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import io.mockk.verify
 import io.prometheus.Agent
 import io.prometheus.common.LOOPBACK_HOST
@@ -195,6 +196,26 @@ class AgentHttpServiceDashboardTest : StringSpec() {
       service.close()
 
       history.snapshot().shouldBeEmpty()
+    }
+
+    // An agent whose dashboard is off and that no proxy has asked to show pays nothing per scrape: no record is built.
+    "a scrape while the history isn't recording should build no record" {
+      val server = target()
+      try {
+        val port = server.startAndAwaitReady()
+        history = spyk(AgentScrapeHistory(historySize = 5, pathCount = { 1 }, recording = false))
+        val agent = agent()
+        agent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/metrics")
+        val service = AgentHttpService(agent)
+
+        service.fetchScrapeUrl(request()).srStatusCode shouldBe 200
+        service.close()
+
+        verify(exactly = 0) { history.record(any(), any()) }
+        history.snapshot().shouldBeEmpty()
+      } finally {
+        server.stop(0, 0)
+      }
     }
 
     "a scrape that failed should be recorded with the agent's reason" {

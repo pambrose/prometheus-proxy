@@ -45,6 +45,7 @@ import kotlinx.coroutines.channels.consume
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -169,7 +170,9 @@ internal class AgentRelay(
   private suspend fun send(outbox: SendChannel<DashboardUpdate>) {
     val differ = RelayDiffer(agentId())
     differ.full(snapshot()).forEach { outbox.send(it) }
-    merge(changes.spaced(FEED_SPACING_MILLIS.milliseconds), ticks()).collect {
+    // Conflated, which merge's own buffer fuses with: a write or a tick that comes while a change waits on the stream
+    // needs one more change after it, so at most one waits, rather than merge's 64.
+    merge(changes.spaced(FEED_SPACING_MILLIS.milliseconds), ticks()).conflate().collect {
       differ.changes(snapshot()).forEach { outbox.send(it) }
     }
   }

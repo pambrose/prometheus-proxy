@@ -414,12 +414,15 @@ class AgentOptions internal constructor(
           allowedHosts = allowedHosts,
           framingEnabled = framingEnabled,
           trustedProxies = trustedProxies,
+          // A proxy's view of the dashboard is sent at its refresh interval.
+          relayed = showOnProxy,
         ),
         logger,
       )
       // At 0 no path would keep a scrape, so every path's history strip and Recent scrapes would stay empty, and the
-      // activity feed would keep no line.
-      if (dashboardEnabled) {
+      // activity feed would keep no line; a negative size can't even build a path's ring, which would fail its scrapes
+      // once recording. The agent keeps both for a proxy's view of its dashboard too.
+      if (dashboardEnabled || showOnProxy) {
         logger.requirePositive("dashboard.pathHistorySize", pathHistorySize)
         logger.requirePositive("dashboard.activityLogSize", activityLogSize)
       }

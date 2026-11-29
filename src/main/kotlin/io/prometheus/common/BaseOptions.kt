@@ -595,6 +595,9 @@ abstract class BaseOptions protected constructor(
 
   /**
    * What `<role>.dashboard` holds that both roles resolve alike: its listener, its sessions, and its login.
+   *
+   * @param relayed whether the role's state is sent elsewhere at the dashboard's refresh interval though the dashboard
+   *   is off: an agent a proxy may show on its screens page (`agent.dashboard.showOnProxy`)
    */
   internal class DashboardConfig(
     val enabled: Boolean,
@@ -608,6 +611,7 @@ abstract class BaseOptions protected constructor(
     val allowedHosts: List<String>,
     val framingEnabled: Boolean,
     val trustedProxies: List<String>,
+    val relayed: Boolean = false,
   )
 
   /**
@@ -631,13 +635,16 @@ abstract class BaseOptions protected constructor(
     dashboardUsername = DASHBOARD_USERNAME.getEnv(dashboard.username)
     dashboardPassword = DASHBOARD_PASSWORD.getEnv(dashboard.password)
 
+    // The push loop, and an agent's relay to a proxy, wait this long between pushes; a wait of 0 returns at once,
+    // spinning a thread.
+    if (dashboardEnabled || dashboard.relayed)
+      log.requirePositive("dashboard.refreshIntervalSecs", dashboard.refreshIntervalSecs)
+
     if (!dashboardEnabled)
       return
     require(dashboardPath.isNotEmpty()) { "dashboardPath is empty" }
     require(dashboardHost.isNotBlank()) { "dashboardHost is blank" }
     log.requirePositive("dashboard.maxSessions", dashboard.maxSessions)
-    // The push loop waits this long between pushes; a wait of 0 returns at once, spinning a thread.
-    log.requirePositive("dashboard.refreshIntervalSecs", dashboard.refreshIntervalSecs)
     log.info { "dashboardHost: $dashboardHost, dashboardPort: $dashboardPort, dashboardPath: $dashboardPath" }
     validateDashboardLogin(role)
     logDashboardExposure(role, dashboard.allowedHosts, log)

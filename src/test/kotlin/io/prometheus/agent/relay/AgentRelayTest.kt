@@ -28,6 +28,7 @@ import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -83,10 +84,12 @@ import kotlin.time.Duration.Companion.seconds
  */
 class AgentRelayTest : StringSpec() {
   // The first attempts' request streams are [scripted], one each; every later one reads [requests]. The first
-  // [writesEnded] update streams end, as the proxy answers, after their first update.
+  // [writesEnded] update streams end, as the proxy answers, after their first update. With [hold], the update stream
+  // takes nothing after a full state's end until it completes.
   private class FakeTransport(
     private val scripted: List<Flow<DashboardRequest>> = emptyList(),
     private val writesEnded: Int = 0,
+    private val hold: CompletableDeferred<Unit>? = null,
   ) : RelayTransport {
     val requests = Channel<DashboardRequest>(UNLIMITED)
     val written = Channel<DashboardUpdate>(UNLIMITED)
@@ -106,7 +109,10 @@ class AgentRelayTest : StringSpec() {
       if (writes.incrementAndFetch() <= writesEnded)
         written.send(updates.first())
       else
-        updates.collect { written.send(it) }
+        updates.collect {
+          written.send(it)
+          if (it.hasEnd()) hold?.await()
+        }
     }
   }
 
@@ -257,18 +263,46 @@ class AgentRelayTest : StringSpec() {
 
     "unwatch should stop the updates" {
       val transport = FakeTransport()
-      withRelay(transport, tick = 30.milliseconds) {
+      val calls = AtomicInt(0)
+      val snapshots: suspend () -> AgentSnapshot = { agentSnapshot().also { calls.incrementAndFetch() } }
+      withRelay(transport, snapshot = snapshots, tick = 30.milliseconds) {
         transport.requests.send(watch)
         transport.fullState()
         transport.next().hasChange().shouldBeTrue()
 
         transport.requests.send(unwatch)
-        // What the sender had in flight as it stopped.
-        delay(150.milliseconds)
+        // Stopped once no snapshot is taken for a few ticks, where a running sender takes one each; then what it had in
+        // flight as it stopped is dropped.
+        var seen = calls.load()
+        do {
+          val before = seen
+          delay(100.milliseconds)
+          seen = calls.load()
+        } while (seen != before)
         transport.waiting()
 
         delay(120.milliseconds)
+        calls.load() shouldBe seen
         transport.waiting().shouldBeEmpty()
+      }
+    }
+
+    // A tick or a feed write that comes while one change waits to be sent needs one more change after it, not one each.
+    "ticks that come while the update stream is held up should send one more change, not one each" {
+      val gate = CompletableDeferred<Unit>()
+      val transport = FakeTransport(hold = gate)
+      val calls = AtomicInt(0)
+      val snapshots: suspend () -> AgentSnapshot = { agentSnapshot().also { calls.incrementAndFetch() } }
+      withRelay(transport, snapshot = snapshots, tick = 10.milliseconds) {
+        transport.requests.send(watch)
+        transport.fullState()
+        // About 50 ticks while the sender waits on the held stream.
+        delay(500.milliseconds)
+        val held = calls.load()
+
+        gate.complete(Unit)
+        delay(50.milliseconds)
+        (calls.load() - held) shouldBeLessThan 20
       }
     }
 
