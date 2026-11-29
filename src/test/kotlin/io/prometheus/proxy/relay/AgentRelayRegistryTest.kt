@@ -321,7 +321,7 @@ class AgentRelayRegistryTest : StringSpec() {
       }
     }
 
-    "applying a state should emit the launch on changes, and the launch be named" {
+    "applying a state should emit the launch on changes, and name the launch" {
       val r = registry().apply { register("1", "L1", "a", "") }
       r.viewers(mapOf("L1" to 1))
       val g = r.openUpdates("1")
@@ -513,16 +513,34 @@ class AgentRelayRegistryTest : StringSpec() {
       r.register("a", "A-LAUNCH", "n", "team-a")
       r.removed("a")
       clock.at += 6.minutes
-      (0..AgentRelayRegistry.MAX_TOMBSTONES_PER_IDENTITY + 100).forEach {
+      (0..AgentRelayRegistry.MAX_TOMBSTONES_PER_IDENTITY + AgentRelayRegistry.MAX_DISCONNECTED).forEach {
         r.register("b$it", "B$it", "n", "team-b")
         r.removed("b$it")
       }
       clock.at += 5.minutes
       r.page("A-LAUNCH").shouldBeNull()
-      // Past KEEP the entry is swept to a tombstone, which still holds the launch.
+      // The cap of 100 pushed the entry out, and its tombstone still holds the launch.
       r.register("x", "A-LAUNCH", "n", "team-b").shouldBeFalse()
       // B's quota dropped its oldest tombstones, so its first launch is free to anyone.
       r.register("y", "B0", "n", "team-c").shouldBeTrue()
+    }
+
+    "a request stream without an update stream should not be a relay, and a Scrape now be refused" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      r.openRequests("1")
+      r.isRelayed("L1").shouldBeFalse()
+      r.scrapeNow("L1", "/p", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
+        HttpStatusCode.ServiceUnavailable
+    }
+
+    "an old update stream ending while current should leave the relay up once a new one opens" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      r.openRequests("1")
+      val g1 = r.openUpdates("1")
+      r.openRequests("1")
+      r.updatesEnded("1", g1)
+      r.openUpdates("1")
+      r.isRelayed("L1").shouldBeTrue()
     }
   }
 }

@@ -499,7 +499,7 @@ internal class AgentRelayRegistry(
     val entry = byLaunch[launch]
     val requests = entry?.requests
     val agentId = entry?.agentId
-    if (agentId == null || requests == null || !entry.relayUp) return 0L to unavailable()
+    if (agentId == null || requests == null || !entry.relayUp) return 0L to unavailable(entry?.connected == true)
     if (pending.values.count { it.agentId == agentId } >= MAX_PENDING) return 0L to tooMany()
     val id = ++lastRequestId
     val request =
@@ -525,7 +525,11 @@ internal class AgentRelayRegistry(
   private fun tooMany() =
     ScrapeNowResult.Refused(HttpStatusCode.TooManyRequests, "The agent has too many requests waiting")
 
-  private fun unavailable() = ScrapeNowResult.Refused(HttpStatusCode.ServiceUnavailable, "The agent isn't connected")
+  private fun unavailable(connected: Boolean = false) =
+    ScrapeNowResult.Refused(
+      HttpStatusCode.ServiceUnavailable,
+      if (connected) "The agent's dashboard relay is down" else "The agent isn't connected",
+    )
 
   // Drops what has been kept too long: disconnected entries nobody has watched for KEEP, and the oldest past the cap.
   private fun sweep(fx: Effects) {
