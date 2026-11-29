@@ -47,6 +47,7 @@ import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADE
 import io.prometheus.proxy.dashboard.Screen.Companion.AGENT_ID_PREFIX
 import io.prometheus.proxy.dashboard.Screen.Companion.ALL_ID
 import io.prometheus.proxy.dashboard.Screen.Companion.PROXY_ID
+import io.prometheus.proxy.dashboard.ScreensHtml
 import io.prometheus.proxy.dashboard.ScreensHtml.HANDOFF_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.MENU_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.MORE_ID
@@ -87,6 +88,9 @@ class DashboardScriptContractTest : StringSpec() {
           "text === '$ALL_ID'",
           "? '$ALL_ID' :",
           "var AGENT_ID_PREFIX = '$AGENT_ID_PREFIX';",
+          "var RELAYED_WORDS = '${ScreensHtml.THROUGH_PROXY}';",
+          "var RELAYED_GROUP = '${ScreensHtml.THROUGH_PROXY_GROUP}';",
+          "element('span', '${ScreensHtml.RELAY_GLYPH_CLASS}')",
           "{ '$HX_REQUEST_HEADER': 'true' }",
           "$SCREENS_SHOWN:",
         ),

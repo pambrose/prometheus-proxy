@@ -107,7 +107,7 @@ class ScreensScriptTest : StringSpec() {
       body("setSrc") shouldContain "frame.src = url;"
       listOf(".append(", ".prepend(", "replaceChild", ".before(", ".after(", "removeChild", ".remove()")
         .filter { it in js } shouldBe emptyList()
-      val outsideAdding = listOf("addScreen", "newPane", "newLink").fold(js) { rest, name ->
+      val outsideAdding = listOf("addScreen", "newPane", "newLink", "addOption").fold(js) { rest, name ->
         rest.replace(body(name), "")
       }
       listOf("appendChild", "insertBefore").filter { it in outsideAdding } shouldBe emptyList()

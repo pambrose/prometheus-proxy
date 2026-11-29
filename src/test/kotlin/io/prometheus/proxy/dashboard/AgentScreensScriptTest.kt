@@ -145,12 +145,40 @@ class AgentScreensScriptTest : StringSpec() {
       }
       listOf("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment")
         .filter { it in js } shouldBe emptyList()
-      body("newLink") shouldContain "link.appendChild(element('span', 'name', name));"
-      body("newPane").apply {
-        this shouldContain "bar.appendChild(element('span', 'name', name));"
-        this shouldContain "frame.setAttribute('title', name);"
+      body("newLink").apply {
+        this shouldContain "link.appendChild(relayGlyph());"
+        this shouldContain "link.appendChild(element('span', 'name', name));"
+        this shouldContain "link.appendChild(element('span', 'sr-only', RELAYED_WORDS));"
+        // The glyph, the name, the words after it, outside the name the search matches, then the state.
+        indexOf("relayGlyph()") shouldBeLessThan indexOf("'name'")
+        indexOf("'name'") shouldBeLessThan indexOf("RELAYED_WORDS")
+        indexOf("RELAYED_WORDS") shouldBeLessThan indexOf("'sr-only state'")
       }
-      body("addScreen") shouldContain "tab.setAttribute('title', name);"
+      body("relayGlyph").apply {
+        this shouldContain "element('span', 'via')"
+        this shouldContain "setAttribute('aria-hidden', 'true')"
+      }
+      body("newPane").apply {
+        this shouldContain "bar.appendChild(relayGlyph());"
+        this shouldContain "bar.appendChild(element('span', 'name', name));"
+        this shouldContain "frame.setAttribute('title', name + ', ' + RELAYED_WORDS);"
+        this shouldContain "addOption(picker, other, nameOf(other))"
+        this shouldNotContain "picker.appendChild(newOption("
+      }
+      body("addScreen") shouldContain "tab.setAttribute('title', name + ', ' + RELAYED_WORDS);"
+    }
+
+    // An agent's option goes in its picker's group of agents, after the listed screens' options, the group made only
+    // where the picker has none, as one the page rendered with its agents, so no picker gets a second.
+    "an agent's option should go in its picker's group, made once" {
+      body("addOption").apply {
+        this shouldContain "id.indexOf(AGENT_ID_PREFIX) !== 0"
+        this shouldContain "picker.querySelector('optgroup')"
+        this shouldContain "element('optgroup')"
+        this shouldContain "setAttribute('label', RELAYED_GROUP)"
+        this shouldContain "newOption(id, name)"
+        indexOf("querySelector('optgroup')") shouldBeLessThan indexOf("element('optgroup')")
+      }
     }
 
     // As the page renders an agent's screen (ScreensHtml): a pane with data-agent, no probe, and no down notice; a
@@ -166,7 +194,17 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldNotContain ".src"
       }
       page shouldContain """<section class="pane" data-screen="agent.LaunchA" data-agent="">"""
-      listOf("Screen in this pane", "Open in a tab ↗", "sr-only state", "checking", "pane-bar", "_blank", "noopener")
+      listOf(
+        "Screen in this pane",
+        "Open in a tab ↗",
+        "sr-only state",
+        "checking",
+        "pane-bar",
+        "_blank",
+        "noopener",
+        "Through the proxy",
+        "aria-hidden",
+      )
         .filterNot { it in js && it in page } shouldBe emptyList()
       body("addScreen") shouldContain "var tab = newLink(id, name, 'screen');"
       body("addScreen") shouldContain "var item = newLink(id, name, 'entry');"
@@ -180,7 +218,7 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldContain "stage.appendChild(pane);"
         this shouldContain "nav.insertBefore(tab, more);"
         this shouldContain "menu.querySelector('.entries').appendChild(element('li')).appendChild(item);"
-        this shouldContain "picker.appendChild(newOption(id, name));"
+        this shouldContain "addOption(picker, id, name);"
         this shouldContain "pane.querySelector('select').value = id;"
         this shouldContain "ids.push(id);"
         this shouldContain "panes[id] = pane;"
