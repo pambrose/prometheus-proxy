@@ -1,0 +1,167 @@
+/*
+ * Copyright © 2026 Paul Ambrose
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:Suppress("UndocumentedPublicClass", "UndocumentedPublicFunction")
+
+package io.prometheus.proxy.relay
+
+import com.google.protobuf.Empty
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.inspectors.forAll
+import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.longs.shouldBeGreaterThan
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.prometheus.agent.relay.RelayCodec
+import io.prometheus.agent.relay.RelayDiffer
+import io.prometheus.grpc.DashboardUpdate
+import io.prometheus.grpc.dashboardUpdate
+import io.prometheus.grpc.relayActivityChange
+import io.prometheus.grpc.relayChange
+import io.prometheus.grpc.relayPaths
+import io.prometheus.grpc.relayStart
+import kotlin.time.Duration.Companion.seconds
+
+class RelayCopyTest : StringSpec() {
+  private fun views(vararg names: String) = names.map { relayView(it) }
+
+  private fun RelayCopy.feed(
+    updates: List<DashboardUpdate>,
+    clock: UpdateClock? = null,
+  ) = updates.forAll {
+    clock?.see(it)
+    apply(it).shouldBeTrue()
+  }
+
+  init {
+    "the copy should show nothing until a full state ends, then the whole of it" {
+      val copy = RelayCopy(RelayCut(1_000), 100)
+      val updates = RelayDiffer("a1", maxMessageBytes = 4_096).full(relaySnapshot(views("a", "b", "c")))
+      updates.dropLast(1).forAll { copy.apply(it).shouldBeTrue() }
+      copy.snapshot.shouldBeNull()
+      copy.apply(updates.last()).shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly listOf("a", "b", "c")
+    }
+
+    "changes should replace, add, and remove paths, and bump the version" {
+      val differ = RelayDiffer("a1")
+      val copy = RelayCopy(RelayCut(1_000), 100)
+      copy.feed(differ.full(relaySnapshot(views("a", "b", "c"))))
+      val before = copy.version
+      before shouldBeGreaterThan 0L
+      val next = listOf(relayView("a", url = "http://other/m"), relayView("c"), relayView("d"))
+      copy.feed(differ.changes(relaySnapshot(next)))
+      val held = copy.snapshot.shouldNotBeNull()
+      held.paths.map { it.path } shouldContainExactly listOf("a", "c", "d")
+      held.paths.first().url shouldBe "http://other/m"
+      copy.version shouldBeGreaterThan before
+    }
+
+    "an activity change should replace the head over a kept tail" {
+      val differ = RelayDiffer("a1")
+      val copy = RelayCopy(RelayCut(1_000), 100)
+      copy.feed(differ.full(relaySnapshot(activity = relayActivity(2))))
+      copy.feed(differ.changes(relaySnapshot(activity = relayActivity(3))))
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e3", "e2", "e1")
+    }
+
+    "a change before any start should be refused" {
+      RelayCopy(RelayCut(100), 10).apply(dashboardUpdate { change = relayChange { } }).shouldBeFalse()
+    }
+
+    "paths, and an end, before any start should be refused" {
+      RelayCopy(RelayCut(100), 10).apply(dashboardUpdate { paths = relayPaths { } }).shouldBeFalse()
+      RelayCopy(RelayCut(100), 10).apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeFalse()
+    }
+
+    "a change during an unfinished full state should be refused" {
+      val copy = RelayCopy(RelayCut(100), 10)
+      copy.apply(dashboardUpdate { start = relayStart { header = RelayCodec.header(relaySnapshot()) } }).shouldBeTrue()
+      copy.apply(dashboardUpdate { change = relayChange { } }).shouldBeFalse()
+    }
+
+    "a message past the limit should be refused" {
+      val big = dashboardUpdate {
+        start =
+        relayStart {
+          header = RelayCodec.header(relaySnapshot())
+          activityChangeCount = 1
+        }
+      }
+      RelayCopy(RelayCut(100), 10).apply(big).shouldBeTrue()
+      val huge =
+        dashboardUpdate {
+          agentId = "x".repeat(RelayCodec.MAX_MESSAGE_BYTES + 1)
+        }
+      RelayCopy(RelayCut(100), 10).apply(huge).shouldBeFalse()
+    }
+
+    "paths past maxPaths should be dropped" {
+      val copy = RelayCopy(RelayCut(1_000), maxPaths = 2)
+      copy.feed(RelayDiffer("a1").full(relaySnapshot(views("a", "b", "c", "d", "e"))))
+      copy.snapshot.shouldNotBeNull().paths.size shouldBe 2
+    }
+
+    "an agent's 20,000 paths should all be held" {
+      val copy = RelayCopy(RelayCut(1_000), maxPaths = 20_000)
+      copy.feed(RelayDiffer("a1").full(relaySnapshot((1..20_000).map { relayView("p$it", history = 5) })))
+      copy.snapshot.shouldNotBeNull().paths.size shouldBe 20_000
+    }
+
+    "a feed change past the held feed should be refused" {
+      val differ = RelayDiffer("a1")
+      val copy = RelayCopy(RelayCut(1_000), 100)
+      copy.feed(differ.full(relaySnapshot(activity = relayActivity(2))))
+      val bad =
+        dashboardUpdate {
+          change =
+            relayChange {
+              header = RelayCodec.header(relaySnapshot())
+              activity = relayActivityChange { tailFrom = 3 }
+            }
+        }
+      copy.apply(bad).shouldBeFalse()
+      val ok =
+        dashboardUpdate {
+          change =
+            relayChange {
+              header = RelayCodec.header(relaySnapshot())
+              activity = relayActivityChange { tailFrom = 2 }
+            }
+        }
+      copy.apply(ok).shouldBeTrue()
+    }
+
+    "strings should be cut to maxFieldLength" {
+      val copy = RelayCopy(RelayCut(64), 10)
+      copy.feed(RelayDiffer("a1").full(relaySnapshot(agentName = "n".repeat(5_000))))
+      copy.snapshot.shouldNotBeNull().agentName.length shouldBe 64
+    }
+
+    "agent times should be shifted by the clock skew" {
+      val clock = UpdateClock(skewMillis = 10_000L)
+      val copy = RelayCopy(RelayCut(1_000), 10, clock)
+      val sent = relaySnapshot(views("a").map { it.copy(history = listOf(relayScrape())) })
+      copy.feed(RelayDiffer("a1").full(sent), clock)
+      val held = copy.snapshot.shouldNotBeNull()
+      held.paths.single().history.single().at shouldBe relayAt + 10.seconds
+      held.connection.since shouldBe relayAt + 10.seconds
+    }
+  }
+}

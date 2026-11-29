@@ -838,8 +838,16 @@ Three support helpers also live here (not test classes themselves):
   (`goneAgentName`), its newest activity line's or scrape's, and none for a connected agent; and `collect`, from a proxy
   built but never started, reading them from the path history and the activity log's lines with their change count,
   and the eviction delay only while the stale-agent check runs
+- **RelayDecoderTest** (`relay/`) — the proxy's decoding of an agent's relayed state: a snapshot coming back as sent
+  but for its retry marks, a path row with an empty, long, or refused character dropped, unknown states and kinds given
+  neutral values, URLs redacted again, history, feed, settings, and lists capped, a scrape summary's optional filtered
+  size, and an agent's times shifted without wrapping
+- **RelayCopyTest** (`relay/`) — the proxy's copy of an agent's state: nothing shown until a full state ends, changes
+  replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit, or with
+  a feed tail past the held feed, paths past `maxPaths` dropped (20,000 held), strings cut, and times shifted by the
+  clock skew
 
-Two support helpers also live here (not test classes themselves):
+Three support helpers also live here (not test classes themselves):
 
 - **ProxyServiceMessages** — what an agent sends `ProxyServiceImpl`, for the specs that call its RPCs directly:
   `resultFrom`, `chunkedHeaderFrom`, `chunkFor`, `transferFrom` (a header, one chunk, and a summary), and
@@ -850,6 +858,8 @@ Two support helpers also live here (not test classes themselves):
   `iconLinks` (a Prometheus and a Grafana link shown as icons), and `renderFullPage` for the page a GET serves, shared
   by every spec in `dashboard/` but `ProxySettingsTest`, and by `PathHistoryTest` and `ProxyWebDashboardTest`, so a
   test names only the field it is about
+- **RelayTestSupport** (`relay/`) — snapshot, path, discovery, settings, and activity builders for the relay specs,
+  `withoutRetryMarks()`, and `UpdateClock`, a clock that reads the next update's send time (plus a set skew)
 
 ### Unit Tests — Common (`common/`)
 
