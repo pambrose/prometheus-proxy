@@ -195,6 +195,16 @@ class ScrapeTracingTest : StringSpec() {
       }
     }
 
+    // The dashboard relay's streams last as long as the connection, and its updates are as frequent as a dashboard's.
+    "the dashboard relay's streams should never be sampled" {
+      ScrapeTracing.DASHBOARD_REQUESTS_METHOD shouldBe "readDashboardRequestsFromProxy"
+      ScrapeTracing.DASHBOARD_UPDATES_METHOD shouldBe "writeDashboardUpdatesToProxy"
+      scrapeTracing(1.0).use { tracing ->
+        tracing.rpcSampler.trySample(call(ScrapeTracing.DASHBOARD_REQUESTS_METHOD)) shouldBe false
+        tracing.rpcSampler.trySample(call(ScrapeTracing.DASHBOARD_UPDATES_METHOD)) shouldBe false
+      }
+    }
+
     // Brave's server handler keeps the sampling decision a call's trace headers carry, and consults the sampler only
     // when they carry none, so a caller that marked every call sampled, or debug, made the proxy trace every one,
     // heartbeats included, whatever its sample rate. The proxy decides each call it serves itself, and still joins the

@@ -496,6 +496,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   a quoted name judged by its name, blanks before it in the braces or not; and why a filter lets a scrape through
   unfiltered, told once per cause, its warning showing the target's content type cut and escaped, and a dashboard's
   preview that it lets through leaving no trace
+- **RelayCodecTest** (`relay/`) — the encoder of the agent's dashboard relay: the header's agent-level parts and its
+  absent discovery, a path's registration failure with its remaining retry (-1 for none), filter, and history, enums as
+  their names, an unset time as 0, and a scrape summary's absent filtered size
 
 Three support helpers also live here (not test classes themselves):
 
