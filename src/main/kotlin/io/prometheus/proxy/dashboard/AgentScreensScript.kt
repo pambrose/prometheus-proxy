@@ -39,9 +39,8 @@ internal object AgentScreensScript {
     function refreshAgents() {
       if (!agentList || refreshing) return;
       refreshing = true;
-      var signal = window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(PROBE_TIMEOUT_MILLIS) : undefined;
       fetch(agentList, {
-        cache: 'no-store', credentials: 'same-origin', headers: { '$HX_REQUEST_HEADER': 'true' }, signal: signal
+        cache: 'no-store', credentials: 'same-origin', headers: { '$HX_REQUEST_HEADER': 'true' }, signal: probeSignal()
       })
         .then(function (response) {
           if (response.status === 401) location.reload();

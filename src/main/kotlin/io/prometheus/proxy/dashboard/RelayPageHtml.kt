@@ -18,34 +18,23 @@ package io.prometheus.proxy.dashboard
 
 import io.prometheus.agent.dashboard.AgentActivityHtml
 import io.prometheus.agent.dashboard.AgentDashboardHtml
-import io.prometheus.agent.dashboard.AgentDashboardHtml.relayNoticeInner
 import io.prometheus.agent.dashboard.AgentLayout
 import io.prometheus.agent.dashboard.AgentPathListHtml
 import io.prometheus.agent.dashboard.RelayChrome
-import io.prometheus.common.dashboard.DashboardLogo.brand
 import io.prometheus.common.dashboard.DashboardPage.STATUS_ID
 import io.prometheus.common.dashboard.DashboardPage.TITLE_ATTR
 import io.prometheus.common.dashboard.DashboardPage.VIEW_ATTR
-import io.prometheus.common.dashboard.DashboardPage.announcer
-import io.prometheus.common.dashboard.DashboardPage.barEnd
-import io.prometheus.common.dashboard.DashboardPage.barTail
 import io.prometheus.common.dashboard.DashboardPage.connectionIndicator
-import io.prometheus.common.dashboard.DashboardPage.dashboardHead
 import io.prometheus.common.dashboard.DashboardPage.renderFilters
 import io.prometheus.common.dashboard.DashboardPage.scrapeResultPanel
-import io.prometheus.common.dashboard.DashboardPage.tabs
 import io.prometheus.common.dashboard.SettingsHtml.SETTINGS_ID
 import kotlinx.html.FlowContent
 import kotlinx.html.HTML
 import kotlinx.html.SPAN
-import kotlinx.html.body
 import kotlinx.html.div
-import kotlinx.html.head
 import kotlinx.html.main
-import kotlinx.html.script
 import kotlinx.html.span
 import kotlinx.html.stream.createHTML
-import kotlinx.html.unsafe
 import io.prometheus.agent.dashboard.AgentView as AgentPageView
 
 /**
@@ -87,22 +76,17 @@ internal object RelayPageHtml {
     homeBase: String,
     scrapeNow: Boolean,
   ) {
-    attributes["lang"] = "en"
-    head { dashboardHead(relay.title, homeBase) }
-    body {
-      attributes["hx-ws:connect"] = "$relayBase/events"
-      div("bar") {
-        brand(relay.title)
-        tabs(AgentLayout.entries, view.layout, relayBase)
-        barTail {
-          span("bar-right") { emptyStatus(relay.title, oob = false) }
-          barEnd(loginEnabled, homeBase)
-        }
-      }
-      announcer()
-      div { relayNoticeInner(relay, oob = false) }
-      emptyRegions(view, relayBase, scrapeNow)
-      script { unsafe { raw(AgentDashboardHtml.RELAY_SCRIPT) } }
+    with(AgentDashboardHtml) {
+      pageShell(
+        name = relay.title,
+        title = relay.title,
+        layout = view.layout,
+        routeBase = relayBase,
+        loginEnabled = loginEnabled,
+        homeBase = homeBase,
+        relay = relay,
+        status = { emptyStatus(relay.title, oob = false) },
+      ) { emptyRegions(view, relayBase, scrapeNow) }
     }
   }
 

@@ -16,11 +16,14 @@
 
 package io.prometheus.proxy.relay
 
+import com.google.common.math.LongMath
+import io.prometheus.agent.AgentActivityEntry
 import io.prometheus.agent.dashboard.AgentPathView
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.grpc.DashboardUpdate
+import io.prometheus.grpc.RelayActivityChange
 import io.prometheus.grpc.RelayActivityEntry
 import io.prometheus.grpc.RelayChange
 import io.prometheus.grpc.RelayHeader
@@ -28,6 +31,8 @@ import io.prometheus.grpc.RelayPath
 import io.prometheus.grpc.RelayPaths
 import io.prometheus.grpc.RelayStart
 import kotlin.time.Clock
+import java.util.TreeMap
+import kotlin.time.Instant
 
 /**
  * The proxy's copy of one agent's dashboard state, built from the [DashboardUpdate]s it relays: a full state (`start`,
@@ -35,9 +40,8 @@ import kotlin.time.Clock
  * the rows in what the activity feed and the settings leave of [maxBytes], each counted at the size it was received
  * at. A row past either is dropped, and the copy says it's [truncated], rather than the stream ended, which would have
  * the agent send its whole state again, and again. The feed, which the agent's changes index, is held whole, within its
- * own caps: [RelayLimits.FEED] entries, each naming at most [RelayLimits.ENTRY_PATHS] paths. Not thread safe for
- * writes: the one task reading the agent's stream applies updates; [snapshot], [truncated], and [version] are safe to
- * read from another thread.
+ * own caps: [RelayLimits.FEED] entries, each naming at most [RelayLimits.ENTRY_PATHS] paths. Not thread safe: its
+ * owner, [AgentRelayRegistry], reads and writes it under its lock.
  *
  * @param maxPaths the most paths held, `proxy.internal.maxPathsPerAgent`, where 0 is unlimited
  * @param clock the proxy's clock, which the agent's send time is compared to for the skew between them
@@ -61,7 +65,8 @@ internal class RelayCopy(
     var changeCount: Long,
     val rowCut: RelayCut,
   ) {
-    val paths = HashMap<String, AgentPathView>()
+    // By path, as the snapshot lists them, so the snapshot's sort finds them in order, a single pass.
+    val paths = TreeMap<String, AgentPathView>()
     private val rowBytes = HashMap<String, Int>()
     private var pathBytes = 0L
 
@@ -73,8 +78,12 @@ internal class RelayCopy(
       set(value) {
         field = value
         feedBytes = bytesOf(value)
+        shownActivity = null
       }
     private var feedBytes = bytesOf(activity)
+
+    // The feed as the snapshot shows it, decoded once for each feed held rather than on every change.
+    var shownActivity: List<AgentActivityEntry>? = null
 
     // Holds [view], of [size] bytes as received, when there's room for it, and otherwise lets go of the row it would
     // replace, which no longer shows the agent's state.
@@ -108,47 +117,39 @@ internal class RelayCopy(
   private var building: State? = null
   private var current: State? = null
 
-  /** What the copy shows: null until a full state ends. */
-  @Volatile
+  /** What the copy shows: null until a full state ends, and a new one on every change it shows. */
   var snapshot: AgentSnapshot? = null
     private set
 
+  /** When [snapshot] last changed, by the proxy's clock. */
+  var stateAt: Instant? = null
+    private set
+
   /** Whether the copy shows only part of the agent's state: a row was dropped, past [maxPaths] or [maxBytes]. */
-  @Volatile
   var truncated: Boolean = false
     private set
 
-  /** Bumped on every visible change. */
-  @Volatile
-  var version: Long = 0L
-    private set
-
   /** Applies [update]; false when it is invalid, and the stream should end. Never throws on a hostile update. */
-  fun apply(update: DashboardUpdate): Boolean =
-    when {
-      update.serializedSize > RelayCodec.MAX_MESSAGE_BYTES -> {
-        false
-      }
+  fun apply(update: DashboardUpdate): Boolean {
+    if (update.serializedSize > RelayCodec.MAX_MESSAGE_BYTES) return false
+    return when (update.updateOneOfCase) {
+      DashboardUpdate.UpdateOneOfCase.START -> start(update.start)
 
-      else -> {
-        when (update.updateOneOfCase) {
-          DashboardUpdate.UpdateOneOfCase.START -> start(update.start)
+      DashboardUpdate.UpdateOneOfCase.PATHS -> paths(update.paths)
 
-          DashboardUpdate.UpdateOneOfCase.PATHS -> paths(update.paths)
+      DashboardUpdate.UpdateOneOfCase.END -> end()
 
-          DashboardUpdate.UpdateOneOfCase.END -> end()
+      DashboardUpdate.UpdateOneOfCase.CHANGE -> change(update.change)
 
-          DashboardUpdate.UpdateOneOfCase.CHANGE -> change(update.change)
-
-          // A reply to a Scrape now, or no update, which others read.
-          else -> true
-        }
-      }
+      // A reply to a Scrape now, or no update, which others read.
+      else -> true
     }
+  }
 
+  // The skew from the agent's send time, saturated, so a hostile time can't wrap it around to the other end.
   private fun skewOf(header: RelayHeader): RelayCut {
     val sent = header.sentAtMillis
-    return cut.withSkew(if (sent == 0L) 0L else clock.now().toEpochMilliseconds() - sent)
+    return cut.withSkew(if (sent == 0L) 0L else LongMath.saturatedSubtract(clock.now().toEpochMilliseconds(), sent))
   }
 
   private fun start(start: RelayStart): Boolean {
@@ -188,18 +189,36 @@ internal class RelayCopy(
     // A change needs a finished full state, and a feed tail that exists.
     if (state == null || building != null) return false
     if (feed != null && feed.tailFrom > state.activity.size) return false
-    val rowCut = skewOf(change.header)
-    state.header = RelayDecoder.headerOf(change.header, rowCut)
-    if (feed != null) {
-      val head = RelayDecoder.heldActivityOf(feed.headList, rowCut)
-      val tail = if (feed.tailFrom >= 0) state.activity.drop(feed.tailFrom) else emptyList()
-      state.activity = (head + tail).take(RelayLimits.FEED)
-      state.changeCount = feed.changeCount
-    }
+    val rowCut = takeHeader(state, change)
+    feed?.also { takeFeed(state, it, rowCut) }
     change.removedPathsList.forEach { state.remove(it) }
     put(state, change.pathsList, rowCut)
     publish(state)
     return true
+  }
+
+  // Holds the change's header, and returns the cut its rows are shifted with. A change without a header keeps the last
+  // one, and the full state's skew, rather than blanking the agent's name and connection.
+  private fun takeHeader(
+    state: State,
+    change: RelayChange,
+  ): RelayCut {
+    if (!change.hasHeader()) return state.rowCut
+    val rowCut = skewOf(change.header)
+    state.header = RelayDecoder.headerOf(change.header, rowCut)
+    return rowCut
+  }
+
+  // Holds the feed's new head lines over the tail of the one held that [feed] keeps, if any.
+  private fun takeFeed(
+    state: State,
+    feed: RelayActivityChange,
+    rowCut: RelayCut,
+  ) {
+    val head = RelayDecoder.heldActivityOf(feed.headList, rowCut)
+    val tail = if (feed.tailFrom >= 0) state.activity.drop(feed.tailFrom) else emptyList()
+    state.activity = (head + tail).take(RelayLimits.FEED)
+    state.changeCount = feed.changeCount
   }
 
   // Holds each row there's room for, with at most the header's history size of its scrapes.
@@ -215,17 +234,12 @@ internal class RelayCopy(
   }
 
   private fun publish(state: State) {
-    snapshot =
-      RelayDecoder.snapshotOf(
-        state.header,
-        state.paths.values,
-        state.settings,
-        // Already cut and shifted when held.
-        RelayDecoder.activityOf(state.activity, cut.withSkew(0L)),
-        state.changeCount,
-      )
+    // Already cut and shifted when held.
+    val activity = state.shownActivity ?: RelayDecoder.activityOf(state.activity, cut.withSkew(0L))
+    state.shownActivity = activity
+    snapshot = RelayDecoder.snapshotOf(state.header, state.paths.values, state.settings, activity, state.changeCount)
     truncated = state.truncated
-    version++
+    stateAt = clock.now()
   }
 }
 

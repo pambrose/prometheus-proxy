@@ -390,7 +390,7 @@ internal object ProxyDashboardHtml {
         // that page's frame, and the link is to replace it.
         if (agent.relayed) {
           +" · "
-          a(href = "$SCREENS_PATH#${Screen.AGENT_ID_PREFIX}${agent.launchId}", target = "_top") { +"Dashboard" }
+          a(href = "$SCREENS_PATH#${Screen.agentId(agent.launchId)}", target = "_top") { +"Dashboard" }
         }
       }
     }

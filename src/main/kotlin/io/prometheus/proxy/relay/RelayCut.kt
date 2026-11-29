@@ -16,6 +16,7 @@
 
 package io.prometheus.proxy.relay
 
+import com.google.common.math.LongMath
 import io.prometheus.common.AgentValues
 import io.prometheus.common.ConfigVals
 import io.prometheus.common.Utils.sanitizeUrl
@@ -89,17 +90,9 @@ internal class RelayCut(
   fun keepsPath(path: String): Boolean =
     path.isNotEmpty() && path.length <= limits.path && AgentValues.pathCharacterProblem(path) == null
 
-  /** The agent's [epochMillis] in the proxy's time. */
-  fun instant(epochMillis: Long): Instant {
-    val shifted = epochMillis + skewMillis
-    // A sum that wrapped around is clamped to the end it overflowed.
-    val safe = if (((epochMillis xor shifted) and (skewMillis xor shifted)) < 0L) {
-      if (skewMillis < 0L) Long.MIN_VALUE else Long.MAX_VALUE
-    } else {
-      shifted
-    }
-    return Instant.fromEpochMilliseconds(safe)
-  }
+  /** The agent's [epochMillis] in the proxy's time, clamped to the end a sum that would wrap around overflowed. */
+  fun instant(epochMillis: Long): Instant =
+    Instant.fromEpochMilliseconds(LongMath.saturatedAdd(epochMillis, skewMillis))
 
   /** This cut with the clock skew [millis]. */
   fun withSkew(millis: Long): RelayCut = RelayCut(limits, millis)

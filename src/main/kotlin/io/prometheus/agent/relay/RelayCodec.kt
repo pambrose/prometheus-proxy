@@ -26,8 +26,11 @@ import io.prometheus.agent.dashboard.ConnectionView
 import io.prometheus.agent.dashboard.DiscoveryView
 import io.prometheus.agent.dashboard.EndpointView
 import io.prometheus.agent.dashboard.FilterView
+import io.prometheus.common.AgentValues
 import io.prometheus.common.dashboard.ScrapeSummary
 import io.prometheus.common.dashboard.SettingsGroup
+import io.prometheus.grpc.DashboardUpdate
+import io.prometheus.grpc.DashboardUpdateKt
 import io.prometheus.grpc.RelayActivityEntry
 import io.prometheus.grpc.RelayConnection
 import io.prometheus.grpc.RelayDiscovery
@@ -40,6 +43,7 @@ import io.prometheus.grpc.RelayRegistrationFailure
 import io.prometheus.grpc.RelayScrape
 import io.prometheus.grpc.RelayScrapeSummary
 import io.prometheus.grpc.RelaySettingsGroup
+import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayActivityEntry
 import io.prometheus.grpc.relayConnection
 import io.prometheus.grpc.relayDiscovery
@@ -68,14 +72,26 @@ internal object RelayCodec {
   /** The largest a relay message may serialize to, which the encoders' callers keep each message within. */
   const val MAX_MESSAGE_BYTES = 1_048_576
 
-  // The most characters any string of a message keeps, so a message's size is bounded by its row counts.
-  private const val MAX_FIELD_CHARS = 4_096
+  /** The most characters any string of a message keeps, so a message's size is bounded by its row counts. */
+  const val MAX_FIELD_CHARS = 4_096
 
-  // The most entries of a list in the header or a filter, the first ones.
-  private const val MAX_LIST = 1_000
+  /** The most entries of a list in the header or a filter, the first ones. */
+  const val MAX_LIST = 1_000
 
-  // The most scrape records a path sends, the newest.
-  private const val MAX_HISTORY = 100
+  /** The most scrape records a path sends, the newest. */
+  const val MAX_HISTORY = 100
+
+  /** An update of [agentId]'s, which every update names, as [block] fills it. */
+  fun update(
+    agentId: String,
+    block: DashboardUpdateKt.Dsl.() -> Unit,
+  ): DashboardUpdate {
+    val id = agentId
+    return dashboardUpdate {
+      this.agentId = id
+      block()
+    }
+  }
 
   /** The agent-level parts of [snapshot]: everything but its paths, settings, and activity. */
   fun header(
@@ -95,10 +111,13 @@ internal object RelayCodec {
       sentAtMillis = clock.now().toEpochMilliseconds()
     }
 
+  /** [path] as its row carries it, which is what the row is known by: cut, as every string is. */
+  fun pathKey(path: String): String = cut(path)
+
   /** One path row, with its failure, filter, and scrape history. */
   fun path(view: AgentPathView): RelayPath =
     relayPath {
-      path = cut(view.path)
+      path = pathKey(view.path)
       source = view.source.name
       url = cut(view.url)
       state = view.state.name
@@ -156,12 +175,7 @@ internal object RelayCodec {
     }
 
   // A string cut to MAX_FIELD_CHARS, never in the middle of a surrogate pair.
-  private fun cut(text: String): String =
-    when {
-      text.length <= MAX_FIELD_CHARS -> text
-      text[MAX_FIELD_CHARS - 1].isHighSurrogate() -> text.take(MAX_FIELD_CHARS - 1)
-      else -> text.take(MAX_FIELD_CHARS)
-    }
+  private fun cut(text: String): String = AgentValues.truncate(text, MAX_FIELD_CHARS)
 
   private fun millis(at: Instant?): Long = at?.toEpochMilliseconds() ?: 0L
 

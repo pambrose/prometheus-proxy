@@ -19,15 +19,12 @@ package io.prometheus.proxy.dashboard
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
-import io.ktor.http.withCharset
-import io.ktor.server.application.install
 import io.ktor.server.html.respondHtml
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingCall
 import io.ktor.server.routing.get
-import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.agent.dashboard.AgentDashboardHtml.SELECTION_SEGMENT
@@ -35,14 +32,14 @@ import io.prometheus.agent.dashboard.AgentLayout
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.RelayChrome
 import io.prometheus.agent.dashboard.agentViewOf
-import io.prometheus.common.AgentValues
 import io.prometheus.common.dashboard.DashboardFrame
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.RowFilter
-import io.prometheus.common.dashboard.ScrapeNowHtml
 import io.prometheus.common.dashboard.ScrapeNowLimits
 import io.prometheus.common.dashboard.ScrapeNowResult
 import io.prometheus.common.dashboard.href
+import io.prometheus.common.dashboard.scrapeNowRoute
+import io.prometheus.proxy.ProxyPathManager
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import io.prometheus.proxy.relay.LAUNCH_ID
 import kotlinx.coroutines.flow.Flow
@@ -115,19 +112,8 @@ internal class RelayPages(
     // Whether the page may still use the dashboard, asked as its socket closes: the login check answers first.
     get("$relayRoute/session") { call.respond(HttpStatusCode.NoContent) }
     if (scrapeNowEnabled) {
-      route("$relayRoute/scrape") {
-        install(server.pageGuard)
-        post {
-          // The address, not the host name, which could cost a reverse DNS lookup on every click.
-          val launch = call.pathParameters[LAUNCH_PARAM].orEmpty()
-          val path = call.request.queryParameters["path"].orEmpty()
-          val result = scrape(launch, path, server.clientAddress(call.request))
-          call.respondText(
-            ScrapeNowHtml.render(result),
-            ContentType.Text.Html.withCharset(Charsets.UTF_8),
-            result.status,
-          )
-        }
+      scrapeNowRoute(server, "$relayRoute/scrape") { call, path, client ->
+        scrape(call.pathParameters[LAUNCH_PARAM].orEmpty(), path, client)
       }
     }
   }
@@ -153,11 +139,12 @@ internal class RelayPages(
       return DashboardFrame("", sent)
     val seq = view.agent?.seq ?: 0L
     val snapshot = page?.snapshot
+    val relayBase = relayBase(routeBase, view.launch)
     val frame =
       when {
         page == null -> DashboardFrame(RelayPageHtml.statelessFrame(RelayChrome("", RelayPageHtml.GONE), seq))
         snapshot == null -> DashboardFrame(RelayPageHtml.statelessFrame(chromeOf(page), seq))
-        else -> agentFrame(snapshot, view, before, relayBase(routeBase, view.launch), chromeOf(page))
+        else -> AgentDashboardHtml.agentFrame(shown(snapshot), view.agent, before?.agent, relayBase, chromeOf(page))
       }
     return DashboardFrame(frame.text, RelaySent(page?.version, page?.title, view.agent, frame.sent))
   }
@@ -192,11 +179,11 @@ internal class RelayPages(
     client: String,
   ): ScrapeNowResult {
     // One leading slash dropped, as the agent drops it, so "/orders" and "orders" share a cooldown.
-    val key = path.removePrefix("/")
+    val key = ProxyPathManager.pathKey(path)
     return when {
       !LAUNCH_ID.matches(launch) -> ScrapeNowResult.Refused(HttpStatusCode.NotFound, "No such agent")
       !registry.isRelayed(launch) -> registry.scrapeNow(launch, key, client)
-      else -> limits.within("$launch/$key", AgentValues.shownValue(key)) { registry.scrapeNow(launch, key, client) }
+      else -> limits.within("$launch/$key", ProxyPathManager.shownPath(key)) { registry.scrapeNow(launch, key, client) }
     }
   }
 
@@ -216,38 +203,32 @@ internal class RelayPages(
     ) = version == page?.version && title == page?.title && this.view == view
   }
 
-  private fun agentFrame(
-    snapshot: AgentSnapshot,
-    view: RelayView,
-    before: RelaySent?,
-    relayBase: String,
-    relay: RelayChrome,
-  ): DashboardFrame = AgentDashboardHtml.agentFrame(shown(snapshot), view.agent, before?.agent, relayBase, relay)
-
   // The page of the launch the call's route names, or a 404 for one the registry doesn't hold or that can't be one.
   private suspend fun RoutingCall.respondPage(
     view: AgentPageView,
     routeBase: String,
     loginEnabled: Boolean,
   ) {
-    val launch = pathParameters[LAUNCH_PARAM]?.takeIf { LAUNCH_ID.matches(it) }
-    val page = launch?.let(registry::page)
-    if (launch == null || page == null)
-      respondText("Not found", ContentType.Text.Plain, HttpStatusCode.NotFound)
-    else
-      respondHtml { renderRelayPage(page, launch, view, routeBase, loginEnabled) }
+    val launch = routeLaunch() ?: return respondNotFound()
+    val page = registry.page(launch) ?: return respondNotFound()
+    respondHtml { renderRelayPage(page, launch, view, routeBase, loginEnabled) }
   }
 
   // The detail pane of [path] for a row click, or, with no state to draw it from, a 204, which htmx swaps nothing for.
   private suspend fun RoutingCall.respondDetail(path: String?) {
-    val page = pathParameters[LAUNCH_PARAM]?.takeIf { LAUNCH_ID.matches(it) }?.let(registry::page)
-    val snapshot = page?.snapshot
-    when {
-      page == null -> respondText("Not found", ContentType.Text.Plain, HttpStatusCode.NotFound)
-      snapshot == null -> respond(HttpStatusCode.NoContent)
-      else -> respondText(AgentDashboardHtml.detailFragment(shown(snapshot), path), ContentType.Text.Html)
-    }
+    val page = routeLaunch()?.let(registry::page) ?: return respondNotFound()
+    val snapshot = page.snapshot
+    if (snapshot == null)
+      respond(HttpStatusCode.NoContent)
+    else
+      respondText(AgentDashboardHtml.detailFragment(shown(snapshot), path), ContentType.Text.Html)
   }
+
+  // The launch the call's route names, or null for one that can't be a launch ID, which no request takes further.
+  private fun RoutingCall.routeLaunch(): String? = pathParameters[LAUNCH_PARAM]?.takeIf { LAUNCH_ID.matches(it) }
+
+  private suspend fun RoutingCall.respondNotFound() =
+    respondText("Not found", ContentType.Text.Plain, HttpStatusCode.NotFound)
 
   // The agent's state as the proxy shows it: its Scrape now buttons only while the proxy's Scrape now is on too.
   private fun shown(snapshot: AgentSnapshot): AgentSnapshot =
@@ -256,7 +237,8 @@ internal class RelayPages(
   // The page's title, the tab's, and what the relay has to say: that the agent is disconnected, or its relay down,
   // and when the state shown is from, that its state hasn't come yet, or that it shows only part of the state.
   private fun chromeOf(page: AgentRelayRegistry.Page): RelayChrome {
-    val stale = !page.connected || !page.relayUp
+    // A relay that's up has its agent connected.
+    val stale = !page.relayUp
     val notice =
       when {
         !page.connected -> RelayPageHtml.DISCONNECTED
@@ -274,12 +256,13 @@ internal class RelayPages(
   private fun socketLaunch(parameters: Parameters): String? =
     parameters[LAUNCH_PARAM]?.let { if (LAUNCH_ID.matches(it)) it else "" }
 
-  private fun relayBase(
-    routeBase: String,
-    launch: String,
-  ) = "$routeBase/$RELAY_SEGMENT/$launch"
-
   companion object {
+    /** The base of [launch]'s pages under [routeBase], the dashboard's. */
+    fun relayBase(
+      routeBase: String,
+      launch: String,
+    ) = "$routeBase/$RELAY_SEGMENT/$launch"
+
     /** The route segment the relayed agents' pages follow: `<base>/agent-dashboard/<launch>`. */
     const val RELAY_SEGMENT = "agent-dashboard"
 

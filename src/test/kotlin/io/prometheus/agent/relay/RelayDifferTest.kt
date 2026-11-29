@@ -23,9 +23,13 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.shouldBe
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify
 import io.prometheus.agent.AgentActivityEntry
 import io.prometheus.agent.AgentActivityKind
 import io.prometheus.agent.AgentScrapeRecord
@@ -122,6 +126,38 @@ class RelayDifferTest : StringSpec() {
       change.pathsList.map { it.path } shouldContainExactly listOf("p1")
       change.removedPathsList shouldContainExactly listOf("p2")
       change.hasActivity().shouldBeFalse()
+    }
+
+    // A row is encoded again only when its path's view changed: an equal view, the usual case on a tick, would give
+    // the row sent last, but for a retry's countdown, which isn't compared.
+    "a path whose view is the one last sent should not be encoded again, unlike one whose view changed" {
+      mockkObject(RelayCodec)
+      try {
+        val differ = RelayDiffer("a1").apply { full(snapshot(paths = 3)) }
+        verify(exactly = 3) { RelayCodec.path(any()) }
+
+        val unchanged = differ.changes(snapshot(paths = 3)).single().change
+        unchanged.pathsList.shouldBeEmpty()
+        unchanged.removedPathsList.shouldBeEmpty()
+        verify(exactly = 3) { RelayCodec.path(any()) }
+
+        val changed = differ.changes(snapshot(paths = 3, changedPath = "p2")).single().change
+        changed.pathsList.map { it.path } shouldContainExactly listOf("p2")
+        verify(exactly = 4) { RelayCodec.path(any()) }
+      } finally {
+        unmockkObject(RelayCodec)
+      }
+    }
+
+    // Its row carries the path cut, as every string, so what was sent is known by the path as cut, not whole.
+    "a path longer than a row carries should be sent once, and again only when it changes" {
+      val long = view("p".repeat(RelayCodec.MAX_FIELD_CHARS + 100))
+      val differ = RelayDiffer("a1").apply { full(snapshot().copy(paths = listOf(long))) }
+      val unchanged = differ.changes(snapshot().copy(paths = listOf(long))).single().change
+      unchanged.pathsList.shouldBeEmpty()
+      unchanged.removedPathsList.shouldBeEmpty()
+      val moved = long.copy(url = "http://other/metrics")
+      differ.changes(snapshot().copy(paths = listOf(moved))).single().change.pathsCount shouldBe 1
     }
 
     "changes should send what does not fit in the change as paths updates, the header in the change alone" {

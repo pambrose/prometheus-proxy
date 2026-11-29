@@ -32,6 +32,7 @@ import io.prometheus.agent.dashboard.DiscoveryView
 import io.prometheus.agent.dashboard.EndpointView
 import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.dashboard.PathState
+import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.common.dashboard.ScrapeSummary
 import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
@@ -53,8 +54,8 @@ import kotlin.time.TimeSource
 
 /** What the proxy keeps of what an agent relays, however much it sends. */
 internal object RelayLimits {
-  /** The scrape records kept for a path. */
-  const val HISTORY = 100
+  /** The scrape records kept for a path, as many as the agent sends. */
+  const val HISTORY = RelayCodec.MAX_HISTORY
 
   /** The activity feed's entries. */
   const val FEED = 1_000
@@ -71,11 +72,11 @@ internal object RelayLimits {
    */
   const val ENTRY_PATHS = AgentActivityLog.MAX_SAMPLE_PATHS
 
-  /** The endpoints and discovery lists, each. */
-  const val LIST = 1_000
+  /** The endpoints and discovery lists, each, as many as the agent sends. */
+  const val LIST = RelayCodec.MAX_LIST
 
   /** The characters of free text kept, as many as the agent sends of any string. */
-  const val TEXT = 4_096
+  const val TEXT = RelayCodec.MAX_FIELD_CHARS
 
   /** The patterns kept of each of a filter's lists. */
   const val FILTER_PATTERNS = 100

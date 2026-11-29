@@ -16,7 +16,15 @@
 
 package io.prometheus.common.dashboard
 
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.withCharset
+import io.ktor.server.application.install
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.RoutingCall
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
 import io.prometheus.common.Exposition
 import io.prometheus.common.dashboard.DashboardPage.SAY_ATTR
 import io.prometheus.common.dashboard.DashboardPage.size
@@ -28,6 +36,30 @@ import kotlinx.html.div
 import kotlinx.html.pre
 import kotlinx.html.span
 import kotlinx.html.stream.createHTML
+
+/**
+ * Serves a dashboard's Scrape now at [path], a POST behind [server]'s `pageGuard`, which needs the header only the
+ * page's own script sends, so no page on another site can make a scrape: [scrape] has the path the request's query
+ * names scraped for the client's address, and the answer is the result panel's markup.
+ */
+internal fun Route.scrapeNowRoute(
+  server: DashboardServer<*, *>,
+  path: String,
+  scrape: suspend (call: RoutingCall, scrapePath: String, client: String) -> ScrapeNowResult,
+) {
+  route(path) {
+    install(server.pageGuard)
+    post {
+      // The address, not the host name, which could cost a reverse DNS lookup on every click.
+      val result = scrape(call, call.request.queryParameters["path"].orEmpty(), server.clientAddress(call.request))
+      call.respondText(
+        ScrapeNowHtml.render(result),
+        ContentType.Text.Html.withCharset(Charsets.UTF_8),
+        result.status,
+      )
+    }
+  }
+}
 
 /** What a dashboard's scrape-now came to: a [Done] scrape, or a request [Refused] before any scrape, and why. */
 internal sealed interface ScrapeNowResult {

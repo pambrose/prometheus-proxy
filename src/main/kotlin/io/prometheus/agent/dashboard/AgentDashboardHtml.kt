@@ -51,6 +51,7 @@ import io.prometheus.common.dashboard.TabIcon
 import io.prometheus.common.dashboard.kv
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.html.BODY
 import kotlinx.html.DIV
 import kotlinx.html.FlowContent
 import kotlinx.html.HTML
@@ -151,9 +152,6 @@ internal object AgentDashboardHtml {
   internal val RELAY_SCRIPT =
     DashboardScript(subject = "proxy", views = AgentLayout.entries, selectionSegment = SELECTION_SEGMENT).js
 
-  /** The most path rows the Paths view draws; a longer list says so and is narrowed by the search. */
-  const val MAX_PATH_ROWS = 500
-
   /** The region a relay's notice is in, outside the live region and every pushed region but its own. */
   const val RELAY_NOTICE_ID = "relay-notice"
 
@@ -179,24 +177,16 @@ internal object AgentDashboardHtml {
     val layout = view.layout
     val selectedPath = view.selectedPath
     val name = snapshot.shownAs(relay)
-    // Declared so assistive tech pronounces paths and status text as English.
-    attributes["lang"] = "en"
-    head { dashboardHead(pageTitle(snapshot, name), homeBase) }
-    body {
-      // Loading hx-ws.min.js is what enables the extension; htmx 4 has no hx-ext.
-      attributes["hx-ws:connect"] = "$routeBase/events"
-      div("bar") {
-        brand(name)
-        tabs(AgentLayout.entries, layout, routeBase)
-        barTail {
-          span("bar-right") { statusInner(snapshot, oob = false, brand = name) }
-          barEnd(loginEnabled, homeBase)
-        }
-      }
-      announcer()
-      if (relay != null) {
-        div { relayNoticeInner(relay, oob = false) }
-      }
+    pageShell(
+      name = name,
+      title = pageTitle(snapshot, name),
+      layout = layout,
+      routeBase = routeBase,
+      loginEnabled = loginEnabled,
+      homeBase = homeBase,
+      relay = relay,
+      status = { statusInner(snapshot, oob = false, brand = name) },
+    ) {
       when (layout) {
         AgentLayout.PATHS -> {
           if (snapshot.scrapeNowEnabled) scrapeResultPanel(routeBase)
@@ -222,6 +212,44 @@ internal object AgentDashboardHtml {
           main { div { settingsInner(snapshot.settings, oob = false) } }
         }
       }
+    }
+  }
+
+  /**
+   * The page around a layout's [regions], which [renderPage] shares with the proxy's page for a relayed agent whose
+   * state hasn't come: titled [title] and branded [name], its links and socket at [routeBase], its assets and Log out
+   * at [homeBase], with [status] in the bar, and for a [relay], its notice and the proxy's script.
+   */
+  internal fun HTML.pageShell(
+    name: String,
+    title: String,
+    layout: AgentLayout,
+    routeBase: String,
+    loginEnabled: Boolean,
+    homeBase: String,
+    relay: RelayChrome?,
+    status: SPAN.() -> Unit,
+    regions: BODY.() -> Unit,
+  ) {
+    // Declared so assistive tech pronounces paths and status text as English.
+    attributes["lang"] = "en"
+    head { dashboardHead(title, homeBase) }
+    body {
+      // Loading hx-ws.min.js is what enables the extension; htmx 4 has no hx-ext.
+      attributes["hx-ws:connect"] = "$routeBase/events"
+      div("bar") {
+        brand(name)
+        tabs(AgentLayout.entries, layout, routeBase)
+        barTail {
+          span("bar-right") { status() }
+          barEnd(loginEnabled, homeBase)
+        }
+      }
+      announcer()
+      if (relay != null) {
+        div { relayNoticeInner(relay, oob = false) }
+      }
+      regions()
       script { unsafe { raw(if (relay == null) SCRIPT else RELAY_SCRIPT) } }
     }
   }
@@ -537,14 +565,12 @@ internal object AgentDashboardHtml {
    * The page's title: the dashboard's name, after a count of the problems while there are any, so a dashboard in a
    * background tab still says when something is wrong: each path refused or retrying, and a connection failing.
    */
-  internal fun pageTitle(snapshot: AgentSnapshot): String = pageTitle(snapshot, snapshot.dashboardName)
-
-  // The same, under the [brand] a page is shown as: the agent's name, or the proxy's name for it.
-  private fun pageTitle(
+  internal fun pageTitle(
     snapshot: AgentSnapshot,
-    brand: String,
+    // The name a page shows the agent as: its own, or the proxy's name for it on a relayed page.
+    brand: String = snapshot.dashboardName,
   ): String {
-    val paths = snapshot.paths.count { it.state == PathState.REFUSED || it.state == PathState.RETRYING }
+    val paths = snapshot.paths.count { it.isProblem }
     return pageTitle(brand, paths + if (snapshot.connection.state == ConnectionState.FAILING) 1 else 0)
   }
 }

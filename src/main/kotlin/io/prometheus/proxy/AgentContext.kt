@@ -145,10 +145,6 @@ internal class AgentContext(
   var acceptsStreamKeepalives: Boolean by atomicBoolean(false)
     private set
 
-  /** Whether the agent offers its dashboard to the proxy's screens page; see `AgentRelayRegistry`. */
-  var offersDashboardRelay: Boolean by atomicBoolean(false)
-    private set
-
   /**
    * The auth identity the agent registered as, for the dashboard; empty with agent auth off.
    *
@@ -198,7 +194,6 @@ internal class AgentContext(
     consolidated = request.consolidated
     acceptsPathNotices = request.pathNotices
     acceptsStreamKeepalives = request.streamKeepalives
-    offersDashboardRelay = request.dashboardRelay
     proxyEndpoints = request.proxyEndpointsList.toList()
     currentEndpointIndex = request.currentEndpointIndex
   }

@@ -136,6 +136,9 @@ internal data class AgentPathView(
   /** The path's most recent scrape, or null for one not scraped since the agent started. */
   val lastScrape: AgentScrapeRecord? get() = history.firstOrNull()
 
+  /** Whether the path is a problem, which the page title counts and "Problems only" keeps: refused, or retrying. */
+  val isProblem: Boolean get() = state == PathState.REFUSED || state == PathState.RETRYING
+
   /** [history] as the strip draws it (see [DashboardPage.historyRuns]); computed once, as a snapshot renders often. */
   val historyRuns: List<Pair<Boolean, Int>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
     DashboardPage.historyRuns(history.map { it.isSuccess })

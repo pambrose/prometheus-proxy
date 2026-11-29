@@ -1084,7 +1084,6 @@ class ProxyServiceImplTest : StringSpec() {
       val service = ProxyServiceImpl(proxy)
 
       service.registerAgent(relayRequest(context.agentId)).dashboardRelay.shouldBeTrue()
-      context.offersDashboardRelay.shouldBeTrue()
       registry.tabs().map { it.launch } shouldBe listOf("launch-1")
 
       val (quietProxy, quietContext, quietRegistry) = proxyWithRelay()

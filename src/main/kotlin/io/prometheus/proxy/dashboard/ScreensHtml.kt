@@ -21,7 +21,6 @@ import io.prometheus.common.dashboard.DashboardPage.announcer
 import io.prometheus.common.dashboard.DashboardPage.barEnd
 import io.prometheus.common.dashboard.DashboardPage.dashboardHead
 import io.prometheus.common.dashboard.LoginHtml
-import io.prometheus.proxy.dashboard.RelayPages.Companion.RELAY_SEGMENT
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.A
 import kotlinx.html.ButtonType
@@ -123,7 +122,7 @@ internal object ScreensHtml {
           put("id", screen.id)
           put("name", screen.name)
           put("url", screen.url)
-          put("up", tab.connected && tab.relayUp)
+          put("up", tab.relayUp)
         }
       }
     }.toString()
@@ -134,9 +133,9 @@ internal object ScreensHtml {
     tab: AgentRelayRegistry.Tab,
     routeBase: String,
   ) = Screen(
-    id = Screen.AGENT_ID_PREFIX + tab.launch,
+    id = Screen.agentId(tab.launch),
     name = tab.title,
-    url = "$routeBase/$RELAY_SEGMENT/${tab.launch}",
+    url = RelayPages.relayBase(routeBase, tab.launch),
     start = "",
   )
 

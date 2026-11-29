@@ -44,7 +44,7 @@ class AgentScreensScriptTest : StringSpec() {
   // The body of the script's function [name], up to the next function at its top level.
   private fun body(name: String) = js.substringAfter("function $name(").substringBefore("\nfunction ")
 
-  private val tab = AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", connected = true, relayUp = true)
+  private val tab = AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", relayUp = true)
 
   // A screens page with agent screens on, and [tab]'s agent connected.
   private val page =
@@ -81,7 +81,7 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldContain "credentials: 'same-origin'"
         this shouldContain "cache: 'no-store'"
         this shouldContain "headers: { '${DashboardServer.HX_REQUEST_HEADER}': 'true' }"
-        this shouldContain "AbortSignal.timeout(PROBE_TIMEOUT_MILLIS)"
+        this shouldContain "signal: probeSignal()"
         this shouldNotContain "credentials: 'omit'"
       }
     }

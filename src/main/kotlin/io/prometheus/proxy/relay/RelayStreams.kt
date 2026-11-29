@@ -130,7 +130,7 @@ internal class RelayStreams(
     // Whether [update] fixes the stream's agent (none is fixed yet) or must match it; a keepalive naming none does
     // neither.
     private fun namesAgent(update: DashboardUpdate): Boolean =
-      if (update.keepalive && update.agentId.isEmpty()) false else agentId == null || update.agentId.isNotEmpty()
+      update.agentId.isNotEmpty() || (agentId == null && !update.keepalive)
 
     private fun fixOrMatch(update: DashboardUpdate) {
       if (agentId == null) {

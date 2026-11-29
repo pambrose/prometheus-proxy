@@ -50,8 +50,8 @@ class ScreensHtmlTest : StringSpec() {
   // Two connected agents, by title, as the relay registry lists them: the first's relay up, the second's down.
   private val agents =
     [
-      AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", connected = true, relayUp = true),
-      AgentRelayRegistry.Tab(launch = "LaunchB", title = "beta", connected = true, relayUp = false),
+      AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", relayUp = true),
+      AgentRelayRegistry.Tab(launch = "LaunchB", title = "beta", relayUp = false),
     ]
 
   private fun page(
@@ -209,7 +209,7 @@ class ScreensHtmlTest : StringSpec() {
         """[{"id":"agent.LaunchA","name":"alpha","url":"/dashboard/agent-dashboard/LaunchA","up":true},""" +
         """{"id":"agent.LaunchB","name":"beta","url":"/dashboard/agent-dashboard/LaunchB","up":false}]"""
       ScreensHtml.agentList(emptyList(), "/dashboard") shouldBe "[]"
-      val quoted = AgentRelayRegistry.Tab(launch = "L1", title = "a \"b\" <c>", connected = true, relayUp = true)
+      val quoted = AgentRelayRegistry.Tab(launch = "L1", title = "a \"b\" <c>", relayUp = true)
       ScreensHtml.agentList([quoted], "") shouldBe
         """[{"id":"agent.L1","name":"a \"b\" <c>","url":"/agent-dashboard/L1","up":true}]"""
       ScreensHtml.agentListPath("/dashboard") shouldBe "/dashboard/agent-screens"

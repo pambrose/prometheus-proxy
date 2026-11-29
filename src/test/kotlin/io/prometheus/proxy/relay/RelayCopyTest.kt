@@ -24,11 +24,12 @@ import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeLessThan
-import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldNotBeSameInstanceAs
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.relay.RelayCodec
@@ -44,6 +45,7 @@ import io.prometheus.grpc.relayActivityEntry
 import io.prometheus.grpc.relayChange
 import io.prometheus.grpc.relayPaths
 import io.prometheus.grpc.relayStart
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
 class RelayCopyTest : StringSpec() {
@@ -67,18 +69,18 @@ class RelayCopyTest : StringSpec() {
       copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly listOf("a", "b", "c")
     }
 
-    "changes should replace, add, and remove paths, and bump the version" {
+    "changes should replace, add, and remove paths, in a new snapshot" {
       val differ = RelayDiffer("a1")
       val copy = RelayCopy(relayCut(1_000), 100)
       copy.feed(differ.full(relaySnapshot(views("a", "b", "c"))))
-      val before = copy.version
-      before shouldBeGreaterThan 0L
+      val before = copy.snapshot.shouldNotBeNull()
+      copy.stateAt.shouldNotBeNull()
       val next = listOf(relayView("a", url = "http://other/m"), relayView("c"), relayView("d"))
       copy.feed(differ.changes(relaySnapshot(next)))
       val held = copy.snapshot.shouldNotBeNull()
       held.paths.map { it.path } shouldContainExactly listOf("a", "c", "d")
       held.paths.first().url shouldBe "http://other/m"
-      copy.version shouldBeGreaterThan before
+      held shouldNotBeSameInstanceAs before
     }
 
     "an activity change should replace the head over a kept tail" {
@@ -339,6 +341,33 @@ class RelayCopyTest : StringSpec() {
         Long.MAX_VALUE,
       ).snapshot.shouldNotBeNull().paths.single().failure.shouldNotBeNull().retryAt.shouldBeNull()
       held(0L, 1L).snapshot.shouldNotBeNull().paths.size shouldBe 1
+    }
+
+    // The skew saturates rather than wrapping around: a send time near the lowest a long holds is a skew far into
+    // the future, and the agent's times are clamped there, not wrapped to the far past.
+    "a send time near the lowest a long holds should put the agent's times in the far future" {
+      val copy = RelayCopy(relayCut(1_000), 10)
+      val header = RelayCodec.header(relaySnapshot()).toBuilder().setSentAtMillis(Long.MIN_VALUE + 5).build()
+      val row = RelayCodec.path(relayView("a").copy(history = listOf(relayScrape())))
+      copy.apply(dashboardUpdate { start = relayStart { this.header = header } }).shouldBeTrue()
+      copy.apply(dashboardUpdate { paths = relayPaths { paths.add(row) } }).shouldBeTrue()
+      copy.apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().paths.single().history.single().at shouldBeGreaterThan Clock.System.now()
+    }
+
+    "a change without a header should keep the last header, and still apply its paths" {
+      val differ = RelayDiffer("a1")
+      val copy = RelayCopy(relayCut(1_000), 10)
+      copy.feed(differ.full(relaySnapshot(views("a"), agentName = "kept")))
+      val change =
+        differ.changes(relaySnapshot(views("a", "b"), agentName = "kept")).single().change
+          .toBuilder()
+          .clearHeader()
+          .build()
+      copy.apply(dashboardUpdate { this.change = change }).shouldBeTrue()
+      val held = copy.snapshot.shouldNotBeNull()
+      held.agentName shouldBe "kept"
+      held.paths.map { it.path } shouldContainExactly listOf("a", "b")
     }
 
     "an over-long endpoint list should be capped" {

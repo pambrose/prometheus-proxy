@@ -57,7 +57,7 @@ import kotlin.time.Instant
  * tombstone is kept.
  *
  * The relay is up while the agent has a current request channel ([openRequests]) and a current update generation
- * ([openUpdates]), and neither has ended.
+ * ([openUpdates]), and neither has ended. A generation is never 0, which marks none.
  *
  * @param limits the longest each kind of agent-supplied string is kept
  * @param maxPaths the most paths a copy holds, where 0 is unlimited
@@ -69,11 +69,10 @@ internal class AgentRelayRegistry(
   private val clock: Clock = Clock.System,
   private val maxCopyBytes: Long = RelayLimits.MAX_COPY_BYTES,
 ) {
-  /** A launch's tab on the screens page. */
+  /** A connected launch's tab on the screens page. */
   data class Tab(
     val launch: String,
     val title: String,
-    val connected: Boolean,
     val relayUp: Boolean,
   )
 
@@ -98,16 +97,15 @@ internal class AgentRelayRegistry(
     var agentId: String?,
     var idleSince: Instant,
   ) {
-    var updatesUp = false
+    // The current update stream's generation, 0 for none.
+    var generation = 0L
     var requests: Channel<DashboardRequest>? = null
     var copy: RelayCopy? = null
-    var sockets = 0
-    var stateAt: Instant? = null
     var version = 0L
 
     val connected: Boolean get() = agentId != null
 
-    val relayUp: Boolean get() = requests != null && updatesUp
+    val relayUp: Boolean get() = requests != null && generation != 0L
   }
 
   private class Tombstone(
@@ -130,7 +128,6 @@ internal class AgentRelayRegistry(
   private val byLaunch = LinkedHashMap<String, Entry>()
   private val byAgent = HashMap<String, Entry>()
   private val tombstones = LinkedHashMap<String, Tombstone>()
-  private val generations = HashMap<String, Long>()
   private val pending = HashMap<Long, Pending>()
 
   // The open sockets of each launch's page as last told, those of a launch not yet registered included, so an agent
@@ -199,18 +196,14 @@ internal class AgentRelayRegistry(
   ) {
     // An agent ID serves one launch: a registration under a new launch lets go of the old one.
     byAgent[agentId]?.takeIf { it.launch != launch }?.also { disconnect(it, fx) }
+    // A page already open is counted in sockets, so the new entry's first request channel queues the watch.
     val entry =
       held ?: Entry(launch, identity, "", null, clock.now()).also {
         byLaunch[launch] = it
         tombstones.remove(launch)
-        // A page already open, so its first request channel queues the watch.
-        it.sockets = sockets[launch] ?: 0
       }
     // The old connection's state isn't shown as the new one's when nobody was watching it.
-    if (entry.sockets == 0) {
-      entry.copy = null
-      entry.stateAt = null
-    }
+    if (socketsOf(entry) == 0) entry.copy = null
     entry.takeIf { it.agentId != agentId }?.also { disconnect(it, fx) }
     entry.name = cut.field(name)
     entry.agentId = agentId
@@ -223,7 +216,6 @@ internal class AgentRelayRegistry(
     val fx = Effects()
     synchronized(lock) {
       byAgent[agentId]?.also { disconnect(it, fx) }
-      generations.remove(agentId)
       sweep(fx)
     }
     flush(fx)
@@ -240,7 +232,7 @@ internal class AgentRelayRegistry(
           failPending(agentId, fx, "The agent's dashboard relay restarted")
           val fresh = Channel<DashboardRequest>(REQUEST_CAPACITY)
           entry.requests = fresh
-          if (entry.sockets > 0) fresh.trySend(WATCH)
+          if (socketsOf(entry) > 0) fresh.trySend(WATCH)
           bump(entry, fx)
           fresh
         }
@@ -257,8 +249,7 @@ internal class AgentRelayRegistry(
         // An agent not registered gets a generation nothing is applied under, and none is kept.
         byAgent[agentId]?.let { entry ->
           (++lastGeneration).also {
-            generations[agentId] = it
-            entry.updatesUp = true
+            entry.generation = it
             bump(entry, fx)
           }
         } ?: 0L
@@ -282,7 +273,7 @@ internal class AgentRelayRegistry(
       synchronized(lock) {
         val entry = byAgent[agentId]
         when {
-          generations[agentId] != generation || entry == null -> false
+          entry == null || generation == 0L || entry.generation != generation -> false
           update.hasScrapeNow() -> answer(agentId, update.scrapeNow, fx)
           else -> applyState(entry, update, fx)
         }
@@ -318,8 +309,8 @@ internal class AgentRelayRegistry(
   ) {
     val fx = Effects()
     synchronized(lock) {
-      byAgent[agentId]?.takeIf { generations[agentId] == generation && it.updatesUp }?.also {
-        it.updatesUp = false
+      byAgent[agentId]?.takeIf { generation != 0L && it.generation == generation }?.also {
+        it.generation = 0L
         bump(it, fx)
       }
     }
@@ -334,8 +325,9 @@ internal class AgentRelayRegistry(
   fun viewers(socketsByLaunch: Map<String, Int>) {
     val fx = Effects()
     synchronized(lock) {
+      val before = sockets
       sockets = socketsByLaunch.toMap()
-      byLaunch.values.forEach { watchers(it, socketsByLaunch[it.launch] ?: 0, fx) }
+      byLaunch.values.forEach { watchers(it, before[it.launch] ?: 0, socketsOf(it), fx) }
       sweep(fx)
     }
     flush(fx)
@@ -378,7 +370,7 @@ internal class AgentRelayRegistry(
         val counts = labelCounts()
         byLaunch.values
           .filter { it.connected }
-          .map { Tab(it.launch, titleOf(it, counts), connected = true, relayUp = it.relayUp) }
+          .map { Tab(it.launch, titleOf(it, counts), relayUp = it.relayUp) }
           .sortedBy { it.title }
       }
     flush(fx)
@@ -397,7 +389,7 @@ internal class AgentRelayRegistry(
             snapshot = it.copy?.snapshot,
             connected = it.connected,
             relayUp = it.relayUp,
-            stateAt = it.stateAt,
+            stateAt = it.copy?.stateAt,
             version = it.version,
             truncated = it.copy?.truncated == true,
           )
@@ -408,8 +400,10 @@ internal class AgentRelayRegistry(
   }
 
   /** True while [launch]'s agent is connected and its relay is up. */
-  fun isRelayed(launch: String): Boolean =
-    synchronized(lock) { byLaunch[launch]?.let { it.connected && it.relayUp } == true }
+  fun isRelayed(launch: String): Boolean = synchronized(lock) { byLaunch[launch]?.relayUp == true }
+
+  // The open sockets of the entry's page, as last told.
+  private fun socketsOf(entry: Entry): Int = sockets[entry.launch] ?: 0
 
   // How many connected tabs carry each label.
   private fun labelCounts(): Map<String, Int> =
@@ -441,8 +435,7 @@ internal class AgentRelayRegistry(
     val agentId = entry.agentId ?: return
     byAgent.remove(agentId)
     entry.agentId = null
-    entry.updatesUp = false
-    generations.remove(agentId)
+    entry.generation = 0L
     entry.requests?.close()
     entry.requests = null
     entry.idleSince = clock.now()
@@ -464,13 +457,13 @@ internal class AgentRelayRegistry(
     }
   }
 
+  // The entry's page went from [before] open sockets to [count].
   private fun watchers(
     entry: Entry,
+    before: Int,
     count: Int,
     fx: Effects,
   ) {
-    val before = entry.sockets
-    entry.sockets = count
     when {
       before == 0 && count > 0 -> {
         entry.requests?.trySend(WATCH)
@@ -481,7 +474,6 @@ internal class AgentRelayRegistry(
         entry.requests?.trySend(UNWATCH)
         if (entry.connected) {
           entry.copy = null
-          entry.stateAt = null
           bump(entry, fx)
         }
       }
@@ -495,13 +487,9 @@ internal class AgentRelayRegistry(
   ): Boolean {
     if (isStale(entry, update)) return true
     val copy = entry.copy ?: RelayCopy(cut, maxPaths, clock, maxCopyBytes).also { entry.copy = it }
-    val before = copy.version
-    return copy.apply(update).also {
-      if (it && copy.version != before) {
-        entry.stateAt = clock.now()
-        bump(entry, fx)
-      }
-    }
+    val before = copy.snapshot
+    // Each change the copy shows is a new snapshot.
+    return copy.apply(update).also { if (it && copy.snapshot !== before) bump(entry, fx) }
   }
 
   // A state still in flight when the last viewer left isn't held; and with no copy, only the start of a full state
@@ -511,7 +499,7 @@ internal class AgentRelayRegistry(
     update: DashboardUpdate,
   ): Boolean {
     if (entry.copy != null) return false
-    return (entry.sockets == 0 && entry.connected) || !update.hasStart()
+    return (socketsOf(entry) == 0 && entry.connected) || !update.hasStart()
   }
 
   // The reply to a Scrape now goes to the one waiting for it, if the agent it was sent to is the one answering.
@@ -585,10 +573,11 @@ internal class AgentRelayRegistry(
   // Drops what has been kept too long: disconnected entries nobody has watched for KEEP, and the oldest past the cap.
   private fun sweep(fx: Effects) {
     val now = clock.now()
-    val gone = byLaunch.values.filter { !it.connected && it.sockets == 0 && now - it.idleSince >= KEEP }.toMutableList()
+    val gone =
+      byLaunch.values.filter { !it.connected && socketsOf(it) == 0 && now - it.idleSince >= KEEP }.toMutableList()
     val kept = byLaunch.values.filter { !it.connected && it !in gone }
     val excess = kept.size - MAX_DISCONNECTED
-    if (excess > 0) gone += kept.filter { it.sockets == 0 }.sortedBy { it.idleSince }.take(excess)
+    if (excess > 0) gone += kept.filter { socketsOf(it) == 0 }.sortedBy { it.idleSince }.take(excess)
     gone.forEach {
       byLaunch.remove(it.launch)
       if (it.identity.isNotEmpty()) tombstone(it, now)

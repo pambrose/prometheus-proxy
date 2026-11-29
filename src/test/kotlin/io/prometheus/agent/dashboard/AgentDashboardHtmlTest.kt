@@ -638,7 +638,7 @@ class AgentDashboardHtmlTest : StringSpec() {
       val many =
         snapshot((0 until 600).map { AgentPathView("p$it", PathSource.STATIC, "http://t/$it", PathState.REGISTERED) })
       val all = page(many)
-      Regex("""class="md-row"""").findAll(all).count() shouldBe AgentDashboardHtml.MAX_PATH_ROWS
+      Regex("""class="md-row"""").findAll(all).count() shouldBe AgentPathListHtml.MAX_PATH_ROWS
       all shouldContain "Showing 500 of 600 paths; search to narrow"
       all shouldContain """placeholder="Filter by path, target, or name""""
       all shouldContain """role="search""""

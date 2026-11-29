@@ -175,13 +175,13 @@ class ScreensScriptTest : StringSpec() {
       // Without the session cookie, so a page left open doesn't keep its login from going idle.
       // A HEAD, so no screen renders a page for it, one at a time for each screen.
       js shouldContain "fetch(frame.getAttribute('data-probe'), {"
-      js shouldContain "method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: signal"
+      js shouldContain "method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: probeSignal()"
       body("probe") shouldContain "if (probing[id] || isAgent(id)) return;"
       // A screen whose host drops the request counts as not answering once the interval is up, not when the browser
       // gives up on the connection.
       // Given up before the next round, so that round finds the screen free to check again; and free before it's
       // marked, so a mark that throws can't leave it checked forever.
-      body("probe") shouldContain "AbortSignal.timeout(PROBE_TIMEOUT_MILLIS)"
+      body("probeSignal") shouldContain "AbortSignal.timeout(PROBE_TIMEOUT_MILLIS)"
       ScreensScript.PROBE_TIMEOUT_MILLIS shouldBeLessThan ScreensScript.PROBE_INTERVAL_MILLIS
       body("probe") shouldContain "function () { probing[id] = false; mark(id, true); }"
       body("probe") shouldContain "function () { probing[id] = false; mark(id, false); }"

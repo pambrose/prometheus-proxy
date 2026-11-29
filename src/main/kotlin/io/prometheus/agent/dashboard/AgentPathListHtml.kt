@@ -16,7 +16,6 @@
 
 package io.prometheus.agent.dashboard
 
-import io.prometheus.agent.dashboard.AgentDashboardHtml.MAX_PATH_ROWS
 import io.prometheus.agent.dashboard.AgentDashboardHtml.PATH_LIST_ID
 import io.prometheus.agent.dashboard.AgentDashboardHtml.DETAIL_ID
 import io.prometheus.agent.dashboard.AgentDashboardHtml.PATH_ATTR
@@ -38,11 +37,14 @@ import kotlinx.html.span
 import kotlinx.html.stream.createHTML
 
 /**
- * The agent dashboard's Paths view list: a row for each path matching the search, at most
- * [AgentDashboardHtml.MAX_PATH_ROWS], so an agent with thousands of discovered paths doesn't draw them all on every
- * push, and a "Showing N of M" line when more match than are drawn.
+ * The agent dashboard's Paths view list: a row for each path matching the search, at most [MAX_PATH_ROWS], so an
+ * agent with thousands of discovered paths doesn't draw them all on every push, and a "Showing N of M" line when more
+ * match than are drawn.
  */
 internal object AgentPathListHtml {
+  /** The most path rows the Paths view draws; a longer list says so and is narrowed by the search. */
+  const val MAX_PATH_ROWS = 500
+
   /** The Paths view's list region as a push carries it. */
   fun pathListMarkup(
     snapshot: AgentSnapshot,
@@ -129,9 +131,9 @@ internal object AgentPathListHtml {
 
 /**
  * Whether the Paths view shows [path]: its path with its slash, its target, and its name are what it shows, and it is a
- * problem when the proxy refused it or it is retrying.
+ * problem as [AgentPathView.isProblem] says.
  */
 internal fun RowFilter.matches(path: AgentPathView): Boolean =
-  matches(path.state == PathState.REFUSED || path.state == PathState.RETRYING) {
+  matches(path.isProblem) {
     listOf(pathAsShown(path.path), path.url, path.name)
   }

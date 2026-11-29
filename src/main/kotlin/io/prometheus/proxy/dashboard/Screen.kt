@@ -69,6 +69,9 @@ internal data class Screen(
      */
     const val AGENT_ID_PREFIX = "agent."
 
+    /** The tab id of the agent of [launch]. */
+    fun agentId(launch: String) = AGENT_ID_PREFIX + launch
+
     /** The most screens a page lists, beside the proxy's own. */
     const val MAX_SCREENS = 32
 

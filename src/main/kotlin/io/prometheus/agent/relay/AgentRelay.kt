@@ -32,7 +32,6 @@ import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.DashboardRequest.RequestOneOfCase
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.ScrapeNowRequest
-import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.scrapeNowReply
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -208,11 +207,7 @@ internal class AgentRelay(
           }
         }
       }
-    val id = agentId()
-    return dashboardUpdate {
-      agentId = id
-      scrapeNow = answer
-    }
+    return RelayCodec.update(agentId()) { scrapeNow = answer }
   }
 
   // The updates in [outbox], after a keepalive at once, and a keepalive after keepalive() with none. Consumes [outbox],
@@ -229,13 +224,7 @@ internal class AgentRelay(
       }
     }
 
-  private fun keepaliveUpdate(): DashboardUpdate {
-    val id = agentId()
-    return dashboardUpdate {
-      agentId = id
-      keepalive = true
-    }
-  }
+  private fun keepaliveUpdate(): DashboardUpdate = RelayCodec.update(agentId()) { keepalive = true }
 
   private companion object {
     private val logger = logger {}

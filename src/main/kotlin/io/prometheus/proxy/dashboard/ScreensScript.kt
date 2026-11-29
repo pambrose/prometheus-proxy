@@ -16,6 +16,7 @@
 
 package io.prometheus.proxy.dashboard
 
+import io.prometheus.common.dashboard.DashboardScript.Companion.SCREENS_SHOWN
 import io.prometheus.common.dashboard.DashboardPage.THEME_BUTTON_ID
 import io.prometheus.common.dashboard.ThemeScript
 import io.prometheus.proxy.dashboard.Screen.Companion.AGENT_ID_PREFIX
@@ -79,6 +80,10 @@ internal object ScreensScript {
       var HANDOFF_WAIT_MILLIS = $HANDOFF_WAIT_MILLIS;
       var PROBE_INTERVAL_MILLIS = $PROBE_INTERVAL_MILLIS;
       var PROBE_TIMEOUT_MILLIS = $PROBE_TIMEOUT_MILLIS;
+      // A probe's signal, which gives it up after PROBE_TIMEOUT_MILLIS, where the browser can.
+      function probeSignal() {
+        return window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(PROBE_TIMEOUT_MILLIS) : undefined;
+      }
       var stage = document.getElementById('$STAGE_ID');
       var nav = document.getElementById('$NAV_ID');
       var handoff = document.getElementById('$HANDOFF_ID');
@@ -214,7 +219,7 @@ internal object ScreensScript {
         var frame = frameOf(id);
         if (!frame.getAttribute('src') || !frame.contentWindow) return;
         var shown = panes[id].classList.contains('shown') && (layout !== 'all' || near[id] === true);
-        frame.contentWindow.postMessage({ screensShown: shown }, location.origin);
+        frame.contentWindow.postMessage({ $SCREENS_SHOWN: shown }, location.origin);
       }
       // Marks a tab or a menu entry current, and as the right pane's in Split; the tab is the page's current link
       // (aria-current page), its entry only marked current, so the page has one.
@@ -557,9 +562,8 @@ internal object ScreensScript {
         if (probing[id] || isAgent(id)) return;
         probing[id] = true;
         var frame = frameOf(id);
-        var signal = window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(PROBE_TIMEOUT_MILLIS) : undefined;
         fetch(frame.getAttribute('data-probe'), {
-          method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: signal
+          method: 'HEAD', mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: probeSignal()
         })
           .then(function () { probing[id] = false; mark(id, true); }, function () { probing[id] = false; mark(id, false); });
       }

@@ -23,14 +23,12 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.http.content.CachingOptions
-import io.ktor.http.withCharset
 import io.ktor.server.application.install
 import io.ktor.server.html.respondHtml
 import io.ktor.server.plugins.cachingheaders.caching
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
-import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.prometheus.Proxy
 import io.prometheus.common.dashboard.DashboardFrame
@@ -40,7 +38,6 @@ import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.DashboardService
 import io.prometheus.common.dashboard.DashboardSettings
 import io.prometheus.common.dashboard.DashboardSite
-import io.prometheus.common.dashboard.ScrapeNowHtml
 import io.prometheus.common.dashboard.href
 import io.prometheus.proxy.ProxyEvent
 import kotlinx.coroutines.flow.Flow
@@ -49,6 +46,7 @@ import kotlin.time.Duration.Companion.seconds
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.ActivityTable
 import io.prometheus.common.dashboard.SettingsShown
+import io.prometheus.common.dashboard.scrapeNowRoute
 
 /**
  * Operational dashboard, served from its own Ktor server on its own port ([DashboardServer], which every dashboard's
@@ -282,19 +280,7 @@ internal class ProxyDashboardService(
     }
 
     scrapeNow?.also { scrapes ->
-      route("$routeBase/scrape") {
-        install(server.pageGuard)
-        post {
-          // The address, not the host name, which could cost a reverse DNS lookup on every click.
-          val path = call.request.queryParameters["path"].orEmpty()
-          val result = scrapes.scrape(path, server.clientAddress(call.request))
-          call.respondText(
-            ScrapeNowHtml.render(result),
-            ContentType.Text.Html.withCharset(Charsets.UTF_8),
-            result.status,
-          )
-        }
-      }
+      scrapeNowRoute(server, "$routeBase/scrape") { _, path, client -> scrapes.scrape(path, client) }
     }
   }
 

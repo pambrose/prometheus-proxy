@@ -20,15 +20,21 @@ import com.google.protobuf.CodedOutputStream
 import com.google.protobuf.Empty
 import com.google.protobuf.MessageLite
 import io.prometheus.agent.AgentActivityEntry
+import io.prometheus.agent.dashboard.AgentPathView
 import io.prometheus.agent.dashboard.AgentSnapshot
+import io.prometheus.common.AgentValues
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.DashboardUpdateKt
 import io.prometheus.grpc.RelayActivityChange
-import io.prometheus.grpc.RelayActivityEntry
+import io.prometheus.grpc.RelayChange
+import io.prometheus.grpc.RelayConnection
+import io.prometheus.grpc.RelayDiscovery
+import io.prometheus.grpc.RelayFilter
 import io.prometheus.grpc.RelayHeader
 import io.prometheus.grpc.RelayPath
+import io.prometheus.grpc.RelayPaths
 import io.prometheus.grpc.RelaySettingsGroup
-import io.prometheus.grpc.dashboardUpdate
+import io.prometheus.grpc.RelayStart
 import io.prometheus.grpc.relayActivityChange
 import io.prometheus.grpc.relayChange
 import io.prometheus.grpc.relayPaths
@@ -38,13 +44,18 @@ import io.prometheus.grpc.relayStart
  * Turns the agent's snapshots into the relay's updates: a full state, in messages of at most [maxMessageBytes], then
  * only what changed since the last one sent. Not thread safe: the one relay task that sends owns it.
  *
- * Every update carries [agentId]. A path is changed when its [RelayPath] differs from the one last sent.
+ * Every update carries [agentId]. A path is changed when its [RelayPath] differs from the one last sent; one whose view
+ * equals the one last sent isn't encoded again, since only a retry's countdown, which isn't compared, could differ.
  */
 internal class RelayDiffer(
   private val agentId: String,
   private val maxMessageBytes: Int = RelayCodec.MAX_MESSAGE_BYTES,
 ) {
+  // What was last sent, each row as compared, and the view each was encoded from, both by its row's path
+  // (RelayCodec.pathKey). The views are the last snapshot's, held while the proxy watches, so an unchanged one isn't
+  // encoded again.
   private var sentPaths: Map<String, RelayPath>? = null
+  private var sentViews: Map<String, AgentPathView> = emptyMap()
   private var sentActivity: List<AgentActivityEntry> = emptyList()
   private var sentChangeCount = 0L
 
@@ -52,7 +63,8 @@ internal class RelayDiffer(
   private var feedLimit = Int.MAX_VALUE
 
   // What an update adds around its message: the agent ID, and the oneof field's tag and length prefix.
-  private val envelopeBytes = CodedOutputStream.computeStringSize(1, agentId) + ENVELOPE_SLACK_BYTES
+  private val envelopeBytes =
+    CodedOutputStream.computeStringSize(DashboardUpdate.AGENT_ID_FIELD_NUMBER, agentId) + ENVELOPE_SLACK_BYTES
 
   /** A full state of [snapshot]: `start`, the paths in batches, then `end`. */
   fun full(snapshot: AgentSnapshot): List<DashboardUpdate> {
@@ -74,29 +86,35 @@ internal class RelayDiffer(
     // The newest entries that fit; the feed the proxy holds is exactly what is sent.
     val encoded = RelayCodec.activity(snapshot.activity)
     val kept =
-      fitCount(encoded, encoded.size, maxMessageBytes - envelopeBytes - bare.serializedSize, START_ACTIVITY_FIELD)
+      fitCount(
+        encoded,
+        encoded.size,
+        maxMessageBytes - envelopeBytes - bare.serializedSize,
+        RelayStart.ACTIVITY_FIELD_NUMBER,
+      )
     if (kept < encoded.size) feedLimit = kept
     val start = bare.toBuilder().addAllActivity(encoded.take(kept)).build()
     val updates = mutableListOf(update { this.start = start })
     updates += batches(rows)
     updates += update { end = Empty.getDefaultInstance() }
-    remember(snapshot.activity.take(kept), snapshot.activityChangeCount, rows)
+    remember(snapshot.activity.take(kept), snapshot.activityChangeCount, rows.associate { it.path to normalized(it) })
+    sentViews = viewsByKey(snapshot)
     return updates
   }
 
   /** What changed in [snapshot] since the last update this sent; only after [full], and not after [reset]. */
   fun changes(snapshot: AgentSnapshot): List<DashboardUpdate> {
     val before = checkNotNull(sentPaths) { "changes() needs a full() first" }
-    val rows = snapshot.paths.map { fitRow(RelayCodec.path(it)) }
-    val now = rows.associateBy { it.path }
-    val changed = rows.filter { before[it.path] != normalized(it) }
+    val now = HashMap<String, RelayPath>(snapshot.paths.size)
+    val changed = snapshot.paths.mapNotNull { changedRow(it, before, now) }
     val removed = before.keys.filter { it !in now }
     val header = fitHeader(RelayCodec.header(snapshot))
     var feed = sentActivity
     var activityChange: RelayActivityChange? = null
     if (snapshot.activityChangeCount != sentChangeCount) {
       val fixed =
-        CodedOutputStream.computeMessageSize(1, header) + removed.sumOf { CodedOutputStream.computeStringSize(2, it) }
+        CodedOutputStream.computeMessageSize(RelayChange.HEADER_FIELD_NUMBER, header) +
+          removed.sumOf { CodedOutputStream.computeStringSize(RelayChange.REMOVED_PATHS_FIELD_NUMBER, it) }
       val result = activityChange(snapshot, maxMessageBytes - envelopeBytes - fixed - ACTIVITY_SLACK_BYTES)
       activityChange = result.change
       feed = result.sent
@@ -109,35 +127,59 @@ internal class RelayDiffer(
       }
     // A mass removal that no change can hold goes as a full state, which always fits.
     if (head.serializedSize + envelopeBytes > maxMessageBytes) return full(snapshot)
-    var size = head.serializedSize + envelopeBytes
-    var fitting = 0
-    while (fitting < changed.size) {
-      val added = rowBytes(CHANGE_PATHS_FIELD, changed[fitting])
-      if (size + added > maxMessageBytes) break
-      size += added
-      fitting++
-    }
+    val fitting =
+      fitCount(
+        changed,
+        changed.size,
+        maxMessageBytes - envelopeBytes - head.serializedSize,
+        RelayChange.PATHS_FIELD_NUMBER,
+      )
     val first = update { change = head.toBuilder().addAllPaths(changed.take(fitting)).build() }
     val updates = mutableListOf(first)
     updates += batches(changed.drop(fitting))
-    remember(feed, snapshot.activityChangeCount, rows)
+    remember(feed, snapshot.activityChangeCount, now)
+    sentViews = viewsByKey(snapshot)
     return updates
+  }
+
+  private fun viewsByKey(snapshot: AgentSnapshot): Map<String, AgentPathView> =
+    snapshot.paths.associateBy { RelayCodec.pathKey(it.path) }
+
+  // The row of [view] when it differs from the one last sent, in [before], else null; either way put in [now] as
+  // compared. A view that is the one last sent keeps its row unencoded.
+  private fun changedRow(
+    view: AgentPathView,
+    before: Map<String, RelayPath>,
+    now: MutableMap<String, RelayPath>,
+  ): RelayPath? {
+    val key = RelayCodec.pathKey(view.path)
+    val sent = before[key]
+    if (sent != null && sentViews[key] == view) {
+      now[key] = sent
+      return null
+    }
+    val row = fitRow(RelayCodec.path(view))
+    val compared = normalized(row)
+    now[row.path] = compared
+    return row.takeIf { sent != compared }
   }
 
   /** Forgets what was sent, so the next call must be [full]. */
   fun reset() {
     sentPaths = null
+    sentViews = emptyMap()
     sentActivity = emptyList()
     sentChangeCount = 0L
     feedLimit = Int.MAX_VALUE
   }
 
+  // What was sent, each row [compared] as normalized.
   private fun remember(
     feed: List<AgentActivityEntry>,
     changeCount: Long,
-    rows: List<RelayPath>,
+    compared: Map<String, RelayPath>,
   ) {
-    sentPaths = rows.associate { it.path to normalized(it) }
+    sentPaths = compared
     sentActivity = feed
     sentChangeCount = changeCount
   }
@@ -161,14 +203,17 @@ internal class RelayDiffer(
     budget: Int,
   ): FeedChange {
     val feed = snapshot.activity.take(feedLimit)
-    val encoded = RelayCodec.activity(feed)
     val headSize = feed.indexOfFirst { it in sentActivity }.let { if (it < 0) feed.size else it }
     val tailFrom = if (headSize < feed.size) sentActivity.indexOf(feed[headSize]) else -1
     val rest = feed.subList(headSize, feed.size)
     val keepsTail = tailFrom >= 0 && rest == sentActivity.drop(tailFrom).take(rest.size)
     val natural = if (keepsTail) headSize else feed.size
-    val fits = fitCount(encoded, natural, budget, CHANGE_ACTIVITY_FIELD) == natural
-    val sentHead = if (fits) natural else fitCount(encoded, feed.size, budget, CHANGE_ACTIVITY_FIELD)
+    // The new lines alone, usually, and the whole feed only when they don't fit.
+    val naturalHead = RelayCodec.activity(feed.take(natural))
+    val field = RelayActivityChange.HEAD_FIELD_NUMBER
+    val fits = fitCount(naturalHead, natural, budget, field) == natural
+    val encoded = if (fits) naturalHead else RelayCodec.activity(feed)
+    val sentHead = if (fits) natural else fitCount(encoded, feed.size, budget, field)
     if (!fits) feedLimit = sentHead
     val tail = if (fits && keepsTail) tailFrom else -1
     return FeedChange(
@@ -183,7 +228,7 @@ internal class RelayDiffer(
 
   // How many of the first [upTo] [entries] fit in [budget] bytes as repeated field [field].
   private fun fitCount(
-    entries: List<RelayActivityEntry>,
+    entries: List<MessageLite>,
     upTo: Int,
     budget: Int,
     field: Int,
@@ -204,7 +249,7 @@ internal class RelayDiffer(
     var batch = mutableListOf<RelayPath>()
     var size = envelopeBytes
     for (row in rows) {
-      val added = rowBytes(PATHS_FIELD, row)
+      val added = CodedOutputStream.computeMessageSize(RelayPaths.PATHS_FIELD_NUMBER, row)
       if (batch.isNotEmpty() && size + added > maxMessageBytes) {
         updates += pathsUpdate(batch)
         batch = mutableListOf()
@@ -231,22 +276,22 @@ internal class RelayDiffer(
 
     fun excess() = b.build().serializedSize - limit
     val history = b.historyList
-    val keepHistory = kept(history, excess(), HISTORY_FIELD)
+    val keepHistory = kept(history, excess(), RelayPath.HISTORY_FIELD_NUMBER)
     b.clearHistory().addAllHistory(history.take(keepHistory))
     if (excess() > 0 && b.hasFilter()) {
       val allow = b.filter.allowList
-      val keepAllow = keptStrings(allow, excess(), 1)
+      val keepAllow = keptStrings(allow, excess(), RelayFilter.ALLOW_FIELD_NUMBER)
       b.filterBuilder.clearAllow().addAllAllow(allow.take(keepAllow))
       val deny = b.filter.denyList
       if (excess() > 0) {
-        val keepDeny = keptStrings(deny, excess(), 2)
+        val keepDeny = keptStrings(deny, excess(), RelayFilter.DENY_FIELD_NUMBER)
         b.filterBuilder.clearDeny().addAllDeny(deny.take(keepDeny))
       }
     }
     if (excess() > 0) {
-      b.url = b.url.take(SHORT_FIELD_CHARS)
-      b.labels = b.labels.take(SHORT_FIELD_CHARS)
-      b.name = b.name.take(SHORT_FIELD_CHARS)
+      b.url = AgentValues.truncate(b.url, SHORT_FIELD_CHARS)
+      b.labels = AgentValues.truncate(b.labels, SHORT_FIELD_CHARS)
+      b.name = AgentValues.truncate(b.name, SHORT_FIELD_CHARS)
     }
     return b.build()
   }
@@ -273,16 +318,16 @@ internal class RelayDiffer(
     limit: Int,
   ) {
     val skipped = b.discovery.skippedList
-    val keepSkipped = kept(skipped, b.excessOver(limit), SKIPPED_FIELD)
+    val keepSkipped = kept(skipped, b.excessOver(limit), RelayDiscovery.SKIPPED_FIELD_NUMBER)
     b.discoveryBuilder.clearSkipped().addAllSkipped(skipped.take(keepSkipped))
     val collisions = b.discovery.collisionsList
     if (b.excessOver(limit) > 0) {
-      val keepCollisions = keptStrings(collisions, b.excessOver(limit), 6)
+      val keepCollisions = keptStrings(collisions, b.excessOver(limit), RelayDiscovery.COLLISIONS_FIELD_NUMBER)
       b.discoveryBuilder.clearCollisions().addAllCollisions(collisions.take(keepCollisions))
     }
     val duplicates = b.discovery.duplicatesList
     if (b.excessOver(limit) > 0) {
-      val keepDuplicates = keptStrings(duplicates, b.excessOver(limit), 7)
+      val keepDuplicates = keptStrings(duplicates, b.excessOver(limit), RelayDiscovery.DUPLICATES_FIELD_NUMBER)
       b.discoveryBuilder.clearDuplicates().addAllDuplicates(duplicates.take(keepDuplicates))
     }
   }
@@ -299,7 +344,7 @@ internal class RelayDiffer(
       if (over <= 0) break
       if (!endpoints[i].current) {
         dropped += i
-        over -= CodedOutputStream.computeMessageSize(ENDPOINTS_FIELD, endpoints[i])
+        over -= CodedOutputStream.computeMessageSize(RelayConnection.ENDPOINTS_FIELD_NUMBER, endpoints[i])
       }
     }
     b.connectionBuilder.clearEndpoints().addAllEndpoints(endpoints.filterIndexed { i, _ -> i !in dropped })
@@ -313,21 +358,19 @@ internal class RelayDiffer(
     var used = 0
     val whole =
       groups.takeWhile {
-        val size = CodedOutputStream.computeMessageSize(START_SETTINGS_FIELD, it)
+        val size = CodedOutputStream.computeMessageSize(RelayStart.SETTINGS_FIELD_NUMBER, it)
         (used + size <= budget).also { fits -> if (fits) used += size }
       }
     val next = groups.getOrNull(whole.size) ?: return whole
-    var rowsBudget = budget - used - computeMessageSize(next.toBuilder().clearRows().build())
+    val bareGroup = next.toBuilder().clearRows().build()
+    var rowsBudget = budget - used - CodedOutputStream.computeMessageSize(RelayStart.SETTINGS_FIELD_NUMBER, bareGroup)
     val rows =
       next.rowsList.takeWhile {
-        rowsBudget -= CodedOutputStream.computeMessageSize(GROUP_ROWS_FIELD, it)
+        rowsBudget -= CodedOutputStream.computeMessageSize(RelaySettingsGroup.ROWS_FIELD_NUMBER, it)
         rowsBudget >= 0
       }
     return if (rows.isEmpty()) whole else whole + next.toBuilder().clearRows().addAllRows(rows).build()
   }
-
-  private fun computeMessageSize(group: RelaySettingsGroup): Int =
-    CodedOutputStream.computeMessageSize(START_SETTINGS_FIELD, group)
 
   // How many of [items] to keep, dropping from the end until at least [excess] bytes are gone.
   private fun kept(
@@ -356,32 +399,12 @@ internal class RelayDiffer(
     return keep
   }
 
-  private fun rowBytes(
-    field: Int,
-    row: RelayPath,
-  ): Int = CodedOutputStream.computeMessageSize(field, row)
-
-  private fun update(block: DashboardUpdateKt.Dsl.() -> Unit): DashboardUpdate {
-    val agent = agentId
-    return dashboardUpdate {
-      agentId = agent
-      block()
-    }
-  }
+  private fun update(block: DashboardUpdateKt.Dsl.() -> Unit): DashboardUpdate = RelayCodec.update(agentId, block)
 
   private companion object {
-    const val PATHS_FIELD = 1
-    const val CHANGE_PATHS_FIELD = 4
-    const val START_ACTIVITY_FIELD = 3
-    const val START_SETTINGS_FIELD = 2
-    const val GROUP_ROWS_FIELD = 2
-    const val HISTORY_FIELD = 9
-    const val SKIPPED_FIELD = 5
-    const val ENDPOINTS_FIELD = 2
     const val ROW_SLACK_BYTES = 16
     const val HEADER_SLACK_BYTES = 64
     const val SHORT_FIELD_CHARS = 256
-    const val CHANGE_ACTIVITY_FIELD = 1
 
     // The activity field's tag and length prefix, and its tail_from and change_count.
     const val ACTIVITY_SLACK_BYTES = 32

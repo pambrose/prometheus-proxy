@@ -208,8 +208,8 @@ internal class DashboardScript(
         htmx.process(document.body, true);
       }
       window.addEventListener('message', function (e) {
-        if (e.origin !== location.origin || !e.data || typeof e.data.screensShown !== 'boolean') return;
-        if (e.data.screensShown) resume(); else pause();
+        if (e.origin !== location.origin || !e.data || typeof e.data.$SCREENS_SHOWN !== 'boolean') return;
+        if (e.data.$SCREENS_SHOWN) resume(); else pause();
       });
       document.body.addEventListener('htmx:ws:before:connection', function (evt) {
         if (paused) evt.preventDefault();
@@ -543,17 +543,20 @@ internal class DashboardScript(
     })();
     """.trimIndent()
 
-  private companion object {
+  companion object {
+    /** The key of the screens page's message saying whether a frame's pane is shown, which a page's script reads. */
+    const val SCREENS_SHOWN = "screensShown"
+
     // How long the table search waits after a keystroke before applying the filter: long enough not to push a new table
     // per letter, short enough to read as typing into a live view.
-    const val FILTER_DEBOUNCE_MILLIS = 250
+    private const val FILTER_DEBOUNCE_MILLIS = 250
 
     // How long a copy button shows its result: long enough to notice after the click, brief enough that it reads
     // as the click's answer rather than as a state of the row.
-    const val COPY_MARK_MILLIS = 1500
+    private const val COPY_MARK_MILLIS = 1500
 
     // How much of a plain-text refusal of a scrape-now the panel shows: the guard's are a few words, and a reverse
     // proxy's can run on.
-    const val REFUSAL_CHARS = 200
+    private const val REFUSAL_CHARS = 200
   }
 }
