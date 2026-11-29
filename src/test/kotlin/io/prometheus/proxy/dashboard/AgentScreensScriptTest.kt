@@ -207,17 +207,18 @@ class AgentScreensScriptTest : StringSpec() {
 
     // A new agent's pane carries the id its agent's name gives, which a link names it by, as the page renders an
     // agent's (ScreensHtml), and only in the form Screen.idOf gives one, since the hash is built from it.
-    "a new agent's pane should carry its alias, only in an id's form" {
+    "a new agent's pane should carry its alias, only in an id's characters" {
       body("addScreen") shouldContain "var pane = newPane(id, name, String(entry.url), aliasOf(entry));"
       body("aliasOf") shouldContain
         "return typeof entry.alias === 'string' && ALIAS.test(entry.alias) ? entry.alias : '';"
       body("newPane") shouldContain "if (alias) pane.setAttribute('data-alias', alias);"
-      // The script's form takes every alias Screen.aliasOf gives, and nothing a hash could read otherwise.
+      // The script's form takes every alias Screen.aliasOf gives, and nothing a hash could read otherwise: no character
+      // a link gives a meaning, nor an agent's screen's id.
       val form = Regex(Regex("""var ALIAS = /(.+)/;""").find(js)?.groupValues?.get(1).orEmpty())
       listOf("agent-east", "Coffee Shop 1.0", "oven-7f3a", "x").map { Screen.aliasOf(it) }.filterNot {
         form.matches(it)
       } shouldBe emptyList()
-      listOf("", "agent.L1", "a/b", "a+b", "-a", "a-", "A").filter { form.matches(it) } shouldBe emptyList()
+      listOf("", "agent.L1", "a/b", "a+b", "a#b", "A", "a b").filter { form.matches(it) } shouldBe emptyList()
     }
 
     // An agent's option goes in its picker's group of agents, after the listed screens' options, the group made only

@@ -60,8 +60,9 @@
   // What an agent's screen is shown through, in words, and its group's label in the pickers, as ScreensHtml has them.
   var RELAYED_WORDS = 'through the proxy';
   var RELAYED_GROUP = 'Through the proxy';
-  // The form of an id an agent's name gives (Screen.aliasOf), which the hash is built from.
-  var ALIAS = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+  // The characters an id an agent's name gives has (Screen.aliasOf), which the hash is built from: none of a link's own,
+  // the / before a path, the + between panes, and the . an agent's screen's id has after its prefix.
+  var ALIAS = /^[a-z0-9-]+$/;
   var stage = document.getElementById('stage');
   var nav = document.getElementById('screen-nav');
   var handoff = document.getElementById('handoff');
@@ -661,7 +662,7 @@
   function isAgentEntry(entry) {
     return !!entry && typeof entry.id === 'string' && entry.id.indexOf(AGENT_ID_PREFIX) === 0;
   }
-  // An entry's alias, kept only in the form an id has, since the hash is built from it.
+  // An entry's alias, kept only in an id's characters (ALIAS), since the hash is built from it.
   function aliasOf(entry) {
     return typeof entry.alias === 'string' && ALIAS.test(entry.alias) ? entry.alias : '';
   }
@@ -808,8 +809,8 @@
   // Adds an agent's screen from the agent list after every screen the page has, so no frame moves: its pane last in
   // the stage, its tab last before the More button, its entry last in the menu, and an option for it last in every
   // pane's picker, in its group of agents. Built from text, never markup, since its name is the agent's, and its alias
-  // kept only in the form an id has, since the hash is built from it. The caller measures the tabs, the glyph
-  // included, and renders once for all it adds (applyAgents).
+  // kept only in an id's characters (aliasOf). The caller measures the tabs, the glyph included, and renders once for
+  // all it adds (applyAgents).
   function addScreen(entry) {
     var id = entry.id;
     var name = String(entry.name);
