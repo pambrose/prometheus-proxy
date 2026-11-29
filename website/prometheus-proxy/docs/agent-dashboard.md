@@ -106,17 +106,17 @@ dashboard, as with the admin and metrics settings. The other settings, `maxSessi
 
 ## Showing It on the Proxy
 
-A proxy with `proxy.dashboard.agentScreens` on can show this dashboard on its [screens page](web-dashboard.md#agent-screens)
-through the agent's connection, with no port opened on the agent. `agent.dashboard.showOnProxy` allows it, and is `true`
-by default; it's independent of `agent.dashboard.enabled`, so an agent with its own dashboard off still shows on the
-proxy. Set `showOnProxy = false` to keep it off every proxy: an embedded agent's is
-`setting("dashboard.showOnProxy", false)`, or the Spring Boot starter's or the Ktor plugin's
+A proxy with `proxy.dashboard.agentScreens` on can show this dashboard on its
+[screens page](web-dashboard.md#agent-screens) through the agent's connection, with no port opened on the agent.
+`agent.dashboard.showOnProxy` allows it, and is `true` by default; it's independent of `agent.dashboard.enabled`, so an
+agent with its own dashboard off still shows on the proxy. Set `showOnProxy = false` to keep it off every proxy: an
+embedded agent's is `setting("dashboard.showOnProxy", false)`, or the Spring Boot starter's or the Ktor plugin's
 `settings.dashboard.showOnProxy`.
 
 An agent that shows on a proxy keeps its activity feed from startup, within `activityLogSize`, though its own dashboard
 is off, and its per-path scrape history, within `pathHistorySize`, only with the dashboard on or once a proxy asks for
-its dashboard. Because of that, `refreshIntervalSecs`, `pathHistorySize`, and `activityLogSize` must be positive unless both the dashboard and
-`showOnProxy` are off, or the agent refuses to start.
+its dashboard. Because of that, `refreshIntervalSecs`, `pathHistorySize`, and `activityLogSize` must be positive unless
+both the dashboard and `showOnProxy` are off, or the agent refuses to start.
 
 ## The Paths View
 

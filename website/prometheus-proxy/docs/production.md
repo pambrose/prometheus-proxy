@@ -81,8 +81,9 @@ explain them.
   the dashboard as missing an anti-clickjacking header; with `proxy.dashboard.screens` listed, the proxy's own
   [screens page](web-dashboard.md#screens) still frames it, from the dashboard's own origin. Each screen that page
   lists must allow framing, and keeps its own login, which works in a frame only on the same site; for one login across
-  them, put single sign-on in front of them all. See [Exposure](web-dashboard.md#exposure). With `proxy.dashboard.agentScreens` on, the same login guards every connected
-  agent's dashboard, shown through the proxy, so set it first.
+  them, put single sign-on in front of them all. See [Exposure](web-dashboard.md#exposure). With
+  `proxy.dashboard.agentScreens` on, the same login guards every connected agent's dashboard, shown through the proxy,
+  so set it first.
 - When forwarding auth headers to targets, **require TLS** so credentials aren't sent in
   plaintext between proxy and agent. See
   [Auth Header Forwarding](security/index.md#auth-header-forwarding).
