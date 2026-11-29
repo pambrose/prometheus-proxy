@@ -33,6 +33,9 @@ internal object ScreensCss {
     "<svg $TAB_SVG><circle cx='8' cy='8.5' r='1.25'/>" +
       "<path d='M5.2 5.7a4 4 0 0 0 0 5.6M10.8 5.7a4 4 0 0 1 0 5.6M3 3.5a7 7 0 0 0 0 10M13 3.5a7 7 0 0 1 0 10'/></svg>"
 
+  // The relay glyph's selector, from the class ScreensHtml renders, so the two can't drift apart.
+  private const val VIA = ".${ScreensHtml.RELAY_GLYPH_CLASS}"
+
   /** The page's rules. Every colour is a token, and every dark rule goes through [DashboardCss.darkRule]. */
   val CSS =
     """
@@ -63,13 +66,14 @@ internal object ScreensCss {
     .nav a.screen.up::before, .menu a.entry.up::before { background:var(--ok); }
     .nav a.screen.down::before, .menu a.entry.down::before { background:var(--crit); }
     /* An agent's screen shown through the proxy: a signal (RELAY_GLYPH) after the dot, before the name, on its tab, its
-       More menu entry, and its pane's bar, a mask in the tab icons' quiet ink, a step up on a hovered tab or entry.
-       It keeps its width when the name beside it is cut. */
-    .via { flex:none; width:14px; height:14px; margin-right:-2px; background:var(--ink-3);
+       More menu entry, and its pane's bar, a mask in the tab icons' quiet ink, a step up on a hovered tab or entry
+       and on an entry a keyboard focused, as the entry's own ground steps up. It keeps its width when the name beside
+       it is cut. */
+    $VIA { flex:none; width:14px; height:14px; margin-right:-2px; background:var(--ink-3);
       --icon:url("data:image/svg+xml,$RELAY_GLYPH");
       -webkit-mask:var(--icon) center/contain no-repeat; mask:var(--icon) center/contain no-repeat; }
-    .pane-bar .via { width:12px; height:12px; }
-    .nav a.screen:hover .via, .menu a.entry:hover .via { background:var(--ink-2); }
+    .pane-bar $VIA { width:12px; height:12px; }
+    .nav a.screen:hover $VIA, .menu a.entry:hover $VIA, .menu a.entry:focus-visible $VIA { background:var(--ink-2); }
     /* A long name is cut, so one tab can't take the row; its tooltip gives it whole. */
     .nav a.screen .name { min-width:0; max-width:24ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     /* The right pane's screen in Split: a quieter line than the current tab's accent. */
@@ -108,9 +112,13 @@ internal object ScreensCss {
       .menu a.entry:focus-visible { outline-color:Highlight; }
       .menu a.entry.on { color:CanvasText; }
       .menu a.entry.second { box-shadow:inset 2px 0 0 CanvasText; }
-      /* Forced colours replace the mask's paint, so the relay glyph takes the system's text colour, hovered too. */
-      .via { forced-color-adjust:none; background:CanvasText; }
-      .nav a.screen:hover .via, .menu a.entry:hover .via { background:CanvasText; }
+      /* Forced colours replace the mask's paint, so the relay glyph takes a system colour, as the dashboards' tab
+         icons do (DashboardCss): its link's at rest, hovered or focused, the text's on the current tab or entry, and
+         the text's in the pane's bar, which isn't a link. */
+      $VIA { forced-color-adjust:none; background:CanvasText; }
+      .nav a.screen $VIA, .menu a.entry $VIA, .nav a.screen:hover $VIA, .menu a.entry:hover $VIA,
+      .menu a.entry:focus-visible $VIA { background:LinkText; }
+      .nav a.screen.on $VIA, .menu a.entry.on $VIA { background:CanvasText; }
     }
     /* One, Split, or All: a segmented control, quiet as the bar's end is, the layout in force on the surface-2 ground. */
     .layouts { display:flex; flex:none; margin:0 0 6px auto; }

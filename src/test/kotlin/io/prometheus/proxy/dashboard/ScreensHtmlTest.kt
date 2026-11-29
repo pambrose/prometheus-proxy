@@ -21,6 +21,7 @@ package io.prometheus.proxy.dashboard
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -231,20 +232,32 @@ class ScreensHtmlTest : StringSpec() {
       }
     }
 
-    // The glyph is a signal, a stroked mask in the tab icons' quiet ink, a step up on a hovered tab or entry, which
-    // keeps its width when the name beside it is cut, and in forced colours is painted in the system's text colour,
-    // since forced colours replace the mask's paint.
+    // The glyph is a signal, a stroked mask in the tab icons' quiet ink, a step up on a hovered tab or entry and on an
+    // entry a keyboard focused, which keeps its width when the name beside it is cut. Forced colours replace the
+    // mask's paint, so it takes a system colour as the dashboards' tab icons do: its link's at rest, the text's on the
+    // current tab or entry, and the text's in the pane's bar, which isn't a link. Its selectors are built from the
+    // class ScreensHtml renders, so the two can't drift apart.
     "the relay glyph should be the signal, painted as a mask, quiet, and kept in forced colours" {
       val css = ScreensCss.CSS
-      val rule = css.substringAfter(".via {", missingDelimiterValue = "").substringBefore("}")
+      val via = ".${ScreensHtml.RELAY_GLYPH_CLASS}"
+      val rule = css.substringAfter("$via {", missingDelimiterValue = "").substringBefore("}")
       rule shouldContain "flex:none;"
       rule shouldContain "background:var(--ink-3);"
       rule shouldContain "-webkit-mask:var(--icon)"
       rule shouldContain "data:image/svg+xml"
       rule shouldContain "M5.2 5.7a4 4 0 0 0 0 5.6"
-      css shouldContain ".nav a.screen:hover .via, .menu a.entry:hover .via { background:var(--ink-2); }"
-      css.substringAfter("@media (forced-colors: active) {") shouldContain
-        ".via { forced-color-adjust:none; background:CanvasText; }"
+      css shouldContain
+        ".nav a.screen:hover $via, .menu a.entry:hover $via, .menu a.entry:focus-visible $via { background:var(--ink-2); }"
+      // The block's rules, a selector list wrapped or not.
+      val forced = css.substringAfter("@media (forced-colors: active) {").substringBefore("\n    }")
+      forced.replace(Regex("\\s+"), " ").apply {
+        this shouldContain "$via { forced-color-adjust:none; background:CanvasText; }"
+        this shouldContain
+          ".nav a.screen $via, .menu a.entry $via, .nav a.screen:hover $via, .menu a.entry:hover $via, " +
+          ".menu a.entry:focus-visible $via { background:LinkText; }"
+        this shouldContain ".nav a.screen.on $via, .menu a.entry.on $via { background:CanvasText; }"
+        indexOf("background:LinkText; }") shouldBeLessThan indexOf(".nav a.screen.on $via")
+      }
     }
 
     // With agent screens off, the page has no agent list to ask for agents that connect.

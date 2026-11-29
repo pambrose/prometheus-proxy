@@ -563,8 +563,8 @@ agent that allows it gets a tab after the listed screens, named for the agent, w
 is connected and its relay is up, and a signal glyph before its name, which says it's shown through the proxy, so
 it's told from a screen in the list, an agent's own dashboard listed by its URL included. Its tooltip and a screen
 reader say "through the proxy" too, and each pane's picker lists such agents in a group of their own. It has the same
-pane, layouts, and links as any screen, by its tab's id,
-`agent.<launch>`, which the agent's Settings view shows as its launch ID. The agent's own page is served by the proxy at
+pane and layouts as any screen, and a link names it by its tab's id, `agent.<launch>`, which the agent's Settings view
+shows as its launch ID. The agent's own page is served by the proxy at
 `/dashboard/agent-dashboard/<launch>/`, under the dashboard's base path, behind the dashboard's login.
 
 ```hocon

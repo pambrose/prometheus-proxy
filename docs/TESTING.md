@@ -1037,7 +1037,8 @@ Three support helpers also live here (not test classes themselves):
   table per file of `DashboardAssets.FILES`, each constant as the snippet its file spells it in, built from the
   constant, so a constant renamed in Kotlin alone fails the build: for `bar.js`, the theme button's id, the live
   region's, and the theme's storage key; for `screens.js`, the page's element ids, the proxy's, the grid's, and the
-  agents' screen ids, the `HX-Request` header, and the message key that tells a frame whether its pane is shown; for
+  agents' screen ids, the `HX-Request` header, the message key that tells a frame whether its pane is shown, and the
+  relay glyph's class, the words an agent's screen is shown through, and its picker group's label; for
   `dashboard.js`, the dashboards' element ids and attributes (the status bar, the tabs, the search, the column guide,
   the scrape-now panel and buttons, the copy buttons, Log out), the search's parameters, the `HX-Request` header, the
   screens page's message key, and the scrape-now result's close button's name
