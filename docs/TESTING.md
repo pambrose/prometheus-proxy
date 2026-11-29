@@ -499,6 +499,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **RelayCodecTest** (`relay/`) — the encoder of the agent's dashboard relay: the header's agent-level parts and its
   absent discovery, a path's registration failure with its remaining retry (-1 for none), filter, and history, enums as
   their names, an unset time as 0, and a scrape summary's absent filtered size
+- **RelayDifferTest** (`relay/`) — the differ of the agent's dashboard relay: a full state as `start`, path batches under the
+  size limit (20,000 paths too), and `end`; a change's header, changed and removed paths, and overflow batches; and the
+  activity feed sent as new head lines over a kept tail, a refolded head line, or whole; reset needing a new full state
 
 Three support helpers also live here (not test classes themselves):
 
