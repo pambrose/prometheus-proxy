@@ -219,12 +219,24 @@ class AgentContextTest : StringSpec() {
       every { request.currentEndpointIndex } returns 0
       every { request.pathNotices } returns false
       every { request.streamKeepalives } returns false
+      every { request.dashboardRelay } returns false
 
       context.assignProperties(request)
 
       context.agentName shouldBe "my-agent"
       context.hostName shouldBe "agent-host"
       context.consolidated shouldBe true
+    }
+
+    "offersDashboardRelay should follow the agent's registration" {
+      val context = AgentContext("remote-addr")
+      context.offersDashboardRelay shouldBe false
+
+      context.assignProperties(io.prometheus.grpc.registerAgentRequest { dashboardRelay = true })
+      context.offersDashboardRelay shouldBe true
+
+      context.assignProperties(io.prometheus.grpc.registerAgentRequest { dashboardRelay = false })
+      context.offersDashboardRelay shouldBe false
     }
 
     // ==================== Invalidation Tests ====================
@@ -725,6 +737,7 @@ class AgentContextTest : StringSpec() {
       every { request.currentEndpointIndex } returns 0
       every { request.pathNotices } returns false
       every { request.streamKeepalives } returns false
+      every { request.dashboardRelay } returns false
       context.assignProperties(request)
 
       context.launchId shouldBe "launch-abc"

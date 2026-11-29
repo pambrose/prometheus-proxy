@@ -29,8 +29,11 @@ import io.prometheus.common.ScrapeResults.Companion.toScrapeResults
 import io.prometheus.common.ScrapeTracing.Companion.SENT_TO_AGENT
 import io.prometheus.common.ScrapeTracing.Companion.TAG_QUEUE_WAIT
 import io.prometheus.common.AgentValues.truncate
+import io.prometheus.common.receiveCatchingWithin
 import io.prometheus.grpc.AgentInfo
 import io.prometheus.grpc.ChunkData
+import io.prometheus.grpc.DashboardRequest
+import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.ChunkedScrapeResponse
 import io.prometheus.grpc.ChunkedScrapeResponse.ChunkOneOfCase
 import io.prometheus.grpc.HeartBeatRequest
@@ -50,6 +53,7 @@ import io.prometheus.grpc.SummaryData
 import io.prometheus.grpc.UnregisterPathRequest
 import io.prometheus.grpc.UnregisterPathResponse
 import io.prometheus.grpc.agentInfo
+import io.prometheus.grpc.dashboardRequest
 import io.prometheus.grpc.heartBeatResponse
 import io.prometheus.grpc.pathMapSizeResponse
 import io.prometheus.grpc.registerAgentResponse
@@ -198,7 +202,18 @@ internal class ProxyServiceImpl(
     return boundIdentityName.isEmpty() || AgentAuthManager.AGENT_IDENTITY_KEY.get()?.name == boundIdentityName
   }
 
+  // Whether the proxy wants the dashboard of the agent that registered as [registration]: agent screens are on, the
+  // agent offered it, and the relay registry accepts its launch.
+  private fun grantRelay(
+    agentId: String,
+    registration: RegisterAgentRequest,
+  ): Boolean =
+    proxy.options.dashboardAgentScreens &&
+      registration.dashboardRelay &&
+      proxy.relayRegistry.register(agentId, registration.launchId, registration.agentName, callerIdentityName())
+
   override suspend fun registerAgent(request: RegisterAgentRequest): RegisterAgentResponse {
+    var relayGranted = false
     val failureReason =
       connectionMismatchReason(request.agentId, "registerAgent") ?: run {
         val agentContext = proxy.agentContextManager.getAgentContext(request.agentId)
@@ -209,7 +224,9 @@ internal class ProxyServiceImpl(
         } else {
           identityMismatchReason(agentContext, "registerAgent") ?: run {
             // The identity is the operator's name for a token, not an agent-supplied value.
-            agentContext.assignProperties(boundedRegistration(request, agentContext.agentId), callerIdentityName())
+            val registration = boundedRegistration(request, agentContext.agentId)
+            agentContext.assignProperties(registration, callerIdentityName())
+            relayGranted = grantRelay(request.agentId, registration)
             agentContext.markActivityTime(false)
             logger.info { "Connected to $agentContext" }
             proxy.activityLog?.record(
@@ -231,6 +248,7 @@ internal class ProxyServiceImpl(
       agentId = request.agentId
       // writeResponsesToProxy and writeChunkedResponsesToProxy skip them.
       streamKeepaliveMillis = streamKeepalive.inWholeMilliseconds
+      dashboardRelay = isValid && relayGranted
       if (!isValid) {
         // Smart-cast to non-null: isValid == false implies failureReason != null.
         reason = failureReason
@@ -470,6 +488,64 @@ internal class ProxyServiceImpl(
         if (notices.isEmpty()) emit(KEEPALIVE_NOTICE) else notices.forEach { emit(it) }
       }
     }
+
+  // Sends the agent the requests of the proxy's screens page for its dashboard, with a keepalive after keepaliveIdle
+  // with none (see Proxy.streamKeepalive), until the channel closes (the agent was removed, or a newer stream took its
+  // place) or the proxy stops. Every agent that reads the stream ignores a keepalive, so no flag is needed. Its end
+  // takes down the relay, not the agent's connection.
+  override fun readDashboardRequestsFromProxy(request: AgentInfo): Flow<DashboardRequest> =
+    flow {
+      val agentContext = readableAgentContext(request.agentId, "readDashboardRequestsFromProxy")
+      val agentId = agentContext.agentId
+      val requests = proxy.relayRegistry.openRequests(agentId) ?: return@flow
+      try {
+        var open = true
+        while (open && proxy.isStartingOrRunning) {
+          val next = requests.receiveCatchingWithin(keepaliveIdle)
+          when {
+            next == null -> emit(KEEPALIVE_DASHBOARD_REQUEST)
+            next.isClosed -> open = false
+            else -> emit(next.getOrThrow())
+          }
+        }
+      } finally {
+        proxy.relayRegistry.requestsEnded(agentId, requests)
+      }
+    }
+
+  // Applies the dashboard updates of one agent's stream to the relay registry. The agent is the connection's; with the
+  // transport filter disabled, it is the first update's, which the caller must be bound to, and no later update may
+  // name another. The registry refusing an update (the stream was superseded, or the agent is gone) ends the stream. A
+  // stream's end takes down the relay, not the agent's connection.
+  override suspend fun writeDashboardUpdatesToProxy(requests: Flow<DashboardUpdate>): Empty {
+    val connectionAgentId = ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY.get()
+    var agentId = connectionAgentId
+    var generation = 0L
+    try {
+      requests.collect { update ->
+        if (update.keepalive)
+          return@collect
+        if (agentId == null) {
+          agentId = update.agentId
+          readableAgentContext(update.agentId, "writeDashboardUpdatesToProxy")
+        } else if (connectionAgentId == null && update.agentId != agentId) {
+          throw StatusException(
+            Status.PERMISSION_DENIED.withDescription("writeDashboardUpdatesToProxy() named a second agent"),
+          )
+        }
+        val agent = agentId.orEmpty()
+        if (generation == 0L)
+          generation = proxy.relayRegistry.openUpdates(agent)
+        if (!proxy.relayRegistry.apply(agent, generation, update)) {
+          throw StatusException(Status.INVALID_ARGUMENT.withDescription("The dashboard relay refused the update"))
+        }
+      }
+    } finally {
+      // The sweep doesn't suspend, so it is safe to run while cancelled.
+      agentId?.takeIf { generation != 0L }?.also { proxy.relayRegistry.updatesEnded(it, generation) }
+    }
+    return EMPTY_INSTANCE
+  }
 
   /**
    * The context whose scrape requests or path notices this connection may read: [agentId]'s, from one lookup.
@@ -942,6 +1018,7 @@ internal class ProxyServiceImpl(
 
     private val KEEPALIVE_NOTICE: PathNotice = PathNotice.getDefaultInstance()
     private val KEEPALIVE_REQUEST: ScrapeRequest = scrapeRequest { keepalive = true }
+    private val KEEPALIVE_DASHBOARD_REQUEST: DashboardRequest = dashboardRequest { keepalive = true }
     internal const val UNKNOWN_ADDRESS = "Unknown"
 
     // The most characters the proxy keeps of each string in a scrape result, sent whole or in chunks: its agent ID,
