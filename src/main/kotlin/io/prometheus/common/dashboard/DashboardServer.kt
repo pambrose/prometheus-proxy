@@ -858,9 +858,10 @@ internal class DashboardServer<V : Any, S : Any>(
 
   // A socket route's own parameters, such as the proxy's agent pages' launch, never its query's, which Ktor's
   // call.parameters puts ahead of them: a socket's URL can't name another agent with a query, nor make the base's
-  // socket an agent page's. A routed call is always a RoutingCall; anything else keeps every parameter.
+  // socket an agent page's. A routed call is always a RoutingCall; anything else gets none, failing closed, rather
+  // than call.parameters, where the query would win again.
   private val ApplicationCall.routeParameters: Parameters
-    get() = (this as? RoutingCall)?.pathParameters ?: parameters
+    get() = (this as? RoutingCall)?.pathParameters ?: Parameters.Empty
 
   // Reads what [session]'s page shows from its messages, and pushes it a frame for each change: the first at once, and
   // the rest of a burst at most once a VIEW_PUSH_INTERVAL, the latest last. A message is a few bytes, and its frame can

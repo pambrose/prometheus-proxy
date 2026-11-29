@@ -136,9 +136,11 @@ internal class RelayPages(
   fun eventPath(routeBase: String) = "${relayBase(routeBase, "{$LAUNCH_PARAM}")}/events"
 
   /**
-   * The frame for a relayed page showing [view], or none, an empty one, when neither the agent's state nor the page's
-   * view has changed since the frame [sent] records: an agent's frames come from the registry's version of its page, so
-   * the proxy's own pushes, at their cadence, redraw no agent page whose agent sent nothing.
+   * The frame for a relayed page showing [view], or none, an empty one, when neither the agent's state, its title, nor
+   * the page's view has changed since the frame [sent] records: an agent's frames come from the registry's version of
+   * its page, so the proxy's own pushes, at their cadence, redraw no agent page whose agent sent nothing. The title is
+   * compared too, since another agent of the same name connecting changes it, with the tiebreaker, without a new
+   * version of this one's page.
    */
   fun frame(
     view: RelayView,
@@ -147,7 +149,7 @@ internal class RelayPages(
   ): DashboardFrame {
     val page = registry.page(view.launch)
     val before = sent as? RelaySent
-    if (before?.shows(page?.version, view.agent) == true)
+    if (before?.shows(page, view.agent) == true)
       return DashboardFrame("", sent)
     val seq = view.agent?.seq ?: 0L
     val snapshot = page?.snapshot
@@ -157,7 +159,7 @@ internal class RelayPages(
         snapshot == null -> DashboardFrame(RelayPageHtml.statelessFrame(chromeOf(page), seq))
         else -> agentFrame(snapshot, view, before, relayBase(routeBase, view.launch), chromeOf(page))
       }
-    return DashboardFrame(frame.text, RelaySent(page?.version, view.agent, frame.sent))
+    return DashboardFrame(frame.text, RelaySent(page?.version, page?.title, view.agent, frame.sent))
   }
 
   /**
@@ -198,18 +200,20 @@ internal class RelayPages(
     }
   }
 
-  // What a relayed page's last frame recorded: the registry's version of its agent's page, null for a launch it no
-  // longer held, the page's view, and what the agent's renderers kept of the frame (AgentDashboardHtml.agentFrame).
+  // What a relayed page's last frame recorded: the registry's version of its agent's page and the page's title, both
+  // null for a launch it no longer held, the page's view, and what the agent's renderers kept of the frame
+  // (AgentDashboardHtml.agentFrame).
   private class RelaySent(
     val version: Long?,
+    val title: String?,
     val view: AgentPageView?,
     val agent: Any?,
   ) {
-    // Whether the page already shows the agent's page of [version] as [view] has it.
+    // Whether the page already shows the registry's [page], as its title was then, as [view] has it.
     fun shows(
-      version: Long?,
+      page: AgentRelayRegistry.Page?,
       view: AgentPageView?,
-    ) = this.version == version && this.view == view
+    ) = version == page?.version && title == page?.title && this.view == view
   }
 
   private fun agentFrame(

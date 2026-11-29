@@ -48,6 +48,7 @@ import io.prometheus.grpc.scrapeNowReply
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import io.prometheus.proxy.relay.relaySnapshot
 import io.prometheus.proxy.relay.relayView
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.first
@@ -152,6 +153,23 @@ class RelayPagesTest : StringSpec() {
       pages.frame(next, first.sent, BASE).text shouldContain """${DashboardPage.VIEW_ATTR}="2""""
       relayed.feed(relaySnapshot(listOf(relayView("orders"), relayView("payments"))))
       pages.frame(view, first.sent, BASE).text shouldContain "/payments"
+    }
+
+    // The registry adds the launch's start to the title of two connected agents of one name, which changes the first's
+    // title without a new version of its page: its open page is pushed the title at the next tick all the same.
+    "a page whose title changes, as a second agent of its name connects, should be pushed the new title" {
+      val relayed = Relayed()
+      val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
+      val view = RelayView(LAUNCH, AgentPageView(seq = 1))
+      val first = pages.frame(view, null, BASE)
+      first.text shouldContain """${DashboardPage.TITLE_ATTR}="agent-1""""
+      val version = relayed.registry.page(LAUNCH).shouldNotBeNull().version
+
+      relayed.registry.register("2", "L2", "agent-1", "").shouldBeTrue()
+      relayed.registry.page(LAUNCH).shouldNotBeNull().version shouldBe version
+      val renamed = pages.frame(view, first.sent, BASE)
+      renamed.text shouldContain """${DashboardPage.TITLE_ATTR}="agent-1 (L1)""""
+      pages.frame(view, renamed.sent, BASE).text shouldBe ""
     }
 
     "before the first state, the page should wait, holding every region a push fills, its live region outside them" {
@@ -272,8 +290,8 @@ class RelayPagesTest : StringSpec() {
     "an agent's change should push to its own pages alone" {
       val relayed = Relayed()
       val pages = RelayPages(relayed.registry, scrapeNowEnabled = true)
-      val change = async { pages.targetedChanges.first() }
-      yield()
+      // Subscribed before the change, which a shared flow keeps for no one who comes later.
+      val change = async(start = CoroutineStart.UNDISPATCHED) { pages.targetedChanges.first() }
       relayed.feed(relaySnapshot(listOf(relayView("payments"))))
       val matches = change.await()
       matches(RelayView(LAUNCH, null)).shouldBeTrue()

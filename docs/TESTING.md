@@ -968,17 +968,18 @@ Three support helpers also live here (not test classes themselves):
   framing enabled, the default, no response with either header,
   a login's `no-store` and a brand mark's `sandbox` policy kept
 - **DashboardServerSecondPageTest** (`dashboard/`) — `DashboardServer` serving a second kind of page over real
-  sockets, as the proxy's agent pages, for a site the spec stands in for, with no proxy or agent, ticking once an hour:
-  a socket on one of the site's extra event paths shown the site's initial view of its route, and its messages read
-  with the route's parameters, never a query's, while the base's shows nothing until it says; a targeted change pushing the recent
-  snapshot at once to the pages whose view it matches and to no other, collecting nothing, and one whose collect
-  or predicate throws costing only its own push, a run of throwing predicates logged at ERROR once and then at DEBUG;
-  an empty frame sent to no page, the last frame's kept value staying; the site told every open page's view as sockets
-  open, change what they show, and close, a call that throws costing only itself, and a session the server ends (a Log
-  out of a socket that never answers its close) told gone at once, while its socket still holds its slot; a quiet path's
-  login check not counting as a request, so a login polled there every second ends at its idle limit while one checked
-  by a request doesn't; and an extra path's sockets closed (`VIOLATED_POLICY`) when the push loop finds their login ended, and counted, with
-  the base's, against `maxSessions`, a second socket on either route refused (`TRY_AGAIN_LATER`)
+  sockets, as the proxy's agent pages, for a site the spec stands in for, with no proxy or agent, ticking once an
+  hour: a socket on one of the site's extra event paths shown the site's initial view of its route, and its messages
+  read with the route's parameters, never a query's, while the base's shows nothing until it says; a targeted change
+  pushing the recent snapshot at once to the pages whose view it matches and to no other, collecting nothing, and one
+  whose collect or predicate throws costing only its own push, a run of throwing predicates logged at ERROR once and
+  then at DEBUG; an empty frame sent to no page, the last frame's kept value staying; the site told every open page's
+  view as sockets open, change what they show, and close, a call that throws costing only itself, and a session the
+  server ends (a Log out of a socket that never answers its close) told gone at once, while its socket still holds its
+  slot; a quiet path's login check not counting as a request, so a login polled there every second ends at its idle
+  limit while one checked by a request doesn't; and an extra path's sockets closed (`VIOLATED_POLICY`) when the push
+  loop finds their login ended, and counted, with the base's, against `maxSessions`, a second socket on either route
+  refused (`TRY_AGAIN_LATER`)
 - **DashboardServiceTest** (`dashboard/`) — a dashboard's service lifecycle over a mocked `DashboardServer`: a
   server that fails to start stopped, so Ktor's shutdown hook and application don't outlive it, with a stop that
   fails attached to the start's failure; and a server that starts stopped only when the service stops
@@ -1427,10 +1428,10 @@ mechanism that the standard suite cannot reach:
   is open, its other views and a selected path's page, and a 404 for a launch the proxy doesn't hold or one outside the
   launch ID's pattern; a row click's detail pane, a 204 before any state; its page's socket getting the agent's frames
   once it says what it shows, its opening having the agent send its state and its closing letting the proxy drop it,
-  and a socket for an unknown launch told the agent is gone; Scrape now through the relay, a 403 without the `HX-Request` header, and the agent's 404 for a path it doesn't
-  know; with a login, a page sent to the login page and Scrape now, `/session`, and the socket refused with a 401, all
-  working once signed in, with Log out at the proxy's dashboard; and with agent screens off, the pages, Scrape now,
-  and the socket all a 404
+  and a socket for an unknown launch told the agent is gone; Scrape now through the relay, a 403 without the
+  `HX-Request` header, and the agent's 404 for a path it doesn't know; with a login, a page sent to the login page and
+  Scrape now, `/session`, and the socket refused with a 401, all working once signed in, with Log out at the proxy's
+  dashboard; and with agent screens off, the pages, Scrape now, and the socket all a 404
 - **ProxyScreensTest** — the proxy's screens page on a real proxy (`config/test-configs/web-ui-screens.conf`, two
   screens): with none listed, `/screens` a 404, the root a 302 to the dashboard, and no link to it on the dashboard;
   with screens listed and a login, the root a 302 to `/screens` before any login; with screens, a page of its own with

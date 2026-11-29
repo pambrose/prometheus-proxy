@@ -129,8 +129,8 @@ internal class ProxyDashboardService(
 
       override suspend fun collect(): ProxySnapshot = ProxySnapshot.collect(proxy, settings)
 
-      // The base's socket, the proxy's own pages', and with agent screens on, each relayed agent's page's. Read as the
-      // server starts, once it has its route base.
+      // The base's socket, the proxy's own pages', and with agent screens on, each relayed agent's page's. It reads
+      // server, declared below, which works because DashboardServer reads eventPaths only at start(), once built.
       override val eventPaths: List<String>
         get() = if (agentScreens) listOf(relayPages.eventPath(server.routeBase)) else emptyList()
 

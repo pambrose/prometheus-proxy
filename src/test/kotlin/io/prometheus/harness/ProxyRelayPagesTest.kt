@@ -234,8 +234,11 @@ class ProxyRelayPagesTest : StringSpec() {
     client: HttpClient,
     launch: String,
   ): String =
-    runCatchingCancellable { client.webSocket(socketUrl(launch)) { incoming.receive() } }
-      .exceptionOrNull()?.message.orEmpty()
+    // Bounded, so a handshake that's let through, and waits for a frame, fails the case rather than hanging it.
+    withTimeout(FRAME_PATIENCE) {
+      runCatchingCancellable { client.webSocket(socketUrl(launch)) { incoming.receive() } }
+        .exceptionOrNull()?.message.orEmpty()
+    }
 
   // Logs in on the proxy's login page and returns the session's token.
   private suspend fun logIn(client: HttpClient): String {
