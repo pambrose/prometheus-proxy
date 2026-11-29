@@ -25,7 +25,6 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotBeEmpty
 import io.kotest.matchers.string.shouldNotContain
@@ -290,7 +289,7 @@ class DashboardResponsesTest : StringSpec() {
     "with a login set, the dashboards' scripts should need the page's session" {
       withServer(TestPorts.DASHBOARD_RESPONSES_CACHING_PORT, login = true) {
         val path = "/dashboard/${DashboardAssets.DIR}/bar.js"
-        get(path).status shouldNotBe HttpStatusCode.OK
+        get(path).status shouldBe HttpStatusCode.Unauthorized
         get(path) { basicAuth(USERNAME, PASSWORD) }.status shouldBe HttpStatusCode.OK
       }
     }
