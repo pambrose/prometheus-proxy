@@ -300,11 +300,15 @@ class DashboardScriptTest : StringSpec() {
       js shouldNotContain "RegExp("
     }
 
-    // htmx and the bar's script are globals of other scripts on the page, named through window, so a linter needs no
-    // globals list.
+    // htmx and the bar's script (its say and showTheme too) are globals of other scripts on the page, named through
+    // window, so a linter needs no globals list.
     "the script should name htmx and the bar's script through window" {
       // A global's member or call, unqualified; an event's name, such as 'htmx:ws:close', is neither.
-      Regex("""(?<![\w.$])(htmx|dashboardBar)\s*[.(\[]""").findAll(code).map { it.value }.toList().shouldBeEmpty()
+      Regex("""(?<![\w.$])((htmx|dashboardBar)\s*[.(\[]|(say|showTheme)\s*\()""")
+        .findAll(code)
+        .map { it.value }
+        .toList()
+        .shouldBeEmpty()
       code shouldContain "window.htmx.process(document.body, true);"
       code shouldContain "window.dashboardBar.say("
     }
@@ -469,8 +473,8 @@ class DashboardScriptTest : StringSpec() {
 
     // The mark is an icon and a colour, neither of which reaches a screen reader.
     "the page should announce the result of a copy" {
-      js shouldContain "say(what + ' copied.')"
-      js shouldContain "say('Could not copy the ' + what.toLowerCase() + '.')"
+      js shouldContain "window.dashboardBar.say(what + ' copied.')"
+      js shouldContain "window.dashboardBar.say('Could not copy the ' + what.toLowerCase() + '.')"
     }
 
     // htmx 4 refetches the page on every back or forward and runs the scripts of what it swaps in, a script tag with

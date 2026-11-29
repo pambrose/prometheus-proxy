@@ -566,14 +566,12 @@
   }
 
   // The agents' screens, with agent screens on (proxy.dashboard.agentScreens): the agent list (ScreensHtml.agentList),
-  // asked for with the probes, a screen added at the end for each agent that connects (addScreen), which moves no
-  // frame, and each agent's dot set from the list. An agent's screen is never removed: one the list no longer names is
-  // marked down.
-  // The agents connected to the proxy, with agent screens on, the page's agent list route, asked for with the probes.
-  // With the session cookie, behind the login, which doesn't count the request as the reader's (the site's quiet
-  // paths), and with the header the page's script sends with each request. A 401 means the login ended: the reload
-  // leads to the login page. One at a time, given up before the next round, and freed before the list is applied,
-  // as a probe is.
+  // the page's route for the agents connected to the proxy, asked for with the probes, a screen added at the end for
+  // each agent that connects (addScreen), which moves no frame, and each agent's dot set from the list. An agent's
+  // screen is never removed: one the list no longer names is marked down. The request carries the session cookie,
+  // behind the login, which doesn't count it as the reader's (the site's quiet paths), and the header the page's
+  // script sends with each request. A 401 means the login ended: the reload leads to the login page. One at a time,
+  // given up before the next round, and freed before the list is applied, as a probe is.
   var agentList = stage.getAttribute('data-agent-list');
   var refreshing = false;
   function refreshAgents() {

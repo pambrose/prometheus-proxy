@@ -64,9 +64,9 @@ import kotlin.time.Duration.Companion.seconds
  * port's root, which leads to it while screens are listed, before any login, and to the dashboard without them,
  * behind the dashboard's login, which sets its cookie at `/screens` as well as the dashboard's path and returns to the
  * page, whose scripts it then serves to the session, and the framing the dashboard sends with
- * `framingEnabled = false` once the page has to frame it. With `agentScreens`
- * on, the page is served with no screens listed, and lists the connected agents, as does the agent list its script
- * polls, behind the login without keeping it alive. The page's markup is `ScreensHtmlTest`'s.
+ * `framingEnabled = false` once the page has to frame it. With `agentScreens` on, the page is served with no screens
+ * listed, and lists the connected agents, as does the agent list its script polls, behind the login without keeping it
+ * alive. The page's markup is `ScreensHtmlTest`'s.
  */
 class ProxyScreensTest : StringSpec() {
   private val base = "http://$LOOPBACK_HOST:$DASHBOARD_PORT"

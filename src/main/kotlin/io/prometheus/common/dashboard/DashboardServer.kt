@@ -720,9 +720,9 @@ internal class DashboardServer<V : Any, S : Any>(
         channels { outgoing = bounded(OUTGOING_FRAME_BUFFER, ChannelOverflow.CLOSE) }
       }
       install(CachingHeaders) {
-        // The served asset URLs carry their WebJar's version (ASSET_DIR, ICON_DIR), so a URL's content never changes
-        // and a year-long max-age is safe. An unversioned URL would let a browser keep running a cached htmx after an
-        // upgrade.
+        // The served asset URLs carry a version of their content (ASSET_DIR and ICON_DIR, their WebJars' versions;
+        // DashboardAssets.DIR, a hash of the dashboards' own scripts), so a URL's content never changes and a year-long
+        // max-age is safe. An unversioned URL would let a browser keep running a cached htmx after an upgrade.
         options { _, outgoing -> caching(outgoing.contentType) }
       }
 
@@ -750,9 +750,9 @@ internal class DashboardServer<V : Any, S : Any>(
       get("/") { call.respondRedirect(site.home ?: basePath, permanent = false) }
   }
 
-  // A year for what ASSET_DIR and ICON_DIR serve (see CachingHeaders above). With a login set, no-store for every other
-  // response, the login page's included, so a page behind the login isn't kept to be shown again after Log out, as from
-  // the browser's back button; without one, nothing.
+  // A year for what ASSET_DIR, ICON_DIR, and DashboardAssets.DIR serve (see CachingHeaders above). With a login set,
+  // no-store for every other response, the login page's included, so a page behind the login isn't kept to be shown
+  // again after Log out, as from the browser's back button; without one, nothing.
   private fun caching(contentType: ContentType?): CachingOptions? =
     when {
       CACHED_TYPES.any { contentType?.match(it) == true } -> CachingOptions(YEAR_LONG)
@@ -1139,7 +1139,8 @@ internal class DashboardServer<V : Any, S : Any>(
      */
     internal const val ICON_DIR = "assets/icons/$SIMPLE_ICONS_VERSION"
 
-    // The types of what ASSET_DIR and ICON_DIR serve, which CachingHeaders lets a browser keep for a year.
+    // The types of what ASSET_DIR, ICON_DIR, and DashboardAssets.DIR serve, which CachingHeaders lets a browser
+    // keep for a year.
     private val CACHED_TYPES = listOf(ContentType.Application.JavaScript, ContentType.Image.SVG)
 
     private const val ASSET_MAX_AGE_SECS = 31_536_000

@@ -478,7 +478,7 @@ class ScreensScriptTest : StringSpec() {
     }
 
     // A frame of this origin, the proxy's dashboard or an agent's on it, closes its socket while its pane is hidden
-    // (DashboardScript), and a frame of another origin never receives the message.
+    // (dashboard.js), and a frame of another origin never receives the message.
     "tellShown should post only to the page's own origin" {
       js shouldContain "postMessage({ screensShown:"
       js shouldContain "location.origin"

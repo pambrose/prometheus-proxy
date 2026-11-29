@@ -85,8 +85,8 @@ make ktor-demo-check  # Build the Ktor demo's coffee shop against this checkout 
 make plain-kotlin-demo-check    # Build the plain Kotlin demo's oven against this checkout (CI's consumer-check job)
 make ci               # The CI workflow's jobs, run in turn: TLA+, alerting rules (`make check-rules`), Helm
                       #   charts (`make helm-lint`), the docs site (`make build-site`), the consumer check and
-                      #   the demos built against it, and the build job (`make ci-build`: the scripts' syntax check, MINI tests +
-                      #   coverage floors); needs Docker
+                      #   the demos built against it, and the build job (`make ci-build`: the scripts'
+                      #   syntax check, MINI tests + coverage floors); needs Docker
 ```
 
 The suite builds its proxy and agent images under stable tags, so runs reuse them and a clean run now
@@ -755,24 +755,24 @@ Three support helpers also live here (not test classes themselves):
   proxy's values (`proxy`, its layouts by route, Agents by default, `agents`), at the current version, under a base
   path and at the root, and no inline script but the head's theme one
 - **DashboardScriptTest** (`dashboard/`) — the dashboards' script, `dashboard.js`, read through `DashboardAssets`, and
-  the htmx it runs on: frames stamped below its message
-  count dropped, the arrow keys switching views from anywhere but a text field, the column guide opened and closed from
-  its button, its close button, and Escape from anywhere but a text field, the scrape-now request with htmx's header,
-  each layout named by its route, an ended session sent to the login page (a session check on the socket's close, and a
-  reload on a refused scrape), the WebSocket connection indicator (both labels in the status region, the lifecycle
-  events it flips on and the ones it must not, a close while the tab is hidden ignored, a lost connection announced once
-  per outage, the capped reconnect backoff, and the stylesheet's disconnected treatment), the socket closed while the
-  screens page hides the page's pane, told only by a message from the page's own origin, through htmx's own teardown,
-  its connects cancelled meanwhile, never marked down, and connected again when shown, no htmx 2 WebSocket names,
-  history pushes heard on the document, copy clicks from one listener on the body (the clipboard fallback outside a
-  secure context, a proxy URL from the page's own host and the scrape port, and the result announced and put back after
-  each push), scrape times in the viewer's zone before each swap, one run per document, kept by the page's subject, a
-  second naming the theme button swapped in, error responses kept from being swapped in, and the htmx config ahead of
-  the versioned htmx script; the four values it reads from its tag's config (`DashboardScript.config()`: `subject`,
-  `layouts`, `defaultLayout`, `selectionSegment`), a selected row's id matched by prefix and never by a `RegExp`, and
-  htmx and the bar's script named through `window`; and the stored theme applied in the head and each press of the
-  theme button setting the next (light, dark, auto), its name and tooltip naming the theme in force and the next,
-  outside every push, all `bar.js`'s, the page's own script naming neither the button nor the live region
+  the htmx it runs on: frames stamped below its message count dropped, the arrow keys switching views from anywhere but
+  a text field, the column guide opened and closed from its button, its close button, and Escape from anywhere but a
+  text field, the scrape-now request with htmx's header, each layout named by its route, an ended session sent to the
+  login page (a session check on the socket's close, and a reload on a refused scrape), the WebSocket connection
+  indicator (both labels in the status region, the lifecycle events it flips on and the ones it must not, a close while
+  the tab is hidden ignored, a lost connection announced once per outage, the capped reconnect backoff, and the
+  stylesheet's disconnected treatment), the socket closed while the screens page hides the page's pane, told only by a
+  message from the page's own origin, through htmx's own teardown, its connects cancelled meanwhile, never marked down,
+  and connected again when shown, no htmx 2 WebSocket names, history pushes heard on the document, copy clicks from one
+  listener on the body (the clipboard fallback outside a secure context, a proxy URL from the page's own host and the
+  scrape port, and the result announced and put back after each push), scrape times in the viewer's zone before each
+  swap, one run per document, kept by the page's subject, a second naming the theme button swapped in, error responses
+  kept from being swapped in, and the htmx config ahead of the versioned htmx script; the four values it reads from its
+  tag's config (`DashboardScript.config()`: `subject`, `layouts`, `defaultLayout`, `selectionSegment`), a selected row's
+  id matched by prefix and never by a `RegExp`, and htmx and the bar's script named through `window`; and the stored
+  theme applied in the head and each press of the theme button setting the next (light, dark, auto), its name and
+  tooltip naming the theme in force and the next, outside every push, all `bar.js`'s, the page's own script naming
+  neither the button nor the live region
 - **PathColumnsHtmlTest** (`dashboard/`) — the Paths view's long-standing columns: a row per path with its target,
   source, and last scrape, and dashes for what a path lacks (no time for one never scraped); its agent named as the
   agent list names it, never by internal id, with the same placeholder before it registers and a consolidated path's

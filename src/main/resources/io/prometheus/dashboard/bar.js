@@ -53,8 +53,14 @@
     if (t === 'auto') document.documentElement.removeAttribute('data-theme');
     else document.documentElement.setAttribute('data-theme', t);
     try {
-      if (t === 'auto') localStorage.removeItem('prometheus-dashboard-theme'); else localStorage.setItem('prometheus-dashboard-theme', t);
-    } catch (e) {}
+      if (t === 'auto') {
+        localStorage.removeItem('prometheus-dashboard-theme');
+      } else {
+        localStorage.setItem('prometheus-dashboard-theme', t);
+      }
+    } catch (e) {
+      // Storage is unavailable: the theme still applies, it just isn't remembered.
+    }
     showTheme();
     say('Theme: ' + t + '.');
   }
