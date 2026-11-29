@@ -256,9 +256,12 @@ wait_until "the proxy to refuse agent-rogue's payments path" \
   page_has "$DASHBOARD_URL/activity?q=agent-rogue" 'not authorized to register path /payments_metrics'
 shoot_dashboard activity "proxy/activity?q=agent-rogue"
 shoot layout-activity "$DASHBOARD_URL/activity?q=agent-rogue"
-# The same refusal on agent-rogue's own dashboard, with the path selected, so the shot shows the proxy's reason.
+# The same refusal on agent-rogue's own dashboard, as the screens page shows it, through the proxy, with the path
+# selected, so the shot shows the proxy's reason.
 wait_until "agent-rogue's dashboard to show its payments path refused" rogue_payments_refused
+hold_relay agent-rogue
 shoot_dashboard agent agent-rogue/paths/payments_metrics
+release_relay
 "$DEMO" rogue-agent-stop >/dev/null 2>&1
 
 # Last, since turning the login on and off restarts the proxy, which starts the dashboard's histories over. The login

@@ -168,6 +168,22 @@ class AgentScreensScriptTest : StringSpec() {
       body("addScreen") shouldContain "tab.setAttribute('title', name + ', ' + RELAYED_WORDS);"
     }
 
+    // A new agent's pane carries the id its agent's name gives, which a link names it by, as the page renders an
+    // agent's (ScreensHtml), and only in the form Screen.idOf gives one, since the hash is built from it.
+    "a new agent's pane should carry its alias, only in an id's form" {
+      body("addScreen").apply {
+        this shouldContain "var alias = typeof entry.alias === 'string' && ALIAS.test(entry.alias) ? entry.alias : '';"
+        this shouldContain "var pane = newPane(id, name, String(entry.url), alias);"
+      }
+      body("newPane") shouldContain "if (alias) pane.setAttribute('data-alias', alias);"
+      // The script's form takes every alias Screen.aliasOf gives, and nothing a hash could read otherwise.
+      val form = Regex(Regex("""var ALIAS = /(.+)/;""").find(js)?.groupValues?.get(1).orEmpty())
+      listOf("agent-east", "Coffee Shop 1.0", "oven-7f3a", "x").map { Screen.aliasOf(it) }.filterNot {
+        form.matches(it)
+      } shouldBe emptyList()
+      listOf("", "agent.L1", "a/b", "a+b", "-a", "a-", "A").filter { form.matches(it) } shouldBe emptyList()
+    }
+
     // An agent's option goes in its picker's group of agents, after the listed screens' options, the group made only
     // where the picker has none, as one the page rendered with its agents, so no picker gets a second.
     "an agent's option should go in its picker's group, made once" {
@@ -193,7 +209,7 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldNotContain "'down'"
         this shouldNotContain ".src"
       }
-      page shouldContain """<section class="pane" data-screen="agent.LaunchA" data-agent="">"""
+      page shouldContain """<section class="pane" data-screen="agent.LaunchA" data-agent="" data-alias="alpha">"""
       listOf(
         "Screen in this pane",
         "Open in a tab ↗",
@@ -214,7 +230,7 @@ class AgentScreensScriptTest : StringSpec() {
     // last in the menu, an option last in every picker; then it's watched as every pane is.
     "a new agent's screen should go after every other, never moving a frame" {
       body("addScreen").apply {
-        this shouldContain "var pane = newPane(id, name, String(entry.url));"
+        this shouldContain "var pane = newPane(id, name, String(entry.url), alias);"
         this shouldContain "stage.appendChild(pane);"
         this shouldContain "nav.insertBefore(tab, more);"
         this shouldContain "menu.querySelector('.entries').appendChild(element('li')).appendChild(item);"

@@ -529,8 +529,9 @@ A link can say what the page shows, after its `#`:
 | `/screens#agent-east/connection` | One screen, at its `url` plus `/connection`, query string included, such as `#proxy/activity?q=agent-rogue` |
 | `/screens#proxy/paths+grafana` | Two screens side by side, left then right |
 
-A screen's id in a link is its name in lowercase, each run of other characters a `-`; the proxy's own is `proxy`. A link
-with a path loads it, reloading a screen already open; a bare id only brings the screen up. Write a space in a query as
+A screen's id in a link is its name in lowercase, each run of other characters a `-`; the proxy's own is `proxy`. An
+agent's tab [shown through the proxy](#agent-screens) answers to its agent's name the same way, so
+`/screens#coffee-shop-1-0` opens `coffee-shop-1.0`'s, unless a listed screen has that id. A link with a path loads it, reloading a screen already open; a bare id only brings the screen up. Write a space in a query as
 `%20`, as the dashboards' search does in their address: a `+` followed by a screen's id starts the second pane. A link
 opened while the page is already open in another tab goes to that tab, and the new tab closes itself, or, where the
 browser won't let it, says where the link went.
@@ -563,8 +564,12 @@ agent that allows it gets a tab after the listed screens, named for the agent, w
 is connected and its relay is up, and a signal glyph before its name, which says it's shown through the proxy, so
 it's told from a screen in the list, an agent's own dashboard listed by its URL included. Its tooltip and a screen
 reader say "through the proxy" too, and each pane's picker lists such agents in a group of their own. It has the same
-pane and layouts as any screen, and a link names it by its tab's id, `agent.<launch>`, which the agent's Settings view
-shows as its launch ID. The agent's own page is served by the proxy at
+pane and layouts as any screen, and a link names it by the agent's name, as a listed screen's by its own:
+`/screens#agent-east/connection` opens agent-east's Connection view. Since the name stays when the agent restarts, and a
+restart is a new launch with a tab of its own, the name opens the tab of the launch that's connected, the last on the
+page if more than one is, and the page's address uses it too, so a link copied from it still opens the agent after a restart. A listed
+screen of the same id comes first, and the tab's own id, `agent.<launch>`, with the launch ID the agent's Settings view
+shows, opens that launch's tab alone. The agent's own page is served by the proxy at
 `/dashboard/agent-dashboard/<launch>/`, under the dashboard's base path, behind the dashboard's login.
 
 ```hocon

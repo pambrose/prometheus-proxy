@@ -62,7 +62,7 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # once it's later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
 # release has yet, set this to the latest release on Docker Hub. 4.7.0 lacks the proxy's screens page, the
-# dashboards' framing, and the dashboard's trusted proxies, which 4.7.1 brings.
+# dashboards' framing, the dashboard's trusted proxies, and agent screens, which 4.7.1 brings.
 NEEDS_RELEASE_AFTER=4.7.0
 
 # nginx's config variants (nginx/): the agents' entrance, agents-<variant>.conf, and the dashboard's,
@@ -86,10 +86,11 @@ NGINX_DASHBOARD_URL="http://localhost:${NGINX_DEMO_NGINX_PORT:-8590}/dashboard"
 AGENT_DASHBOARD_URL="http://localhost:${NGINX_DEMO_AGENT_DASHBOARD_PORT:-8595}/dashboard"
 PROMETHEUS_URL="http://localhost:${NGINX_DEMO_PROMETHEUS_PORT:-9590}"
 PROXY_URL="http://localhost:${NGINX_DEMO_PROXY_PORT:-8580}"
-# The proxy's screens page, which holds every screen above in one browser tab (proxy.conf's screens). The tour links
-# into it: ${SCREENS_URL}#<screen>, #<screen>/<view>, or #<screen>+<screen> for two side by side; a link with a view,
-# such as #through-nginx/, reloads its screen. keepalive and reset recreate the proxy, and the page with it, but wait
-# for its dashboard before they go on.
+# The proxy's screens page, which holds every screen above in one browser tab (proxy.conf's screens), and
+# agent-current's dashboard, shown through the proxy (its agentScreens). The tour links into it:
+# ${SCREENS_URL}#<screen>, #<screen>/<view>, or #<screen>+<screen> for two side by side, an agent's screen named by the
+# agent's name; a link with a view, such as #through-nginx/, reloads its screen. keepalive and reset recreate the proxy,
+# and the page with it, but wait for its dashboard before they go on.
 SCREENS_URL="http://localhost:${NGINX_DEMO_DASHBOARD_PORT:-8594}/screens"
 # The proxy's dashboard port's root, which leads to the screens page: the short address make up prints.
 SCREENS_HOME_URL="http://localhost:${NGINX_DEMO_DASHBOARD_PORT:-8594}/"
@@ -803,20 +804,22 @@ cmd_tour() {
       "nginx ends the TLS and passes each gRPC call on to the proxy's agent port, which only nginx can reach." \
       "Prometheus scrapes both agents' paths through the proxy every 5 seconds."
     instruct "Open the demo's screens, on the proxy dashboard: ${SCREENS_URL}#proxy" \
-      "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's" \
-      "dashboard, the same dashboard through nginx, which part 4 comes to, agent-current's dashboard, and" \
-      "Prometheus. The steps from here link into this page, so keep it open, and each link opens in it. On the" \
-      "proxy dashboard, both agents are connected, each listed at the address Unknown. nginx relays each agent's" \
-      "calls over connections of its own, so the proxy can't watch an agent's connection, as its transport filter" \
-      "does, and both the proxy and the agents turn the filter off. The proxy then learns an agent has gone when the" \
-      "agent's stream of scrape requests ends, and ties each agent's calls to the identity its token names, so each" \
-      "agent has a token of its own. Click agent-current: its host is storefront-01, which the agent reports itself."
+      "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's dashboard," \
+      "the same dashboard through nginx, which part 4 comes to, Prometheus, and agent-current's dashboard, marked" \
+      "with a signal, which the proxy shows through the agent's connection. The steps from here link into this page," \
+      "so keep it open, and each link opens in it. On the proxy dashboard, both agents are connected, each listed at" \
+      "the address Unknown. nginx relays each agent's calls over connections of its own, so the proxy can't watch an" \
+      "agent's connection, as its transport filter does, and both the proxy and the agents turn the filter off. The" \
+      "proxy then learns an agent has gone when the agent's stream of scrape requests ends, and ties each agent's" \
+      "calls to the identity its token names, so each agent has a token of its own. Click agent-current: its host is" \
+      "storefront-01, which the agent reports itself."
     step "Show the last gRPC calls nginx passed to the proxy, by agent." -- nginx-log
     instruct "Open agent-current's own dashboard, on its Connection view: ${SCREENS_URL}#agent-current/connection" \
       "agent-current is connected to nginx.test.google.fr:443, using TLS (no mutual auth). The agent checks nginx's" \
       "certificate against the name it dials: the certificate names *.test.google.fr, and the agent trusts the CA" \
-      "that signed it, which its config names. agent-legacy, of 4.6.0, has no dashboard: the agent dashboard came" \
-      "later."
+      "that signed it, which its config names. The proxy shows this dashboard through the agent's gRPC connection," \
+      "so it comes through nginx too, as the scrapes do. agent-legacy, of 4.6.0, has no tab: the agent dashboard" \
+      "came later."
   fi
 
   if part 2 "An agent keeps several gRPC streams open to the proxy, and nginx closes a stream that carries nothing" \
@@ -898,8 +901,9 @@ main() {
     point "An agent connects with three calls: connectAgentWithTransportFilterDisabled, which gives it its agent ID," \
       "registerAgent, which tells the proxy about it, and registerPath, for each of its paths."
     point "Its streams, readRequestsFromProxy, writeResponsesToProxy, writeChunkedResponsesToProxy, and, for an agent" \
-      "of this release, readPathNoticesFromProxy, stay open while it's connected, so a line for one appears only" \
-      "when it ends: when its connection drops, or when nginx closes it."
+      "of this release, readPathNoticesFromProxy, and the two that show its dashboard on the proxy's screens page," \
+      "readDashboardRequestsFromProxy and writeDashboardUpdatesToProxy, stay open while it's connected, so a line" \
+      "for one appears only when it ends: when its connection drops, or when nginx closes it."
     point "A stream nginx closed for its timeout ends with 408, from client_body_timeout, on a stream the agent" \
       "sends results on, or 504, from grpc_read_timeout, on one the proxy sends on: scrape requests, or path" \
       "notices. The agent's other streams then end too, and it connects again a few seconds later."

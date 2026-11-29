@@ -54,7 +54,10 @@ All notable changes to this project are documented in this file.
   recent scrapes show to whoever can read the page. An active/standby pair shows an agent only on the proxy it's
   connected to. Such an agent's tab, More menu entry, and pane bar carry a signal glyph, with "through the proxy" in
   its tooltip and for screen readers, and each pane's picker lists those agents in a "Through the proxy" group, so a
-  tab shown through the proxy is told from a listed one
+  tab shown through the proxy is told from a listed one. A link names such a tab by the agent's name, as a listed
+  screen's by its own (`#agent-east/connection`, `Screen.aliasOf`), opening the agent's connected launch, the last on the
+  page if more than one is, unless a listed screen has that id, and the page's address keeps the name, so a link copied from it outlives a restart;
+  the agent list and each agent's pane carry the name's id (`alias`, `data-alias`)
 - `proxy.dashboard.trustedProxies` and `agent.dashboard.trustedProxies`: the reverse proxies, IP addresses or CIDR
   ranges, whose `X-Forwarded-For` gives a dashboard client's address. A request from one takes the header's rightmost
   address that isn't a listed proxy, and any other keeps its peer's, its header ignored; one helper
@@ -449,29 +452,37 @@ All notable changes to this project are documented in this file.
 - The web dashboard page has a Screens Page section, and its Exposure, Login, and Behind a Reverse Proxy sections
   cover `/screens`; the proxy configuration and production pages give the setting, Troubleshooting the screens the
   proxy refuses at startup, and the README's New Features and Operational Dashboard the page and `framingEnabled`
-- The basics demo lists its screens, and its tour, README, and page link into `/screens`, which `make open` opens; its
+- The basics demo lists Prometheus and Grafana as its screens, and shows each agent's dashboard through the proxy
+  (`agentScreens`), its agents' listed screens left commented out in `config/proxy.conf`; its tour, README, and page
+  link into `/screens`, which `make open` opens, part 9 reading agent-east's own dashboard while the proxy is down; its
   Grafana allows embedding, and `make up` builds the proxy and agent from the checkout until 4.7.1 is on Docker Hub
-- The network demo's standby proxy lists its screens, since part 4 stops the primary, and its tour, scenarios, README,
-  and page link into the standby's `/screens`, which `make open` opens; its Grafana allows embedding, and `make up`
-  builds from the checkout until 4.7.1 is on Docker Hub
-- The Ktor demo's proxy lists its screens, the coffee shop's status page and the agent's `/debug` among them, and its
-  tour, scenarios, README, and page link into `/screens`, which `make open` opens, but for part 8, which stops the
+- The network demo's standby proxy lists its screens, each agent's own dashboard among them, since part 4 stops the
+  primary, and both proxies show the agents connected to them through the proxy, so an agent that fails over gets a
+  second tab on the standby's page; its tour, scenarios, README, and page link into the standby's `/screens`, which
+  `make open` opens; its Grafana allows embedding, and `make up` builds from the checkout until 4.7.1 is on Docker Hub
+- The Ktor demo's proxy lists its screens, the coffee shop's status page and the agent's `/debug` among them, and shows
+  each version's agent dashboard through the proxy, which its links name `#coffee-shop-1-0` and `#coffee-shop-1-1`; its
+  tour, scenarios, README, and page link into `/screens`, which `make open` opens, but for part 6, which stops the
   proxy and gives each screen's own address; its Grafana allows embedding, and `make up` builds from the checkout until
   4.7.1 is on Docker Hub
-- The nginx demo's proxy lists its screens, agent-current's dashboard and the proxy's own through nginx among them, and
-  its tour, scenarios, README, and page link into `/screens`, which `make open` opens; `make up` builds from the
-  checkout until 4.7.1 is on Docker Hub
-- The plain Kotlin demo's proxy lists Grafana and Prometheus as its screens, and its tour, scenarios, README, and page
-  link into `/screens`, which `make open` opens; its Grafana allows embedding, a new `make screenshots` takes the
+- The nginx demo's proxy lists its screens, the proxy's own dashboard through nginx among them, and shows
+  agent-current's dashboard through the proxy, over the agent's connection through nginx; its tour, scenarios, README,
+  and page link into `/screens`, which `make open` opens, and count agent-current's six streams; `make up` builds from
+  the checkout until 4.7.1 is on Docker Hub
+- The plain Kotlin demo's proxy lists Grafana and Prometheus as its screens, and shows each oven's agent's dashboard
+  through the proxy, though an oven serves no HTTP; its tour, scenarios, README, and page link into `/screens`, which
+  `make open` opens; its Grafana allows embedding, a new `make screenshots` takes the
   page's shot for the website, and `make up` builds from the checkout until 4.7.1 is on Docker Hub
-- The Spring Boot demo's proxy lists the roastery's status page, its agent's dashboard, and Prometheus as its screens,
-  and its tour, scenarios, README, and page link into `/screens`, which `make open` opens, but while part 4 has the
-  proxy stopped, when they give the agent dashboard's own address; a new `make screenshots` takes the page's shot for
+- The Spring Boot demo's proxy lists the roastery's status page and Prometheus as its screens, and shows the agent's
+  dashboard through the proxy, which its links name `#roastery-1-0`; its tour, scenarios, README, and page link into
+  `/screens`, which `make open` opens, but while part 4 has the proxy stopped, when they give the agent dashboard's own
+  address; a new `make screenshots` takes the page's shot for
   the website, and `make up` builds from the checkout until 4.7.1 is on Docker Hub. Its README's Quick Start no longer
   says twice what `make up` runs, the second time without that
-- The Kubernetes demo's proxy lists the agent's dashboard, at the port `./demo.sh agent-dashboard` forwards, and
-  Prometheus's targets as its screens, whose addresses `demo.sh` gives it through the proxy chart's `env`, and its tour,
-  scenarios, README, and page link into `/screens`, which `make open` opens; `make screenshots` adds a shot of the
+- The Kubernetes demo's proxy lists Prometheus's targets as its screen, whose address `demo.sh` gives it through the
+  proxy chart's `env`, and shows the agent's dashboard through the proxy, named for its pod, so it needs no
+  port-forward, which `./demo.sh agent-dashboard` still gives the agent's own port; its tour, scenarios, README, and
+  page link into `/screens`, which `make open` opens; `make screenshots` adds a shot of the
   page, and `make up` builds from the checkout until 4.7.1 is on Docker Hub
 - `examples/simple.conf` and the basics, network, and Kubernetes demos' agents serve their own metrics through the
   proxy with `agent.metrics.proxyPath`, in-process, where each scraped its own port, `localhost:8083`, as a path; all

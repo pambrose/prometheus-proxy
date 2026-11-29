@@ -28,11 +28,11 @@ TH=(helm --kube-context "kind-$TARGET" --namespace monitoring)
 PROXY_IMAGE=prometheus-proxy-demo/proxy:local
 AGENT_IMAGE=prometheus-proxy-demo/agent:local
 RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
-# The newest release that lacks something the demo shows (the proxy's screens page, and an agent dashboard that lets
-# the page frame it, which 4.7.1 brings). up runs the release the docs give (make site-version) once it's later than
-# this and its images are on Docker Hub, and otherwise builds the proxy and agent from this checkout, as up-local
-# does, so nothing here changes with a release. When the demo comes to use something no release has yet, set this to
-# the latest release on Docker Hub.
+# The newest release that lacks something the demo shows (the proxy's screens page, an agent dashboard that lets the
+# page frame it, and agent screens, which 4.7.1 brings). up runs the release the docs give (make site-version) once it's
+# later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this checkout, as
+# up-local does, so nothing here changes with a release. When the demo comes to use something no release has yet, set
+# this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.7.0
 # The chart values that choose the proxy's and the agent's images, which up and up-local set.
 PROXY_IMAGE_VALUES=()
@@ -74,15 +74,17 @@ PROXY_URL="http://localhost:$PROXY_PORT"
 # it runs: pp-target publishes no port, and the agent chart leaves the dashboard off the agent's Service.
 AGENT_DASHBOARD_PORT="${KUBERNETES_DEMO_AGENT_DASHBOARD_PORT:-8295}"
 AGENT_DASHBOARD_URL="http://localhost:$AGENT_DASHBOARD_PORT/dashboard"
-# The proxy's screens page, which holds the proxy's dashboard, the agent's, and Prometheus in one browser tab
-# (config/proxy.conf's screens). The tour links into it: ${SCREENS_URL}#<screen>, #<screen>/<view>, or
-# #<screen>+<screen> for two side by side. No part of the tour stops the proxy.
+# The proxy's screens page, which holds the proxy's dashboard and Prometheus in one browser tab (config/proxy.conf's
+# screens), and the agent's dashboard, shown through the proxy (its agentScreens). The tour links into it:
+# ${SCREENS_URL}#<screen>, #<screen>/<view>, or #<screen>+<screen> for two side by side, the agent's screen named by the
+# agent's name, its pod's (agent_screen). No part of the tour stops the proxy.
 SCREENS_URL="http://localhost:$DASHBOARD_PORT/screens"
 # The proxy's dashboard port's root, which leads to the screens page: the short address make up prints.
 SCREENS_HOME_URL="http://localhost:$DASHBOARD_PORT/"
 # Where a browser on this machine reaches each of the page's screens, which the proxy chart's env gives the proxy
 # (KUBERNETES_DEMO_*_URL, which config/proxy.conf reads): the agent's dashboard at the port agent-dashboard forwards,
-# and Prometheus at the one kind publishes, so a port moved with KUBERNETES_DEMO_*_PORT for make up moves its tab too.
+# for the agent screen config/proxy.conf has commented out, so it works once added back, and Prometheus at the one kind
+# publishes, so a port moved with KUBERNETES_DEMO_*_PORT for make up moves its tab too.
 PROXY_ENV_VALUES=(
   --set "env[0].name=KUBERNETES_DEMO_AGENT_URL" --set-string "env[0].value=$AGENT_DASHBOARD_URL"
   --set "env[1].name=KUBERNETES_DEMO_PROMETHEUS_URL" --set-string "env[1].value=$PROMETHEUS_URL"
@@ -167,7 +169,8 @@ print_urls() {
   echo "  Proxy discovery:  $PROXY_URL/discovery"
   echo "  kubectl:          kubectl --context kind-$MONITORING ...   kubectl --context kind-$TARGET ..."
   echo
-  wrap "" "" "The agent's dashboard, one of the screens, answers while $0 agent-dashboard runs."
+  wrap "" "" "The agent's dashboard is one of the screens, shown through the proxy. Its own port answers at" \
+    "$AGENT_DASHBOARD_URL while $0 agent-dashboard runs."
   echo
   wrap "" "" "Demo overview: ${PAGE_URL}#what-this-demo-shows"
   echo
@@ -417,6 +420,11 @@ agent_pods() {
     -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}'
 }
 agent_pod() { agent_pods | head -1; }
+
+# The agent's dashboard, as a link into the screens page, which names an agent's screen by the agent's name, its pod's
+# (AGENT_NAME in values/agent.yaml). DemoScreensLinksTest reads only links written out as ${SCREENS_URL}#<screen>, so it
+# checks neither this line, which printf keeps from reading as a link, nor the links built from it.
+agent_screen() { printf '%s#%s' "$SCREENS_URL" "$(agent_pod)"; }
 
 restarts() {
   "${TK[@]}" -n monitoring get pod "$1" -o jsonpath='{.status.containerStatuses[0].restartCount}' 2>/dev/null || true
@@ -743,8 +751,8 @@ cmd_agent_dashboard() {
     die "the agent isn't installed in $TARGET; start the demo with '$MAKE_NAME up'"
   [[ -n "$port" ]] || die "the agent's dashboard is off; '$MAKE_NAME up' installs the agent with it on"
   bold "Forwarding localhost:$AGENT_DASHBOARD_PORT to port $port, the agent's dashboard, in its pod in $TARGET"
-  wrap "  " "  " "Open the agent's dashboard in the screens page, whose agent tab turns green once this runs:" \
-    "${SCREENS_URL}#agent"
+  wrap "  " "  " "Open the agent's own dashboard, from its pod's port rather than through the proxy:" \
+    "$AGENT_DASHBOARD_URL"
   wrap "  " "  " "This runs until you press Ctrl-C. It reaches one pod, so once the agent's pod is replaced, as" \
     "delete-agent-pod and change-config do, it fails at the next request. Then run $0 agent-dashboard again, to" \
     "reach the new pod."
@@ -788,8 +796,9 @@ cmd_clusters() {
   point "Prometheus's one job asks the proxy's /discovery what to scrape, so its config names no target in $TARGET."
   point "On the proxy dashboard the agent is listed under its pod's name, $(agent_pod): ${SCREENS_URL}#proxy"
   point "The agent's Service lists only its metrics port, 8083. Its own dashboard, on 8095 in its pod, is on no" \
-    "Service, so only kubectl reaches it: $0 agent-dashboard forwards it to localhost:$AGENT_DASHBOARD_PORT, where" \
-    "the screens page's agent tab finds it."
+    "Service, so nothing outside the cluster reaches it: the screens page shows it through the agent's connection" \
+    "to the proxy, and $0 agent-dashboard forwards it to localhost:$AGENT_DASHBOARD_PORT, as the chart's notes tell" \
+    "an operator to."
 }
 
 # Deploys search, then creates its annotated Service once its pod is ready, as a team would deploy an app and then
@@ -824,9 +833,8 @@ cmd_add_service() {
   watch_for
   point "On the proxy dashboard's Paths view, search_metrics appears with source 'disc'. The agent's pod is the" \
     "same one, with no restarts, and no other path missed a scrape: ${SCREENS_URL}#proxy/paths"
-  point "On the agent's dashboard, with $0 agent-dashboard running, search_metrics joins the Paths view," \
-    "discovered and registered, the Connection view counts four discovery entries, and the Activity view adds a" \
-    "registered line for it: ${SCREENS_URL}#agent"
+  point "On the agent's dashboard, search_metrics joins the Paths view, discovered and registered, the Connection" \
+    "view counts four discovery entries, and the Activity view adds a registered line for it: $(agent_screen)"
   point "Prometheus finds search_metrics at a discovery refresh, every 5 seconds, and scrapes it through the proxy," \
     "up to about 10 seconds after the path reached /discovery. Open its targets page to see it:" \
     "${SCREENS_URL}#prometheus/targets"
@@ -884,10 +892,12 @@ cmd_delete_agent_pod() {
   point "A Prometheus scrape that landed in the gap measured above failed, and the next one succeeded."
   point "In Prometheus, each target's agent label is the pod's name, so the new pod starts new series, as a pod" \
     "label would."
+  point "On the screens page, the old pod's agent's tab turns red, keeping its last state, and the new pod's agent" \
+    "gets a tab of its own, named for its pod. Its Activity view starts with its own connect and registrations," \
+    "since each agent keeps its activity in memory, while the proxy dashboard's Activity view saw both pods:" \
+    "$(agent_screen)/activity+proxy/activity"
   point "If $0 agent-dashboard was running, it fails at the next request, with error: lost connection to pod," \
-    "since a port-forward reaches one pod, the old one, and the screens page's agent tab turns red. Run it again:" \
-    "the tab reloads, and the new pod's Activity view starts with its own connect and registrations, since each" \
-    "agent keeps its activity in memory, while the proxy dashboard's Activity view saw both pods."
+    "since a port-forward reaches one pod, the old one. Run it again to reach the new one."
 }
 
 cmd_change_config() {
@@ -1259,30 +1269,31 @@ cmd_tour() {
       "agentService would be a LoadBalancer. The Helm Installs, on the demo's page, gives both commands:" \
       "${PAGE_URL}#the-helm-installs"
     instruct "Open the demo's screens, on the proxy dashboard: ${SCREENS_URL}#proxy" \
-      "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's" \
-      "dashboard, the agent's, whose tab stays red until part 2 forwards it, and Prometheus. The steps from here" \
-      "link into this page, so keep it open, and each link opens in it. One agent is connected, named for its pod:" \
-      "the same name kubectl shows. It has four paths: its own metrics, with source 'cfg', from its config, and the" \
-      "three services, with source 'disc', from discovery."
+      "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's dashboard," \
+      "Prometheus, and the agent's dashboard, marked with a signal, which the proxy shows through the agent's" \
+      "connection. The steps from here link into this page, so keep it open, and each link opens in it. One agent is" \
+      "connected, named for its pod: the same name kubectl shows. It has four paths: its own metrics, with source" \
+      "'cfg', from its config, and the three services, with source 'disc', from discovery."
     instruct "Open Prometheus's targets page: ${SCREENS_URL}#prometheus/targets" \
       "All four targets are up, each scraped through the proxy."
   fi
 
   if part 2 "The proxy dashboard shows what the proxy sees. The agent's own dashboard shows its side of the" \
-    "firewall. $TARGET exposes nothing, and the agent chart leaves the dashboard off the agent's Service, so here" \
-    "you reach it as the chart's notes tell an operator to, with kubectl port-forward, and keep it open for the parts" \
-    "that follow."; then
-    instruct "In a second terminal, in demos/kubernetes, run ./demo.sh agent-dashboard" \
-      "It runs kubectl port-forward, which carries localhost:$AGENT_DASHBOARD_PORT through $TARGET's API server to" \
-      "port 8095 in the agent's pod, and listens on localhost only. Nothing new is exposed: only someone kubectl" \
-      "lets into $TARGET can reach the dashboard. values/agent.yaml turns it on, with the chart's dashboard.enabled."
-    instruct "Open the agent's dashboard, select /orders_metrics, and press Scrape now: ${SCREENS_URL}#agent" \
-      "Its tab in the screens page turned green once the forward began. The Paths view lists the agent's four" \
+    "firewall. $TARGET exposes nothing, and the agent chart leaves the dashboard off the agent's Service, so the" \
+    "proxy shows it through the connection the agent opened from $TARGET, with nothing new exposed."; then
+    instruct "Open the agent's dashboard, select /orders_metrics, and press Scrape now: $(agent_screen)" \
+      "Its tab is named for the agent's pod, as the agent is. The Paths view lists the agent's four" \
       "paths, each registered with the proxy: agent_metrics, static, from its config, and the three services," \
       "discovered, with the cluster-local URLs the agent scrapes. Scrape now has the agent fetch" \
       "http://orders.apps.svc.cluster.local:8000/metrics at once, from inside $TARGET, the only place that address" \
       "resolves, and shows what came back. Its Connection view also shows the discovery file the chart mounts from" \
-      "the agent-targets ConfigMap, which part 3 changes: ${SCREENS_URL}#agent/connection"
+      "the agent-targets ConfigMap, which part 3 changes: $(agent_screen)/connection"
+    instruct "Reach its own port too, as the chart's notes tell an operator to: ./demo.sh agent-dashboard" \
+      "Run it in a second terminal, in demos/kubernetes. It runs kubectl port-forward, which carries" \
+      "localhost:$AGENT_DASHBOARD_PORT through $TARGET's API server to port 8095 in the agent's pod, and listens on" \
+      "localhost only, so only someone kubectl lets into $TARGET can reach it: $AGENT_DASHBOARD_URL." \
+      "values/agent.yaml turns it on, with the chart's dashboard.enabled. The screens page's tab needs neither: the" \
+      "agent shows its dashboard on a proxy with agent screens on unless agent.dashboard.showOnProxy is false."
     instruct "See the dashboard's other views in the Ktor demo's part 2." \
       "Every agent's dashboard has the same views: each path's recent scrapes, its Connection, Settings, and" \
       "Activity. The Ktor demo's part 2 walks through them, and the basics demo's part 9 shows how they read when" \
@@ -1304,12 +1315,12 @@ cmd_tour() {
     step "Delete the agent's pod." -- delete-agent-pod
     instruct "Open the proxy dashboard's Activity view: ${SCREENS_URL}#proxy/activity" \
       "It shows the old pod's paths leaving and the new pod's arriving."
-    instruct "Run ./demo.sh agent-dashboard again, and open the agent's Activity view beside the proxy's." \
-      "The port-forward in the second terminal reached the old pod, so it fails at the next request after the" \
-      "replacement, with error: lost connection to pod, and the agent's tab turns red; if it's still running, press" \
-      "Ctrl-C first. Once the new one runs, the tab reloads, and the new pod's Activity view lists only its own" \
-      "start: it connected, and registered every path. The proxy saw both pods, but each agent sees only its own:" \
-      "${SCREENS_URL}#proxy/activity+agent/activity"
+    instruct "Open the new pod's agent's Activity view beside the proxy's: $(agent_screen)/activity+proxy/activity" \
+      "The old pod's agent's tab turned red, keeping its last state, and the new pod's agent has a tab of its own," \
+      "named for its pod, from when it connected. Its Activity view lists only its own start: it connected, and" \
+      "registered every path. The proxy saw both pods, but each agent sees only its own. A port-forward from part 2" \
+      "reached the old pod, so it fails at the next request; run ./demo.sh agent-dashboard again to reach the new" \
+      "one."
   fi
 
   if part 5 "The agent chart keeps the agent's targets apart from its main config. Part 3 changed the targets," \

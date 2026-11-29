@@ -22,9 +22,11 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeLessThan
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.common.dashboard.DashboardPage
@@ -36,6 +38,7 @@ import io.prometheus.proxy.dashboard.ScreensHtml.renderScreens
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
+import java.io.File
 
 /**
  * The proxy's screens page, [ScreensHtml]: a tab and a pane per screen, the proxy's first, the markup its script
@@ -181,8 +184,8 @@ class ScreensHtmlTest : StringSpec() {
           ["/dashboard/agent-dashboard/LaunchA", "/dashboard/agent-dashboard/LaunchB"]
         attributeValues("iframe", "frame", "data-probe") shouldBe
           ["/dashboard/session", "http://a:8095/dashboard", "http://g:3000", "", ""]
-        Regex("""<section class="pane" data-screen="agent\.LaunchA" data-agent="">""").containsMatchIn(this) shouldBe
-          true
+        Regex("""<section class="pane" data-screen="agent\.LaunchA" data-agent="" data-alias="alpha">""")
+          .containsMatchIn(this) shouldBe true
         Regex("""<section\b[^>]*\sdata-agent=""").findAll(this).count() shouldBe 2
         this shouldNotContain "alpha isn't answering."
         // Every pane's picker offers them, each selected in its own.
@@ -260,6 +263,24 @@ class ScreensHtmlTest : StringSpec() {
       }
     }
 
+    // A link names an agent's screen by its agent's name, as it names a listed screen by its own, since the screen's
+    // id holds the launch ID, which changes each time the agent starts: each agent's pane carries the id its agent's
+    // name gives (Screen.idOf), its alias, without the start of the launch ID a title gets beside a namesake. A listed
+    // screen carries none, its id being its name's.
+    "an agent's screen should carry the id its agent's name gives, and a listed screen none" {
+      val namesake =
+        AgentRelayRegistry.Tab(launch = "LaunchC", title = "Ops East (Launch)", relayUp = true, name = "Ops East")
+      page(agents = agents + namesake, agentScreens = true).apply {
+        attributeValues("section", "pane", "data-alias") shouldBe ["", "", "", "alpha", "beta", "ops-east"]
+        this shouldContain """<section class="pane" data-screen="agent.LaunchC" data-agent="" data-alias="ops-east">"""
+      }
+      ScreensHtml.agentList([namesake], "") shouldContain """"name":"Ops East (Launch)","alias":"ops-east","""
+      // A name with no letter or digit gives no alias, so no link can name its agent.
+      val unnamed = AgentRelayRegistry.Tab(launch = "LaunchD", title = "…", relayUp = true)
+      page(agents = [unnamed], agentScreens = true) shouldNotContain "data-alias="
+      ScreensHtml.agentList([unnamed], "") shouldContain """"alias":"","""
+    }
+
     // With agent screens off, the page has no agent list to ask for agents that connect.
     "with agent screens off, the page should name no agent list" {
       page().apply {
@@ -271,16 +292,29 @@ class ScreensHtmlTest : StringSpec() {
 
     // What the page's script reads to add a tab for an agent that connects, and to set each agent's dot: the same id,
     // name, and url the page renders an agent's screen with.
-    "the agent list should give each agent's id, name, url, and whether its relay is up" {
+    "the agent list should give each agent's id, name, alias, url, and whether its relay is up" {
       ScreensHtml.agentList(agents, "/dashboard") shouldBe
-        """[{"id":"agent.LaunchA","name":"alpha","url":"/dashboard/agent-dashboard/LaunchA","up":true},""" +
-        """{"id":"agent.LaunchB","name":"beta","url":"/dashboard/agent-dashboard/LaunchB","up":false}]"""
+        """[{"id":"agent.LaunchA","name":"alpha","alias":"alpha","url":"/dashboard/agent-dashboard/LaunchA",""" +
+        """"up":true},{"id":"agent.LaunchB","name":"beta","alias":"beta",""" +
+        """"url":"/dashboard/agent-dashboard/LaunchB","up":false}]"""
       ScreensHtml.agentList(emptyList(), "/dashboard") shouldBe "[]"
       val quoted = AgentRelayRegistry.Tab(launch = "L1", title = "a \"b\" <c>", relayUp = true)
       ScreensHtml.agentList([quoted], "") shouldBe
-        """[{"id":"agent.L1","name":"a \"b\" <c>","url":"/agent-dashboard/L1","up":true}]"""
+        """[{"id":"agent.L1","name":"a \"b\" <c>","alias":"a-b-c","url":"/agent-dashboard/L1","up":true}]"""
       ScreensHtml.agentListPath("/dashboard") shouldBe "/dashboard/agent-screens"
       ScreensHtml.agentListPath("") shouldBe "/agent-screens"
+    }
+
+    // The demos' screenshot scripts keep an agent's page, as the proxy shows it, open while they shoot its tab
+    // (hold_relay in bin/screenshots-lib.sh): they find its address in the agent list by its alias, which comes just
+    // before its url, and wait until the proxy draws it from the agent's state rather than as its waiting page.
+    "the screenshot scripts should read the agent list and the waiting page as the proxy writes them" {
+      val lib = File("bin/screenshots-lib.sh").readText()
+      lib shouldContain """grep -oE "\"alias\":\"${'$'}1\",\"url\":\"[^\"]+\"""""
+      ScreensHtml.agentList(agents, "") shouldContain """"alias":"alpha","url":"/agent-dashboard/LaunchA""""
+      val waiting = Regex("""\*"([^"]+)"\*""").find(lib.substringAfter("relay_has_state() {"))?.groupValues?.get(1)
+      waiting.shouldNotBeNull()
+      RelayPageHtml.WAITING shouldStartWith waiting
     }
 
     // ==================== The More menu ====================

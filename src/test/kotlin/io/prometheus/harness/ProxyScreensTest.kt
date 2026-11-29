@@ -295,7 +295,7 @@ class ProxyScreensTest : StringSpec() {
           val url = "/dashboard/agent-dashboard/$launch"
           eventually(15.seconds) {
             agentList(token).bodyAsText() shouldBe
-              """[{"id":"agent.$launch","name":"$AGENT_NAME","url":"$url","up":true}]"""
+              """[{"id":"agent.$launch","name":"$AGENT_NAME","alias":"$AGENT_NAME","url":"$url","up":true}]"""
           }
           agentList(token).apply {
             status shouldBe HttpStatusCode.OK

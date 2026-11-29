@@ -278,6 +278,8 @@ class AgentRelayRegistryTest : StringSpec() {
       val titles = r.tabs().map { it.title }
       titles shouldHaveSize 3
       titles.toSet() shouldHaveSize 3
+      // Each tab keeps its agent's name, without the start of its ID, which a link into the screens page names it by.
+      r.tabs().map { it.name } shouldBe listOf("a", "a", "b")
       r.page("abc123-1")!!.title.startsWith("a (").shouldBeTrue()
       r.page("L3")!!.title shouldBe "b"
     }

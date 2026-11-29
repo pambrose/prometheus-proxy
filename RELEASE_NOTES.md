@@ -96,7 +96,8 @@ its own that holds them all, with Prometheus and Grafana.
   `agent.dashboard.showOnProxy = false`. Everyone who can read the page sees every agent's names, targets, and recent
   scrapes, so set `proxy.dashboard.password`, or bind `proxy.dashboard.host` privately, first. In an active/standby pair,
   an agent shows only on the proxy it's connected to. A signal glyph beside such an agent's name tells its tab from a
-  screen you listed yourself.
+  screen you listed yourself. A link names the tab by the agent's name, such as `/screens#agent-east/connection`, and
+  still opens the agent after it restarts. Every demo now shows its agents this way.
 - **Behind a reverse proxy, each dashboard user gets a login limit of their own.** List the reverse proxy's address in
   `proxy.dashboard.trustedProxies` (and `agent.dashboard.trustedProxies`), such as `["10.0.0.5"]`, and the dashboard
   takes each client's address from the `X-Forwarded-For` it sends, so one user's wrong passwords no longer lock out
@@ -300,22 +301,24 @@ its own that holds them all, with Prometheus and Grafana.
   it's set, as `simple.conf` does, so `/proxy_metrics` works when it runs in its own container, as the README's local
   config example runs it.
 - **The network demo's tour runs in one browser tab.** Its standby proxy serves the screens page, which holds both
-  proxies' dashboards, both agents', Prometheus, Grafana, and Zipkin, and stays up while the tour stops the primary:
-  `make up` prints its address, `make open` opens it, and the tour's links open in it.
-- **The Ktor demo's tour runs in one browser tab.** The proxy's screens page holds the coffee shop, its agent's
-  dashboard, the agent's `/debug` page, Prometheus, and Grafana: `make up` prints its address, `make open` opens it,
-  and the tour's links open in it, but for the part that stops the proxy.
+  proxies' dashboards, both agents', Prometheus, Grafana, and Zipkin, and stays up while the tour stops the primary,
+  when each agent that fails over gets a second tab, shown through the standby: `make up` prints its address,
+  `make open` opens it, and the tour's links open in it.
+- **The Ktor demo's tour runs in one browser tab.** The proxy's screens page holds the coffee shop, the agent's
+  `/debug` page, Prometheus, Grafana, and each version's agent dashboard, shown through the proxy: `make up` prints its
+  address, `make open` opens it, and the tour's links open in it, but for the part that stops the proxy.
 - **The nginx demo's tour runs in one browser tab.** The proxy's screens page holds its dashboard, the same dashboard
-  through nginx, agent-current's dashboard, and Prometheus: `make up` prints its address, `make open` opens it, and
-  the tour's links open in it.
+  through nginx, Prometheus, and agent-current's dashboard, shown through the proxy over the agent's connection
+  through nginx: `make up` prints its address, `make open` opens it, and the tour's links open in it.
 - **The plain Kotlin demo's tour runs in one browser tab.** The proxy's screens page holds its dashboard, Grafana's
-  Bakery dashboard, and Prometheus: `make up` prints its address, `make open` opens it, and the tour's links open in it.
+  Bakery dashboard, Prometheus, and each oven's agent's dashboard, shown through the proxy, though an oven serves no
+  HTTP: `make up` prints its address, `make open` opens it, and the tour's links open in it.
 - **The Spring Boot demo's tour runs in one browser tab.** The proxy's screens page holds its dashboard, the
-  roastery's status page, its agent's dashboard, and Prometheus: `make up` prints its address, `make open` opens it,
-  and the tour's links open in it, but for the part that stops the proxy.
-- **The Kubernetes demo's tour runs in one browser tab.** The proxy's screens page holds its dashboard, the agent's,
-  once `./demo.sh agent-dashboard` forwards it, and Prometheus: `make up` prints its address, `make open` opens it, and
-  the tour's links open in it.
+  roastery's status page, Prometheus, and the agent's dashboard, shown through the proxy: `make up` prints its address,
+  `make open` opens it, and the tour's links open in it, but for the part that stops the proxy.
+- **The Kubernetes demo's tour runs in one browser tab.** The proxy's screens page holds its dashboard, Prometheus,
+  and the agent's dashboard, shown through the proxy, so it needs no port-forward: `make up` prints its address,
+  `make open` opens it, and the tour's links open in it.
 - **The `docker run` examples keep their ports off the network.** The quick-start commands no longer publish the
   agents' port, 50051, which their agent reaches over the shared Docker network, and publish the scrape, admin, and
   metrics ports on `127.0.0.1` only. The Docker page's production example, for agents on other hosts, publishes 50051

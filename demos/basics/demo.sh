@@ -60,8 +60,8 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # The newest release that lacks something the demo shows. up runs the release the docs give (make site-version)
 # once it's later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
-# release has yet, set this to the latest release on Docker Hub. 4.7.0 lacks the proxy's screens page and the
-# dashboards' framing, which 4.7.1 brings.
+# release has yet, set this to the latest release on Docker Hub. 4.7.0 lacks the proxy's screens page, the
+# dashboards' framing, and agent screens, which 4.7.1 brings.
 NEEDS_RELEASE_AFTER=4.7.0
 # The dashboard password the login scenario gives the proxy. A demo's, in a public file, as Grafana's admin password
 # is: never use it anywhere else.
@@ -76,8 +76,9 @@ ON_DEMAND=(--profile rogue --profile duplicate)
 # there, never to a raw Markdown file, which isn't readable without a viewer.
 PAGE_URL="https://prometheus-proxy.com/basics-demo/"
 DASHBOARD_URL="http://localhost:${DEMO_DASHBOARD_PORT:-8094}/dashboard"
-# The proxy's screens page, which holds every screen above and below in one browser tab (proxy.conf's screens). The
-# tour links into it: ${SCREENS_URL}#<screen>, #<screen>/<view>, or #<screen>+<screen> for two side by side.
+# The proxy's screens page, which holds every screen above and below in one browser tab (proxy.conf's screens), and
+# each agent's dashboard, shown through the proxy (its agentScreens). The tour links into it: ${SCREENS_URL}#<screen>,
+# #<screen>/<view>, or #<screen>+<screen> for two side by side, an agent's screen named by the agent's name.
 SCREENS_URL="http://localhost:${DEMO_DASHBOARD_PORT:-8094}/screens"
 # The dashboard port's root, which leads to the screens page: the short address make up prints.
 SCREENS_HOME_URL="http://localhost:${DEMO_DASHBOARD_PORT:-8094}/"
@@ -638,9 +639,11 @@ cmd_tour() {
       "pair that both serve the shipping service. Outside the firewall are the proxy, Prometheus, and Grafana."
     instruct "Open the demo's screens: $SCREENS_URL" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo. Each tab along its" \
-      "top is one of the boxes in the diagram: the proxy's dashboard, each agent's own, Prometheus, and Grafana." \
-      "A tab's dot is green while its screen answers; agent-rogue's and agent-east-copy's stay red until the parts" \
-      "that start them. The steps from here link into this page, so keep it open, and each link opens in it."
+      "top is one of the boxes in the diagram: the proxy's dashboard, Prometheus, Grafana, and each agent's own" \
+      "dashboard, marked with a signal, which the proxy shows through the agent's connection, so the browser needs" \
+      "no way through the firewall. A tab's dot is green while its screen answers, and an agent's tab comes when the" \
+      "agent connects, so agent-rogue and agent-east-copy get theirs in the parts that start them. The steps from" \
+      "here link into this page, so keep it open, and each link opens in it."
   fi
 
   if part 2 "The proxy's dashboard shows every agent connected to it, the paths each one registered, and the" \
@@ -725,9 +728,9 @@ cmd_tour() {
   fi
 
   if part 9 "The proxy's dashboard shows only what reaches the proxy. A path the proxy refused, or a proxy an agent" \
-    "can't reach, shows on the agent's side, so each agent in this demo serves a dashboard of its own, on a port of" \
-    "its own. Here you read agent-rogue's refusal on its own dashboard, then stop the proxy and watch agent-east" \
-    "lose it and get it back."; then
+    "can't reach, shows on the agent's side, so each agent in this demo has a dashboard of its own, which the" \
+    "screens page shows through the proxy and the agent serves on a port of its own. Here you read agent-rogue's" \
+    "refusal on its dashboard, then stop the proxy and watch agent-east lose it and get it back."; then
     instruct "Open agent-rogue's dashboard: ${SCREENS_URL}#agent-rogue" \
       "It opens on the Paths view, which lists every path the agent has, each with a light that's green while the" \
       "proxy routes the path's scrapes to this agent. /contractor_metrics is green. /payments_metrics is red, tagged" \
@@ -744,11 +747,16 @@ cmd_tour() {
     instruct "Open agent-east's dashboard on its Connection view: ${SCREENS_URL}#agent-east/connection" \
       "agent-east is connected to proxy:50051, its one proxy endpoint. Below that is its discovery file. The settings" \
       "it resolved are on its Settings view: ${SCREENS_URL}#agent-east/settings"
-    step "Stop the proxy, as an outage or a bad deploy would. The proxy's dashboard goes with it, but agent-east's" \
-      "keeps answering, since it runs on the agent. The screens page stays open, since your browser already has it:" \
-      "its proxy tab turns red, and agent-east's keeps working. Don't reload the page until the proxy is back." \
+    instruct "Open the same view on agent-east's own port, in a browser tab: $EAST_DASHBOARD_URL/connection" \
+      "The screens page shows an agent's dashboard through the proxy, so it can't while the proxy is down. The agent" \
+      "serves it itself too, on a port this demo publishes on your machine; behind a real firewall, you'd open it" \
+      "from inside."
+    step "Stop the proxy, as an outage or a bad deploy would. The proxy's dashboard goes with it, and so do the" \
+      "screens page's agent tabs, which come through it, but agent-east's own dashboard keeps answering, since it" \
+      "runs on the agent. The screens page stays open, since your browser already has it: its proxy tab turns red." \
+      "Don't reload the page until the proxy is back." \
       -- proxy-down
-    instruct "On agent-east's dashboard, open the Paths view, click /orders_metrics, then Scrape now." \
+    instruct "On agent-east's own dashboard, open the Paths view, click /orders_metrics, then Scrape now." \
       "Scrape now is the circular arrow after the path's name in its details. The agent fetches the orders service" \
       "at once and shows the result: status 200, the metric families and samples, and the start of the body" \
       "Prometheus would get. The target is fine; what's broken is the way to the proxy. Scrape now works whether or" \
@@ -765,11 +773,11 @@ cmd_tour() {
   if part 11 "The proxy's dashboard can ask for a login, with a password from the proxy's environment. Here you" \
     "turn it on, sign in and out, and turn it off again. It comes last because it restarts the proxy."; then
     step "Restart the proxy with a password for its dashboard." -- login
-    instruct "Look at the screens page's proxy tab." \
-      "It shows the login page in its frame, since the restarted proxy asks for one. Sign in there as admin, with the" \
-      "password $LOGIN_PASSWORD, and the dashboard comes back, with the agents reconnected: a login inside a frame" \
-      "works when the screen is on the same site as the page. Log out, the exit icon at the right end of the" \
-      "dashboard's top bar, ends your session and brings the login page back."
+    instruct "Look at the screens page." \
+      "Within a few seconds it shows the dashboard's login page, since the restarted proxy asks for one, and the" \
+      "page's list of agents is behind it. Sign in as admin, with the password $LOGIN_PASSWORD, and the screens page" \
+      "comes back, with the agents reconnected. Log out, the exit icon at the right end of the top bar, ends your" \
+      "session and brings the login page back."
     put_back "restart the proxy without the password" login-off
   fi
 
@@ -967,6 +975,8 @@ main() {
     watch_for
     point "agent-rogue leaves the dashboard at once. /contractor_metrics stays on the Paths view as 'gone' for an" \
       "hour (proxy.dashboard.departedPathRetentionSecs), and leaves the proxy's /discovery at once."
+    point "Its tab on the screens page turns red, and keeps the last state its dashboard showed until you reload" \
+      "the page."
     ;;
   proxy-down)
     "${COMPOSE[@]}" stop proxy
@@ -977,7 +987,7 @@ main() {
       "agent, so it keeps answering, and shows what the agent sees."
     watch_for
     point "Within a few seconds, agent-east's Connection view turns from connected to failing, and proxy:50051 shows" \
-      "the error the agent got trying it, on the screens page's agent-east tab, or at $EAST_DASHBOARD_URL/connection"
+      "the error the agent got trying it, on its own dashboard, at $EAST_DASHBOARD_URL/connection"
     point "Its Activity view lists disconnected, then connect failed, which carries the same error. The feed lists" \
       "the failure once, not each retry."
     point "On its Paths view, every path's light turns red, tagged pending: with no proxy, none is registered."
@@ -997,6 +1007,7 @@ main() {
       "path's light turns green again: each one is registered."
     point "Its Activity view lists connected, then its paths registered."
     point "The agents are back on the proxy's dashboard, each with its paths, and Grafana's targets turn green again."
+    point "The screens page's agent tabs come back too, as each agent connects again."
     ;;
   duplicate-agent)
     "${COMPOSE[@]}" --profile duplicate up --detach --no-deps agent-east-copy

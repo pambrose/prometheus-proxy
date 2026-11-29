@@ -4,7 +4,8 @@ A self-contained demo of Prometheus Proxy deployed the way a platform team would
 [kind](https://kind.sigs.k8s.io/) clusters on one laptop: a monitoring cluster with the proxy, its web dashboard, and
 Prometheus, and a target cluster, behind the "firewall", with a set of simulated services and the agent. Both are
 installed with the project's own Helm charts, from [`charts/`](../../charts). It shows that the target
-cluster exposes nothing, how `kubectl port-forward` reaches the agent's own dashboard inside it all the same, that
+cluster exposes nothing, how the proxy and `kubectl port-forward` each reach the agent's own dashboard inside it all the
+same, that
 annotating a Service is all it takes for Prometheus to scrape it, that Kubernetes replaces a lost agent by itself,
 what a change to the agent's config costs next to a change to its targets, and how mutual TLS refuses an agent without a
 certificate.
@@ -59,9 +60,9 @@ the agent's and Python's, which takes a few minutes. After that, `make up` on ru
 To show it without a network connection, run `make up` once beforehand and leave it running.
 
 Then open the proxy's [screens page](https://prometheus-proxy.com/web-dashboard/#screens), one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, the agent's, and Prometheus. The agent's tab
-is red until `./demo.sh agent-dashboard` forwards its port, below. `make open` opens it, and the guided tour's links
-open in it: <http://localhost:8294/>
+every screen in the demo, each in a tab of its own: the proxy's dashboard, Prometheus, and the agent's dashboard, which
+the proxy shows through the agent's connection, in a tab named for the agent's pod. `make open` opens it, and the
+guided tour's links open in it: <http://localhost:8294/>
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -89,7 +90,7 @@ dashboard off the agent's Service. `./demo.sh agent-dashboard` reaches it as the
 `kubectl --context kind-pp-target -n monitoring port-forward deploy/prometheus-agent 8295:8095`, in the foreground. It
 holds the port only while it runs, on `localhost` only, and `KUBERNETES_DEMO_AGENT_DASHBOARD_PORT` moves it without
 recreating a cluster. Nothing keeps it, so give it to each `./demo.sh agent-dashboard` and `make tour`, or export it in
-your shell, and to a `make up`, which gives the screens page's agent tab the port. A port-forward reaches one pod, so
+your shell. The screens page's agent tab needs no port: it comes through the proxy. A port-forward reaches one pod, so
 once the agent's pod is replaced, as `delete-agent-pod` and `change-config` do, it fails at the next request, with
 `error: lost connection to pod`: run it again. The agent's dashboard runs without its login too.
 
@@ -146,7 +147,7 @@ Tour](#guided-tour).
 | Part | What it shows | Why it matters |
 |---|---|---|
 | 1. [Two clusters, no inbound access](#1-two-clusters-no-inbound-access) | The proxy chart in one cluster, and the agent chart in another that exposes nothing | Nothing in the monitored cluster opens to the outside |
-| 2. [The agent's own dashboard](#2-the-agents-own-dashboard) | The agent's dashboard through `kubectl port-forward`, and Scrape now against cluster-local URLs | The agent's view, reached without exposing anything new |
+| 2. [The agent's own dashboard](#2-the-agents-own-dashboard) | The agent's dashboard through the proxy and through `kubectl port-forward`, and Scrape now against cluster-local URLs | The agent's view, reached without exposing anything new |
 | 3. [Annotate a Service, and Prometheus scrapes it](#3-annotate-a-service-and-prometheus-scrapes-it) | An annotated Service is scraped within seconds, and leaves when the annotation does, with no restart | A team adds monitoring with one annotation |
 | 4. [Kubernetes replaces a deleted agent pod](#4-kubernetes-replaces-a-deleted-agent-pod) | A deleted agent pod is replaced, and the new one registers every path again | The Deployment heals a lost agent by itself, at the cost of a scrape |
 | 5. [A config change and a targets change](#5-a-config-change-and-a-targets-change) | A change to the agent's main config replaces its pod, where part 3's change of targets didn't | Why the chart keeps targets in a ConfigMap of their own |
@@ -182,19 +183,13 @@ These are the earlier demos' proxy and agent, now deployed with their Helm chart
 ### 2. The Agent's Own Dashboard
 
 The proxy dashboard shows what the proxy sees. The agent's own dashboard shows its side of the firewall. `pp-target`
-exposes nothing, so it's reached as the chart's notes tell an operator to, with `kubectl port-forward`.
+exposes nothing, so the proxy shows it through the connection the agent opened from `pp-target`, in the screens page's
+tab named for the agent's pod, marked with a signal (`agentScreens` in `config/proxy.conf`).
 
-```bash
-./demo.sh agent-dashboard   # in a second terminal: kubectl port-forward to the agent's dashboard, until Ctrl-C
-```
-
-- `values/agent.yaml` turns the dashboard on with the chart's `dashboard.enabled`, and the chart leaves its port, 8095,
-  off the agent's Service, so nothing new is exposed. `agent-dashboard` runs `kubectl port-forward`, which carries
-  `localhost:8295` through `pp-target`'s API server to the agent's pod: only someone `kubectl` lets into the cluster
-  can reach it.
 - The Paths view lists the agent's four paths, each **registered** with the proxy: `agent_metrics`, **static**, from
   its config, and the three services, **discovered**, with the cluster-local URLs the agent scrapes. Open it in the
-  screens page, whose agent tab turns green once the forward runs: <http://localhost:8294/screens#agent>
+  screens page's agent tab, which a link names by the agent's name, its pod's:
+  `http://localhost:8294/screens#<pod name>`, as `./demo.sh tour` prints it.
 - Select `/orders_metrics` and press Scrape now: the agent fetches its target at once, from inside `pp-target`, the
   only place its address resolves, `http://orders.apps.svc.cluster.local:8000/metrics`, and shows what came back.
 - The Connection view also shows, under Discovery, the file the chart mounts from `agent-targets`,
@@ -205,8 +200,23 @@ exposes nothing, so it's reached as the chart's notes tell an operator to, with 
   demo's part 9 shows how they read when the proxy goes away, in
   [A Refused Path, a Lost Proxy](https://prometheus-proxy.com/basics-demo/#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy).
 - Keep it open through the parts that follow. Part 3's new path appears on it. Parts 4 and 5 replace the agent's pod,
-  and the port-forward fails at the next request after that: run `./demo.sh agent-dashboard` again to reach the new
-  one, whose Activity view starts with only its own connect and registrations, since the agent keeps it in memory.
+  and the new pod's agent gets a tab of its own, whose Activity view starts with only its own connect and
+  registrations, since the agent keeps it in memory.
+
+The agent also serves the dashboard on its own port, which the chart's notes tell an operator to reach with
+`kubectl port-forward`:
+
+```bash
+./demo.sh agent-dashboard   # in a second terminal: kubectl port-forward to the agent's dashboard, until Ctrl-C
+```
+
+- `values/agent.yaml` turns the dashboard on with the chart's `dashboard.enabled`, and the chart leaves its port, 8095,
+  off the agent's Service, so nothing new is exposed. `agent-dashboard` runs `kubectl port-forward`, which carries
+  `localhost:8295` through `pp-target`'s API server to the agent's pod: only someone `kubectl` lets into the cluster
+  can reach it, at <http://localhost:8295/dashboard>. The screens page's tab needs neither: the agent shows its
+  dashboard on a proxy with agent screens on unless `agent.dashboard.showOnProxy` is false.
+- A port-forward reaches one pod, so once parts 4 and 5 replace the agent's pod, it fails at the next request: run
+  `./demo.sh agent-dashboard` again to reach the new one.
 
 ### 3. Annotate a Service, and Prometheus Scrapes It
 
@@ -257,10 +267,12 @@ The basics demo shows dynamic discovery itself, from a file; this part shows Kub
   scrape that lands in it fails, and the next succeeds. Nobody touched the agent.
 - The proxy dashboard's Activity view shows the old pod's paths leaving and the new pod's arriving. In Prometheus, each
   target's `agent` label is the pod's name, so a new pod starts new series, as a `pod` label would.
+- On the screens page, the old pod's agent's tab turns red, keeping its last state, and the new pod's agent gets a tab
+  of its own, named for its pod. Its Activity view lists only its own start, its connect and registrations. The proxy
+  saw both pods, but each agent sees only its own: shift-click the new pod's tab to put it beside the proxy's Activity
+  view, <http://localhost:8294/screens#proxy/activity>
 - `./demo.sh agent-dashboard` reached the old pod, since a port-forward reaches one pod, so it fails at the next
-  request after the replacement, and the screens page's agent tab turns red. Run it again: the tab reloads, and the new
-  pod's Activity view lists only its own start, its connect and registrations. The proxy saw both pods, but each agent
-  sees only its own: <http://localhost:8294/screens#proxy/activity+agent/activity>
+  request after the replacement: run it again to reach the new one.
 
 ### 5. A Config Change and a Targets Change
 

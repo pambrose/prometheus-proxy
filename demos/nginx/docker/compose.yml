@@ -37,7 +37,8 @@ services:
     environment:
       PROXY_CONFIG: /app/proxy.conf
       # Where a browser on this machine reaches each screen of the proxy's screens page (proxy.conf), at the ports this
-      # file publishes them on.
+      # file publishes them on. The agent's is for the agent screen proxy.conf has commented out, so it works once added
+      # back.
       NGINX_DEMO_AGENT_URL: http://localhost:${NGINX_DEMO_AGENT_DASHBOARD_PORT:-8595}/dashboard
       NGINX_DEMO_NGINX_URL: http://localhost:${NGINX_DEMO_NGINX_PORT:-8590}/dashboard
       NGINX_DEMO_PROMETHEUS_URL: http://localhost:${NGINX_DEMO_PROMETHEUS_PORT:-9590}

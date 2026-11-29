@@ -31,15 +31,19 @@ import io.prometheus.proxy.dashboard.Screen
 import java.io.File
 
 // Each demo whose tour runs in its proxy's screens page links into it, /screens#<link>, from its demo.sh, README, and
-// docs page, and the page shows the screens the demo's proxy config lists. A link the page can't follow opens the
-// proxy's tab instead, without a word, so a screen renamed in the config, or a link mistyped, would send the reader to
-// the wrong screen. Each link must parse as the page parses it (the spec's Links section) and name only the proxy's
-// tab, the grid, or a screen the config lists; and each screen must follow its port and allow framing.
+// docs page, and the page shows the screens the demo's proxy config lists, and, with its agentScreens on, a tab for
+// each connected agent, which a link names by the agent's name (Screen.aliasOf). A link the page can't follow opens the
+// proxy's tab instead, without a word, so a screen renamed in the config, an agent renamed, or a link mistyped, would
+// send the reader to the wrong screen. Each link must parse as the page parses it (the spec's Links section) and name
+// only the proxy's tab, the grid, a screen the config lists, or an agent the demo runs; and each screen must follow its
+// port and allow framing.
 class DemoScreensLinksTest : StringSpec() {
   // A demo whose tour runs in a screens page: its directory, the proxy config (in the directory) that lists the
   // screens, its docs page, the page's address at the default port, the compose service of the proxy that serves it,
-  // or null for the Kubernetes demo's, which the proxy chart runs, and, for a demo that stops that proxy, the stretches
-  // of its files read while it's down.
+  // or null for the Kubernetes demo's, which the proxy chart runs, for a demo that stops that proxy, the stretches of
+  // its files read while it's down, and the agents its links name, whose tabs come through the proxy (agentScreens),
+  // each with where its name is set. An agent named at run time, a pod's or a container's, has none: its demo.sh
+  // builds its link with printf, which this spec doesn't read.
   private data class ScreensDemo(
     val dir: String,
     val config: String,
@@ -47,6 +51,7 @@ class DemoScreensLinksTest : StringSpec() {
     val pageUrl: String,
     val proxyService: String?,
     val proxyDown: List<ProxyDown> = emptyList(),
+    val agents: List<AgentName> = emptyList(),
   ) {
     // A link in the README or docs page, which give the page's address at the default port.
     val docsLink = Regex(Regex.escape(pageUrl) + LINK_TAIL)
@@ -61,6 +66,21 @@ class DemoScreensLinksTest : StringSpec() {
     val before: String,
     val directUrl: String?,
   )
+
+  // An agent a demo's links name: its [name], set in each of [sources]' files (in the demo's directory), each holding
+  // its snippet.
+  private data class AgentName(
+    val name: String,
+    val sources: Map<String, String>,
+  )
+
+  // A demo's proxy config, resolved without the environment, the standby's include of proxy.conf followed.
+  private fun ScreensDemo.proxyConfig() =
+    ConfigFactory.parseFile(File(dir, config)).resolve(ConfigResolveOptions.defaults().setUseSystemEnvironment(false))
+
+  // Whether the demo's proxy shows each connected agent's dashboard in a tab of its own.
+  private val ScreensDemo.agentScreens: Boolean
+    get() = proxyConfig().let { it.hasPath(AGENT_SCREENS_KEY) && it.getBoolean(AGENT_SCREENS_KEY) }
 
   // A demo's screen entries, from its config, read without the environment, as each url is a default overridden by
   // ${?…}, unless [values] sets a variable.
@@ -85,7 +105,15 @@ class DemoScreensLinksTest : StringSpec() {
     DEMOS.associateWith { demo -> Screen.parseAll(demo.entries()).map { it.id }.toSet() }
   }
 
-  private fun ScreensDemo.isScreen(id: String) = id == Screen.PROXY_ID || id in screenIds.getValue(this)
+  // The ids a link names the demo's agents' tabs by, with its agentScreens on.
+  private val agentIds: Map<ScreensDemo, Set<String>> by lazy {
+    DEMOS.associateWith { demo ->
+      if (demo.agentScreens) demo.agents.map { Screen.aliasOf(it.name) }.toSet() else emptySet()
+    }
+  }
+
+  private fun ScreensDemo.isScreen(id: String) =
+    id == Screen.PROXY_ID || id in screenIds.getValue(this) || id in agentIds.getValue(this)
 
   // A link's panes, split as the page splits them (screens.js's splitPanes): at the first + that a screen's id
   // follows, alone or before its path, since a + elsewhere is part of a pane's query.
@@ -137,7 +165,7 @@ class DemoScreensLinksTest : StringSpec() {
   private fun ScreensDemo.problem(link: String): String? {
     if (link == Screen.ALL_ID) return null
     val unknown = panes(link).map { it.substringBefore('/') }.filterNot { isScreen(it) }
-    return if (unknown.isEmpty()) null else "no screen ${unknown.joinToString()} in $config"
+    return if (unknown.isEmpty()) null else "no screen or agent ${unknown.joinToString()} in $config"
   }
 
   // A service's block in the demo's compose file, from its line to the next at its indent or less, read by indent as
@@ -235,6 +263,26 @@ class DemoScreensLinksTest : StringSpec() {
       DEMOS.forEach { demo ->
         demo.links().forEach { (file, found) -> withClue(file) { found.shouldNotBeEmpty() } }
       }
+    }
+
+    // Every demo's proxy shows its agents' dashboards through their connections, rather than each listed by hand.
+    "each demo's proxy should show its agents' dashboards (agentScreens)" {
+      DEMOS.filterNot { it.agentScreens }.map { it.dir }.shouldBeEmpty()
+    }
+
+    // A link names an agent's tab by the agent's name, so each name a demo's links use must be the one the demo gives
+    // its agent, and give an alias: one renamed where it's set fails here, not in a reader's browser.
+    "each agent a demo's links name should be named so where the demo sets its name" {
+      DEMOS
+        .flatMap { demo ->
+          demo.agents.flatMap { agent ->
+            val noAlias = if (Screen.aliasOf(agent.name).isEmpty()) listOf("${agent.name}: no alias") else emptyList()
+            noAlias +
+              agent.sources.mapNotNull { (file, snippet) ->
+                if (snippet in File(demo.dir, file).readText()) null else "${demo.dir}/$file lacks $snippet"
+              }
+          }
+        }.shouldBeEmpty()
     }
 
     "every link into the screens page should name the proxy's tab, the grid, or a screen the config lists" {
@@ -393,6 +441,7 @@ class DemoScreensLinksTest : StringSpec() {
   private companion object {
     const val COMPOSE = "docker/compose.yml"
     const val SCREENS_KEY = "proxy.dashboard.screens"
+    const val AGENT_SCREENS_KEY = "proxy.dashboard.agentScreens"
 
     // What each ${?NAME} is set to while checking which variable a screen's url reads.
     const val MARKER = "marker:"
@@ -441,6 +490,10 @@ class DemoScreensLinksTest : StringSpec() {
               directUrl = "http://localhost:8095/dashboard/connection",
             ),
           ),
+        agents =
+          listOf("agent-east", "agent-west-1", "agent-west-2", "agent-rogue").map { name ->
+            AgentName(name, mapOf("config/$name.conf" to "name = \"$name\""))
+          } + AgentName("agent-east-copy", mapOf("config/agent-duplicate.conf" to "name = \"agent-east-copy\"")),
       )
 
     // The network demo's page is the standby's, which no part of its tour stops; proxy-down stops it only when it's
@@ -461,6 +514,12 @@ class DemoScreensLinksTest : StringSpec() {
               directUrl = "\$DASHBOARD_URL",
             ),
           ),
+        // Its links name the agents' listed screens, which proxy-standby.conf keeps, but the agents' tabs through the
+        // standby, once they fail over, answer to the same names.
+        agents =
+          listOf("agent-hq", "agent-branch").map { name ->
+            AgentName(name, mapOf("config/$name.conf" to "name = \"$name\""))
+          },
       )
 
     // The Ktor demo's page is the proxy's, which part 6 of its tour stops.
@@ -499,6 +558,17 @@ class DemoScreensLinksTest : StringSpec() {
               directUrl = "http://localhost:8395/dashboard/connection",
             ),
           ),
+        // Each version's agent is named after the app's version, which compose gives each container.
+        agents =
+          listOf("1.0", "1.1").map { version ->
+            AgentName(
+              "coffee-shop-$version",
+              mapOf(
+                "app/src/main/kotlin/coffeeshop/PrometheusAgent.kt" to "name = \"coffee-shop-\$appVersion\"",
+                COMPOSE to "APP_VERSION: \"$version\"",
+              ),
+            )
+          },
       )
 
     // The nginx demo's page is the proxy's. keepalive and reset recreate the proxy, but wait for its dashboard before
@@ -510,6 +580,7 @@ class DemoScreensLinksTest : StringSpec() {
         page = "website/prometheus-proxy/docs/nginx-demo.md",
         pageUrl = "http://localhost:8594/screens",
         proxyService = "proxy",
+        agents = [AgentName("agent-current", mapOf("config/agent-current.conf" to "name = \"agent-current\""))],
       )
 
     // The plain Kotlin demo's page is the proxy's, which no part of its tour stops.
@@ -523,7 +594,7 @@ class DemoScreensLinksTest : StringSpec() {
       )
 
     // The Spring Boot demo's page is the proxy's, which part 4 of its tour stops. The tour gives no address while
-    // it's down: the agent's dashboard, open in the page from the step before, keeps answering there.
+    // it's down: the agent's own dashboard, open in a browser tab from the step before, keeps answering there.
     val SPRING_BOOT =
       ScreensDemo(
         dir = "demos/spring-boot",
@@ -559,6 +630,17 @@ class DemoScreensLinksTest : StringSpec() {
               directUrl = "http://localhost:8495/dashboard/connection",
             ),
           ),
+        // The starter names the agent after the app, its spring.application.name, and the build's version.
+        agents =
+          [
+            AgentName(
+              "roastery-1.0",
+              mapOf(
+                "app/src/main/resources/application.yml" to "name: roastery",
+                "app/pom.xml" to "<artifactId>roastery</artifactId>\n  <version>1.0</version>",
+              ),
+            ),
+          ],
       )
 
     // The Kubernetes demo's page is the proxy's, which the proxy chart runs, and no part of its tour stops; demo.sh

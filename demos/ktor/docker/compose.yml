@@ -130,7 +130,8 @@ services:
       CERT_CHAIN_PEM: ${CERT_CHAIN_PEM:-}
       PRIVATE_KEY_PEM: ${PRIVATE_KEY_PEM:-}
       # Where a browser on this machine reaches each screen of the proxy's screens page (proxy.conf), at the ports this
-      # file publishes them on.
+      # file publishes them on. The agents' are for the agent screens proxy.conf has commented out, so they work once
+      # added back.
       KTOR_DEMO_APP_URL: http://localhost:${KTOR_DEMO_APP_PORT:-8390}
       KTOR_DEMO_AGENT_URL: http://localhost:${KTOR_DEMO_AGENT_DASHBOARD_PORT:-8395}/dashboard
       KTOR_DEMO_NEXT_AGENT_URL: http://localhost:${KTOR_DEMO_NEXT_AGENT_DASHBOARD_PORT:-8396}/dashboard

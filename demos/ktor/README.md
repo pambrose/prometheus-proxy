@@ -66,9 +66,9 @@ The first `make up` pulls the images and builds the coffee shop, which takes a f
 under a minute.
 
 Then open the proxy's [screens page](https://prometheus-proxy.com/web-dashboard/#screens), one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, the coffee shop, its agent's dashboard, 1.1's
-after a deploy, the agent's `/debug` page, Prometheus, and Grafana. `make open` opens it, and the guided tour's links
-open in it: <http://localhost:8394/>
+every screen in the demo, each in a tab of its own: the proxy's dashboard, the coffee shop, the agent's `/debug` page,
+Prometheus, Grafana, and each version's agent dashboard, which the proxy shows through the agent's connection, 1.1's
+after a deploy. `make open` opens it, and the guided tour's links open in it: <http://localhost:8394/>
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -158,11 +158,12 @@ the proxy.
 
 ### 2. The Agent's Own Dashboard, Served from inside the App
 
-The proxy's dashboard shows only what reaches the proxy. The agent serves a
+The proxy's dashboard shows only what reaches the proxy. The agent has a
 [dashboard of its own](https://prometheus-proxy.com/agent-dashboard/), from inside the app, that shows its side: its
-connection, each path's registration, its scrapes as it saw them, and what it did, in order.
+connection, each path's registration, its scrapes as it saw them, and what it did, in order. The screens page shows it
+through the proxy, in a tab named after the agent, marked with a signal.
 
-- Open it: <http://localhost:8394/screens#agent>
+- Open it: <http://localhost:8394/screens#coffee-shop-1-0>
 
   Its **Paths** view lists the agent's two paths, each with a green light; select one and its header reads
   `registered`: the proxy routes its scrapes to this agent. Beside each are the status of its last scrape and a strip
@@ -173,16 +174,19 @@ connection, each path's registration, its scrapes as it saw them, and what it di
   works whether or not the proxy has the path, so when a path doesn't scrape, it tells you whether the agent can read
   the app's metrics.
 - The **Connection** view reads `connected`, to `proxy:50051`, over TLS, with its token set, and when the agent can't
-  reach the proxy, it says why: <http://localhost:8394/screens#agent/connection>
+  reach the proxy, it says why: <http://localhost:8394/screens#coffee-shop-1-0/connection>
 - The **Settings** view lists the settings the agent resolved, its token shown only as set:
-  <http://localhost:8394/screens#agent/settings>
+  <http://localhost:8394/screens#coffee-shop-1-0/settings>
 - The **Activity** view lists what the agent did, newest first: the two paths `registered`, above `connected`. If the
   agent tried before the proxy was listening, a `connect failed` sits below them. Open it at
-  <http://localhost:8394/screens#agent/activity>
+  <http://localhost:8394/screens#coffee-shop-1-0/activity>
 
-The coffee shop's environment turns it on, with nothing in its code: `DASHBOARD_ENABLED: "true"` in the
-`x-coffee-shop-env` block of `docker/compose.yml`, for both versions, and a `DASHBOARD_PORT` for each, 8395 for 1.0 and
-8396 for 1.1, which the agent reads itself. Turning it off, or on again, takes a restart and no new build. In code,
+The screens page's tab needs nothing from the app: the proxy turns agent screens on (`agentScreens` in
+`config/proxy.conf`), and an agent shows its dashboard there unless `setting("dashboard.showOnProxy", false)`, in the
+plugin's `agent { }`, says not to. The coffee shop's environment also serves it on a port of its own, which part 6 reads
+while the proxy is down, with nothing in its code: `DASHBOARD_ENABLED: "true"` in the `x-coffee-shop-env` block of
+`docker/compose.yml`, for both versions, and a `DASHBOARD_PORT` for each, 8395 for 1.0 and 8396 for 1.1, which the
+agent reads itself. Turning it off, or on again, takes a restart and no new build. In code,
 `dashboard(port = 8395)` in the plugin's `agent { }` does the same, though the environment overrides it. It has no login
 unless `DASHBOARD_PASSWORD` sets one, so the demo publishes it on `127.0.0.1`; on a platform, its port would stay on the
 internal network.
@@ -233,9 +237,10 @@ seconds, which it logs. `finish-deploy` then starts 1.1 again and stops 1.0, as 
 shop's page, at the same address, now reads Version 1.1, since its load balancer sends requests to 1.0 while it runs
 and to 1.1 once it has stopped. The last `rollback` starts 1.0, whose agent takes the paths from 1.1's, and removes 1.1.
 
-Each version's agent has its own dashboard, inside its own app. 1.1's lists the two paths registered, at
-<http://localhost:8394/screens#agent-1-1>. 1.0's stops with its app, and answers again, starting over, after the last
-rollback.
+Each version's agent has its own dashboard, inside its own app, and its own tab on the screens page, which comes as the
+agent connects. 1.1's lists the two paths registered, at <http://localhost:8394/screens#coffee-shop-1-1>. 1.0's stops
+with its app, its tab turning red, and the last rollback's new 1.0 gets a new tab, which its name opens, its dashboard
+starting over.
 
 ### 5. The Agent's Admin Endpoints, for Debugging It
 
@@ -386,7 +391,7 @@ that breaks it fails the build.
   the next build takes seconds.
 - **The proxy dashboard shows no agent**: the coffee shop's agent connects a few seconds after the proxy starts. Give
   it ten seconds, or run `make logs SERVICE=coffee-shop`, or check the Connection view of the agent's dashboard for the
-  proxy it's trying and why it can't connect: <http://localhost:8394/screens#agent/connection>
+  proxy it's trying and why it can't connect: <http://localhost:8394/screens#coffee-shop-1-0/connection>
 - **A scenario left things in an odd state**: `./demo.sh calm`, `fix-machine`, `rollback`, and `proxy-start` undo every
   scenario. For a clean slate, `make down && make up`.
 - **New secrets**: delete `docker/.env`, and the next `make up` writes a new one, with a new token. Set any port you had

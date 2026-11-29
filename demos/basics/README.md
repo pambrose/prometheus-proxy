@@ -70,8 +70,8 @@ The first `make up` pulls the proxy, agent, Prometheus, Grafana, and Python imag
 that it starts in under a minute, even without a network connection.
 
 Then open the proxy's screens page, one browser tab that holds every screen in the demo, each in a tab of its own: the
-proxy's dashboard, each agent's, Prometheus, and Grafana. `make open` opens it, and the guided tour's links open in it:
-<http://localhost:8094/>
+proxy's dashboard, Prometheus, Grafana, and each agent's, which the proxy shows through the agent's connection. `make
+open` opens it, and the guided tour's links open in it: <http://localhost:8094/>
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -142,9 +142,11 @@ inbound connections. The agents sit inside the firewall and connect *out* to the
 the proxy as if it were each service. The demo simulates the firewall: its containers share one network, but
 Prometheus has no targets of its own, so it reaches each service only through the proxy.
 
-Each tab along the top of the screens page is one of the boxes in the diagram: the proxy's dashboard, each agent's own,
-Prometheus, and Grafana. A tab's dot is green while its screen answers; agent-rogue's and agent-east-copy's stay red
-until the parts that start them. The links below open in it, so keep it open: <http://localhost:8094/screens>
+Each tab along the top of the screens page is one of the boxes in the diagram: the proxy's dashboard, Prometheus,
+Grafana, and each agent's own dashboard, marked with a signal, which the proxy shows through the agent's connection
+(`agentScreens` in `config/proxy.conf`), so the browser needs no way through the firewall. A tab's dot is green while
+its screen answers, and an agent's tab comes when the agent connects, so agent-rogue and agent-east-copy get theirs in
+the parts that start them. The links below open in it, so keep it open: <http://localhost:8094/screens>
 
 ### 2. Agents, Paths, and Live Scrapes on the Proxy Dashboard
 
@@ -272,8 +274,9 @@ register only the paths its patterns allow.
 ### 9. A Refused Path, a Lost Proxy
 
 The proxy's dashboard shows only what reaches the proxy. A path the proxy refused, or a proxy an agent can't reach,
-shows on the agent's side, so each agent here serves a dashboard of its own, on a port of its own (`agent.dashboard`
-in `config/agent-*.conf`). This part starts with agent-rogue, which part 8 left running.
+shows on the agent's side, so each agent here has a dashboard of its own, which the screens page shows through the
+proxy, and the agent serves on a port of its own (`agent.dashboard` in `config/agent-*.conf`). This part starts with
+agent-rogue, which part 8 left running.
 
 - agent-rogue's **Paths** view gives each path a light, green while the proxy routes the path's scrapes to this agent.
   `/contractor_metrics` is green, and `/payments_metrics` is red, tagged `refused`:
@@ -292,16 +295,19 @@ in `config/agent-*.conf`). This part starts with agent-rogue, which part 8 left 
 - agent-east's **Connection** view shows it connected to `proxy:50051`, its one proxy endpoint, with its discovery file
   below: <http://localhost:8094/screens#agent-east/connection>
 - Its **Settings** view shows the settings it resolved: <http://localhost:8094/screens#agent-east/settings>
+- Open the same view on agent-east's own port, in a browser tab of its own:
+  <http://localhost:8095/dashboard/connection>. The screens page shows an agent's dashboard through the proxy, so it
+  can't while the proxy is down; behind a real firewall, you'd open the agent's own from inside.
 
 ```bash
 ./demo.sh proxy-down      # stops the proxy
 ```
 
-- The proxy's dashboard goes with it, but agent-east's keeps answering, since it runs on the agent. Its Connection
-  view turns `failing`, and `proxy:50051` shows the error from the agent's last try. The agent tries again every 3
-  seconds.
-- The screens page stays open, since your browser already has it: its proxy tab turns red, and agent-east's keeps
-  working. Don't reload it until the proxy is back.
+- The proxy's dashboard goes with it, and so do the screens page's agent tabs, but agent-east's own dashboard keeps
+  answering, since it runs on the agent. Its Connection view turns `failing`, and `proxy:50051` shows the error from
+  the agent's last try. The agent tries again every 3 seconds.
+- The screens page stays open, since your browser already has it: its proxy tab turns red. Don't reload it until the
+  proxy is back.
 - Its **Activity** view lists `disconnected`, then `connect failed`, once rather than for each retry. On its **Paths**
   view every path turns red, tagged `pending`.
 - Select `/orders_metrics` there and click its **Scrape now** button, the circular arrow after its name. The agent
@@ -315,7 +321,8 @@ in `config/agent-*.conf`). This part starts with agent-rogue, which part 8 left 
 
 - Within a few seconds agent-east connects and registers its paths again: its Connection view turns `connected`, its
   paths turn green, and **Activity** lists `connected` and `registered`. A new proxy holds nothing from the old one,
-  so the proxy's dashboard starts its histories over.
+  so the proxy's dashboard starts its histories over, and the screens page's agent tabs come back as each agent
+  connects.
 
 ### 10. A Duplicate Agent
 
@@ -346,10 +353,10 @@ seconds, on the connection it kept, with no restart.
 ./demo.sh login       # restarts the proxy with a dashboard password in its environment
 ```
 
-- The screens page's proxy tab shows the login page in its frame, since the restarted proxy asks for one. Sign in
-  there as `admin`, with the password `admin`, and the dashboard comes back: a login inside a frame works when the
-  screen is on the same site as the page. **Log out**, the exit icon at the right end of the dashboard's top bar,
-  signs you out. A wrong password shows "Invalid username or password", and the proxy logs it at WARN.
+- Within a few seconds the screens page shows the login page, since the restarted proxy asks for one, and the page's
+  list of agents is behind it. Sign in as `admin`, with the password `admin`, and the screens page comes back.
+  **Log out**, the exit icon at the right end of the top bar, signs you out. A wrong password shows "Invalid username
+  or password", and the proxy logs it at WARN.
 - The password comes from the proxy's environment, `DEMO_DASHBOARD_PASSWORD` in `docker/compose.yml`, not from
   `config/proxy.conf`, so it never sits in a file. A script sends the login as HTTP Basic Auth instead:
   `curl -u admin:admin http://localhost:8094/dashboard/paths`

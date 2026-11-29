@@ -811,8 +811,10 @@ cmd_tour() {
     instruct "Open the demo's screens: $SCREENS_URL" \
       "This is the standby proxy's screens page, one browser tab that holds every screen in the demo: the standby's" \
       "own dashboard, the primary's, each agent's, Prometheus, Grafana, and Zipkin. The standby serves it because" \
-      "part 4 stops the primary, and no part of the tour stops the standby, so the page stays up through it. The" \
-      "steps from here link into this page, so keep it open, and each link opens in it."
+      "part 4 stops the primary, and no part of the tour stops the standby, so the page stays up through it. An" \
+      "agent also gets a tab marked with a signal, its dashboard shown through the standby, once it connects to the" \
+      "standby, as part 4's failover has it do. The steps from here link into this page, so keep it open, and each" \
+      "link opens in it."
     instruct "Open the primary proxy's dashboard: ${SCREENS_URL}#primary" \
       "Two agents are connected. Click agent-hq: it's connected 'via hq-to-proxy:50051 (1 of 2)', its link to the" \
       "primary, the first of its two endpoints. agent-branch is connected 'via branch-to-proxy:50053 (1 of 2)'."
@@ -999,6 +1001,8 @@ main() {
         "with nobody touching them."
       point "The standby's dashboard shows each agent 'via' its link to the standby, '(2 of 2)', marked" \
         "'failed over': ${SCREENS_URL}#proxy"
+      point "The standby's screens page gains a tab for each agent, marked with a signal, its dashboard shown through" \
+        "the standby now that the agent is connected to it, beside the agent's own, which the page already had."
       point "agent-branch's own dashboard shows the agent's side, which no proxy can. On its Connection view it reads" \
         "connecting, then failing, as its connect through branch-to-proxy fails, and then connected through" \
         "branch-to-standby, marked 'failed over'. Under Proxy endpoints, branch-to-proxy keeps the error its connect" \

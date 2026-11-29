@@ -21,8 +21,9 @@
 //   frame. A frame loads the first time its pane shows, in All once its tile nears the grid's view, and keeps its
 //   place from then on.
 // - Links. The hash says what to show: all, <id>, <id>/<path>, or two of those joined by +. A link with a path loads
-//   it, reloading a screen already loaded; a bare id only brings a screen up, keeping the reader's place in it. The
-//   hash is kept in step with what the page shows, with no history entry.
+//   it, reloading a screen already loaded; a bare id only brings a screen up, keeping the reader's place in it. An
+//   agent's screen also answers to the id its agent's name gives, as a listed screen's name gives its id, so a link
+//   outlives the agent's restart. The hash is kept in step with what the page shows, with no history entry.
 // - The handoff. A page opened with a link asks over a BroadcastChannel whether a copy is open; if one answers, it
 //   follows the link, and this copy closes itself, or says it couldn't.
 // - The row. The tabs fit one row: those that don't fit are hidden, never moved, keeping the selected screen's, and
@@ -59,6 +60,8 @@
   // What an agent's screen is shown through, in words, and its group's label in the pickers, as ScreensHtml has them.
   var RELAYED_WORDS = 'through the proxy';
   var RELAYED_GROUP = 'Through the proxy';
+  // The form of an id an agent's name gives (Screen.aliasOf), which the hash is built from.
+  var ALIAS = /^[a-z0-9]+(-[a-z0-9]+)*$/;
   var stage = document.getElementById('stage');
   var nav = document.getElementById('screen-nav');
   var handoff = document.getElementById('handoff');
@@ -86,8 +89,8 @@
   var near = Object.create(null);
   // Whether this copy is the page, which follows links other copies hand it; false while it waits to hand its own.
   var isThePage = false;
-  // The agent screen a link named before the page had it (paneOf), which the agent list may add; null once the
-  // reader chooses another screen or layout.
+  // The agent screen a link named, by its id or its agent's name, before the page had it (paneOf), which the agent
+  // list may add; null once the reader chooses another screen or layout.
   var wanted = null;
   var handedOver = false;
   // The row's fit (fitTabs): each tab's width with the gap after it, measured once, and the More button's at its
@@ -111,6 +114,24 @@
   // Whether a screen is an agent's, whose dot comes from the agent list (refreshAgents) rather than a probe.
   function isAgent(id) {
     return panes[id].hasAttribute('data-agent');
+  }
+  // The screen a link's id names: the screen of that id, or, for an id no screen has, an agent's whose name gives it
+  // (agentNamed); or null.
+  function screenOf(id) {
+    return panes[id] ? id : agentNamed(id);
+  }
+  // The agent's screen whose agent's name gives alias (its data-alias, Screen.aliasOf, as a listed screen's name gives
+  // its id), since an agent's screen's own id holds its launch ID, new each time the agent starts: of those, the last
+  // that's up, in the page's order, else the last; or null. A namesake that went is marked down once the agent list
+  // no longer names it, so the name opens the agent connected now.
+  function agentNamed(alias) {
+    if (!alias) return null;
+    var found = null;
+    ids.forEach(function (id) {
+      if (panes[id].getAttribute('data-alias') !== alias) return;
+      if (!found || tabs[id].classList.contains('up') || !tabs[found].classList.contains('up')) found = id;
+    });
+    return found;
   }
   // Where a screen starts, its url and its start, which the page renders joined (ScreensHtml).
   function startUrl(frame) {
@@ -151,9 +172,18 @@
   function otherThan(id) {
     return second && second !== id ? second : ids.filter(function (o) { return o !== id; })[0];
   }
+  // A screen's part of the hash: its name in links (linkName), then the path it last loaded from a link, if any.
   function linkOf(id) {
     var path = loaded[id];
-    return path === null || path === undefined ? id : id + '/' + path;
+    var name = linkName(id);
+    return path === null || path === undefined ? name : name + '/' + path;
+  }
+  // A screen's name in links: its id, or, for an agent's screen that its agent's name opens (screenOf), the id that
+  // name gives, so a link taken from the address bar opens the agent after it restarts. A namesake that name doesn't
+  // open keeps its own id.
+  function linkName(id) {
+    var alias = isAgent(id) ? panes[id].getAttribute('data-alias') : null;
+    return alias && screenOf(alias) === id ? alias : id;
   }
   // Shows the layout and its screens, marks the tabs and the layout buttons, and puts it in the hash; nothing in a
   // copy that isn't the page, which shows its handoff notice until Stay here makes it the page. A shown pane's
@@ -266,16 +296,16 @@
     more.setAttribute('aria-label', down ? label + ', ' + down + ' not answering' : label);
     more.hidden = out.length === 0;
   }
-  // A link's pane, or the proxy's tab, with no path, for an id the page doesn't have.
+  // A link's pane, on the screen its id names (screenOf), or the proxy's tab, with no path, for an id that names none.
   function paneOf(pane) {
-    var id = pane.id;
-    if (!panes[id]) {
-      // An agent that connected within the last poll isn't on the page yet: its link is followed once the agent list
-      // adds it (applyAgents), unless the reader goes elsewhere first.
-      if (!wanted && id.indexOf(AGENT_ID_PREFIX) === 0) wanted = { id: id, path: pane.path };
+    var id = screenOf(pane.id);
+    if (!id) {
+      // An agent that connected within the last poll isn't on the page yet, named by its screen's id or its agent's
+      // name: its link is followed once the agent list adds it (applyAgents), unless the reader goes elsewhere first.
+      if (!wanted && agentList) wanted = { id: pane.id, path: pane.path };
       return { id: PROXY_ID, path: null };
     }
-    return pane;
+    return { id: id, path: pane.path };
   }
   // A link's panes, split at the first + that a screen's id follows, alone or before its path: a + elsewhere is
   // part of a pane's query, where a plain form writes a space as +. The dashboards' search writes one as %20, so
@@ -284,7 +314,7 @@
     var at = text.indexOf('+');
     while (at >= 0) {
       var rest = text.slice(at + 1);
-      if (panes[rest.split('/')[0]]) return [text.slice(0, at), rest];
+      if (screenOf(rest.split('/')[0])) return [text.slice(0, at), rest];
       at = text.indexOf('+', at + 1);
     }
     return [text];
@@ -627,11 +657,13 @@
   function screensAdded() {
     filterMenu();
     measureTabs();
-    // A link that named an agent added just now: followed as if the hash had named it from the start.
-    var want = wanted && panes[wanted.id] ? wanted : null;
-    if (want) {
+    // A link that named an agent added just now, by its screen's id or its agent's name: followed as if the hash had
+    // named it from the start.
+    var id = wanted ? screenOf(wanted.id) : null;
+    if (id) {
+      var path = wanted.path;
       wanted = null;
-      follow({ layout: 'one', panes: [want] });
+      follow({ layout: 'one', panes: [{ id: id, path: path }] });
     } else {
       render();
     }
@@ -690,11 +722,13 @@
   }
   // A new agent's pane, as the page renders one (ScreensHtml): its bar, with the relay glyph, its name, a picker of
   // every screen, and Open in a tab, and its view, holding its frame with no src, which the load rule gives it the
-  // first time it shows, titled with how it's shown.
-  function newPane(id, name, url) {
+  // first time it shows, titled with how it's shown; and the id its agent's name gives, if any, which a link names it
+  // by.
+  function newPane(id, name, url, alias) {
     var pane = element('section', 'pane');
     pane.setAttribute('data-screen', id);
     pane.setAttribute('data-agent', '');
+    if (alias) pane.setAttribute('data-alias', alias);
     var bar = pane.appendChild(element('div', 'pane-bar'));
     bar.appendChild(relayGlyph());
     bar.appendChild(element('span', 'name', name));
@@ -713,12 +747,14 @@
   }
   // Adds an agent's screen from the agent list after every screen the page has, so no frame moves: its pane last in
   // the stage, its tab last before the More button, its entry last in the menu, and an option for it last in every
-  // pane's picker, in its group of agents. Built from text, never markup, since its name is the agent's. The caller
-  // measures the tabs, the glyph included, and renders once for all it adds (applyAgents).
+  // pane's picker, in its group of agents. Built from text, never markup, since its name is the agent's, and its alias
+  // kept only in the form an id has, since the hash is built from it. The caller measures the tabs, the glyph
+  // included, and renders once for all it adds (applyAgents).
   function addScreen(entry) {
     var id = entry.id;
     var name = String(entry.name);
-    var pane = newPane(id, name, String(entry.url));
+    var alias = typeof entry.alias === 'string' && ALIAS.test(entry.alias) ? entry.alias : '';
+    var pane = newPane(id, name, String(entry.url), alias);
     var tab = newLink(id, name, 'screen');
     var item = newLink(id, name, 'entry');
     tab.setAttribute('title', name + ', ' + RELAYED_WORDS);

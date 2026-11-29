@@ -72,8 +72,9 @@ The first `make up` pulls the proxy, agent, Prometheus, Grafana, and Python imag
 that it starts in under a minute, and runs without a network connection.
 
 Then open the proxy's [screens page](web-dashboard.md#screens), <http://localhost:8094/>, one browser tab that
-holds every screen in the demo, each in a tab of its own: the proxy's dashboard, each agent's, Prometheus, and Grafana.
-`make open` opens it. A link can name what the page shows, as the tour's links do:
+holds every screen in the demo, each in a tab of its own: the proxy's dashboard, Prometheus, Grafana, and each agent's,
+which the proxy shows through the agent's connection ([agent screens](web-dashboard.md#agent-screens)), so the browser
+needs no way through the firewall. `make open` opens it. A link can name what the page shows, as the tour's links do:
 <http://localhost:8094/screens#proxy/paths?problems=1+grafana> puts the proxy's Paths view, filtered to problems,
 beside Grafana.
 
@@ -168,8 +169,9 @@ the proxy, the one to curl, and the one after a target copies the target's URL.
 
 ### Each Agent's Own Dashboard
 
-The proxy's dashboard shows what reaches the proxy. Each agent in the demo also serves its
-[own dashboard](agent-dashboard.md), on a port of its own, which shows what only the agent knows: every path it has,
+The proxy's dashboard shows what reaches the proxy. Each agent in the demo also has its
+[own dashboard](agent-dashboard.md), which the screens page shows through the proxy, in a tab that comes when the agent
+connects, and the agent serves on a port of its own. It shows what only the agent knows: every path it has,
 configured or discovered, with where it stands with the proxy and why; each path's recent scrapes as the agent made
 them, and a **Scrape now** that fetches a target from the agent; its connection to the proxy; and what has happened
 to it. [A scenario below](#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy) shows a refused path and a
@@ -308,7 +310,8 @@ The path's light is red and its tag `refused`, and under **Refused by the proxy*
 agent doesn't try the path again until it reconnects. The **Activity** view lists the refusal beside the agent's
 connection and its `/contractor_metrics` registration. `./demo.sh rogue-agent-stop` removes the agent.
 
-An agent's dashboard runs on the agent, so it keeps answering when the proxy is gone:
+An agent's dashboard runs on the agent, so on the agent's own port it keeps answering when the proxy is gone, while
+the screens page, which shows it through the proxy, can't:
 
 ```bash
 ./demo.sh proxy-down      # stops the proxy
@@ -322,7 +325,8 @@ paths turn red, tagged `pending`. **Scrape now** on `/orders_metrics` still fetc
 the target is fine, and what's lost is the way to the proxy. Prometheus can't reach the proxy either, so every target
 turns DOWN in Grafana. Once the proxy is back, agent-east connects and registers its paths again within a few seconds. A
 new proxy holds nothing from the old one, so the proxy's dashboard starts its histories over. The screens page stays
-open through it, since the browser already has it: its proxy tab turns red, and agent-east's keeps working.
+open through it, since the browser already has it: its proxy tab turns red, and its agent tabs come back as the agents
+connect again.
 
 ### A Duplicate Agent { #a-duplicate-agent-takes-over-the-paths-and-the-proxy-logs-the-fix }
 
@@ -356,10 +360,9 @@ serves its paths any more, takes them back within seconds, with no restart.
   <figcaption>The dashboard's login page</figcaption>
 </figure>
 
-The screens page's proxy tab shows the dashboard's [login page](web-dashboard.md#login) in its frame, since the
-restarted proxy asks for one. Sign in there as `admin`, with the password `admin`, and the dashboard comes back: a login
-inside a frame works when the screen is on the same site as the page. **Log out**, the exit icon at the right end of the
-dashboard's top bar, signs you out. The password comes from the proxy's environment, `DEMO_DASHBOARD_PASSWORD` in
+Within a few seconds the screens page shows the dashboard's [login page](web-dashboard.md#login), since the restarted
+proxy asks for one, and the page's list of agents is behind it. Sign in as `admin`, with the password `admin`, and the
+screens page comes back. **Log out**, the exit icon at the right end of the top bar, signs you out. The password comes from the proxy's environment, `DEMO_DASHBOARD_PASSWORD` in
 `docker/compose.yml`, not from `config/proxy.conf`, so it never sits in a file, and a script sends the login as HTTP
 Basic Auth instead: `curl -u admin:admin http://localhost:8094/dashboard/paths`. A restart clears what the proxy holds
 in memory, so the tour does this last: the agents reconnect within a few seconds, and the dashboard's histories start

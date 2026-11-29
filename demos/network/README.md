@@ -55,8 +55,9 @@ minutes. After that it starts in under a minute, even without a network connecti
 Then open the standby proxy's [screens page](https://prometheus-proxy.com/web-dashboard/#screens), one browser tab that
 holds every screen in the demo, each in a tab of its own: both proxies' dashboards, each agent's, Prometheus, Grafana,
 and Zipkin. The standby serves it, since part 4 stops the primary and no part of the tour stops the standby
-(`./demo.sh proxy-down proxy-standby` takes the page down with it). `make open` opens it, and the guided tour's links
-open in it: <http://localhost:8195/>
+(`./demo.sh proxy-down proxy-standby` takes the page down with it). An agent also gets a tab marked with a signal, its
+dashboard shown through the standby, once it connects to the standby, as part 4's failover has it do (`agentScreens`
+in `config/proxy.conf`). `make open` opens it, and the guided tour's links open in it: <http://localhost:8195/>
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -203,7 +204,8 @@ got connecting to each.
 
 - The primary's connections close, so both agents know at once. Within about 4 seconds they're on the standby: its
   dashboard, <http://localhost:8195/screens#proxy>, shows each one **via hq-to-standby:50052 (2 of 2)** or
-  **via branch-to-standby:50054 (2 of 2)**, marked **failed over**. Nobody touched the agents.
+  **via branch-to-standby:50054 (2 of 2)**, marked **failed over**. Nobody touched the agents. The screens page gains a
+  tab for each, marked with a signal, its dashboard shown through the standby, beside the agent's own.
 - Grafana: within about 15 seconds every service is up again on **Target health**, scraped through the standby, and
   **Connected agents, by proxy** has moved to the standby. Only `prometheus-proxy`, the primary's own metrics, stays
   red, and **NetworkTargetDown** fires for it alone. **Agents off their primary** shows each agent at 1, the second
