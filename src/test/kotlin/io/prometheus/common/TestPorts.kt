@@ -345,6 +345,9 @@ object TestPorts {
   const val DASHBOARD_SECOND_PAGE_QUIET_PORT = 11455
   const val DASHBOARD_SECOND_PAGE_EXPIRY_PORT = 11456
   const val DASHBOARD_SECOND_PAGE_CAP_PORT = 11457
+  const val DASHBOARD_SECOND_PAGE_END_PORT = 11458
+  const val DASHBOARD_SECOND_PAGE_PREDICATE_FAILURE_PORT = 11459
+  const val DASHBOARD_SECOND_PAGE_VIEWS_FAILURE_PORT = 11460
 
   // InProcessZipkinTest: the HTTP port of each case's proxy, and a Zipkin port nothing listens on, which the reporter
   // fails to send to without holding up startup, a scrape, or shutdown.

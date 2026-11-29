@@ -221,14 +221,20 @@ internal interface DashboardSite<V : Any, S : Any> {
   /**
    * The changes that push to some pages only, at once: each value picks the pages whose view it matches, which are sent
    * a frame from the recent snapshot, without collecting one unless none is usable, and without waking the push loop.
-   * Read once, as the server starts.
+   * Read once, as the server starts. A predicate that throws costs its own change, and is logged.
+   *
+   * The server collects it on one coroutine, which renders and sends each change's frames before it takes the next, so
+   * the site must never wait on it: it emits with `tryEmit` into a flow with a buffer, never with a suspending `emit`,
+   * which would hold the emitter, as the relay's stream, for as long as the pushes take. A change a full buffer drops
+   * reaches its pages at the push loop's next tick.
    */
   val targetedChanges: Flow<(V) -> Boolean>
 
   /**
    * Told every open page's view, null for a page that hasn't said, after sockets open, close, or change what their
-   * pages show: a burst is told at once, then at most once a short interval, the latest last. Called on a coroutine of
-   * the server's own, one call at a time, and never under a lock of the server's; never throws.
+   * pages show, or the server ends a session: a burst is told at once, then at most once a short interval, the latest
+   * last. Called on a coroutine of the server's own, one call at a time, and never under a lock of the server's. A call
+   * that throws is logged, and the next change is told as any other.
    */
   fun viewsChanged(views: List<V?>)
 
@@ -357,8 +363,44 @@ internal class DashboardServer<V : Any, S : Any>(
         CoroutineExceptionHandler { _, e -> logger.error(e) { "A ${settings.role} dashboard task failed" } },
     )
 
-  // Whether the push loop's last collect failed, so a run of failures is logged at ERROR once. The push loop's alone.
-  private var collectFailing = false
+  // The push loop's collects, the targeted watch's predicates, and the site's telling of views: each run of failures is
+  // logged at ERROR once, and the rest of it at DEBUG. Each is its own coroutine's alone.
+  private val collectFailures =
+    FailureRun(
+      "Failed to collect the ${settings.role} dashboard's snapshot; trying again at its next change or tick",
+      "Dashboard snapshot not collected again",
+    )
+  private val matchFailures =
+    FailureRun(
+      "Failed to match a targeted ${settings.role} dashboard change to its pages; pushing the next",
+      "Targeted dashboard change not matched again",
+    )
+  private val viewsFailures =
+    FailureRun(
+      "Failed to tell the site the ${settings.role} dashboard's pages' views; telling it at the next change",
+      "Dashboard pages' views not told again",
+    )
+
+  // A run of one kind of failure, for its log: the first at ERROR, with its stack, and the rest at DEBUG, until a
+  // success ends the run, so a failure at every tick or change is logged once rather than each time.
+  private class FailureRun(
+    private val first: String,
+    private val again: String,
+  ) {
+    private var failing = false
+
+    fun succeeded() {
+      failing = false
+    }
+
+    fun failed(e: Throwable) {
+      if (failing)
+        logger.debug { "$again: ${e.simpleClassName}" }
+      else
+        logger.error(e) { first }
+      failing = true
+    }
+  }
 
   // Normalized once. Null when allowedHosts is empty, which turns the Host check off.
   private val hostAllowlist: Set<String>? = hostAllowlist(settings.allowedHosts, settings.allowedOrigins)
@@ -869,8 +911,11 @@ internal class DashboardServer<V : Any, S : Any>(
     session: Session<V>,
     reason: CloseReason?,
   ) {
-    if (sessions.remove(session))
+    if (sessions.remove(session)) {
+      // Told at once, not when the socket's close ends, which can wait CLOSE_TIMEOUT for a browser that doesn't answer.
+      viewChanges.trySend(Unit)
       scope.launch { session.close(reason) }
+    }
   }
 
   /** How many browsers have the page open. */
@@ -883,7 +928,11 @@ internal class DashboardServer<V : Any, S : Any>(
     scope.launch { site.targetedChanges.collect { pushToMatching(it) } }
     // A burst, as a reader's clicks or a socket's messages, is told at once and then at most once an interval.
     scope.launch {
-      viewChanges.receiveAsFlow().spaced(VIEW_PUSH_INTERVAL).collect { site.viewsChanged(sessions.map { it.view }) }
+      viewChanges.receiveAsFlow().spaced(VIEW_PUSH_INTERVAL).collect {
+        runCatchingNonFatal { site.viewsChanged(sessions.map { it.view }) }
+          .onSuccess { viewsFailures.succeeded() }
+          .onFailure { viewsFailures.failed(it) }
+      }
     }
     scope.launch {
       site.changes
@@ -927,10 +976,14 @@ internal class DashboardServer<V : Any, S : Any>(
   }
 
   // Pushes the recent snapshot at once to the open pages whose view [matches], and to no other, for one of the site's
-  // targeted changes, without waking the push loop. A collect that throws, when no snapshot is usable, costs this push
-  // alone; the push loop logs its own.
+  // targeted changes, without waking the push loop. A predicate that throws, or a collect that throws when no snapshot
+  // is usable, costs this push alone; the push loop logs its own collects.
   private suspend fun pushToMatching(matches: (V) -> Boolean) {
-    val targets = sessions.filter { session -> session.view?.let(matches) == true }
+    val targets =
+      runCatchingNonFatal { sessions.filter { session -> session.view?.let(matches) == true } }
+        .onSuccess { matchFailures.succeeded() }
+        .onFailure { matchFailures.failed(it) }
+        .getOrDefault(emptyList())
     if (targets.isNotEmpty())
       runCatchingNonFatal { snapshots.recent() }
         .onSuccess { snapshot -> targets.forEach { push(it, snapshot) } }
@@ -942,16 +995,10 @@ internal class DashboardServer<V : Any, S : Any>(
   // server stops, is passed on. The first failure of a run is logged at ERROR, and the rest at DEBUG.
   private suspend fun collectForPush(): S? =
     runCatching { snapshots.fresh() }
-      .onSuccess { collectFailing = false }
+      .onSuccess { collectFailures.succeeded() }
       .onFailure { e ->
         currentCoroutineContext().ensureActive()
-        if (collectFailing)
-          logger.debug { "Dashboard snapshot not collected again: ${e.simpleClassName}" }
-        else
-          logger.error(e) {
-            "Failed to collect the ${settings.role} dashboard's snapshot; trying again at its next change or tick"
-          }
-        collectFailing = true
+        collectFailures.failed(e)
       }.getOrNull()
 
   private suspend fun push(

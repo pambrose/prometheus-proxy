@@ -18,9 +18,11 @@
 
 package io.prometheus.common.dashboard
 
+import ch.qos.logback.classic.Level
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldStartWith
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
@@ -30,6 +32,7 @@ import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.post
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
@@ -42,6 +45,7 @@ import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
+import io.prometheus.common.captureLogs
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -49,9 +53,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.Collections
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -96,6 +103,11 @@ class DashboardServerSecondPageTest : StringSpec() {
     @Volatile
     var failures = 0
 
+    // The next calls of viewsChanged that throw, each announced on [viewsThrew] first.
+    @Volatile
+    var viewsFailures = 0
+    private val viewsThrew = Channel<Unit>(Channel.UNLIMITED)
+
     val renders: MutableList<Pair<String?, Any?>> = Collections.synchronizedList(mutableListOf())
     private val rendered = Channel<String?>(Channel.UNLIMITED)
     private val viewLists = Channel<List<String?>>(Channel.UNLIMITED)
@@ -123,6 +135,11 @@ class DashboardServerSecondPageTest : StringSpec() {
     ) = parameters["name"]?.let { "$message@$it" } ?: message
 
     override fun viewsChanged(views: List<String?>) {
+      if (viewsFailures > 0) {
+        viewsFailures -= 1
+        viewsThrew.trySend(Unit)
+        error("Telling views $views failed")
+      }
       viewLists.trySend(views)
     }
 
@@ -147,10 +164,17 @@ class DashboardServerSecondPageTest : StringSpec() {
         }
       }
 
-    // Waits, within PATIENCE, for the server to tell the site the open pages' views are [expected], in any order.
-    suspend fun awaitViews(vararg expected: String?) {
+    // Waits, within PATIENCE, for a call of viewsChanged that throws.
+    suspend fun awaitViewsThrew() = withTimeout(PATIENCE) { viewsThrew.receive() }
+
+    // Waits, [within] PATIENCE unless told, for the server to tell the site the open pages' views are [expected], in
+    // any order.
+    suspend fun awaitViews(
+      vararg expected: String?,
+      within: Duration = PATIENCE,
+    ) {
       val wanted = expected.map { it.toString() }.sorted()
-      withTimeout(PATIENCE) {
+      withTimeout(within) {
         while (viewLists.receive().map { it.toString() }.sorted() != wanted) {
           // A list from before the change the case waits for.
         }
@@ -163,6 +187,7 @@ class DashboardServerSecondPageTest : StringSpec() {
     val port: Int,
     val server: DashboardServer<String, Int>,
     val site: TwoPageSite,
+    val logins: DashboardSessions,
     val client: HttpClient,
   ) {
     private val base = "http://$LOOPBACK_HOST:$port"
@@ -194,6 +219,38 @@ class DashboardServerSecondPageTest : StringSpec() {
       path: String,
       token: String?,
     ): HttpStatusCode = client.get("$base$path") { session(token) }.status
+
+    suspend fun logOut(token: String): HttpStatusCode = client.post("$base/dashboard/logout") { session(token) }.status
+
+    // A page's socket on the base's route, with [token]'s login, over a TCP connection that, once the handshake is
+    // done, never speaks WebSocket again: it never answers the server's close, so the server holds its connection, and
+    // its slot, until it gives up waiting, CLOSE_TIMEOUT later.
+    fun mutePage(token: String): Socket {
+      val socket = Socket().apply { soTimeout = HANDSHAKE_TIMEOUT_MILLIS }
+      try {
+        socket.connect(InetSocketAddress(LOOPBACK_HOST, port), HANDSHAKE_TIMEOUT_MILLIS)
+        val request =
+          "GET /dashboard/events HTTP/1.1\r\nHost: $LOOPBACK_HOST:$port\r\n" +
+            "Upgrade: websocket\r\nConnection: Upgrade\r\n" +
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n" +
+            "Cookie: $cookie=$token\r\n\r\n"
+        socket.getOutputStream().apply {
+          write(request.toByteArray())
+          flush()
+        }
+        val answer = StringBuilder()
+        while (!answer.endsWith("\r\n\r\n")) {
+          val byte = socket.getInputStream().read()
+          check(byte >= 0) { "The server closed the socket during the handshake: $answer" }
+          answer.append(byte.toChar())
+        }
+        answer.toString() shouldStartWith "HTTP/1.1 101"
+      } catch (e: Throwable) {
+        socket.close()
+        throw e
+      }
+      return socket
+    }
 
     // One of the site's changes, once the server watches them: the flow keeps none for a later subscriber.
     suspend fun change() {
@@ -238,7 +295,7 @@ class DashboardServerSecondPageTest : StringSpec() {
         followRedirects = false
       }
     server.start()
-    val fixture = Fixture(port, server, site, client)
+    val fixture = Fixture(port, server, site, logins, client)
     try {
       fixture.awaitServing()
       fixture.block()
@@ -310,6 +367,63 @@ class DashboardServerSecondPageTest : StringSpec() {
 
         target { it == "initial a" }
         thing.nextText() shouldBe "snapshot 4 for initial a"
+      }
+    }
+
+    // A site's predicate is its own code. One that threw ended the targeted watch for good, and no agent's update
+    // reached its pages again until a restart. It costs its own change, logged at ERROR once a run of failures and at
+    // DEBUG for the rest of it.
+    "a targeted change whose predicate throws should cost only that change" {
+      withServer(TestPorts.DASHBOARD_SECOND_PAGE_PREDICATE_FAILURE_PORT) {
+        val thing = page(THING_A)
+        thing.nextText() shouldBe "snapshot 1 for initial a"
+
+        val logged =
+          captureLogs<DashboardServer<*, *>>(Level.DEBUG) {
+            repeat(2) { target { error("A predicate that throws") } }
+            target { it == "initial a" }
+            thing.nextText() shouldBe "snapshot 1 for initial a"
+          }
+
+        logged.count { it.level == Level.ERROR } shouldBe 1
+        logged.single { it.level == Level.ERROR }.formattedMessage shouldContain "targeted proxy dashboard change"
+        logged.count { it.formattedMessage.startsWith("Targeted dashboard change not matched again") } shouldBe 1
+      }
+    }
+
+    // The site's viewsChanged is its own code too. One that threw ended the telling for good, and the site never heard
+    // of a page again: the proxy would never ask another agent for its updates.
+    "a viewsChanged that throws should cost only that call" {
+      withServer(TestPorts.DASHBOARD_SECOND_PAGE_VIEWS_FAILURE_PORT) {
+        site.viewsFailures = 1
+        val logged =
+          captureLogs<DashboardServer<*, *>>(Level.DEBUG) {
+            page().nextText() shouldBe "snapshot 1"
+            site.awaitViewsThrew()
+
+            page(THING_A).nextText() shouldBe "snapshot 1 for initial a"
+            site.awaitViews(null, "initial a")
+          }
+
+        logged.single { it.level == Level.ERROR }.formattedMessage shouldContain "proxy dashboard's pages' views"
+      }
+    }
+
+    // A session the server ends, by a Log out or its login's end, leaves the pushes at once, and its socket closes on a
+    // coroutine of its own, which can wait CLOSE_TIMEOUT for a browser that doesn't answer. The site heard of it only
+    // once that socket closed, so an agent no page shows kept sending for that long.
+    "a session the server ends should be reported gone at once, not once its socket closes" {
+      withServer(TestPorts.DASHBOARD_SECOND_PAGE_END_PORT, login = true, maxSessions = 1) {
+        val login = logins.create()
+        mutePage(login).use {
+          site.awaitViews(null)
+
+          logOut(login) shouldBe HttpStatusCode.SeeOther
+
+          site.awaitViews(within = TOLD_PATIENCE)
+          // Told while the socket, which never answers its close, still holds the one slot.
+          page(token = logins.create()).closedWith() shouldBe CloseReason.Codes.TRY_AGAIN_LATER
+        }
       }
     }
 
@@ -413,8 +527,14 @@ class DashboardServerSecondPageTest : StringSpec() {
     private const val QUIET = "quiet"
     private const val QUIET_PATH = "/dashboard/quiet"
 
+    private const val HANDSHAKE_TIMEOUT_MILLIS = 10_000
+
     // How long a case waits for a frame or a close it expects, well under the hour's tick.
     private val PATIENCE = 5.seconds
+
+    // How long a case waits for the site to be told of a session the server ended, well under the 5 seconds the server
+    // waits for a socket's close, after which the socket's own end would tell it.
+    private val TOLD_PATIENCE = 2.seconds
     private val STARTUP_PATIENCE = 30.seconds
 
     // What /dashboard/session answers once the routes are in, without a login and with one.
