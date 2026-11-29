@@ -52,7 +52,7 @@ lists its targets). The root `Makefile`'s demo targets, `demos-up`, `demos-up-lo
 demo's `up`, `up-local`, or `down` in turn (its `DEMOS` list), and keep going past a demo that fails.
 Each demo's `make screenshots`, which `make help` leaves out, retakes its website page's screenshots with its
 `bin/screenshots.sh`; those scripts source the repository's `bin/screenshots-lib.sh`, which holds what they share
-(finding Chrome, the captures and their window sizes, the waits, the agent-row reads, `hold_relay`, which keeps an
+(finding Chrome, the captures and their window sizes, the waits, the agent-row reads, `shoot_relayed`, which holds an
 agent's page as the proxy shows it open while a shot of its tab is taken, the WebP), so change a shared step there, not
 in one demo's script. The root `make screenshots` (`bin/screenshots-all.sh`), which `make help` leaves
 out too, takes every demo's at once: it starts the demos built from the checkout one at a time, since they share the

@@ -121,17 +121,16 @@
     return panes[id] ? id : agentNamed(id);
   }
   // The agent's screen whose agent's name gives alias (its data-alias, Screen.aliasOf, as a listed screen's name gives
-  // its id), since an agent's screen's own id holds its launch ID, new each time the agent starts: of those, the last
-  // that's up, in the page's order, else the last; or null. A namesake that went is marked down once the agent list
-  // no longer names it, so the name opens the agent connected now.
+  // its id), since an agent's screen's own id holds its launch ID, new each time the agent starts: the one not marked
+  // down, which the page rendered or the agent list added as connected, else the last; or null. A namesake that went is
+  // marked down once the agent list no longer names it, so the name opens the agent connected now. An agent names
+  // itself, so while two connected agents give the same alias, the name opens neither, and a link to it the proxy's
+  // tab: either could be standing in for the other.
   function agentNamed(alias) {
-    if (!alias) return null;
-    var found = null;
-    ids.forEach(function (id) {
-      if (panes[id].getAttribute('data-alias') !== alias) return;
-      if (!found || tabs[id].classList.contains('up') || !tabs[found].classList.contains('up')) found = id;
-    });
-    return found;
+    var named = ids.filter(function (id) { return panes[id].getAttribute('data-alias') === alias; });
+    var live = named.filter(function (id) { return !tabs[id].classList.contains('down'); });
+    if (live.length > 1) return null;
+    return live.length ? live[0] : named[named.length - 1] || null;
   }
   // Where a screen starts, its url and its start, which the page renders joined (ScreensHtml).
   function startUrl(frame) {
@@ -180,9 +179,9 @@
   }
   // A screen's name in links: its id, or, for an agent's screen that its agent's name opens (screenOf), the id that
   // name gives, so a link taken from the address bar opens the agent after it restarts. A namesake that name doesn't
-  // open keeps its own id.
+  // open keeps its own id, as a listed screen, which has no alias, does.
   function linkName(id) {
-    var alias = isAgent(id) ? panes[id].getAttribute('data-alias') : null;
+    var alias = panes[id].getAttribute('data-alias');
     return alias && screenOf(alias) === id ? alias : id;
   }
   // Shows the layout and its screens, marks the tabs and the layout buttons, and puts it in the hash; nothing in a

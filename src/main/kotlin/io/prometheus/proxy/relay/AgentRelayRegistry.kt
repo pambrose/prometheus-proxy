@@ -77,7 +77,7 @@ internal class AgentRelayRegistry(
     val launch: String,
     val title: String,
     val relayUp: Boolean,
-    val name: String = title,
+    val name: String,
   )
 
   /**

@@ -58,10 +58,9 @@ save_ports() {
 IMAGES=(prometheus-proxy-demo/proxy:local prometheus-proxy-demo/plain-kotlin-app:local)
 RELEASED_PROXY_IMAGE=pambrose/prometheus-proxy
 # The newest release that lacks something the demo shows (the proxy's screens page and agent screens, which 4.7.1
-# brings). up runs the
-# release the docs give (make site-version) once it's later than this and its proxy image is on Docker Hub, and
-# otherwise builds everything from this checkout, as up-local does, so nothing here changes with a release. When the
-# demo comes to use something no release has yet, set this to the latest release on Docker Hub.
+# brings). up runs the release the docs give (make site-version) once it's later than this and its proxy image is on
+# Docker Hub, and otherwise builds everything from this checkout, as up-local does, so nothing here changes with a
+# release. When the demo comes to use something no release has yet, set this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.7.0
 # The services only a scenario starts, so down and status cover them too.
 ON_DEMAND=(--profile misconfigured)

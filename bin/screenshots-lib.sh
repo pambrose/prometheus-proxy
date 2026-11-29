@@ -63,6 +63,9 @@ load_saved_ports() {
   done <"$file"
 }
 
+# The flags every headless Chrome the scripts start takes: a capture's (capture) and a page held open (hold_relay).
+CHROME_FLAGS=(--headless=new --disable-gpu --no-first-run --no-default-browser-check)
+
 find_chrome() {
   local candidate
   for candidate in "${CHROME:-}" "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
@@ -213,8 +216,7 @@ hold_relay() {
   wait_until "the proxy to list $1's tab" relay_listed "$1"
   url="$(relay_url "$1")"
   RELAY_PROFILE="$(mktemp -d)"
-  "$CHROME_BIN" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
-    --user-data-dir="$RELAY_PROFILE" --remote-debugging-port=0 "$url" >/dev/null 2>&1 &
+  "$CHROME_BIN" "${CHROME_FLAGS[@]}" --user-data-dir="$RELAY_PROFILE" --remote-debugging-port=0 "$url" >/dev/null 2>&1 &
   RELAY_PID=$!
   wait_until "the proxy to hold $1's state, with a page of it open" relay_has_state "$url"
 }
@@ -226,6 +228,15 @@ release_relay() {
   wait "$RELAY_PID" 2>/dev/null || true
   rm -rf "$RELAY_PROFILE"
   RELAY_PID=""
+}
+
+# Runs a shot of an agent's tab, a shoot command and its arguments, with the agent's page held open (hold_relay).
+# shoot_relayed <alias> <command> [argument]...
+shoot_relayed() {
+  hold_relay "$1"
+  shift
+  "$@"
+  release_relay
 }
 
 # The addresses, each a host:port, that captures find refusing connections, for a screen whose container is paused.
@@ -250,7 +261,7 @@ capture() {
   [[ "$timing" == --* ]] || timing="--virtual-time-budget=$timing"
   [[ "$theme" == dark ]] || scheme=1
   profile="$(mktemp -d)"
-  "$CHROME_BIN" --headless=new --disable-gpu --hide-scrollbars --no-first-run --no-default-browser-check \
+  "$CHROME_BIN" "${CHROME_FLAGS[@]}" --hide-scrollbars \
     --user-data-dir="$profile" --force-device-scale-factor="$SCALE" --blink-settings=preferredColorScheme=$scheme \
     ${REFUSED_RULES:+"--host-resolver-rules=$REFUSED_RULES"} \
     --window-size="$width,$height" "$timing" --screenshot="$png" "$url" >/dev/null 2>&1

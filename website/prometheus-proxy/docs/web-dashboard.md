@@ -566,9 +566,10 @@ it's told from a screen in the list, an agent's own dashboard listed by its URL 
 reader say "through the proxy" too, and each pane's picker lists such agents in a group of their own. It has the same
 pane and layouts as any screen, and a link names it by the agent's name, as a listed screen's by its own:
 `/screens#agent-east/connection` opens agent-east's Connection view. Since the name stays when the agent restarts, and a
-restart is a new launch with a tab of its own, the name opens the tab of the launch that's connected, the last on the
-page if more than one is, and the page's address uses it too, so a link copied from it still opens the agent after a restart. A listed
-screen of the same id comes first, and the tab's own id, `agent.<launch>`, with the launch ID the agent's Settings view
+restart is a new launch with a tab of its own, the name opens the tab of the launch that's connected, and the page's
+address uses it too, so a link copied from it still opens the agent after a restart. An agent names itself, so while
+two connected agents give the same name, a link to it opens the proxy's tab rather than either, and neither can stand
+in for the other. A listed screen of the same id comes first, and the tab's own id, `agent.<launch>`, with the launch ID the agent's Settings view
 shows, opens that launch's tab alone. The agent's own page is served by the proxy at
 `/dashboard/agent-dashboard/<launch>/`, under the dashboard's base path, behind the dashboard's login.
 

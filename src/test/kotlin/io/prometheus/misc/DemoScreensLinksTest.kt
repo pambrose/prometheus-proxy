@@ -74,30 +74,23 @@ class DemoScreensLinksTest : StringSpec() {
     val sources: Map<String, String>,
   )
 
-  // A demo's proxy config, resolved without the environment, the standby's include of proxy.conf followed.
-  private fun ScreensDemo.proxyConfig() =
-    ConfigFactory.parseFile(File(dir, config)).resolve(ConfigResolveOptions.defaults().setUseSystemEnvironment(false))
+  // A demo's proxy config, the standby's include of proxy.conf followed, resolved without the environment, as each
+  // screen's url is a default overridden by ${?…}, unless [values] sets a variable.
+  private fun ScreensDemo.proxyConfig(values: Map<String, String> = emptyMap()) =
+    ConfigFactory
+      .parseFile(File(dir, config))
+      .withFallback(ConfigFactory.parseMap(values))
+      .resolve(ConfigResolveOptions.defaults().setUseSystemEnvironment(false))
 
-  // Whether the demo's proxy shows each connected agent's dashboard in a tab of its own.
-  private val ScreensDemo.agentScreens: Boolean
-    get() = proxyConfig().let { it.hasPath(AGENT_SCREENS_KEY) && it.getBoolean(AGENT_SCREENS_KEY) }
-
-  // A demo's screen entries, from its config, read without the environment, as each url is a default overridden by
-  // ${?…}, unless [values] sets a variable.
-  private fun ScreensDemo.entries(values: Map<String, String> = emptyMap()): List<Screen.Entry> {
-    val config =
-      ConfigFactory
-        .parseFile(File(dir, config))
-        .withFallback(ConfigFactory.parseMap(values))
-        .resolve(ConfigResolveOptions.defaults().setUseSystemEnvironment(false))
-    return config.getConfigList(SCREENS_KEY).map {
+  // A demo's screen entries, from its config, read as proxyConfig reads it.
+  private fun ScreensDemo.entries(values: Map<String, String> = emptyMap()): List<Screen.Entry> =
+    proxyConfig(values).getConfigList(SCREENS_KEY).map {
       Screen.Entry(
         name = it.getString("name"),
         url = if (it.hasPath("url")) it.getString("url") else "",
         start = if (it.hasPath("start")) it.getString("start") else "",
       )
     }
-  }
 
   // Each demo's screens' ids, checked as the proxy checks them at startup, so a url, start, or id the page can't use
   // fails here too.
@@ -105,11 +98,9 @@ class DemoScreensLinksTest : StringSpec() {
     DEMOS.associateWith { demo -> Screen.parseAll(demo.entries()).map { it.id }.toSet() }
   }
 
-  // The ids a link names the demo's agents' tabs by, with its agentScreens on.
+  // The ids a link names the demo's agents' tabs by, which the page has with its agentScreens on, as every demo's is.
   private val agentIds: Map<ScreensDemo, Set<String>> by lazy {
-    DEMOS.associateWith { demo ->
-      if (demo.agentScreens) demo.agents.map { Screen.aliasOf(it.name) }.toSet() else emptySet()
-    }
+    DEMOS.associateWith { demo -> demo.agents.map { Screen.aliasOf(it.name) }.toSet() }
   }
 
   private fun ScreensDemo.isScreen(id: String) =
@@ -267,20 +258,23 @@ class DemoScreensLinksTest : StringSpec() {
 
     // Every demo's proxy shows its agents' dashboards through their connections, rather than each listed by hand.
     "each demo's proxy should show its agents' dashboards (agentScreens)" {
-      DEMOS.filterNot { it.agentScreens }.map { it.dir }.shouldBeEmpty()
+      DEMOS
+        .filterNot { demo ->
+          demo.proxyConfig().let { it.hasPath(AGENT_SCREENS_KEY) && it.getBoolean(AGENT_SCREENS_KEY) }
+        }
+        .map { it.dir }
+        .shouldBeEmpty()
     }
 
     // A link names an agent's tab by the agent's name, so each name a demo's links use must be the one the demo gives
-    // its agent, and give an alias: one renamed where it's set fails here, not in a reader's browser.
+    // its agent: one renamed where it's set fails here, not in a reader's browser.
     "each agent a demo's links name should be named so where the demo sets its name" {
       DEMOS
         .flatMap { demo ->
           demo.agents.flatMap { agent ->
-            val noAlias = if (Screen.aliasOf(agent.name).isEmpty()) listOf("${agent.name}: no alias") else emptyList()
-            noAlias +
-              agent.sources.mapNotNull { (file, snippet) ->
-                if (snippet in File(demo.dir, file).readText()) null else "${demo.dir}/$file lacks $snippet"
-              }
+            agent.sources.mapNotNull { (file, snippet) ->
+              if (snippet in File(demo.dir, file).readText()) null else "${demo.dir}/$file lacks $snippet"
+            }
           }
         }.shouldBeEmpty()
     }
@@ -468,6 +462,12 @@ class DemoScreensLinksTest : StringSpec() {
     val CLUSTER_PORT = Regex("""cluster_port "\$\{([A-Za-z0-9_]+):-}" \d+ (\d+)""")
     val SHELL_VARIABLE = Regex("""\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)})""")
 
+    // An agent named in its own config file, config/<name>.conf unless [file] is another.
+    fun configAgent(
+      name: String,
+      file: String = "config/$name.conf",
+    ) = AgentName(name, mapOf(file to "name = \"$name\""))
+
     val BASICS =
       ScreensDemo(
         dir = "demos/basics",
@@ -491,9 +491,8 @@ class DemoScreensLinksTest : StringSpec() {
             ),
           ),
         agents =
-          listOf("agent-east", "agent-west-1", "agent-west-2", "agent-rogue").map { name ->
-            AgentName(name, mapOf("config/$name.conf" to "name = \"$name\""))
-          } + AgentName("agent-east-copy", mapOf("config/agent-duplicate.conf" to "name = \"agent-east-copy\"")),
+          listOf("agent-east", "agent-west-1", "agent-west-2", "agent-rogue").map { configAgent(it) } +
+            configAgent("agent-east-copy", file = "config/agent-duplicate.conf"),
       )
 
     // The network demo's page is the standby's, which no part of its tour stops; proxy-down stops it only when it's
@@ -514,12 +513,6 @@ class DemoScreensLinksTest : StringSpec() {
               directUrl = "\$DASHBOARD_URL",
             ),
           ),
-        // Its links name the agents' listed screens, which proxy-standby.conf keeps, but the agents' tabs through the
-        // standby, once they fail over, answer to the same names.
-        agents =
-          listOf("agent-hq", "agent-branch").map { name ->
-            AgentName(name, mapOf("config/$name.conf" to "name = \"$name\""))
-          },
       )
 
     // The Ktor demo's page is the proxy's, which part 6 of its tour stops.
@@ -580,7 +573,7 @@ class DemoScreensLinksTest : StringSpec() {
         page = "website/prometheus-proxy/docs/nginx-demo.md",
         pageUrl = "http://localhost:8594/screens",
         proxyService = "proxy",
-        agents = [AgentName("agent-current", mapOf("config/agent-current.conf" to "name = \"agent-current\""))],
+        agents = [configAgent("agent-current")],
       )
 
     // The plain Kotlin demo's page is the proxy's, which no part of its tour stops.

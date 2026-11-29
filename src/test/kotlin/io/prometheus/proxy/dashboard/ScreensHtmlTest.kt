@@ -57,8 +57,8 @@ class ScreensHtmlTest : StringSpec() {
   // Two connected agents, by title, as the relay registry lists them: the first's relay up, the second's down.
   private val agents =
     [
-      AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", relayUp = true),
-      AgentRelayRegistry.Tab(launch = "LaunchB", title = "beta", relayUp = false),
+      AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", relayUp = true, name = "alpha"),
+      AgentRelayRegistry.Tab(launch = "LaunchB", title = "beta", relayUp = false, name = "beta"),
     ]
 
   private fun page(
@@ -227,7 +227,8 @@ class ScreensHtmlTest : StringSpec() {
         this shouldNotContain "<optgroup"
       }
       // An agent's title is the agent's own, so it's escaped there too, words and all.
-      val hostile = AgentRelayRegistry.Tab(launch = "LaunchH", title = "<b>Ops \"A\"</b>", relayUp = true)
+      val name = "<b>Ops \"A\"</b>"
+      val hostile = AgentRelayRegistry.Tab(launch = "LaunchH", title = name, relayUp = true, name = name)
       page(agents = [hostile], agentScreens = true).apply {
         this shouldNotContain "<b>Ops"
         Regex("""title="&lt;b&gt;Ops &quot;A&quot;&lt;/b&gt;, through the proxy"""").findAll(this).count() shouldBe 2
@@ -276,7 +277,7 @@ class ScreensHtmlTest : StringSpec() {
       }
       ScreensHtml.agentList([namesake], "") shouldContain """"name":"Ops East (Launch)","alias":"ops-east","""
       // A name with no letter or digit gives no alias, so no link can name its agent.
-      val unnamed = AgentRelayRegistry.Tab(launch = "LaunchD", title = "…", relayUp = true)
+      val unnamed = AgentRelayRegistry.Tab(launch = "LaunchD", title = "…", relayUp = true, name = "…")
       page(agents = [unnamed], agentScreens = true) shouldNotContain "data-alias="
       ScreensHtml.agentList([unnamed], "") shouldContain """"alias":"","""
     }
@@ -298,7 +299,7 @@ class ScreensHtmlTest : StringSpec() {
         """"up":true},{"id":"agent.LaunchB","name":"beta","alias":"beta",""" +
         """"url":"/dashboard/agent-dashboard/LaunchB","up":false}]"""
       ScreensHtml.agentList(emptyList(), "/dashboard") shouldBe "[]"
-      val quoted = AgentRelayRegistry.Tab(launch = "L1", title = "a \"b\" <c>", relayUp = true)
+      val quoted = AgentRelayRegistry.Tab(launch = "L1", title = "a \"b\" <c>", relayUp = true, name = "a \"b\" <c>")
       ScreensHtml.agentList([quoted], "") shouldBe
         """[{"id":"agent.L1","name":"a \"b\" <c>","alias":"a-b-c","url":"/agent-dashboard/L1","up":true}]"""
       ScreensHtml.agentListPath("/dashboard") shouldBe "/dashboard/agent-screens"

@@ -69,9 +69,7 @@ agent="$(agent_id roastery-1.0)"
 # dashboard's Agents view, beside the agent's own dashboard, shown through the proxy, with its path selected, so each
 # shows its recent scrapes rather than a prompt to select one. Its panes are dashboards, so it takes less virtual time
 # than Grafana's.
-hold_relay roastery-1-0
-shoot_screens screens "proxy/agents/$agent+roastery-1-0/paths/roastery_metrics" 8000
-release_relay
+shoot_relayed roastery-1-0 shoot_screens screens "proxy/agents/$agent+roastery-1-0/paths/roastery_metrics" 8000
 
 write_webp screens
 step "Done"

@@ -87,6 +87,9 @@ internal data class Screen(
 
     private val NOT_ID = Regex("[^a-z0-9]+")
 
+    // The ids the page keeps for itself, which neither a listed screen nor an agent's name can take.
+    private val RESERVED_IDS = setOf(PROXY_ID, ALL_ID)
+
     private val SCHEMES = setOf("http", "https")
 
     /** A screen's id: its [name] in lowercase, each run of other characters than letters and digits a dash, trimmed. */
@@ -96,7 +99,7 @@ internal data class Screen(
      * The id an agent's screen answers to in links into the page, from its agent's [name], as a listed screen's id
      * comes from its own ([idOf]); empty for a name that gives none, or one the page keeps for itself.
      */
-    fun aliasOf(name: String): String = idOf(name).takeUnless { it == PROXY_ID || it == ALL_ID }.orEmpty()
+    fun aliasOf(name: String): String = idOf(name).takeUnless { it in RESERVED_IDS }.orEmpty()
 
     /**
      * Parses each of [entries], in order, refusing a list the page couldn't use: a blank or overlong name, a name

@@ -45,7 +45,7 @@ class AgentScreensScriptTest : StringSpec() {
 
   private fun body(name: String) = js.functionBody(name)
 
-  private val tab = AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", relayUp = true)
+  private val tab = AgentRelayRegistry.Tab(launch = "LaunchA", title = "alpha", relayUp = true, name = "alpha")
 
   // A screens page with agent screens on, and [tab]'s agent connected.
   private val page =

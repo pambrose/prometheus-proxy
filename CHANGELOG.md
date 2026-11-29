@@ -55,9 +55,10 @@ All notable changes to this project are documented in this file.
   connected to. Such an agent's tab, More menu entry, and pane bar carry a signal glyph, with "through the proxy" in
   its tooltip and for screen readers, and each pane's picker lists those agents in a "Through the proxy" group, so a
   tab shown through the proxy is told from a listed one. A link names such a tab by the agent's name, as a listed
-  screen's by its own (`#agent-east/connection`, `Screen.aliasOf`), opening the agent's connected launch, the last on the
-  page if more than one is, unless a listed screen has that id, and the page's address keeps the name, so a link copied from it outlives a restart;
-  the agent list and each agent's pane carry the name's id (`alias`, `data-alias`)
+  screen's by its own (`#agent-east/connection`, `Screen.aliasOf`), unless a listed screen has that id: it opens the
+  agent's connected launch, or none while two connected agents give the name, so neither can stand in for the other,
+  and the page's address keeps the name, so a link copied from it outlives a restart; the agent list and each agent's
+  pane carry the name's id (`alias`, `data-alias`)
 - `proxy.dashboard.trustedProxies` and `agent.dashboard.trustedProxies`: the reverse proxies, IP addresses or CIDR
   ranges, whose `X-Forwarded-For` gives a dashboard client's address. A request from one takes the header's rightmost
   address that isn't a listed proxy, and any other keeps its peer's, its header ignored; one helper

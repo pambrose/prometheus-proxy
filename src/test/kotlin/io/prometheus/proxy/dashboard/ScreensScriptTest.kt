@@ -81,15 +81,16 @@ class ScreensScriptTest : StringSpec() {
 
     // An agent's screen's id holds its launch ID, new each time the agent starts, so a link names it by its agent's
     // name, the id the name gives (its data-alias, ScreensHtmlTest), as a listed screen's link names it: an id no
-    // screen has opens the agent's screen of that alias, the last that's up, else the last, in the page's order, and
-    // never one for an empty alias.
-    "a link should name an agent's screen by its agent's name, the one connected now" {
+    // screen has opens the agent's screen of that alias that isn't marked down, else the last, and never one for an
+    // empty alias. An agent names itself, so two connected namesakes open neither, and the link the proxy's tab,
+    // rather than letting one stand in for the other.
+    "a link should name an agent's screen by its agent's name, the one connected now, and no namesake" {
       body("screenOf") shouldContain "return panes[id] ? id : agentNamed(id);"
       body("agentNamed").apply {
-        this shouldContain "if (!alias) return null;"
-        this shouldContain "if (panes[id].getAttribute('data-alias') !== alias) return;"
-        this shouldContain
-          "if (!found || tabs[id].classList.contains('up') || !tabs[found].classList.contains('up')) found = id;"
+        this shouldContain "return panes[id].getAttribute('data-alias') === alias;"
+        this shouldContain "return !tabs[id].classList.contains('down');"
+        this shouldContain "if (live.length > 1) return null;"
+        this shouldContain "return live.length ? live[0] : named[named.length - 1] || null;"
       }
     }
 
@@ -98,7 +99,7 @@ class ScreensScriptTest : StringSpec() {
     "the hash should name an agent's screen by its agent's name while the name opens it" {
       body("linkOf") shouldContain "var name = linkName(id);"
       body("linkName").apply {
-        this shouldContain "var alias = isAgent(id) ? panes[id].getAttribute('data-alias') : null;"
+        this shouldContain "var alias = panes[id].getAttribute('data-alias');"
         this shouldContain "return alias && screenOf(alias) === id ? alias : id;"
       }
     }

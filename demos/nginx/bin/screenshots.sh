@@ -123,9 +123,7 @@ before="$(disconnects)"
 # 20-second timeouts, which then cut it off about every 20 seconds: that disconnect and three cuts, so its Activity
 # view shows the pattern.
 wait_until "nginx to cut agent-current off three times" at_least disconnects $((before + 4))
-hold_relay agent-current
-shoot_dashboard short-timeouts agent-current/activity
-release_relay
+shoot_relayed agent-current shoot_dashboard short-timeouts agent-current/activity
 # A proxy with a keepalive every 10 seconds, under nginx's 20: agent-current reconnects to it once and stays, while
 # agent-legacy, which sends none, is still cut off. The recreated proxy's Activity view starts empty, so two of its
 # disconnects are agent-legacy's cuts.
@@ -134,9 +132,7 @@ wait_until "both agents connected to the new proxy" both_connected
 wait_until "nginx to cut agent-legacy off twice" at_least proxy_disconnects 2
 # The screens page as part 3 of the tour opens it: agent-current's Activity view, shown through the proxy, beside the
 # proxy's.
-hold_relay agent-current
-shoot_dashboard screens "agent-current/activity+proxy/activity"
-release_relay
+shoot_relayed agent-current shoot_dashboard screens "agent-current/activity+proxy/activity"
 
 step "Part 4: The dashboard behind nginx"
 "$DEMO" reset >/dev/null

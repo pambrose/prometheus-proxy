@@ -119,7 +119,7 @@ class AgentRelayRegistryTest : StringSpec() {
     "a registered agent should get a tab, and a removed one lose it" {
       val r = registry()
       r.register("1", "L1", "a", "").shouldBeTrue()
-      r.tabs() shouldBe listOf(AgentRelayRegistry.Tab("L1", "a", relayUp = false))
+      r.tabs() shouldBe listOf(AgentRelayRegistry.Tab("L1", "a", relayUp = false, name = "a"))
       r.removed("1")
       r.tabs().shouldBeEmpty()
     }

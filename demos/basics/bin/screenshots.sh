@@ -259,9 +259,7 @@ shoot layout-activity "$DASHBOARD_URL/activity?q=agent-rogue"
 # The same refusal on agent-rogue's own dashboard, as the screens page shows it, through the proxy, with the path
 # selected, so the shot shows the proxy's reason.
 wait_until "agent-rogue's dashboard to show its payments path refused" rogue_payments_refused
-hold_relay agent-rogue
-shoot_dashboard agent agent-rogue/paths/payments_metrics
-release_relay
+shoot_relayed agent-rogue shoot_dashboard agent agent-rogue/paths/payments_metrics
 "$DEMO" rogue-agent-stop >/dev/null 2>&1
 
 # Last, since turning the login on and off restarts the proxy, which starts the dashboard's histories over. The login
