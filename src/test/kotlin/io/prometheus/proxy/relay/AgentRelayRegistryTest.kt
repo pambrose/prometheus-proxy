@@ -165,6 +165,26 @@ class AgentRelayRegistryTest : StringSpec() {
       requests.next().hasUnwatch().shouldBeTrue()
     }
 
+    "a page open before its agent registers should have the agent told to watch, and unwatch as it closes" {
+      val r = registry()
+      // As after a proxy restart, a page's socket reconnects before its agent does.
+      r.viewers(mapOf("L1" to 1))
+      r.register("1", "L1", "a", "").shouldBeTrue()
+      val requests = r.openRequests("1")!!
+      requests.next().hasWatch().shouldBeTrue()
+      r.feed("1", r.openUpdates("1"), fullState())
+      r.page("L1")!!.snapshot.shouldNotBeNull()
+      r.viewers(emptyMap())
+      requests.next().hasUnwatch().shouldBeTrue()
+
+      // A page closed before its agent registers leaves nothing to watch.
+      val other = registry()
+      other.viewers(mapOf("L2" to 1))
+      other.viewers(emptyMap())
+      other.register("2", "L2", "b", "").shouldBeTrue()
+      other.openRequests("2")!!.tryReceive().isFailure.shouldBeTrue()
+    }
+
     "a reopened request stream should be told to watch again while a socket is open" {
       val r = registry().apply { register("1", "L1", "a", "") }
       r.openUpdates("1")

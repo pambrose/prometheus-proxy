@@ -126,6 +126,10 @@ internal class AgentRelayRegistry(
   private val tombstones = LinkedHashMap<String, Tombstone>()
   private val generations = HashMap<String, Long>()
   private val pending = HashMap<Long, Pending>()
+
+  // The open sockets of each launch's page as last told, those of a launch not yet registered included, so an agent
+  // that registers while its page is open, as after a proxy restart, is told to watch.
+  private var sockets: Map<String, Int> = emptyMap()
   private var lastGeneration = 0L
   private var lastRequestId = 0L
   private val cut = RelayCut(limits)
@@ -193,6 +197,8 @@ internal class AgentRelayRegistry(
       held ?: Entry(launch, identity, "", null, clock.now()).also {
         byLaunch[launch] = it
         tombstones.remove(launch)
+        // A page already open, so its first request channel queues the watch.
+        it.sockets = sockets[launch] ?: 0
       }
     // The old connection's state isn't shown as the new one's when nobody was watching it.
     if (entry.sockets == 0) {
@@ -316,11 +322,13 @@ internal class AgentRelayRegistry(
 
   /**
    * The open sockets of each launch's page: `watch` goes to the agent with the first one, and `unwatch` with the last,
-   * whose copy a connected agent's launch then lets go of. A launch not named has none.
+   * whose copy a connected agent's launch then lets go of. A launch not named has none, and one not registered yet is
+   * watched as its agent registers.
    */
   fun viewers(socketsByLaunch: Map<String, Int>) {
     val fx = Effects()
     synchronized(lock) {
+      sockets = socketsByLaunch.toMap()
       byLaunch.values.forEach { watchers(it, socketsByLaunch[it.launch] ?: 0, fx) }
       sweep(fx)
     }

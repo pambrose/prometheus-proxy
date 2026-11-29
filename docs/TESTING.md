@@ -889,7 +889,8 @@ Three support helpers also live here (not test classes themselves):
   with limits of 0, which are unlimited, and times shifted by the clock skew
 - **AgentRelayRegistryTest** (`relay/`) — the proxy's registry of relaying agents: tabs for connected agents and titles
   told apart, launch IDs outside the pattern and launches of another identity refused (a disconnected entry's included),
-  `watch` and `unwatch` following the open sockets and again on a reopened stream, a connected agent's copy dropped on
+  `watch` and `unwatch` following the open sockets and again on a reopened stream, and an agent that registers while
+  its page is open told to watch, as after a proxy restart, a connected agent's copy dropped on
   unwatch, disconnected launches kept 10 minutes and at most 100, updates of a superseded stream refused, `changes`
   emitted, a superseded stream's end leaving its successor up, a pinned launch's tombstone outliving its eviction
   and another identity's churn, the relay up only with both streams, stale
@@ -1441,7 +1442,8 @@ mechanism that the standard suite cannot reach:
   is open, its other views and a selected path's page, and a 404 for a launch the proxy doesn't hold or one outside the
   launch ID's pattern; a row click's detail pane, a 204 before any state; its page's socket getting the agent's frames
   once it says what it shows, its opening having the agent send its state and its closing letting the proxy drop it,
-  and a socket for an unknown launch told the agent is gone; Scrape now through the relay, a 403 without the
+  and a socket for an unknown launch told the agent is gone; a socket open before its agent registers, as after the
+  proxy restarts, getting the agent's state without a reload; Scrape now through the relay, a 403 without the
   `HX-Request` header, and the agent's 404 for a path it doesn't know; with a login, a page sent to the login page and
   Scrape now, `/session`, and the socket refused with a 401, all working once signed in, with Log out at the proxy's
   dashboard; and with agent screens off, the pages, Scrape now, and the socket all a 404

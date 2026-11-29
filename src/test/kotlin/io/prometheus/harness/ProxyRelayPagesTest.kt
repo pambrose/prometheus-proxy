@@ -176,6 +176,52 @@ class ProxyRelayPagesTest : StringSpec() {
       }
     }
 
+    // A page's socket reconnects on its own, as after the proxy restarts, and can open before its agent connects again.
+    "a page's socket open before its agent registers should get the agent's state without a reload" {
+      PrometheusRegistry.defaultRegistry.clear()
+      val serverName = "relay-pages-early-${System.nanoTime()}"
+      // The agent first: it can't connect until the proxy starts, and tries again only after a pause.
+      val agent =
+        startAgent(
+          serverName,
+          args =
+            listOf(
+              "-Dagent.name=$AGENT_NAME",
+              "-Dagent.dashboard.refreshIntervalSecs=1",
+              "-Dagent.internal.reconnectPauseSecs=$RECONNECT_PAUSE_SECS",
+            ),
+          configArgs = CONFIG_ARG,
+        )
+      val proxy =
+        startProxy(
+          serverName,
+          proxyPort = RELAY_PAGES_HTTP_PORT,
+          args =
+            listOf(
+              "--dashboard",
+              "--dashboard_port",
+              "$RELAY_PAGES_DASHBOARD_PORT",
+              "-Dproxy.dashboard.agentScreens=true",
+            ),
+          configArgs = CONFIG_ARG,
+        )
+      val client = HttpClient(CIO) { install(WebSockets) }
+      try {
+        client.webSocket(socketUrl(agent.launchId)) {
+          // The proxy doesn't hold the launch yet: its agent hasn't registered.
+          nextText() shouldContain "This agent is no longer connected to this proxy."
+          send(Frame.Text("""{"select":null,"layout":"PATHS","seq":1,"search":""}"""))
+          agent.awaitInitialConnection(FRAME_PATIENCE).shouldBeTrue()
+          // The agent's state, on the socket that was open before it came.
+          firstFrame { """id="${AgentDashboardHtml.PATH_LIST_ID}"""" in it } shouldContain
+            """${DashboardPage.VIEW_ATTR}="1""""
+        }
+      } finally {
+        client.close()
+        stopAll(agent, proxy)
+      }
+    }
+
     "Scrape now should scrape through the relay, and need the HX-Request header" {
       withRelay { proxy, agent, client ->
         val launch = agent.launchId
@@ -316,6 +362,7 @@ class ProxyRelayPagesTest : StringSpec() {
     private const val AGENT_NAME = "relay-pages-agent"
     private const val PASSWORD = "relay-secret"
     private const val MAX_FRAMES = 50
+    private const val RECONNECT_PAUSE_SECS = 6
     private val FRAME_PATIENCE = 15.seconds
     private val CONFIG_ARG = listOf("--config", "config/test-configs/path-takeover.conf")
   }
