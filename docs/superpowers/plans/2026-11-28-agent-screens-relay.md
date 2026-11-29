@@ -434,7 +434,8 @@ internal class AgentRelayRegistry(maxFieldLength: Int, maxPaths: Int, clock: Clo
   fun openRequests(agentId: String): ReceiveChannel<DashboardRequest>?
   fun openUpdates(agentId: String): Long                     // a new update stream's generation; supersedes older ones
   fun apply(agentId: String, generation: Long, update: DashboardUpdate): Boolean
-  fun relayEnded(agentId: String)
+  fun requestsEnded(agentId: String, requests: ReceiveChannel<DashboardRequest>)  // no-op unless current
+  fun updatesEnded(agentId: String, generation: Long)                              // no-op unless current
   fun viewers(byLaunch: Map<String, Int>)                   // open sockets per launch
   suspend fun scrapeNow(launch: String, path: String, client: String, timeout: Duration = 12.seconds): ScrapeNowResult
   fun tabs(): List<Tab>                                       // connected agents' tabs, sorted by title
@@ -446,7 +447,9 @@ internal class AgentRelayRegistry(maxFieldLength: Int, maxPaths: Int, clock: Clo
 Rules: one lock, a leaf (never held while calling out). `register` refuses a launch failing the launch-ID pattern, or
 held by an entry (connected or not) of another non-empty identity — an entry's identity is pinned for its whole life;
 a launch held by an agent of the same identity moves to the new agent ID (the newest context wins). `openRequests` returns a fresh channel (capacity 64; the previous one
-closed), marks the relay up, and queues `watch` first when the launch has an open socket; `relayEnded` marks it down. `viewers` (open sockets per launch) sends `watch`
+closed), marks the relay up, and queues `watch` first when the launch has an open socket; `requestsEnded` (its channel still
+current) marks it down and fails that agent's pending Scrape nows at once; `updatesEnded` (its generation still
+current) marks it down. An update with no copy held is ignored (true) unless it's a `start`. `viewers` (open sockets per launch) sends `watch`
 on the first socket and `unwatch` when none is left. Memory (design review): a connected launch's copy is dropped on
 `unwatch`; a disconnected launch is kept until 10 minutes after its last socket closed, and at most 100 disconnected
 launches are kept (oldest dropped first). `openUpdates` returns a new generation for the agent; `apply` with an older
@@ -512,12 +515,12 @@ other agent ID is ignored), and waits for the reply via `apply`; past `timeout` 
 proxy.relayRegistry.register(agentId, launchId, agentName, identityName)`. `readDashboardRequestsFromProxy`: look the
 context up with `readableAgentContext`, take `relayRegistry.openRequests(agentId)` (end at once when null), and emit
 each request, a keepalive after `keepaliveIdle` with none (`receiveCatchingWithin`), until the channel closes or the
-proxy stops; its end calls `relayEnded`. `writeDashboardUpdatesToProxy`: the agent is `CONNECTION_AGENT_ID_KEY.get()`;
+proxy stops; its end calls `requestsEnded(agentId, thatChannel)`. `writeDashboardUpdatesToProxy`: the agent is `CONNECTION_AGENT_ID_KEY.get()`;
 it takes `relayRegistry.openUpdates(agentId)`'s generation once the agent is known and passes it to every `apply`;
 with the transport filter disabled, the agent is the first non-keepalive message's `agent_id`, which must pass `isCallerBoundTo`
 (else `PERMISSION_DENIED`); a later message naming another agent ends the stream with `PERMISSION_DENIED`; keepalives
 are skipped; `relayRegistry.apply` returning false ends it with `INVALID_ARGUMENT`; its end (`finally`) calls
-`relayEnded`. `releaseRemovedAgent` calls `relayRegistry.removed(agentId)` after the path manager's removal.
+`updatesEnded(agentId, generation)`. `releaseRemovedAgent` calls `relayRegistry.removed(agentId)` after the path manager's removal.
 
 - [ ] **Step 1: Write the failing tests** (in `ProxyServiceImplTest`, with its `createMockProxy` /
   `proxyWithRealAgentContext` helpers):
