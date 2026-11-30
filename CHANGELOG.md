@@ -659,6 +659,8 @@ All notable changes to this project are documented in this file.
   every demo's page says `make up` builds from the checkout until its release is on Docker Hub. The plain Kotlin
   demo's part 4 starts three ovens first when fewer than two run, and links to where its page tells of scaling in,
   not of scaling out. The demo READMEs link the Screens Page, not the Dashboard page's old anchor for it
+- Every demo's page, and the nginx, Spring Boot, and plain Kotlin demos' READMEs, say an agent's tab on the screens
+  page is marked with a signal, as the tours and the other READMEs do
 
 ### Dependencies
 

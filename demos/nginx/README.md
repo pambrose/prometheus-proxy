@@ -50,10 +50,10 @@ make down    # stops it and removes its containers and network
 The first `make up` pulls the proxy, agent, nginx, Prometheus, and Python images, which takes a few minutes. After that
 it starts in under a minute, even without a network connection.
 
-Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, the same dashboard through nginx,
-Prometheus, and agent-current's dashboard, which the proxy shows through the agent's gRPC connection, and so through
-nginx. `make open` opens it, and the guided tour's links open in it: <http://localhost:8594/>
+Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds every
+screen in the demo, each in a tab of its own: the proxy's dashboard, the same dashboard through nginx, Prometheus, and
+agent-current's dashboard, marked with a signal, which the proxy shows through the agent's gRPC connection, and so
+through nginx. `make open` opens it, and the guided tour's links open in it: <http://localhost:8594/>
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
