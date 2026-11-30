@@ -599,7 +599,8 @@ All notable changes to this project are documented in this file.
   everywhere, and layout means only the screens page's One, Split, and All. A new Upgrading the Proxy and Agents page
   covers which versions work together, the order, what a restart interrupts, the steps and logs per install method,
   going back, and what each release changes. The Quick Start ends with an optional step that shows the reader's path in
-  the dashboard's Paths view. Home shows four targets' rows of the Basics Demo's Paths view at a readable size, and the
+  the dashboard's Paths view. Home shows four paths' Path, Status, and History columns from the Basics Demo's Paths
+  view, readable in a phone's column, and the
   Proxy Dashboard page opens with its screenshot and a table of the four views, one warning, and the login's session
   details folded away. Every nav section opens an overview page, the Demos section lists all seven demos, TLS Setup sits
   under Security, and the four dashboard pages are grouped under Operate. The older pages read in full sentences;
@@ -607,8 +608,8 @@ All notable changes to this project are documented in this file.
   and other wide tables stack on phones; screenshots have a frame; the tour-part links have 24px targets; code blocks'
   Copy and Select buttons have names; Onboarding's step 5 shows the agent's side and step 6 leads with the dashboard;
   the Spring Boot Starter page has copyable version pins for Spring Boot 4.0 and 4.1; and the 404 page uses the home
-  page's rows. The basics demo's `screenshots.sh` makes the two cropped shots with a new `crop_shot` in
-  `bin/screenshots-lib.sh`
+  page's rows. The basics demo's `screenshots.sh` makes the Quick Start's cropped shot and Home's columns with
+  `crop_shot` and `excerpt_shot`, new in `bin/screenshots-lib.sh`
 
 ### Dependencies
 

@@ -83,11 +83,11 @@ Prometheus Proxy has two parts:
 When a scrape fails, the proxy's [dashboard](web-dashboard.md) shows why on one page: each path beside the agent that
 serves it, its target URL, and how its recent scrapes went.
 
-<figure markdown="span">
-  ![Four rows of the proxy's Paths view, each a target URL with its last scrape and its history: catalog and orders scraped with a 200 and 100% of their recent scrapes, inventory's last scrape a 408 after 3002 ms and 76%, and payments' a 500 and 72%](images/demo/outage-rows.webp#only-dark){ loading=lazy }
-  ![Four rows of the proxy's Paths view, each a target URL with its last scrape and its history: catalog and orders scraped with a 200 and 100% of their recent scrapes, inventory's last scrape a 408 after 3002 ms and 76%, and payments' a 500 and 72%](images/demo/outage-rows-light.webp#only-light){ loading=lazy }
-  <figcaption>Four targets in the Basics Demo's Paths view: inventory's scrapes timing out with a 408, and payments'
-  failing with a 500</figcaption>
+<figure class="pp-shot-excerpt" markdown="span">
+  ![Four rows of the proxy's Paths view, each a path with its last scrape's status and its history: catalog_metrics and orders_metrics scraped with a 200 and 100% of their recent scrapes, inventory_metrics' last scrape a 408 and 76%, and payments_metrics' a 500 and 72%](images/demo/outage-rows.webp#only-dark){ loading=lazy }
+  ![Four rows of the proxy's Paths view, each a path with its last scrape's status and its history: catalog_metrics and orders_metrics scraped with a 200 and 100% of their recent scrapes, inventory_metrics' last scrape a 408 and 76%, and payments_metrics' a 500 and 72%](images/demo/outage-rows-light.webp#only-light){ loading=lazy }
+  <figcaption>The Path, Status, and History columns of four paths in the Basics Demo's Paths view: inventory's scrapes
+  timing out with a 408, and payments' failing with a 500</figcaption>
 </figure>
 
 ## Why Prometheus Proxy
