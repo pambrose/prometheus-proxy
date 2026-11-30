@@ -431,7 +431,8 @@ internal class AgentRelayRegistry(
     fx.changed += entry.launch
   }
 
-  // Makes the entry's agent let go of it: its requests and waiting Scrape nows end.
+  // Makes the entry's agent let go of it: its requests and waiting Scrape nows end, and its copy lets go of a full
+  // state no stream will end now.
   private fun disconnect(
     entry: Entry,
     fx: Effects,
@@ -443,6 +444,7 @@ internal class AgentRelayRegistry(
     entry.requests?.close()
     entry.requests = null
     entry.idleSince = clock.now()
+    entry.copy?.dropUnfinished()
     failPending(agentId, fx)
     bump(entry, fx)
   }

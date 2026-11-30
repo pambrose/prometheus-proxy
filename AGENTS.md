@@ -303,7 +303,10 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   agent's, whose whole length the copy counts, so a change keeping entries it dropped still applies, bounded by its own
   caps too (`RelayLimits.FEED` entries of at most `RelayLimits.ENTRY_PATHS`, the agent's
   `AgentActivityLog.MAX_SAMPLE_PATHS`, paths each). An honest agent at the defaults, 20,000 paths of 20 scrapes and a
-  full feed, takes about 50 MiB of the 64. Pages are at
+  full feed, takes about 50 MiB of the 64. A full state is built beside the one shown and shares the copy's budget: it
+  takes only what the shown state leaves, and when it needs more, the copy lets go of the shown state and shows the new
+  one in part until its `end` (`RelayCopy.letGoOfShown`), so an agent that never ends a full state can't hold two, and
+  an honest re-send shows in part only until it ends. Pages are at
   `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the screens page lists them
   through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). A link names an agent's tab by the id its agent's
   name gives (`Screen.aliasOf`, carried as `alias` / `data-alias`), as a listed screen's by its own, since the tab's

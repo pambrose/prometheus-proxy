@@ -957,6 +957,12 @@ Three support helpers also live here (not test classes themselves):
   cuts a hostile agent's feed entry to 4,096 characters a string, an agent's longest strings whole with each past
   4,096, and no more, and at the defaults each kind of field to its own limit, and a Scrape now's excerpt whole within
   the panel's limit, one it cuts no longer called whole
+- **RelayCopyResendTest** (`relay/`) — a full state sent while the copy shows another, the two sharing the copy's
+  budget: a full state never ended, and restarted again and again, holding with the state shown at most the copy's
+  budget, the newest shown in part; an honest agent's state sent again showing the old state while the new one fits
+  beside it, then the new one in part, a change refused meanwhile, and the whole once it ends, at the defaults' 20,000
+  paths of 20 scrapes too; one built within what the shown one leaves never shown in part; and an unfinished state let
+  go of when its stream can't end it, but one the copy shows kept
 
 Three support helpers also live here (not test classes themselves):
 
