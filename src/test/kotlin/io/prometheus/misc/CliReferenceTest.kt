@@ -56,7 +56,7 @@ class CliReferenceTest : StringSpec() {
   // the variables the role's options read, as the sources that resolve them import them.
   private class Role(
     val name: String,
-    val optionsClass: Class<out BaseOptions>,
+    optionsClass: Class<out BaseOptions>,
     val build: (Array<String>) -> BaseOptions,
   ) {
     val classes = listOf(optionsClass, BaseOptions::class.java)

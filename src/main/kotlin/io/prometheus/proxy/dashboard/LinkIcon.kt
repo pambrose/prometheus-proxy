@@ -16,8 +16,6 @@
 
 package io.prometheus.proxy.dashboard
 
-import io.prometheus.common.dashboard.DashboardServer
-
 /**
  * A brand mark a `proxy.dashboard.links` entry can show in place of its name (its `icon` key), painted in the brand's
  * color through the mark as a mask (see [ProxyDashboardCss.linkIconCss]).

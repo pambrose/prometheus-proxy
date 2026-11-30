@@ -18,16 +18,8 @@
 
 package io.prometheus.agent
 
-import io.prometheus.common.registeredCounts
-import io.prometheus.agent.dashboard.AgentDashboardService
-import io.mockk.mockk
-import io.kotest.inspectors.forAll
-import io.prometheus.metrics.model.snapshots.CounterSnapshot
-import io.prometheus.BuildConfig
-import io.prometheus.common.MetricBuilders
-import io.prometheus.common.registeredSnapshot
-import io.prometheus.common.registeredMetricNames
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
@@ -37,12 +29,19 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.ranges.shouldBeIn
 import io.kotest.matchers.shouldBe
 import io.mockk.every
+import io.mockk.mockk
+import io.prometheus.BuildConfig
+import io.prometheus.agent.dashboard.AgentDashboardService
+import io.prometheus.common.MetricBuilders
 import io.prometheus.common.mockAgentForMetrics
+import io.prometheus.common.registeredCounts
+import io.prometheus.common.registeredMetricNames
+import io.prometheus.common.registeredSnapshot
+import io.prometheus.metrics.core.metrics.MetricWithFixedMetadata
+import io.prometheus.metrics.core.metrics.StatefulMetric
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot
 import io.prometheus.metrics.model.snapshots.Labels
-import io.prometheus.metrics.core.metrics.MetricWithFixedMetadata
-import io.prometheus.metrics.core.metrics.StatefulMetric
 import kotlin.time.Clock
 
 // Tests for AgentMetrics which manages Prometheus metrics for the agent component.
@@ -69,7 +68,7 @@ class AgentMetricsTest : StringSpec() {
     (
       MetricWithFixedMetadata::class.java.getDeclaredField("labelNames").apply { isAccessible = true }.get(metric)
         as Array<*>
-    ).map { it.toString() }
+      ).map { it.toString() }
 
   // A mock agent with [launchId], with discovery and a dashboard, so it has every agent metric's series.
   private fun fullyEquippedAgent(launchId: String) =

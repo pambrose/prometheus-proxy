@@ -312,7 +312,7 @@ class ScreensHtmlTest : StringSpec() {
     // before its url, and wait until the proxy draws it from the agent's state rather than as its waiting page.
     "the screenshot scripts should read the agent list and the waiting page as the proxy writes them" {
       val lib = File("bin/screenshots-lib.sh").readText()
-      lib shouldContain """grep -oE "\"alias\":\"${'$'}1\",\"url\":\"[^\"]+\"""""
+      lib shouldContain $$"""grep -oE "\"alias\":\"$1\",\"url\":\"[^\"]+\"""""
       ScreensHtml.agentList(agents, "") shouldContain """"alias":"alpha","url":"/agent-dashboard/LaunchA""""
       val waiting = Regex("""\*"([^"]+)"\*""").find(lib.substringAfter("relay_has_state() {"))?.groupValues?.get(1)
       waiting.shouldNotBeNull()

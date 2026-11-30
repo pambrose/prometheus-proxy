@@ -82,7 +82,7 @@ class TeardownTest : StringSpec() {
 
     "startOrRelease should run no release step when the start succeeds" {
       val released = mutableListOf<Int>()
-      startOrRelease(listOf({ released += 1 })) { }
+      startOrRelease([{ released += 1 }]) { }
       released shouldBe emptyList()
     }
 

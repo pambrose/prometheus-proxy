@@ -360,6 +360,12 @@ All notable changes to this project are documented in this file.
   and the Spring Boot starter's tests, which lacked the Jackson annotations on Spring's `Health`
 - The demos' screenshot scripts share one `bin/screenshots-lib.sh` for finding Chrome, capturing pages, waiting, and
   writing WebP, where each had drifted from its own copy
+- The demos' `demo.sh` scripts share one `bin/demo-lib.sh` for their output, the ports saved in `docker/.env`, the
+  release and tool checks, `make open`, and the tour's steps, where each had its own copy. `make up-local` accepts a
+  JDK when `JAVA_TOOL_OPTIONS` is set, and says so when `java` gives no version, where it exited silently; `make open`
+  runs `xdg-open` on Linux, where `open` is `openvt`; `docker/.env` is read as compose reads it; `PART=08` is part 8; a
+  scenario that fails ends the tour saying so; every `curl` gives up after 10 seconds; and a failed `docker info` says
+  why
 - `make screenshots`, in the repository's root, retakes every demo's website screenshots at once
   (`bin/screenshots-all.sh`): it starts each demo built from the checkout in turn and takes its shots in the
   background as soon as it's up, each logging to `build/screenshots/<demo>.log`. All seven take about 10 minutes,

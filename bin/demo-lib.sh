@@ -1,0 +1,427 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2153,SC2154 # DEMO_DIR, PORTS_FILE, PAGE_URL, SCREENS_HOME_URL, and TOUR_PARTS are a demo.sh's
+# The code the demos' scripts, demos/*/demo.sh, share, which each sources once it has set DEMO_DIR, its demo's
+# directory: the make to run, the output's wrapping and headings, the ports a compose demo saves in docker/.env, the
+# release and tool checks, make open, and the tour's parts and steps. What's left in each demo.sh is its demo's own: its
+# services and URLs, its commands and scenarios, and its tour's text. Change a shared step here, for every demo, rather
+# than in one demo.sh: the seven copies each demo once had drifted apart.
+#
+# A demo.sh sets, before the functions that read them run:
+#   DEMO_DIR          its directory, before it sources this file
+#   PORTS_FILE        a compose demo's docker/.env, where load_saved_ports and save_ports keep its moved ports
+#   PAGE_URL          its page on the docs site, which the tour links to
+#   SCREENS_HOME_URL  the proxy's dashboard port's root, which leads to the screens page, for cmd_open
+#   TOUR_PARTS        its tour's parts, each "<minutes> <title>"
+#   TOUR_HEALS        1 where its tour puts the demo back before the first part, as the network and nginx demos' do
+# and defines print_urls, which cmd_open prints with no way to open a browser.
+#
+# A demo.sh that needs another version of a function here defines its own after sourcing this file, which takes its
+# place, as the Kubernetes demo's check_tools does.
+
+# This file is in the repository's bin/.
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The make that runs the repository's targets: the one that ran the demo's script, which the Makefile beside it exports
+# as MAKE, or, run directly, make, or else gmake, the name GNU make has on some systems. MAKE_NAME is the one the
+# messages tell the reader to type.
+MAKE="${MAKE:-$(command -v make || command -v gmake || echo make)}"
+MAKE_NAME="${MAKE##*/}"
+
+# Every curl a demo runs gives up after 10 seconds, so a port that takes a connection and never answers, as a paused
+# container's does, fails one try of a wait rather than hanging it. A curl given its own --max-time keeps that.
+curl() { command curl --max-time 10 "$@"; }
+
+bold() { printf '\033[1m%s\033[0m\n' "$*"; }
+die() {
+  echo "Error: $*" >&2
+  exit 1
+}
+
+# The width text is wrapped to: the terminal's, from 60 to 110 columns, or 100 with no terminal to ask.
+text_width() {
+  local cols
+  cols="$({ stty size </dev/tty | cut -d' ' -f2; } 2>/dev/null || true)"
+  [[ "$cols" =~ ^[0-9]+$ ]] || cols=100
+  ((cols >= 60)) || cols=60
+  echo $((cols < 110 ? cols : 110))
+}
+
+# Prints text wrapped to that width, its first line after $1 and the rest after $2, which is as wide as $1 shows:
+# wrap <first> <rest> <text>... It breaks lines only between words, and gives a word longer than a line, such as a
+# Prometheus URL, a line of its own, unbroken, so a terminal still opens it as a link.
+wrap() {
+  local first="$1" rest="$2" line
+  # "$*" after shift, not "${*:3}", which bash 3.2 gives a DEL character for an empty argument among two or more.
+  shift 2
+  while IFS= read -r line; do
+    printf '%s%s\n' "$first" "$line"
+    first="$rest"
+  done < <(awk -v width=$(($(text_width) - ${#rest})) '{
+      for (i = 1; i <= NF; i++) {
+        if (len > 0 && len + 1 + length($i) > width) { print out; out = ""; len = 0 }
+        out = len > 0 ? out " " $i : $i
+        len += (len > 0 ? 1 : 0) + length($i)
+      }
+    }
+    END { if (len > 0) print out }' <<<"$*")
+}
+
+# What a scenario changed: a heading, then each thing to look for as a point of its own, its arguments joined.
+watch_for() { printf '\033[36m%s\033[0m\n' "What to watch:"; }
+point() { wrap "  - " "    " "$*"; }
+# How a scenario does what it does, under its own heading, before what to watch for.
+how_it_works() {
+  printf '\033[36m%s\033[0m\n' "How it works:"
+  wrap "  " "  " "$*"
+}
+# The command that undoes a scenario, or comes after it: follow_up <what> <command>
+follow_up() { printf '\033[36m%s:\033[0m %s\n' "$1" "$2"; }
+
+# A docker/.env line that names a port, and one that sets it as compose reads it: NAME_PORT=<number>, perhaps after
+# export, the number perhaps quoted, perhaps with a comment after it. The name is BASH_REMATCH[2], and the number [3].
+SAVED_PORT_NAME='^[[:space:]]*(export[[:space:]]+)?([A-Z0-9_]+_PORT)[[:space:]]*='
+SAVED_PORT="${SAVED_PORT_NAME}[[:space:]]*[\"']?([0-9]+)[\"']?[[:space:]]*(#.*)?\$"
+
+# Takes each port saved in docker/.env that the environment doesn't set, so the URLs a compose demo sets after it match
+# what compose publishes. A variable set on the command line wins, and up saves it in turn. A line that names a port
+# but gives it no number fails, rather than point the URLs at a port compose doesn't publish.
+load_saved_ports() {
+  local line name
+  [[ -f "$PORTS_FILE" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ $SAVED_PORT_NAME ]] || continue
+    name="${BASH_REMATCH[2]}"
+    [[ "$line" =~ $SAVED_PORT ]] ||
+      die "$PORTS_FILE gives $name no port number: '$line'. Fix the line, or delete it to go back to the default port"
+    [[ -n "${!name:-}" ]] || export "$name=${BASH_REMATCH[3]}"
+  done <"$PORTS_FILE"
+}
+
+# Saves in docker/.env each port variable compose.yml reads that the environment sets, in place of its old line,
+# keeping the file's other lines: save_ports
+save_ports() {
+  local name saved=""
+  local -a lines=()
+  while IFS= read -r name; do
+    if [[ -n "${!name:-}" ]]; then
+      lines+=("$name=${!name}")
+      saved+="|$name"
+    fi
+  done < <(grep -oE '\$\{[A-Z0-9_]+_PORT:-' "$DEMO_DIR/docker/compose.yml" | sed 's/^\${//; s/:-$//' | sort -u)
+  ((${#lines[@]})) || return 0
+  (
+    umask 077
+    {
+      # The file's other lines, a saved port's old line in any form compose reads; grep finds none when every line is a
+      # port saved again, which isn't a failure
+      [[ ! -f "$PORTS_FILE" ]] ||
+        grep -vE "^[[:space:]]*(export[[:space:]]+)?(${saved#|})[[:space:]]*=" "$PORTS_FILE" || true
+      printf '%s\n' "${lines[@]}"
+    } >"$PORTS_FILE.new"
+    mv "$PORTS_FILE.new" "$PORTS_FILE"
+  )
+}
+
+# The release the docs give: the latest, or, from a version bump until the release is out, the next, which isn't
+# published yet.
+latest_release() { "$MAKE" -s --no-print-directory -C "$REPO_DIR" site-version; }
+
+# Fails, naming them, unless both versions are three numbers, x.y.z: one of another form, such as 4.8 or
+# 4.8.0-SNAPSHOT, would compare as whatever its fields happen to give. comparable_versions <version> <version>
+comparable_versions() {
+  [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$2" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    die "can't compare the versions '$1' and '$2': each should be three numbers, as in 4.8.0"
+}
+
+# Whether version $1 is at least $2, each x.y.z. Field by field, since bash 3.2, macOS's, has no sort -V everywhere,
+# and in base 10, so a field with a leading zero isn't read as octal.
+version_at_least() {
+  local i
+  local -a later earlier
+  comparable_versions "$1" "$2"
+  IFS=. read -r -a later <<<"$1"
+  IFS=. read -r -a earlier <<<"$2"
+  for i in 0 1 2; do
+    ((10#${later[i]} > 10#${earlier[i]})) && return 0
+    ((10#${later[i]} < 10#${earlier[i]})) && return 1
+  done
+  return 0
+}
+
+# Whether version $1 is later than $2, each x.y.z.
+version_after() {
+  comparable_versions "$1" "$2"
+  ! version_at_least "$2" "$1"
+}
+
+# Whether a release's images are published: published <version> <image>... Docker has them already, since a
+# release's images don't change and a demo started again without a network connection uses them, or Docker Hub has
+# them. Only Docker Hub's answer that it has no such image says no, as from a version bump until its release is out;
+# when Docker Hub can't be reached, the pull says so.
+published() {
+  local release="$1" image answer
+  shift
+  for image in "$@"; do
+    docker image inspect "$image:$release" >/dev/null 2>&1 && continue
+    answer="$(docker manifest inspect "$image:$release" 2>&1 >/dev/null)" && continue
+    [[ "$answer" != *"no such manifest"* ]] || return 1
+  done
+}
+
+# Whether a program is on the PATH: need <program> <what to do if not>. type -P, not command -v, which would find a
+# function too, such as the curl above.
+need() { type -P "$1" >/dev/null 2>&1 || die "$1 is not on the PATH; $2"; }
+
+# Docker, on the PATH and answering, which every demo runs on. A docker info that fails says why, whether the daemon
+# isn't running, its socket is elsewhere, or this user may not use it, so its last line goes in the message.
+check_docker() {
+  local error
+  need docker "install Docker: https://docs.docker.com/get-started/get-docker/"
+  error="$(docker info 2>&1 >/dev/null)" ||
+    die "Docker isn't running, or can't be reached. docker info said: ${error##*$'\n'}"
+}
+
+# The tools up and up-local need, checked before anything is pulled, built, or started. Without curl, the wait for
+# each service would retry for two minutes and then blame the service.
+check_tools() {
+  check_docker
+  docker compose version >/dev/null 2>&1 ||
+    die "the demo needs Docker Compose v2, the docker compose plugin: https://docs.docker.com/compose/install/"
+  need curl "install curl; the demo uses it to wait for each service to answer"
+}
+
+# Building from this checkout runs Gradle, which needs a JDK 17 or later: the one JAVA_HOME names, as the Gradle wrapper
+# takes it, or else the java on the PATH. Checked before anything is built, so a missing or old one is named up front.
+# java -version prints its version on the first line with 'version "', which a "Picked up JAVA_TOOL_OPTIONS" line, or
+# JDK_JAVA_OPTIONS' or _JAVA_OPTIONS', comes before; macOS's java with no JDK installed prints none, and fails.
+check_jdk() {
+  local java="${JAVA_HOME:+$JAVA_HOME/bin/}java" output version
+  command -v "$java" >/dev/null 2>&1 ||
+    die "building from this checkout takes a JDK 17 or later; set JAVA_HOME to one, or get one at https://adoptium.net"
+  output="$("$java" -version 2>&1)" || true
+  version="$(sed -nE '/version "/{s/.*version "(1\.)?([0-9]+).*/\2/p;q;}' <<<"$output")"
+  [[ "$version" =~ ^[0-9]+$ ]] ||
+    die "building from this checkout takes a JDK 17 or later, and $java -version gives no Java version; set" \
+      "JAVA_HOME to a JDK, or get one at https://adoptium.net"
+  ((version >= 17)) || die "building from this checkout takes a JDK 17 or later, not Java $version ($java)"
+}
+
+# Opens the proxy's screens page, through the dashboard port's root, which leads to it, or prints the URLs with no way
+# to open a browser. open is macOS's; on Debian and Ubuntu, /usr/bin/open is openvt, which opens a virtual console.
+cmd_open() {
+  if [[ "$(uname -s)" == Darwin ]]; then
+    open "$SCREENS_HOME_URL"
+  elif command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$SCREENS_HOME_URL"
+  else
+    print_urls
+  fi
+}
+
+# The tour, one part at a time. It numbers each part's steps, and waits for Enter after each one, and before it runs a
+# scenario. TOUR_PART is the part it's in, which tour_failed names.
+TOUR_FROM=1
+TOUR_PART=0
+TOUR_STEP=0
+# 1 in a demo whose tour puts the demo back as up starts it before the first part, so any part can be started again
+# after a scenario fails, which tour_failed then says how to do.
+TOUR_HEALS=0
+# Whether the last thing the tour printed was a pause, which leaves an empty line of its own.
+AFTER_PAUSE=0
+
+# Waits for Enter, then leaves an empty line. At the end of input, as when the tour is piped, it doesn't wait.
+pause() {
+  read -r -p "$(printf '\033[33m> %s\033[0m ' "$1")" _ || true
+  echo
+  AFTER_PAUSE=1
+}
+
+# Starts a new block of the tour's output with an empty line, unless a pause has just left one.
+blank_line() {
+  ((AFTER_PAUSE)) || echo
+  AFTER_PAUSE=0
+}
+
+# Waits for Enter before a new part, or the tour's end, when a scenario's output came last, so it isn't printed
+# straight after that output: wait_after_output <prompt>
+wait_after_output() {
+  if ((!AFTER_PAUSE)); then
+    echo
+    pause "$1"
+  fi
+}
+
+# Lists the parts from the one the tour starts at, with about how long each takes and in all, then waits. A demo whose
+# graphs take a while to show a change gives a sentence on pacing the parts: tour_contents <the demo's name> [pacing]
+tour_contents() {
+  local n entry total=0
+  for ((n = TOUR_FROM; n <= ${#TOUR_PARTS[@]}; n++)); do
+    entry="${TOUR_PARTS[n - 1]}"
+    total=$((total + ${entry%% *}))
+  done
+  echo
+  if ((TOUR_FROM == 1)); then
+    bold "A tour of the $1: ${#TOUR_PARTS[@]} parts, about $total minutes"
+  else
+    bold "A tour of the $1, from part $TOUR_FROM of ${#TOUR_PARTS[@]}: about $total minutes"
+  fi
+  for ((n = TOUR_FROM; n <= ${#TOUR_PARTS[@]}; n++)); do
+    entry="${TOUR_PARTS[n - 1]}"
+    printf '  %2d. %s (%s min)\n' "$n" "${entry#* }" "${entry%% *}"
+  done
+  echo
+  wrap "  " "  " "Each step waits for you to press Enter, so you set the pace." ${2:+"$2"} \
+    "To start from another part, run $MAKE_NAME tour PART=<n>, or $0 tour <n>."
+  wrap "  " "  " "Demo overview: ${PAGE_URL}#what-this-demo-shows"
+  pause "Press Enter to start"
+}
+
+# Starts part [n], unless the tour began after it: prints its title, from TOUR_PARTS, and what it shows. Fails for a
+# skipped part. part <n> <what it shows>...
+part() {
+  local n="$1"
+  shift
+  ((n >= TOUR_FROM)) || return 1
+  wait_after_output "Press Enter to go on to part $n"
+  TOUR_PART="$n"
+  TOUR_STEP=0
+  blank_line
+  bold "Part $n of ${#TOUR_PARTS[@]}: ${TOUR_PARTS[n - 1]#* }"
+  wrap "  " "  " "$*"
+}
+
+# Prints the part's next step, numbered: what to do, then what it shows, its words joined.
+# number_step <what to do> [<what it shows>...]
+number_step() {
+  local indent
+  TOUR_STEP=$((TOUR_STEP + 1))
+  indent="$(printf '%*s' $((${#TOUR_STEP} + 4)) '')"
+  blank_line
+  wrap "  $TOUR_STEP. " "$indent" "$1"
+  shift
+  (($# == 0)) || wrap "$indent" "$indent" "$*"
+}
+
+# A step the reader takes, such as opening a page, then waits: instruct <what to do> [<what it shows>...]
+instruct() {
+  number_step "$@"
+  pause "Press Enter to continue"
+}
+
+# Ends the tour when a scenario it ran failed: tour_failed <the command>. Where the tour puts the demo back first
+# (TOUR_HEALS), it says how to start the part again.
+tour_failed() {
+  if ((TOUR_HEALS)); then
+    die "./demo.sh $1 failed, which ends the tour. To start part $TOUR_PART again, which puts the demo back first," \
+      "run $MAKE_NAME tour PART=$TOUR_PART, or $0 tour $TOUR_PART"
+  fi
+  die "./demo.sh $1 failed, which ends the tour"
+}
+
+# A step that runs a scenario once the reader presses Enter: step <what it does>... -- <command> [argument]. What it
+# does is joined into one paragraph. It runs as ./demo.sh from the demo's directory, so the commands it prints read
+# ./demo.sh too, and its stdin is closed, so docker compose or kubectl can't take the tour's input. A scenario that
+# fails ends the tour.
+step() {
+  local -a text=()
+  while [[ "$1" != -- ]]; do
+    text+=("$1")
+    shift
+  done
+  shift
+  number_step "${text[*]}"
+  pause "Press Enter to run ./demo.sh $*"
+  (cd "$DEMO_DIR" && ./demo.sh "$@" </dev/null) || tour_failed "$*"
+  AFTER_PAUSE=0
+}
+
+# Puts back what the tour changed, once the reader presses Enter, so what follows starts as the demo did. It shows
+# nothing new, so it has no number, and prints only each command's headlines, its bold lines, as they come; a command
+# that fails prints all it said, and ends the tour. put_back <what it puts back> <command>...
+put_back() {
+  local what="$1" cmd log
+  shift
+  blank_line
+  pause "Press Enter to $what: ./demo.sh $(join_commands "$@")"
+  log="$(mktemp)"
+  for cmd in "$@"; do
+    if ! (cd "$DEMO_DIR" && ./demo.sh "$cmd" </dev/null 2>&1) | tee "$log" |
+      { grep --line-buffered $'^\033\\[1m' || true; }; then
+      cat "$log"
+      rm -f "$log"
+      tour_failed "$cmd"
+    fi
+  done
+  rm -f "$log"
+  echo
+  AFTER_PAUSE=1
+}
+
+# The commands put_back runs, as it prints them: join_commands <command>...
+join_commands() {
+  local first="$1"
+  shift
+  printf '%s' "$first"
+  (($# == 0)) || printf ', then ./demo.sh %s' "$@"
+}
+
+# Checks the part the tour starts from: check_tour_from <argument>. In base 10, so 08 is part 8, not a number bash
+# refuses as octal, and 010 part 10, not 8.
+check_tour_from() {
+  local from="${1:-1}"
+  if ! [[ "$from" =~ ^[0-9]{1,4}$ ]] || ((10#$from < 1 || 10#$from > ${#TOUR_PARTS[@]})); then
+    die "the part to start from is a number from 1 to ${#TOUR_PARTS[@]}"
+  fi
+  TOUR_FROM=$((10#$from))
+}
+
+# The tour's last words: how to start it again, the other demos, in the order the docs site's Demos page gives them,
+# and how to stop this one. tour_ending <this demo's directory under demos/>
+tour_ending() {
+  local demo
+  bold "That's the tour."
+  wrap "" "" "To start again from a part, run $MAKE_NAME tour PART=<n>, or $0 tour <n>."
+  echo
+  bold "The other demos:"
+  for demo in basics network nginx kubernetes ktor spring-boot plain-kotlin; do
+    [[ "$demo" != "$1" ]] || continue
+    case "$demo" in
+    basics)
+      wrap "  - " "    " "Standalone agents behind a simulated firewall, with the proxy's dashboard, discovery," \
+        "eviction, and an identity for each agent, are in the basics demo, in demos/basics."
+      ;;
+    network)
+      wrap "  - " "    " "Proxy failover, filtering at the agent, and tracing, over a simulated WAN, are in the" \
+        "network demo, in demos/network."
+      ;;
+    nginx)
+      wrap "  - " "    " "The proxy behind nginx, a reverse proxy that ends the agents' TLS, is in the nginx demo," \
+        "in demos/nginx."
+      ;;
+    kubernetes)
+      wrap "  - " "    " "The proxy and agent deployed on Kubernetes with their Helm charts are in the Kubernetes" \
+        "demo, in demos/kubernetes, which needs kind, kubectl, and Helm as well as Docker."
+      ;;
+    ktor)
+      wrap "  - " "    " "The agent embedded in a Ktor app through the Ktor plugin, under load, with alerts and a" \
+        "deploy, is in the Ktor demo, in demos/ktor."
+      ;;
+    spring-boot)
+      wrap "  - " "    " "The agent embedded in a Spring Boot app written in Java, through the Spring Boot starter," \
+        "is in the Spring Boot demo, in demos/spring-boot."
+      ;;
+    plain-kotlin)
+      wrap "  - " "    " "The agent embedded in plain Kotlin programs with no framework or HTTP server, scaled out" \
+        "and in, is in the plain Kotlin demo, in demos/plain-kotlin."
+      ;;
+    esac
+  done
+  echo
+  if [[ "$1" == kubernetes ]]; then
+    wrap "" "" "This demo's two kind clusters take a few GB of memory. To delete them and free it, run" \
+      "$MAKE_NAME down, or $0 down."
+  else
+    wrap "" "" "The demos use different ports, so they can run side by side, but each takes memory and CPU." \
+      "To stop this one and free its resources, run $MAKE_NAME down, or $0 down."
+  fi
+}

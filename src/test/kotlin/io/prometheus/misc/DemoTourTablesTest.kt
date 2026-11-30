@@ -47,6 +47,9 @@ class DemoTourTablesTest : StringSpec() {
   ) {
     val name: String get() = dir.name
     val script: String by lazy { File(dir, "demo.sh").readText() }
+
+    // What its demo.sh can print: its own code and the code it sources from bin/demo-lib.sh, which every demo shares.
+    val code: String by lazy { script + "\n" + File(DEMO_LIB).readText() }
     val readme: String by lazy { File(dir, "README.md").readText() }
     val page: File get() = File(SITE_DIR, "$name-demo.md")
     val screenshots: String by lazy { File(dir, "bin/screenshots.sh").takeIf { it.isFile }?.readText().orEmpty() }
@@ -137,7 +140,7 @@ class DemoTourTablesTest : StringSpec() {
     "each demo should point to its website page, never to a Markdown file" {
       demos.forEach { demo ->
         withClue(demo.name) {
-          demo.script
+          demo.code
             .lines()
             .filterNot { it.trimStart().startsWith("#") }
             .filter { MARKDOWN_FILE.containsMatchIn(it) }
@@ -149,7 +152,7 @@ class DemoTourTablesTest : StringSpec() {
     // demo.sh prints links to sections of its page, ${PAGE_URL}#running-it among them, and a section renamed on the
     // page leaves the link landing at the page's top.
     "every section of its page a demo.sh links to should be one the page has" {
-      val links = demos.flatMap { demo -> PAGE_ANCHOR.findAll(demo.script).map { demo to it.groupValues[1] } }
+      val links = demos.flatMap { demo -> PAGE_ANCHOR.findAll(demo.code).map { demo to it.groupValues[1] } }
       links.map { (_, anchor) -> anchor } shouldContain "what-this-demo-shows"
 
       links
@@ -184,6 +187,7 @@ class DemoTourTablesTest : StringSpec() {
 
   companion object {
     private const val DEMOS_DIR = "demos"
+    private const val DEMO_LIB = "bin/demo-lib.sh"
     private const val SITE_DIR = "website/prometheus-proxy/docs"
     private const val TABLE_HEADING = "\n## What This Demo Shows\n"
     private val TOUR_PARTS =

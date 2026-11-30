@@ -18,42 +18,36 @@
 
 package io.prometheus.agent
 
-import io.prometheus.common.collectInto
-import io.prometheus.common.scrapeTracingHolder
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.Flow
-import io.kotest.assertions.withClue
-import io.prometheus.common.MetricBuilders.metricLabel
-import io.prometheus.common.CountingAgentMetrics
-import ch.qos.logback.classic.Level
-import io.kotest.matchers.string.shouldNotContain
 import brave.Span
 import brave.Tracing
 import brave.handler.MutableSpan
+import ch.qos.logback.classic.Level
 import com.google.protobuf.Empty
 import com.pambrose.common.concurrent.await
 import com.pambrose.common.dsl.GrpcDsl.server
 import com.pambrose.common.service.ZipkinReporterService
-import com.pambrose.common.util.zip
 import com.pambrose.common.util.hostInfo
+import com.pambrose.common.util.runCatchingCancellable
+import com.pambrose.common.util.zip
 import io.grpc.ManagedChannel
 import io.grpc.Metadata
-import io.kotest.matchers.nulls.shouldNotBeNull
-import io.kotest.matchers.collections.shouldBeEmpty
-import io.grpc.StatusRuntimeException
 import io.grpc.Status
 import io.grpc.StatusException
+import io.grpc.StatusRuntimeException
 import io.kotest.assertions.throwables.shouldNotThrow
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotBeEmpty
+import io.kotest.matchers.string.shouldNotContain
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -62,14 +56,19 @@ import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.verify
 import io.prometheus.Agent
+import io.prometheus.common.CountingAgentMetrics
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
+import io.prometheus.common.MetricBuilders.metricLabel
 import io.prometheus.common.ScrapeResults
-import io.prometheus.common.deadlineExceeded
-import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.TestPorts.PROMETHEUS_PORT
 import io.prometheus.common.TestPorts.PROXY_ADMIN_PORT
 import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
+import io.prometheus.common.Utils.HostPort
+import io.prometheus.common.captureLogs
+import io.prometheus.common.collectInto
+import io.prometheus.common.deadlineExceeded
+import io.prometheus.common.scrapeTracingHolder
 import io.prometheus.grpc.ChunkedScrapeResponse
 import io.prometheus.grpc.PathRejectionCause
 import io.prometheus.grpc.ProxyServiceGrpc
@@ -80,23 +79,24 @@ import io.prometheus.grpc.agentInfo
 import io.prometheus.grpc.dashboardRequest
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.heartBeatResponse
+import io.prometheus.grpc.pathNotice
 import io.prometheus.grpc.registerAgentResponse
 import io.prometheus.grpc.registerPathResponse
-import io.prometheus.grpc.pathNotice
 import io.prometheus.grpc.scrapeRequest
 import io.prometheus.grpc.unregisterPathResponse
-import io.prometheus.common.captureLogs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.UNLIMITED
 import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
@@ -119,10 +119,10 @@ import kotlin.reflect.full.declaredMemberFunctions
 import kotlin.reflect.jvm.isAccessible
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
-import kotlin.time.TestTimeSource
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 
 @Suppress("LargeClass")
 class AgentGrpcServiceTest : StringSpec() {
@@ -950,7 +950,7 @@ class AgentGrpcServiceTest : StringSpec() {
               dashboardRelay = relay
             }
           coEvery { mockStub.registerAgent(any(), any<Metadata>()) } returns response
-          runCatching { service.registerAgent(CountDownLatch(1)) }
+          runCatchingCancellable { service.registerAgent(CountDownLatch(1)) }
           return service.proxyWantsRelay
         }
 
@@ -2375,7 +2375,7 @@ class AgentGrpcServiceTest : StringSpec() {
             }
           }
 
-        events.filter { it.level == Level.WARN }.single().apply {
+        events.single { it.level == Level.WARN }.apply {
           formattedMessage shouldContain "Invalid agentId: agent-1"
           throwableProxy.shouldBeNull()
         }
@@ -2494,8 +2494,8 @@ class AgentGrpcServiceTest : StringSpec() {
         coEvery { mockStub.sendHeartBeat(any(), any<Metadata>()) } throws StatusException(Status.UNAVAILABLE)
         service.sendHeartBeat()
 
-        HeartBeatResult.entries.associate {
-          it to counts.heartbeats.labelValues(LAUNCH_ID, it.metricLabel).get()
+        HeartBeatResult.entries.associateWith {
+          counts.heartbeats.labelValues(LAUNCH_ID, it.metricLabel).get()
         } shouldBe
           mapOf(
             HeartBeatResult.SUCCESS to 1.0,

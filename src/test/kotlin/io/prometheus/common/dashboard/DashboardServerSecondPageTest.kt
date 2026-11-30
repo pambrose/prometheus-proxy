@@ -19,6 +19,7 @@
 package io.prometheus.common.dashboard
 
 import ch.qos.logback.classic.Level
+import com.pambrose.common.util.runCatchingCancellable
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
@@ -201,7 +202,7 @@ class DashboardServerSecondPageTest : StringSpec() {
     // Waits until the server answers through its routes: an engine still installing them answers everything with 404.
     suspend fun awaitServing() =
       withTimeout(STARTUP_PATIENCE) {
-        while (runCatching { client.get("$base/dashboard/session").status }.getOrNull() !in SERVING) {
+        while (runCatchingCancellable { client.get("$base/dashboard/session").status }.getOrNull() !in SERVING) {
           delay(20.milliseconds)
         }
       }

@@ -140,8 +140,8 @@ class RelayDecoderTest : StringSpec() {
       val header = RelayCodec.header(relaySnapshot(discovery = relayDiscovery()))
       val dirty =
         header.toBuilder().setUnknownFields(unknown).apply {
-          connectionBuilder.setUnknownFields(unknown)
-          discoveryBuilder.setUnknownFields(unknown)
+          connectionBuilder.unknownFields = unknown
+          discoveryBuilder.unknownFields = unknown
         }.build()
       RelayDecoder.headerOf(dirty, relayCut(100)).run {
         unknownFields.asMap().isEmpty().shouldBeTrue()

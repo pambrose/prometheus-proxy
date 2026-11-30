@@ -198,7 +198,7 @@ class DemoScreensLinksTest : StringSpec() {
       if (assigned == null) {
         match.value
       } else {
-        CLUSTER_PORT.find(assigned)?.let { "\${${it.groupValues[1]}:-${it.groupValues[2]}}" }
+        CLUSTER_PORT.find(assigned)?.let { $$"${$${it.groupValues[1]}:-$${it.groupValues[2]}}" }
           ?: expanded(script, assigned)
       }
     }
@@ -310,7 +310,7 @@ class DemoScreensLinksTest : StringSpec() {
     }
 
     "a link followed by a bracket should be found, but not a Markdown link's own )" {
-      bracketsAfter("(see \${SCREENS_URL}#grafana) and \$SCREENS_URL#proxy]", SCRIPT_LINK) shouldBe
+      bracketsAfter($$"(see ${SCREENS_URL}#grafana) and $SCREENS_URL#proxy]", SCRIPT_LINK) shouldBe
         ["#grafana)", "#proxy]"]
       bracketsAfter("(<http://localhost:8094/screens#grafana>)", BASICS.docsLink).shouldBeEmpty()
       bracketsAfter("[Grafana](http://localhost:8094/screens#grafana)", BASICS.docsLink).shouldBeEmpty()
@@ -481,7 +481,7 @@ class DemoScreensLinksTest : StringSpec() {
               file = "demos/basics/demo.sh",
               after = listOf("\n  proxy-down)"),
               before = "\n    ;;",
-              directUrl = "\$EAST_DASHBOARD_URL/connection",
+              directUrl = $$"$EAST_DASHBOARD_URL/connection",
             ),
             ProxyDown(
               file = "website/prometheus-proxy/docs/basics-demo.md",
@@ -510,7 +510,7 @@ class DemoScreensLinksTest : StringSpec() {
               file = "demos/network/demo.sh",
               after = listOf("\n  proxy-down)", "\n    else\n"),
               before = "\n    ;;",
-              directUrl = "\$DASHBOARD_URL",
+              directUrl = $$"$DASHBOARD_URL",
             ),
           ),
       )
@@ -529,14 +529,14 @@ class DemoScreensLinksTest : StringSpec() {
               file = "demos/ktor/demo.sh",
               after = listOf("\n  proxy-stop)"),
               before = "\n    ;;",
-              directUrl = "\$AGENT_DASHBOARD_URL/connection",
+              directUrl = $$"$AGENT_DASHBOARD_URL/connection",
             ),
             // Part 6 of the tour, from its proxy-stop to its proxy-start.
             ProxyDown(
               file = "demos/ktor/demo.sh",
               after = listOf("\n  if part 6 ", "-- proxy-stop"),
               before = "-- proxy-start",
-              directUrl = "\$AGENT_ADMIN_URL/debug",
+              directUrl = $$"$AGENT_ADMIN_URL/debug",
             ),
             ProxyDown(
               file = "demos/ktor/README.md",
@@ -557,7 +557,7 @@ class DemoScreensLinksTest : StringSpec() {
             AgentName(
               "coffee-shop-$version",
               mapOf(
-                "app/src/main/kotlin/coffeeshop/PrometheusAgent.kt" to "name = \"coffee-shop-\$appVersion\"",
+                "app/src/main/kotlin/coffeeshop/PrometheusAgent.kt" to $$"name = \"coffee-shop-$appVersion\"",
                 COMPOSE to "APP_VERSION: \"$version\"",
               ),
             )
@@ -601,7 +601,7 @@ class DemoScreensLinksTest : StringSpec() {
               file = "demos/spring-boot/demo.sh",
               after = listOf("\n  proxy-stop)"),
               before = "\n    ;;",
-              directUrl = "\$AGENT_DASHBOARD_URL/connection",
+              directUrl = $$"$AGENT_DASHBOARD_URL/connection",
             ),
             // Part 4 of the tour, from its proxy-stop to its proxy-start.
             ProxyDown(

@@ -20,18 +20,15 @@ package website
 import io.prometheus.Agent
 
 fun main() {
-  // Start the agent in the background
-  val agentInfo = Agent.startAsyncAgent(
+  // Start the agent in the background. It stops when the block ends, however it ends.
+  Agent.startAsyncAgent(
     configFilename = "agent-config.conf",
     exitOnMissingConfig = false,
-  )
+  ).use { agentInfo ->
+    println("Agent started: ${agentInfo.agentName}")
 
-  println("Agent started: ${agentInfo.agentName}")
-
-  // Your application code runs here...
-  // The agent runs in background coroutines
-
-  // Stop the agent when your application exits
-  agentInfo.shutdown()
+    // Your application code runs here...
+    // The agent runs in background coroutines
+  }
 }
 // --8<-- [end:embedded-kotlin]

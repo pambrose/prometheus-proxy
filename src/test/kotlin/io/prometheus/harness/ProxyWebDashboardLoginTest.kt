@@ -18,13 +18,10 @@
 
 package io.prometheus.harness
 
-import io.prometheus.common.dashboard.shouldServePageScripts
-import io.prometheus.common.registeredCounts
 import ch.qos.logback.classic.Level
 import com.pambrose.common.util.runCatchingCancellable
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
-import io.kotest.matchers.collections.shouldContain as shouldContainElement
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -57,20 +54,20 @@ import io.ktor.websocket.readText
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
-import io.prometheus.common.registeredSnapshot
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.DashboardServer.Companion.ASSET_DIR
 import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADER
 import io.prometheus.common.dashboard.DashboardServer.Companion.SEC_FETCH_MODE
 import io.prometheus.common.dashboard.LoginHtml
+import io.prometheus.common.dashboard.shouldServePageScripts
+import io.prometheus.common.registeredCounts
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.metrics.model.registry.PrometheusRegistry
-import io.prometheus.metrics.model.snapshots.CounterSnapshot
-import io.prometheus.proxy.dashboard.ProxyDashboardHtml
 import io.prometheus.proxy.dashboard.ProxyDashboardService
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
+import io.kotest.matchers.collections.shouldContain as shouldContainElement
 
 /**
  * The dashboard with a login, `proxy.dashboard.password`, over the Netty transport: the login page and its session

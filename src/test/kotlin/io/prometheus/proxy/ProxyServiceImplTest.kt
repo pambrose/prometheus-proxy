@@ -1149,7 +1149,7 @@ class ProxyServiceImplTest : StringSpec() {
       coroutineScope {
         val ended = launch { flow.collect {} }
         registry.openUpdates(context.agentId)
-        while (registry.page("launch-1")?.relayUp != true) kotlinx.coroutines.delay(10)
+        while (registry.page("launch-1")?.relayUp != true) kotlinx.coroutines.delay(10.milliseconds)
         registry.removed(context.agentId)
         withTimeoutOrNull(2.seconds) { ended.join() }.shouldNotBeNull()
       }
