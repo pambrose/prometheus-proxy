@@ -3,7 +3,7 @@ icon: lucide/house
 # The page's title, which names it in a browser tab, a link's preview, and search, is the product's name; its H1
 # says what the product does, where it repeated the header's name just above it
 title: Prometheus Proxy
-# The page has three short sections, which a scroll finds, so it has no table of contents
+# The page has four short sections, which a scroll finds, so it has no table of contents
 hide:
   - toc
 ---
@@ -81,8 +81,10 @@ Prometheus Proxy has two parts:
   a path on the proxy, such as `/app1_metrics`. When Prometheus scrapes `proxy:8080/app1_metrics`, the agent fetches
   that service's metrics.
 
-When a scrape fails, the proxy's [dashboard](web-dashboard.md) shows why on one page. It lists each path beside the
-agent that serves it, its target URL, and how its recent scrapes went.
+## When a Scrape Fails
+
+The proxy's [dashboard](web-dashboard.md) shows why on one page. It lists each path beside the agent that serves it,
+its target URL, and how its recent scrapes went.
 
 <figure class="pp-shot-excerpt" markdown="span">
   ![Four rows of the proxy's Paths view, each a path with its last scrape's status and its history: catalog_metrics and orders_metrics scraped with a 200 and 100% of their recent scrapes, inventory_metrics' last scrape a 408 and 76%, and payments_metrics' a 500 and 72%](images/demo/outage-rows.webp#only-dark){ loading=lazy data-src="images/demo/outage.webp#only-dark" data-title="The Paths view in the Basics Demo during an outage" }
@@ -125,6 +127,11 @@ agent that serves it, its target URL, and how its recent scrapes went.
     One `make up` runs the proxy, its agents, and Prometheus on your laptop, in Docker, with a guided tour. Start with
     the Basics Demo; the Demos page lists six more: a simulated WAN, nginx, Kubernetes, and three apps that embed the
     agent.
+
+- [Embed the agent in a JVM app](embed/index.md)
+
+    Run the agent inside your app, set up in code or by the Ktor plugin or the Spring Boot starter. It reads the
+    app's metrics registry in-process, so the app needs no `/metrics` endpoint.
 
 - [Onboard a team](onboarding.md)
 

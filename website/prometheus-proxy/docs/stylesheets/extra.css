@@ -253,6 +253,14 @@ body {
   width: 100%;
 }
 
+/* An excerpt's caption starts at its left edge, as the excerpt and the text do, and runs its width, where the theme
+   centered it in a narrower box, which left it floating off the excerpt's edge. */
+.md-typeset .pp-shot-excerpt figcaption {
+  max-width: none;
+  margin-inline: 0;
+  text-align: left;
+}
+
 /* Reading text at 16px, the theme's 15px a step up, so a long page's measure comes nearer the comfortable range. */
 .md-typeset {
   font-size: 0.8rem;
@@ -782,6 +790,13 @@ html .glightbox-clean .gslide .gslide-title {
    theirs. */
 .md-content__inner:has(.pp-home) > .md-content__button {
   display: none;
+}
+
+/* Home's section rules stop where its text does, at the reading measure, as its rows and excerpt do, and its diagram
+   is centered on it. With no contents column its column runs wider, and the rules crossed it, some 400px past the
+   text on a desktop. */
+.md-content__inner:has(.pp-home) h2 {
+  max-width: 27rem;
 }
 
 /* The ways on, the home page's and each Next Steps list's: one list, a row each, the whole row its link, in the
