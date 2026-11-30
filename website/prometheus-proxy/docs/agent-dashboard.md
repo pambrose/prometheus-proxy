@@ -9,7 +9,7 @@ can't show what happens on the agent's side of the firewall, and that's where th
 reach its proxy never appears there. A path the proxy refused never registers. A target the agent scrapes is behind the
 firewall too.
 
-The agent's own dashboard shows those. You open it as a direct agent dashboard, on a port of the agent's own, or as a
+The agent's dashboard shows those. You open it as a direct agent dashboard, on the agent's port, or as a
 relayed agent dashboard, which a proxy shows on its screens page through the agent's connection
 ([Direct and Relayed Agent Dashboards](#direct-and-relayed-agent-dashboards)). Either way, it answers five questions:
 
@@ -113,7 +113,7 @@ Turning it on restarts the agent, which interrupts the scrapes of the paths it s
 shows a connected agent's relayed dashboard without that restart
 ([Showing It as a Relayed Agent Dashboard](#showing-it-on-the-proxy)).
 
-The flags and the environment variables have the same names as the proxy's, and each process reads them for its own
+The flags and the environment variables have the same names as the proxy's, and each process reads them for its
 dashboard, as with the admin and metrics settings. The other settings, `maxSessions`, `allowedOrigins`,
 `allowedHosts`, `trustedProxies`, and `framingEnabled`, work as the proxy's do; see
 [Exposure](dashboard-exposure.md#exposure).
@@ -139,7 +139,7 @@ positive unless both the direct dashboard and `showOnProxy` are off, or the agen
 ## Direct and Relayed Agent Dashboards
 
 The same dashboard reaches you two ways, and each shows what the other can't. A direct agent dashboard, on the agent's
-own port, answers whether or not the agent is connected, so it can show why an agent can't reach its proxy, the first
+port, answers whether or not the agent is connected, so it can show why an agent can't reach its proxy, the first
 question above, which no proxy can show for an agent it never heard from. A relayed agent dashboard comes over the
 connection the agent already opened, so the agent opens no port, and one page shows every connected agent.
 
@@ -199,8 +199,8 @@ through unfiltered.
 **Recent scrapes** lists the path's last scrapes, newest first, as many as `pathHistorySize` keeps: when each ran, the
 target's status, how long the agent's fetch took, and what the agent did with the body. That's its size as the target
 sent it, its size after the filter when the filter dropped anything, and whether it was gzipped and sent to the proxy
-in chunks. A failed scrape shows the agent's reason, such as a refused connection or its own timeout. A scrape the
-proxy's dashboard asked for, with its own Scrape now, is marked `from the proxy's dashboard`.
+in chunks. A failed scrape shows the agent's reason, such as a refused connection or the agent's timeout. A scrape the
+proxy's dashboard asked for, with its Scrape now, is marked `from the proxy's dashboard`.
 
 The agent keeps these while its dashboard is on, or from the time a proxy that shows it accepts its connection, and
 only for scrapes the proxy asked for; it starts empty when the agent does.

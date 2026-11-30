@@ -51,7 +51,7 @@ SCREENS_HOME_URL="http://localhost:${DEMO_DASHBOARD_PORT:-8094}/"
 GRAFANA_URL="http://localhost:${DEMO_GRAFANA_PORT:-3000}"
 PROMETHEUS_URL="http://localhost:${DEMO_PROMETHEUS_PORT:-9090}"
 PROXY_URL="http://localhost:${DEMO_PROXY_PORT:-8080}"
-# Each agent's direct dashboard, on its own port (agent.dashboard in its config, published in docker/compose.yml).
+# Each agent's direct dashboard, on its port (agent.dashboard in its config, published in docker/compose.yml).
 EAST_DASHBOARD_URL="http://localhost:${DEMO_AGENT_EAST_DASHBOARD_PORT:-8095}/dashboard"
 WEST_1_DASHBOARD_URL="http://localhost:${DEMO_AGENT_WEST_1_DASHBOARD_PORT:-8096}/dashboard"
 WEST_2_DASHBOARD_URL="http://localhost:${DEMO_AGENT_WEST_2_DASHBOARD_PORT:-8097}/dashboard"
@@ -246,7 +246,7 @@ start_demo() {
     "$MAKE" --no-print-directory -C "$REPO_DIR" jars
     "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
   fi
-  # Compose recreates a container when its own config changes, not when a file it mounts does, and neither Prometheus
+  # Compose recreates a container when its config changes, not when a file it mounts does, and neither Prometheus
   # nor Grafana reliably notices a changed file on its own. Reload Prometheus's config and rules (SIGHUP), and restart
   # Grafana for its dashboards, so a demo started from an older checkout runs this one's.
   "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
@@ -364,7 +364,7 @@ cmd_tour() {
   fi
 
   if part 3 "Grafana shows what Prometheus collected through the proxy: the health of every target, and the" \
-    "services' own metrics."; then
+    "services' metrics."; then
     instruct "Open Grafana, and look at the section titled 'Through the firewall': ${SCREENS_URL}#grafana" \
       "Grafana opens on the 'Prometheus Proxy Demo' dashboard, with no sign-in needed. The section shows the health" \
       "of every target, the outcome of every scrape, and each path's scrape latency and payload size."
@@ -383,7 +383,7 @@ cmd_tour() {
   if part 4 "Here you break two of the services, one at a time, and see that the proxy reports each failure" \
     "clearly while the other services keep answering."; then
     instruct "Watch the proxy's failing paths beside Grafana: ${SCREENS_URL}#proxy/paths?problems=1+grafana" \
-      "The page's Split layout shows two screens side by side, each at its own narrow layout, too narrow for the" \
+      "The page's Split layout shows two screens side by side, each at its narrow layout, too narrow for the" \
       "Paths table's status column, so the link filters the table to problems: it lists only failing paths, none" \
       "yet. Its two pane pickers change either screen, and shift-clicking a tab puts its screen on the right."
     step "Make the payments service answer every scrape with an error." \
@@ -417,7 +417,7 @@ cmd_tour() {
     step "Once the proxy has evicted it, after about 30 seconds, unfreeze agent-west-2." -- agent-thaw
   fi
 
-  if part 8 "The proxy gives each team an identity of its own: each data center's agents connect with their own" \
+  if part 8 "The proxy gives each team a separate identity: each data center's agents connect with a different" \
     "token, and an identity may register only the paths its patterns allow. Here a contractor's agent tries to" \
     "register a path that belongs to another team."; then
     step "Start a contractor's agent, which tries to register /contractor_metrics and /payments_metrics." \
@@ -428,9 +428,9 @@ cmd_tour() {
   fi
 
   if part 9 "The proxy's dashboard shows only what reaches the proxy. A path the proxy refused, or a proxy an agent" \
-    "can't reach, shows on the agent's side, so each agent in this demo has a dashboard of its own, two ways: a" \
+    "can't reach, shows on the agent's side, so each agent in this demo has a dashboard, reached two ways: a" \
     "relayed agent dashboard, which the screens page shows through the proxy, and a direct agent dashboard, which" \
-    "the agent serves on a port of its own. Here you read agent-rogue's refusal on its relayed dashboard, then stop" \
+    "the agent serves on a separate port. Here you read agent-rogue's refusal on its relayed dashboard, then stop" \
     "the proxy and watch agent-east lose it and get it back on its direct dashboard."; then
     instruct "Open agent-rogue's relayed dashboard: ${SCREENS_URL}#agent-rogue" \
       "It opens on the Paths view, which lists every path the agent has, each with a light that's green while the" \
@@ -511,7 +511,7 @@ main() {
     control POST "/control/$service/error" >/dev/null
     bold "$service now answers every scrape with 500"
     how_it_works "The simulated services are one small Python app, demo-app, which serves each service's metrics at" \
-      "its own URL and takes orders through a control API. This asks it, through POST /control/$service/error, to" \
+      "a separate URL and takes orders through a control API. This asks it, through POST /control/$service/error, to" \
       "answer every request for the $service service's metrics with a 500. The agent and the proxy are untouched:" \
       "they pass on what the service answered."
     watch_for
@@ -661,7 +661,7 @@ main() {
   rogue-agent)
     "${COMPOSE[@]}" --profile rogue up --detach --no-deps agent-rogue
     bold "agent-rogue started with the contractor identity's token, which allows only contractor_* paths"
-    how_it_works "This starts the agent-rogue container, which the compose file keeps in a profile of its own, rogue," \
+    how_it_works "This starts the agent-rogue container, which the compose file keeps in a separate profile, rogue," \
       "so make up leaves it out. Its config, config/agent-rogue.conf, presents the contractor identity's token, and" \
       "proxy.auth in config/proxy.conf lets that identity register only paths matching contractor_*. The proxy" \
       "checks each path an agent registers against its identity's globs, so it accepts /contractor_metrics and" \
@@ -723,7 +723,7 @@ main() {
   duplicate-agent)
     "${COMPOSE[@]}" --profile duplicate up --detach --no-deps agent-east-copy
     bold "agent-east-copy started: agent-east's config, deployed a second time without consolidated mode"
-    how_it_works "This starts the agent-east-copy container, which the compose file keeps in a profile of its own," \
+    how_it_works "This starts the agent-east-copy container, which the compose file keeps in a separate profile," \
       "duplicate. Its config, config/agent-duplicate.conf, includes agent-east's under another name, so it presents" \
       "the same token and registers the same paths, without consolidated mode, as a copy deployed by mistake would." \
       "A path that isn't consolidated has one agent, so the proxy gives each one to the newer registration."

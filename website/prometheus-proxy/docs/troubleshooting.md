@@ -22,7 +22,7 @@ History. The Agents view's Recent scrapes give the same statuses.
 | <span class="pp-status pp-status--crit">502</span> | [502 Bad Gateway](#502-bad-gateway) |
 | <span class="pp-status pp-status--crit">413</span> | [413 Payload Too Large](#413-payload-too-large) |
 | <span class="pp-status pp-status--crit">408</span>, <span class="pp-status pp-status--crit">504</span>, or <span class="pp-status pp-status--crit">499</span> | [408 Request Timeout and Other Timeouts](#scrape-hangs-then-times-out) |
-| Another red status | [Prometheus Scrape Returns an Error](#prometheus-scrape-returns-an-error): the target's own answer |
+| Another red status | [Prometheus Scrape Returns an Error](#prometheus-scrape-returns-an-error): the target's answer |
 | [`gone`](glossary.md#gone) beside the agent | [Agent Can't Connect to the Proxy](#agent-cant-connect-to-the-proxy): the path's agent left |
 | No row for the path | [404 Not Found](#404-not-found): no agent has the path |
 
@@ -38,7 +38,7 @@ in the Paths or Agents view.
 | `disconnected` or [`evicted`](glossary.md#stale-agent-cleanup), with no `connected` after it | [Agent Can't Connect to the Proxy](#agent-cant-connect-to-the-proxy) |
 | `disconnected`, then `connected`, every minute | [Agents Reconnect Every Minute behind nginx](#agents-reconnect-every-minute-behind-nginx) |
 
-**An agent's own [dashboard](agent-dashboard.md)** shows what never reaches the proxy.
+**An agent's [dashboard](agent-dashboard.md)** shows what never reaches the proxy.
 
 | The dashboard shows | See |
 |---|---|
@@ -186,7 +186,7 @@ The proxy has an agent token configured and the agent's token is missing or does
 
 Scrape the path directly with `curl -i` and match the status. A non-2xx status the target answers with passes
 through to Prometheus. Each cause below gives, in parentheses, the `type` it counts as in
-`proxy_scrape_requests_total`, which tells apart causes that share a status. A target's own status counts as
+`proxy_scrape_requests_total`, which tells apart causes that share a status. A target's status counts as
 `path_not_found` for a 404, `upstream_timed_out` for a 408 or 504, `content_too_large` for a 413, and `upstream_error`
 for any other; the agent's own 404, timeout, and size limit count the same way.
 
@@ -218,7 +218,7 @@ The path is known but cannot be served right now, or the agent couldn't reach th
 - **Proxy shutting down** (`proxy_stopped`): the proxy is stopping, and answers no more scrapes.
 - **Agent disconnected** (`agent_disconnected`): the path's agent left before or during the scrape, whether it
   disconnected, was evicted, or lost the path to another agent. It's expected, and brief, while an agent restarts.
-  Consolidated mode keeps a path answering while one of its agents is down, when each agent scrapes its own instance
+  Consolidated mode keeps a path answering while one of its agents is down, when each agent scrapes a separate instance
   of the service; see [Consolidated Mode](advanced.md#consolidated-mode).
 - **Agent didn't answer in time** (`timed_out`): the proxy waited `proxy.internal.scrapeRequestTimeoutSecs` (90s)
   for the agent; see [408 Request Timeout and Other Timeouts](#scrape-hangs-then-times-out).
@@ -254,7 +254,7 @@ The scrape body exceeded a configured size limit.
 
 ### `408 Request Timeout` and Other Timeouts { #scrape-hangs-then-times-out }
 
-A scrape that hangs ends at the agent's timeout, the proxy's, or Prometheus's own, and its status says which. Because
+A scrape that hangs ends at the agent's timeout, the proxy's, or Prometheus's, and its status says which. Because
 the agent's `scrapeTimeoutSecs` (15s) is well below the proxy's `scrapeRequestTimeoutSecs` (90s), a slow target
 normally ends at the agent's, as a 408.
 
@@ -262,7 +262,7 @@ normally ends at the agent's, as a 408.
   time, to report that its fetch of the *target* ran out of time: the target is slow, or the agent's connection to it
   never completed. A 408 or 504 the target answers itself passes through, with the same label. Fix the target, or
   raise the agent's `scrapeTimeoutSecs` (default `15`), its `clientTimeoutSecs` (default `90`), or both. The agent
-  also stops at Prometheus's own `scrape_timeout`, which the proxy forwards in `X-Prometheus-Scrape-Timeout-Seconds`,
+  also stops at Prometheus's `scrape_timeout`, which the proxy forwards in `X-Prometheus-Scrape-Timeout-Seconds`,
   so raise that too. The agent passes the timeout it enforces on to the target in the same header, so exporters that
   size their work by it, such as blackbox_exporter, finish within it.
 - <span class="pp-status pp-status--crit">503 Service Unavailable</span> (`timed_out`): the agent never answered the
@@ -270,8 +270,8 @@ normally ends at the agent's, as a 408.
   (`proxy_agent_map_size`), and raise `proxy.internal.scrapeRequestTimeoutSecs` only if the agent legitimately needs
   longer than 90s.
 - <span class="pp-status pp-status--crit">499</span> (`client_cancelled`), on the dashboard and in the proxy's
-  metrics only: Prometheus hung up at its own `scrape_timeout`, before the agent answered, so no status reached it,
-  and Prometheus records its own timeout. A frozen or saturated agent ends this way, and so can a target slower than
+  metrics only: Prometheus hung up at its `scrape_timeout`, before the agent answered, so no status reached it,
+  and Prometheus records a timeout. A frozen or saturated agent ends this way, and so can a target slower than
   that timeout.
 - Any of them can mean the agent is saturated: raise `agent.http.maxConcurrentClients` (default `1`) so scrapes run in
   parallel, and watch `agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`. See
@@ -308,7 +308,7 @@ The proxy logs the first rejection of a path for an agent connection at WARN, an
 DEBUG, since an agent retries a rejection that can clear, and a lasting conflict would otherwise fill the log.
 A multi-segment path is logged at ERROR, and a path the agent's identity may not register at WARN, each time, as the
 agent retries neither. To see every attempt, set `io.prometheus.proxy.ProxyPathManager` to DEBUG. The agent logs its
-own side of the same conflict, so its log shows whether it is still retrying.
+side of the same conflict, so its log shows whether it is still retrying.
 
 ### An Agent Is Connected but Serves No Paths
 
@@ -322,7 +322,7 @@ agentId 1 keeps its connection without paths after agentId 2, of another launch,
 The proxy's dashboard shows a `taken over` row in its Activity view, naming the agent the path came from. The proxy
 tells the displaced agent, which logs a WARN naming the agent that took the path, and its
 [dashboard](agent-dashboard.md) shows the path `retrying`, taken over by that agent. It takes the path back once no
-agent serves it, within seconds, without reconnecting, and never while the other agent does, even after its own
+agent serves it, within seconds, without reconnecting, and never while the other agent does, even after its
 connection drops and it reconnects.
 
 If the proxy refuses to give the path back for a cause that can't clear, such as an identity no longer allowed it, the
@@ -423,7 +423,7 @@ in once another agent leaves.
 
 - **Fix:** raise the limit, or set it to `0` for none, if the fleet needs more. If it shouldn't,
   look for agents that keep reconnecting, such as ones whose registration is rejected: each attempt
-  counts until it is evicted. Giving each team its own `proxy.auth` identity also keeps one team's
+  counts until it is evicted. Giving each team a separate `proxy.auth` identity also keeps one team's
   agents from using up another's room. See
   [Transport Filter](configuration/proxy.md#transport-filter).
 

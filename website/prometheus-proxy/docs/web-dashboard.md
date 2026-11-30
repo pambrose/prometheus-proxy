@@ -10,8 +10,8 @@ everything needed to answer it: which agents are connected, which paths they ser
 dashboard shows it on one page, live.
 
 <figure class="pp-shot-excerpt" style="--pp-shot-px: 1226" markdown="span">
-  ![Nine rows of the Paths view, each a path, the agent serving it, and its last scrape's status, all 200: agent-east serves its own path and the catalog, inventory, orders, payments, and proxy paths, agent-west-1 and agent-west-2 serve their own, and shipping_metrics is served by agent-west-2 and one more agent](images/demo/layout-paths-rows.webp#only-dark){ loading=lazy data-src="images/demo/layout-paths.webp#only-dark" data-title="The Paths view in the Basics Demo: nine paths, each beside its agent, identity, target URL, last scrape, and history" }
-  ![Nine rows of the Paths view, each a path, the agent serving it, and its last scrape's status, all 200: agent-east serves its own path and the catalog, inventory, orders, payments, and proxy paths, agent-west-1 and agent-west-2 serve their own, and shipping_metrics is served by agent-west-2 and one more agent](images/demo/layout-paths-rows-light.webp#only-light){ loading=lazy data-src="images/demo/layout-paths-light.webp#only-light" data-title="The Paths view in the Basics Demo: nine paths, each beside its agent, identity, target URL, last scrape, and history" }
+  ![Nine rows of the Paths view, each a path, the agent serving it, and its last scrape's status, all 200: agent-east serves its path and the catalog, inventory, orders, payments, and proxy paths, agent-west-1 and agent-west-2 serve theirs, and shipping_metrics is served by agent-west-2 and one more agent](images/demo/layout-paths-rows.webp#only-dark){ loading=lazy data-src="images/demo/layout-paths.webp#only-dark" data-title="The Paths view in the Basics Demo: nine paths, each beside its agent, identity, target URL, last scrape, and history" }
+  ![Nine rows of the Paths view, each a path, the agent serving it, and its last scrape's status, all 200: agent-east serves its path and the catalog, inventory, orders, payments, and proxy paths, agent-west-1 and agent-west-2 serve theirs, and shipping_metrics is served by agent-west-2 and one more agent](images/demo/layout-paths-rows-light.webp#only-light){ loading=lazy data-src="images/demo/layout-paths-light.webp#only-light" data-title="The Paths view in the Basics Demo: nine paths, each beside its agent, identity, target URL, last scrape, and history" }
   <figcaption>The Path, Agent(s), and Status columns of the Paths view in the Basics Demo</figcaption>
 </figure>
 
@@ -39,7 +39,7 @@ the agent never did: what the proxy refused is in no other view, since nothing w
 what the proxy is running with.
 
 This dashboard shows agents once they connect. For an agent that can't, or a path the proxy refused, turn on the
-agent's own [dashboard](agent-dashboard.md), which shows its connection and each path from the agent's side.
+agent's [dashboard](agent-dashboard.md), which shows its connection and each path from the agent's side.
 
 <span id="screens"></span><span id="agent-screens"></span>The [screens page](screens-page.md) holds this dashboard,
 direct agent dashboards, Prometheus, and Grafana in one browser tab, and can show
@@ -155,7 +155,7 @@ curl -u admin:'<the password>' http://proxy-host:8094/dashboard/paths
     once the proxy is back after a restart. The cookie is:
 
     - `HttpOnly` and `SameSite=Lax`;
-    - named for the dashboard's port, so two proxies on one host keep their own;
+    - named for the dashboard's port, so two proxies on one host keep separate sessions;
     - set at the dashboard's path, and at `/screens` too while the proxy serves the
       [screens page](screens-page.md#screens);
     - `Secure` when the browser reached the dashboard over `https`, as through a reverse proxy.
@@ -209,7 +209,7 @@ dashboard, and its login page uses it too. The dashboard's other open pages foll
 
 ### The Live Indicator
 
-The **live** indicator is the connection's own status, not the proxy's. If the proxy restarts or the
+The **live** indicator is the connection's status, not the proxy's. If the proxy restarts or the
 connection drops, the green dot turns red and reads **reconnecting…**; the browser retries roughly every
 two seconds and the dot returns to green on its own once it reconnects — no reload. A page that still
 says *live* is genuinely receiving updates, so a frozen dashboard cannot masquerade as a healthy one.
@@ -265,9 +265,9 @@ Agents are listed on the left. Selecting one shows, on the right:
 | **Paths** | every path this agent has registered, and whether a path is shared with other agents |
 | **Recent scrapes** | this agent's latest 25 scrapes across its paths, newest first, with status, duration and payload size |
 
-An agent's recent scrapes come from each path's own history, the one behind the [History](#the-paths-layout) column, so
+An agent's recent scrapes come from each path's history, the one behind the [History](#the-paths-layout) column, so
 other agents' busy paths can't push them out. A path several agents share keeps all of their scrapes, and each agent's
-panel lists its own.
+panel lists only that agent's.
 
 The remote address is the `host:port` the agent's connection came from, without a reverse DNS lookup. With the
 transport filter disabled, as behind an nginx reverse proxy, it reads `Unknown`: the connection there comes from the
@@ -320,7 +320,7 @@ Troubleshooting section that says why, and what to do:
 | <span class="pp-status pp-status--crit">413</span> | The body passed the agent's or the proxy's size limit | [413 Payload Too Large](troubleshooting.md#413-payload-too-large) |
 | <span class="pp-status pp-status--crit">408</span> or <span class="pp-status pp-status--crit">504</span> | The target was too slow for the agent's scrape timeout, or answered so itself | [408 Request Timeout and Other Timeouts](troubleshooting.md#scrape-hangs-then-times-out) |
 | <span class="pp-status pp-status--crit">499</span> | Prometheus hung up at its `scrape_timeout`, before the agent answered | [408 Request Timeout and Other Timeouts](troubleshooting.md#scrape-hangs-then-times-out) |
-| Another red status | The target's own answer, passed through | [Prometheus Scrape Returns an Error](troubleshooting.md#prometheus-scrape-returns-an-error) |
+| Another red status | The target's answer, passed through | [Prometheus Scrape Returns an Error](troubleshooting.md#prometheus-scrape-returns-an-error) |
 | `gone` | The path's agent left, and Prometheus gets a 404 for the path | [Agent Can't Connect to the Proxy](troubleshooting.md#agent-cant-connect-to-the-proxy) |
 | No row | No agent registered the path; a refusal shows in the [Activity](#the-activity-layout) view | [404 Not Found](troubleshooting.md#404-not-found) |
 
@@ -348,7 +348,7 @@ A scrape from the dashboard isn't one of Prometheus's, so it leaves no trace in 
 `proxy_scrape_*` metrics, the path's History, or the agent's recent scrapes. The [Activity](#the-activity-layout) view
 records it instead, with the [address](dashboard-exposure.md#client-addresses) of the browser that asked. The proxy
 tells the agent the scrape came from the dashboard, so the agent counts it in `agent_dashboard_scrapes_total` rather
-than its own `agent_scrape_*` counters and latency histogram. An agent older than this feature can't tell, and counts
+than its `agent_scrape_*` counters and latency histogram. An agent older than this feature can't tell, and counts
 it as one of Prometheus's. The target sees it as any other scrape.
 
 So clicks can't crowd out Prometheus, at most four dashboard scrapes run at once, a path is scraped from the dashboard
@@ -358,7 +358,7 @@ why instead. `proxy.dashboard.scrapeNowEnabled = false` removes the button and i
 ### Links
 
 Each row can carry links that open its path in other tools: a Prometheus query, a Grafana dashboard, a runbook, a log
-search. Write each as a URL template in `proxy.dashboard.links`, and each row fills in its own path's values. With any
+search. Write each as a URL template in `proxy.dashboard.links`, and each row fills in its path's values. With any
 link configured, the table ends with a **Links** column naming each row's links, or showing their tools' icons; each
 opens in a new tab.
 
@@ -380,7 +380,7 @@ proxy {
 
 Being a list, `proxy.dashboard.links` must be set in a config file rather than with `-D`.
 
-A link with an `icon` shows its tool's icon, in the tool's own color, in place of its name. Hovering over the icon
+A link with an `icon` shows its tool's icon, in the tool's color, in place of its name. Hovering over the icon
 shows a tooltip such as *Open in Grafana*, and a screen reader says the name. The dashboard has two, `prometheus` and
 `grafana`, matched ignoring case; leave `icon` out, or empty, to show the name. The proxy serves the icons itself, so
 the dashboard still needs no access to the internet. The icons are from [Simple Icons](https://simpleicons.org) (CC0);
@@ -397,7 +397,7 @@ A template can use:
 
 The proxy can't build a Prometheus link on its own. Service discovery gives every path the same target, the proxy's
 scrape address, and Prometheus drops `__metrics_path__` once relabeling is done. So what tells one path's series from
-another's is up to your deployment. It's usually a label the agent registers the path with, such as a job of its own,
+another's is up to your deployment. It's usually a label the agent registers the path with, such as a separate job,
 which is what `{label.job}` reads. To identify series by path instead, keep the path as a label when Prometheus
 relabels the proxy's targets:
 
@@ -420,7 +420,7 @@ with no prefix a link can query `up{path="/{path}"}`, written into the URL as
 - **Paths whose agent has gone** keep no labels, so they keep only the links that use no `{label.…}`. They keep
   their identity, so an `{identity}` link still works on them.
 - **Values are encoded.** Each value is percent-encoded as a URL component, so a label can't add a path, query, or
-  fragment of its own, and a slash in a path becomes `%2F`. Write the rest of the template already encoded: PromQL's
+  fragment, and a slash in a path becomes `%2F`. Write the rest of the template already encoded: PromQL's
   braces and quotes as `%7B`, `%7D`, and `%22`, as above. A label reads as the agent registered it, including one
   [service discovery](service-discovery.md#labels) keeps out, such as a job with `reserveJobAndInstanceLabels` on.
 - **Checked at startup.** A link needs a name and an absolute `http` or `https` URL, and may use only the placeholders
@@ -480,7 +480,7 @@ A burst of like events from one agent within five seconds is one row, counted (`
 three paths. So an agent registering two thousand paths takes one row rather than the whole feed. A path the burst
 repeats, such as Scrape now clicked again on one path, is named and counted once. A rejection appears the first time the
 agent is told it, not on each retry. Bad tokens from one host within a minute are counted on one row. At most ten hosts
-a minute get a row of their own, and the rest of that minute's are counted on one, so a flood from many addresses can't
+a minute each get a row, and the rest of that minute's are counted on one, so a flood from many addresses can't
 push everything else out of the feed. A connect or a path change appears at once; a refusal or a bad token, which
 changes nothing else on the page, by the next refresh. The table is sent to your page again only when the feed has
 changed, or your search has, so a row you are reading or selecting isn't replaced on every refresh.

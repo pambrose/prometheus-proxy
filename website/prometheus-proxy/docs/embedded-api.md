@@ -65,21 +65,21 @@ returns the builder, whose methods chain and end with `build()`. A method called
 | `proxy(endpoints…)`                                                | `agent.proxy.endpoints`                             | The proxy's agent port, as `host` or `host:port` (the port defaults to 50051), or several, in the order the agent fails over through them |
 | `token(token)`                                                     | `agent.agentToken`                                  | The token the agent presents to the proxy                                                                                                 |
 | `trustCertificatePem(pem, authority)`                              | `agent.tls.trustCertCollectionPem`, `agent.tls.overrideAuthority` | The certificate the agent trusts the proxy's by, as PEM or its base64, which turns TLS on, and, optionally, the name the proxy's certificate was issued to |
-| `clientCertificatePem(certChainPem, privateKeyPem)`                | `agent.tls.certChainPem`, `agent.tls.privateKeyPem` | The agent's own certificate chain and key, as PEM or its base64, for a proxy that requires mutual TLS                                     |
+| `clientCertificatePem(certChainPem, privateKeyPem)`                | `agent.tls.certChainPem`, `agent.tls.privateKeyPem` | The agent's certificate chain and key, as PEM or its base64, for a proxy that requires mutual TLS                                         |
 | `fromEnvironment()`                                                | `proxy`, `token`, `trustCertificatePem`'s           | Since 4.7.0, set them from `PROMETHEUS_PROXY`, `PROMETHEUS_AGENT_TOKEN`, `PROMETHEUS_PROXY_CERT`, and `PROMETHEUS_PROXY_AUTHORITY`, those set ([Settings From the Environment](embedded-agent.md#settings-from-the-environment)) |
 | `consolidated(consolidated)`                                       | `agent.consolidated`                                | Register the agent's paths in consolidated mode; `consolidated()` alone turns it on                                                       |
 | `agentMetrics(port)`                                               | `agent.metrics.enabled`, `agent.metrics.port`       | Turn on the agent's own metrics endpoint, which is off unless asked for                                                                   |
 | `agentMetricsAt(path, labels)`                                     | `agent.metrics.proxyPath`, `agent.metrics.proxyPathLabels` | Since 4.7.0, serve the agent's own metrics at `path`, read in-process, with no port ([Agent's Metrics](embedded-agent.md#the-agents-own-metrics)); `labels` is optional |
-| `dashboard(port, host)`                                            | `agent.dashboard.enabled`, `agent.dashboard.port`, `agent.dashboard.host` | Since 4.7.0, turn on the agent's direct [dashboard](agent-dashboard.md), on a port of its own, which is off unless asked for; `host`, such as `127.0.0.1`, is optional |
+| `dashboard(port, host)`                                            | `agent.dashboard.enabled`, `agent.dashboard.port`, `agent.dashboard.host` | Since 4.7.0, turn on the agent's direct [dashboard](agent-dashboard.md), on a separate port, which is off unless asked for; `host`, such as `127.0.0.1`, is optional   |
 | `dashboardLogin(password, username)`                               | `agent.dashboard.password`, `agent.dashboard.username` | Since 4.7.0, require a login to the agent's direct dashboard; `username` defaults to `admin`                                           |
 | `scrapeSelf(path, port, username, password, metricsPath, labels)` | `agent.pathConfigs`                                 | Scrape the app at `http://127.0.0.1:<port>/<metricsPath>` (default `metrics`) and serve it at `path`; the rest are optional               |
-| `path(path, url, username, password, labels)`                      | `agent.pathConfigs`                                 | Scrape any target at `url` and serve it at `path`; the rest are optional, and the URL then carries no credentials of its own              |
+| `path(path, url, username, password, labels)`                      | `agent.pathConfigs`                                 | Scrape any target at `url` and serve it at `path`; the rest are optional, and the URL then carries no credentials                         |
 | `source(path, registry)`, `source(path, labels, registry)`         | none: it's code                                     | Since 4.7.0, serve the `PrometheusRegistry` at `path`, read in-process ([Metrics Served In-Process](embedded-agent.md#metrics-served-in-process)), with the path's labels or none |
 | `source(path, source)`, `source(path, labels, source)`             | none: it's code                                     | Since 4.7.0, serve what the `MetricsSource` writes at `path`, read in-process, with the path's labels or none                            |
 | `setting(key, value)`                                              | the key, under `agent`                              | Any other setting, such as `http.clientTimeoutSecs`; it takes precedence over a method that sets the same key                             |
 | `onFailure(handler)`                                               | none: it's code                                     | Since 4.8.0, add a handler `startIfConfigured()` tells of a start that fails, with why and what was thrown ([Starting Where There's a Proxy](embedded-agent.md#starting-where-theres-a-proxy)) |
-| `reportFailure(cause)`                                             | none: it's an action                                | Since 4.8.0, log a failure that came while the settings were being made, before the agent could start, and tell the `onFailure` handlers, as a failed start does, for a host that makes the settings from its own configuration ([Starting Where There's a Proxy](embedded-agent.md#starting-where-theres-a-proxy)) |
-| `stopTimeout(timeout)`                                             | none: it's the handle's                             | Since 4.8.0, how long the handle's `shutdown()` waits for the agent to stop, more than zero, or `Duration.INFINITE` for as long as it takes; `null`, the default, leaves the wait to the agent's own stop, 30 seconds ([`EmbeddedAgentInfo`](#embeddedagentinfo)) |
+| `reportFailure(cause)`                                             | none: it's an action                                | Since 4.8.0, log a failure that came while the settings were being made, before the agent could start, and tell the `onFailure` handlers, as a failed start does, for a host that makes the settings from its configuration ([Starting Where There's a Proxy](embedded-agent.md#starting-where-theres-a-proxy))     |
+| `stopTimeout(timeout)`                                             | none: it's the handle's                             | Since 4.8.0, how long the handle's `shutdown()` waits for the agent to stop, more than zero, or `Duration.INFINITE` for as long as it takes; `null`, the default, leaves the wait to the agent's stop, 30 seconds ([`EmbeddedAgentInfo`](#embeddedagentinfo))     |
 
 In `embeddedAgent { }`, `name`, `proxy`, `token`, `consolidated`, `agentMetricsPort`, `dashboardPort`, and `stopTimeout`
 are properties too, so `name = "my-app"` does what `name("my-app")` does; `proxy` takes several endpoints separated by
@@ -122,32 +122,32 @@ The handle `startAsyncAgent()` and `EmbeddedAgentConfig.start()` return.
 | `close()`       | `Unit`    | Since 4.7.0, does what `shutdown()` does: the handle is `AutoCloseable`, for Kotlin's `use` and Java's try-with-resources                         |
 
 `isConnected` is false before the agent's first connection, while it reconnects after losing one, and once it has
-stopped. A host's health check can report it, though without failing the app's own health: a lost proxy shouldn't
+stopped. A host's health check can report it, though without failing the app's health: a lost proxy shouldn't
 take the app down.
 
-Call `shutdown()` wherever your application stops its own services, or from a shutdown hook of its own. It closes the
+Call `shutdown()` wherever your application stops its services, or from a shutdown hook it adds. It closes the
 connection to the proxy, drains the scrapes in flight, and releases its admin, metrics, and dashboard ports, so the
 agent's connection and background work don't outlive your application. It waits up to the builder's `stopTimeout` (since
-4.8.0): once that's up, `shutdown()` returns, with a warning in the log, and the agent goes on stopping on a daemon
-thread of its own, so your application's shutdown fits the window its platform gives it, such as the 30 seconds
+4.8.0): once that's up, `shutdown()` returns, with a warning in the log, and the agent goes on stopping on a separate
+daemon thread, so your application's shutdown fits the window its platform gives it, such as the 30 seconds
 Kubernetes gives a pod, or Cloud Run's 10. A stop that fails within it throws. Without a `stopTimeout`, it waits 30
 seconds at most, then throws an `IllegalStateException`, whose cause is a `java.util.concurrent.TimeoutException`, and
 the agent goes on stopping. An interrupt ends neither wait. Since 4.7.0, the agent registers no JVM shutdown hook, so it stops when your application stops it,
-after the work that needs it, not at the same time as your application's own hooks; the [Ktor Plugin](ktor-plugin.md)
+after the work that needs it, not at the same time as your application's hooks; the [Ktor Plugin](ktor-plugin.md)
 and the [Spring Boot Starter](spring-boot-starter.md) stop it with the app.
 
 ??? note "Through 4.7.0"
 
     Without a `stopTimeout`, `shutdown()` threw the `TimeoutException` itself, which Java code couldn't catch.
 
-Since 4.7.0, too, the agent runs on a daemon thread, so it doesn't keep the JVM running: your application's own threads
+Since 4.7.0, too, the agent runs on a daemon thread, so it doesn't keep the JVM running: your application's threads
 do. An application that fails after starting the agent, without stopping it, still exits. So does a program whose
 `main()` starts the agent and returns, at once, ending the agent without draining its scrapes: keep `main()` running
 for as long as the agent is needed, as `startIfConfigured().use { worker.run() }` does. With its admin or metrics port
 on, the agent also runs those ports' servers, whose threads do keep the JVM running until the agent stops.
 
 On SIGTERM, the JVM runs its shutdown hooks and exits without returning from `main()`. So a program that runs until
-it's stopped, as a queue consumer does, adds a hook of its own that ends its work and waits for `main()` to return, by
+it's stopped, as a queue consumer does, adds a hook that ends its work and waits for `main()` to return, by
 which time `use` has stopped the agent, as the [Plain Kotlin Demo](plain-kotlin-demo.md)'s ovens do. The hook waits 25
 seconds at most, so the JVM still exits on its own within the 30 seconds Kubernetes gives a pod to stop, and the agent's
 `stopTimeout` of 20 seconds keeps its stop inside the hook's wait:
@@ -172,7 +172,7 @@ hooks, and this one waits for `main()`, so the JVM hangs until the hook gives up
 ## `Agent.startSyncAgent()`
 
 Starts an agent from command-line arguments, as the standalone agent's `main()` does, and returns once the agent is
-running. It returns no handle: the agent runs on its own non-daemon thread, so a JVM whose `main()` calls this keeps
+running. It returns no handle: the agent runs on a non-daemon thread, so a JVM whose `main()` calls this keeps
 running until the agent stops. Use `startAsyncAgent()` to embed an agent you stop yourself.
 
 | Parameter             | Type            | Description                                                                                                                                  |

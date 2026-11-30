@@ -60,7 +60,7 @@ ZIPKIN_URL="http://localhost:${NETWORK_DEMO_ZIPKIN_PORT:-9511}"
 PROXY_URL="http://localhost:${NETWORK_DEMO_PROXY_PORT:-8180}"
 # The standby's screens page, which holds every screen above in one browser tab (proxy-standby.conf's screens): the
 # standby's rather than the primary's, since part 4 stops the primary and no part stops the standby. The tour links
-# into it: ${SCREENS_URL}#<screen>, #<screen>/<view>, or #<screen>+<screen> for two side by side; the standby's own
+# into it: ${SCREENS_URL}#<screen>, #<screen>/<view>, or #<screen>+<screen> for two side by side; the standby's
 # dashboard is #proxy, and the primary's #primary.
 SCREENS_URL="http://localhost:${NETWORK_DEMO_STANDBY_DASHBOARD_PORT:-8195}/screens"
 # The standby's dashboard port's root, which leads to the screens page: the short address make up prints.
@@ -171,7 +171,7 @@ reset_link() {
 }
 
 # A link's listen address and upstream, as config/toxiproxy.json gives them to the wan service when it starts:
-# link_config <link>. The file gives each key on a line of its own, so awk splits each line at its quotes, and prints
+# link_config <link>. The file gives each key on a separate line, so awk splits each line at its quotes, and prints
 # the link's two when its object closes.
 link_config() {
   awk -F'"' -v link="$1" '
@@ -358,7 +358,7 @@ start_demo() {
     "$MAKE" --no-print-directory -C "$REPO_DIR" jars
     "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
   fi
-  # Compose recreates a container when its own config changes, not when a file it mounts does, and neither Prometheus
+  # Compose recreates a container when its config changes, not when a file it mounts does, and neither Prometheus
   # nor Grafana reliably notices a changed file on its own. Reload Prometheus's config and rules (SIGHUP), and restart
   # Grafana for its dashboard, so a demo started from an older checkout runs this one's.
   "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
@@ -512,8 +512,8 @@ cmd_tour() {
       "agent-branch's and leave agent-hq's alone, so agent-hq is the steady reference."
     instruct "Open the standby proxy's screens page: $SCREENS_URL" \
       "This is the standby proxy's screens page, one browser tab that holds every screen in the demo: the standby's" \
-      "own dashboard, the primary's, each agent's direct agent dashboard, which the agent serves on a port of its" \
-      "own, Prometheus, Grafana, and Zipkin. The standby serves it because part 4 stops the primary, and no part of" \
+      "dashboard, the primary's, each agent's direct agent dashboard, which the agent serves on a separate port," \
+      "Prometheus, Grafana, and Zipkin. The standby serves it because part 4 stops the primary, and no part of" \
       "the tour stops the standby, so the page stays up through it. An agent also gets a relayed agent dashboard, a" \
       "tab marked with a signal, which the standby shows through the agent's connection once the agent connects to" \
       "it, as part 4's failover has it do. The steps from here link into this page, so keep it open, and each link" \
@@ -524,7 +524,7 @@ cmd_tour() {
     instruct "Open the standby proxy's dashboard, the page's first tab: ${SCREENS_URL}#proxy" \
       "It has no agents. The standby serves nothing until an agent can't reach the primary."
     instruct "Open agent-branch's direct dashboard: ${SCREENS_URL}#agent-branch" \
-      "Each agent serves a dashboard of its own, from behind the firewall, showing what only the agent can see. The" \
+      "Each agent serves a dashboard from behind the firewall, showing what only the agent can see. The" \
       "Paths view lists agent-branch's three paths, each registered with the proxy, with a green light and its last" \
       "scrapes under its URL. Click the Connection tab: agent-branch is connected through branch-to-proxy:50053, and" \
       "under Proxy endpoints its two links are listed in failover order, the one in use tagged 'in use'. The later" \
@@ -656,7 +656,7 @@ main() {
       point "agent-branch's direct dashboard shows the other side. On its Paths view every path's last scrape is a" \
         "success, fetched from its target in a fraction of a second: the targets are fine, and the time goes on the" \
         "link. Open it at ${SCREENS_URL}#agent-branch"
-      point "agent-hq, on its own links, is untouched."
+      point "agent-hq, on separate links, is untouched."
       follow_up "Next, run" "$0 filter"
       follow_up "To remove the limit, run" "$0 heal"
     else
@@ -732,7 +732,7 @@ main() {
         "${SCREENS_URL}#agent-branch/connection"
       point "Its Activity view lists what the agent went through, newest first: disconnected, connect failed on" \
         "branch-to-proxy, failed over from branch-to-proxy to branch-to-standby, connected, and registered, one line" \
-        "for its three paths. agent-hq's direct dashboard shows the same for its own links:" \
+        "for its three paths. agent-hq's direct dashboard shows the same for its links:" \
         "${SCREENS_URL}#agent-hq/activity"
       point "In Grafana, every service is up again on 'Target health' within about 15 seconds, scraped through the" \
         "standby, and 'Connected agents, by proxy' moves to the standby. Only prometheus-proxy, the primary's own" \
@@ -789,7 +789,7 @@ main() {
     "${COMPOSE[@]}" start "$proxy"
     bold "$proxy started"
     how_it_works "This runs docker compose start $proxy. Starting a proxy draws no agent to it: an agent changes" \
-      "proxies only when its own connection drops."
+      "proxies only when its connection drops."
     watch_for
     if [[ "$proxy" == proxy ]]; then
       point "The primary is back, but the agents stay on the standby: an agent goes back to the head of its list" \
@@ -813,7 +813,7 @@ main() {
     how_it_works "Each agent reaches each proxy only through a link of Toxiproxy, the wan service, which relays the" \
       "connection and can be told to misbehave. This adds four toxics to $link, $agent's link to the primary. Two" \
       "timeout toxics with a timeout of 0 drop all data both ways without closing the connection, and two slow_close" \
-      "toxics hold any close for an hour, the agent's own included. To both ends the connection stays open but" \
+      "toxics hold any close for an hour, the agent's included. To both ends the connection stays open but" \
       "silent, as when a firewall drops a connection without telling either side, so only timeouts can find it: the" \
       "agent's heartbeat and connect deadlines, and the proxy's eviction of an agent it hasn't heard from in" \
       "proxy.internal.maxAgentInactivitySecs, which the demo sets to 30 seconds from its default of 60:" \
@@ -867,7 +867,7 @@ main() {
       "Activity view shows each drop as disconnected, then connected and registered:" \
       "$(agent_dashboard "$agent")/activity"
     point "Every proxy and agent reports a span to Zipkin for each gRPC call between them but heartbeats and the" \
-      "stream of path notices, under its own service name. To see $agent's reconnects, open Zipkin's search for" \
+      "stream of path notices, under its service name. To see $agent's reconnects, open Zipkin's search for" \
       "serviceName = $agent and spanName = proxyservice/connectagent, which this link fills in, and click Run Query:" \
       "${SCREENS_URL}#zipkin/zipkin/?serviceName=$agent&spanName=proxyservice%2Fconnectagent"
     point "Each reconnect is a connectagent trace, followed by registeragent and a registerpath for each path." \
@@ -890,7 +890,7 @@ main() {
     point "Their paths leave the proxies' /discovery, so within about 15 seconds their targets vanish from" \
       "Prometheus rather than staying red: on Grafana's 'Target health' their rows go red for a scrape or two, then" \
       "stop."
-    point "Prometheus scrapes the proxies directly, on its own side of the WAN, so it still sees them. The 'Agents'" \
+    point "Prometheus scrapes the proxies directly, on its side of the WAN, so it still sees them. The 'Agents'" \
       "stat reads 0, and at about 20 seconds NetworkNoAgentsConnected fires. The alerting rules the project ships" \
       "have one like it for production, ProxyNoAgentsConnected, which waits 5 minutes:" \
       "https://prometheus-proxy.com/grafana/#alerting-rules"

@@ -117,7 +117,7 @@ The agent logs how it connected, each time it does:
 Connected to proxy at proxy.example.com:50051 using TLS (no mutual auth)
 ```
 
-With a certificate of its own, it says `using TLS with mutual auth`. `using plaintext` means it has no TLS settings,
+With a client certificate, it says `using TLS with mutual auth`. `using plaintext` means it has no TLS settings,
 and it can't connect to a proxy that serves TLS. The [proxy's](../web-dashboard.md#the-settings-layout) and the
 [agent's](../agent-dashboard.md#the-settings-view) dashboards show the same in their Settings views' TLS row.
 

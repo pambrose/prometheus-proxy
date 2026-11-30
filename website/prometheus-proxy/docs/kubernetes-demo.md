@@ -6,7 +6,7 @@ icon: lucide/boxes
 
 The [Basics Demo](basics-demo.md), the [Network Demo](network-demo.md), and the [nginx Demo](nginx-demo.md) show the
 proxy, its dashboard, and the link through the firewall. This fourth demo deploys the same proxy and agent the way a
-platform team would run them: on two [kind](https://kind.sigs.k8s.io/) clusters, with the project's own Helm charts, and
+platform team would run them: on two [kind](https://kind.sigs.k8s.io/) clusters, with the project's Helm charts, and
 Kubernetes doing the operating. It shows that the target cluster exposes nothing, how the agent's dashboard inside it
 reaches you all the same, relayed through the proxy and direct through `kubectl port-forward`, that annotating a Service
 is all it takes for Prometheus to scrape it, that Kubernetes replaces a lost agent by itself, what a change to the
@@ -71,7 +71,7 @@ issues](https://kind.sigs.k8s.io/docs/user/known-issues/).
 JDK. Until a release with everything the demo shows is on Docker Hub, it builds them from the checkout instead, which
 needs a JDK 17 or later, as `make up-local` always does.
 
-Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
+Clone the repository at the latest release, then run the demo's commands from its directory, where `make help` lists
 its targets:
 
 ```bash
@@ -86,11 +86,11 @@ The first `make up` pulls the kind node image, and each new cluster pulls its im
 the agent's and Python's, which takes a few minutes. After that, `make up` on running clusters takes under a minute.
 
 Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8294/>, one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, Prometheus, and a [relayed agent
+every screen in the demo, each in a separate tab: the proxy's dashboard, Prometheus, and a [relayed agent
 dashboard](screens-page.md#agent-screens), marked with a signal, which the proxy shows through the agent's connection,
 in a tab named for the agent's pod. `make open` opens it, and the tour's links open in it.
 
-Each screen also has an address of its own, which the table gives with the variable that moves its port:
+Each screen also has a separate address, which the table gives with the variable that moves its port:
 
 | What | URL | Port variable |
 |---|---|---|
@@ -169,7 +169,7 @@ from the `agent-targets` ConfigMap, which it re-reads every 5 seconds, its dashb
 ```
 
 On a cloud cluster, the proxy's `agentService` is a LoadBalancer, the chart's default, the agent's `proxy.hostname` is
-its address, the certificates in the two `tls.secretName` Secrets come from your own CA or from cert-manager, and the
+its address, the certificates in the two `tls.secretName` Secrets come from your CA or from cert-manager, and the
 proxy's dashboard requires a login, its password in a Secret (`dashboard.login.existingSecret`).
 [Kubernetes](kubernetes.md) covers each.
 
@@ -183,7 +183,7 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 | 2. [Relayed and direct agent dashboards](#the-agents-own-dashboard-reached-with-kubectl-port-forward) | The agent's dashboard relayed through the proxy and direct through `kubectl port-forward`, and Scrape now against cluster-local URLs | The agent's view, reached without exposing anything new |
 | 3. [Annotate a Service, and Prometheus scrapes it](#annotate-a-service-and-prometheus-scrapes-it) | An annotated Service is scraped within seconds, and leaves when the annotation does, with no restart | A team adds monitoring with one annotation |
 | 4. [Kubernetes replaces a deleted agent pod](#kubernetes-replaces-a-deleted-agent-pod-in-about-a-second) | A deleted agent pod is replaced, and the new one registers every path again | The Deployment heals a lost agent by itself, at the cost of a scrape |
-| 5. [A config change and a targets change](#a-config-change-restarts-the-agent-a-targets-change-doesnt) | A change to the agent's main config replaces its pod, where part 3's change of targets didn't | Why the chart keeps targets in a ConfigMap of their own |
+| 5. [A config change and a targets change](#a-config-change-restarts-the-agent-a-targets-change-doesnt) | A change to the agent's main config replaces its pod, where part 3's change of targets didn't | Why the chart keeps targets in a separate ConfigMap |
 | 6. [Mutual TLS refuses an agent without a certificate](#mutual-tls-refuses-an-agent-without-a-certificate) | An agent with the token but no client certificate is refused during the TLS handshake | The token crosses only inside TLS, and isn't enough on its own |
 
 ## Scenarios
@@ -241,7 +241,7 @@ and the three services, discovered, with the cluster-local URLs the agent scrape
 fetch its target at once, from inside the target cluster, the only place its address resolves. The Connection view
 shows, under Discovery, the file the chart mounts from the targets ConfigMap, read every 5 seconds.
 
-The agent also serves a direct agent dashboard, on its own port, which the chart's notes tell an operator to reach with
+The agent also serves a direct agent dashboard, on its port, which the chart's notes tell an operator to reach with
 `kubectl port-forward`:
 
 ```bash
@@ -260,8 +260,8 @@ Every agent's dashboard has the same views, relayed or direct. The [Ktor Demo](k
 walks through them, and the [Basics Demo](basics-demo.md#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy)
 shows how they read when the proxy goes away.
 
-The agent keeps its Activity view's list in memory, so each pod starts its own, in a relayed agent dashboard of its own
-on the screens page. A port-forward reaches one pod, so once the agent's pod is replaced, as in the scenarios below that
+The agent keeps its Activity view's list in memory, so each pod starts a new list, in a new relayed agent dashboard on
+the screens page. A port-forward reaches one pod, so once the agent's pod is replaced, as in the scenarios below that
 delete the pod or change its config, it fails at the next request: run `./demo.sh agent-dashboard` again to reach the
 new one.
 
@@ -293,7 +293,7 @@ targets, where the path reaches one, then the other: <http://localhost:8294/scre
 On a production kubelet, the delay is mostly the kubelet's. It copies a changed ConfigMap into the pods that mount it on
 its periodic sync, every `syncFrequency`, which is a minute by default; the demo's target cluster lowers it to 5
 seconds. With the default, which the demo's monitoring cluster keeps, the same change took 63 to 74 seconds to reach a
-pod; with 5 seconds, 1 to 7. The agent's own re-read, `agent.discovery.reconcileIntervalSecs`, comes on top, so in the
+pod; with 5 seconds, 1 to 7. The agent's re-read, `agent.discovery.reconcileIntervalSecs`, comes on top, so in the
 demo the two take about as long as each other. `./demo.sh remove-service` removes the annotation, and the path leaves
 `/discovery` within about 10 seconds, again without a restart. On the agent's dashboard, `search_metrics` joined the
 Paths view as discovered and registered, and left it again, each with a line in its Activity view. Prometheus's last
@@ -318,7 +318,7 @@ prometheus-agent-8588c987c9-llglr is on the dashboard with its paths, 2s after
 ```
 
 The Deployment starts a new pod at once. Its agent connects out to the proxy and registers every path again, under its
-own pod's name, about 1.3 seconds after the delete, and scrapes through the proxy fail for about a second meanwhile: a
+pod's name, about 1.3 seconds after the delete, and scrapes through the proxy fail for about a second meanwhile: a
 Prometheus scrape that lands in it fails, and the next succeeds. Nobody touched the agent. In Prometheus, each target's
 `agent` label is the pod's name, so the new pod's scrapes start new series, as a `pod` label's would.
 
@@ -328,9 +328,9 @@ Prometheus scrape that lands in it fails, and the next succeeds. Nobody touched 
   <figcaption>The Activity view, newest first: the new pod's agent arriving with every path, the old one leaving, and below, the search service's path coming and going</figcaption>
 </figure>
 
-On the screens page, the old pod's agent's tab turns red, keeping its last state, and the new pod's agent gets a tab of
-its own, named for its pod. Its Activity view lists only its own start, where the proxy's saw both pods: shift-click the
-new pod's tab to put it beside the proxy's Activity view, <http://localhost:8294/screens#proxy/activity>. A port-forward
+On the screens page, the old pod's agent's tab turns red, keeping its last state, and the new pod's agent gets a new
+tab, named for its pod. Its Activity view lists only its start, where the proxy's saw both pods: shift-click the new
+pod's tab to put it beside the proxy's Activity view, <http://localhost:8294/screens#proxy/activity>. A port-forward
 from `./demo.sh agent-dashboard` reached the old pod, so it fails at the next request: run it again to reach the new
 one.
 
@@ -352,7 +352,7 @@ The change turns on the agent's JVM metrics. The chart renders the agent's confi
 with its checksum, so the upgrade replaces the pod, and the chart's `strategy: Recreate` stops the old one before
 starting the new, since both would register the same paths. That's a gap: scrapes through the proxy fail for about
 1.3 seconds, which the script gives to the nearest second. Compare the annotated Service above, where the targets
-changed and nothing restarted. That's why the agent chart keeps the targets in a ConfigMap of their own, which the
+changed and nothing restarted. That's why the agent chart keeps the targets in a separate ConfigMap, which the
 agent re-reads in place, apart from its main config, which only a restart applies. `./demo.sh restore-config` puts the
 original config back, with another replacement.
 
@@ -363,10 +363,10 @@ original config back, with another replacement.
 ./demo.sh agent-without-cert-stop
 ```
 
-The agent and the proxy authenticate each other with mutual TLS: each presents a certificate signed by the demo's CA,
-so the token crosses only inside TLS, and isn't enough on its own. `agent-without-cert` starts a Pod beside the agent's,
-with its image, its config, and its token, and only `ca.pem` from `agent-tls`: it trusts the proxy, but has no
-certificate of its own. The proxy's `tls.caFile` has it ask every agent for one, so it ends the handshake with a
+The agent and the proxy authenticate each other with mutual TLS: each presents a certificate signed by the demo's CA, so
+the token crosses only inside TLS, and isn't enough on its own. `agent-without-cert` starts a Pod beside the agent's,
+with its image, its config, and its token, and only `ca.pem` from `agent-tls`: it trusts the proxy, but has no client
+certificate. The proxy's `tls.caFile` has it ask every agent for one, so it ends the handshake with a
 `certificate_required` alert before it reads any gRPC call, the token's included:
 
 ``` { .text .pp-output title="./demo.sh agent-without-cert" }
@@ -423,8 +423,8 @@ come from your CA, or from cert-manager; [TLS Setup](security/tls.md#creating-ce
       flaky, or missing link does
     - [nginx Demo](nginx-demo.md): nginx between the agents and the proxy, its stream timeouts, its reloads, and TLS
       ended on one port
-    - [Ktor Demo](ktor-demo.md): a coffee shop, a Ktor app that runs the agent in its own JVM through the Ktor plugin
+    - [Ktor Demo](ktor-demo.md): a coffee shop, a Ktor app that runs the agent in-process through the Ktor plugin
     - [Spring Boot Demo](spring-boot-demo.md): a roastery, a Spring Boot app in Java whose agent the starter starts
       from properties
     - [Plain Kotlin Demo](plain-kotlin-demo.md): a bakery's ovens, workers with no framework or HTTP server, each
-      reading its own metrics in-process
+      reading its metrics in-process

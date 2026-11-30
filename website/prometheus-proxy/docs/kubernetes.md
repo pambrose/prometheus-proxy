@@ -62,7 +62,7 @@ proxy's gRPC endpoint — no inbound ports are exposed.
 
     The manifests below put the proxy in a `monitoring` namespace and the agent in `default`.
     Adjust the `namespace` fields and the in-cluster DNS names (e.g.
-    `prometheus-proxy.monitoring.svc.cluster.local`) to match your own layout.
+    `prometheus-proxy.monitoring.svc.cluster.local`) to match your layout.
 
 ## Installing with Helm
 
@@ -192,7 +192,7 @@ take up to a minute to propagate a `ConfigMap` change to the mounted volume — 
 Kubernetes's, and comes on top of the reconcile interval. A malformed or half-propagated file is
 skipped, keeping the last-known-good target set, so a bad edit never tears down working targets, even when the
 agent reconnects to the proxy while the file is still bad.
-Keep discovery targets in their **own** `ConfigMap`, separate from the agent's main config: whatever
+Keep discovery targets in a **separate** `ConfigMap` from the agent's main config: whatever
 automation writes the target list then can't touch ports, TLS, or the proxy address.
 
 ### Standalone Deployment
@@ -285,7 +285,7 @@ mount it into the proxy container:
 
 The environment variables point the proxy at the files under `/app/certs`.
 `TRUST_CERT_COLLECTION_FILE_PATH` turns on mutual TLS; leave it out for TLS without client certificates.
-The agent needs a `Secret` of its own, in its own namespace: the CA that signed the proxy's certificate,
+The agent needs a separate `Secret`, in its namespace: the CA that signed the proxy's certificate,
 plus a client certificate and key for mutual TLS, given in the same three variables. Each chart's `tls`
 values (`tls.secretName` and the file names in it) set this up from such a `Secret`. See
 [TLS Setup](security/tls.md) for the full configuration, including mutual authentication. The
@@ -332,6 +332,6 @@ which requires `ADMIN_ENABLED=true`. The manifests also set conservative CPU/mem
 
 - [Monitoring](monitoring.md)
 
-    Scrape the proxy's and agent's own operational metrics
+    Scrape the proxy's and agent's operational metrics
 
 </div>

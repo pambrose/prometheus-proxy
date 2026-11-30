@@ -4,11 +4,11 @@ icon: lucide/layout-grid
 
 # Screens Page { #screens }
 
-An operator works across several screens: the proxy's dashboard, each agent's dashboard, Prometheus, Grafana, and tools
-of their own. The screens page holds them all in one browser tab, at `/screens` on the
+An operator works across several screens: the proxy's dashboard, each agent's dashboard, Prometheus, Grafana, and other
+tools. The screens page holds them all in one browser tab, at `/screens` on the
 [proxy dashboard](web-dashboard.md)'s port, for example `http://proxy-host:8094/screens`. This page is for whoever sets
 the proxy up for a team: how to list the screens, link into the page, and show relayed agent dashboards, which come
-through the agents' own connections, when the agents are behind a firewall.
+through the agents' connections, when the agents are behind a firewall.
 
 ## Listing Screens
 
@@ -31,10 +31,10 @@ root needs no login: it only redirects, and the page asks for one.
 
 ## Tabs and Layouts
 
-The proxy's own dashboard always has the first tab, and each listed screen has a tab after it.
+The proxy's dashboard always has the first tab, and each listed screen has a tab after it.
 
 A tab's dot is green while its screen answers and red while it doesn't. The page checks every 5 seconds while it's
-visible, with a `HEAD` of the screen's `url` (of `/session` for the proxy's own tab). The proxy's dashboard and a direct
+visible, with a `HEAD` of the screen's `url` (of `/session` for the proxy's tab). The proxy's dashboard and a direct
 agent dashboard answer it with a 204 before any login, since it says only that they're up. A pane whose screen isn't
 answering says so, then reloads by itself once it answers again.
 
@@ -71,7 +71,7 @@ A link can say what the page shows, after its `#`:
 | `/screens#agent-east/connection` | One screen, at its `url` plus `/connection`, query string included, such as `#proxy/activity?q=agent-rogue` |
 | `/screens#proxy/paths+grafana` | Two screens side by side, left then right |
 
-A screen's id in a link is its name in lowercase, each run of other characters a `-`; the proxy's own is `proxy`. A
+A screen's id in a link is its name in lowercase, each run of other characters a `-`; the proxy's is `proxy`. A
 [relayed agent dashboard](#agent-screens)'s tab answers to its agent's name the same way, so
 `/screens#coffee-shop-1-0` opens `coffee-shop-1.0`'s, unless a listed screen has that id.
 
@@ -94,7 +94,7 @@ looks empty; use **Open in a tab** for it.
 | Grafana | only once `allow_embedding` is on, with `GF_SECURITY_ALLOW_EMBEDDING=true` in its environment |
 
 The page is behind the dashboard's [login](web-dashboard.md#login), and signing in from a link into it returns to the
-screen and view the link named. Each screen keeps its own login, which it shows in its frame the first time. A login
+screen and view the link named. Each screen keeps its login, which it shows in its frame the first time. A login
 inside a frame works only when the screen is on the same site as the page, a scheme and a registered domain, since the
 dashboards' session cookies and Grafana's are `SameSite=Lax`. Otherwise, sign in with **Open in a tab**. For one login
 across every screen, put single sign-on in front of them all, such as an authenticating reverse proxy on one domain.
@@ -111,7 +111,7 @@ The proxy refuses to start with:
   show anyone who can read the dashboard;
 - a `start` that doesn't begin with `/` or `?`;
 - more than 32 screens;
-- a `proxy.dashboard.path` of `/screens`, the page's own path, while the page is served.
+- a `proxy.dashboard.path` of `/screens`, the page's path, while the page is served.
 
 A `url` read from an unset variable, as `${?GRAFANA_URL}` is, is empty, and the proxy refuses it, naming the screen.
 The dashboard's **Settings** view lists each screen with its `url`, its query values masked, and where it starts.
@@ -130,7 +130,7 @@ The dashboard's **Settings** view lists each screen with its `url`, its query va
     address. To keep one agent off every proxy, set its `agent.dashboard.showOnProxy = false`. The proxy logs a warning
     at startup when `agentScreens` is on with no password.
 
-With `proxy.dashboard.agentScreens = true`, the proxy shows each connected agent's dashboard in a tab of its own,
+With `proxy.dashboard.agentScreens = true`, the proxy shows each connected agent's dashboard in a separate tab,
 through the agent's gRPC connection: a relayed agent dashboard. A direct agent dashboard needs a port the proxy's users
 can reach, which an agent behind a firewall doesn't offer. For a relayed one, the agent opens no port, and its direct
 dashboard need not be on. A direct agent dashboard still shows what a relayed one can't, as for an agent that can't
@@ -151,8 +151,8 @@ proxy.dashboard {
   agent is connected and its relay is up.
 - **A signal glyph** before the name, which says the tab is a relayed agent dashboard. It tells the tab from a listed
   screen, a direct agent dashboard listed by its URL included. Its tooltip and a screen reader say "through the proxy",
-  and each pane's picker lists such agents in a group of their own.
-- **The agent's own views**, Paths, Connection, Activity, and Settings, in the same panes and layouts as any screen,
+  and each pane's picker lists such agents in a separate group.
+- **The agent's views**, Paths, Connection, Activity, and Settings, in the same panes and layouts as any screen,
   and its Scrape now while both the agent's and the proxy's `scrapeNowEnabled` are on.
 - **The agent's state, not a second view of it.** The agent sends its state over the connection in batches when a
   page opens, and its changes after that.
@@ -162,7 +162,7 @@ the dashboard's login.
 
 ### Linking to an Agent's Tab
 
-A link names an agent's tab by the agent's name, as it names a listed screen by its own:
+A link names an agent's tab by the agent's name, as it names a listed screen by the screen's name:
 
 | Link | Opens |
 |---|---|
@@ -190,9 +190,9 @@ A link names an agent's tab by the agent's name, as it names a listed screen by 
   it. An agent that can't connect never gets a tab. Its direct agent dashboard shows why
   ([Agent Can't Connect to the Proxy](troubleshooting.md#agent-cant-connect-to-the-proxy)).
 - **A page already open keeps a gone agent's tab**, shown down, with the last state it showed, until the agent comes
-  back. A restarted agent is a new launch, which takes that tab over where it is, green again, its frame reloaded on
-  the new launch's page. A second agent of the same name that connects while the first is still connected gets a tab
-  of its own.
+  back. A restarted agent is a new launch, which takes that tab over where it is, green again, its frame reloaded on the
+  new launch's page. A second agent of the same name that connects while the first is still connected gets a separate
+  tab.
 
 ### What the Proxy Keeps
 

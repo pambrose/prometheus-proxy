@@ -41,8 +41,8 @@ On macOS or Linux, the demo needs [Docker](https://docs.docker.com/get-started/g
 shows is on Docker Hub, it builds them from the checkout instead, which needs a JDK 17 or later, as `make up-local`
 always does.
 
-Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
-its targets:
+Clone the repository at the latest release, then run the demo's commands from its directory, where `make help` lists its
+targets:
 
 ```bash
 git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
@@ -56,7 +56,7 @@ The first `make up` pulls the proxy, agent, Prometheus, Grafana, and Python imag
 that it starts in under a minute, and runs without a network connection.
 
 Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8094/>, one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, Prometheus, Grafana, and each agent's relayed
+every screen in the demo, each in a separate tab: the proxy's dashboard, Prometheus, Grafana, and each agent's relayed
 agent dashboard, marked with a signal, which the proxy shows through the agent's connection ([relayed agent
 dashboards](screens-page.md#agent-screens)), so the browser needs no way through the firewall. `make open` opens it. A
 link can name what the page shows, as the tour's links do:
@@ -69,7 +69,7 @@ Grafana.
   <figcaption>The screens page in Split, the proxy's failing paths beside Grafana during an outage</figcaption>
 </figure>
 
-Each screen also has an address of its own, which the table gives with the variable that moves its port:
+Each screen also has a separate address, which the table gives with the variable that moves its port:
 
 | What | URL | Port variable |
 |---|---|---|
@@ -89,7 +89,7 @@ If a port is already taken, set its variable from the table for `make up`, for e
 line there to go back to the default. The screens page follows a moved port, while the proxy dashboard's links into
 Prometheus and Grafana keep the default ports (`config/proxy.conf`).
 
-Every port binds to `127.0.0.1` only. The dashboards run without a login, but for the proxy's in [its own
+Every port binds to `127.0.0.1` only. The dashboards run without a login, but for the proxy's in [the login
 scenario](#a-login-for-the-dashboard), and Grafana uses its default admin password, so this setup is for a laptop, not
 for anything shared.
 
@@ -114,13 +114,13 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 |---|---|---|
 | 1. How Prometheus scrapes services behind a firewall | Agents dial out to the proxy over gRPC, and Prometheus scrapes the proxy as if it were each service | A firewall that allows no inbound connections stays closed |
 | 2. [Agents, paths, and live scrapes on the proxy dashboard](#the-dashboard) | Every agent, the paths it registered, and each scrape as it happens, the proxy's own metrics included | One place to see who's connected and what's flowing, without reading logs |
-| 3. Target health and business metrics in Grafana | Target health, scrape outcomes, and the services' own metrics, which Prometheus finds through the proxy's discovery | Metrics arrive unchanged, and adding a service never touches Prometheus's config |
-| 4. [An outage and a timeout](#one-service-fails-another-hangs-and-the-rest-keep-working) | A service that answers 500 and one that hangs, each reported on its own path while the rest keep answering | A failing target is named, and a hung one gets a timeout rather than stalling Prometheus |
+| 3. Target health and business metrics in Grafana | Target health, scrape outcomes, and the services' metrics, which Prometheus finds through the proxy's discovery | Metrics arrive unchanged, and adding a service never touches Prometheus's config |
+| 4. [An outage and a timeout](#one-service-fails-another-hangs-and-the-rest-keep-working) | A service that answers 500 and one that hangs, each reported on its path while the rest keep answering | A failing target is named, and a hung one gets a timeout rather than stalling Prometheus |
 | 5. [Two agents, one path](#a-second-agent-keeps-a-path-up-when-one-stops) | One agent of a consolidated pair stops, and the other keeps their path up | Consolidated mode gives a path redundancy |
 | 6. [New services, no restart](#new-services-appear-without-a-restart) | Services added to an agent's discovery file are scraped within seconds, and leave as cleanly | Services come and go with no restart and no change to Prometheus |
 | 7. [A silent agent is evicted](#the-proxy-evicts-an-agent-that-goes-silent) | A frozen agent keeps its connection but goes quiet; the proxy evicts it after 30 seconds | A hung agent is found, and doesn't hold its paths |
 | 8. [Per-team tokens](#per-team-tokens-restrict-which-paths-an-agent-can-register) | A contractor's agent is refused a path its identity doesn't allow, with the proxy's reason | One team's agent can't take over another team's metrics |
-| 9. [A refused path, a lost proxy](#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy) | The agent's own dashboard shows a refused path and a lost proxy, and Scrape now checks a target directly | When something's wrong, the agent's side says what, even while the proxy is down |
+| 9. [A refused path, a lost proxy](#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy) | The agent's dashboard shows a refused path and a lost proxy, and Scrape now checks a target directly | When something's wrong, the agent's side says what, even while the proxy is down |
 | 10. [A duplicate agent](#a-duplicate-agent-takes-over-the-paths-and-the-proxy-logs-the-fix) | A copy of an agent without consolidated mode takes its paths, the two settle, and the proxy logs the fix | A misdeployment is reported with its fix, not left to flap |
 | 11. [A login for the dashboard](#a-login-for-the-dashboard) | A dashboard password from the proxy's environment, with signing in and out | The dashboard can be locked without a password in a file |
 
@@ -153,16 +153,16 @@ The Paths view lists every path with the agent serving it, its target, and how i
 shows one of the west agents, followed by `+1`, since two agents serve it. The button after a path copies its URL on
 the proxy, the one to curl, and the one after a target copies the target's URL.
 
-### Each Agent's Own Dashboard
+### Each Agent's Dashboard { #each-agents-own-dashboard }
 
-The proxy's dashboard shows what reaches the proxy. Each agent in the demo also has its [own
-dashboard](agent-dashboard.md), two ways: a relayed agent dashboard, which the screens page shows through the proxy, in
-a tab that comes when the agent connects, and a direct agent dashboard, which the agent serves on a port of its own
-([Direct and Relayed Agent Dashboards](agent-dashboard.md#direct-and-relayed-agent-dashboards)). It shows what only the
-agent knows: every path it has, configured or discovered, with where it stands with the proxy and why; each path's
-recent scrapes as the agent made them, and a **Scrape now** that fetches a target from the agent; its connection to the
-proxy; and what has happened to it. [A scenario below](#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy)
-shows a refused path and a lost proxy on it.
+The proxy's dashboard shows what reaches the proxy. Each agent in the demo also has a [dashboard](agent-dashboard.md),
+reached two ways: a relayed agent dashboard, which the screens page shows through the proxy, in a tab that comes when
+the agent connects, and a direct agent dashboard, which the agent serves on a separate port ([Direct and Relayed Agent
+Dashboards](agent-dashboard.md#direct-and-relayed-agent-dashboards)). It shows what only the agent knows: every path it
+has, configured or discovered, with where it stands with the proxy and why; each path's recent scrapes as the agent made
+them, and a **Scrape now** that fetches a target from the agent; its connection to the proxy; and what has happened to
+it. [A scenario below](#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy) shows a refused path and a lost
+proxy on it.
 
 ## Scenarios
 
@@ -252,14 +252,14 @@ scrapes of both paths give up at its 4-second timeout, recorded as 499 (`client_
 </figure>
 
 Once the proxy evicts it, agent-west-2's own `/agent_west_2_metrics` stays in the Paths view marked `gone`, the status
-bar counts it as departed, and agent-west-1 carries `/shipping_metrics` alone, which now shows agent-west-1's own
-target. The Activity view lists the eviction as a problem, with how long the proxy waited and how many paths it
-released. `./demo.sh agent-thaw` unfreezes the agent, and it reconnects and registers again.
+bar counts it as departed, and agent-west-1 carries `/shipping_metrics` alone, which now shows agent-west-1's target.
+The Activity view lists the eviction as a problem, with how long the proxy waited and how many paths it released.
+`./demo.sh agent-thaw` unfreezes the agent, and it reconnects and registers again.
 
 ### Per-Team Tokens { #per-team-tokens-restrict-which-paths-an-agent-can-register }
 
-The proxy has [per-agent identities](security/index.md#per-agent-identities-and-path-authorization): each data
-center's agents connect with their own token, and an identity may register only the paths its patterns allow.
+The proxy has [per-agent identities](security/index.md#per-agent-identities-and-path-authorization): each data center's
+agents connect with a different token, and an identity may register only the paths its patterns allow.
 
 ```bash
 ./demo.sh rogue-agent     # a contractor's agent tries to register payments_metrics
@@ -287,7 +287,7 @@ The next scenario reads the same refusal on the contractor's agent's relayed das
 ### A Refused Path, a Lost Proxy { #an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy }
 
 The proxy's dashboard shows only what reaches the proxy. A path the proxy refused, or a proxy an agent can't reach,
-shows on the agent's side, on its [own dashboard](agent-dashboard.md). With the contractor's agent from the previous
+shows on the agent's side, on its [dashboard](agent-dashboard.md). With the contractor's agent from the previous
 scenario still running, open its relayed dashboard, <http://localhost:8094/screens#agent-rogue>, and select
 `/payments_metrics`:
 
@@ -397,8 +397,8 @@ over. `./demo.sh login-off` restarts the proxy without the password.
       ended on one port
     - [Kubernetes Demo](kubernetes-demo.md): the Helm charts on two kind clusters, with Kubernetes doing the operating
       and the target cluster exposing nothing
-    - [Ktor Demo](ktor-demo.md): a coffee shop, a Ktor app that runs the agent in its own JVM through the Ktor plugin
+    - [Ktor Demo](ktor-demo.md): a coffee shop, a Ktor app that runs the agent in its JVM through the Ktor plugin
     - [Spring Boot Demo](spring-boot-demo.md): a roastery, a Spring Boot app in Java whose agent the starter starts
       from properties
     - [Plain Kotlin Demo](plain-kotlin-demo.md): a bakery's ovens, workers with no framework or HTTP server, each
-      reading its own metrics in-process
+      reading its metrics in-process

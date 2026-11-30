@@ -67,8 +67,8 @@ On macOS or Linux, the demo needs [Docker](https://docs.docker.com/get-started/g
 release with everything the demo shows is on Docker Hub, it builds the proxy and agent-current's agent from the checkout
 instead, which needs a JDK 17 or later, as `make up-local` always does.
 
-Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
-its targets:
+Clone the repository at the latest release, then run the demo's commands from its directory, where `make help` lists its
+targets:
 
 ```bash
 git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
@@ -82,12 +82,12 @@ The first `make up` pulls the proxy, agent, nginx, Prometheus, and Python images
 it starts in under a minute, and runs without a network connection.
 
 Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8594/>, one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, the same dashboard through nginx, Prometheus,
+every screen in the demo, each in a separate tab: the proxy's dashboard, the same dashboard through nginx, Prometheus,
 and agent-current's relayed agent dashboard, marked with a signal, which the proxy shows through the agent's gRPC
 connection, and so through nginx ([relayed agent dashboards](screens-page.md#agent-screens)). `make open` opens it, and
 the tour's links open in it.
 
-Each screen also has an address of its own, which the table gives with the variable that moves its port:
+Each screen also has a separate address, which the table gives with the variable that moves its port:
 
 | What | URL | Port variable |
 |---|---|---|
@@ -123,7 +123,7 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 
 | Part | What it shows | Why it matters |
 |---|---|---|
-| 1. [Two agents through nginx, over TLS](#two-agents-reach-the-proxy-through-nginx-over-tls) | nginx ends the agents' TLS and passes their gRPC calls on; each agent has a token of its own | The usual way to put a service behind one TLS endpoint, and what nginx needs for it |
+| 1. [Two agents through nginx, over TLS](#two-agents-reach-the-proxy-through-nginx-over-tls) | nginx ends the agents' TLS and passes their gRPC calls on; each agent has a separate token | The usual way to put a service behind one TLS endpoint, and what nginx needs for it |
 | 2. [A 4.6.0 agent cut off every minute](#nginxs-stream-timeouts-cut-off-an-agent-from-460-every-minute) | An agent without stream keepalives is cut off every minute, beside one that has them; longer timeouts fix it | What you see behind nginx with a proxy or agent from 4.6.0 or earlier, and the fix short of upgrading |
 | 3. [A shorter timeout, and a reload](#a-shorter-stream-timeout-and-a-reload-that-doesnt-reach-connected-agents) | A timeout under the 30-second keepalive cuts agents off, and a reload doesn't reach connected ones | How to set `streamKeepAliveSecs` under a load balancer's idle timeout, and make a reload apply |
 | 4. [The dashboard behind nginx](#the-dashboard-behind-nginx) | A plain `proxy_pass` breaks the dashboard's live updates, and two settings fix it | What an nginx in front of the dashboard has to pass on |
@@ -148,7 +148,7 @@ which only nginx can reach.
 nginx relays each agent's calls over connections of its own, so the proxy can't watch an agent's connection, as its
 transport filter does, and both the proxy and the agents turn the filter off. The proxy then learns an agent has gone
 when the agent's stream of scrape requests ends, and ties each agent's calls to the identity its token names, so each
-agent has a token of its own.
+agent has a separate token.
 
 ```bash
 ./demo.sh nginx-log      # the last gRPC calls nginx passed to the proxy, by agent
@@ -272,12 +272,11 @@ it to proxy.dashboard.allowedOrigins if expected`. Passing the browser's `Host` 
 `proxy_set_header Host $http_host` (`$host` drops the port), or listing the address in
 `proxy.dashboard.allowedOrigins`, puts the page live.
 
-The same entrance passes the browser's address too, with
-`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`, which the dashboard reads only from nginx: the demo
-gives nginx a fixed address, `10.85.90.10`, and lists it in `proxy.dashboard.trustedProxies`. A scrape from the Paths
-view shows in the proxy's Activity view from `10.85.90.1`, the address a browser on this machine reaches the containers
-from, not from nginx's, so each user behind nginx has a limit on wrong logins of their own; see
-[Client Addresses](dashboard-exposure.md#client-addresses).
+The same entrance passes the browser's address too, with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`,
+which the dashboard reads only from nginx: the demo gives nginx a fixed address, `10.85.90.10`, and lists it in
+`proxy.dashboard.trustedProxies`. A scrape from the Paths view shows in the proxy's Activity view from `10.85.90.1`, the
+address a browser on this machine reaches the containers from, not from nginx's, so each user behind nginx has a
+separate limit on wrong logins; see [Client Addresses](dashboard-exposure.md#client-addresses).
 
 <figure markdown="span">
   ![The dashboard through nginx beside the one reached directly, both live](images/nginx-demo/dashboard-live.webp#only-dark){ loading=lazy }
@@ -321,8 +320,8 @@ from, not from nginx's, so each user behind nginx has a limit on wrong logins of
       flaky, or missing link does
     - [Kubernetes Demo](kubernetes-demo.md): the Helm charts on two kind clusters, with Kubernetes doing the operating
       and the target cluster exposing nothing
-    - [Ktor Demo](ktor-demo.md): a coffee shop, a Ktor app that runs the agent in its own JVM through the Ktor plugin
+    - [Ktor Demo](ktor-demo.md): a coffee shop, a Ktor app that runs the agent in its JVM through the Ktor plugin
     - [Spring Boot Demo](spring-boot-demo.md): a roastery, a Spring Boot app in Java whose agent the starter starts
       from properties
     - [Plain Kotlin Demo](plain-kotlin-demo.md): a bakery's ovens, workers with no framework or HTTP server, each
-      reading its own metrics in-process
+      reading its metrics in-process

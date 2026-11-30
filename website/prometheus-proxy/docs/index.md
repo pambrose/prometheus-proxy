@@ -101,7 +101,7 @@ its target URL, and how its recent scrapes went.
   no push gateway, no VPN. You point a scrape job at the proxy, and an inner Prometheus's `/federate` can be scraped
   the same way.
 - **One proxy for every team.** One proxy serves many agents, each with many paths.
-  [Per-agent identities](security/index.md#per-agent-identities-and-path-authorization) limit each team to its own
+  [Per-agent identities](security/index.md#per-agent-identities-and-path-authorization) limit each team to its
   paths, with optional TLS and mutual auth. A [live dashboard](web-dashboard.md) shows whose agent serves what.
 - **Targets change without restarts.** Agents reread a
   [watched file](configuration/agent.md#dynamic-target-discovery), so a generated target list for a changing fleet
@@ -135,7 +135,7 @@ its target URL, and how its recent scrapes went.
 
 - [Onboard a team](onboarding.md)
 
-    Give each team's agents an identity of their own, scoped to the paths they may register, so one proxy serves every
+    Give each team's agents a separate identity, scoped to the paths they may register, so one proxy serves every
     team.
 
 - [Fix a failing scrape](troubleshooting.md)

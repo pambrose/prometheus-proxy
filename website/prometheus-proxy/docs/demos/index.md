@@ -22,9 +22,9 @@ Xcode command-line tools (`xcode-select --install`) have `git` and `make`. Where
 
 | Demo                                          | What it shows                                                                                                    | Needs  |
 |:----------------------------------------------|:-----------------------------------------------------------------------------------------------------------------|:-------|
-| [Ktor Demo](../ktor-demo.md)                  | A coffee shop, a Ktor app that runs the agent in its own JVM through the [Ktor plugin](../ktor-plugin.md)         | Docker |
+| [Ktor Demo](../ktor-demo.md)                  | A coffee shop, a Ktor app that runs the agent in its JVM through the [Ktor plugin](../ktor-plugin.md)             | Docker |
 | [Spring Boot Demo](../spring-boot-demo.md)    | A roastery, a Spring Boot app in Java whose agent the [starter](../spring-boot-starter.md) starts from properties | Docker |
-| [Plain Kotlin Demo](../plain-kotlin-demo.md)  | A bakery's ovens, workers with no framework or HTTP server, each reading its own metrics in-process              | Docker |
+| [Plain Kotlin Demo](../plain-kotlin-demo.md)  | A bakery's ovens, workers with no framework or HTTP server, each reading its metrics in-process                  | Docker |
 
 ## Find a Demo by Feature
 

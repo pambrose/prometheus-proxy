@@ -21,8 +21,8 @@ MH=(helm --kube-context "kind-$MONITORING" --namespace monitoring)
 TH=(helm --kube-context "kind-$TARGET" --namespace monitoring)
 
 # The proxy and agent images up-local builds from this checkout's jars and loads into the clusters, the other demos'
-# tags, so they share the images. up instead installs the charts with their own images, pambrose/prometheus-{proxy,agent}
-# at the latest release, which each cluster pulls from Docker Hub.
+# tags, so they share the images. up instead installs the charts with the released images,
+# pambrose/prometheus-{proxy,agent} at the latest release, which each cluster pulls from Docker Hub.
 PROXY_IMAGE=prometheus-proxy-demo/proxy:local
 AGENT_IMAGE=prometheus-proxy-demo/agent:local
 RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
@@ -226,7 +226,7 @@ build_images() {
   # afterwards. One another demo still runs is in use, and stays.
   old_ids="$(docker image inspect -f '{{.Id}}' "$PROXY_IMAGE" "$AGENT_IMAGE" 2>/dev/null || true)"
   bold "Building $PROXY_IMAGE and $AGENT_IMAGE from the jars"
-  # --load, so the image lands in Docker's own store whichever builder is selected; kind loads it from there. Without
+  # --load, so the image lands in Docker's image store whichever builder is selected; kind loads it from there. Without
   # --provenance=false, the build's provenance attestation, which carries its time, gave the same jars a new image ID
   # on every build, so each `make up` loaded the images again and replaced the pods.
   local dockerfile image
@@ -618,7 +618,7 @@ cmd_up() {
   fi
   # A cluster that can't pull an image only says so as its pod waits, so check that both are there first. Docker Hub's
   # answer that it has no such image means the release isn't out yet, as from a version bump until its release; the
-  # images in this Docker don't count, since each cluster pulls its own.
+  # images in this Docker don't count, since each cluster pulls them from Docker Hub.
   for image in "${RELEASED_IMAGES[@]}"; do
     answer="$(docker manifest inspect "$image:$release" 2>&1 >/dev/null)" && continue
     if [[ "$answer" == *"no such manifest"* ]]; then
@@ -631,7 +631,7 @@ cmd_up() {
       "images from this checkout"
   done
   bold "Installing the demo with the proxy and agent of release $release, from Docker Hub"
-  # The charts' own images, at the release rather than the chart's appVersion, which is the same once it's bumped.
+  # The charts' images, at the release rather than the chart's appVersion, which is the same once it's bumped.
   PROXY_IMAGE_VALUES=(--set-string "image.tag=$release")
   AGENT_IMAGE_VALUES=(--set-string "image.tag=$release")
   start_demo
@@ -667,7 +667,7 @@ start_demo() {
     kind load docker-image "$AGENT_IMAGE" --name "$TARGET"
   fi
 
-  # Each cluster's own objects first: their namespaces hold the token's and the certificates' Secrets. Prometheus waits
+  # Each cluster's objects first: their namespaces hold the token's and the certificates' Secrets. Prometheus waits
   # for the ConfigMap install_monitoring creates a few seconds later; targets-sync's Deployment, whose ConfigMap comes
   # only after the proxy's install, is left to install_target.
   "${MK[@]}" apply -f "$DEMO_DIR/k8s/monitoring.yaml" >/dev/null
@@ -801,7 +801,7 @@ cmd_clusters() {
 
 # Deploys search, then creates its annotated Service once its pod is ready, as a team would deploy an app and then
 # expose it: the Service is what targets-sync acts on, and created with the pod still starting, its first scrapes
-# would time out. The Service has no labels of its own, so the first apply's selector leaves it out.
+# would time out. The Service has no labels, so the first apply's selector leaves it out.
 cmd_add_service() {
   local start deadline agent
   if "${TK[@]}" -n apps get service search >/dev/null 2>&1; then
@@ -828,7 +828,7 @@ cmd_add_service() {
     "targets ConfigMap, agent-targets. The kubelet copies a changed ConfigMap into the pods that mount it every" \
     "syncFrequency, a minute by default, which this demo lowers to 5 seconds. The agent re-reads the file every 5" \
     "seconds too, and registers each new path, so the two waits make the time above up to about 10 seconds. The" \
-    "website's Kubernetes page covers giving an agent its targets in a ConfigMap of their own:" \
+    "website's Kubernetes page covers giving an agent its targets in a separate ConfigMap:" \
     "https://prometheus-proxy.com/kubernetes/#updating-targets-without-restarting-the-agent"
   watch_for
   point "On the proxy dashboard's Paths view, search_metrics appears with source 'disc'. The agent's pod is the" \
@@ -888,13 +888,13 @@ cmd_delete_agent_pod() {
     "scrapes /orders_metrics through the proxy again and again, and times the gap above from the first scrape that" \
     "failed to the next that succeeded."
   watch_for
-  point "The new pod's agent connected out to the proxy and registered every path again, under its own pod's name," \
+  point "The new pod's agent connected out to the proxy and registered every path again, under its pod's name," \
     "and the old agent left the dashboard as it shut down."
   point "A Prometheus scrape that landed in the gap measured above failed, and the next one succeeded."
   point "In Prometheus, each target's agent label is the pod's name, so the new pod starts new series, as a pod" \
     "label would."
   point "On the screens page, the old pod's agent's tab turns red, keeping its last state, and the new pod's agent" \
-    "gets a tab of its own, named for its pod. Its Activity view starts with its own connect and registrations," \
+    "gets a new tab, named for its pod. Its Activity view starts with its connect and registrations," \
     "since each agent keeps its activity in memory, while the proxy dashboard's Activity view saw both pods:" \
     "$(agent_screen)/activity+proxy/activity"
   point "If $0 agent-dashboard was running, it fails at the next request, with error: lost connection to pod," \
@@ -921,7 +921,7 @@ cmd_change_config() {
       "80 within about 10 seconds, at Prometheus's next scrape of the new pod:" \
       "${SCREENS_URL}#prometheus/$JVM_SERIES_PATH"
     point "Compare part 3, where the targets changed and nothing restarted. That's why the agent chart keeps its" \
-      "targets in a ConfigMap of their own, which the agent re-reads in place."
+      "targets in a separate ConfigMap, which the agent re-reads in place."
     point "If $0 agent-dashboard was running, it fails at the next request, since it reached the old pod; run it" \
       "again. The new pod's dashboard is on too, since --reuse-values keeps the chart's dashboard.enabled from" \
       "values/agent.yaml."
@@ -1005,7 +1005,7 @@ refusal_lines() {
     sed -E -e 's/ \[Agent agent-without-cert\]$//' -e 's/^Caused by: [^:]*: /  Caused by: /'
 }
 
-# A second agent beside the real one, which trusts the proxy's certificate but has none of its own to show, so the
+# A second agent beside the real one, which trusts the proxy's certificate but has no client certificate to show, so the
 # proxy refuses its connection during the TLS handshake, before it reads any of the agent's calls or its token.
 cmd_agent_without_cert() {
   local container='{.spec.template.spec.containers[0]' image policy hostname deadline log
@@ -1036,7 +1036,7 @@ cmd_agent_without_cert() {
   refusal_lines <<<"$log"
   how_it_works "This applies a Pod, agent-without-cert, beside the agent's, with the agent's image and config, its" \
     "token from agent-token, and only ca.pem from agent-tls: the CA that signed the proxy's certificate, so the" \
-    "agent trusts the proxy, but not the agent's own certificate and key. The proxy chart's tls.caFile, in" \
+    "agent trusts the proxy, but not the agent's certificate and key. The proxy chart's tls.caFile, in" \
     "values/proxy.yaml, makes it ask every agent for a client certificate signed by that CA, and end the handshake" \
     "of one that has none, before it reads any gRPC call, so it never reads the token."
   watch_for
@@ -1144,8 +1144,8 @@ cmd_tour() {
     instruct "Open the proxy dashboard's Activity view: ${SCREENS_URL}#proxy/activity" \
       "It shows the old pod's paths leaving and the new pod's arriving."
     instruct "Open the new pod's agent's Activity view beside the proxy's: $(agent_screen)/activity+proxy/activity" \
-      "The old pod's agent's tab turned red, keeping its last state, and the new pod's agent has a tab of its own," \
-      "named for its pod, from when it connected. Its Activity view lists only its own start: it connected, and" \
+      "The old pod's agent's tab turned red, keeping its last state, and the new pod's agent has a new tab," \
+      "named for its pod, from when it connected. Its Activity view lists only its start: it connected, and" \
       "registered every path. The proxy saw both pods, but each agent sees only its own. If ./demo.sh" \
       "agent-dashboard from part 2 still runs, it reached the old pod, so it fails at the next request; run it again" \
       "to reach the new one."
@@ -1160,7 +1160,7 @@ cmd_tour() {
 
   if part 6 "The agent and the proxy authenticate each other with mutual TLS: each presents a certificate signed" \
     "by the demo's CA, which make up created. The token crosses only inside TLS, and is no longer enough on its" \
-    "own. Here an agent with the token but no certificate of its own tries to connect."; then
+    "own. Here an agent with the token but no client certificate tries to connect."; then
     step "Start a second agent beside the real one, with its token and the CA that signed the proxy's certificate," \
       "but no client certificate." -- agent-without-cert
     instruct "Read the proxy's certificate: openssl x509 -in build/tls/proxy.pem -noout -text" \

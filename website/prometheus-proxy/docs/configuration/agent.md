@@ -45,13 +45,13 @@ same path, with or without a leading `/`, fail the agent's startup, since the se
 
 ### Multiple Endpoints
 
-Each endpoint gets its own path on the proxy:
+Each endpoint gets a separate path on the proxy:
 
 ```hocon
 --8<-- "ConfigExamples.txt:path-config-multi"
 ```
 
-Prometheus scrapes each path as a job of its own:
+Prometheus scrapes each path as a separate job:
 
 ```yaml
 --8<-- "PrometheusConfigs.txt:multi-target-scrape"
@@ -280,7 +280,7 @@ agent {
 | [`agent.grpc.keepAliveWithoutCalls`](../cli-reference.md#agent.grpc.keepAliveWithoutCalls)<br>`--keepalive_without_calls`<br>`KEEPALIVE_WITHOUT_CALLS` | false   | Send PINGs while no call is open                                                                            |
 | [`agent.grpc.unaryDeadlineSecs`](../cli-reference.md#agent.grpc.unaryDeadlineSecs)<br>`--unary_deadline_secs`<br>`UNARY_DEADLINE_SECS`                 | 30      | Seconds a single call to the proxy, such as a connect or a path's registration, may take; streams have none |
 
-A keepalive setting of `-1`, which the config file has unless you set it, leaves gRPC's own default, the one the table
+A keepalive setting of `-1`, which the config file has unless you set it, leaves gRPC's default, the one the table
 gives. `INT_MAX` means the agent sends no PINGs. The proxy closes a connection whose PINGs come more often than its
 `proxy.grpc.permitKeepAliveTimeSecs`, 300 seconds by default, or that sends one while no call is open, unless its
 `proxy.grpc.permitKeepAliveWithoutCalls` is on, so set the agent's to match (see [gRPC Service](proxy.md#grpc-service)
@@ -293,7 +293,7 @@ deadline is the shorter of it and `agent.internal.heartbeatMaxInactivitySecs` ([
 ## Transport Filter
 
 Behind a reverse proxy such as nginx, disable the transport filter on each agent and on the proxy, since the proxy
-refuses an agent whose setting doesn't match its own (see [Transport Filter](proxy.md#transport-filter) and
+refuses an agent whose setting doesn't match the proxy's (see [Transport Filter](proxy.md#transport-filter) and
 [nginx Reverse Proxy](../advanced.md#nginx-reverse-proxy)):
 
 ```hocon
@@ -404,7 +404,7 @@ no-op, since the `_bucket` lines take the family's decision rather than being ma
     decided once, against the family's name. Every sample line that belongs to the family, by the exact name or the
     name plus a histogram's, a summary's, or an OpenMetrics suffix (`_bucket`, `_sum`, `_count`, `_created`, `_total`,
     `_gsum`, `_gcount`, `_info`), takes that decision instead of being matched again. A sample line with no open
-    family, as in a payload with no `TYPE` lines at all, is matched on its own full name. A name outside the legacy
+    family, as in a payload with no `TYPE` lines at all, is matched on its full name. A name outside the legacy
     character set, which Prometheus 3 targets write quoted (`# TYPE "http.requests" counter`, and
     `{"http.requests",method="GET"} 3`), is matched without its quotes or escapes, so
     `metricNameAllow: [ "http\\.requests" ]` matches it.
@@ -485,7 +485,7 @@ that actually have a filter configured:
 | `agent_filter_fail_open_total`     | `launch_id`, `path`, `reason` | Scrapes let through unfiltered, by reason    |
 
 A filter can't drop labels (there's no `dropLabels`), rename or relabel metrics, or apply to every path at once: each
-filter is a path's own.
+filter belongs to one path.
 
 The [Network Demo](../network-demo.md#a-low-bandwidth-link-fails-scrapes-filtering-at-the-agent-fixes-it) drops a
 metric family no one uses, so a large payload fits a thin link inside Prometheus's timeout.
@@ -501,7 +501,7 @@ agents to register the same path:
 
 Also set with [`--consolidated`](../cli-reference.md#agent.consolidated) or `CONSOLIDATED=true`.
 
-Give each agent its own instance of the service to scrape. [Consolidated Mode](../advanced.md#consolidated-mode)
+Give each agent a separate instance of the service to scrape. [Consolidated Mode](../advanced.md#consolidated-mode)
 explains how the proxy merges their answers, and why agents that scrape the same endpoint send each series twice.
 
 ## Agent Naming
@@ -558,7 +558,7 @@ When enabled, the following endpoints are available:
 | `GET /threaddump`  | Returns JVM thread dump                           |
 | `GET /debug`       | Agent debug info (requires `debugEnabled = true`) |
 
-`/healthcheck` reports the agent's own state, not its connection: it stays healthy while the agent can't reach a proxy,
+`/healthcheck` reports the agent's state, not its connection: it stays healthy while the agent can't reach a proxy,
 and turns unhealthy once `agent.internal.scrapeRequestBacklogUnhealthySize` scrape requests wait for the agent
 ([Internal Settings](#internal-settings)). The admin port answers on every interface without authentication, so keep it
 on an internal network. [Admin and Debug Endpoints](../embedded-debugging.md#admin-and-debug-endpoints) says what each
@@ -566,8 +566,8 @@ endpoint shows, and the [Ktor Demo](../ktor-demo.md#debugging-the-agent) calls e
 
 ## Dashboard
 
-The agent can serve a direct agent dashboard, on its own port, off unless turned on: its connection to the proxy, each
-path and why the proxy refused one, each path's recent scrapes and a Scrape now button, its filters, discovery,
+The agent can serve a direct agent dashboard, on a separate port, off unless turned on: its connection to the proxy,
+each path and why the proxy refused one, each path's recent scrapes and a Scrape now button, its filters, discovery,
 settings, and what has happened to it. A proxy can also show it as a relayed agent dashboard, through the agent's
 connection, unless `showOnProxy` is `false`. See [Agent Dashboard](../agent-dashboard.md).
 
@@ -595,7 +595,7 @@ agent {
 | `agent.dashboard.scrapeNowEnabled`                                                                               | true        | A Scrape now button on each path, which scrapes its target from the agent at once |
 | `agent.dashboard.activityLogSize`                                                                                | 500         | Lines kept in the Activity view                                                   |
 | `agent.dashboard.maxSessions`                                                                                    | 50          | Open WebSocket sessions; more are closed                                          |
-| `agent.dashboard.allowedOrigins`                                                                                 | []          | Browser origins allowed besides the dashboard's own host                          |
+| `agent.dashboard.allowedOrigins`                                                                                 | []          | Browser origins allowed besides the dashboard's host                              |
 | `agent.dashboard.allowedHosts`                                                                                   | []          | Host names the dashboard answers to; empty turns the check off                    |
 | `agent.dashboard.trustedProxies`                                                                                 | []          | Reverse proxies whose `X-Forwarded-For` gives the client's address                |
 | `agent.dashboard.framingEnabled`                                                                                 | true        | Lets any web page show the dashboard in a frame; false refuses framing            |
@@ -604,7 +604,7 @@ agent {
 ## Metrics
 
 <span id="the-agents-own-metrics"></span>The agent's own metrics, the `agent_*` series the [Agents
-dashboard](../grafana.md#dashboards) reads, are off unless turned on, on a metrics port of their own, at a path of the
+dashboard](../grafana.md#dashboards) reads, are off unless turned on, on a separate metrics port, at a path of the
 proxy's, or both:
 
 ```hocon
@@ -622,17 +622,17 @@ agent {
 
 | Setting / CLI Option / Env Var                                                                                             | Default   | Description                                                                      |
 |:---------------------------------------------------------------------------------------------------------------------------|:----------|:---------------------------------------------------------------------------------|
-| [`agent.metrics.enabled`](../cli-reference.md#agent.metrics.enabled)<br>`--metrics, -e`<br>`METRICS_ENABLED`               | false     | Serve the agent's metrics on a port of their own                                 |
+| [`agent.metrics.enabled`](../cli-reference.md#agent.metrics.enabled)<br>`--metrics, -e`<br>`METRICS_ENABLED`               | false     | Serve the agent's metrics on a separate port                                     |
 | [`agent.metrics.port`](../cli-reference.md#agent.metrics.port)<br>`--metrics_port, -m`<br>`METRICS_PORT`                   | 8083      | Their port                                                                       |
 | `agent.metrics.path`                                                                                                       | "metrics" | Their path on that port                                                          |
 | [`agent.metrics.proxyPath`](../cli-reference.md#agent.metrics.proxyPath)<br>`--metrics_proxy_path`<br>`METRICS_PROXY_PATH` | ""        | A proxy path the agent serves its metrics at, read in-process; empty serves none |
 | `agent.metrics.proxyPathLabels`                                                                                            | "{}"      | The proxy path's service discovery labels, as JSON                               |
 
 Prometheus, outside the firewall, reaches the agent's metrics only through the proxy, so the proxy path is all most
-agents need. The port suits a scraper on the agent's own network, which can read the agent while it can't reach the
+agents need. The port suits a scraper on the agent's network, which can read the agent while it can't reach the
 proxy. A standalone agent serves the same metrics at either, its JVM metrics included (`standardExportsEnabled` and
 the rest). See [Monitoring](../monitoring.md#port-or-proxy-path) for when each fits. Agents that share a config file
-each need a path of their own (see [Scraping Internal Metrics](../monitoring.md#scraping-internal-metrics)).
+each need a separate path (see [Scraping Internal Metrics](../monitoring.md#scraping-internal-metrics)).
 
 ## Internal Settings
 

@@ -48,8 +48,8 @@ SKIP_UPTIME_WAIT="${SKIP_UPTIME_WAIT:-}"
 # registered them.
 SKIP_PATHLESS_ROWS=1
 
-# Undoes every scenario, whatever state a failure left the demo in: the search service goes, and the agent runs its own
-# config.
+# Undoes every scenario, whatever state a failure left the demo in: the search service goes, and the agent runs its
+# original config.
 restore() {
   "$DEMO" remove-service >/dev/null 2>&1 || true
   "$DEMO" restore-config >/dev/null 2>&1 || true

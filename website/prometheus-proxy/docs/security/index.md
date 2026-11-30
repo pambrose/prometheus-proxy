@@ -83,7 +83,7 @@ its metrics. Nothing fails and nothing alerts: the dashboard keeps drawing a lin
 agent's numbers. The shared secret also makes revocation all-or-nothing, since rotating it means
 reconfiguring every agent at once, and leaves the proxy unable to say *who* registered a path.
 
-Define named identities under `proxy.auth`, each with its own token and a list of allowed path glob
+Define named identities under `proxy.auth`, each with a token and a list of allowed path glob
 patterns, to scope what each agent may register. This closes the takeover hole and makes a shared
 proxy safe for **multiple teams**, none of which can step on another's paths:
 
@@ -113,7 +113,7 @@ enforces, on every path registration, that the requested path matches one of the
 
 The [Basics Demo](../basics-demo.md#per-team-tokens-restrict-which-paths-an-agent-can-register) shows a contractor's
 agent refused a path its identity doesn't allow, with the proxy's reason, and in the
-[nginx Demo](../nginx-demo.md#two-agents-reach-the-proxy-through-nginx-over-tls) each agent has a token of its own.
+[nginx Demo](../nginx-demo.md#two-agents-reach-the-proxy-through-nginx-over-tls) each agent has a separate token.
 
 <span id="path-patterns"></span>Patterns are single-segment globs, such as `team_a_*`: `*` matches any run of
 characters and `?` matches exactly one. A pattern may start with one `/`, as a path may, and matches the same paths
@@ -170,7 +170,7 @@ active), so you can adopt per-agent identities incrementally:
 
 1. Add a `proxy.auth` entry per agent while leaving `proxy.agentToken` in place. Existing agents
    keep connecting with the shared token.
-2. Move each agent onto its own identity token, one at a time, stopping the old agent before starting
+2. Move each agent onto a separate identity token, one at a time, stopping the old agent before starting
    its replacement. While the old agent still serves a path, the proxy rejects the new identity's
    registration of it; the new agent retries a rejected static path, first after
    `agent.internal.rejectedPathRetrySecs` and then on a backoff of up to
@@ -226,7 +226,7 @@ heartbeats, and calls count only as its own, and behind a reverse proxy, one ide
 
 ## The Dashboard on a Shared Proxy
 
-Identities keep each team to its own paths, but the proxy's [dashboard](../web-dashboard.md) has one login, which isn't
+Identities keep each team to its paths, but the proxy's [dashboard](../web-dashboard.md) has one login, which isn't
 scoped to a team. Whoever signs in sees every team's agents, with their identities, addresses, and host names; every
 path, with its target URL (its credentials masked) and its recent scrapes; what the proxy refused; and the proxy's
 settings. With [Scrape now](../web-dashboard.md#scrape-now) on, they can also scrape any path.
@@ -235,7 +235,7 @@ With `proxy.dashboard.agentScreens` on (it's off by default), the same login ope
 [dashboard](../agent-dashboard.md) on the [screens page](../screens-page.md#agent-screens) as a relayed agent dashboard,
 through the agent's connection. It shows what the proxy's dashboard doesn't: every path the agent has, those the proxy
 refused included, with their target URLs; its proxy endpoints; its settings (never a token or password); its activity;
-and, while both the agent's and the proxy's `scrapeNowEnabled` are on, its own Scrape now, which fetches a target from
+and, while both the agent's and the proxy's `scrapeNowEnabled` are on, its Scrape now, which fetches a target from
 inside the agent's network whether or not the proxy has its path. A direct agent dashboard's password doesn't guard that
 page, and every agent shows there by default, embedded ones included, whether or not its direct dashboard is on.
 
@@ -249,10 +249,10 @@ To keep it to the people who may read every team's agents:
   whether it's on, as Agent screens. `proxy.dashboard.scrapeNowEnabled = false` turns off Scrape now, the proxy's and
   the agents' through it.
 - **Keep an agent off the proxy** with `agent.dashboard.showOnProxy = false`, in its config file, or as
-  `-Dagent.dashboard.showOnProxy=false` on its command line, since it has no flag or environment variable of its own. An
+  `-Dagent.dashboard.showOnProxy=false` on its command line, since it has no flag or environment variable. An
   embedded agent calls `setting("dashboard.showOnProxy", false)`, or sets the Ktor plugin's or the Spring Boot starter's
   `settings.dashboard.showOnProxy` to `false`. The agent's relayed dashboard is then off every proxy's screens page, and
-  its paths and scrapes don't change. The agent's own **Settings** view shows the choice as Show on proxy.
+  its paths and scrapes don't change. The agent's **Settings** view shows the choice as Show on proxy.
 
 ## Credentials in URLs
 
@@ -268,7 +268,7 @@ reports before it exits, and the `ConfigLoadException` an embedding application 
 in its cause chain included.
 
 The agent sends a URL's credentials as HTTP Basic auth with the first request to the target, and follows a
-redirect only within the target's own origin, so they reach only that host. An `Authorization` header that
+redirect only within the target's origin, so they reach only that host. An `Authorization` header that
 Prometheus sends with the scrape takes precedence; the URL's credentials then answer only a 401 challenge.
 
 ## Scrape Port Access
@@ -283,7 +283,7 @@ A client of the scrape port can:
 
 - **Have the agents scrape their targets.** A `GET` of a registered path sends a scrape to the agent
   serving it, or to every agent serving it in [consolidated mode](../advanced.md#consolidated-mode). The
-  agent fetches the path's `url` from inside its own network and the proxy returns what the target
+  agent fetches the path's `url` from inside its network and the proxy returns what the target
   answered.
 - **Choose the query string.** The request's query parameters are appended to the path's `url`, after any
   it already has. The agent doesn't filter them, so every parameter reaches the target.
@@ -309,7 +309,7 @@ To keep the port to Prometheus:
   the cluster's other pods as well.
 - **Firewall it** so that only Prometheus can connect.
 - **Take care with exporters that take a target parameter.** Serve them only through a proxy whose scrape
-  port nothing but Prometheus can reach, and limit what the exporter can reach, with its own settings or
+  port nothing but Prometheus can reach, and limit what the exporter can reach, with its settings or
   the network around it, to the hosts it should probe.
 
 ## Scrape Port Responses
@@ -321,7 +321,7 @@ compromised agent can't send Prometheus a status line or a `Content-Type` header
 
     The proxy passes a target's `Content-Type` through only for the Prometheus exposition formats
     (`text/plain`, `application/openmetrics-text`, and the protobuf format), with only those formats'
-    own parameters (`version`, `charset`, `escaping`, `proto`, and `encoding`), each with a short value;
+    parameters (`version`, `charset`, `escaping`, `proto`, and `encoding`), each with a short value;
     anything else is served as `text/plain`. Every scrape-port response also carries
     `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`.
 
@@ -352,7 +352,7 @@ header when fetching metrics from the target endpoint.
 
 ## Redirects from Scrape Targets
 
-The agent follows a redirect only to the target's own origin: the same scheme, host, and port.
+The agent follows a redirect only to the target's origin: the same scheme, host, and port.
 A redirect to any other origin is not followed: the scrape reports the 3xx status and the agent logs
 a warning. This keeps a target, or an open redirect reached through forwarded query parameters, from
 sending the agent to another host that would receive the target's basic-auth credentials, or to an
@@ -394,5 +394,5 @@ the latest release only, so upgrade to receive them.
 [`SECURITY.md`](https://github.com/pambrose/prometheus-proxy/blob/master/SECURITY.md) lists what a useful report
 includes, and which documented behavior is by design rather than a vulnerability: the agent port accepting any
 agent without a token, identities, or mutual TLS; the scrape port having no authentication, so that whoever can
-reach it can trigger scrapes with their own query string and `Authorization` header; the admin and metrics ports
+reach it can trigger scrapes with any query string and `Authorization` header; the admin and metrics ports
 having no authentication; and the dashboard having no TLS, and no authentication until its password is set.

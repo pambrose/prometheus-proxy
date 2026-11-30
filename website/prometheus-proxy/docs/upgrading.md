@@ -4,7 +4,7 @@ icon: lucide/circle-fading-arrow-up
 
 # Upgrading
 
-Upgrade the shared proxy first, once, in a window you announce. Each team upgrades its own agents later, when it suits
+Upgrade the shared proxy first, once, in a window you announce. Each team upgrades its agents later, when it suits
 the team, since a proxy and agents of different releases work together
 ([Versions That Work Together](#versions-that-work-together)).
 
@@ -78,7 +78,7 @@ and its agents. From 4.7.0, read the first; from 4.6.x, open the second too.
       either, or set it to `0` for none, before you upgrade. They apply to agents of any release.
     - Refuses framing on every dashboard response, as the agents do; 4.8.0 allows it again by default.
     - In the Helm chart, listens for its dashboard on the pod's loopback only (`dashboard.host`, `127.0.0.1`). To
-      publish the dashboard through a Service or an Ingress of your own, set `dashboard.host` to `0.0.0.0`, and require
+      publish the dashboard through a Service or an Ingress you add, set `dashboard.host` to `0.0.0.0`, and require
       a login.
     - In `etc/compose/proxy.yml`, publishes its ports on `127.0.0.1` only, and the agents' port, 50051, not at all.
 
@@ -191,7 +191,7 @@ to, as its [release page](https://github.com/pambrose/prometheus-proxy/releases)
 
     Without that file, `helm get values prometheus-proxy --namespace monitoring -o yaml > proxy-values.yaml` writes the
     values the release has. If it sets `image.tag`, change it to the new release, or remove it: unset, the chart runs
-    its own release's image.
+    its release's image.
 
 <span id="confirm-the-upgrade"></span>The log gives the new release's version and says the proxy is up. Then it logs
 each agent's paths as the agent reconnects and registers them again:
@@ -284,10 +284,10 @@ Going back from 4.8.0 to 4.7.0, the config loads as it is, since 4.7.0 ignores t
 
 ## 3. Upgrade the Agents { #upgrade-the-agents }
 
-Each team upgrades its own agents the same way, with `prometheus-agent` in place of `prometheus-proxy`. That covers its
-JAR, unit, formula, image, container, and chart, with the agent's own values file and namespace.
+Each team upgrades its agents the same way, with `prometheus-agent` in place of `prometheus-proxy`. That covers its
+JAR, unit, formula, image, container, and chart, with the agent's values file and namespace.
 
-An agent's restart takes only its own paths off the proxy. Their scrapes fail until it registers them again, seconds
+An agent's restart takes only its paths off the proxy. Their scrapes fail until it registers them again, seconds
 after it starts, unless another agent serves the same path in [consolidated mode](advanced.md#consolidated-mode). It
 logs:
 
@@ -308,7 +308,7 @@ dashboard. An agent whose config the new release refuses logs why, after `Invali
   again, so Prometheus records those scrapes as failed, `up` 0.
 - **Every agent's connection.** Each agent tries to reconnect every `agent.internal.reconnectPauseSecs`, 3 seconds by
   default, so it's back within seconds of the proxy. An agent from 4.6.0 or earlier with one proxy endpoint waits out
-  gRPC's own backoff instead. That backoff grows the longer the proxy is down, up to 2 minutes, so such an agent can
+  gRPC's backoff instead. That backoff grows the longer the proxy is down, up to 2 minutes, so such an agent can
   return that much later.
 - **Failover.** An agent with more than one endpoint in `agent.proxy.endpoints` moves to the next, and returns to the
   first at its next reconnect.

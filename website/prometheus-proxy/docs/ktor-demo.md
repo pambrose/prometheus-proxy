@@ -5,7 +5,7 @@ icon: lucide/coffee
 # Ktor Demo
 
 The repository ships a demo of the agent [embedded](embedded-agent.md) in an app: a coffee shop, a small Ktor app with
-built-in customers, runs the agent inside its own JVM. The agent connects to a proxy, and Prometheus and Grafana sit
+built-in customers, runs the agent inside its JVM. The agent connects to a proxy, and Prometheus and Grafana sit
 beside the proxy. It's the setup [Cloud Platforms](cloud-platforms.md) describes, with the app on ECS, Cloud Run, or
 Azure Container Apps and the proxy on another host, run on one machine.
 
@@ -60,7 +60,7 @@ On macOS or Linux, the demo needs [Docker](https://docs.docker.com/get-started/g
 latest release's library, from Maven Central, so it needs no JDK. Until a release with everything the demo shows is
 on Docker Hub, it builds from the checkout instead, which needs a JDK 17 or later, as `make up-local` always does.
 
-Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
+Clone the repository at the latest release, then run the demo's commands from its directory, where `make help` lists
 its targets:
 
 ```bash
@@ -75,12 +75,12 @@ The first `make up` pulls the images and builds the coffee shop, which takes a f
 under a minute.
 
 Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8394/>, one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, the coffee shop, the agent's `/debug` page,
+every screen in the demo, each in a separate tab: the proxy's dashboard, the coffee shop, the agent's `/debug` page,
 Prometheus, Grafana, and each version's [relayed agent dashboard](screens-page.md#agent-screens), marked with a signal,
 which the proxy shows through the agent's connection, 1.1's after a deploy. `make open` opens it, and the tour's links
 open in it.
 
-Each screen also has an address of its own, which the table gives with the variable that moves its port:
+Each screen also has a separate address, which the table gives with the variable that moves its port:
 
 | What | URL | Port variable |
 |---|---|---|
@@ -161,8 +161,8 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 | Part | What it shows | Why it matters |
 |---|---|---|
 | 1. [An app with the agent embedded, and no port open for Prometheus](#the-app-and-its-agent) | The app serves no `/metrics`; the agent inside it reads its registry and sends the metrics out to the proxy | An app on ECS, Cloud Run, or Azure Container Apps is scraped with no port open |
-| 2. [Relayed and direct agent dashboards, served from inside the app](#the-agents-own-dashboard) | The agent's dashboard, served from inside the app, relayed through the proxy and direct on a port of its own, and Scrape now reading the registry on demand | The agent's side of its connection, turned on from the environment with no rebuild |
-| 3. [The coffee shop's metrics in Grafana, and an alert](#the-coffee-shop-in-grafana) | The app's business metrics, Ktor's and the JVM's, the embedded agent on the dashboard the project ships, and a rush that fires an alert | Framework and runtime metrics come for free, the agent needs no tooling of its own, and the app's own metrics drive alerts through the proxy |
+| 2. [Relayed and direct agent dashboards, served from inside the app](#the-agents-own-dashboard) | The agent's dashboard, served from inside the app, relayed through the proxy and direct on a separate port, and Scrape now reading the registry on demand | The agent's side of its connection, turned on from the environment with no rebuild |
+| 3. [The coffee shop's metrics in Grafana, and an alert](#the-coffee-shop-in-grafana) | The app's business metrics, Ktor's and the JVM's, the embedded agent on the dashboard the project ships, and a rush that fires an alert | Framework and runtime metrics come for free, the agent needs no separate tooling, and the app's own metrics drive alerts through the proxy |
 | 4. [A deploy hands the path to the new version](#a-deploy) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs, and 1.0's takes it back when the deploy is rolled back | Rolling deploys keep metrics continuous, and a failed one gives the path back |
 | 5. [The agent's admin endpoints, for debugging it](#debugging-the-agent) | `/ping`, `/version`, `/healthcheck`, `/threaddump`, and `/debug`, turned on from the environment | Tools for an agent that won't connect or scrape, with no rebuild |
 | 6. [The proxy goes away, and the shop keeps serving](#the-proxy-goes-away) | The shop keeps serving and its `/healthcheck` stays healthy while the proxy is down, and the agent reconnects | A proxy outage never becomes an app outage |
@@ -197,11 +197,11 @@ with two paths, the coffee shop's metrics and its own, and its scrapes as they h
 
 ### Relayed and Direct Agent Dashboards { #the-agents-own-dashboard }
 
-The proxy's dashboard shows only what reaches the proxy. The agent has a [dashboard](agent-dashboard.md) of its own,
-served from inside the app, with its side: its connection, each path's registration, its scrapes as it saw them, and
-what it did, in order. Every agent's dashboard has the same views, so this walk through them holds for the other demos'
-agents too. The screens page shows it as a relayed agent dashboard, through the agent's connection, in a tab named after
-the agent: <http://localhost:8394/screens#coffee-shop-1-0>
+The proxy's dashboard shows only what reaches the proxy. The agent has a [dashboard](agent-dashboard.md) too, served
+from inside the app, with its side: its connection, each path's registration, its scrapes as it saw them, and what it
+did, in order. Every agent's dashboard has the same views, so this walk through them holds for the other demos' agents
+too. The screens page shows it as a relayed agent dashboard, through the agent's connection, in a tab named after the
+agent: <http://localhost:8394/screens#coffee-shop-1-0>
 
 - Its **Paths** view lists the agent's two paths, each with a green light; select one and its header reads
   `registered`: the proxy routes its scrapes to this agent. Beside each are the status of its last scrape and a strip
@@ -220,7 +220,7 @@ the agent: <http://localhost:8394/screens#coffee-shop-1-0>
 
 The relayed agent dashboard needs nothing from the app: the proxy turns agent screens on, and an agent shows its
 dashboard there unless `setting("dashboard.showOnProxy", false)`, in the plugin's `agent { }`, says not to. The coffee
-shop's environment also serves a direct agent dashboard, on a port of its own, which the tour reads while the proxy is
+shop's environment also serves a direct agent dashboard, on a separate port, which the tour reads while the proxy is
 down, where the relayed one can't, with nothing in the app's code: `DASHBOARD_ENABLED=true`, and a `DASHBOARD_PORT` for
 each version, 8395 for 1.0 and 8396 for 1.1, which the agent reads itself, over anything the app's code sets. It has no
 login unless `DASHBOARD_PASSWORD` sets one, so the demo publishes it on `127.0.0.1`; on a platform, its port would stay
@@ -273,7 +273,7 @@ same.
 registers the same paths with the same token, and the proxy gives each one to the newer registration and tells 1.0's
 agent, which logs a warning that the command prints. While 1.0 runs, its agent's dashboard shows the paths as
 `retrying`, taken over by `coffee-shop-1.1`, and Prometheus scrapes 1.1 through 1.1's agent. Each version's customers
-order from inside their own app, so the graphs go on without a gap.
+order from inside its app, so the graphs go on without a gap.
 
 From there, `./demo.sh finish-deploy` stops 1.0, as the end of the deploy, and the status page, at the same address,
 reads Version 1.1: the coffee shop's load balancer sends requests to 1.0 while it runs, and to 1.1 once it has
@@ -281,7 +281,7 @@ stopped. `./demo.sh rollback` instead removes 1.1, as after a failed deploy, and
 within seconds, which it logs. After a finished deploy, `rollback` starts 1.0 again, and its agent takes the paths
 from 1.1's.
 
-Each version's agent has its own dashboard, inside its own app, relayed in a tab of its own on the screens page, which
+Each version's agent has a dashboard, inside its app, relayed in a separate tab on the screens page, which
 comes as the agent connects. 1.1's lists the two paths registered: <http://localhost:8394/screens#coffee-shop-1-1>
 
 ### Debugging the Agent
@@ -302,7 +302,7 @@ DEBUG_ENABLED: "true"     # adds /debug
 |---|---|
 | `/ping` | `pong`, while the agent is running, for a liveness probe |
 | `/version` | The agent's version, release date, and build time, as JSON |
-| `/healthcheck` | The agent's health checks, as JSON: its own health, not its connection, so it stays healthy while the proxy is down |
+| `/healthcheck` | The agent's health checks, as JSON: its health, not its connection, so it stays healthy while the proxy is down |
 | `/threaddump` | Every thread in the coffee shop's JVM, the app's as well as the agent's |
 | `/debug` | Only with `DEBUG_ENABLED`: the agent's name, the ID the proxy gave it when it connected, which is empty while it isn't connected, the proxy it's connected to or trying, and each path with the URL it scrapes, or `in-process` for the app's registry |
 
@@ -325,7 +325,7 @@ agent's `/healthcheck` reports the agent itself, not its connection, and the app
 keeps serving and stays healthy while its metrics stop.
 
 `./demo.sh proxy-stop` stops the proxy. The screens page is the proxy's, so while it's down, a link into the page can't
-load, and until it's back, this section gives each screen's own address. The coffee shop keeps serving, and an order
+load, and until it's back, this section gives each screen's address. The coffee shop keeps serving, and an order
 still goes through (`./demo.sh order`), since its agent retries in the background and the app never waits on it.
 Prometheus can't reach the proxy, so the graphs stop, Grafana's **Agent** reads Disconnected, and `CoffeeShopDown`
 fires. The agent's `/debug` page shows an empty AgentId, since the agent has lost its connection, and the proxy it keeps
@@ -390,4 +390,4 @@ no shell to write a variable to a file, takes its certificate and key as base64 
     - [Spring Boot Demo](spring-boot-demo.md): a roastery, a Spring Boot app in Java whose agent the starter starts
       from properties
     - [Plain Kotlin Demo](plain-kotlin-demo.md): a bakery's ovens, workers with no framework or HTTP server, each
-      reading its own metrics in-process
+      reading its metrics in-process

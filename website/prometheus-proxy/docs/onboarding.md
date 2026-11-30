@@ -4,9 +4,9 @@ icon: lucide/user-plus
 
 # Onboarding a Team
 
-When several teams share one proxy, give each team its own
+When several teams share one proxy, give each team a separate
 [identity](security/index.md#per-agent-identities-and-path-authorization): a name, a token, and the path patterns its
-agents may register. A team here is a group that runs its own agents.
+agents may register. A team here is a group that runs its agents.
 
 - **Impact.** The proxy reads identities only at startup, so adding one restarts it, and every team's agents
   reconnect. A proxy that can't read the new identity doesn't start, and while it's down, no team's paths are scraped.
@@ -154,7 +154,7 @@ as a path is, so it may start with one `/` and has no other; see the Security pa
 
 === "Helm"
 
-    Put the token in a Secret of its own, in the proxy's namespace:
+    Put the token in a separate Secret, in the proxy's namespace:
 
     ```bash
     kubectl -n monitoring create secret generic proxy-auth-team-b \
@@ -397,7 +397,7 @@ place an agent can take its token from:
 === "Environment"
 
     `AGENT_TOKEN` takes precedence over the config file's token, and the paths stay in the config file. Here the team
-    keeps the token in a file of its own, `team-b-token`:
+    keeps the token in a separate file, `team-b-token`:
 
     ```bash
     # agent.conf lists the agent's paths, each starting with team_b_
@@ -409,7 +409,7 @@ place an agent can take its token from:
 === "Helm"
 
     Put the token in a Secret in the agent's namespace, which the agent's chart reads into `AGENT_TOKEN`. Here the team
-    keeps the token in a file of its own, `team-b-token`:
+    keeps the token in a separate file, `team-b-token`:
 
     ```bash
     kubectl -n team-b create secret generic agent-token \

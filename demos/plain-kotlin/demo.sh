@@ -66,7 +66,7 @@ Lifecycle:
 
 Scenarios:
   sockets            Show that the oven publishes no port and listens on none, and that Prometheus scrapes it anyway
-  metrics            Read the oven's metrics, and its agent's, through the proxy, each at its own path
+  metrics            Read the oven's metrics, and its agent's, through the proxy, each at a separate path
   rush               A rush: 500 more orders, ten a second
   scale <count>      Run this many ovens (1 to $MAX_OVENS; the bakery opens with 1)
   no-proxy           Start an oven with no proxy set, show its log, and stop it
@@ -228,7 +228,7 @@ start_demo() {
     "$REPO_DIR/gradlew" --quiet -p "$DEMO_DIR/app" -PlocalProxy installDist
     PLAIN_KOTLIN_DEMO_APP_BUILD=prebuilt "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
   fi
-  # Compose recreates a container when its own config changes, not when a file it mounts does, and neither Prometheus
+  # Compose recreates a container when its config changes, not when a file it mounts does, and neither Prometheus
   # nor Grafana reliably notices a changed file on its own. Reload Prometheus's config (SIGHUP), and restart a Grafana
   # that was already running for its dashboards, so a demo started from an older checkout runs this one's. A Grafana
   # just created read them as they are.
@@ -354,7 +354,7 @@ show_path() {
   echo "  $(grep -c "^$5" <<<"$body" || true) $5 samples, and $(grep -c "^$6" <<<"$body" || true) $6 samples"
 }
 
-# The metrics scenario: the oven's metrics and its agent's, each at its own path through the proxy.
+# The metrics scenario: the oven's metrics and its agent's, each at a separate path through the proxy.
 cmd_metrics() {
   local host
   require_demo
@@ -365,7 +365,7 @@ cmd_metrics() {
     agent_ bakery_
   how_it_works "The oven's Counter, Gauge, and Histogram are the Prometheus Java client's, in its default registry," \
     "which the agent serves with source(path, registry). The agent keeps its own metrics in that registry too, and" \
-    "agentMetricsAt(path) serves them at a path of their own, so a source of the default registry leaves them out:" \
+    "agentMetricsAt(path) serves them at a separate path, so a source of the default registry leaves them out:" \
     "each series is served once, at one path, and the agent opens no metrics port for them. Agent's Metrics, on the" \
     "Embedded Agent page, shows how to set this up: https://prometheus-proxy.com/embedded-agent/#the-agents-own-metrics"
   watch_for
@@ -641,11 +641,11 @@ cmd_tour() {
       "the bakery now: ovens scraped, agents connected, waiting orders, orders baked a minute, and the bake time." \
       "Below it are each oven's orders, the backlog against the number of ovens, bake times, and how much of its time" \
       "each oven spends baking. The 'Prometheus Agents' link at the top opens the dashboard the project ships for its" \
-      "agents, which shows the ovens' embedded agents, the oven-agent job, like any other, so they need no tooling of" \
-      "their own."
-    step "Read the oven's metrics and its agent's through the proxy, each at its own path." -- metrics
+      "agents, which shows the ovens' embedded agents, the oven-agent job, like any other, so they need no separate" \
+      "tooling."
+    step "Read the oven's metrics and its agent's through the proxy, each at a separate path." -- metrics
     instruct "Open the oven agent's relayed dashboard: $(oven_screen)" \
-      "The oven serves no HTTP, so its agent serves no direct agent dashboard, on a port of its own, either: the" \
+      "The oven serves no HTTP, so its agent serves no direct agent dashboard, which needs a port, either: the" \
       "relayed one, in a tab named after the agent, oven-<host name>, is its only one. Its Paths view" \
       "lists the oven's two paths, each with a green light, read in-process, with no URL; select one and press" \
       "Scrape now, and the agent reads the oven's registry at once. Every agent's dashboard has the same views, which" \

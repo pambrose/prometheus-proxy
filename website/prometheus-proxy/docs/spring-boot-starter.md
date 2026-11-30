@@ -37,7 +37,7 @@ version. On Spring Boot 4.0 or 4.1, it also needs the two versions below.
 
 The starter brings Micrometer's Prometheus registry. With Actuator, or with `spring-boot-starter-micrometer-metrics` in
 an app without it, Spring Boot puts the app's meters in a `PrometheusRegistry` bean, which the agent serves. Spring
-Boot's dependency management sets that registry's version, as it does the app's own dependencies'.
+Boot's dependency management sets that registry's version, as it does the app's dependencies'.
 
 On Spring Boot 4.0 or 4.1, set `kotlin-coroutines.version` to `1.11.0` and `prometheus-client.version` to `1.10.0`.
 Their dependency management sets kotlinx-coroutines and the Prometheus Java client below the versions the agent runs
@@ -76,7 +76,7 @@ With that, the app gets:
 - **An agent that starts and stops with the app.** It starts once the app is up, in the last lifecycle phase. It stops
   first on shutdown, before a graceful shutdown drains the web server: the agent disconnects, the proxy drops its
   paths, and no scrape reaches an app that's going away. The shutdown waits for that up to `stop-timeout`, 30 seconds
-  by default. Spring's own phase timeout doesn't cut it short, since the stop runs in the agent bean's `stop()`.
+  by default. Spring's phase timeout doesn't cut it short, since the stop runs in the agent bean's `stop()`.
 - **An app that exits when its work is done.** The agent's thread doesn't keep the JVM running. An app with no web
   server or other thread to hold it, such as a batch job, exits once `main` returns, and the context's shutdown stops
   the agent. To keep such an app running, set `spring.main.keep-alive: true`.
@@ -100,8 +100,8 @@ With that, the app gets:
 Each property can also come straight from the environment, by Spring Boot's rules: `PROMETHEUSPROXY_AGENT_PROXY` sets
 `prometheus-proxy.agent.proxy`.
 
-As with any embedded agent, the agent's own environment variables, such as `AGENT_TOKEN` or `PROXY_HOSTNAME`, take
-precedence over its settings, and `PROXY_HOSTNAME` alone starts the agent. Give the app's own variables other names, as
+As with any embedded agent, the agent's environment variables, such as `AGENT_TOKEN` or `PROXY_HOSTNAME`, take
+precedence over its settings, and `PROXY_HOSTNAME` alone starts the agent. Give the app's variables other names, as
 the example above does.
 
 ## See the First Scrape
@@ -170,9 +170,9 @@ Each is under `prometheus-proxy.agent`, and an IDE completes and describes them 
 | `path`                     | the app's name, then `_metrics`  | The proxy's path the app's metrics are served at; `application_metrics` without `spring.application.name`. Since 4.8.0, the name's whitespace, control characters, `?`, `#`, and `/` become `_`, a run of them one, so `Order Service` gives `Order_Service_metrics` |
 | `labels.<name>`            |                                  | The labels of the app's path, in the proxy's [service discovery](service-discovery.md)                                                                                        |
 | `source`                   | `registry`                       | `registry` serves the app's `PrometheusRegistry` bean; `none` serves only `paths` and what a customizer adds                                                                  |
-| `paths[n].path`, `.url`    |                                  | Another target the agent scrapes over HTTP, served at a path of its own, with `.username`, `.password`, and `.labels.<name>`; an entry without a path or a URL fails the agent's start |
+| `paths[n].path`, `.url`    |                                  | Another target the agent scrapes over HTTP, served at a separate path, with `.username`, `.password`, and `.labels.<name>`; an entry without a path or a URL fails the agent's start   |
 | `consolidated`             | `false`                          | Whether the agent registers its paths in [consolidated mode](advanced.md#consolidated-mode), alongside other agents serving them                                               |
-| `metrics-port`             |                                  | The port of the agent's own metrics, which are off without one, for a scraper on the app's own network ([Port or Proxy Path](monitoring.md#port-or-proxy-path)) |
+| `metrics-port`             |                                  | The port of the agent's own metrics, which are off without one, for a scraper on the app's network ([Port or Proxy Path](monitoring.md#port-or-proxy-path))     |
 | `metrics-proxy-path`       |                                  | The proxy's path the [agent's own metrics](embedded-agent.md#the-agents-own-metrics) are served at, read in-process, with no port; off without one. They stay apart from the app's path, whose JVM metrics they'd repeat |
 | `metrics-proxy-path-labels.<name>` |                          | The labels of `metrics-proxy-path`, in the proxy's [service discovery](service-discovery.md)                                                                                   |
 | `dashboard.port`, `.host`  |                                  | The agent's direct [dashboard](agent-dashboard.md), off without a port, listening on every interface unless `host` names one, such as `127.0.0.1`                             |
@@ -233,12 +233,12 @@ property Spring Boot names it by, such as `kotlin-coroutines.version`, `promethe
 `grpc-java.version`, or `netty.version`; Spring Boot's
 [Version Properties](https://docs.spring.io/spring-boot/appendix/dependency-versions/properties.html) lists one for
 every library it manages. netty-tcnative has none, since Netty's BOM sets it: pin `netty-tcnative-classes` and
-`netty-tcnative-boringssl-static`, with each native's classifier, in the pom's own `dependencyManagement`.
+`netty-tcnative-boringssl-static`, with each native's classifier, in the pom's `dependencyManagement`.
 
 ## Without the Starter
 
 An app can wire the agent itself, with the builder from [Configuring in Code](embedded-agent.md#configuring-in-code)
-and a few beans of its own. Each of these does part of what the starter does:
+and a few beans. Each of these does part of what the starter does:
 
 - **Start and stop it from a `SmartLifecycle` bean** in the last phase, the default. The agent then starts once the web
   server is serving, so its first scrape finds the app's metrics. It stops first on shutdown, before the web server

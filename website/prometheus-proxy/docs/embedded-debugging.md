@@ -12,7 +12,7 @@ its dashboard, its log, and the proxy's view of it.
 Your application configures the agent's logging. The agent logs through SLF4J, and brings neither an SLF4J provider
 nor a configuration, so its loggers go wherever your application's do:
 
-- **With Logback,** your own `logback.xml` (or, in Spring Boot, `logback-spring.xml` and the `logging.level`
+- **With Logback,** your `logback.xml` (or, in Spring Boot, `logback-spring.xml` and the `logging.level`
   properties) applies to the agent's loggers as it does to the rest. With no configuration at all, Logback logs
   everything at DEBUG, gRPC and Netty included.
 - **With another provider,** such as Log4j2, its configuration applies to them instead. The agent's `logLevel` sets a
@@ -55,7 +55,7 @@ The agent then serves these on its admin port, as the standalone agent does:
 | `/threaddump`  | A dump of the JVM's threads, your application's as well as the agent's                                                                                                                                         |
 | `/debug`       | The agent's name, its ID (empty while it isn't connected), the proxy it's connected to or trying, its uptime, its admin and metrics services, each path with the URL it scrapes, credentials masked, and the paths discovery registered or skipped |
 
-`/healthcheck` stays healthy while the agent can't reach a proxy, since it reports the agent's own state, not its
+`/healthcheck` stays healthy while the agent can't reach a proxy, since it reports the agent's state, not its
 connection: [`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)'s `isConnected` and `proxyEndpoint` tell you that.
 
 Turn them off once the agent works. The admin port answers on every interface, without authentication, and
@@ -66,7 +66,7 @@ them on, and its tour shows each one.
 
 ## The Agent's Direct Dashboard { #the-agents-dashboard }
 
-The agent's direct [dashboard](agent-dashboard.md), which it serves on a port of its own, shows what the admin endpoints
+The agent's direct [dashboard](agent-dashboard.md), which it serves on a separate port, shows what the admin endpoints
 and the proxy's dashboard can't: whether the agent is connected, and if not, the last error from each proxy endpoint,
 and each path, with the proxy's reason for refusing one. A relayed agent dashboard, which a proxy with
 `proxy.dashboard.agentScreens` on shows through the agent's connection, has the same views, but only while the agent is
@@ -78,7 +78,7 @@ keep it on an internal network or on `127.0.0.1`.
 ## Logs
 
 To log the agent's `io.prometheus` loggers at DEBUG, set `setting("logLevel", "debug")` or `AGENT_LOG_LEVEL=debug`.
-That leaves your application's own logging alone (see [Logging](#logging)), where a standalone agent's sets the root
+That leaves your application's logging alone (see [Logging](#logging)), where a standalone agent's sets the root
 logger's level. Even at INFO, the agent logs its settings as it starts, such as `adminEnabled: true`, after the
 environment variables have taken precedence. So its startup log shows whether one overrode the builder.
 
@@ -108,7 +108,7 @@ agent's own metrics, which `agentMetricsAt(path)` serves through the proxy, with
         .startIfConfigured();
     ```
 
-Then give the path a Prometheus job of its own, since the dashboard tells agents apart by `job`. The
+Then give the path a separate Prometheus job, since the dashboard tells agents apart by `job`. The
 [Ktor Demo](ktor-demo.md) does this for its coffee shop's agent, and its Grafana links to the dashboard.
 
 ## The Proxy's View

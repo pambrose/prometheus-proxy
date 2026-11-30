@@ -60,7 +60,7 @@ With that, the app gets:
   the same one would take the path from each other.
 - **An app that runs without an agent that can't start.** Without a proxy, as on a developer's machine or in
   `testApplication`, the agent logs a line and stays off. The proxy can come from the file, the install block, or the
-  agent's own `PROXY_HOSTNAME`. A setting the agent rejects, such as an unreadable certificate, is logged, and the agent
+  agent's `PROXY_HOSTNAME`. A setting the agent rejects, such as an unreadable certificate, is logged, and the agent
   stays off without stopping the app. To have the app fail to start instead, also when there's no proxy, set
   `required = true`. To have the app told why, add an `onFailure` handler in the `agent { }` block
   ([below](#a-failed-start-and-the-stop)).
@@ -70,8 +70,8 @@ typed method for each setting, such as a certificate the app reads from a secret
 serves the [agent's own metrics](embedded-agent.md#the-agents-own-metrics) through the proxy too, with no port, as the
 file's `metrics-proxy-path` does.
 
-As with any embedded agent, the agent's own environment variables, such as `AGENT_TOKEN` or `PROXY_HOSTNAME`, take
-precedence over its settings, and `PROXY_HOSTNAME` alone starts the agent. Give the app's own variables other names,
+As with any embedded agent, the agent's environment variables, such as `AGENT_TOKEN` or `PROXY_HOSTNAME`, take
+precedence over its settings, and `PROXY_HOSTNAME` alone starts the agent. Give the app's variables other names,
 as `fromEnvironment()`'s `PROMETHEUS_` ones are.
 
 ## See the First Scrape
@@ -182,9 +182,9 @@ environment variable gives, counts as unset:
 | `name`                     | `Unnamed-` and the host    | The agent's name, as the proxy's dashboard and logs show it                                                                                                                   |
 | `path`                     |                            | The proxy's path the registry is served at; required with a registry                                                                                                          |
 | `labels.<name>`            |                            | The labels of the registry's path, in the proxy's [service discovery](service-discovery.md)                                                                                   |
-| `paths`                    |                            | Other targets the agent scrapes over HTTP, a list, each served at a `path` of its own from its `url`, with `username`, `password`, and `labels`; an entry without a `path` or a `url` fails the agent's start |
+| `paths`                    |                            | Other targets the agent scrapes over HTTP, a list, each served at its `path` from its `url`, with `username`, `password`, and `labels`; an entry without a `path` or a `url` fails the agent's start          |
 | `consolidated`             | `false`                    | Whether the agent registers its paths in [consolidated mode](advanced.md#consolidated-mode), alongside other agents serving them                                               |
-| `metrics-port`             |                            | The port of the agent's own metrics, which are off without one, for a scraper on the app's own network ([Port or Proxy Path](monitoring.md#port-or-proxy-path)) |
+| `metrics-port`             |                            | The port of the agent's own metrics, which are off without one, for a scraper on the app's network ([Port or Proxy Path](monitoring.md#port-or-proxy-path))     |
 | `metrics-proxy-path`       |                            | The proxy's path the [agent's own metrics](embedded-agent.md#the-agents-own-metrics) are served at, read in-process, with no port; off without one. They stay apart from the app's path, whose JVM metrics they'd repeat |
 | `metrics-proxy-path-labels.<name>` |                   | The labels of `metrics-proxy-path`, in the proxy's [service discovery](service-discovery.md)                                                                                   |
 | `dashboard.port`, `.host`  |                            | The agent's direct [dashboard](agent-dashboard.md), off without a port, listening on every interface unless `host` names one, such as `127.0.0.1`                             |
@@ -214,7 +214,7 @@ while the agent is off. A route can show it:
 --8<-- "ktor-plugin/src/test/kotlin/website/KtorPluginExample.kt:health"
 ```
 
-The agent starts before the server listens on its port. The registry doesn't mind, but a scrape of the app's own port,
+The agent starts before the server listens on its port. The registry doesn't mind, but a scrape of the app's port,
 from `paths` or the builder's `scrapeSelf`, can fail in that moment.
 
 A server that can't listen, on a port another process holds, fails the app's start, and the app still exits. The
