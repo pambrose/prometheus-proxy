@@ -86,13 +86,18 @@ internal object ScreensCss {
     .more[hidden] { display:none; }
     .more .crit { color:var(--crit); }
     /* The More menu: a search, then every screen with its dot, under the button, where the script sizes and places
-       it. */
-    .menu { position:fixed; inset:auto; padding:8px; overflow:auto; max-height:min(60vh, 480px); color:var(--ink);
+       it. Open, it's a column whose list alone scrolls, so a long list never takes the search out of view; a display
+       of its own only while open, or the closed popover would show. Clipped, not hidden, so nothing, a focused entry
+       brought into view included, can scroll the menu itself. */
+    .menu { position:fixed; inset:auto; padding:8px; overflow:clip; max-height:min(60vh, 480px); color:var(--ink);
       background:var(--surface); border:1px solid var(--line); border-radius:6px; }
-    .menu input { width:100%; font:inherit; color:var(--ink); background:var(--surface-2);
+    .menu:popover-open { display:flex; flex-direction:column; }
+    .menu input { flex:none; width:100%; font:inherit; color:var(--ink); background:var(--surface-2);
       border:1px solid var(--line); border-radius:3px; padding:5px 9px; }
     .menu input::placeholder { color:var(--ink-3); }
-    .menu .entries { list-style:none; margin-top:6px; }
+    .menu .entries { list-style:none; margin-top:6px; min-height:0; overflow:auto; }
+    /* Where the entries were when the search leaves none: an empty state's quiet sentence, at an entry's inset. */
+    .menu .no-match { flex:none; margin-top:6px; padding:4px 8px; color:var(--ink-3); }
     .menu a.entry { display:flex; align-items:center; gap:8px; padding:4px 8px; color:var(--ink-2);
       text-decoration:none; border-radius:3px; }
     .menu a.entry:hover, .menu a.entry:focus-visible { color:var(--ink); background-color:var(--surface-3); }
@@ -101,15 +106,19 @@ internal object ScreensCss {
     .menu a.entry.second { box-shadow:inset 2px 0 0 var(--ink-3); }
     .menu a.entry .name { min-width:0; overflow-wrap:anywhere; }
     @media (forced-colors: active) {
+      /* A dot still being checked takes GrayText, apart from up's LinkText and down's ring, never the ink-3 token,
+         which the links' own paint would keep. */
+      .nav a.screen::before, .menu a.entry::before { background:GrayText; }
       .nav a.screen.up::before, .menu a.entry.up::before { background:LinkText; }
       .nav a.screen.down::before, .menu a.entry.down::before {
         background:Canvas; box-shadow:inset 0 0 0 1.5px LinkText; }
       .nav a.screen.second::after { background:CanvasText; }
-      /* The entries keep their own paint, in system colours, as the tabs do (DashboardCss). */
+      /* The entries keep their own paint, in system colours, as the tabs do (DashboardCss): hovered or focused too, in
+         their link's colour, not the hover's ink token, which a page set to light draws dark on a dark theme's
+         Canvas. Their focus ring's colour comes after the ring's own rule (below). */
       .menu a.entry { forced-color-adjust:none; color:LinkText; background-color:Canvas; }
-      .menu a.entry:hover, .menu a.entry:focus-visible { background-color:Canvas; }
+      .menu a.entry:hover, .menu a.entry:focus-visible { color:LinkText; background-color:Canvas; }
       .menu a.entry:hover { text-decoration:underline; }
-      .menu a.entry:focus-visible { outline-color:Highlight; }
       .menu a.entry.on { color:CanvasText; }
       .menu a.entry.second { box-shadow:inset 2px 0 0 CanvasText; }
       /* Forced colours replace the mask's paint, so the relay glyph takes a system colour, as the dashboards' tab
@@ -134,6 +143,9 @@ internal object ScreensCss {
     .layouts button:focus-visible, .menu a.entry:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
     @media (forced-colors: active) {
       .layouts button[aria-pressed="true"] { forced-color-adjust:none; color:HighlightText; background:Highlight; }
+      /* After the ring's rule above, whose outline shorthand would otherwise put the accent back on an entry, which
+         keeps its own paint. */
+      .menu a.entry:focus-visible { outline-color:Highlight; }
     }
     /* What the page says when a link went to the copy already open, and this one couldn't close itself. */
     .handoff { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:9px 15px; color:var(--ink-2);

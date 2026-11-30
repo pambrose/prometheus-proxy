@@ -52,6 +52,7 @@ import io.prometheus.proxy.dashboard.ScreensHtml.HANDOFF_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.MENU_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.MORE_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.NAV_ID
+import io.prometheus.proxy.dashboard.ScreensHtml.NO_MATCH_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.SEARCH_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.STAGE_ID
 
@@ -84,6 +85,7 @@ class DashboardScriptContractTest : StringSpec() {
           "getElementById('$MENU_ID')",
           "'#$MENU_ID'",
           "getElementById('$SEARCH_ID')",
+          "getElementById('$NO_MATCH_ID')",
           "var PROXY_ID = '$PROXY_ID';",
           "text === '$ALL_ID'",
           "? '$ALL_ID' :",

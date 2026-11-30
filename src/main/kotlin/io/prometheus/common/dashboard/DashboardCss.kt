@@ -201,11 +201,13 @@ internal object DashboardCss {
     .nav a.on::after { content:""; position:absolute; left:0; right:0; bottom:-7px; height:2px;
       background:var(--accent); }
     /* The tabs keep their own paint in forced colours, in system colours, so the current one is told apart by more
-       than its weight: a link at rest, its icon too, and the current tab in CanvasText over a Highlight line. */
+       than its weight: a link at rest, its icon too, and the current tab in CanvasText over a Highlight line. A
+       hovered tab stays a link, underlined, never the hover's ink token, which a page set to light draws dark on a
+       dark theme's Canvas. */
     @media (forced-colors: active) {
       .nav a { forced-color-adjust:none; color:LinkText; background-color:Canvas; }
       .nav a::before, .nav a:hover::before { background:LinkText; }
-      .nav a:hover { background-color:Canvas; text-decoration:underline; }
+      .nav a:hover { color:LinkText; background-color:Canvas; text-decoration:underline; }
       .nav a.on { color:CanvasText; }
       .nav a.on::before { background:CanvasText; }
       .nav a.on::after { background:Highlight; }

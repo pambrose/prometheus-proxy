@@ -712,6 +712,15 @@ class ProxyDashboardHtmlTest : StringSpec() {
       }
     }
 
+    // The tabs keep their own paint under forced colours, so a hover rule that left the colour to the token kept the
+    // hover's ink, which a page set to light drew near-black on a dark theme's black Canvas (seen in headless Chrome).
+    // Hovered, a tab stays a link, underlined, and the current tab's CanvasText, after it, still wins.
+    "a hovered tab should keep its link's colour under forced colours" {
+      val forced = DashboardCss.CSS.substringAfter("@media (forced-colors: active) {").substringBefore("\n}")
+      forced shouldContain ".nav a:hover { color:LinkText; background-color:Canvas; text-decoration:underline; }"
+      forced.indexOf(".nav a:hover {") shouldBeLessThan forced.indexOf(".nav a.on { color:CanvasText; }")
+    }
+
     "the Settings page should show each group's settings, and no other layout's regions" {
       val settings = [SettingsGroup("Agent authentication", [Setting("Identity <team>", "paths orders_*")])]
       renderFullPage(snapshot().copy(settings = settings), DashboardLayout.SETTINGS).apply {

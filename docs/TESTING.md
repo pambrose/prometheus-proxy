@@ -746,7 +746,8 @@ Three support helpers also live here (not test classes themselves):
   agent row's id, name, and path count, the name escaped and through `agentLabel`, and the detail's scrape count) and
   the one width of a scrape time the basics demo's orders as text, links at a root mount, the nav (every layout
   linked, the current one marked, each tab with its layout's icon, a different one for each, and the tabs borderless,
-  a rounded ground on hover, and the current one over the accent line), the Settings view (its groups, escaped, on no
+  a rounded ground on hover, and the current one over the accent line; under forced colours, a hovered tab in
+  `LinkText`, never a token), the Settings view (its groups, escaped, on no
   other layout,
   and its push carrying them out of band, or the status bar alone when told), accessibility (the connection live
   region, outside every push, and the page's language and main region), the link icons' stylesheet (in the head
@@ -824,7 +825,12 @@ Three support helpers also live here (not test classes themselves):
   the proxy: the relay glyph on its tab, entry, and pane bar, the words after its name, outside the name, and in its
   tooltip and frame title, a hostile agent name escaped with them, every picker's agents in one "Through the proxy"
   group after the listed screens', none of it on a listed screen, and the glyph's mask, its hover, and its
-  forced-colours paint
+  forced-colours paint; the More button, inside the nav, hidden, named by its text alone until the script names it;
+  the More menu after the nav, a popover and a dialog named "All screens", with its labelled search, an entry per
+  screen in order, and its no-match line after the entries, hidden, with no live region inside the menu; the menu a
+  clipped column whose list alone scrolls, the no-match line's quiet style, and, under forced colours, the entries'
+  system colours hovered and focused, the checking dot's `GrayText`, and the entries' `Highlight` ring after the
+  ring's own rule
 - **ScreensScriptTest** (`dashboard/`) — the screens page's script, `screens.js`, read through `DashboardAssets`,
   checked as DashboardScriptTest checks the dashboards': links parsed as `all`, `<id>`, `<id>/<path>`, and
   `<a>+<b>`, an unknown id falling back to the proxy's tab; the hash read and kept in step with
@@ -835,8 +841,11 @@ Three support helpers also live here (not test classes themselves):
   Left and Right and shift-click; the All grid's scale, at the `frameWidth` it reads from its tag's config
   (`ScreensScript.config()`, the only key it reads); the agent list polled with the probes, reloading on a 401, and
   an agent's screen added at the end (`addScreen`), moving no frame; probes skipping agents' panes, which get no down
-  cover or reload; `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load; and
-  the theme button left to `bar.js`, the script naming neither `cycleTheme` nor the button
+  cover or reload; `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load; the
+  row's fit and the More button, whose name holds the words it shows, in order, and whose open menu follows its right
+  edge as its label changes; the More menu's entries, search, keys, and placement, a search that leaves no screen
+  showing the no-match line in the list's place and saying it once through `bar.js`'s live region; and the theme
+  button left to `bar.js`, the script naming neither `cycleTheme` nor the button
 - **AgentScreensScriptTest** (`dashboard/`) — the agents' part of the screens page's script, in `screens.js` after the
   probes: the agent list asked for at the stage's `data-agent-list`, with the session cookie, the
   `HX-Request` header, `no-store`, and a timeout; a 401 reloading the page and any other refusal changing nothing;

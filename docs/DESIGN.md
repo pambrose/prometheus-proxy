@@ -915,7 +915,8 @@ A visually-hidden `role="status" aria-live="polite"` region, written by the WebS
 handlers: *"Connection to the proxy lost. Reconnecting."* and, on recovery from a real outage,
 *"Connection to the proxy restored."*, naming the agent on the agent's dashboard. The Copy Button writes its result
 there too, once per click, the Scrape Button its result, the Theme Button the theme it moved to, and the Path Search its
-match count, on either table, once per change of filter.
+match count, on either table, once per change of filter. On the screens page, the More Menu says so there once its search
+leaves no screen.
 
 It exists because the beacon reports connection state through color and a change of rhythm, and
 neither reaches a screen reader — without it the page simply goes silently stale, which is the exact
@@ -935,8 +936,9 @@ configured, discovered, or registered"). Copy states the fact and, where useful,
 
 ### Not yet in the system
 
-Recorded so future work doesn't assume otherwise: there are **no dialogs, no toasts, and no
-destructive actions**, and the Path Search is the only form that takes input. The one action, the Scrape Button, changes
+Recorded so future work doesn't assume otherwise: there are **no modal dialogs, no toasts, and no
+destructive actions** (the More Menu is a popover, which leaves the page usable), and the Path Search and the More
+Menu's search are the only fields that take input. The one action, the Scrape Button, changes
 nothing on the proxy, so it borrowed the Copy Button's shape rather than defining an action button. PRODUCT.md
 records that control actions that do change the proxy are a planned direction; when they arrive they will
 need a genuinely new component vocabulary (destructive confirmation, action button, disabled state), and
@@ -998,7 +1000,8 @@ tab's height in a `line` border with `6px` corners, that says how many screens i
 those aren't answering (`More 12 · 2 down`). It opens the More menu, a popover on `surface` in a `line` border with
 `6px` corners and no shadow: a search, then every screen with its dot, the current one at weight 600 and Split's right
 one marked by a `2px` `ink-3` left edge. A name past 24 characters is cut in its tab, its tooltip whole, and where even
-the tabs kept in the row don't fit, they shrink, their names cut.
+the tabs kept in the row don't fit, they shrink, their names cut. The More Button and More Menu below give their
+details.
 
 Below, a pane per screen on a `surface` card with a 3px radius, `10px` from the next on the stage's `bg`: a 30px bar in
 the secondary type with its name (in Split, a picker), and "Open in a tab ↗" at its end, over the screen's frame. All
@@ -1006,6 +1009,62 @@ lays each frame out at 1280×800, scales it to its tile, and scrolls, loading a 
 tile's bar opens it in One. A screen not answering says so over its frame, its name in `crit`, on `bg`. A link opened
 while the page is open in another tab goes to that tab, and the new copy closes itself or, where the browser won't let
 it, says so in a `surface-2` strip under the bar, with a button to stay.
+
+### More Button
+
+The screens page's tabs' last item, in the `<nav>`, so it travels with them onto their own row below 720px; hidden while
+every tab fits. The row's fit keeps room for its widest label, every screen out and every one down, so its label
+changing never moves a tab. A browser without popovers gets no More and the wrapping row instead.
+
+- **Style:** `26px` tall, a tab's height, standing `7px` above the bar's floor as the tabs do, `0 8px`, a `1px` `line`
+  border with `6px` corners, no ground. Its label in `ink-2`: `More` and how many screens the row leaves out, then
+  ` · 2 down` in `crit` while any of those isn't answering. `46px` tall under a coarse pointer.
+- **Hover:** a `surface-2` ground, `ink` label: the bar's end's hover, not the tabs' `surface-3`, on which the `crit`
+  count would fall below 4.5:1.
+- **Focus:** `2px solid accent`, `outline-offset: 1px`, outside, as on the bar's other buttons.
+- **Names:** its name is its label's words, in order, a comma for the dot ("More 28, 3 down"), so a reader who says
+  what they see names it (WCAG 2.5.3, Label in Name). Its tooltip, which a screen reader reads after the name, says
+  what the numbers count ("28 more screens, 3 not answering"). Until the script names it, its text does ("More").
+- **Forced colors:** the system's button colours, border and focus ring included. The down count loses its `crit` and
+  is told by its words.
+- **Behavior:** opens the More Menu (`popovertarget`), with a click, Enter, or Space; while the menu is open, focus
+  sits in the menu, and closing the menu hands it back here.
+
+### More Menu
+
+A popover (`role="dialog"`, named "All screens") that lists every screen, not only those the row leaves out, so its
+search finds any. It sits outside the `<nav>`, whose tab rules would otherwise style its entries, and draws in the top
+layer under the More Button, `4px` below it, their right edges aligned, at least `8px` in from the window on both
+sides; `320px` wide, or the window's width less `32px`, and at most `min(60vh, 480px)` tall. It's placed as it opens,
+and again while open whenever More's label changes width (a count going from 9 to 10, or ` · 2 down` appearing); a
+change in the tabs' width closes it.
+
+- **Style:** `surface`, a `1px` `line` border with `6px` corners, no shadow, `8px` in. Open, it's a column: the
+  search, then the list, which alone scrolls, so a long list never takes the search out of view. The menu itself is
+  clipped, never scrolled.
+- **Search:** the menu's width, on `surface-2` in a `line` border with `3px` corners, `5px 9px`, "Find a screen…" in
+  `ink-3`, focus ring outside (`1px`). It matches a screen's name in any case, as a substring, and opens cleared.
+  `46px` tall under a coarse pointer.
+- **Entries:** a link per screen, in the tabs' order: its `7px` Status LED (`ink-3` until checked, then `ok` or
+  `crit`), an agent's relay glyph, and its name, wrapped rather than cut, `8px` apart, `4px 8px` in, name in `ink-2`.
+  Hover and focus lay a `surface-3` ground with `3px` corners under an `ink` name; the focus ring is inside,
+  `2px solid accent`, `outline-offset: -2px`. The current screen's entry is `ink` at weight 600, marked
+  `aria-current="true"` (its tab holds `"page"`), and Split's right screen's carries a `2px` `ink-3` edge inside its
+  left side. `46px` tall under a coarse pointer.
+- **No match:** a search that leaves no screen puts "No screen matches the search" in `ink-3`, at an entry's inset,
+  where the list was. The Connection Announcer says it once, as the search comes to leave none, and not again for each
+  key typed while none is left.
+- **Forced colors:** the entries keep their own paint, in system colours, as the tabs do: `LinkText` at rest, hovered
+  (underlined), and focused, the current one in `CanvasText`, Split's right one a `CanvasText` edge, and a `Highlight`
+  focus ring; a dot is `LinkText` up, a `LinkText` ring on `Canvas` down, and `GrayText` while it's checked; the relay
+  glyph is `LinkText`, `CanvasText` on the current entry. None keeps a token, which a page set to light would draw dark
+  on a dark theme's `Canvas`. The menu, its search, and the no-match line take the system's colours by themselves.
+- **Keyboard:** opening it focuses the search. Down from the search moves into the list, Up and Down through the
+  entries the search leaves, and Up from the first back to the search; Enter in the search opens the first entry
+  left, and on an entry opens it. Escape closes the menu and hands focus back to More. Left and Right, which step
+  through the tabs elsewhere on the page, do nothing inside it. A click selects the screen and closes the menu, a
+  shift-click puts it in Split's right pane, and a modified click opens it elsewhere, as a tab's does. A click into a
+  screen's frame, which takes focus out of the page, closes it.
 
 ### Named Rules
 

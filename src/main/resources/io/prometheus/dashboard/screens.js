@@ -69,6 +69,9 @@
   var more = document.getElementById('screens-more');
   var menu = document.getElementById('screens-menu');
   var search = document.getElementById('screens-search');
+  // The menu's list of entries, and the line shown in its place while the search leaves none.
+  var entryList = menu.querySelector('.entries');
+  var noMatch = document.getElementById('screens-no-match');
   // Each screen's pane, tab, and More menu entry by its id, and the ids in the page's order, the proxy's first.
   // Objects without a prototype, so an id such as "constructor" names only a screen.
   var ids = [];
@@ -286,15 +289,20 @@
     nav.classList.toggle('tight', tight);
     updateMore();
   }
-  // The More button: how many screens the row leaves out, and how many of those aren't answering, in words too;
-  // hidden while every tab fits. It never refits the row, which keeps room for its widest label.
+  // The More button: how many screens the row leaves out, and how many of those aren't answering; hidden while every
+  // tab fits. Its name is its label's words, in order, with a comma for the dot, so a reader who speaks the words
+  // they see names it (Label in Name), and its tooltip, which a screen reader reads after the name, says what the
+  // numbers count. It never refits the row, which keeps room for its widest label, and an open menu follows its
+  // right edge, which a longer label moves.
   function updateMore() {
     var out = ids.filter(function (id) { return tabs[id].classList.contains('out'); });
     var down = out.filter(function (id) { return tabs[id].classList.contains('down'); }).length;
-    var label = 'More screens: ' + out.length + ' hidden';
+    var title = out.length === 1 ? '1 more screen' : out.length + ' more screens';
     labelMore(out.length, down);
-    more.setAttribute('aria-label', down ? label + ', ' + down + ' not answering' : label);
+    more.setAttribute('aria-label', 'More ' + out.length + (down ? ', ' + down + ' down' : ''));
+    more.title = down ? title + ', ' + down + ' not answering' : title;
     more.hidden = out.length === 0;
+    if (menuOpen()) placeMenu();
   }
   // A link's pane, on the screen its id names (screenOf), or the proxy's tab, with no path, for an id that names none.
   function paneOf(pane) {
@@ -375,7 +383,11 @@
   }
   // Closes the More menu if it's open; nothing where the browser has no popovers, whose selector would throw.
   function closeMenu() {
-    if (menu.hidePopover && menu.matches(':popover-open')) menu.hidePopover();
+    if (menuOpen()) menu.hidePopover();
+  }
+  // Whether the More menu is open; never where the browser has no popovers (closeMenu).
+  function menuOpen() {
+    return !!menu.hidePopover && menu.matches(':popover-open');
   }
   // Sizes the menu, 320px or the window's width less 32px, and places it under the More button, their
   // right edges aligned, at least 8px in from the window's on both sides: at a phone's width More can sit nearer
@@ -388,13 +400,27 @@
     menu.style.top = Math.round(rect.bottom + 4) + 'px';
     menu.style.right = Math.round(Math.max(8, Math.min(width - rect.right, width - menuWidth - 8))) + 'px';
   }
-  // Narrows the menu to the screens whose name holds the search's text, in any case; empty, it shows them all.
+  // Narrows the menu to the screens whose name holds the search's text, in any case; empty, it shows them all. With
+  // none left, the line that says so takes the list's place. True when it leaves none where it last left some, which
+  // the search's input says aloud (onSearch).
   function filterMenu() {
     var query = search.value.trim().toLowerCase();
+    var none = true;
     ids.forEach(function (id) {
       var entry = menuItems[id];
-      entry.parentNode.hidden = entry.querySelector('.name').textContent.toLowerCase().indexOf(query) < 0;
+      var miss = entry.querySelector('.name').textContent.toLowerCase().indexOf(query) < 0;
+      entry.parentNode.hidden = miss;
+      none = none && miss;
     });
+    var noneBefore = !noMatch.hidden;
+    noMatch.hidden = !none;
+    entryList.hidden = none;
+    return none && !noneBefore;
+  }
+  // The search's input: the menu narrowed, and a search that comes to leave no screen said through the page's live
+  // region (bar.js), as the dashboards' search says its count, once, not again for each key typed while none is left.
+  function onSearch() {
+    if (filterMenu()) window.dashboardBar.say(noMatch.textContent + '.');
   }
   // The entries the search leaves, in the menu's order.
   function visibleEntries() {
@@ -422,7 +448,7 @@
   // A click into a screen goes to its frame's document, which the menu's light dismiss never sees, and takes focus
   // out of this window, so the menu closes then.
   window.addEventListener('blur', closeMenu);
-  search.addEventListener('input', filterMenu);
+  search.addEventListener('input', onSearch);
   // Opening the menu places it and starts a fresh search, before it shows, so it never draws a frame out of place.
   menu.addEventListener('beforetoggle', function (evt) {
     if (evt.newState !== 'open') return;

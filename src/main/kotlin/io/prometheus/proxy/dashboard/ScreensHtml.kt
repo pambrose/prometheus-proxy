@@ -41,6 +41,7 @@ import kotlinx.html.main
 import kotlinx.html.nav
 import kotlinx.html.optGroup
 import kotlinx.html.option
+import kotlinx.html.p
 import kotlinx.html.section
 import kotlinx.html.select
 import kotlinx.html.span
@@ -78,6 +79,15 @@ internal object ScreensHtml {
 
   /** The More menu's search field. */
   const val SEARCH_ID = "screens-search"
+
+  /** The More menu's line that says the search left no screen, hidden while it leaves one. */
+  const val NO_MATCH_ID = "screens-no-match"
+
+  /** The More menu's name, for a screen reader. */
+  const val MENU_LABEL = "All screens"
+
+  /** What the More menu says in place of its entries when the search leaves none, and the script says aloud. */
+  const val NO_MATCH = "No screen matches the search"
 
   /** The route segment of the agent list, under the dashboard's base, which the page's script polls. */
   const val AGENT_LIST_SEGMENT = "agent-screens"
@@ -233,12 +243,12 @@ internal object ScreensHtml {
   }
 
   // The tabs' last item, hidden until the script finds a tab that doesn't fit the row: how many screens the row
-  // leaves out, and how many of those aren't answering, which the script fills in.
+  // leaves out, and how many of those aren't answering, which the script fills in, with a name that holds the words
+  // it shows, in order (updateMore). Until then its text names it, so its name never leaves out a word it shows.
   private fun FlowContent.moreButton() {
     button(type = ButtonType.button, classes = "more") {
       attributes["id"] = MORE_ID
       attributes["popovertarget"] = MENU_ID
-      attributes["aria-label"] = "More screens"
       attributes["hidden"] = "hidden"
       +"More "
       span("count") {}
@@ -247,12 +257,15 @@ internal object ScreensHtml {
   }
 
   // The More menu: a search, then an entry per screen, in the tabs' order, the proxy's current until the script reads
-  // the link the page was opened with. A popover, which draws in the top layer, so it sits outside the nav, whose
-  // tab rules would otherwise style its entries.
+  // the link the page was opened with, and the line the script shows in their place when the search leaves none. A
+  // popover, which draws in the top layer, so it sits outside the nav, whose tab rules would otherwise style its
+  // entries; and a dialog, which takes a name, rather than a menu, since it holds a search and links.
   private fun FlowContent.moreMenu(screens: List<Screen>) {
     div("menu") {
       attributes["id"] = MENU_ID
       attributes["popover"] = "auto"
+      attributes["role"] = "dialog"
+      attributes["aria-label"] = MENU_LABEL
       input(type = InputType.search) {
         attributes["id"] = SEARCH_ID
         attributes["aria-label"] = "Find a screen"
@@ -263,6 +276,12 @@ internal object ScreensHtml {
       }
       ul("entries") {
         screens.forEach { screen -> li { screenLink(screen, "entry", "true") } }
+      }
+      // The script says it through the page's live region too, as the search comes to leave no screen.
+      p("no-match") {
+        attributes["id"] = NO_MATCH_ID
+        attributes["hidden"] = "hidden"
+        +NO_MATCH
       }
     }
   }
