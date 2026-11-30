@@ -20,6 +20,7 @@ package io.prometheus.agent
 
 import io.prometheus.common.CountingAgentMetrics
 import ch.qos.logback.classic.Level
+import com.pambrose.common.util.runCatchingCancellable
 import io.grpc.Status
 import io.grpc.StatusException
 import io.kotest.assertions.nondeterministic.eventually
@@ -554,7 +555,7 @@ class AgentPathManagerTest : StringSpec() {
         )
 
       manager.registerPath("kept_metrics", "http://kept/metrics")
-      runCatching { manager.registerPath("denied_metrics", "http://denied/metrics") }
+      runCatchingCancellable { manager.registerPath("denied_metrics", "http://denied/metrics") }
       manager.unregisterPath("kept_metrics")
       manager.reconcileDiscoveredPaths(
         [DiscoveredPath(name = "d", path = "found_metrics", url = "http://found/m", labels = "{}")],
@@ -581,7 +582,7 @@ class AgentPathManagerTest : StringSpec() {
         )
 
       // Registered on each connect, so a second connect is refused again.
-      repeat(2) { runCatching { manager.registerPaths() } }
+      repeat(2) { runCatchingCancellable { manager.registerPaths() } }
 
       counts.pathRejections.labelValues(agent.launchId, "not_authorized").get() shouldBe 2.0
     }
@@ -597,7 +598,7 @@ class AgentPathManagerTest : StringSpec() {
           rejectionCause = PathRejectionCause.NOT_AUTHORIZED,
         )
 
-      runCatching { manager.registerPaths() }
+      runCatchingCancellable { manager.registerPaths() }
 
       log.snapshot().entries.single().apply {
         kind shouldBe AgentActivityKind.PATH_REFUSED
@@ -633,7 +634,7 @@ class AgentPathManagerTest : StringSpec() {
           PathRejectionCause.HELD_BY_ANOTHER_IDENTITY,
         )
 
-      runCatching { manager.registerPaths() }
+      runCatchingCancellable { manager.registerPaths() }
 
       log.snapshot().entries.map { it.paths to it.count }.reversed() shouldBe
         [["a_metrics", "b_metrics"] to 2, ["c_metrics"] to 1]

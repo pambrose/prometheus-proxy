@@ -19,20 +19,12 @@
 package io.prometheus.proxy
 
 import com.beust.jcommander.Parameter
-import com.google.common.net.InetAddresses
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.Proxy
-import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.BaseOptions
 import io.prometheus.common.ConfigVals
 import io.prometheus.common.EnvVars.AGENT_PORT
 import io.prometheus.common.EnvVars.AGENT_TOKEN
-import io.prometheus.common.EnvVars.DASHBOARD_ENABLED
-import io.prometheus.common.EnvVars.DASHBOARD_HOST
-import io.prometheus.common.EnvVars.DASHBOARD_PASSWORD
-import io.prometheus.common.EnvVars.DASHBOARD_PATH
-import io.prometheus.common.EnvVars.DASHBOARD_PORT
-import io.prometheus.common.EnvVars.DASHBOARD_USERNAME
 import io.prometheus.common.EnvVars.HANDSHAKE_TIMEOUT_SECS
 import io.prometheus.common.EnvVars.MAX_CONNECTION_AGE_GRACE_SECS
 import io.prometheus.common.EnvVars.MAX_CONNECTION_AGE_SECS
@@ -46,10 +38,10 @@ import io.prometheus.common.EnvVars.REFLECTION_DISABLED
 import io.prometheus.common.EnvVars.SD_ENABLED
 import io.prometheus.common.EnvVars.SD_PATH
 import io.prometheus.common.EnvVars.SD_TARGET_PREFIX
+import io.prometheus.common.dashboard.Framing
 import io.prometheus.common.requireDefaultOrPositive
 import io.prometheus.common.requirePositive
 import io.prometheus.common.requireSampleRate
-import io.prometheus.common.dashboard.Framing
 import io.prometheus.proxy.dashboard.PathLink
 import io.prometheus.proxy.dashboard.ProxyDashboardService.Companion.SCREENS_PATH
 import io.prometheus.proxy.dashboard.Screen

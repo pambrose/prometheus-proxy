@@ -317,7 +317,7 @@ class RelayCopyTest : StringSpec() {
 
     "a hostile agent's rows of bare paths should end truncated, within the budget, with limits at 0" {
       // Far fewer than the 11 million the wire's count of 64 MiB let through, which held about 2.7 GiB.
-      val rows = (0 until 600_000).map { relayPath { path = Integer.toString(it, 36) } }
+      val rows = (0 until 600_000).map { relayPath { path = it.toString(36) } }
       rows.sumOf { it.serializedSize.toLong() } shouldBeLessThan RelayLimits.MAX_COPY_BYTES / 10
       hostileCopy(rows).shouldHoldPartOf(rows)
     }

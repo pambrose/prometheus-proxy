@@ -273,7 +273,7 @@ class ProxyDashboardOptionsTest : StringSpec() {
     // The schema gives url an empty default, so an unset variable reaches the check that names the entry rather than
     // failing in the config loader with a message that names none.
     "a dashboard screen whose url reads an unset variable should fail startup, naming the screen" {
-      val screens = """proxy.dashboard.screens = [{ name = "Grafana", url = ${'$'}{?SCREENS_TEST_UNSET} }]"""
+      val screens = $$"""proxy.dashboard.screens = [{ name = "Grafana", url = ${?SCREENS_TEST_UNSET} }]"""
       shouldThrow<ConfigLoadException> {
         failOnInvalidConfig(embedded = true) { proxyOptionsFromConfig(screens, extraArgs = ["--dashboard"]) }
       }.message shouldBe

@@ -50,13 +50,9 @@ import kotlinx.html.button
 import kotlinx.html.div
 import kotlinx.html.head
 import kotlinx.html.main
-import kotlinx.html.meta
-import kotlinx.html.nav
-import kotlinx.html.section
 import kotlinx.html.span
 import kotlinx.html.stream.createHTML
 import kotlinx.html.style
-import kotlinx.html.title
 import kotlinx.html.unsafe
 import kotlin.time.Clock
 import io.prometheus.common.dashboard.RowFilter

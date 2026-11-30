@@ -20,6 +20,7 @@ package io.prometheus.common.dashboard
 
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.spi.ILoggingEvent
+import com.pambrose.common.util.runCatchingCancellable
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
@@ -46,7 +47,6 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
 import io.ktor.http.parameters
-import io.ktor.server.application.install
 import io.ktor.server.html.respondHtml
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
@@ -151,7 +151,7 @@ class DashboardResponsesTest : StringSpec() {
     // Waits until the server answers through its routes: an engine still installing them answers everything with 404.
     suspend fun awaitServing() =
       withTimeout(STARTUP_PATIENCE) {
-        while (runCatching { get("$routeBase/session").status }.getOrNull() !in SERVING) {
+        while (runCatchingCancellable { get("$routeBase/session").status }.getOrNull() !in SERVING) {
           delay(20.milliseconds)
         }
       }

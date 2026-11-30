@@ -236,17 +236,17 @@ class SiteVersionTest : StringSpec() {
     // A docker that answers image inspect as one with no images, manifest inspect as Docker Hub would, with or
     // without the image (STUB_HUB), and run by printing the command.
     private val DOCKER_STUB =
-      """
+      $$"""
       #!/bin/sh
-      case "${'$'}1 ${'$'}2" in
+      case "$1 $2" in
       "image inspect") exit 1 ;;
       "manifest inspect")
-        [ "${'$'}STUB_HUB" = published ] && exit 0
-        echo "no such manifest: docker.io/${'$'}3" >&2
+        [ "$STUB_HUB" = published ] && exit 0
+        echo "no such manifest: docker.io/$3" >&2
         exit 1
         ;;
       esac
-      echo "docker ${'$'}*"
+      echo "docker $*"
       """.trimIndent() + "\n"
   }
 }
