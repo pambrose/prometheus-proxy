@@ -64,7 +64,10 @@ All notable changes to this project are documented in this file.
   keeps at most 4,096 characters of each string an agent sends, the most an agent sends, whatever its own limits, and
   at most 64 MiB of an agent's state, counted as the memory it takes (`RelayFootprint`), not its size on the wire, the
   activity feed included whenever it changes: a larger copy keeps the newest of its feed and shows the part that fits,
-  and says so
+  and says so. A full state the agent sends again shares those 64 MiB with the one shown, which it replaces, in part,
+  once it needs the room. `proxy.dashboard.agentScreensMaxMBytes`, 96 by default, bounds every agent's state together:
+  past it, the proxy lets go of disconnected agents' states, those with no page open first, and a connected agent's
+  page shows the part that fits
 - `proxy.dashboard.trustedProxies` and `agent.dashboard.trustedProxies`: the reverse proxies, IP addresses or CIDR
   ranges, whose `X-Forwarded-For` gives a dashboard client's address. A request from one takes the header's rightmost
   address that isn't a listed proxy, and any other keeps its peer's, its header ignored; one helper
