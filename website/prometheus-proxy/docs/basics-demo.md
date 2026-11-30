@@ -87,7 +87,8 @@ Each screen also has a separate address, which the table gives with the variable
 If a port is already taken, set its variable from the table for `make up`, for example `DEMO_GRAFANA_PORT=3001 make up`.
 `make up` saves it in `docker/.env`, which every later command and docker compose read, so you set it once; delete its
 line there to go back to the default. The screens page follows a moved port, while the proxy dashboard's links into
-Prometheus and Grafana keep the default ports (`config/proxy.conf`).
+Prometheus and Grafana keep the default ports (`config/proxy.conf`), so they open a new tab there rather than the tool's
+tab.
 
 Every port binds to `127.0.0.1` only. The dashboards run without a login, but for the proxy's in [the login
 scenario](#a-login-for-the-dashboard), and Grafana uses its default admin password, so this setup is for a laptop, not

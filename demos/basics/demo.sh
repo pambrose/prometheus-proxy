@@ -358,16 +358,19 @@ cmd_tour() {
     instruct "Switch to the Paths view." \
       "It lists every path, with the agent serving it, its target URL, its last scrape, and its status." \
       "/shipping_metrics names one of the west agents followed by +1, because two agents serve it."
-    instruct "Look at the icons at the end of each row." \
-      "They open the path's job in Prometheus and in Grafana, using the job label the agent registered the path" \
-      "with. The next part starts in Grafana."
+    instruct "Click the Grafana icon at the end of /orders_metrics' row." \
+      "The icons at the end of each row open the path's job in Prometheus and in Grafana, using the job label the" \
+      "agent registered the path with. The screens page lists both tools, so a click opens one in its tab here:" \
+      "Grafana opens beside the Paths view, on the orders job. A Ctrl-click or Cmd-click opens a new browser tab" \
+      "instead. The next part starts in Grafana."
   fi
 
   if part 3 "Grafana shows what Prometheus collected through the proxy: the health of every target, and the" \
     "services' metrics."; then
-    instruct "Open Grafana, and look at the section titled 'Through the firewall': ${SCREENS_URL}#grafana" \
-      "Grafana opens on the 'Prometheus Proxy Demo' dashboard, with no sign-in needed. The section shows the health" \
-      "of every target, the outcome of every scrape, and each path's scrape latency and payload size."
+    instruct "Open Grafana's 'Through the firewall' section: ${SCREENS_URL}#grafana/d/prometheus-proxy-demo?kiosk" \
+      "Grafana opens on the 'Prometheus Proxy Demo' dashboard, every job again, with no sign-in needed. The section" \
+      "shows the health of every target, the outcome of every scrape, and each path's scrape latency and payload" \
+      "size."
     instruct "Look at the section titled 'Business metrics from behind the firewall'." \
       "It shows orders, payments, inventory, and shipping. These are ordinary application metrics, which" \
       "Prometheus collected through the proxy."

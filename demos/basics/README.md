@@ -93,7 +93,8 @@ Each screen also has a separate address, which the table gives with the variable
 If a port is already taken, set its variable from the table for `make up`, for example `DEMO_GRAFANA_PORT=3001 make up`.
 `make up` saves it in `docker/.env`, which every later command and docker compose read, so you set it once; delete its
 line there to go back to the default. The screens page follows a moved port, while the proxy dashboard's links into
-Prometheus and Grafana keep the default ports (`config/proxy.conf`).
+Prometheus and Grafana keep the default ports (`config/proxy.conf`), so they open a new tab there rather than the tool's
+tab.
 
 Every port binds to `127.0.0.1` only. The dashboards run without a login, but for the proxy's in part 11 of the tour,
 and Grafana uses its default admin password, so this setup is for a laptop, not for anything shared.
@@ -161,11 +162,14 @@ Open the proxy's dashboard on the **Agents** view: <http://localhost:8094/screen
 - Switch to **Paths**: every path, the agent serving it, its target, its last scrape, and its status.
   `/shipping_metrics` shows one of the west agents, followed by `+1`: two agents serve it.
 - Each row ends with links to its job in Prometheus and in Grafana, shown as their brand icons and filled from the
-  label the agent registered the path with; the Grafana one is a way into the next part.
+  label the agent registered the path with. The screens page lists both tools, so a click opens one in its tab there:
+  click `/orders_metrics`' Grafana icon, and Grafana opens beside the Paths view, on the orders job. A Ctrl-click or
+  Cmd-click opens a new browser tab instead.
 
 ### 3. Target Health and Business Metrics in Grafana
 
-Open Grafana, which lands on the **Prometheus Proxy Demo** dashboard: <http://localhost:8094/screens#grafana>
+Open Grafana, which lands on the **Prometheus Proxy Demo** dashboard, every job again:
+<http://localhost:8094/screens#grafana/d/prometheus-proxy-demo?kiosk>
 
 - **Through the firewall** shows the health of every target, scrape outcomes, latency, and payload size per path.
 - **Business metrics from behind the firewall** shows orders, payments, inventory, and shipping. These are ordinary
