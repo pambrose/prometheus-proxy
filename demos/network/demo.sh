@@ -112,12 +112,23 @@ print_urls() {
 # Runs toxiproxy-cli inside the wan container, so its API needs no published port.
 wan() { "${COMPOSE[@]}" exec -T wan /toxiproxy-cli "$@"; }
 
+# Whether the WAN has a link by this name. list prints each link's name, listen address, upstream, and state,
+# tab-separated, and is taken whole before awk reads it, as in holds_cut.
+has_link() {
+  local links
+  links="$(wan list)"
+  awk -v link="$1" '$1 == link { found = 1 } END { exit !found }' <<<"$links"
+}
+
+# Stops a command that needs a link the WAN lacks, as a Ctrl-C between recreate_link's delete and its create leaves it.
+no_link() { die "the WAN has no link named $1; run '$0 heal', which creates it again from config/toxiproxy.json"; }
+
 # Whether a link holds a cut: its slow_close toxics keep the closes of the connections through it from crossing. The
 # output is taken whole before grep reads it: grep -q stops at its match, and under pipefail a writer it cut off would
-# fail the check.
+# fail the check. A link the WAN lacks stops the command, with how to get it back, rather than fail at the next call.
 holds_cut() {
   local toxics
-  toxics="$(wan inspect "$1")"
+  toxics="$(wan inspect "$1")" || has_link "$1" || no_link "$1"
   grep -q 'type=slow_close' <<<"$toxics"
 }
 
@@ -148,7 +159,7 @@ remove_toxics() {
 set_link() {
   local link="$1" want="$2" state
   state="$(wan list | awk -v link="$link" '$1 == link {print $4}')"
-  [[ -n "$state" ]] || die "the WAN has no link named $link"
+  [[ -n "$state" ]] || no_link "$link"
   [[ "$state" == "$want" ]] || wan toggle "$link" >/dev/null
 }
 
@@ -159,23 +170,45 @@ reset_link() {
   set_link "$1" enabled
 }
 
-# Deletes a link and creates it again as it was, on the port it listened on, to the same proxy: every connection through
-# it closes, and its toxics go.
-recreate_link() {
-  local link="$1" listen upstream
-  read -r listen upstream < <(wan list | awk -v link="$link" '$1 == link {print $2, $3}')
-  [[ -n "$upstream" ]] || die "the WAN has no link named $link"
-  wan delete "$link" >/dev/null
-  wan create --listen "0.0.0.0:${listen##*:}" --upstream "$upstream" "$link" >/dev/null
+# A link's listen address and upstream, as config/toxiproxy.json gives them to the wan service when it starts:
+# link_config <link>. The file gives each key on a line of its own, so awk splits each line at its quotes, and prints
+# the link's two when its object closes.
+link_config() {
+  awk -F'"' -v link="$1" '
+    $2 == "name" { name = $4 }
+    $2 == "listen" { listen = $4 }
+    $2 == "upstream" { upstream = $4 }
+    /}/ {
+      if (name == link) { print listen, upstream; exit }
+      name = listen = upstream = ""
+    }' "$DEMO_DIR/config/toxiproxy.json"
 }
 
-# Every link enabled, with no toxics. A link a cut held closes on is created again rather than cleared: removing its
-# slow_close toxics leaves the connections whose close they held stuck in it, and Toxiproxy 2.13.0 panics the next
-# time a toxic is added to that link. The connections it closes are dead already: the agent gave up on them.
+# Creates a link as config/toxiproxy.json gives it, on its port and to its proxy, as the wan service does as it starts.
+create_link() {
+  local config
+  config="$(link_config "$1")"
+  [[ -n "$config" ]] || die "config/toxiproxy.json has no link named $1"
+  wan create --listen "${config% *}" --upstream "${config#* }" "$1" >/dev/null
+}
+
+# Deletes a link and creates it again: every connection through it closes, and its toxics go. A Ctrl-C between the two
+# leaves the WAN without the link, which reset_wan, and so heal, make up, and make tour, then create again.
+recreate_link() {
+  wan delete "$1" >/dev/null
+  create_link "$1"
+}
+
+# Every link the demo expects, enabled, with no toxics. A link the WAN lacks is created again. A link a cut held closes
+# on is created again rather than cleared: removing its slow_close toxics leaves the connections whose close they held
+# stuck in it, and Toxiproxy 2.13.0 panics the next time a toxic is added to that link. The connections it closes are
+# dead already: the agent gave up on them.
 reset_wan() {
   local link
   for link in "${LINKS[@]}"; do
-    if holds_cut "$link"; then
+    if ! has_link "$link"; then
+      create_link "$link"
+    elif holds_cut "$link"; then
       recreate_link "$link"
     else
       remove_toxics "$link"
@@ -356,15 +389,20 @@ cmd_down() {
 }
 
 cmd_status() {
-  local link toxics
+  local link links state toxics
   "${COMPOSE[@]}" ps
   if running wan; then
     echo
     bold "The WAN's links"
+    links="$(wan list)"
     for link in "${LINKS[@]}"; do
+      state="$(awk -v link="$link" '$1 == link {print $4}' <<<"$links")"
+      if [[ -z "$state" ]]; then
+        printf '  %-18s missing; %s heal creates it again\n' "$link" "$0"
+        continue
+      fi
       toxics="$(wan inspect "$link" | awk '{printf "%s%s", sep, $1; sep = ", "}')"
-      printf '  %-18s %-9s %s\n' "$link" "$(wan list | awk -v link="$link" '$1 == link {print $4}')" \
-        "${toxics:-no toxics}"
+      printf '  %-18s %-9s %s\n' "$link" "$state" "${toxics:-no toxics}"
     done
   fi
   print_urls
@@ -408,10 +446,11 @@ cmd_heal() {
     esac
   done
   bold "Every link is up with no toxics, and both proxies are running"
-  how_it_works "This removes every toxic from every link, recreating a link that holds a cut, enables every link, and" \
-    "starts any proxy that's stopped. An agent goes back to the head of its endpoints list only when a connection it" \
-    "registered on drops, so for each agent on the standby it disables that agent's link to the standby for a second," \
-    "which closes the connection, and the agent reconnects through its link to the primary."
+  how_it_works "This removes every toxic from every link, recreating a link that holds a cut, creates any link the" \
+    "WAN lacks from config/toxiproxy.json, enables every link, and starts any proxy that's stopped. An agent goes" \
+    "back to the head of its endpoints list only when a connection it registered on drops, so for each agent on the" \
+    "standby it disables that agent's link to the standby for a second, which closes the connection, and the agent" \
+    "reconnects through its link to the primary."
   watch_for
   # Each list may be empty, which bash 3.2, macOS's, takes as unset under set -u unless expanded this way.
   for agent in ${returned[@]+"${returned[@]}"}; do
@@ -644,6 +683,12 @@ main() {
   proxy-down)
     local proxy agent on_standby=() back=()
     proxy="$(proxy_arg "${1:-}")"
+    # A proxy stopped already has no connections to close, so no agent moves, and its dashboard can't list any.
+    if ! running "$proxy"; then
+      bold "$proxy is stopped already, so nothing changes"
+      follow_up "To bring it back, run" "$0 proxy-up $proxy"
+      return
+    fi
     # The agents the standby serves, read before it stops, when its dashboard can still list them.
     if [[ "$proxy" == proxy-standby ]]; then
       for agent in "${AGENTS[@]}"; do
@@ -718,6 +763,11 @@ main() {
   proxy-up)
     local proxy
     proxy="$(proxy_arg "${1:-}")"
+    # A proxy running already isn't coming back, which is what the text below describes.
+    if running "$proxy"; then
+      bold "$proxy is running already, so nothing changes"
+      return
+    fi
     "${COMPOSE[@]}" start "$proxy"
     bold "$proxy started"
     how_it_works "This runs docker compose start $proxy. Starting a proxy draws no agent to it: an agent changes" \
