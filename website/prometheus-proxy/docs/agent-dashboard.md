@@ -107,6 +107,10 @@ The agent's own dashboard shows those. It runs on the agent, on a port of its ow
 
 Then open `http://<agent-host>:8095/dashboard`.
 
+Turning it on restarts the agent, which interrupts the scrapes of the paths it serves. A proxy with agent screens on
+shows a connected agent's dashboard without that restart
+([Showing It on the Proxy's Screens Page](#showing-it-on-the-proxy)).
+
 The flags and the environment variables have the same names as the proxy's, and each process reads them for its own
 dashboard, as with the admin and metrics settings. The other settings, `maxSessions`, `allowedOrigins`,
 `allowedHosts`, `trustedProxies`, and `framingEnabled`, work as the proxy's do; see
@@ -148,7 +152,8 @@ dots, oldest on the left, green for a success and red for a failure, and the sha
 proxy hasn't scraped says so: Prometheus isn't asking for it.
 
 Select a path to see its URL, its labels, and, while it isn't registered, the proxy's reason, when it was refused, and
-when the agent tries it again.
+when the agent tries it again. [Registration Is Rejected](troubleshooting.md#registration-is-rejected) says what each
+reason means, and how to fix it.
 
 <figure markdown="span">
   ![agent-rogue's dashboard on the screens page, its Paths view with two paths: /contractor_metrics, registered and answering 200, and /payments_metrics, refused and selected, under Refused by the proxy the reason "Agent identity 'contractor' is not authorized to register path /payments_metrics" and Next try "not until the agent reconnects"](images/demo/agent.webp#only-dark){ loading=lazy }
@@ -158,7 +163,9 @@ when the agent tries it again.
 
 A path another agent took over, without consolidated mode, as a redeploy's new version
 or a copy of the agent deployed by mistake does, says so, and names that agent: the agent waits while the other serves
-the path, and takes it back as soon as no agent does, without reconnecting. A path with a [metric filter](configuration/agent.md#metric-filtering) shows the
+the path, and takes it back as soon as no agent does, without reconnecting
+([An Agent Is Connected but Serves No Paths](troubleshooting.md#an-agent-is-connected-but-serves-no-paths)). A path
+with a [metric filter](configuration/agent.md#metric-filtering) shows the
 filter's rules, how many lines and bytes it has dropped from Prometheus's scrapes, and whether it has ever let a scrape
 through unfiltered.
 
@@ -194,7 +201,8 @@ The connection's state, `connected`, `connecting`, or `failing`, and the endpoin
 - **Proxy endpoints**, in failover order, each with the last error the agent got connecting to it, until a connect to
   it succeeds, once the proxy has registered the agent and its paths. A proxy that's down, a wrong port, a refused
   token, a TLS mismatch, and a proxy that refuses the agent or every one of its paths each show here, rather than only
-  in the agent's log.
+  in the agent's log. [Agent Can't Connect to the Proxy](troubleshooting.md#agent-cant-connect-to-the-proxy) and
+  [TLS Handshake Failures](troubleshooting.md#tls-handshake-failures) say how to fix each.
 - **Discovery**, when it's on: the file, how often it's read, whether the last read failed, and the entries it skipped,
   missing a path or a URL, or found colliding with a static path or listed twice.
 

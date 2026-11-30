@@ -47,6 +47,7 @@ docker rm prometheus-agent                   # remove the stopped container
 ; --8<-- [start:docker-proxy-production]
 # Production proxy with admin and metrics enabled, in the background. Agents on other hosts connect to 50051, published
 # on every interface, over TLS and with the token; the other ports are published on this host's loopback only:
+; --8<-- [start:docker-proxy-production-run]
 docker run --detach --name prometheus-proxy \
   -p 50051:50051 \
   -p 127.0.0.1:8080:8080 \
@@ -58,6 +59,7 @@ docker run --detach --name prometheus-proxy \
   --env ADMIN_ENABLED=true \
   --env METRICS_ENABLED=true \
   --restart unless-stopped \
+; --8<-- [end:docker-proxy-production-run]
   pambrose/prometheus-proxy:4.8.0
 ; --8<-- [end:docker-proxy-production]
 

@@ -31,7 +31,7 @@ and finding out why a scrape fails.
 
 - [Troubleshooting](../troubleshooting.md)
 
-    Every status Prometheus can get from the proxy, and every way an agent can fail to connect or register, from the
-    symptom to the fix.
+    Every status Prometheus can get from the proxy, and every way an agent can fail to connect or register, from what
+    the dashboard or a `curl` shows to the fix.
 
 </div>

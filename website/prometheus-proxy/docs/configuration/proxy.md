@@ -11,6 +11,23 @@ The settings below are keys in the proxy's config file. Each section's table giv
 and environment variable, where it has them, and links the key to its row in the
 [CLI Reference](../cli-reference.md#proxy-options). A key with neither is set in the config file, or with `-D`.
 
+| Section                                            | Covers                                                                                               |
+|:---------------------------------------------------|:-----------------------------------------------------------------------------------------------------|
+| [HTTP Service](#http-service)                      | `proxy.http`: the port Prometheus scrapes                                                            |
+| [gRPC Service](#grpc-service)                      | `proxy.agent.port` and `proxy.grpc`: the port agents connect to, its keepalives, and its time limits |
+| [Agent Authentication](#agent-authentication)      | `proxy.agentToken`: one token every agent presents                                                   |
+| [Per-Agent Identities](#per-agent-identities)      | `proxy.auth`: each identity's token, and the paths it may register                                   |
+| [Prometheus Service Discovery](#service-discovery) | `proxy.service.discovery`: where Prometheus finds the paths                                          |
+| [Admin Endpoints](#admin-endpoints)                | `proxy.admin`: ping, health check, and debug endpoints                                               |
+| [Dashboard](#dashboard)                            | `proxy.dashboard`: the dashboard, its login, and the screens page                                    |
+| [Metrics](#metrics)                                | `proxy.metrics`: the proxy's own metrics                                                             |
+| [Internal Settings](#internal-settings)            | `proxy.internal`: agent eviction, scrape limits, and what agents may register                        |
+| [Content Size Limits](#content-size-limits)        | The largest result the proxy takes, zipped and unzipped                                              |
+| [Transport Filter](#transport-filter)              | `proxy.transportFilterDisabled`, behind a reverse proxy                                              |
+| [gRPC Reflection](#grpc-reflection)                | `proxy.reflectionDisabled`                                                                           |
+| [Log Level](#log-level)                            | `proxy.logLevel`                                                                                     |
+| [Full Reference](#full-reference)                  | Every setting with its default                                                                       |
+
 ## HTTP Service
 
 Configure the HTTP service that Prometheus scrapes:

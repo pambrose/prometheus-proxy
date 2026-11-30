@@ -145,7 +145,7 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 ## The Dashboard
 
 The proxy's dashboard has four views: one organized by agent, one by path, one of what has happened, newest first,
-and one of its settings. Select any screenshot on this page to see it full size.
+and one of its settings. Select any screenshot on this page to see the whole view full size.
 
 <figure markdown="span">
   ![The Agents view, with agent-east selected](images/demo/agents.webp#only-dark){ loading=lazy }
@@ -191,10 +191,11 @@ Leave about a minute between scenarios, so the graphs catch up.
 ./demo.sh slow        # inventory hangs past the agent's timeout
 ```
 
-<figure markdown="span">
-  ![The Paths view during an outage](images/demo/outage.webp#only-dark){ loading=lazy }
-  ![The Paths view during an outage](images/demo/outage-light.webp#only-light){ loading=lazy }
-  <figcaption>payments failing with 500, and inventory timing out</figcaption>
+<figure class="pp-shot-excerpt" style="--pp-shot-px: 1294" markdown="span">
+  ![Four rows of the proxy's Paths view during the outage, each a path with its last scrape's status and its history: catalog_metrics and orders_metrics scraped with a 200 and 100% of their recent scrapes, inventory_metrics' last scrape a 408 and 76%, and payments_metrics' a 500 and 72%](images/demo/outage-rows.webp#only-dark){ loading=lazy data-src="images/demo/outage.webp#only-dark" data-title="The Paths view during an outage" }
+  ![Four rows of the proxy's Paths view during the outage, each a path with its last scrape's status and its history: catalog_metrics and orders_metrics scraped with a 200 and 100% of their recent scrapes, inventory_metrics' last scrape a 408 and 76%, and payments_metrics' a 500 and 72%](images/demo/outage-rows-light.webp#only-light){ loading=lazy data-src="images/demo/outage-light.webp#only-light" data-title="The Paths view during an outage" }
+  <figcaption>The Path, Status, and History columns during the outage: payments failing with 500, and inventory timing
+  out</figcaption>
 </figure>
 
 Payments' scrapes fail with a 500. Inventory's hang until the agent gives up after its 3-second scrape timeout and
@@ -229,10 +230,10 @@ Grafana, **Shipping by replica** keeps west-1 flowing, and shipping stays green 
 ./demo.sh discover
 ```
 
-<figure markdown="span">
-  ![The Paths view with three discovered services](images/demo/discovered.webp#only-dark){ loading=lazy }
-  ![The Paths view with three discovered services](images/demo/discovered-light.webp#only-light){ loading=lazy }
-  <figcaption>Three services added through dynamic discovery</figcaption>
+<figure class="pp-shot-excerpt" style="--pp-shot-px: 1043" markdown="span">
+  ![Twelve rows of the proxy's Paths view, each a path with its source and its last scrape's status: notifications_metrics, recommendations_metrics, and search_metrics tagged disc, the other nine cfg, and every one answering 200](images/demo/discovered-rows.webp#only-dark){ loading=lazy data-src="images/demo/discovered.webp#only-dark" data-title="The Paths view with three discovered services" }
+  ![Twelve rows of the proxy's Paths view, each a path with its source and its last scrape's status: notifications_metrics, recommendations_metrics, and search_metrics tagged disc, the other nine cfg, and every one answering 200](images/demo/discovered-rows-light.webp#only-light){ loading=lazy data-src="images/demo/discovered-light.webp#only-light" data-title="The Paths view with three discovered services" }
+  <figcaption>The Path, Src, and Status columns: three services added through dynamic discovery</figcaption>
 </figure>
 
 Within about 5 seconds, `/search_metrics`, `/recommendations_metrics`, and `/notifications_metrics` appear with the
@@ -246,20 +247,20 @@ its config, and Grafana's **Discovered services** panel fills. `./demo.sh undisc
 ./demo.sh agent-freeze    # agent-west-2: connected, but silent
 ```
 
-<figure markdown="span">
-  ![agent-west-2 frozen, counting down to its eviction](images/demo/evicting.webp#only-dark){ loading=lazy }
-  ![agent-west-2 frozen, counting down to its eviction](images/demo/evicting-light.webp#only-light){ loading=lazy }
-  <figcaption>A frozen agent, counting down to its eviction</figcaption>
+<figure class="pp-shot-excerpt" style="--pp-shot-px: 905" markdown="span">
+  ![agent-west-2's idle time, about 18 seconds, and its eviction countdown, about 12 seconds to go, over its recent scrapes: its last scrapes of agent_west_2_metrics and shipping_metrics failed with a 499, and the ones before them answered 200](images/demo/evicting-rows.webp#only-dark){ loading=lazy data-src="images/demo/evicting.webp#only-dark" data-title="agent-west-2 frozen, counting down to its eviction" }
+  ![agent-west-2's idle time, about 18 seconds, and its eviction countdown, about 12 seconds to go, over its recent scrapes: its last scrapes of agent_west_2_metrics and shipping_metrics failed with a 499, and the ones before them answered 200](images/demo/evicting-rows-light.webp#only-light){ loading=lazy data-src="images/demo/evicting-light.webp#only-light" data-title="agent-west-2 frozen, counting down to its eviction" }
+  <figcaption>A frozen agent, counting down to its eviction, its scrapes failing with a 499</figcaption>
 </figure>
 
 The frozen agent's idle time climbs and its eviction countdown runs; the demo evicts an agent after 30 seconds of
 silence. A consolidated path waits for every agent that serves it, so `/shipping_metrics` stalls too, and Prometheus's
 scrapes of both paths give up at its 4-second timeout, recorded as 499 (`client_cancelled`).
 
-<figure markdown="span">
-  ![The Paths view after the eviction](images/demo/evicted.webp#only-dark){ loading=lazy }
-  ![The Paths view after the eviction](images/demo/evicted-light.webp#only-light){ loading=lazy }
-  <figcaption>After the eviction: a departed path, marked gone</figcaption>
+<figure class="pp-shot-excerpt" style="--pp-shot-px: 1187" markdown="span">
+  ![Twelve rows of the proxy's Paths view after the eviction, each a path with the agents serving it: agent_west_2_metrics in red, its agent, agent-west-2, tagged gone, and shipping_metrics served by agent-west-1 alone](images/demo/evicted-rows.webp#only-dark){ loading=lazy data-src="images/demo/evicted.webp#only-dark" data-title="The Paths view after the eviction" }
+  ![Twelve rows of the proxy's Paths view after the eviction, each a path with the agents serving it: agent_west_2_metrics in red, its agent, agent-west-2, tagged gone, and shipping_metrics served by agent-west-1 alone](images/demo/evicted-rows-light.webp#only-light){ loading=lazy data-src="images/demo/evicted-light.webp#only-light" data-title="The Paths view after the eviction" }
+  <figcaption>After the eviction: a departed path, marked gone, and shipping served by agent-west-1 alone</figcaption>
 </figure>
 
 Once the proxy evicts it, agent-west-2's own `/agent_west_2_metrics` stays in the Paths view marked `gone`, the status
@@ -280,10 +281,10 @@ The contractor's agent appears on the dashboard with the one path its identity a
 `/payments_metrics` is refused, which no list of agents or paths can show, since nothing was added. The Activity view
 shows it, searched here for the contractor's agent:
 
-<figure markdown="span">
-  ![The Activity view, searched for agent-rogue](images/demo/activity.webp#only-dark){ loading=lazy }
-  ![The Activity view, searched for agent-rogue](images/demo/activity-light.webp#only-light){ loading=lazy }
-  <figcaption>The Activity view, searched for agent-rogue</figcaption>
+<figure class="pp-shot-excerpt" style="--pp-shot-px: 1027" markdown="span">
+  ![agent-rogue's three events in the Activity view, each with its identity and path: registered, contractor, /contractor_metrics; rejected, contractor, /payments_metrics; and connected, contractor](images/demo/activity-rows.webp#only-dark){ loading=lazy data-src="images/demo/activity.webp#only-dark" data-title="The Activity view, searched for agent-rogue" }
+  ![agent-rogue's three events in the Activity view, each with its identity and path: registered, contractor, /contractor_metrics; rejected, contractor, /payments_metrics; and connected, contractor](images/demo/activity-rows-light.webp#only-light){ loading=lazy data-src="images/demo/activity-light.webp#only-light" data-title="The Activity view, searched for agent-rogue" }
+  <figcaption>The Activity view, searched for agent-rogue: the refused path among its events</figcaption>
 </figure>
 
 The command also prints the proxy's log line:
@@ -302,10 +303,10 @@ shows on the agent's side, on its [own dashboard](agent-dashboard.md). With the 
 scenario still running, open its dashboard, <http://localhost:8094/screens#agent-rogue>, and select
 `/payments_metrics`:
 
-<figure markdown="span">
-  ![agent-rogue's dashboard, with /payments_metrics refused](images/demo/agent.webp#only-dark){ loading=lazy }
-  ![agent-rogue's dashboard, with /payments_metrics refused](images/demo/agent-light.webp#only-light){ loading=lazy }
-  <figcaption>agent-rogue's own dashboard, with the path the proxy refused selected</figcaption>
+<figure class="pp-shot-excerpt" style="--pp-shot-px: 783" markdown="span">
+  ![agent-rogue's two paths on its own dashboard: /contractor_metrics with a green light, scraped with a 200, and /payments_metrics with a red light, tagged refused](images/demo/agent-paths.webp#only-dark){ loading=lazy data-src="images/demo/agent.webp#only-dark" data-title="agent-rogue's dashboard, with /payments_metrics refused" }
+  ![agent-rogue's two paths on its own dashboard: /contractor_metrics with a green light, scraped with a 200, and /payments_metrics with a red light, tagged refused](images/demo/agent-paths-light.webp#only-light){ loading=lazy data-src="images/demo/agent-light.webp#only-light" data-title="agent-rogue's dashboard, with /payments_metrics refused" }
+  <figcaption>agent-rogue's own dashboard, with the path the proxy refused</figcaption>
 </figure>
 
 The path's light is red and its tag `refused`, and under **Refused by the proxy** is the proxy's reason: *Agent identity
@@ -337,9 +338,9 @@ connect again.
 ./demo.sh duplicate-agent    # a second copy of agent-east, without consolidated mode
 ```
 
-<figure markdown="span">
-  ![agent-east with no paths, beside its copy](images/demo/duplicate.webp#only-dark){ loading=lazy }
-  ![agent-east with no paths, beside its copy](images/demo/duplicate-light.webp#only-light){ loading=lazy }
+<figure class="pp-shot-excerpt" style="--pp-shot-px: 783" markdown="span">
+  ![Two rows of the proxy's agent list: agent-east, selected, with 0 paths, and agent-east-copy with 6](images/demo/duplicate-agents.webp#only-dark){ loading=lazy data-src="images/demo/duplicate.webp#only-dark" data-title="agent-east with no paths, beside its copy" }
+  ![Two rows of the proxy's agent list: agent-east, selected, with 0 paths, and agent-east-copy with 6](images/demo/duplicate-agents-light.webp#only-light){ loading=lazy data-src="images/demo/duplicate-light.webp#only-light" data-title="agent-east with no paths, beside its copy" }
   <figcaption>agent-east, left with no paths by its copy</figcaption>
 </figure>
 

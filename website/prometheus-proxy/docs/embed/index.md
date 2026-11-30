@@ -11,10 +11,11 @@ agent where it is with a `proxy` setting, which its examples read from `PROMETHE
 
 <div class="pp-ways" markdown>
 
-- [Start a proxy on your machine](../getting-started.md#start-the-proxy)
+- [Start a proxy on your machine](../getting-started.md#installation)
 
-    The Quick Start's step 2, with a JAR, Homebrew, or Docker. It takes agents on port 50051 and Prometheus's scrapes
-    on 8080, so an app on the same machine sets `PROMETHEUS_PROXY` to `localhost:50051`.
+    The Quick Start's steps 1 and 2, Install and Start the Proxy, with a JAR, Homebrew, or Docker. Stop once the proxy
+    is running and come back here: your app's agent takes the place of step 3's. The proxy takes agents on port 50051
+    and Prometheus's scrapes on 8080, so an app on the same machine sets `PROMETHEUS_PROXY` to `localhost:50051`.
 
 - [Run a proxy in a container](../docker.md#production-setup)
 

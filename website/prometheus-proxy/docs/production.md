@@ -46,7 +46,11 @@ explain them.
 **Observability**
 
 - [ ] [Metrics enabled](monitoring.md#enabling-metrics) and scraped by Prometheus
-- [ ] [Dashboards imported](grafana.md#importing) and [alert rules](grafana.md#alerting-rules) loaded
+- [ ] [Grafana dashboards imported](grafana.md#importing) and [alert rules](grafana.md#alerting-rules) loaded
+- [ ] [Admin endpoints](monitoring.md#admin-endpoints) enabled on the proxy and agents, which the health probes need
+- [ ] The proxy's [dashboard](web-dashboard.md) enabled, behind a [login](web-dashboard.md#login) and on an
+      [internal network](dashboard-exposure.md#exposure), so finding why a scrape fails
+      [never needs a restart](#observability)
 
 ## Security
 
@@ -262,9 +266,13 @@ backlog means agents can't keep up. See [Performance Tuning](advanced.md#perform
 - Alert on success rate, P99 latency, agent count, and backlog growth. `grafana/alerts.yml`, shown on
   that page, covers each.
 - **Enable the [operational dashboard](web-dashboard.md)** (`--dashboard`) on an internal
-  network. Grafana tells you *that* a target is failing; the dashboard shows *why*: which
-  agent backs the path, whether that agent is still connected, and how its recent scrapes
-  went, even for a path whose agent has already gone.
+  network, behind a [login](web-dashboard.md#login). Grafana tells you *that* a target is failing; the dashboard shows
+  *why*: which agent backs the path, whether that agent is still connected, and how its recent scrapes
+  went, even for a path whose agent has already gone. [Troubleshooting](troubleshooting.md#from-the-dashboard) starts
+  from what it shows.
+- **Turn these on before you need them.** The proxy reads its metrics, admin, and dashboard settings only as it starts,
+  so turning one on during an incident restarts the proxy, which interrupts every team's scrapes
+  ([What a Proxy Restart Interrupts](upgrading.md#what-a-proxy-restart-interrupts)).
 
 ## Logging
 

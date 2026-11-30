@@ -27,8 +27,10 @@ still by pull.
 The agent listens on nothing: it connects out to the proxy, so the firewall needs no inbound rule. You need:
 
 - **A Prometheus** whose config you can edit and reload.
-- **Metrics to fetch**, such as this page's example: an app beside the agent that serves
-  `http://localhost:9100/metrics`.
+- **Metrics to fetch** beside the agent, at `http://localhost:9100/metrics` in this page's example. Prometheus's
+  [node_exporter](https://github.com/prometheus/node_exporter) serves its host's metrics there: install it with
+  `brew install node_exporter`, or from its [releases](https://github.com/prometheus/node_exporter/releases), and run
+  `node_exporter`. Any app's metrics endpoint works the same way, with its URL in place of this one.
 - **A host for the proxy** that both the agent and Prometheus can reach. The commands below call it
   `proxy-host.example.com`, so put yours in its place. To try it all on one machine, use `localhost`, with one
   terminal for the proxy and one for the agent.
@@ -213,6 +215,9 @@ Responding at http://0.0.0.0:8080
 All Proxy services healthy
 ```
 
+Embedding the agent in a JVM app? The proxy is all you need from this page: go back to your [Embed](embed/index.md)
+guide, whose agent takes the place of step 3's.
+
 ## 3. Start the Agent { #start-the-agent }
 
 The agent runs inside the firewall, beside your services. A config file says which of their metrics endpoints it
@@ -223,7 +228,7 @@ serves, and at which path on the proxy.
 [HOCON](glossary.md#hocon) is the format of the proxy's and the agent's config files: JSON that also allows comments,
 unquoted strings, and dotted keys such as `proxy.hostname`.
 
-Create a file called `agent.conf`. Each entry in its `pathConfigs` serves one endpoint: Prometheus scrapes the entry's
+Create a file called `./agent.conf`. Each entry in its `pathConfigs` serves one endpoint: Prometheus scrapes the entry's
 `path` on the proxy, and the agent fetches its `url`:
 
 === "JAR"
@@ -322,7 +327,7 @@ Create a file called `agent.conf`. Each entry in its `pathConfigs` serves one en
         | Follow its log | `tail -f agent.log` |
         | Stop it | `kill "$(cat agent.pid)"` |
 
-        To pick up an edited `agent.conf`, stop the agent and start it again. Nothing restarts it if it exits or the
+        To pick up an edited `./agent.conf`, stop the agent and start it again. Nothing restarts it if it exits or the
         machine reboots. For that, use the Homebrew or Docker tab, or run it under your system's service manager, as
         in [Running as a service](production.md#running-as-a-service).
 
@@ -340,7 +345,7 @@ Create a file called `agent.conf`. Each entry in its `pathConfigs` serves one en
     ??? info "Keep it running"
 
         `brew services` runs the agent with `$(brew --prefix)/etc/prometheus-agent.conf` and starts it again at
-        login. The formula installs a starting point there with no paths, so copy your `agent.conf` over it first.
+        login. The formula installs a starting point there with no paths, so copy your `./agent.conf` over it first.
         The service passes no `--proxy`, so the file's `agent.proxy.hostname` decides which proxy the agent connects
         to:
 
@@ -390,13 +395,13 @@ Create a file called `agent.conf`. Each entry in its `pathConfigs` serves one en
         | To | Run |
         |---|---|
         | Follow its log | `docker logs --follow prometheus-agent` |
-        | Pick up an edited `agent.conf` | `docker restart prometheus-agent` |
+        | Pick up an edited `./agent.conf` | `docker restart prometheus-agent` |
         | Stop it, and no longer restart it | `docker stop prometheus-agent` |
         | Remove the stopped container | `docker rm prometheus-agent` |
 
 === "Helm"
 
-    Install the agent with the `agent.conf` above; Kubernetes keeps it running. The chart's `proxy.hostname` is the
+    Install the agent with the `./agent.conf` above; Kubernetes keeps it running. The chart's `proxy.hostname` is the
     proxy's gRPC address, as `host:port`. In the proxy's cluster, that's the proxy's Service:
 
     ```bash
@@ -429,6 +434,10 @@ Connected to proxy at proxy-host.example.com:50051 using plaintext
 Registered http://localhost:9100/metrics as /my_app_metrics with labels {} (static)
 ```
 
+If it logs `Cannot connect to proxy at …` instead, it can't reach the proxy's port 50051. Check the proxy's address
+the agent was given, and that the agent's host may connect out to that port; the agent keeps trying every 3 seconds.
+See [Agent Can't Connect to the Proxy](troubleshooting.md#agent-cant-connect-to-the-proxy).
+
 ## 4. Configure Prometheus { #configure-prometheus }
 
 Add a job that scrapes the agent's path on the proxy. The `metrics_path` is the `path` in the agent's `pathConfigs`:
@@ -451,18 +460,35 @@ Then have Prometheus read the job: send it a `SIGHUP`, or `POST` to its `/-/relo
 
 Scrape the path through the proxy, as Prometheus will:
 
-```bash
-curl -i http://proxy-host.example.com:8080/my_app_metrics
-```
+=== "JAR"
 
-With Helm, the proxy's scrape port is inside the cluster. From your workstation, forward it, scrape through it, and
-stop the forward:
+    ```bash
+    curl -i http://proxy-host.example.com:8080/my_app_metrics
+    ```
 
-```bash
-kubectl --namespace monitoring port-forward service/prometheus-proxy 8080:8080 &
-curl -i http://localhost:8080/my_app_metrics
-kill %1
-```
+=== "Homebrew"
+
+    ```bash
+    curl -i http://proxy-host.example.com:8080/my_app_metrics
+    ```
+
+=== "Docker"
+
+    ```bash
+    curl -i http://proxy-host.example.com:8080/my_app_metrics
+    ```
+
+=== "Helm"
+
+    The proxy's scrape port is inside the cluster. From your workstation, forward it, scrape through it, and stop the
+    forward:
+
+    ```bash
+    kubectl --namespace monitoring port-forward service/prometheus-proxy 8080:8080 &
+    sleep 2     # give the forward a moment to start
+    curl -i http://localhost:8080/my_app_metrics
+    kill "$!"   # stop the forward
+    ```
 
 <span class="pp-status pp-status--ok">HTTP/1.1 200 OK</span>, followed by the metrics the app serves at
 `:9100/metrics`, means every hop works. The proxy answers scrapes, the agent is connected and has registered the path,
@@ -477,18 +503,17 @@ If you get anything else, it says which hop failed:
 
 - **`curl` can't connect**: nothing answers on the proxy's port 8080. Check that the proxy is running, and that the
   port is open to you.
-- **The agent logs `Cannot connect to proxy at …`**: it can't reach the proxy's port 50051. Check the proxy's host in
-  `agent.conf`, and that the agent's host may connect out to it. See
-  [Agent Can't Connect to the Proxy](troubleshooting.md#agent-cant-connect-to-the-proxy).
 - <span class="pp-status pp-status--crit">404 Not Found</span>: no agent has registered the path, or the target itself
-  answered 404. Check the agent's log for the `Registered` line, and that the path matches the agent's `path`. If
-  both are right, check the `url` with `curl` from the agent's host.
+  answered 404. Check the agent's log for the `Registered` line ([step 3](#start-it)), and that the path matches the
+  agent's `path`. If both are right, check the `url` with `curl` from the agent's host. See
+  [404 Not Found](troubleshooting.md#404-not-found).
+- <span class="pp-status pp-status--crit">503 Service Unavailable</span>: the agent has the path, but it couldn't
+  reach the target, or it was disconnected. Check the `url` with `curl` from the agent's host. See
+  [503 Service Unavailable](troubleshooting.md#503-service-unavailable).
 - <span class="pp-status pp-status--crit">408 Request Timeout</span>: the target didn't answer within the agent's
   scrape timeout: `agent.scrapeTimeoutSecs`, 15 seconds by default, or Prometheus's `scrape_timeout` if that's
   shorter. Time the `url` with `curl` from the agent's host. If the target is slow but working, raise the timeouts, as
   in [408 Request Timeout and Other Timeouts](troubleshooting.md#scrape-hangs-then-times-out).
-- <span class="pp-status pp-status--crit">503 Service Unavailable</span>: the agent has the path, but it couldn't
-  reach the target, or it was disconnected. Check the `url` with `curl` from the agent's host.
 
 [Troubleshooting](troubleshooting.md#prometheus-scrape-returns-an-error) covers every status.
 
@@ -565,7 +590,7 @@ first forward the port over SSH. Then open the same address:
 ssh -N -L 8094:127.0.0.1:8094 proxy-host.example.com
 ```
 
-The **Paths** view lists `/my_app_metrics`, beside the agent serving it and its target URL, the `url` in `agent.conf`.
+The **Paths** view lists `/my_app_metrics`, beside the agent serving it and its target URL, the `url` in `./agent.conf`.
 The restarted proxy has no scrapes of the path yet, so run [step 5](#verify)'s `curl` again, or wait for Prometheus's
 next scrape. The row shows the scrape as it lands, with no reload: its time, its status,
 <span class="pp-status pp-status--ok">200</span>, and a green dot in **History**, which keeps the path's last 20

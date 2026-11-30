@@ -377,6 +377,13 @@ the agent's own gRPC connection, so an agent behind a firewall needs no port ope
   for an app on a cloud platform.
 - **The proxy's service discovery is called Prometheus Service Discovery,** so it isn't confused with the agent's
   dynamic target discovery.
+- **Troubleshooting starts from what the dashboards show,** with an index from each status, tag, and event to its fix,
+  and first steps that don't restart a shared proxy.
+- **The pages for embedding the agent end in a first scrape:** the agent's log, a `curl` through the proxy, and
+  Prometheus's scrape job. Embedded Agent leads with serving the app's own registry in-process.
+- **Upgrading's steps come first,** with what each release changes folded into step 1.
+- **The dashboard screenshots read on a phone:** the Proxy Dashboard and Basics Demo pages show the rows they describe,
+  and open the whole view when you select one.
 
 ## 4.7.0
 

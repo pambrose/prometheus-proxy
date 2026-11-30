@@ -10,6 +10,27 @@ The settings below are keys in the agent's config file. Each section's table giv
 and environment variable, where it has them, and links the key to its row in the
 [CLI Reference](../cli-reference.md#agent-options). A key with neither is set in the config file, or with `-D`.
 
+| Section                                                          | Covers                                                    |
+|:-----------------------------------------------------------------|:----------------------------------------------------------|
+| [Path Configs](#path-configs)                                    | `agent.pathConfigs`: each path and the URL it scrapes     |
+| [Dynamic Target Discovery](#dynamic-target-discovery)            | `agent.discovery`: paths from a watched file, no restart  |
+| [Proxy Connection](#proxy-connection)                            | `agent.proxy`: the proxy, or proxies to fail over between |
+| [Agent Authentication](#agent-authentication)                    | `agent.agentToken`: the token the proxy requires          |
+| [gRPC Settings](#grpc-settings)                                  | `agent.grpc`: keepalive PINGs and call deadlines          |
+| [Transport Filter](#transport-filter)                            | `agent.transportFilterDisabled`, behind a reverse proxy   |
+| [HTTP Client Settings](#http-client-settings)                    | `agent.http`: how the agent fetches its targets           |
+| [Scraping HTTPS Endpoints](#scraping-https-endpoints)            | A trust store for targets a private CA signed             |
+| [Scrape Settings](#scrape-settings)                              | Timeout, retries, chunking, and gzip                      |
+| [Metric Filtering](#metric-filtering)                            | `agent.filters`: metric families dropped at the agent     |
+| [Consolidated Mode](#consolidated-mode)                          | `agent.consolidated`: several agents serving one path     |
+| [Agent Naming](#agent-naming)                                    | `agent.name`, as logs and metrics show the agent          |
+| [Admin Endpoints](#admin-endpoints)                              | `agent.admin`: ping, health check, and debug endpoints    |
+| [Dashboard](#dashboard)                                          | `agent.dashboard`: the agent's own dashboard              |
+| [Metrics](#metrics)                                              | `agent.metrics`: the agent's own metrics                  |
+| [Internal Settings](#internal-settings)                          | `agent.internal`: reconnects, retries, and heartbeats     |
+| [Log Level](#log-level)                                          | `agent.logLevel`                                          |
+| [Full Example](#full-example), [Full Reference](#full-reference) | A whole config, and every setting with its default        |
+
 ## Path Configs
 
 The `pathConfigs` array defines which metrics endpoints the agent exposes through the proxy. Two entries for the
@@ -55,24 +76,22 @@ Each path config entry has these fields:
 
 ### Path Rules
 
-!!! note "A path is one segment of plain characters"
+A path is one segment of plain characters:
 
-    An entry whose `path` is blank or just `/`, or whose `url` is blank, is skipped at startup, with a
-    warning naming it, and the agent's other paths still register: the proxy answers a blank path with a
-    404, so such an entry could only ever be a dead registration.
+- **One URL segment.** A `path` must not contain an embedded `/`, nor a second leading one, as `//app_metrics` has.
+  The proxy serves each registered path at `/<path>` (a one-segment route), so a multi-segment value like
+  `app/metrics` could never be scraped: the agent refuses a `pathConfigs` entry with one at startup, naming it, and
+  skips a discovery entry with one, and the proxy refuses such a path at registration. Use `app_metrics` instead.
+- **No whitespace, control character, `?`, or `#`.** No scrape's request path can carry one, so Prometheus could never
+  reach such a path. The agent refuses a `pathConfigs` entry with one at startup, naming it, and the proxy refuses such
+  a path at registration. Every other character is allowed, including `.`, `-`, `~`, and `:`.
+- **Not a path the proxy answers itself.** The proxy refuses `favicon.ico`, and `proxy.service.discovery.path` or
+  `proxy.internal.blitz.path` while that feature is on.
+- **Not blank.** An entry whose `path` is blank or just `/`, or whose `url` is blank, is skipped at startup, with a
+  warning naming it, and the agent's other paths still register: the proxy answers a blank path with a 404, so such an
+  entry could only ever be a dead registration.
 
-    A `path` is one URL segment: it must not contain an embedded `/`, nor a second leading one, as
-    `//app_metrics` has. The proxy serves each registered path at `/<path>` (a one-segment route),
-    so a multi-segment value like `app/metrics` could never be scraped: the agent refuses a
-    `pathConfigs` entry with one at startup, naming it, and skips a discovery entry with one, and the
-    proxy refuses such a path at registration. Use `app_metrics` instead.
-
-    A `path` also can't contain whitespace, a control character, `?`, or `#`: no scrape's request path
-    can carry one, so Prometheus could never reach such a path. The agent refuses a `pathConfigs` entry
-    with one at startup, naming it, and the proxy refuses such a path at registration. Every other
-    character is allowed, including `.`, `-`, `~`, and `:`. The proxy also refuses a path it answers
-    itself: `favicon.ico`, and `proxy.service.discovery.path` or `proxy.internal.blitz.path` while
-    that feature is on.
+!!! warning "A client that percent-encodes a path gets a 404"
 
     The proxy matches a scrape's path as the client sends it, without decoding percent-escapes, so
     keep a `path` to characters a client sends as they are. A client that percent-encodes one, such
@@ -136,7 +155,7 @@ defaults, the single-segment `path` rule, HOCON substitutions, and how an empty 
 | `pathConfigs` empty                              | Every path comes from the file                                                                                                                                                                                                                                                                            |
 | Proxy rejects a discovered path                  | Logged once. A rejection that can clear is retried with a backoff: on the next poll, then after one `reconcileIntervalSecs`, then after waits that double up to `agent.internal.rejectedPathRetryMaxSecs` (5 min). Any other rejection is tried again only when the entry changes or the agent reconnects |
 
-!!! note "Polling, not file-watching"
+??? info "Polling, not file-watching"
 
     Discovery polls the file on the interval rather than relying on OS file-change events, which are
     unreliable under Kubernetes ConfigMap updates (symlink swaps) and some bind mounts. The interval
@@ -374,19 +393,21 @@ default is `filters: []`, no filtering, so an existing config with no `filters` 
 `metric_relabel_configs` match: `deny: [ "go_" ]` matches nothing, and it takes `deny: [ "go_.*" ]` to match
 `go_goroutines`.
 
-**Matching is against the metric family, not each series.** A `# HELP` or `# TYPE` line, or `# UNIT` in
-OpenMetrics, opens a family, and whether it's allowed or denied is decided once, against the family's name.
-Every sample line that belongs to the family, by the exact name or the name plus a histogram's, a summary's,
-or an OpenMetrics suffix (`_bucket`, `_sum`, `_count`, `_created`, `_total`, `_gsum`, `_gcount`, `_info`),
-takes that decision instead of being matched again. A histogram's `_bucket`,
-`_sum`, and `_count` series are therefore always kept or dropped together, along with the family's
-metadata lines. One consequence worth knowing: once a family is open, a series-level rule such as
-`metricNameDeny: [ "http_req_duration_seconds_bucket" ]` is a silent no-op, since the `_bucket` lines
-take the family's decision rather than being matched themselves. A sample line with no open family, as in a payload
-with no `TYPE` lines at all, is matched on its own full name. A name outside the
-legacy character set, which Prometheus 3 targets write quoted (`# TYPE "http.requests" counter`, and
-`{"http.requests",method="GET"} 3`), is matched without its quotes or escapes, so
-`metricNameAllow: [ "http\\.requests" ]` matches it.
+**Matching is against the metric family, not each series.** A histogram's `_bucket`, `_sum`, and `_count` series
+are always kept or dropped together, along with the family's metadata lines. One consequence worth knowing: once a
+family is open, a series-level rule such as `metricNameDeny: [ "http_req_duration_seconds_bucket" ]` is a silent
+no-op, since the `_bucket` lines take the family's decision rather than being matched themselves.
+
+??? info "How each line is matched"
+
+    A `# HELP` or `# TYPE` line, or `# UNIT` in OpenMetrics, opens a family, and whether it's allowed or denied is
+    decided once, against the family's name. Every sample line that belongs to the family, by the exact name or the
+    name plus a histogram's, a summary's, or an OpenMetrics suffix (`_bucket`, `_sum`, `_count`, `_created`, `_total`,
+    `_gsum`, `_gcount`, `_info`), takes that decision instead of being matched again. A sample line with no open
+    family, as in a payload with no `TYPE` lines at all, is matched on its own full name. A name outside the legacy
+    character set, which Prometheus 3 targets write quoted (`# TYPE "http.requests" counter`, and
+    `{"http.requests",method="GET"} 3`), is matched without its quotes or escapes, so
+    `metricNameAllow: [ "http\\.requests" ]` matches it.
 
 **An empty `metricNameAllow` allows everything.** `metricNameDeny` is applied *after* allow, so deny
 wins on overlap.

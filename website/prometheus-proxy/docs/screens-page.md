@@ -105,7 +105,7 @@ The page is the proxy's, so while the proxy is down, a page already open keeps i
 
 The proxy refuses to start with:
 
-- a screen whose name is empty or longer than 64 characters;
+- a screen whose name is blank, has no letter or digit, or is longer than 64 characters;
 - two names with the same id, or a name whose id is `proxy` or `all`;
 - a `url` that isn't an absolute `http` or `https` URL, or that carries a username or password, which the page would
   show anyone who can read the dashboard;
@@ -184,7 +184,8 @@ A link names an agent's tab by the agent's name, as it names a listed screen by 
   plugin, or with the Spring Boot starter, shows up the same way unless it opts out.
 - **Only connected agents.** A page opened after an agent left doesn't list it. An active/standby pair shows an
   agent's tab only on the proxy it's connected to, so the standby's page lists nothing until an agent fails over to
-  it.
+  it. An agent that can't connect never gets a tab. Its dashboard on its own port shows why
+  ([Agent Can't Connect to the Proxy](troubleshooting.md#agent-cant-connect-to-the-proxy)).
 - **A page already open keeps a gone agent's tab**, shown down, with the last state it showed, until the agent comes
   back. A restarted agent is a new launch, which takes that tab over where it is, green again, its frame reloaded on
   the new launch's page. A second agent of the same name that connects while the first is still connected gets a tab

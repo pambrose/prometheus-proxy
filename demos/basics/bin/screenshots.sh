@@ -13,6 +13,12 @@
 # beside the screens page's shot of the same view. The login page is the dashboard's on both, as /screens sends the
 # reader there before it shows anything.
 #
+# Where a page's text reads only some of a shot's rows and columns, the page shows an excerpt of them, cut from the shot
+# (excerpt_shot, crop_shot, and stack_shot in bin/screenshots-lib.sh) narrow enough that a phone's column shows its text
+# at about 10px, and its lightbox opens the whole shot. Each excerpt's regions follow the rows and columns its scene
+# shows, so a change to the dashboard's layout moves them; its page's figure gives its width in pixels, as
+# --pp-shot-px, which sizes it there (website/prometheus-proxy/docs/stylesheets/extra.css).
+#
 # `make screenshots`, in demos/basics, builds the demo from this checkout and starts it first, so the screenshots
 # show the dashboard as it is in the code. Needs Chrome or Chromium (set CHROME to choose one), ImageMagick 7
 # (`magick`), and `cwebp`.
@@ -207,6 +213,9 @@ shoot layout-agents "$DASHBOARD_URL/agents/$east"
 shoot_wide layout-paths "$DASHBOARD_URL/paths"
 # The Quick Start's: the Paths view down to just below its last row.
 crop_shot layout-paths layout-paths-top 5040x1340+0+0
+# The Proxy Dashboard page's first: the nine paths' Path, Agent(s), and Status columns side by side, 1,226 pixels wide,
+# which a phone's column shows at about 10px, where the whole view showed its text at 2 and a desktop's column at 5.
+excerpt_shot layout-paths layout-paths-rows 684x963+23+374 388x963+910+374 154x963+3756+374
 shoot layout-settings "$DASHBOARD_URL/settings"
 
 step "A failing service and a hung one"
@@ -214,10 +223,10 @@ step "A failing service and a hung one"
 "$DEMO" slow >/dev/null
 wait_until "DemoTargetDown to fire for payments and inventory" alerts_firing 2
 shoot_dashboard outage proxy/paths
-# The home page's: four targets' Path, Status, and History columns side by side, inventory's 408 and payments' 500
-# among them, narrow enough that a phone's column shows its text at about 10px, where the Target to History columns
-# showed it at 4. Its regions follow the rows and columns this scene shows: Path takes its copy and refresh buttons,
-# which follow each path's text.
+# The home page's, and this scene's on the demo page: four targets' Path, Status, and History columns side by side,
+# inventory's 408 and payments' 500 among them, narrow enough that a phone's column shows its text at about 10px, where
+# the Target to History columns showed it at 4. Its regions follow the rows and columns this scene shows: Path takes its
+# copy and refresh buttons, which follow each path's text.
 excerpt_shot outage outage-rows 616x426+56+942 154x426+3728+942 524x426+4218+942
 shoot_screens grafana "grafana/d/prometheus-proxy-demo?orgId=1&kiosk&from=now-15m&to=now&theme={theme}"
 # The screens page as part 4 of the tour opens it: the proxy's failing paths beside Grafana. In Split each pane gets
@@ -237,6 +246,8 @@ east="$(agent_id agent-east)"
 run_demo duplicate-agent
 wait_until "agent-east-copy to take agent-east's paths" east_has_no_paths
 shoot_dashboard duplicate "proxy/agents/$east"
+# The agent list's first two rows: agent-east with no paths, over agent-east-copy with its six.
+crop_shot duplicate duplicate-agents 783x351+33+471
 run_demo duplicate-agent-stop
 wait_healthy "nine healthy paths" 9
 
@@ -245,6 +256,8 @@ step "Three services discovered at runtime"
 wait_healthy "three discovered paths" 12
 wait_until "three 'disc' sources" has_discovered_sources 3
 shoot_dashboard discovered proxy/paths
+# The twelve paths' Path, Src, and Status columns: the three discovered ones tagged disc, the rest cfg.
+excerpt_shot discovered discovered-rows 751x1284+56+620 138x1284+3113+620 154x1284+3735+620
 
 step "An agent that goes silent, and its eviction"
 west2="$(agent_id agent-west-2)"
@@ -254,9 +267,16 @@ run_demo agent-freeze
 refuse "localhost:${DEMO_AGENT_WEST_2_DASHBOARD_PORT:-8097}"
 wait_until "agent-west-2 to be idle for 16 seconds" page_has "$DASHBOARD_URL/agents/$west2" 'idle (1[6-9]|2[0-9])s'
 shoot_dashboard evicting "proxy/agents/$west2"
+# The detail's idle time and eviction countdown, the end of the line under its name, over its Recent scrapes' first
+# seven rows, their time, path, and status: the 499s of both its paths, and the 200s before them.
+crop_shot evicting evicting-countdown 811x102+2639+470
+excerpt_shot evicting evicting-scrapes 757x832+838+892 148x832+1757+892
+stack_shot evicting-rows evicting-countdown evicting-scrapes
 wait_until "the proxy to evict agent-west-2" page_has "$DASHBOARD_URL/paths" '<span class="crit">[0-9]+ departed</span>'
 sleep 4
 shoot_dashboard evicted proxy/paths
+# The twelve paths' Path and Agent(s) columns: agent-west-2's own path gone, and agent-west-1 alone on shipping's.
+excerpt_shot evicted evicted-rows 751x1284+56+620 436x1284+968+620
 # Thawed, as the tour has the reader do before its next part.
 run_demo agent-thaw
 refuse
@@ -267,11 +287,15 @@ run_demo rogue-agent
 wait_until "the proxy to refuse agent-rogue's payments path" \
   page_has "$DASHBOARD_URL/activity?q=agent-rogue" 'not authorized to register path /payments_metrics'
 shoot_dashboard activity "proxy/activity?q=agent-rogue"
+# Its three events' Event, Identity, and Path columns, the refusal among them.
+excerpt_shot activity activity-rows 273x319+425+717 275x319+1315+717 479x319+1742+717
 shoot layout-activity "$DASHBOARD_URL/activity?q=agent-rogue"
 # The same refusal on agent-rogue's own dashboard, as the screens page shows it, through the proxy, with the path
 # selected, so the shot shows the proxy's reason.
 wait_until "agent-rogue's dashboard to show its payments path refused" rogue_payments_refused
 shoot_relayed agent-rogue shoot_dashboard agent agent-rogue/paths/payments_metrics
+# Its path list: /contractor_metrics scraped, and /payments_metrics refused.
+crop_shot agent agent-paths 783x461+33+620
 run_demo rogue-agent-stop
 
 # Last, since turning the login on and off restarts the proxy, which starts the dashboard's histories over. The login
@@ -281,6 +305,7 @@ run_demo login
 shoot login "$DASHBOARD_URL/login"
 run_demo login-off
 
-write_webp agents paths layout-agents layout-paths layout-paths-top layout-settings outage outage-rows grafana screens \
-  duplicate discovered evicting evicted activity layout-activity agent login
+write_webp agents paths layout-agents layout-paths layout-paths-top layout-paths-rows layout-settings outage \
+  outage-rows grafana screens duplicate duplicate-agents discovered discovered-rows evicting evicting-rows evicted \
+  evicted-rows activity activity-rows layout-activity agent agent-paths login
 step "Done; the demo is back to normal"

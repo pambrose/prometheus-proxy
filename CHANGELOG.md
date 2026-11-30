@@ -622,6 +622,21 @@ All notable changes to this project are documented in this file.
   Discovery with its own icon, and pointer sections are out of the contents lists, their anchors kept. Every flowchart
   draws the firewall and the product as Home's does, Troubleshooting uses status pills and an output block, every page
   that ends in a list of links calls it Next Steps, and the 404 page's settings row goes to the CLI Reference
+- The docs site's eighth critique. Troubleshooting opens with a From the Dashboard index, from each status, tag, and
+  Activity event the dashboards show to the section that explains it, and its first steps restart nothing: it says that
+  turning on the dashboard, admin, or metrics restarts the proxy, and the production checklist turns admin and the
+  dashboard on ahead of time; its version history is folded away. The Proxy Dashboard page says what a failing row
+  means, and the dashboard pages link to Troubleshooting. Embedded Agent leads with the in-process registry, and it, the
+  Ktor Plugin, and the Spring Boot Starter end in a first scrape (the agent's log, a `curl` through the proxy, the
+  scrape job); the Embed overview holds the You Need a Proxy rows. The Quick Start names node_exporter, follows the
+  agent's log with what to do if it can't connect, and tabs Verify. Upgrading folds what each release changes into step
+  1, so the steps come first, and its Docker upgrade and rollback have commands. Agent and Proxy Configuration open with
+  an index of their sections. The Proxy Dashboard and Basics Demo pages show excerpts of the rows they describe, legible
+  on a phone, with the whole view in the lightbox, as Home's excerpt now has; the basics demo's `screenshots.sh` makes
+  them, with `stack_shot`, new in `bin/screenshots-lib.sh`. No heading splits a word on a phone, a code block that
+  scrolls sideways shades its cut edge, the contents and back-to-top buttons have an opaque ground, code line numbers
+  and the other scheme's screenshot links are hidden from screen readers, the nav's section toggles are named buttons,
+  and Onboarding explains path patterns where it first uses one
 
 ### Dependencies
 
