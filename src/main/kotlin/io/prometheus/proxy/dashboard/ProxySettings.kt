@@ -254,7 +254,10 @@ internal object ProxySettings {
           ),
         extra = listOf(
           Setting("Departed paths kept", secs(departedPathRetentionSecs)),
-          Setting("Agent screens", onOff(options.dashboardAgentScreens)),
+          Setting(
+            "Agent screens",
+            onOff(options.dashboardAgentScreens) { "keeping at most $agentScreensMaxMBytes MB of their states" },
+          ),
         ) +
           links.ifEmpty { listOf(Setting("Links", "none")) } +
           screens.ifEmpty { listOf(Setting("Screens", "none")) },

@@ -75,10 +75,8 @@ class AgentRelayRegistryTest : StringSpec() {
   private fun ReceiveChannel<DashboardRequest>.next(): DashboardRequest = tryReceive().getOrThrow()
 
   // A registry as the proxy builds one, of its proxy.internal settings: the defaults, but for any [overrides] sets.
-  private fun settingsRegistry(vararg overrides: String): AgentRelayRegistry {
-    val internal = proxyOptions(overrides.map { "-Dproxy.internal.$it" }).configVals.proxy.internal
-    return AgentRelayRegistry.of(internal, clock)
-  }
+  private fun settingsRegistry(vararg overrides: String): AgentRelayRegistry =
+    AgentRelayRegistry.of(proxyOptions(overrides.map { "-Dproxy.internal.$it" }).configVals.proxy, clock)
 
   // What the registry shows of [snapshot], sent whole by agent 1 for launch L1 while a page of it is open, as [updates].
   private fun AgentRelayRegistry.watched(

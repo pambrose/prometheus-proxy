@@ -244,6 +244,7 @@ Start from the defaults and adjust against the backlog and latency metrics:
 | `proxy.internal.maxZippedContentSizeMBytes`   | 5       | Raise for large payloads sent in chunks           |
 | `proxy.internal.maxUnzippedContentSizeMBytes` | 10      | Raise for large decompressed payloads             |
 | `proxy.internal.maxAgentInactivitySecs`       | 60      | Tune stale-agent eviction window                  |
+| `proxy.dashboard.agentScreensMaxMBytes`       | 96      | Lower on a small heap (up to 1.6x it in heap)     |
 
 Size the JVM heap for the largest **decompressed** payload times the scrape concurrency, and
 watch `agent_scrape_backlog_size` / `proxy_cumulative_agent_backlog_size` — a steadily growing

@@ -53,6 +53,7 @@ import io.prometheus.proxy.relay.AgentRelayRegistry
 import io.prometheus.proxy.relay.RelayFootprint
 import io.prometheus.proxy.relay.RelayLimits
 import io.prometheus.proxy.relay.relayBaseBytes
+import io.prometheus.proxy.relay.relayCopyBytes
 import io.prometheus.proxy.relay.relayLimits
 import io.prometheus.proxy.relay.relaySnapshot
 import io.prometheus.proxy.relay.relayView
@@ -75,8 +76,10 @@ class RelayPagesTest : StringSpec() {
   private class Relayed(
     snapshot: AgentSnapshot? = relaySnapshot(listOf(relayView("orders"))),
     maxCopyBytes: Long = RelayLimits.MAX_COPY_BYTES,
+    maxTotalBytes: Long = Long.MAX_VALUE,
   ) {
-    val registry = AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS, maxCopyBytes = maxCopyBytes)
+    val registry =
+      AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS, maxCopyBytes = maxCopyBytes, maxTotalBytes = maxTotalBytes)
     val requests: ReceiveChannel<DashboardRequest>
     val generation: Long
 
@@ -187,6 +190,31 @@ class RelayPagesTest : StringSpec() {
         this shouldContain RelayPageHtml.DISCONNECTED
         this shouldNotContain RelayPageHtml.TRUNCATED
       }
+    }
+
+    "a page of a gone agent whose state the proxy let go of for another's room should say so" {
+      val sent = relaySnapshot(listOf(relayView("orders")))
+      val relayed = Relayed(sent, maxTotalBytes = relayCopyBytes(sent) + relayCopyBytes(sent) / 2)
+      val registry = relayed.registry
+      registry.removed(AGENT_ID)
+      relayed.page() shouldContain "/orders"
+
+      // Another agent shown takes the room of the gone one's state, whose page is still open.
+      registry.register("2", "L2", "agent-2", "").shouldBeTrue()
+      registry.openRequests("2")
+      val generation = registry.openUpdates("2")
+      registry.viewers(mapOf(LAUNCH to 1, "L2" to 1))
+      RelayDiffer("2").full(sent.copy(agentName = "agent-2")).forEach {
+        registry.apply("2", generation, it).shouldBeTrue()
+      }
+      registry.page(LAUNCH).shouldNotBeNull().released.shouldBeTrue()
+      relayed.page().apply {
+        this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}">${RelayPageHtml.RELEASED}</div>"""
+        this shouldNotContain RelayPageHtml.DISCONNECTED
+        this shouldNotContain "/orders"
+      }
+      relayed.pages.frame(RelayView(LAUNCH, AgentPageView(seq = 1)), null, BASE).text shouldContain
+        RelayPageHtml.RELEASED
     }
 
     "an unchanged state and view should push nothing" {
