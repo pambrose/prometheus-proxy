@@ -360,6 +360,11 @@ All notable changes to this project are documented in this file.
   and the Spring Boot starter's tests, which lacked the Jackson annotations on Spring's `Health`
 - The demos' screenshot scripts share one `bin/screenshots-lib.sh` for finding Chrome, capturing pages, waiting, and
   writing WebP, where each had drifted from its own copy
+- The demos' screenshot scripts take their shots in `build/screenshots/`, where Ubuntu's snap Chromium can write; give
+  up on a capture, a `curl`, or a held page's Chrome that hangs; say why a demo command or a capture failed; and fail on
+  a `CHROME` that names no program. Each demo's `make screenshots` checks for Chrome, ImageMagick, and cwebp before its
+  build, the basics demo's stop an agent an interrupted tour left running, and the Kubernetes demo's no longer
+  port-forward the agent's dashboard
 - The demos' `demo.sh` scripts share one `bin/demo-lib.sh` for their output, the ports saved in `docker/.env`, the
   release and tool checks, `make open`, and the tour's steps, where each had its own copy. `make up-local` accepts a
   JDK when `JAVA_TOOL_OPTIONS` is set, and says so when `java` gives no version, where it exited silently; `make open`

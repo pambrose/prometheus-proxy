@@ -2,8 +2,9 @@
 # shellcheck disable=SC2153,SC2154 # DEMO_DIR, OUT_DIR, SCREENS_URL, PROMETHEUS_URL, and DASHBOARD_URL are a script's
 # The code the demos' screenshot scripts, demos/*/bin/screenshots.sh, share, which each sources once it has set
 # DEMO_DIR, its demo's directory: finding Chrome, capturing a page in headless Chrome in both themes, waiting for a
-# scene's state, reading the proxy dashboard's agent rows, and writing the shots to the website as lossless WebP.
-# bin/screenshots-all.sh, which runs them all at once, sources it too, to check the tools before any demo starts.
+# scene's state, running the demo's commands, reading the proxy dashboard's agent rows, and writing the shots to the
+# website as lossless WebP. bin/screenshots-all.sh, which runs them all at once, sources it too, and so does each
+# demo's make screenshots, to check the tools before any demo starts.
 # What's left in each script is its demo's own: its URLs, its scenes and the checks they wait on, and how it puts the
 # demo back. Change a shared step here, for every demo, rather than in a script: the copies each script once had drifted
 # apart.
@@ -25,6 +26,11 @@
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 WAIT_SECS="${WAIT_SECS:-150}"
+
+# Every curl a script runs gives up after 10 seconds, as a demo.sh's does (bin/demo-lib.sh), so a port that takes a
+# connection and never answers, as a paused container's does, fails one try of a wait rather than hanging it, and the
+# run. A curl given its own --max-time keeps that.
+curl() { command curl --max-time 10 "$@"; }
 
 # Every screenshot is a whole browser window, 16:10, WIDTH x HEIGHT in CSS pixels, rather than a strip cut to its
 # content, so each fills the same space on the website's page and in the lightbox that opens it full size. A page that
@@ -74,12 +80,21 @@ load_saved_ports() {
 # The flags every headless Chrome the scripts start takes: a capture's (capture) and a page held open (hold_relay).
 CHROME_FLAGS=(--headless=new --disable-gpu --no-first-run --no-default-browser-check)
 
+# Chrome or Chromium: the one CHROME names, or else the first of the usual paths and names that's there. Each is an
+# executable file by its path, or a program on the PATH by its name; type -P takes neither a directory, such as the
+# .app bundle around macOS's Chrome, nor a function. A CHROME that names neither fails, rather than be passed over
+# without a word for another Chrome, or for none.
 find_chrome() {
   local candidate
-  for candidate in "${CHROME:-}" "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+  if [[ -n "${CHROME:-}" ]]; then
+    type -P "$CHROME" >/dev/null 2>&1 ||
+      die "CHROME is '$CHROME', which is neither an executable file nor a program on the PATH"
+    echo "$CHROME"
+    return
+  fi
+  for candidate in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
     google-chrome google-chrome-stable chromium chromium-browser; do
-    [[ -n "$candidate" ]] || continue
-    if [[ -x "$candidate" ]] || command -v "$candidate" >/dev/null 2>&1; then
+    if type -P "$candidate" >/dev/null 2>&1; then
       echo "$candidate"
       return
     fi
@@ -97,31 +112,51 @@ answers() {
 }
 
 # Checks the tools every script needs, a WAIT_SECS it can use, Chrome, whose path it sets CHROME_BIN to, ImageMagick 7,
-# and cwebp.
+# and cwebp. find_chrome fails in a subshell, which only ends this one under set -e, so the exit is spelled out for a
+# caller without it, as each demo's make screenshots is.
 check_tools() {
   [[ "$WAIT_SECS" =~ ^[1-9][0-9]*$ ]] || die "WAIT_SECS must be a whole number of seconds above 0, not '$WAIT_SECS'"
-  CHROME_BIN="$(find_chrome)"
+  CHROME_BIN="$(find_chrome)" || exit 1
   command -v magick >/dev/null 2>&1 || die "ImageMagick 7 ('magick') is not on the PATH"
   command -v cwebp >/dev/null 2>&1 || die "cwebp is not on the PATH"
 }
 
 # Checks the tools, and the demo, which answers at one of these URLs; then makes the work directory the shots are taken
 # into, and sets the exit trap. start_shots <url>...
+#
+# The work directory is in the repository's build/screenshots/, beside bin/screenshots-all.sh's logs, not in mktemp's
+# $TMPDIR: on Ubuntu, Chromium is a snap, whose /tmp is its own, so it couldn't write a shot into a directory there, and
+# every capture failed. A snap may write in the home directory, where a checkout usually is.
 start_shots() {
   check_tools
   answers "$@" || die "the demo isn't running at $1; start it with 'make up-local' in ${DEMO_DIR#"$REPO_DIR"/}"
-  WORK="$(mktemp -d)"
+  mkdir -p "$REPO_DIR/build/screenshots"
+  WORK="$(mktemp -d "$REPO_DIR/build/screenshots/${DEMO_DIR##*/}.XXXXXX")"
   trap finish EXIT
 }
 
-# The exit trap: the script's restore, where it defines one, then a page hold_relay keeps open, and the work directory
-# goes.
+# The exit trap: a capture's Chrome, should the script be ending in one, as on an interrupt, stops; then the script's
+# restore runs, where it defines one, a page hold_relay keeps open closes, and the work directory goes, with the Chrome
+# profiles in it.
 finish() {
+  stop_capture
   if declare -F restore >/dev/null; then
     restore
   fi
   release_relay
   rm -rf "$WORK"
+}
+
+# Runs a command of the demo's demo.sh with its output, docker compose's lines among it, in a log in WORK rather than on
+# the terminal, where it would bury the script's steps. One that fails prints the log, demo.sh's reason with it, and
+# fails in turn, so a scene that can't be played ends the run saying why, rather than just after its heading; a restore,
+# which keeps going past a command that fails, prints the reason too. run_demo <command> [argument]...
+run_demo() {
+  local log="$WORK/demo.log"
+  "$DEMO_DIR/demo.sh" "$@" >"$log" 2>&1 && return 0
+  cat "$log" >&2
+  echo "Error: ./demo.sh $* failed" >&2
+  return 1
 }
 
 # Waits until a command succeeds, checking every 2 seconds, or fails after WAIT_SECS with what it was waiting for. A
@@ -223,17 +258,24 @@ hold_relay() {
   local url
   wait_until "the proxy to list $1's tab" relay_listed "$1"
   url="$(relay_url "$1")"
-  RELAY_PROFILE="$(mktemp -d)"
+  RELAY_PROFILE="$(mktemp -d "$WORK/relay-profile.XXXXXX")"
   "$CHROME_BIN" "${CHROME_FLAGS[@]}" --user-data-dir="$RELAY_PROFILE" --remote-debugging-port=0 "$url" >/dev/null 2>&1 &
   RELAY_PID=$!
   wait_until "the proxy to hold $1's state, with a page of it open" relay_has_state "$url"
 }
 
-# Closes the page hold_relay keeps open, if any.
+# Closes the page hold_relay keeps open, if any: watchdog sends its Chrome a TERM at once, and a KILL 5 seconds on if it
+# hasn't gone, since a Chrome can lose a TERM that comes while it's still starting, as the exit trap's can on an
+# interrupt just after hold_relay starts it, and a wait for it with no limit held the run up for ever. The watchdog is
+# disowned, as within's is, and stopped once Chrome has gone, before its KILL could reach a process given the id since.
 release_relay() {
+  local stopper
   [[ -n "$RELAY_PID" ]] || return 0
-  kill "$RELAY_PID" 2>/dev/null || true
+  watchdog "$RELAY_PID" 0 "$WORK/relay.stopped" </dev/null >/dev/null 2>&1 &
+  stopper=$!
+  disown "$stopper"
   wait "$RELAY_PID" 2>/dev/null || true
+  kill -KILL "$stopper" 2>/dev/null || true
   rm -rf "$RELAY_PROFILE"
   RELAY_PID=""
 }
@@ -264,17 +306,93 @@ refuse() {
 # milliseconds, 3000 unless given (Grafana, which renders after loading its data, takes 15000), or Chrome's
 # --timeout=<ms>, real time, for a page waiting on something virtual time skips past, such as a WebSocket's answer. The
 # window is WIDTH x HEIGHT CSS pixels unless given. capture <url> <png> <theme> [timing] [width] [height]
+#
+# Chrome runs at most CAPTURE_SECS (within), with its profile in WORK, which finish removes whatever ends the script.
+# Whether it wrote the shot decides whether the capture worked, its exit status aside, and an old shot is removed
+# first, so a retake that fails isn't taken for one that worked; a capture that fails says so, after the last lines
+# Chrome printed, which may say why.
+CAPTURE_SECS=120
 capture() {
   local url="$1" png="$2" theme="$3" timing="${4:-3000}" width="${5:-$WIDTH}" height="${6:-$HEIGHT}" scheme=0 profile
+  local status=0
   [[ "$timing" == --* ]] || timing="--virtual-time-budget=$timing"
   [[ "$theme" == dark ]] || scheme=1
-  profile="$(mktemp -d)"
-  "$CHROME_BIN" "${CHROME_FLAGS[@]}" --hide-scrollbars \
+  profile="$(mktemp -d "$WORK/profile.XXXXXX")"
+  rm -f "$png"
+  within "$CAPTURE_SECS" "$WORK/chrome.log" "$CHROME_BIN" "${CHROME_FLAGS[@]}" --hide-scrollbars \
     --user-data-dir="$profile" --force-device-scale-factor="$SCALE" --blink-settings=preferredColorScheme=$scheme \
     ${REFUSED_RULES:+"--host-resolver-rules=$REFUSED_RULES"} \
-    --window-size="$width,$height" "$timing" --screenshot="$png" "$url" >/dev/null 2>&1
+    --window-size="$width,$height" "$timing" --screenshot="$png" "$url" || status=$?
   rm -rf "$profile"
-  [[ -s "$png" ]] || die "Chrome wrote no screenshot for $url"
+  if ((status == 124)); then
+    capture_failed "Chrome took more than ${CAPTURE_SECS}s to capture $url, and was stopped"
+  fi
+  [[ -s "$png" ]] || capture_failed "Chrome wrote no screenshot for $url, and exited with status $status"
+}
+
+# Fails a capture, after the last lines Chrome printed: capture_failed <why>
+capture_failed() {
+  echo "Chrome's last lines:" >&2
+  tail -n 10 "$WORK/chrome.log" >&2
+  die "$1"
+}
+
+# The command within runs, and its watchdog, while they run, for finish to stop.
+RUNNING_PID=""
+WATCHDOG_PID=""
+
+# Runs a command, its output to a log, and waits for it, stopping it once it has run this many seconds, as timeout(1),
+# which macOS doesn't have, would: a page that never finishes loading, such as one whose request a port takes and never
+# answers, which virtual time doesn't pass while it waits on, held a capture, and the run, for ever. Its status is the
+# command's, or 124, timeout's, for one it stopped. The command runs in the background, where it ignores the interrupt
+# a Ctrl-C sends, so finish stops it. The log is the command's alone: a redirection of this function's output would
+# hold while the exit trap runs, should a TERM end the script during the wait, and take finish's output into the log.
+# The watchdog is disowned, so its end, a KILL once the command is done, isn't reported.
+# within <seconds> <log> <command> [argument]...
+within() {
+  local secs="$1" log="$2" mark="$2.stopped" status=0
+  shift 2
+  rm -f "$mark"
+  "$@" >"$log" 2>&1 &
+  RUNNING_PID=$!
+  watchdog "$RUNNING_PID" "$secs" "$mark" </dev/null >/dev/null 2>&1 &
+  WATCHDOG_PID=$!
+  disown "$WATCHDOG_PID"
+  wait "$RUNNING_PID" || status=$?
+  RUNNING_PID=""
+  stop_watchdog
+  [[ ! -e "$mark" ]] || return 124
+  return "$status"
+}
+
+# Stops a process, by its id, once this many seconds have passed, leaving a mark, a file, for within first: TERM, then
+# KILL 5 seconds on if it's still running. It sleeps a second at a time, so the sleep a KILL of it leaves runs on for a
+# second at most. watchdog <pid> <seconds> <mark>
+watchdog() {
+  local i
+  for ((i = 0; i < $2; i++)); do sleep 1; done
+  : >"$3"
+  kill -TERM "$1" 2>/dev/null || return 0
+  for ((i = 0; i < 5; i++)); do sleep 1; done
+  kill -KILL "$1" 2>/dev/null || true
+}
+
+# Stops within's watchdog, if one runs, with KILL, which nothing can catch or lose.
+stop_watchdog() {
+  [[ -n "$WATCHDOG_PID" ]] || return 0
+  kill -KILL "$WATCHDOG_PID" 2>/dev/null || true
+  WATCHDOG_PID=""
+}
+
+# Stops the command within runs, if one runs, as the script ends, and its watchdog: the command with KILL, since
+# Chrome's profile is about to go. It's waited for by its id: a wait with none would wait for hold_relay's Chrome.
+stop_capture() {
+  if [[ -n "$RUNNING_PID" ]]; then
+    kill -KILL "$RUNNING_PID" 2>/dev/null || true
+    wait "$RUNNING_PID" 2>/dev/null || true
+    RUNNING_PID=""
+  fi
+  stop_watchdog
 }
 
 # A page in each theme, a whole WIDTH x HEIGHT window, by URL. The timing is capture's. shoot <name> <url> [timing]

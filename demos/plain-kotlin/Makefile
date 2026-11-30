@@ -53,5 +53,10 @@ logs:  ## Follow the logs (SERVICE=name for one service: oven, redis, counter, p
 # Retakes the website's Plain Kotlin Demo screenshot from a demo built from this checkout, so it shows the current
 # dashboard (needs Docker, Chrome, ImageMagick, cwebp). It's for maintaining the site, not for presenting, so it has no
 # `## ` description and `make help` leaves it out.
-screenshots: up-local
+# It checks the tools the shots need first, as the root's make screenshots does, so a missing one stops it before
+# up-local's build, which takes minutes, rather than after. up-local runs in the recipe, after the check, rather than
+# as a prerequisite, which make -j would run beside it.
+screenshots:
+	@cd "$(DEMO_DIR)" && bash -c 'source ../../bin/screenshots-lib.sh && check_tools'
+	@$(DEMO) up-local
 	@cd "$(DEMO_DIR)" && ./bin/screenshots.sh

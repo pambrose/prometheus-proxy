@@ -85,7 +85,7 @@ shoot_screens agents "proxy/agents/$shop" 8000
 step "A rush in the screens page, and a broken espresso machine in Grafana"
 "$DEMO" rush >/dev/null
 wait_until "the queue to pass 30" queue_at_least 30
-# The screens page as part 4 of the tour opens it, mid-rush, with the queue growing: the coffee shop's status page
+# The screens page as part 3 of the tour opens it, mid-rush, with the queue growing: the coffee shop's status page
 # beside Grafana, the shop's without its refresh, as above.
 shoot_screens screens \
   "coffee-shop/?refresh=false+grafana/d/coffee-shop?orgId=1&kiosk&from=now-10m&to=now&theme={theme}"
@@ -98,11 +98,11 @@ shoot_screens grafana "grafana/d/coffee-shop?orgId=1&kiosk&from=now-10m&to=now&t
 "$DEMO" calm >/dev/null
 
 step "A deploy: version 1.1 takes the paths over"
-"$DEMO" deploy >/dev/null 2>&1
+run_demo deploy
 wait_until "coffee-shop-1.1 to serve the two paths" serves_paths coffee-shop-1.1 2
 sleep 10
 shoot_screens deploy proxy/paths 8000
-"$DEMO" rollback >/dev/null 2>&1
+run_demo rollback
 
 write_webp coffee-shop agents grafana screens deploy
 step "Done; the demo is back to normal"

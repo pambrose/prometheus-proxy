@@ -56,9 +56,12 @@ open`, and the tour's parts and steps), so change a shared step there, not in on
 another version of one defines its own after sourcing it, as the Kubernetes demo does `check_tools`.
 Each demo's `make screenshots`, which `make help` leaves out, retakes its website page's screenshots with its
 `bin/screenshots.sh`; those scripts source the repository's `bin/screenshots-lib.sh`, which holds what they share
-(finding Chrome, the captures and their window sizes, the waits, the agent-row reads, `shoot_relayed`, which holds an
-agent's page as the proxy shows it open while a shot of its tab is taken, the WebP), so change a shared step there, not
-in one demo's script. The root `make screenshots` (`bin/screenshots-all.sh`), which `make help` leaves
+(finding Chrome, the captures, their window sizes, and the time each may take, the waits, the time limit on every
+`curl`, `run_demo`, which runs a `demo.sh` command quietly and prints what it said if it fails, the agent-row reads,
+`shoot_relayed`, which holds an agent's page as the proxy shows it open while a shot of its tab is taken, the WebP), so
+change a shared step there, not in one demo's script. They take their shots in `build/screenshots/`, not `$TMPDIR`,
+whose `/tmp` a snap's Chromium doesn't share, and each demo's `make screenshots` runs the library's `check_tools`
+before `up-local`, so a missing tool fails before the build (`ScreenshotsLibTest`). The root `make screenshots` (`bin/screenshots-all.sh`), which `make help` leaves
 out too, takes every demo's at once: it starts the demos built from the checkout one at a time, since they share the
 `:local` images and the checkout's Gradle build, and runs each one's script in the background as soon as it's up,
 logging to `build/screenshots/<demo>.log` (`DEMOS="nginx ktor"` takes some). Its recipe gets the make that ran it
