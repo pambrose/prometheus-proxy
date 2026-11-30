@@ -5,12 +5,10 @@
 set -euo pipefail
 
 DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_DIR="$(cd "$DEMO_DIR/../.." && pwd)"
-# The make that runs the repository's targets: the one that ran this script, which the Makefile beside it exports as
-# MAKE, or, run directly, make, or else gmake, the name GNU make has on some systems. MAKE_NAME is the one the
-# messages tell the reader to type.
-MAKE="${MAKE:-$(command -v make || command -v gmake || echo make)}"
-MAKE_NAME="${MAKE##*/}"
+# The code every demo's script shares, bin/demo-lib.sh: REPO_DIR, MAKE and MAKE_NAME, and the helpers for the output,
+# the tool and release checks, make open, and the tour.
+# shellcheck source-path=SCRIPTDIR/../.. source=bin/demo-lib.sh
+source "$DEMO_DIR/../../bin/demo-lib.sh"
 
 # The two clusters: pp-monitoring, outside the firewall, runs the proxy, its dashboard, and Prometheus; pp-target,
 # behind it, runs the services, the agent, and targets-sync. kind names each one's kubectl context kind-<name>.
@@ -90,50 +88,6 @@ PROXY_ENV_VALUES=(
   --set "env[1].name=KUBERNETES_DEMO_PROMETHEUS_URL" --set-string "env[1].value=$PROMETHEUS_URL"
 )
 
-bold() { printf '\033[1m%s\033[0m\n' "$*"; }
-die() {
-  echo "Error: $*" >&2
-  exit 1
-}
-
-# The width text is wrapped to: the terminal's, from 60 to 110 columns, or 100 with no terminal to ask.
-text_width() {
-  local cols
-  cols="$({ stty size </dev/tty | cut -d' ' -f2; } 2>/dev/null || true)"
-  [[ "$cols" =~ ^[0-9]+$ ]] || cols=100
-  ((cols >= 60)) || cols=60
-  echo $((cols < 110 ? cols : 110))
-}
-
-# Prints text wrapped to that width, its first line after $1 and the rest after $2, which is as wide as $1 shows:
-# wrap <first> <rest> <text>... It breaks lines only between words, and gives a word longer than a line, such as a
-# Prometheus URL, a line of its own, unbroken, so a terminal still opens it as a link.
-wrap() {
-  local first="$1" rest="$2" line
-  while IFS= read -r line; do
-    printf '%s%s\n' "$first" "$line"
-    first="$rest"
-  done < <(awk -v width=$(($(text_width) - ${#rest})) '{
-      for (i = 1; i <= NF; i++) {
-        if (len > 0 && len + 1 + length($i) > width) { print out; out = ""; len = 0 }
-        out = len > 0 ? out " " $i : $i
-        len += (len > 0 ? 1 : 0) + length($i)
-      }
-    }
-    END { if (len > 0) print out }' <<<"${*:3}")
-}
-
-# What a scenario changed: a heading, then each thing to look for as a point of its own, its arguments joined.
-watch_for() { printf '\033[36m%s\033[0m\n' "What to watch:"; }
-point() { wrap "  - " "    " "$*"; }
-# How a scenario does what it does, under its own heading, before what to watch for.
-how_it_works() {
-  printf '\033[36m%s\033[0m\n' "How it works:"
-  wrap "  " "  " "$*"
-}
-# The command that undoes a scenario, or comes after it: follow_up <what> <command>
-follow_up() { printf '\033[36m%s:\033[0m %s\n' "$1" "$2"; }
-
 usage() {
   cat <<EOF
 Usage: $(basename "$0") <command> [argument]
@@ -177,32 +131,11 @@ print_urls() {
   echo "Start the demo with: $MAKE_NAME tour, or $0 tour"
 }
 
-# Whether version $1 (x.y.z) is at least $2. bash 3.2, macOS's, has no sort -V everywhere, so field by field.
-version_at_least() {
-  local IFS=. i
-  local -a have want
-  read -r -a have <<<"$1"
-  read -r -a want <<<"$2"
-  for i in 0 1 2; do
-    ((${have[i]:-0} > ${want[i]:-0})) && return 0
-    ((${have[i]:-0} < ${want[i]:-0})) && return 1
-  done
-  return 0
-}
-
-# Whether version $1 (x.y.z) is later than $2.
-version_after() { [[ "$1" != "$2" ]] && version_at_least "$1" "$2"; }
-
-# The release the docs give: the latest, or, from a version bump until the release is out, the next, whose images
-# aren't on Docker Hub yet.
-latest_release() { "$MAKE" -s --no-print-directory -C "$REPO_DIR" site-version; }
-
-need() { command -v "$1" >/dev/null 2>&1 || die "$1 is not on the PATH; $2"; }
-
+# The tools up and up-local need, in place of the compose demos' (bin/demo-lib.sh): kind, kubectl, Helm, and
+# OpenSSL beside Docker and curl, and kind and Helm at versions the demo runs on.
 check_tools() {
   local kind_version helm_version
-  need docker "install Docker: https://docs.docker.com/get-started/get-docker/"
-  docker info >/dev/null 2>&1 || die "Docker isn't running"
+  check_docker
   need kind "install kind $MIN_KIND_VERSION or later: https://kind.sigs.k8s.io/"
   need kubectl "install kubectl: https://kubernetes.io/docs/tasks/tools/"
   need helm "install Helm 3 or 4: https://helm.sh/docs/intro/install/"
@@ -215,21 +148,6 @@ check_tools() {
     die "kind $kind_version is older than $MIN_KIND_VERSION, the release the demo's node image is built for"
   helm_version="$(helm version --template '{{.Version}}' 2>/dev/null || true)"
   [[ "$helm_version" =~ ^v[34]\. ]] || die "the demo needs Helm 3 or 4, not '$helm_version'"
-}
-
-# Building the proxy and agent runs Gradle, which needs a JDK 17 or later: the one JAVA_HOME names, as the Gradle
-# wrapper takes it, or else the java on the PATH. Checked before anything is built, so a missing or old one is named
-# up front.
-check_jdk() {
-  local java="${JAVA_HOME:+$JAVA_HOME/bin/}java" version
-  command -v "$java" >/dev/null 2>&1 ||
-    die "building the proxy and agent from this checkout takes a JDK 17 or later;" \
-      "set JAVA_HOME to one, or get one at https://adoptium.net"
-  version="$("$java" -version 2>&1 | sed -nE '1s/.*version "(1\.)?([0-9]+).*/\2/p')"
-  if ! [[ "$version" =~ ^[0-9]+$ ]] || ((version < 17)); then
-    die "building the proxy and agent from this checkout takes a JDK 17 or later, not Java ${version:-of an unknown" \
-      "version} ($java)"
-  fi
 }
 
 cluster_exists() { kind get clusters 2>/dev/null | grep -qx "$1"; }
@@ -715,16 +633,6 @@ cmd_status() {
   print_urls
 }
 
-cmd_open() {
-  if command -v open >/dev/null 2>&1; then
-    open "$SCREENS_HOME_URL"
-  elif command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$SCREENS_HOME_URL"
-  else
-    print_urls
-  fi
-}
-
 cmd_logs() {
   local name="${1:-agent}"
   case "$name" in
@@ -1047,146 +955,8 @@ cmd_agent_without_cert_stop() {
   show kubectl --context "kind-$TARGET" -n monitoring delete pod agent-without-cert
 }
 
-# The tour: the presenter's script (README.md), one part at a time. It numbers each part's steps, and waits for Enter
-# after each one, and before it runs a scenario.
-TOUR_FROM=1
-TOUR_STEP=0
-# Whether the last thing the tour printed was a pause, which leaves an empty line of its own.
-AFTER_PAUSE=0
-
-# Waits for Enter, then leaves an empty line. At the end of input, as when the tour is piped, it doesn't wait.
-pause() {
-  read -r -p "$(printf '\033[33m> %s\033[0m ' "$1")" _ || true
-  echo
-  AFTER_PAUSE=1
-}
-
-# Starts a new block of the tour's output with an empty line, unless a pause has just left one.
-blank_line() {
-  ((AFTER_PAUSE)) || echo
-  AFTER_PAUSE=0
-}
-
-# Waits for Enter before a new part, or the tour's end, when a scenario's output came last, so it isn't printed
-# straight after that output: wait_after_output <prompt>
-wait_after_output() {
-  if ((!AFTER_PAUSE)); then
-    echo
-    pause "$1"
-  fi
-}
-
-# Lists the parts from the one the tour starts at, with about how long each takes and in all, then waits:
-# tour_contents <the demo's name>
-tour_contents() {
-  local n entry total=0
-  for ((n = TOUR_FROM; n <= ${#TOUR_PARTS[@]}; n++)); do
-    entry="${TOUR_PARTS[n - 1]}"
-    total=$((total + ${entry%% *}))
-  done
-  echo
-  if ((TOUR_FROM == 1)); then
-    bold "A tour of the $1: ${#TOUR_PARTS[@]} parts, about $total minutes"
-  else
-    bold "A tour of the $1, from part $TOUR_FROM of ${#TOUR_PARTS[@]}: about $total minutes"
-  fi
-  for ((n = TOUR_FROM; n <= ${#TOUR_PARTS[@]}; n++)); do
-    entry="${TOUR_PARTS[n - 1]}"
-    printf '  %2d. %s (%s min)\n' "$n" "${entry#* }" "${entry%% *}"
-  done
-  echo
-  wrap "  " "  " "Each step waits for you to press Enter, so you set the pace. To start from another part, run" \
-    "$MAKE_NAME tour PART=<n>, or $0 tour <n>."
-  wrap "  " "  " "Demo overview: ${PAGE_URL}#what-this-demo-shows"
-  pause "Press Enter to start"
-}
-
-# Starts part [n], unless the tour began after it: prints its title, from TOUR_PARTS, and what it shows. Fails for a
-# skipped part. part <n> <what it shows>...
-part() {
-  local n="$1"
-  shift
-  ((n >= TOUR_FROM)) || return 1
-  wait_after_output "Press Enter to go on to part $n"
-  TOUR_STEP=0
-  blank_line
-  bold "Part $n of ${#TOUR_PARTS[@]}: ${TOUR_PARTS[n - 1]#* }"
-  wrap "  " "  " "$*"
-}
-
-# Prints the part's next step, numbered: what to do, then what it shows, its words joined.
-# number_step <what to do> [<what it shows>...]
-number_step() {
-  local indent
-  TOUR_STEP=$((TOUR_STEP + 1))
-  indent="$(printf '%*s' $((${#TOUR_STEP} + 4)) '')"
-  blank_line
-  wrap "  $TOUR_STEP. " "$indent" "$1"
-  shift
-  (($# == 0)) || wrap "$indent" "$indent" "$*"
-}
-
-# A step the presenter takes, such as opening a page, then waits: instruct <what to do> [<what it shows>...]
-instruct() {
-  number_step "$@"
-  pause "Press Enter to continue"
-}
-
-# A step that runs a scenario once the presenter presses Enter: step <what it does>... -- <command> [argument]. What
-# it does is joined into one paragraph. It runs as ./demo.sh from this directory, so the commands it prints read
-# ./demo.sh too, and its stdin is closed, so kubectl can't take the tour's input.
-step() {
-  local -a text=()
-  while [[ "$1" != -- ]]; do
-    text+=("$1")
-    shift
-  done
-  shift
-  number_step "${text[*]}"
-  pause "Press Enter to run ./demo.sh $*"
-  (cd "$DEMO_DIR" && ./demo.sh "$@" </dev/null)
-  AFTER_PAUSE=0
-}
-
-# Puts back what the tour changed, once the presenter presses Enter, so what follows starts as the demo did. It shows
-# nothing new, so it has no number, and prints only each command's headlines, its bold lines, as they come; a command
-# that fails prints all it said, and ends the tour. put_back <what it puts back> <command>...
-put_back() {
-  local what="$1" cmd log
-  shift
-  blank_line
-  pause "Press Enter to $what: ./demo.sh $(join_commands "$@")"
-  log="$(mktemp)"
-  for cmd in "$@"; do
-    if ! (cd "$DEMO_DIR" && ./demo.sh "$cmd" </dev/null 2>&1) | tee "$log" |
-      { grep --line-buffered $'^\033\\[1m' || true; }; then
-      cat "$log"
-      rm -f "$log"
-      die "./demo.sh $cmd failed, which ends the tour"
-    fi
-  done
-  rm -f "$log"
-  echo
-  AFTER_PAUSE=1
-}
-
-# The commands put_back runs, as it prints them: join_commands <command>...
-join_commands() {
-  local first="$1"
-  shift
-  printf '%s' "$first"
-  (($# == 0)) || printf ', then ./demo.sh %s' "$@"
-}
-
-# Checks the part the tour starts from: check_tour_from <argument>
-check_tour_from() {
-  TOUR_FROM="${1:-1}"
-  if ! [[ "$TOUR_FROM" =~ ^[0-9]+$ ]] || ((TOUR_FROM < 1 || TOUR_FROM > ${#TOUR_PARTS[@]})); then
-    die "the part to start from is a number from 1 to ${#TOUR_PARTS[@]}"
-  fi
-}
-
-# Each part's title, after about how many minutes it takes to show.
+# The tour's parts, which cmd_tour shows one at a time with bin/demo-lib.sh's part, instruct, and step: each part's
+# title, after about how many minutes it takes to show.
 TOUR_PARTS=(
   "3 Two clusters, no inbound access"
   "2 The agent's own dashboard"
@@ -1195,57 +965,6 @@ TOUR_PARTS=(
   "3 A config change and a targets change"
   "3 Mutual TLS refuses an agent without a certificate"
 )
-
-# The tour's last words: how to start it again, the other demos, in the order the docs site's Demos page gives them,
-# and how to stop this one. tour_ending <this demo's directory under demos/>
-tour_ending() {
-  local demo
-  bold "That's the tour."
-  wrap "" "" "To start again from a part, run $MAKE_NAME tour PART=<n>, or $0 tour <n>."
-  echo
-  bold "The other demos:"
-  for demo in basics network nginx kubernetes ktor spring-boot plain-kotlin; do
-    [[ "$demo" != "$1" ]] || continue
-    case "$demo" in
-    basics)
-      wrap "  - " "    " "Standalone agents behind a simulated firewall, with the proxy's dashboard, discovery," \
-        "eviction, and an identity for each agent, are in the basics demo, in demos/basics."
-      ;;
-    network)
-      wrap "  - " "    " "Proxy failover, filtering at the agent, and tracing, over a simulated WAN, are in the" \
-        "network demo, in demos/network."
-      ;;
-    nginx)
-      wrap "  - " "    " "The proxy behind nginx, a reverse proxy that ends the agents' TLS, is in the nginx demo," \
-        "in demos/nginx."
-      ;;
-    kubernetes)
-      wrap "  - " "    " "The proxy and agent deployed on Kubernetes with their Helm charts are in the Kubernetes" \
-        "demo, in demos/kubernetes, which needs kind, kubectl, and Helm as well as Docker."
-      ;;
-    ktor)
-      wrap "  - " "    " "The agent embedded in a Ktor app through the Ktor plugin, under load, with alerts and a" \
-        "deploy, is in the Ktor demo, in demos/ktor."
-      ;;
-    spring-boot)
-      wrap "  - " "    " "The agent embedded in a Spring Boot app written in Java, through the Spring Boot starter," \
-        "is in the Spring Boot demo, in demos/spring-boot."
-      ;;
-    plain-kotlin)
-      wrap "  - " "    " "The agent embedded in plain Kotlin programs with no framework or HTTP server, scaled out" \
-        "and in, is in the plain Kotlin demo, in demos/plain-kotlin."
-      ;;
-    esac
-  done
-  echo
-  if [[ "$1" == kubernetes ]]; then
-    wrap "" "" "This demo's two kind clusters take a few GB of memory. To delete them and free it, run" \
-      "$MAKE_NAME down, or $0 down."
-  else
-    wrap "" "" "The demos use different ports, so they can run side by side, but each takes memory and CPU." \
-      "To stop this one and free its resources, run $MAKE_NAME down, or $0 down."
-  fi
-}
 
 cmd_tour() {
   check_tour_from "${1:-}"
