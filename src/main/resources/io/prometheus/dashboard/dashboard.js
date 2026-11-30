@@ -23,9 +23,10 @@
 //
 // It reads the selection back out of the URL that hx-push-url already set, and tells the server, so the push loop
 // knows whether this session wants a detail pane. It also runs the connection indicator and the session check, the
-// socket's pause while the proxy's screens page hides the page's pane, the table search, the copy and scrape-now
-// buttons, the column guide, the tabs' arrow keys, the tab's title, and the scrape times' conversion to the viewer's
-// zone, the only things on the page that htmx does not model; everything else is htmx. The theme button is bar.js's.
+// socket's pause while the proxy's screens page hides the page's pane, its reconnect on a page the browser shows again
+// from its back/forward cache, the table search, the copy and scrape-now buttons, the column guide, the tabs' arrow
+// keys, the tab's title, and the scrape times' conversion to the viewer's zone, the only things on the page that htmx
+// does not model; everything else is htmx. The theme button is bar.js's.
 //
 // The page hands it four values, as JSON in its tag's data-config (DashboardScript.config): subject, the process the
 // page reports on, proxy or agent, as the connection's announcements name it; layouts, each view with a route of its
@@ -140,8 +141,8 @@
       })
       .then(function () { checkingSession = false; });
   }
-  document.body.addEventListener('htmx:ws:close', function () {
-    if (paused) return;
+  document.body.addEventListener('htmx:ws:close', function (evt) {
+    if (paused || (hiddenSocket && evt.detail.connection.socket === hiddenSocket)) return;
     if (!document.hidden) { connected(false); checkSession(); }
   });
   // The proxy's screens page holds this page in a frame it never unloads, and tells it whether its pane is shown,
@@ -178,6 +179,30 @@
   });
   document.body.addEventListener('htmx:ws:before:connection', function (evt) {
     if (paused) evt.preventDefault();
+  });
+  // A page the browser shows again from its back/forward cache, on a Back or Forward, without loading it again. The
+  // extension closes the socket as the page is hidden (its pagehide listener, with code 1000), so the browser can keep
+  // the page, and as the page is shown again opens it again only if it has closed by then (its visibilitychange
+  // listener). A socket still closing, whose close the browser delivers only once the page is shown, it takes for one
+  // the page meant, as 1000 is no code it reconnects on, and drops the connection, which left the page down for good.
+  // So a page shown again from the cache whose socket is closing or closed connects at once, through htmx's teardown
+  // and wiring of the page, as resume does, which drops the old socket's listeners first, so its close is never heard;
+  // a socket the extension has opened again is left to it. Not a page the screens page has paused, whose socket stays
+  // closed until its pane is shown.
+  //
+  // A pause, as a hidden tab's: the close of the socket the extension closed as the page was hidden, whenever it
+  // comes, and the teardown's of it, mark nothing down, say nothing, and ask about no session. A close of any other
+  // socket is news: a page that was down when it was hidden still says it's restored once it connects, and one whose
+  // session ended meanwhile goes to the login page when its new socket is refused.
+  var hiddenSocket = null;
+  window.addEventListener('pagehide', function () {
+    hiddenSocket = conn && conn.socket;
+  });
+  window.addEventListener('pageshow', function (evt) {
+    var s = conn && conn.socket;
+    if (evt.persisted && !paused && s && (s.readyState === WebSocket.CLOSING || s.readyState === WebSocket.CLOSED)) {
+      window.htmx.process(document.body, true);
+    }
   });
   // htmx 4 dispatches its history events on document, which a listener on <body> never hears.
   document.addEventListener('htmx:after:history:push', announce);

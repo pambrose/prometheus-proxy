@@ -209,6 +209,8 @@ the agent's own gRPC connection, so an agent behind a firewall needs no port ope
   it.
 - **A screen reader hears a search's count once.** Ticking Problems only just after typing in the search said the count
   of matching rows twice.
+- **A dashboard you go Back or Forward to stays live.** A dashboard page the browser brought back on a Back or Forward,
+  without reloading it, could show `reconnecting` and stop updating until reloaded. It now reconnects at once.
 - **The agents dashboard's failover and discovery stats show the right colors.** Not on Primary was red while every
   agent was on its primary proxy and green once one failed over, and Since Last Discovery was red right after a
   successful read and green once discovery had been failing for hours. Not on Primary is now green at zero and yellow

@@ -211,6 +211,9 @@ All notable changes to this project are documented in this file.
   Every open page on the dashboard's origin now follows a change at once, said aloud only where it was made
 - Ticking Problems only within a quarter second of typing in the search applied the filter twice, sending the server
   the same filter again and saying the row count twice
+- A dashboard page the browser showed again from its back/forward cache, on a Back or Forward, could stay
+  `reconnecting` for good: htmx's WebSocket extension took the close it made as the page was hidden, delivered only
+  once the page was shown, for a deliberate one, and never reconnected. Such a page now connects again at once
 - The agents' Grafana dashboard showed Not on Primary red while every agent was on its primary endpoint and green once
   one failed over, and Since Last Discovery red right after a successful read and green once discovery had been failing
   for a while, as both had the Connected stat's thresholds. Not on Primary is now green at zero and yellow from one

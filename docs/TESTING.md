@@ -765,17 +765,20 @@ Three support helpers also live here (not test classes themselves):
   the tab is hidden ignored, a lost connection announced once per outage, the capped reconnect backoff, and the
   stylesheet's disconnected treatment), the socket closed while the screens page hides the page's pane, told only by a
   message from the page's own origin, through htmx's own teardown, its connects cancelled meanwhile, never marked down,
-  and connected again when shown, no htmx 2 WebSocket names, history pushes heard on the document, copy clicks from one
-  listener on the body (the clipboard fallback outside a secure context, a proxy URL from the page's own host and the
-  scrape port, and the result announced and put back after each push), scrape times in the viewer's zone before each
-  swap, its tags deferred in every view's head with no script in the body and no re-run guard, htmx's history swap
-  cutting a page's head before it runs the scripts it swaps in (read from the served htmx's source), error responses
-  kept from being swapped in, and the htmx config ahead of the versioned htmx script; the four values it reads from its
-  tag's config (`DashboardScript.config()`: `subject`, `layouts`, `defaultLayout`, `selectionSegment`), a selected row's
-  id matched by prefix and never by a `RegExp`, and htmx and the bar's script named through `window`; and the stored
-  theme applied in the head and each press of the theme button setting the next (light, dark, auto), its name and
-  tooltip naming the theme in force and the next, outside every push, all `bar.js`'s, the page's own script naming
-  neither the button nor the live region
+  and connected again when shown, a page shown again from the back/forward cache connected again at once while its
+  socket is closing or closed, never one the screens page has paused, nothing said of the close of the socket hidden
+  with the page, and the WebSocket extension's closing and reopening that needs it (read from the served extension's
+  source), no htmx 2 WebSocket names, history pushes heard on the document, copy clicks from one listener on the body
+  (the clipboard fallback outside a secure context, a proxy URL from the page's own host and the scrape port, and the
+  result announced and put back after each push), scrape times in the viewer's zone before each swap, its tags deferred
+  in every view's head with no script in the body and no re-run guard, htmx's history swap cutting a page's head before
+  it runs the scripts it swaps in (read from the served htmx's source), error responses kept from being swapped in, and
+  the htmx config ahead of the versioned htmx script; the four values it reads from its tag's config
+  (`DashboardScript.config()`: `subject`, `layouts`, `defaultLayout`, `selectionSegment`), a selected row's id matched
+  by prefix and never by a `RegExp`, and htmx and the bar's script named through `window`; and the stored theme applied
+  in the head and each press of the theme button setting the next (light, dark, auto), its name and tooltip naming the
+  theme in force and the next, outside every push, all `bar.js`'s, the page's own script naming neither the button nor
+  the live region
 - **PathColumnsHtmlTest** (`dashboard/`) — the Paths view's long-standing columns: a row per path with its target,
   source, and last scrape, and dashes for what a path lacks (no time for one never scraped); its agent named as the
   agent list names it, never by internal id, with the same placeholder before it registers and a consolidated path's
@@ -1208,14 +1211,14 @@ These support helpers also live here (not test classes themselves):
 - **SettingsTestSupport** (`dashboard/`) — lookups into a Settings view's groups (`group`, `value`) and all of its text
   (`text`), to search for a secret, shared by `CommonSettingsTest`, `ProxySettingsTest`, and `AgentSettingsTest`
 - **ScriptTestSupport** (`dashboard/`) — a dashboard script's bytes and text (`scriptBytes`, `scriptText`) and a
-  function's body in it (`functionBody`), and the script tags a page renders, read back from its markup: each deferred
-  file's URL in its head and its `data-config`, parsed (`scriptTags`, `scriptSrcs`), the inline scripts
-  (`inlineScripts`), and any script in its body (`bodyScripts`); and the checks of what a dashboard serves at a
-  versioned URL: `shouldServeAsset`, an asset's bytes as its type, kept for good (`YEAR_CACHED`,
-  `max-age=31536000, public, immutable`), plain to a request that takes no gzip and gzipped to one that does
-  (`gunzip`), each with `Vary: Accept-Encoding`, and `shouldServePageScripts`, which checks a page's scripts are the
-  files it should load, in order, each served so, to the session when the page has one, and a 401 without it; shared
-  by the script specs, the page specs, `DashboardResponsesTest`, and the harness specs that fetch the scripts
+  function's body in it (`functionBody`), a file of the htmx WebJar the dashboards serve (`htmxText`), and the script
+  tags a page renders, read back from its markup: each deferred file's URL in its head and its `data-config`, parsed
+  (`scriptTags`, `scriptSrcs`), the inline scripts (`inlineScripts`), and any script in its body (`bodyScripts`); and
+  the checks of what a dashboard serves at a versioned URL: `shouldServeAsset`, an asset's bytes as its type, kept for
+  good (`YEAR_CACHED`, `max-age=31536000, public, immutable`), plain to a request that takes no gzip and gzipped to one
+  that does (`gunzip`), each with `Vary: Accept-Encoding`, and `shouldServePageScripts`, which checks a page's scripts
+  are the files it should load, in order, each served so, to the session when the page has one, and a 401 without it;
+  shared by the script specs, the page specs, `DashboardResponsesTest`, and the harness specs that fetch the scripts
 - **EmbeddedTestServer** — `EmbeddedServer.startAndAwaitReady()`, which starts a Ktor server with `wait = false`
   and polls with real HTTP probes until it serves several consecutive clean replies before returning the port
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted,

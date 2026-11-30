@@ -31,9 +31,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-// The dashboards' scripts as their files spell them, the script tags a page renders, read back from its markup, and
-// the checks of what a dashboard serves them and its other versioned assets as, shared by the specs of the scripts, of
-// the pages that load them, and of the routes that serve them.
+// The dashboards' scripts as their files spell them, the htmx files they run on, the script tags a page renders, read
+// back from its markup, and the checks of what a dashboard serves them and its other versioned assets as, shared by
+// the specs of the scripts, of the pages that load them, and of the routes that serve them.
 
 /** The `Cache-Control` of everything a dashboard serves at a versioned URL: kept for a year, never revalidated. */
 internal const val YEAR_CACHED = "max-age=31536000, public, immutable"
@@ -46,6 +46,17 @@ internal fun scriptBytes(file: String): ByteArray = checkNotNull(DashboardAssets
 
 /** A dashboard script's text, as [DashboardAssets] serves it. */
 internal fun scriptText(file: String): String = String(scriptBytes(file), Charsets.UTF_8)
+
+/**
+ * A file of htmx's WebJar, at the version the dashboards serve, as its text: [path] is under its `dist/`, as
+ * `htmx.js` or `ext/hx-ws.js`, the sources of the minified files the dashboards serve.
+ */
+internal fun htmxText(path: String): String =
+  checkNotNull(
+    DashboardServer::class.java.classLoader.getResourceAsStream(
+      "META-INF/resources/webjars/htmx.org/${DashboardServer.HTMX_VERSION}/dist/$path",
+    ),
+  ) { "No $path in htmx ${DashboardServer.HTMX_VERSION}'s WebJar" }.use { String(it.readBytes(), Charsets.UTF_8) }
 
 /** [bytes] gunzipped. */
 internal fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStream()).use { it.readBytes() }
