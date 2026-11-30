@@ -25,6 +25,12 @@ proxy.dashboard.screens = [
 Each screen has a `name`, which titles its tab, a `url`, its address, and an optional `start`, the path it opens on,
 appended to `url`.
 
+A proxy dashboard [link](web-dashboard.md#links) into a listed tool opens in that tool's tab, beside the proxy's
+dashboard in Split, rather than in a new browser tab. With Grafana listed as above, a Paths row's Grafana link opens
+the row's dashboard in the Grafana tab. A link opens there when its `url` starts with the screen's `url` and continues
+with a `/`, a `?`, or nothing. Ctrl-click or Cmd-click still opens a new tab, as does a link into a tool the page doesn't
+list.
+
 The dashboard's top bar links to the page, and the port's root, `http://proxy-host:8094/`, leads to it. When no screens
 are listed and [relayed agent dashboards](#agent-screens) are off, the root leads to the proxy dashboard instead. The
 root needs no login: it only redirects, and the page asks for one.

@@ -38,6 +38,7 @@ import io.prometheus.common.TestPorts.PROXY_DASHBOARD_PORT
 import io.prometheus.common.captureLogs
 import io.prometheus.common.proxyOptions
 import io.prometheus.common.proxyOptionsFromConfig
+import io.prometheus.proxy.dashboard.DashboardFixtures
 import io.prometheus.proxy.dashboard.LinkIcon
 
 /**
@@ -250,6 +251,22 @@ class ProxyDashboardOptionsTest : StringSpec() {
         .map { it.formattedMessage } shouldContainElement
         "dashboard.screens: Grafana (http://g:3000/d/x?kiosk), agent-east (http://a:8095/dashboard)"
       options.shouldNotBeNull().dashboardScreens.map { it.id } shouldBe ["grafana", "agent-east"]
+    }
+
+    // The links are parsed with the screens, so a link into a listed screen's tool opens there on the screens page
+    // (PathLinkTest has how a link's URL is matched to a screen).
+    "a dashboard link into a listed screen's tool should open in that screen on the screens page" {
+      val config =
+        """
+        proxy.dashboard.links = [
+          { name = "Grafana", url = "http://g:3000/d/x?var-job={label.job}" }
+          { name = "Runbook", url = "https://runbooks.example.com/{path}" }
+        ]
+        proxy.dashboard.screens = [{ name = "Grafana", url = "http://g:3000" }]
+        """
+      val orders = DashboardFixtures.pathView(path = "orders_metrics", labels = """{"job": "orders"}""")
+      val links = proxyOptionsFromConfig(config, extraArgs = ["--dashboard"]).dashboardLinks
+      links.map { it.screensLinkFor(orders) } shouldBe ["proxy+grafana/d/x?var-job=orders", null]
     }
 
     "with no dashboard screens, startup should log none" {

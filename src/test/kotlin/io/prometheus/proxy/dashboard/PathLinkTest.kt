@@ -63,6 +63,15 @@ class PathLinkTest : StringSpec() {
 
   private fun PathView.withJob(job: String) = copy(labels = labelsOf("""{"job": "$job"}"""))
 
+  // The link the screens page follows for the orders path's link to [url], with [screens] listed on the page.
+  private fun screensLink(
+    url: String,
+    vararg screens: Screen.Entry,
+  ) = PathLink
+    .parseAll([PathLink.Entry("Tool", url)], Screen.parseAll(screens.toList()))
+    .single()
+    .screensLinkFor(orders)
+
   // The message a template is refused with.
   private fun refusal(url: String): String = shouldThrow<IllegalArgumentException> { link(url) }.message.orEmpty()
 
@@ -173,6 +182,70 @@ class PathLinkTest : StringSpec() {
       urlFor("https://g.example.com#{path}") shouldBe "https://g.example.com#orders_metrics"
     }
 
+    // ==================== Screens ====================
+
+    // On the screens page, a link into a tool the page lists opens in that tool's screen, beside the proxy's
+    // dashboard, rather than in a new browser tab (dashboard.js): the link the page follows names both screens.
+    "a link into a listed screen's tool should open in that screen, beside the proxy's dashboard" {
+      screensLink("http://localhost:3000/d/demo?var-job={label.job}", GRAFANA, PROMETHEUS) shouldBe
+        "proxy+grafana/d/demo?var-job=orders"
+      screensLink("http://localhost:9090/query?g0.expr=up", GRAFANA, PROMETHEUS) shouldBe
+        "proxy+prometheus/query?g0.expr=up"
+    }
+
+    "a link into a tool the page doesn't list should open in a new tab" {
+      screensLink("http://localhost:3000/d/demo", PROMETHEUS).shouldBeNull()
+      screensLink("https://runbooks.example.com/{path}", GRAFANA, PROMETHEUS).shouldBeNull()
+      link("http://localhost:3000/d/demo").screensLinkFor(orders).shouldBeNull()
+    }
+
+    // A screen at /d isn't the one at /dash, and a link to the screen's url itself, or to a query on it, opens it.
+    "a screen's url should match a link only where a path segment, a query, or the link ends" {
+      val d = Screen.Entry("D", "http://localhost:3000/d")
+      screensLink("http://localhost:3000/dash/x", d).shouldBeNull()
+      screensLink("http://localhost:3000/d/x", d) shouldBe "proxy+d/x"
+      screensLink("http://localhost:3000/d?x=1", d) shouldBe "proxy+d/?x=1"
+      screensLink("http://localhost:3000/d", d) shouldBe "proxy+d/"
+    }
+
+    "the screen with the longest url a link falls under should open it" {
+      val root = Screen.Entry("Root", "http://localhost:3000")
+      val nested = Screen.Entry("Nested", "http://localhost:3000/grafana")
+      screensLink("http://localhost:3000/grafana/d/x", root, nested) shouldBe "proxy+nested/d/x"
+      screensLink("http://localhost:3000/grafana/d/x", nested, root) shouldBe "proxy+nested/d/x"
+    }
+
+    // The scheme and host are names, which a browser reads ignoring case; the path is the tool's, and a trailing slash
+    // on the screen's url only ends it.
+    "a screen's scheme and host should match ignoring case, its path exactly, and a trailing slash not count" {
+      screensLink("http://localhost:3000/d/x", Screen.Entry("Grafana", "HTTP://LocalHost:3000/")) shouldBe
+        "proxy+grafana/d/x"
+      screensLink("http://localhost:3000/D/x", Screen.Entry("Grafana", "http://localhost:3000/d")).shouldBeNull()
+    }
+
+    // Matched once, at startup, from the template's fixed start: a placeholder that could fall inside the screen's
+    // url, or right where it ends, leaves the link where every path's link opens the same way, in a new tab.
+    "a placeholder before a screen's url ends, or just after it, should leave the link to a new tab" {
+      val demo = Screen.Entry("Demo", "http://localhost:3000/d/demo")
+      screensLink("http://localhost:3000/d/{label.job}", demo).shouldBeNull()
+      screensLink("http://localhost:3000/d/demo{label.job}", demo).shouldBeNull()
+      screensLink("http://localhost:3000/d/demo/{label.job}", demo) shouldBe "proxy+demo/orders"
+    }
+
+    // The page splits a link at a + only where a screen's id follows it, so a query's + for a space stays in its
+    // path; one before a listed screen's id would open that screen as well, so such a link opens a new tab instead.
+    "a + in a link should stay, unless a listed screen's id follows it" {
+      screensLink("http://localhost:9090/query?g0.expr=sum+by+(job)", GRAFANA, PROMETHEUS) shouldBe
+        "proxy+prometheus/query?g0.expr=sum+by+(job)"
+      screensLink("http://localhost:9090/query?q=a+grafana", GRAFANA, PROMETHEUS).shouldBeNull()
+      screensLink("http://localhost:9090/query?q=a+proxy/x", GRAFANA, PROMETHEUS).shouldBeNull()
+    }
+
+    // A path lacking a value the template needs gets no link at all, so none into the screens page either.
+    "a path lacking a value the template needs should get no screens link" {
+      screensLink("http://localhost:3000/d/demo?var-team={label.region}", GRAFANA).shouldBeNull()
+    }
+
     // ==================== Icons ====================
 
     // A config is written by hand, so its case doesn't matter, and an empty icon, the default, shows the name.
@@ -228,6 +301,10 @@ class PathLinkTest : StringSpec() {
   }
 
   private companion object {
+    // The screens the demos list for their tools.
+    val GRAFANA = Screen.Entry("Grafana", "http://localhost:3000")
+    val PROMETHEUS = Screen.Entry("Prometheus", "http://localhost:9090", "/alerts")
+
     // WCAG's contrast ratio between two #rrggbb colours, from 1 to 21.
     fun contrast(
       first: String,

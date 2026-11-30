@@ -538,6 +538,18 @@
   window.addEventListener('hashchange', function () {
     if (isThePage) follow(parseLink(location.hash.slice(1)));
   });
+  // A link a screen's frame asks the page to follow ({screensLink}, dashboard.js): a row's link on the proxy's
+  // dashboard into a tool the page lists, which opens the tool's screen beside the dashboard (PathLink). Only a frame
+  // of this page, of its own origin, can ask, and only the copy that took over a handoff follows it.
+  function fromFrame(source) {
+    return ids.some(function (id) {
+      return frameOf(id).contentWindow === source;
+    });
+  }
+  window.addEventListener('message', function (e) {
+    if (e.origin !== location.origin || !e.data || typeof e.data.screensLink !== 'string') return;
+    if (isThePage && fromFrame(e.source)) follow(parseLink(e.data.screensLink));
+  });
 
   // All: each screen lays out at the config's frameWidth, as the stylesheet's tiles do, and is drawn at its tile's
   // width, from the size the observer measured, so no tile forces a layout, and only on a change, since the scale sets

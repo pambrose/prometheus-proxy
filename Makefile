@@ -15,6 +15,10 @@
         upgrade-wrapper _check-gpg-env _check-maven-central-env _require-version _require-gradle-version _tla-tools \
         _check-demos-pull-release _check-changelogs _check-version-files github-release github-release-notes
 
+# No built-in suffix rules, so a mistyped target fails rather than make building it from a file beside it: make's
+# own rule turned demo.sh into a copy named demo for `make demo`.
+.SUFFIXES:
+
 VERSION := $(shell sed -n 's/^version=\(.*\)/\1/p' gradle.properties)
 # The snapshot targets' version: VERSION with one -SNAPSHOT suffix, whether or not gradle.properties already has it.
 SNAPSHOT_VERSION := $(patsubst %-SNAPSHOT,%,$(VERSION))-SNAPSHOT

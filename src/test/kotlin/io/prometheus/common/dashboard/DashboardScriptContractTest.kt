@@ -42,8 +42,10 @@ import io.prometheus.common.dashboard.DashboardPage.THEME_BUTTON_ID
 import io.prometheus.common.dashboard.DashboardPage.THEME_KEY
 import io.prometheus.common.dashboard.DashboardPage.TITLE_ATTR
 import io.prometheus.common.dashboard.DashboardPage.VIEW_ATTR
+import io.prometheus.common.dashboard.DashboardScript.SCREENS_LINK
 import io.prometheus.common.dashboard.DashboardScript.SCREENS_SHOWN
 import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADER
+import io.prometheus.proxy.dashboard.ProxyDashboardHtml.SCREENS_LINK_ATTR
 import io.prometheus.proxy.dashboard.Screen.Companion.AGENT_ID_PREFIX
 import io.prometheus.proxy.dashboard.Screen.Companion.ALL_ID
 import io.prometheus.proxy.dashboard.Screen.Companion.PROXY_ID
@@ -95,6 +97,7 @@ class DashboardScriptContractTest : StringSpec() {
           "var RELAYED_GROUP = '${ScreensHtml.THROUGH_PROXY_GROUP}';",
           "element('span', '${ScreensHtml.RELAY_GLYPH_CLASS}')",
           "$SCREENS_SHOWN:",
+          "e.data.$SCREENS_LINK",
         ),
       "dashboard.js" to
         listOf(
@@ -105,6 +108,9 @@ class DashboardScriptContractTest : StringSpec() {
           "getAttribute('$TITLE_ATTR')",
           "getElementById('$LOGOUT_ID')",
           "e.data.$SCREENS_SHOWN",
+          "{ $SCREENS_LINK: screensLink }",
+          "closest('a[$SCREENS_LINK_ATTR]')",
+          "getAttribute('$SCREENS_LINK_ATTR')",
           "getElementById('$FILTER_QUERY_ID')",
           "evt.target.id !== '$FILTER_QUERY_ID'",
           "getElementById('$FILTER_PROBLEMS_ID')",

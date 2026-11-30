@@ -1,5 +1,9 @@
 .PHONY: default help up up-local down status open tour logs screenshots
 
+# No built-in suffix rules, so a mistyped target fails rather than make building it from a file beside it: make's
+# own rule turned demo.sh into a copy named demo for `make demo`.
+.SUFFIXES:
+
 # The network demo's own targets (README.md), so the demo is self-contained; the root Makefile has none. Run them from
 # this directory (`make up`), with `make -C demos/network up`, or with `make -f demos/network/Makefile up`: every path
 # below comes from this Makefile's own location, not the directory make runs in. GNU Make 3.81, macOS's make, runs it

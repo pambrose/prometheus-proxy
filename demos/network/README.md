@@ -77,7 +77,8 @@ Each screen also has a separate address, which the table gives with the variable
 Each port is the basics demo's plus 100, so the demos can run side by side. If a port is already taken, set its variable
 from the table for `make up`, for example `NETWORK_DEMO_GRAFANA_PORT=3101 make up`. `make up` saves it in `docker/.env`,
 which every later command and docker compose read, so you set it once; delete its line there to go back to the default.
-The proxy dashboard's links into Prometheus and Grafana keep the default ports (`config/proxy.conf`).
+The proxy dashboard's links into Prometheus and Grafana keep the default ports (`config/proxy.conf`), so they open a new
+tab there rather than the tool's tab.
 
 Every port binds to `127.0.0.1` only. The dashboards run without their login, and Grafana uses its default admin
 password, so this setup is for a laptop, not for anything shared.

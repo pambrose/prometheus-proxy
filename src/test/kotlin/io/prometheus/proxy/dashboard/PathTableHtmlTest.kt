@@ -271,6 +271,31 @@ class PathTableHtmlTest : StringSpec() {
       Regex("""class="pill ok"""").findAll(html).count() shouldBe 1
     }
 
+    // On the screens page, dashboard.js opens a link that names one in the screen it names, beside the proxy's
+    // dashboard; the href stays the tool's, for a new tab otherwise.
+    "a link into a listed screen's tool should name the screens page's link, and no other link should" {
+      val links =
+        PathLink.parseAll(
+          [
+            PathLink.Entry("Grafana", "http://localhost:3000/d/prometheus-proxy-demo?var-job={label.job}"),
+            PathLink.Entry("Runbook", "https://runbooks.example.com/{path}"),
+          ],
+          Screen.parseAll([Screen.Entry("Grafana", "http://localhost:3000")]),
+        )
+      val html = pathPush([pathWithJob("orders_metrics", "orders")], links = links)
+
+      html shouldContain
+        """<a href="http://localhost:3000/d/prometheus-proxy-demo?var-job=orders" target="_blank" """ +
+        """id="link-0-orders_metrics" rel="noopener noreferrer" """ +
+        """${ProxyDashboardHtml.SCREENS_LINK_ATTR}="proxy+grafana/d/prometheus-proxy-demo?var-job=orders" """ +
+        """aria-label="Open /orders_metrics in Grafana">Grafana</a>"""
+      html shouldContain
+        """<a href="https://runbooks.example.com/orders_metrics" target="_blank" id="link-1-orders_metrics" """ +
+        """rel="noopener noreferrer" aria-label="Open /orders_metrics in Runbook">Runbook</a>"""
+      pathPush([pathWithJob("orders_metrics", "orders")], links = demoLinks) shouldNotContain
+        ProxyDashboardHtml.SCREENS_LINK_ATTR
+    }
+
     // A link with an empty slot would open the tool somewhere other than the path; the dash says there is none.
     "a row lacking a value every link needs should show a dash, and a departed row keep the links that use no label" {
       val html = pathPush([path("app_metrics"), departedPathView("orphan_metrics")], links = demoLinks + runbook)

@@ -360,7 +360,8 @@ why instead. `proxy.dashboard.scrapeNowEnabled = false` removes the button and i
 Each row can carry links that open its path in other tools: a Prometheus query, a Grafana dashboard, a runbook, a log
 search. Write each as a URL template in `proxy.dashboard.links`, and each row fills in its path's values. With any
 link configured, the table ends with a **Links** column naming each row's links, or showing their tools' icons; each
-opens in a new tab.
+opens in a new tab, or, on the [screens page](screens-page.md#listing-screens), in its tool's tab there, beside the
+dashboard, when the page lists the tool.
 
 ```hocon
 proxy {
