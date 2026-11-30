@@ -153,11 +153,63 @@ body {
    as radio buttons do. */
 :root {
   --md-tasklist-icon: url("data:image/svg+xml;charset=utf-8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect x='3' y='3' width='18' height='18' rx='2' fill='none' stroke='black' stroke-width='2'/></svg>");
+  --md-tasklist-icon--checked: url("data:image/svg+xml;charset=utf-8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2'/><path d='m7.5 12 3 3 6-6.5'/></svg>");
+}
+
+/* The boxes can be ticked (zensical.toml's clickable_checkbox), so a ticked one is the same square with a check in it,
+   in the dashboard's ok, where the theme drew a circle in a bright green, 1.5:1 on white. An empty box is drawn in
+   the secondary text's color, about 4.5:1, as a control's edge needs 3:1, where the theme's lighter gray was 2:1. The
+   box shows the pointer, and takes the site's focus ring while its checkbox, which the theme hides behind it, has the
+   keyboard's focus. */
+.md-typeset .task-list-indicator::before {
+  background-color: var(--md-default-fg-color--light);
+}
+
+.md-typeset [type="checkbox"]:checked + .task-list-indicator::before {
+  background-color: var(--pp-ok);
+}
+
+.md-typeset .task-list-control {
+  cursor: pointer;
+}
+
+.md-typeset .task-list-control [type="checkbox"]:focus-visible + .task-list-indicator::after {
+  position: absolute;
+  top: 0.35em;
+  left: -1.5em;
+  width: 1.15em;
+  height: 1.15em;
+  outline: 2px solid var(--md-accent-fg-color);
+  outline-offset: 1px;
+  content: "";
 }
 
 /* A page's contents list breaks a long heading into even lines. */
 .md-nav--secondary .md-nav__link {
   text-wrap: balance;
+}
+
+/* Code in a heading, such as Troubleshooting's 404 Not Found and the log lines it starts from, takes the heading's own
+   size, weight, and color, on no ground: the heading's face is already the code's, so the theme's chip, at 0.85 of the
+   heading's size on a gray ground, only made the words an operator scans for the smallest in the heading. The contents
+   list sets it the same way, in its links' colors, where it stood out as a gray chip, at 0.9 of their size, where the
+   monospace, wider than the links' sans, reads as the same size. */
+.md-typeset :is(h1, h2, h3, h4) code,
+.md-nav--secondary .md-nav__link code {
+  padding: 0;
+  background-color: transparent;
+  color: inherit;
+  font-size: 1em;
+}
+
+.md-nav--secondary .md-nav__link code {
+  font-size: 0.9em;
+}
+
+/* Reading text, its lists, and a screenshot's caption pull a word down beside one that a line would hold alone at a
+   paragraph's end, as the headings above even their lines; a browser without pretty wrapping wraps as before. */
+.md-typeset :is(p, li, figcaption) {
+  text-wrap: pretty;
 }
 
 /* A screenshot's caption, as secondary text at the tables' size, where the theme set it in italics at the reading
@@ -677,6 +729,35 @@ html .glightbox-clean .gslide .gslide-title {
   }
 
   .md-typeset .pp-flow__wall {
+    margin: 0.5em 0;
+    border-top: 3px solid var(--md-primary-fg-color);
+    border-left: 0;
+  }
+}
+
+/* The Basics Demo's flow line, its containers: one line outside the firewall, on the middle agent's row, and three
+   inside, one an agent, 64 characters across, where the Quick Start's are 55. So it stacks in a column narrower than
+   40em, and its longer half, 38 characters, shrinks with one narrower than about 340px. Stacked, the outside line
+   follows its zone's name, without the blank lines that set it on the middle row. */
+@container (width < 40em) {
+  .md-typeset .pp-flow--demo .pp-flow__diagram {
+    flex-direction: column;
+    font-size: min(0.75rem, 4.2cqi);
+  }
+
+  .md-typeset .pp-flow--demo .pp-flow__zone {
+    padding: 0;
+  }
+
+  .md-typeset .pp-flow--demo .pp-flow__side:first-child .pp-flow__zone {
+    text-align: left;
+  }
+
+  .md-typeset .pp-flow--demo .pp-flow__blank {
+    display: none;
+  }
+
+  .md-typeset .pp-flow--demo .pp-flow__wall {
     margin: 0.5em 0;
     border-top: 3px solid var(--md-primary-fg-color);
     border-left: 0;

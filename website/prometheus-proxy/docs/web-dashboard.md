@@ -257,7 +257,7 @@ or a leak. Green and near `0` is the healthy resting state.
 
 Agents are listed on the left. Selecting one shows, on the right:
 
-| | |
+| Panel | What it shows |
 |---|---|
 | **Identity** | agent name, remote address, host name, the [auth identity](security/index.md) it connected as, launch ID, consolidated flag |
 | **Liveness** | uptime, idle time, scrape backlog depth, and, while the [stale-agent check](configuration/proxy.md#internal-settings) runs, seconds until it evicts the agent |
@@ -284,7 +284,7 @@ indicator that reflects the connection itself is described under [The status bar
 Every path on one row, as in the [screenshot at the top of this page](#proxy-dashboard), with the endpoint behind it and
 how its last scrape went:
 
-| | |
+| Column | What it shows |
 |---|---|
 | **Path** | the registered path Prometheus scrapes, with a button beside it that copies its URL on the proxy, the one to curl, built from the address you opened the dashboard at and the proxy's scrape port, and one that [scrapes it now](#scrape-now) |
 | **Agent(s)** | the agent serving it; a consolidated path shows the first plus a `+N` count |

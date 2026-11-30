@@ -384,6 +384,8 @@ the agent's own gRPC connection, so an agent behind a firewall needs no port ope
 - **Upgrading's steps come first,** with what each release changes folded into step 1.
 - **The dashboard screenshots read on a phone:** the Proxy Dashboard and Basics Demo pages show the rows they describe,
   and open the whole view when you select one.
+- **Upgrading, onboarding a team, and sharing the dashboard start with the steps:** each page opens with what the
+  change does, how to check it, and how to go back, and Upgrading shows this release's breaking changes up front.
 
 ## 4.7.0
 

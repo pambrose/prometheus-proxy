@@ -23,10 +23,13 @@ copyright = """
 Copyright &copy; 2026 Paul Ambrose
 """
 
-# The sections follow what a reader is doing: getting started, watching a demo run, configuring, deploying, and
-# operating the proxy and its agents, then embedding the agent in an app, which fewer readers do, and looking something
-# up. A page is in the nav once: all seven demos are under Demos, the three that embed the agent last, and the Embed
-# overview links those three. Every section and subsection starts with its index.md, its own page (navigation.indexes),
+# The sections follow what a reader is doing: getting started, then configuring, deploying, and operating the proxy and
+# its agents, the sections a team running a shared proxy comes back to, then the demos, each a tour taken once and
+# linked from Home and Get Started, embedding the agent in an app, which fewer readers do, and looking something up.
+# The demos came second, where their seven entries stood between a reader and Configure, Deploy, and Operate on every
+# page. A page is in the nav once: all seven demos are under Demos, the three that embed the agent last, just above
+# Embed, whose overview links those three. Every section and subsection starts with its index.md, its own page
+# (navigation.indexes),
 # so every label opens a page: where only two did, labels that looked alike behaved differently. A section's label
 # shows its page's icon, so a top-level section's page has none, and every section's label reads alike; a subsection's
 # page has one, so its label lines up with the pages beside it. A subsection keeps a level to about five entries:
@@ -44,16 +47,6 @@ nav = [
     "get-started/index.md",
     { "Quick Start" = "getting-started.md" },
     { "Architecture" = "architecture.md" },
-  ]},
-  { "Demos" = [
-    "demos/index.md",
-    { "Basics Demo" = "basics-demo.md" },
-    { "Network Demo" = "network-demo.md" },
-    { "nginx Demo" = "nginx-demo.md" },
-    { "Kubernetes Demo" = "kubernetes-demo.md" },
-    { "Ktor Demo" = "ktor-demo.md" },
-    { "Spring Boot Demo" = "spring-boot-demo.md" },
-    { "Plain Kotlin Demo" = "plain-kotlin-demo.md" },
   ]},
   { "Configure" = [
     "configuration/index.md",
@@ -88,6 +81,16 @@ nav = [
     { "Monitoring" = "monitoring.md" },
     { "Grafana & Alerting" = "grafana.md" },
     { "Troubleshooting" = "troubleshooting.md" },
+  ]},
+  { "Demos" = [
+    "demos/index.md",
+    { "Basics Demo" = "basics-demo.md" },
+    { "Network Demo" = "network-demo.md" },
+    { "nginx Demo" = "nginx-demo.md" },
+    { "Kubernetes Demo" = "kubernetes-demo.md" },
+    { "Ktor Demo" = "ktor-demo.md" },
+    { "Spring Boot Demo" = "spring-boot-demo.md" },
+    { "Plain Kotlin Demo" = "plain-kotlin-demo.md" },
   ]},
   { "Embed" = [
     "embed/index.md",
@@ -260,8 +263,10 @@ alternate_style = true
 combine_header_slug = true
 slugify = { object = "pymdownx.slugs.slugify", kwds = { case = "lower" } }
 
-# Checklists render as checkboxes
+# Checklists render as checkboxes a reader can tick, as Running in Production's Pre-Flight Checklist, the site's one,
+# asks: disabled, as they were, a screen reader read each as a dimmed checkbox that couldn't be checked.
 [project.markdown_extensions.pymdownx.tasklist]
 custom_checkbox = true
+clickable_checkbox = true
 
 [project.markdown_extensions.pymdownx.tilde]

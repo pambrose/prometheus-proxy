@@ -23,18 +23,19 @@ History. The Agents view's Recent scrapes give the same statuses.
 | <span class="pp-status pp-status--crit">413</span> | [413 Payload Too Large](#413-payload-too-large) |
 | <span class="pp-status pp-status--crit">408</span>, <span class="pp-status pp-status--crit">504</span>, or <span class="pp-status pp-status--crit">499</span> | [408 Request Timeout and Other Timeouts](#scrape-hangs-then-times-out) |
 | Another red status | [Prometheus Scrape Returns an Error](#prometheus-scrape-returns-an-error): the target's own answer |
-| `gone` beside the agent | [Agent Can't Connect to the Proxy](#agent-cant-connect-to-the-proxy): the path's agent left |
+| [`gone`](glossary.md#gone) beside the agent | [Agent Can't Connect to the Proxy](#agent-cant-connect-to-the-proxy): the path's agent left |
 | No row for the path | [404 Not Found](#404-not-found): no agent has the path |
 
-**The Activity view** is the one place a path or agent the proxy refused shows, since nothing was added.
+**The Activity view** is the only place that shows what the proxy refused: a refused agent or path never gets a row
+in the Paths or Agents view.
 
 | The dashboard shows | See |
 |---|---|
 | `rejected`, with the reason in Detail | [Registration Is Rejected](#registration-is-rejected) |
-| `taken over` | [An Agent Is Connected but Serves No Paths](#an-agent-is-connected-but-serves-no-paths) |
+| [`taken over`](glossary.md#takeover) | [An Agent Is Connected but Serves No Paths](#an-agent-is-connected-but-serves-no-paths) |
 | `bad token` | [`UNAUTHENTICATED: Missing or invalid agent token`](#unauthenticated-missing-or-invalid-agent-token) |
 | `refused` | [`RESOURCE_EXHAUSTED` When an Agent Connects behind nginx](#resource_exhausted-when-an-agent-connects-behind-nginx) |
-| `disconnected` or `evicted`, with no `connected` after it | [Agent Can't Connect to the Proxy](#agent-cant-connect-to-the-proxy) |
+| `disconnected` or [`evicted`](glossary.md#stale-agent-cleanup), with no `connected` after it | [Agent Can't Connect to the Proxy](#agent-cant-connect-to-the-proxy) |
 | `disconnected`, then `connected`, every minute | [Agents Reconnect Every Minute behind nginx](#agents-reconnect-every-minute-behind-nginx) |
 
 **An agent's own [dashboard](agent-dashboard.md)** shows what never reaches the proxy.
@@ -288,7 +289,7 @@ instead.
 |:------------------------------------------------------------|:----------------------------------------------------------------------------|
 | `Multi-segment path not supported (use a single path segment)` | The `path` contains an embedded `/`. Use one segment.                    |
 | `Invalid path: /… ('…' can't appear in a scrape's request path)` | The `path` contains whitespace, a control character, `?`, or `#`, which no scrape can reach. Rename it. |
-| `Consolidated agent rejected for non-consolidated path`     | A consolidated agent tried to join a path another agent owns non-consolidated. Make **all** agents for the path consolidated, or none. |
+| `Consolidated agent rejected for non-consolidated path`     | A [consolidated](glossary.md#consolidated-mode) agent tried to join a path another agent owns non-consolidated. Make **all** agents for the path consolidated, or none. |
 | `Non-consolidated agent rejected for consolidated path`     | A non-consolidated agent tried to join a consolidated path. Make **all** agents for the path consolidated, or none. |
 | `Agent identity '…' denied registration of path /…` (the agent logs `… is not authorized to register path /…`) | The path matches none of the `paths` patterns of the agent's [`proxy.auth` identity](security/index.md#per-agent-identities-and-path-authorization). Add a pattern that covers it, or rename the path. |
 | `Path /… is served by identity '…'; identity '…' cannot take it over` (or `join it`) | A live agent of another identity serves the path. The agent retries, and registers the path once that agent is gone. To move the path, stop the old agent; for both to serve it, give them the same identity and consolidated mode. |

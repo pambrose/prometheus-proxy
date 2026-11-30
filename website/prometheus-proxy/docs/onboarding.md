@@ -6,17 +6,19 @@ icon: lucide/user-plus
 
 When several teams share one proxy, give each team its own
 [identity](security/index.md#per-agent-identities-and-path-authorization): a name, a token, and the path patterns its
-agents may register. A team here is a group that runs its own agents. The proxy reads identities only at startup, so
-adding one restarts it, and every team's agents reconnect.
+agents may register. A team here is a group that runs its own agents.
 
-Treat it as a change to shared infrastructure. A proxy that can't read the new identity doesn't start, and while it's
-down, no team's paths are scraped. Step 3 checks for that before the restart, and
-[If It Doesn't Come Back](#if-it-doesnt-come-back) puts the proxy back as it was.
-
-Each step that changes the proxy has a tab for each way it runs: JAR, Homebrew, Docker, and Helm, as in the
-[Quick Start](getting-started.md). Choosing one opens the same tab in every step. The JAR tabs are for a proxy run by
-the systemd unit in [Running as a Service](production.md#running-as-a-service), and each says what changes for one you
-run by hand with `nohup`, as the Quick Start does.
+- **Impact.** The proxy reads identities only at startup, so adding one restarts it, and every team's agents
+  reconnect. A proxy that can't read the new identity doesn't start, and while it's down, no team's paths are scraped.
+- **Check.** Before the restart, confirm the proxy will find the new token, and that no other identity has it
+  ([step 3](#check-before-you-restart)).
+- **Change.** Make a token ([step 1](#choose-a-prefix-and-make-a-token)), add the identity
+  ([step 2](#add-the-identity)), restart the proxy ([step 4](#restart-the-proxy)), and give the team its token
+  ([step 5](#give-the-team-its-token)).
+- **Verify.** The proxy's log lists the new identity as it starts, and the dashboard shows the team's agents and paths
+  ([step 6](#confirm-the-teams-agents-are-in)).
+- **Go back.** Put back the config step 2 copies, or roll back the Helm release, and every team's agents reconnect
+  ([If It Doesn't Come Back](#if-it-doesnt-come-back)).
 
 ## 1. Choose a Prefix and Make a Token { #choose-a-prefix-and-make-a-token }
 
@@ -32,6 +34,11 @@ team: the proxy refuses to start when two identities, or an identity and the sha
 one.
 
 ## 2. Add the Identity { #add-the-identity }
+
+This step, and steps 3 and 4, which change the proxy, have a tab for each way it runs, as in the
+[Quick Start](getting-started.md). Choosing one opens the same tab in every step. The JAR tabs are for a proxy run by
+the systemd unit in [Running as a Service](production.md#running-as-a-service), and each says what changes for one you
+run by hand with `nohup`, as the Quick Start does.
 
 The identity goes in the proxy's config. Its token goes in an environment variable that the config reads, so the
 config holds no token. Homebrew's service passes the proxy no variables, so there the token goes in the config.

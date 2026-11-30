@@ -4,17 +4,23 @@ icon: lucide/circle-fading-arrow-up
 
 # Upgrading
 
-Every team's scrapes go through the shared proxy, so upgrading it changes all of them at once. While it restarts, no
-path is scraped, every agent reconnects, and the proxy's dashboard loses its Activity view, each path's History, and
-its sign-ins ([What a Proxy Restart Interrupts](#what-a-proxy-restart-interrupts)).
+Upgrade the shared proxy first, once, in a window you announce. Each team upgrades its own agents later, when it suits
+the team, since a proxy and agents of different releases work together
+([Versions That Work Together](#versions-that-work-together)).
 
-The agents don't have to move with it: a proxy and agents of different releases work together
-([Versions That Work Together](#versions-that-work-together)). So you upgrade the proxy first, once, in a window you
-announce, and each team upgrades its own agents later, when it suits the team. With a primary and a standby proxy,
-upgrade the primary first ([Which to Upgrade First](#which-to-upgrade-first)).
+- **Impact.** Every team's scrapes go through the proxy, so its restart changes all of them at once: no path is
+  scraped, every agent reconnects, and the dashboard loses its Activity view, each path's History, and its sign-ins
+  ([What a Proxy Restart Interrupts](#what-a-proxy-restart-interrupts)).
+- **Check.** Read what the new release refuses at startup, and note how many agents and paths the proxy has
+  ([step 1](#check-before-you-upgrade)).
+- **Upgrade.** Put the new release in place and restart the proxy ([step 2](#upgrade-the-proxy)). Then each team
+  upgrades its agents ([step 3](#upgrade-the-agents)). With a primary and a standby, upgrade the primary first
+  ([Which to Upgrade First](#which-to-upgrade-first)).
+- **Verify.** The proxy's log says it's up, and the agent and path counts match what you noted
+  ([step 2](#confirm-the-upgrade)).
+- **Go back.** Put the previous release back, and every team's agents reconnect to it ([Going Back](#going-back)).
 
-Step 1 checks what the new release changes before the restart, and [Going Back](#going-back) puts the previous release
-back. For an app that embeds the agent, [Upgrading an Embedded Agent](embedded-upgrading.md) covers what its code sees.
+For an app that embeds the agent, [Upgrading an Embedded Agent](embedded-upgrading.md) covers what its code sees.
 
 ## 1. Check Before You Upgrade { #check-before-you-upgrade }
 
@@ -28,11 +34,13 @@ count by (version) (agent_build_info)
 
 <span id="what-each-release-changes"></span>Then read the "Before you upgrade" section of each release between yours
 and the new one, in the [release notes](https://github.com/pambrose/prometheus-proxy/blob/master/RELEASE_NOTES.md). It
-lists the changes you have to act on first. Look hardest for what the new release refuses at startup. A proxy that
-refuses its config doesn't start, and while it's down, no team's paths are scraped. The notes below give what the last
-two releases change for a standalone proxy and its agents: from 4.7.0, open the first; from 4.6.x, both.
+lists the changes you have to act on first.
 
-??? note "Upgrading from 4.7.0"
+Look hardest for what the new release refuses at startup: a proxy that refuses its config doesn't start, and while
+it's down, no team's paths are scraped. The boxes below give what the last two releases change for a standalone proxy
+and its agents. From 4.7.0, read the first; from 4.6.x, open the second too.
+
+!!! warning "Upgrading from 4.7.0"
 
     <span id="upgrading-from-470"></span>The proxy:
 
@@ -60,7 +68,7 @@ two releases change for a standalone proxy and its agents: from 4.7.0, open the 
       `activityLogSize` that isn't positive. An agent with its dashboard off and `agent.dashboard.showOnProxy = false`
       does neither, and shows on no proxy's screens page.
 
-??? note "Upgrading from 4.6.x"
+??? warning "Upgrading from 4.6.x"
 
     <span id="upgrading-from-46x"></span>The proxy:
 
@@ -185,8 +193,8 @@ to, as its [release page](https://github.com/pambrose/prometheus-proxy/releases)
     values the release has. If it sets `image.tag`, change it to the new release, or remove it: unset, the chart runs
     its own release's image.
 
-The log gives the new release's version and says the proxy is up. Then it logs each agent's paths as the agent
-reconnects and registers them again:
+<span id="confirm-the-upgrade"></span>The log gives the new release's version and says the proxy is up. Then it logs
+each agent's paths as the agent reconnects and registers them again:
 
 ``` { .text .pp-output .pp-output--ok title="The proxy's log" }
 All Proxy services healthy
@@ -277,9 +285,11 @@ Going back from 4.8.0 to 4.7.0, the config loads as it is, since 4.7.0 ignores t
 ## 3. Upgrade the Agents { #upgrade-the-agents }
 
 Each team upgrades its own agents the same way, with `prometheus-agent` in place of `prometheus-proxy`. That covers its
-JAR, unit, formula, image, container, and chart, with the agent's own values file and namespace. An agent's restart
-takes only its own paths off the proxy. Their scrapes fail until it registers them again, seconds after it starts,
-unless another agent serves the same path in [consolidated mode](advanced.md#consolidated-mode). It logs:
+JAR, unit, formula, image, container, and chart, with the agent's own values file and namespace.
+
+An agent's restart takes only its own paths off the proxy. Their scrapes fail until it registers them again, seconds
+after it starts, unless another agent serves the same path in [consolidated mode](advanced.md#consolidated-mode). It
+logs:
 
 ``` { .text .pp-output .pp-output--ok title="The agent's log" }
 Connected to proxy at proxy-host.example.com:50051 using plaintext
@@ -321,7 +331,9 @@ upgrades (see [The Dashboard on a Shared Proxy](security/index.md#the-dashboard-
 
 With a [primary and a standby](production.md#high-availability), upgrade the primary first. Its agents fail over to
 the standby within seconds, and stay there. Once the primary is back, give it a few seconds, then upgrade the standby:
-its restart sends each agent back to the first endpoint in its list, the upgraded primary. In the other order, the
+its restart sends each agent back to the first endpoint in its list, the upgraded primary.
+
+In the other order, the
 agents stay on the standby after the primary's upgrade, until their connection to it drops. `AgentNotOnPrimary`, in
 `grafana/alerts.yml`, fires for each agent left on a backup endpoint for 30 minutes.
 
@@ -330,7 +342,9 @@ agents stay on the standby after the primary's upgrade, until their connection t
 When an agent registers, it and the proxy each say which newer features they support. Each uses a feature only when
 the other supports it too, and otherwise behaves as its release did before. So a proxy and agents of different
 releases still connect, register their paths, and scrape. A mixed pair goes without only the features its older side
-lacks. Each of these needs both the proxy and the agent on the release named, or later:
+lacks.
+
+Each of these needs both the proxy and the agent on the release named, or later:
 
 - **Stream keepalives, 4.7.0**, which keep a reverse proxy's idle timeout from closing an agent's streams. Without
   them, an agent behind nginx or another reverse proxy is cut off whenever a stream stays quiet for the idle timeout,
