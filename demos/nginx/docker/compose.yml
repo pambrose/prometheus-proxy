@@ -85,6 +85,9 @@ services:
         ipv4_address: 10.85.90.10
     ports:
       - "127.0.0.1:${NGINX_DEMO_NGINX_PORT:-8590}:8090"  # The dashboard, through nginx
+    # nginx looks up the proxy's address as it starts, so it restarts whenever the proxy is recreated, which can give
+    # the proxy another address. demo.sh restarts it, in start_demo and start_proxy, rather than a restart: true here,
+    # since `up` restarts a dependent for that only from Compose 2.35, and the demo runs on any Compose v2.
     depends_on:
       - proxy
     # Healthy once it passes a request through to the proxy's dashboard, so the agents start once both are up. The

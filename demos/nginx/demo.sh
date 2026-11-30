@@ -38,8 +38,10 @@ DASHBOARD_VARIANTS=(stock upgrade host)
 SHUTDOWN_CONF=/etc/nginx/main.d/main-shutdown-timeout.conf
 SHUTDOWN_SECS=10
 # The stream keepalive interval the proxy runs with unless `keepalive` sets another
-# (proxy.internal.streamKeepAliveSecs).
+# (proxy.internal.streamKeepAliveSecs), and the longest it takes: the setting is an int, and a larger number keeps the
+# proxy from starting.
 DEFAULT_KEEPALIVE_SECS=30
+MAX_KEEPALIVE_SECS=2147483647
 
 # This demo's page on the docs site, which shows its layout and what each part of its tour shows. The demo points only
 # there, never to a raw Markdown file, which isn't readable without a viewer.
@@ -67,6 +69,8 @@ CUTS_QUERY="increase(proxy_agent_disconnects_total%7Breason%3D%22stream_terminat
 CUTS_GRAPH_PATH="query?g0.expr=$CUTS_QUERY&$GRAPH_OPTIONS"
 
 usage() {
+  # The keepalive interval the proxy runs with unless keepalive sets another, under a name that keeps its line short.
+  local default_keepalive="$DEFAULT_KEEPALIVE_SECS"
   cat <<EOF
 Usage: $(basename "$0") <command> [argument]
 
@@ -86,7 +90,7 @@ Scenarios:
   nginx-short-timeouts     The same with both stream timeouts cut to 20 seconds
   nginx-workers            List nginx's processes, the old workers a reload left behind among them
   nginx-shutdown-timeout   Restart nginx with worker_shutdown_timeout set, so a reload reaches connected agents
-  keepalive <secs>         Recreate the proxy with this stream keepalive interval (default ${DEFAULT_KEEPALIVE_SECS})
+  keepalive <secs>         Recreate the proxy with this keepalive interval (the proxy's default is $default_keepalive)
   dashboard-stock          The dashboard's entrance as a plain proxy_pass
   dashboard-upgrade        The same, passing the WebSocket handshake's headers
   dashboard-host           The same, passing the browser's Host header and address too
@@ -110,6 +114,22 @@ nginx_exec() { "${COMPOSE[@]}" exec -T nginx "$@"; }
 
 # Whether a service's container is running.
 running() { [[ -n "$("${COMPOSE[@]}" ps --status running --quiet "$1" 2>/dev/null)" ]]; }
+
+# Fails unless nginx is running, before a scenario runs a command in its container, which would fail with no word of
+# why. nginx stops if it crashes, or if start_proxy can't start it again.
+require_nginx() {
+  running nginx ||
+    die "nginx isn't running. To start it, run '$0 reset', which puts nginx and the proxy back as make up starts" \
+      "them, or, if the demo is down, '$MAKE_NAME up'"
+}
+
+# A service's container and when it last started, which change when compose recreates or restarts it, or nothing if
+# it has no container: started <service>
+started() {
+  local id
+  id="$("${COMPOSE[@]}" ps --all --quiet "$1" 2>/dev/null)" || true
+  [[ -z "$id" ]] || docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$id" 2>/dev/null || true
+}
 
 # The variant of an entrance (agents or dashboard) that's in place, or "changed by hand", compared in one exec in the
 # container: conf_in_use <kind>
@@ -148,13 +168,21 @@ old_workers() { nginx_exec ps -o args | grep -c 'worker process is shutting down
 # which starts new workers and then tells the old ones to stop taking connections: a request made as it returns can
 # still reach an old worker, under the config before. The wait ends once every worker titled "worker process" is a new
 # one, the old ones having exited or turned "worker process is shutting down" (old_workers), or fails after 10 seconds.
-# use_conf <kind> <variant>
+# A config nginx refuses goes, and the one before it is put back, so the file in conf.d is always the config nginx runs,
+# which status reports. The exec's output is read, not left to the terminal, so a refusal shows nginx's reason, which
+# no log has, and Docker adds no hint of its own after a failed exec. use_conf <kind> <variant>
 use_conf() {
-  local status=0
+  local status=0 output
+  require_nginx
   # shellcheck disable=SC2016 # the variables are the container shell's
-  nginx_exec sh -c 'workers() { ps -o pid,args | sed -n "s/^ *\([0-9][0-9]*\) nginx: worker process\$/\1/p"; }
+  output="$(nginx_exec sh -c 'workers() { ps -o pid,args | sed -n "s/^ *\([0-9][0-9]*\) nginx: worker process\$/\1/p"; }
     before=" $(workers | tr "\n" " ")"
-    cp "/etc/nginx/demo/$1-$2.conf" "/etc/nginx/conf.d/$1.conf" && nginx -t -q && nginx -s reload || exit 1
+    conf="/etc/nginx/conf.d/$1.conf"
+    cp "$conf" "/tmp/$1.conf.before" && cp "/etc/nginx/demo/$1-$2.conf" "$conf" || exit 1
+    if ! nginx -t -q || ! nginx -s reload; then
+      cp "/tmp/$1.conf.before" "$conf"
+      exit 3
+    fi
     i=0
     while [ "$i" -lt 100 ]; do
       now="$(workers)"
@@ -166,11 +194,15 @@ use_conf() {
       sleep 0.1
       i=$((i + 1))
     done
-    exit 2' sh "$1" "$2" 2>/dev/null || status=$?
+    exit 2' sh "$1" "$2" 2>&1)" || status=$?
   case "$status" in
   0) ;;
   2) die "nginx didn't move to nginx/$1-$2.conf within 10 seconds; see '$0 logs nginx'" ;;
-  *) die "nginx refused nginx/$1-$2.conf; see '$0 logs nginx'" ;;
+  3)
+    die "nginx refused nginx/$1-$2.conf, so it runs on with the config it had, which is back in conf.d. nginx" \
+      "said:"$'\n'"  ${output//$'\n'/$'\n'  }"
+    ;;
+  *) die "couldn't put nginx/$1-$2.conf in place in nginx's container:"$'\n'"  ${output//$'\n'/$'\n'  }" ;;
   esac
 }
 
@@ -269,27 +301,50 @@ keepalive_line_since() {
   done
 }
 
-# Recreates the proxy with a keepalive interval, unless it runs with that one, and waits for its dashboard. nginx
-# resolves the proxy's name as it loads its config, and a recreated proxy can get another address, so nginx restarts
-# too. It stops first, and starts again once the new proxy answers, so each agent's connection closes once, and each
-# agent reconnects once, through an nginx that has the new proxy's address. Left running, nginx would pass the agents'
-# reconnects to the proxy's old address, which the new proxy often gets, and its restart would close them again.
-# Compose's progress lines stay quiet, as restart_nginx's do. start_proxy <secs>; fails if the proxy ran with that
-# interval.
+# Recreates the proxy with a keepalive interval, and waits for its dashboard; its callers first check that the proxy
+# runs with another. nginx resolves the proxy's name as it loads its config, and a recreated proxy can get another
+# address, so nginx restarts too. It stops first, and starts again once the new proxy answers, so each agent's
+# connection closes once, and each agent reconnects once, through an nginx that has the new proxy's address. Left
+# running, nginx would pass the agents' reconnects to the proxy's old address, which the new proxy often gets, and its
+# restart would close them again. Compose's progress lines stay quiet, as restart_nginx's do. Each step dies if it
+# fails, however it's called, and while nginx is stopped, any way out, a failure or a Ctrl-C, starts it again
+# (start_nginx_again): left stopped, it would fail every scenario, reset included. start_proxy <secs>
 start_proxy() {
-  [[ "$(keepalive_secs)" != "$1" ]] || return 1
-  "${COMPOSE[@]}" --progress quiet stop nginx >/dev/null
-  NGINX_DEMO_KEEPALIVE_SECS="$1" "${COMPOSE[@]}" --progress quiet up --detach --no-deps proxy >/dev/null
+  trap start_nginx_again EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  "${COMPOSE[@]}" --progress quiet stop nginx >/dev/null || die "couldn't stop nginx to recreate the proxy"
+  NGINX_DEMO_KEEPALIVE_SECS="$1" "${COMPOSE[@]}" --progress quiet up --detach --no-deps proxy >/dev/null ||
+    die "couldn't recreate the proxy with a keepalive interval of $1 seconds"
   wait_for "$DASHBOARD_URL" "The proxy dashboard"
-  "${COMPOSE[@]}" --progress quiet start nginx >/dev/null
+  "${COMPOSE[@]}" --progress quiet start nginx >/dev/null || die "couldn't start nginx again"
+  trap - EXIT INT TERM
   wait_for "$NGINX_DASHBOARD_URL" "The proxy dashboard, through nginx,"
 }
 
-# Puts nginx and the proxy back as `up` starts them: nginx's stock configs and no worker_shutdown_timeout, then the
-# default keepalive. nginx restarts once, at most: with a recreated proxy, which restarts it, or if anything differed
-# or an old worker was left, which the restart ends.
+# start_proxy's way out while nginx is stopped: starts nginx, then says so. It starts nginx before it prints anything,
+# since a Ctrl-C during the tour can close the pipe its output goes to.
+start_nginx_again() {
+  if "${COMPOSE[@]}" --progress quiet start nginx >/dev/null 2>&1; then
+    echo "nginx, which was stopped while the proxy was recreated, is started again" >&2
+  else
+    echo "nginx, which was stopped while the proxy was recreated, didn't start again. To start it, run '$0 reset'" >&2
+  fi
+}
+
+# Puts nginx and the proxy back as `up` starts them: nginx running, with its stock configs and no
+# worker_shutdown_timeout, then the default keepalive. nginx restarts once, at most: with a recreated proxy, which
+# restarts it, or if anything differed or an old worker was left, which the restart ends, or if the caller says it must
+# (reset_demo 1), as start_demo does when nginx may hold an address the proxy no longer has.
 reset_demo() {
-  local restart=0 kind
+  local restart="${1:-0}" was_stopped=0 kind
+  # Every check below runs in nginx's container, so nginx starts first if it had stopped. It reads its configs as it
+  # starts, so anything below that differs restarts it again.
+  if ! running nginx; then
+    "${COMPOSE[@]}" --progress quiet start nginx >/dev/null ||
+      die "couldn't start nginx; if the demo is down, start it with '$MAKE_NAME up'"
+    was_stopped=1
+  fi
   for kind in agents dashboard; do
     if [[ "$(conf_in_use "$kind")" != stock ]]; then
       nginx_exec cp "/etc/nginx/demo/$kind-stock.conf" "/etc/nginx/conf.d/$kind.conf"
@@ -301,8 +356,12 @@ reset_demo() {
     restart=1
   fi
   (($(old_workers) == 0)) || restart=1
-  if ! start_proxy "$DEFAULT_KEEPALIVE_SECS" && ((restart)); then
+  if [[ "$(keepalive_secs)" != "$DEFAULT_KEEPALIVE_SECS" ]]; then
+    start_proxy "$DEFAULT_KEEPALIVE_SECS"
+  elif ((restart)); then
     restart_nginx
+  elif ((was_stopped)); then
+    wait_for "$NGINX_DASHBOARD_URL" "The proxy dashboard, through nginx,"
   fi
 }
 
@@ -378,11 +437,14 @@ cmd_up_local() {
 # Starts the demo, or brings a running one up to date, with a release's proxy and agent (start_demo <version>) or
 # with ones built from this checkout (start_demo).
 start_demo() {
-  local old_ids id
+  local old_ids id proxy_before nginx_before nginx_stale=0
   save_ports
   # The images the demo ran, to remove below once nothing tags them: a build makes new ones, and a release's tags
   # replace a build's. One another demo still runs is in use, and stays.
   old_ids="$(docker image inspect -f '{{.Id}}' "${IMAGES[@]}" 2>/dev/null || true)"
+  # The proxy's and nginx's containers, as each last started, to tell below whether up recreated the proxy.
+  proxy_before="$(started proxy)"
+  nginx_before="$(started nginx)"
 
   # The default keepalive interval, whatever a scenario last set, so compose recreates a proxy that runs another.
   unset NGINX_DEMO_KEEPALIVE_SECS
@@ -396,6 +458,14 @@ start_demo() {
     "$MAKE" --no-print-directory -C "$REPO_DIR" jars
     "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
   fi
+  # nginx looks up the proxy's address only as it starts, and up recreates the proxy for a new image, or to put back
+  # the default keepalive, without restarting nginx: compose restarts a service whose dependency it recreated only from
+  # 2.35, and only for a depends_on with restart: true, where the demo runs on any Compose v2. A recreated proxy can get
+  # another address, and nginx would pass every call to the old one. So nginx restarts below, in reset_demo, when the
+  # proxy started again and nginx didn't.
+  if [[ "$(started proxy)" != "$proxy_before" && "$(started nginx)" == "$nginx_before" ]]; then
+    nginx_stale=1
+  fi
   # Compose recreates a container when its own config changes, not when a file it mounts does, and Prometheus doesn't
   # notice a changed file on its own: reload its config (SIGHUP), so a demo started from an older checkout runs this
   # one's.
@@ -408,7 +478,7 @@ start_demo() {
   done
 
   # A demo that was already running keeps nginx's configs: start this one from the stock ones.
-  reset_demo
+  reset_demo "$nginx_stale"
 
   wait_for "$DASHBOARD_URL" "The proxy dashboard"
   wait_for "$NGINX_DASHBOARD_URL" "The proxy dashboard, through nginx,"
@@ -613,6 +683,7 @@ main() {
     ;;
   nginx-long-timeouts)
     local shutdown=0 before within
+    require_nginx
     before="$(conf_in_use agents)"
     use_conf agents long-timeouts
     shutdown_timeout_set && shutdown=1
@@ -646,6 +717,7 @@ main() {
     ;;
   nginx-short-timeouts)
     local shutdown=0 before ka vs against
+    require_nginx
     before="$(conf_in_use agents)"
     use_conf agents short-timeouts
     shutdown_timeout_set && shutdown=1
@@ -706,6 +778,7 @@ main() {
     ;;
   nginx-workers)
     local processes old
+    require_nginx
     processes="$(nginx_exec ps -o pid,etime,args | grep -E 'PID|nginx:')"
     old="$(grep -c 'worker process is shutting down' <<<"$processes" || true)"
     bold "nginx's processes"
@@ -728,6 +801,7 @@ main() {
     fi
     ;;
   nginx-shutdown-timeout)
+    require_nginx
     if shutdown_timeout_set; then
       bold "nginx already runs with worker_shutdown_timeout ${SHUTDOWN_SECS}s, so nothing changed"
       how_it_works "nginx/main-shutdown-timeout.conf, which sets worker_shutdown_timeout, is already in the main.d" \
@@ -754,15 +828,22 @@ main() {
     ;;
   keepalive)
     local secs="${1:-}" since line entrance timeouts
-    [[ "$secs" =~ ^[0-9]+$ ]] || die "keepalive takes the number of seconds, as in '$0 keepalive 10'"
-    # In base 10, so 08 is 8 seconds, not a number bash refuses as octal.
-    secs=$((10#$secs))
+    # A number the proxy takes, checked before the proxy is recreated, since one it refuses keeps it from starting. Its
+    # leading zeros aside, it has at most 10 digits before bash reads it, so a longer one can't wrap around in bash's
+    # arithmetic to a number that passes; and it's read in base 10, so 08 is 8 seconds, not a number bash refuses as
+    # octal.
+    if ! [[ "$secs" =~ ^0*([0-9]{1,10})$ ]] || ((10#${BASH_REMATCH[1]} > MAX_KEEPALIVE_SECS)); then
+      die "keepalive takes a number of seconds from 0, which turns the keepalives off, to $MAX_KEEPALIVE_SECS, the" \
+        "most the proxy takes, as in '$0 keepalive 10'"
+    fi
+    secs=$((10#${BASH_REMATCH[1]}))
     since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    if ! start_proxy "$secs"; then
+    if [[ "$(keepalive_secs)" == "$secs" ]]; then
       bold "The proxy already runs with a keepalive interval of ${secs} seconds, so nothing changed"
       follow_up "To see the proxy's settings, open" "${SCREENS_URL}#proxy/settings"
       return
     fi
+    start_proxy "$secs"
     line="$(keepalive_line_since "$since")"
     # nginx restarted, so every agent's connection is under the agents' entrance in place.
     entrance="$(conf_in_use agents)"
@@ -878,9 +959,9 @@ main() {
   reset)
     reset_demo
     bold "nginx and the proxy are as make up starts them"
-    how_it_works "This puts nginx's stock configs back, removes worker_shutdown_timeout, and restarts nginx if" \
-      "anything differed or an old worker was left; and recreates the proxy if its keepalive interval wasn't the" \
-      "default, ${DEFAULT_KEEPALIVE_SECS} seconds."
+    how_it_works "This starts nginx if it had stopped, puts nginx's stock configs back, removes" \
+      "worker_shutdown_timeout, and restarts nginx if anything differed or an old worker was left; and recreates the" \
+      "proxy if its keepalive interval wasn't the default, ${DEFAULT_KEEPALIVE_SECS} seconds."
     watch_for
     point "Each agent reconnects once if nginx or the proxy restarted, and agent-legacy is cut off every minute" \
       "again, under nginx's default timeouts."
