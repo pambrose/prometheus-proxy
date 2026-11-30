@@ -172,9 +172,33 @@
     paused = false;
     window.htmx.process(document.body, true);
   }
+  // Whether the proxy's screens page holds this page, which its first screensShown message says.
+  var inScreens = false;
   window.addEventListener('message', function (e) {
     if (e.origin !== location.origin || !e.data || typeof e.data.screensShown !== 'boolean') return;
+    inScreens = true;
     if (e.data.screensShown) resume(); else pause();
+  });
+  // A Paths row's link into a tool the screens page lists carries the link the page follows to open it in that
+  // tool's screen, beside this dashboard (data-screens-link, PathTableHtml). In the page, a plain click asks the page,
+  // at this page's own origin, to follow it (screens.js), rather than opening a new tab; a click with a modifier key
+  // or another button, or on a page no screens page holds, follows the link's href to a new tab, as every other
+  // link's does.
+  var MODIFIER_KEYS = ['altKey', 'ctrlKey', 'metaKey', 'shiftKey'];
+  // A click that asks for a new tab or window: a button other than the main one, or a modifier key held.
+  function asksForNewTab(evt) {
+    return evt.button !== 0 || MODIFIER_KEYS.some(function (key) { return evt[key]; });
+  }
+  function screensLinkOf(evt) {
+    if (!inScreens || asksForNewTab(evt)) return null;
+    var link = evt.target.closest('a[data-screens-link]');
+    return link ? link.getAttribute('data-screens-link') : null;
+  }
+  document.body.addEventListener('click', function (evt) {
+    var screensLink = screensLinkOf(evt);
+    if (!screensLink) return;
+    evt.preventDefault();
+    window.parent.postMessage({ screensLink: screensLink }, location.origin);
   });
   document.body.addEventListener('htmx:ws:before:connection', function (evt) {
     if (paused) evt.preventDefault();

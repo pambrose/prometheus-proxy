@@ -109,6 +109,11 @@ internal object ProxyDashboardHtml {
   // then the path follow, so a link keeps its focus across the push that replaces the table.
   const val LINK_ID_PREFIX = "link-"
 
+  // On a row's link into a tool the screens page lists, the link the page follows to open it in that tool's screen,
+  // beside the proxy's dashboard (PathLink.screensLinkFor), which dashboard.js asks the page to follow on a plain click
+  // while the dashboard is in it.
+  const val SCREENS_LINK_ATTR = "data-screens-link"
+
   // No region id starts with it, so an agent id, which an agent behind nginx names itself, can't make a row's id
   // equal one.
   const val AGENT_ROW_ID_PREFIX = "agent-row-"

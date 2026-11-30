@@ -109,6 +109,9 @@ the agent's own gRPC connection, so an agent behind a firewall needs no port ope
   everyone behind it, and the log and the Activity view name the user's address rather than the reverse proxy's. A
   request from any other address keeps its own, so a client can't choose its address by sending the header. Empty, the
   default, nothing changes. The nginx demo's dashboard entrance now passes the header, and its proxy trusts nginx.
+- **Links open in the screens page's tabs.** On the screens page, a Paths row's Grafana or Prometheus link opens in
+  that tool's tab, beside the proxy's dashboard, when the page lists the tool, rather than in a new browser tab.
+  Ctrl-click or Cmd-click still opens a new tab.
 
 ### Security
 

@@ -346,6 +346,26 @@ class DashboardScriptTest : StringSpec() {
     // same-origin frame whether its pane is shown, and a hidden one closes its socket and keeps the WebSocket extension
     // from reconnecting, through the extension's own teardown, without showing the page down; shown again, it connects
     // at once.
+    // A Paths row's link into a tool the screens page lists (PathTableHtml) opens in that tool's screen, beside this
+    // dashboard, when the dashboard is in the page: a plain click asks the page, at this page's own origin, to follow
+    // the link the row names. The first screensShown message says the page holds this one; a modified click, another
+    // button, or a page no screens page holds follows the href to a new tab.
+    "a plain click on a screens link should ask the screens page holding the dashboard to follow it" {
+      js shouldContain "var inScreens = false;"
+      js shouldContain "inScreens = true;"
+      js shouldContain "var MODIFIER_KEYS = ['altKey', 'ctrlKey', 'metaKey', 'shiftKey'];"
+      body("asksForNewTab") shouldContain
+        "return evt.button !== 0 || MODIFIER_KEYS.some(function (key) { return evt[key]; });"
+      body("screensLinkOf").apply {
+        this shouldContain "if (!inScreens || asksForNewTab(evt)) return null;"
+        this shouldContain "closest('a[${ProxyDashboardHtml.SCREENS_LINK_ATTR}]')"
+        this shouldContain "getAttribute('${ProxyDashboardHtml.SCREENS_LINK_ATTR}')"
+      }
+      js shouldContain "var screensLink = screensLinkOf(evt);"
+      js shouldContain "evt.preventDefault();\n    window.parent.postMessage({ ${DashboardScript.SCREENS_LINK}: " +
+        "screensLink }, location.origin);"
+    }
+
     "a hidden screen should close its socket, which only a same-origin message does" {
       js shouldContain "screensShown"
       js shouldContain "e.origin !== location.origin"

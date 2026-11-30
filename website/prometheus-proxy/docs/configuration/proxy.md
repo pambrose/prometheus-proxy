@@ -233,7 +233,8 @@ See [Exposure](../dashboard-exposure.md#exposure) for what framing lets another 
 `links` gives each row of the Paths table links into other tools, each a `name` and a `url` template whose
 placeholders (`{path}`, `{agent}`, `{identity}`, and `{label.<name>}`) every row fills from its path, for example
 `{ name = "Grafana", url = "http://grafana:3000/d/proxy-targets?var-job={label.job}" }`. It too must be set in a config
-file, and a link the dashboard can't use stops the proxy at startup. See [Links](../web-dashboard.md#links).
+file, and a link the dashboard can't use stops the proxy at startup. On the screens page, a link into a tool `screens`
+lists opens in that tool's tab. See [Links](../web-dashboard.md#links).
 
 `screens` lists the screens the proxy's screens page, `/screens` on the dashboard's port, shows beside its
 dashboard, each in a tab: direct agent dashboards, Prometheus, Grafana, or any page that allows framing. Each has a

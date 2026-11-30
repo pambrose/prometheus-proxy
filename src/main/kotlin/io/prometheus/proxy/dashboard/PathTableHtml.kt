@@ -28,6 +28,7 @@ import io.prometheus.common.dashboard.DashboardPage.timeOfDay
 import io.prometheus.proxy.dashboard.ProxyDashboardHtml.COPY_PROXY_ID_PREFIX
 import io.prometheus.proxy.dashboard.ProxyDashboardHtml.COPY_TARGET_ID_PREFIX
 import io.prometheus.proxy.dashboard.ProxyDashboardHtml.LINK_ID_PREFIX
+import io.prometheus.proxy.dashboard.ProxyDashboardHtml.SCREENS_LINK_ATTR
 import io.prometheus.proxy.dashboard.ProxyDashboardHtml.PATH_TABLE_ID
 import io.prometheus.proxy.dashboard.ProxyDashboardHtml.agentLabel
 import kotlinx.html.BUTTON
@@ -345,6 +346,8 @@ internal object PathTableHtml {
     a(href = url, target = "_blank", classes = icon?.let { "icon icon-${it.slug}" }) {
       attributes["id"] = "$LINK_ID_PREFIX$place-${path.path}"
       attributes["rel"] = "noopener noreferrer"
+      // On the screens page, the tool's screen there, beside the proxy's dashboard, rather than a new tab.
+      link.screensLinkFor(path)?.let { attributes[SCREENS_LINK_ATTR] = it }
       // Names the path, so a screen reader listing the page's links can tell one row's from another's.
       attributes["aria-label"] = "Open /${path.path} in ${link.name}"
       if (icon == null) +link.name else attributes["title"] = "Open in ${link.name}"

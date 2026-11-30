@@ -41,6 +41,8 @@ internal class PathLink private constructor(
   // The template cut at its placeholders: literal text gives itself, and a placeholder gives its value for a path,
   // encoded, or null when the path has none.
   private val segments: List<(PathView) -> String?>,
+  // The screen of the screens page the link's URL falls under, or null for none.
+  private val screen: OnScreen? = null,
 ) {
   /**
    * This link's URL for [path], or null when the path lacks a value the template needs: a label it didn't register
@@ -51,6 +53,32 @@ internal class PathLink private constructor(
     buildString {
       for (segment in segments) append(segment(path) ?: return null)
     }
+
+  /**
+   * The link the screens page follows to open this link's URL for [path] in the screen it falls under, beside the
+   * proxy's dashboard, `proxy+<id>/<the rest of the URL>`, or null to open it in a new tab: the URL falls under no
+   * screen the page lists, the path has no URL ([urlFor]), or the page would read a `+` in it as the start of a second
+   * pane, as it does one a screen's id follows (`splitPanes` in screens.js).
+   */
+  fun screensLinkFor(path: PathView): String? {
+    val on = screen ?: return null
+    val rest = urlFor(path)?.substring(on.urlLength)?.trimStart('/') ?: return null
+    return "${Screen.PROXY_ID}+${on.id}/$rest".takeUnless { on.splitsPanes(rest) }
+  }
+
+  /**
+   * A screen a link's URL falls under: its [id], how many of the URL's characters its url takes ([urlLength]), and the
+   * [ids] the screens page reads after a `+` as a second pane's, the listed screens' and the proxy's.
+   */
+  private class OnScreen(
+    val id: String,
+    val urlLength: Int,
+    val ids: Set<String>,
+  ) {
+    // Whether a + in rest has a screen's id after it, alone or before a slash, as the page reads a link (splitPanes).
+    fun splitsPanes(rest: String): Boolean =
+      rest.indices.any { rest[it] == '+' && rest.substring(it + 1).substringBefore('/') in ids }
+  }
 
   /** How the startup log names the link: by its name, and its icon when it has one. */
   val logged: String get() = icon?.let { "$name (${it.slug} icon)" } ?: name
@@ -83,17 +111,24 @@ internal class PathLink private constructor(
     /**
      * Parses each of [entries], refusing a link the dashboard couldn't render: a blank name, a URL that isn't an
      * absolute http or https URL, a placeholder it doesn't know, a placeholder before the end of the URL's host,
-     * where a value an agent supplies could choose the site the link opens, or an icon it doesn't have.
+     * where a value an agent supplies could choose the site the link opens, or an icon it doesn't have. A link whose
+     * URL falls under one of [screens], the screens page's, opens in that screen there ([screensLinkFor]).
      *
      * @throws IllegalArgumentException naming the link and what is wrong with it
      */
-    fun parseAll(entries: List<Entry>): List<PathLink> =
+    fun parseAll(
+      entries: List<Entry>,
+      screens: List<Screen> = emptyList(),
+    ): List<PathLink> =
       entries.mapIndexed { index, entry ->
         require(entry.name.isNotBlank()) { "proxy.dashboard.links entry ${index + 1} has a blank name" }
-        parse(entry)
+        parse(entry, screens)
       }
 
-    private fun parse(entry: Entry): PathLink {
+    private fun parse(
+      entry: Entry,
+      screens: List<Screen>,
+    ): PathLink {
       val template = entry.url
       val placeholders = PLACEHOLDER.findAll(template).toList()
       requireAbsoluteUrl(entry, placeholders)
@@ -115,8 +150,49 @@ internal class PathLink private constructor(
           }
           literal(template.substring(start))
         }
-      return PathLink(entry.name, iconOf(entry), segments)
+      val fixed = template.substring(0, placeholders.firstOrNull()?.range?.first ?: template.length)
+      return PathLink(entry.name, iconOf(entry), segments, onScreen(fixed, placeholders.isEmpty(), screens))
     }
+
+    /**
+     * The screen of [screens] with the longest url that [fixed], the template's start before its first placeholder,
+     * falls under, or null for none. A url covers a link's URL up to a path segment's end, a query, or a fragment, its
+     * scheme and host ignoring case; where [fixed] ends with the url itself, only a template with no placeholder
+     * ([whole]) falls under it, since a placeholder just after it could continue its last segment.
+     */
+    private fun onScreen(
+      fixed: String,
+      whole: Boolean,
+      screens: List<Screen>,
+    ): OnScreen? {
+      val ids = screens.map { it.id }.toSet() + Screen.PROXY_ID
+      return screens
+        .map { it to it.url.trimEnd('/') }
+        .filter { (_, url) -> covers(url, fixed, whole) }
+        .maxByOrNull { (_, url) -> url.length }
+        ?.let { (screen, url) -> OnScreen(screen.id, url.length, ids) }
+    }
+
+    // Whether a screen's url, its trailing slashes gone, covers a link's fixed start: its scheme and host ignoring
+    // case, the rest exactly, and then a boundary, or the link's end.
+    private fun covers(
+      url: String,
+      fixed: String,
+      whole: Boolean,
+    ): Boolean {
+      val hostEnd = url.indexOf('/', url.indexOf(SCHEME_END) + SCHEME_END.length).let { if (it < 0) url.length else it }
+      val matches =
+        fixed.length >= url.length &&
+          fixed.regionMatches(0, url, 0, hostEnd, ignoreCase = true) &&
+          fixed.regionMatches(hostEnd, url, hostEnd, url.length - hostEnd)
+      return matches && (if (fixed.length == url.length) whole else fixed[url.length] in BOUNDARIES)
+    }
+
+    // Where a URL's scheme ends and its host starts.
+    private const val SCHEME_END = "://"
+
+    // What may follow a screen's url in a link that falls under it: a path segment, a query, or a fragment.
+    private const val BOUNDARIES = "/?#"
 
     // The entry's icon, matched ignoring case, or null for a blank one, which shows the name.
     private fun iconOf(entry: Entry): LinkIcon? {

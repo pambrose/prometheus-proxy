@@ -369,10 +369,12 @@ class ProxyOptions internal constructor(
     // What the proxy keeps of every agent's state together for agent screens (AgentRelayRegistry); at 0 it could keep
     // none, and a page of an agent would never show its state.
     logger.requirePositive("dashboard.agentScreensMaxMBytes", dashboard.agentScreensMaxMBytes)
-    dashboardLinks = PathLink.parseAll(dashboard.links.map { PathLink.Entry(it.name, it.url, it.icon) })
-    logger.info { "dashboard.links: ${dashboardLinks.joinToString { it.logged }.ifEmpty { "(none)" }}" }
+    // The screens first, since a link into a listed screen's tool opens in that screen on the screens page.
     dashboardScreens = Screen.parseAll(dashboard.screens.map { Screen.Entry(it.name, it.url, it.start) })
     logger.info { "dashboard.screens: ${dashboardScreens.joinToString { it.logged }.ifEmpty { "(none)" }}" }
+    dashboardLinks =
+      PathLink.parseAll(dashboard.links.map { PathLink.Entry(it.name, it.url, it.icon) }, dashboardScreens)
+    logger.info { "dashboard.links: ${dashboardLinks.joinToString { it.logged }.ifEmpty { "(none)" }}" }
     // The screens page is at /screens, outside the dashboard's path, so a dashboard based there too would answer for
     // both on one route, and the page's proxy tab would frame the page itself.
     require(!hasScreensPage || "/" + dashboardPath.trim('/') != SCREENS_PATH) {

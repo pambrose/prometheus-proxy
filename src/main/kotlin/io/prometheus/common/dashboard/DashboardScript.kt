@@ -33,6 +33,12 @@ internal object DashboardScript {
   const val SCREENS_SHOWN = "screensShown"
 
   /**
+   * The key of a frame's message asking the screens page to follow a link into it, which the proxy's dashboard sends
+   * for a Paths row's link into a tool the page lists, and the page's script reads.
+   */
+  const val SCREENS_LINK = "screensLink"
+
+  /**
    * The page's values the script reads, as JSON in its tag's `data-config`:
    *
    * @param subject the process the page reports on, `proxy` or `agent`, as the connection's announcements name it,

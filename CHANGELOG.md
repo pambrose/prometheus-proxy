@@ -76,6 +76,9 @@ All notable changes to this project are documented in this file.
   a range, has bits set past its prefix, or holds every address. `Forwarded` and Ktor's `XForwardedHeaders` aren't
   used. The Dashboard page's nginx example passes the header in both its locations, and so does the nginx demo's
   working dashboard entrance (`dashboard-host`), whose proxy trusts nginx at a fixed address on a fixed subnet
+- On the screens page, a Paths row's link into a tool the page lists, one whose `url` starts with a listed screen's,
+  opens in that tool's tab, beside the proxy's dashboard in Split, rather than in a new browser tab. Ctrl-click or
+  Cmd-click, and a link into a tool the page doesn't list, still open a new tab
 
 ### Security
 

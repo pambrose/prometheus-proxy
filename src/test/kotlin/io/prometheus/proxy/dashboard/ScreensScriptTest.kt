@@ -28,6 +28,7 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
+import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.functionBody
 import io.prometheus.common.dashboard.scriptText
 
@@ -572,6 +573,16 @@ class ScreensScriptTest : StringSpec() {
         this shouldContain "frame.contentWindow.postMessage({ screensShown: shown }, location.origin);"
       }
       js shouldNotContain "'*')"
+    }
+
+    // The proxy's dashboard in a frame asks the page to follow a Paths row's link into a tool it lists (dashboard.js),
+    // which opens the tool's screen beside the dashboard. Only a frame of this page, of its own origin, can ask, and
+    // only the copy of the page that took over a handoff follows it.
+    "a link a frame of the page asks for should be followed, from the page's own origin and its own frames only" {
+      js shouldContain "typeof e.data.${DashboardScript.SCREENS_LINK} !== 'string'"
+      js shouldContain
+        "if (isThePage && fromFrame(e.source)) follow(parseLink(e.data.${DashboardScript.SCREENS_LINK}));"
+      body("fromFrame") shouldContain "return frameOf(id).contentWindow === source;"
     }
 
     // Whenever a pane's visibility changes: as the layout and the screens shown change, as a tile comes near All's view

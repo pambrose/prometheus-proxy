@@ -380,6 +380,9 @@ proxy {
 
 Being a list, `proxy.dashboard.links` must be set in a config file rather than with `-D`.
 
+On the [screens page](screens-page.md#listing-screens), a link into a tool the page lists opens in that tool's tab,
+beside the dashboard, rather than in a new browser tab.
+
 A link with an `icon` shows its tool's icon, in the tool's color, in place of its name. Hovering over the icon
 shows a tooltip such as *Open in Grafana*, and a screen reader says the name. The dashboard has two, `prometheus` and
 `grafana`, matched ignoring case; leave `icon` out, or empty, to show the name. The proxy serves the icons itself, so
