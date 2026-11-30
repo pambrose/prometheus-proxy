@@ -366,6 +366,11 @@ All notable changes to this project are documented in this file.
   runs `xdg-open` on Linux, where `open` is `openvt`; `docker/.env` is read as compose reads it; `PART=08` is part 8; a
   scenario that fails ends the tour saying so; every `curl` gives up after 10 seconds; and a failed `docker info` says
   why
+- The basics demo's tour started at part 9 starts agent-rogue first, and its `make logs` includes the on-demand agents;
+  the Ktor demo's knobs work with a `curl` older than 7.76, and its `debug` and `secrets` with an unhealthy agent, a
+  stopped proxy, or after a deploy; the Ktor and Spring Boot demos' commands say how to start a demo that isn't running;
+  and the plain Kotlin demo's scale-in keeps the first ovens, its counter stops at once, and a misconfigured oven is
+  removed even when its scenario is cut short
 - `make screenshots`, in the repository's root, retakes every demo's website screenshots at once
   (`bin/screenshots-all.sh`): it starts each demo built from the checkout in turn and takes its shots in the
   background as soon as it's up, each logging to `build/screenshots/<demo>.log`. All seven take about 10 minutes,

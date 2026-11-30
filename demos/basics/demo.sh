@@ -168,6 +168,26 @@ proxy_said() {
   [[ -z "$line" ]] || printf '\033[36mThe proxy logged:\033[0m %s\n' "$line"
 }
 
+# Whether agent-rogue is connected: the proxy's service discovery lists the path it registers once it is.
+rogue_connected() {
+  local targets
+  targets="$(curl -s "$PROXY_URL/discovery" 2>/dev/null)" || return 1
+  [[ "$targets" == *'/contractor_metrics"'* ]]
+}
+
+# Starts agent-rogue as part 8's rogue-agent does, for a tour that begins at part 9, which reads its dashboard: its tab
+# on the screens page is there only while it's connected, so this waits until it is. Compose's output shows only when
+# the start fails.
+start_rogue_quietly() {
+  local output deadline=$((SECONDS + 120))
+  output="$("${COMPOSE[@]}" --profile rogue up --detach --no-deps agent-rogue 2>&1)" ||
+    die "agent-rogue didn't start: $output"
+  until rogue_connected; do
+    ((SECONDS < deadline)) || die "agent-rogue didn't connect to the proxy within 120s; see '$0 logs agent-rogue'"
+    sleep 2
+  done
+}
+
 # Tags a release's proxy and agent images from Docker Hub as the demo's, pulling one only if Docker doesn't have it: a
 # release's images don't change, and the demo then starts again without a network connection. pull_images <version>
 pull_images() {
@@ -282,6 +302,13 @@ cmd_tour() {
   check_tour_from "${1:-}"
   answers "$DASHBOARD_URL" login ||
     die "the demo isn't running; start it with '$MAKE_NAME up' in demos/basics"
+  # Part 9 opens agent-rogue's tab on the screens page, which comes only while the agent is connected, and part 8 is
+  # the one that starts it.
+  if ((TOUR_FROM == 9)); then
+    echo
+    wrap "" "" "Starting agent-rogue, the contractor's agent that part 8 starts, since part 9 reads its dashboard."
+    start_rogue_quietly
+  fi
   tour_contents "basics demo" "Leave about a minute between parts, so the graphs catch up."
 
   if part 1 "Prometheus pulls metrics from the services it monitors, which doesn't work when they sit behind a" \
@@ -465,7 +492,8 @@ main() {
   down) cmd_down ;;
   status) cmd_status ;;
   open) cmd_open ;;
-  logs) "${COMPOSE[@]}" logs --follow --tail 50 "$@" ;;
+  # With the on-demand services' profiles, as status and down have, so their logs come too.
+  logs) "${COMPOSE[@]}" "${ON_DEMAND[@]}" logs --follow --tail 50 "$@" ;;
   tour) cmd_tour "$@" ;;
   outage)
     local service="${1:-payments}"

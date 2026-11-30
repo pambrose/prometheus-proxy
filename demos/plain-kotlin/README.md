@@ -329,7 +329,8 @@ the library's API that breaks it fails the build.
 - **No oven in Prometheus's targets**: the oven's agent connects a few seconds after the proxy starts, and Prometheus
   reads the proxy's service discovery every 5 seconds. Give it ten seconds, or check `make logs SERVICE=oven`.
 - **A scenario left things in an odd state**: `./demo.sh scale 1` puts the bakery back to one oven, and each
-  misconfigured oven's scenario stops it. For a clean slate, `make down && make up`.
+  misconfigured oven's scenario removes its oven, even when a Ctrl-C ends it early. For a clean slate,
+  `make down && make up`.
 - The proxy logs a warning at startup that its dashboard has no authentication. That's expected here, and is why every
   port binds to `127.0.0.1`.
 - Each oven logs a warning at startup that its agent's token is sent without TLS. That's expected here too: the ovens
