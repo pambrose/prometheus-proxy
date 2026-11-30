@@ -79,8 +79,8 @@ Each port is the basics demo's plus 200, so the demos can run side by side. kind
 Services in the monitoring cluster, when it creates `pp-monitoring`, so if one is already taken, set its variable from
 the table, all but the agent dashboard's, for the `make up` that creates the clusters, for example
 `KUBERNETES_DEMO_PROMETHEUS_PORT=9291 make up`. You set it once: every command after reads the ports back from the
-running cluster, which keeps them until `make down` deletes it, and `make up` says so if a variable asks for another.
-The proxy dashboard's link into Prometheus keeps the default port (`config/proxy.conf`).
+running cluster, which keeps them until `make down` deletes it, and `make up` says so, before it builds anything, if a
+variable asks for another. The proxy dashboard's link into Prometheus keeps the default port (`config/proxy.conf`).
 
 Every port binds to `127.0.0.1` only. The dashboard runs without its login, so this setup is for a laptop, not for
 anything shared.
@@ -351,7 +351,8 @@ which `make up` created. The token crosses only inside TLS, and is no longer eno
 | `config/agent.conf` | The agent's main config: its scrape timeout, and its one static path, its own metrics |
 | `config/agent-change.conf` | Part 5's change: the agent's JVM metrics, which `change-config` appends to `agent.conf` |
 | `k8s/monitoring.yaml` | `pp-monitoring`'s namespace, Prometheus, and the demo's NodePort Services |
-| `k8s/target.yaml` | `pp-target`'s namespaces, and targets-sync with its RBAC |
+| `k8s/target.yaml` | `pp-target`'s namespaces, and targets-sync's account and RBAC |
+| `k8s/targets-sync.yaml` | targets-sync's Deployment, which `demo.sh` applies once it has created the script the Deployment mounts |
 | `k8s/agent-targets.yaml` | The agent's targets ConfigMap, created empty once; targets-sync owns its contents |
 | `k8s/services.yaml`, `k8s/search.yaml` | The simulated services, each a Deployment and an annotated ClusterIP Service; search is part 3's |
 | `prometheus/prometheus.yml` | One HTTP service discovery job against the proxy |
@@ -377,9 +378,11 @@ How `make up` wires the two clusters together:
 - **The token.** A random token, in an `agent-token` Secret in each cluster's `monitoring` namespace, which both charts
   read (`agentToken.existingSecret`). `make up` keeps the one either cluster already has.
 - **The certificates.** A CA and two certificates, which `make up` makes with `openssl` (OpenSSL or macOS's LibreSSL)
-  in `build/tls` once, and keeps: the proxy's, issued again when the `pp-monitoring` node's address changes, and the
-  agent's, for client authentication. It puts them in the `proxy-tls` and `agent-tls` Secrets, which the charts mount
-  (`tls.secretName`), and restarts a side whose Secret changed, since each reads its certificates only at startup.
+  in `build/tls`, its keys readable by you alone, and keeps: the proxy's, and the agent's, for client authentication.
+  It issues one again, with a new key, when it's within 30 days of its end or doesn't pair with its key, and the
+  proxy's also when the `pp-monitoring` node's address changes; a CA near its end is made again with both. It puts
+  them in the `proxy-tls` and `agent-tls` Secrets, which the charts mount (`tls.secretName`), and restarts a side whose
+  Secret changed, since each reads its certificates only at startup.
 - **The targets.** targets-sync may list and watch the Services in `apps`, and get and update the one ConfigMap,
   `agent-targets`, and nothing else. A create can't be limited to one name, so `make up` creates the ConfigMap, empty,
   and never applies it again. The demo owns it, not the chart (`discovery.existingConfigMap`), so a `helm upgrade`

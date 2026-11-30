@@ -386,6 +386,10 @@ All notable changes to this project are documented in this file.
 - `make release-check` requires the docs workflow's `build` job (`docs.yml/build`), which builds the site and the KDocs
   as the deploy `make release` ends with does, to have run and passed for the release commit, as its docs said; a
   commit the job never ran for passed
+- The Kubernetes demo stops with kubectl's or helm's own error when a Secret, a ConfigMap, or the agent's upgrade fails,
+  where it waited minutes and blamed the pod; checks a running cluster's ports before it builds; starts targets-sync
+  once its script is there; and its `make up` reissues a certificate whose key is missing or doesn't match, or that ends
+  within 30 days, and keeps the keys private under macOS's LibreSSL
 - `make consumer-check` checks the last jar on the Maven classpath too: Maven ends the classpath file without a
   newline, so the check never looked in that jar for a Logback config, and would have failed to find the agent's own
   jar had it come last

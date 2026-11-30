@@ -42,6 +42,10 @@ SERVICES=(orders payments shipping)
 
 # Where make up keeps the certificates for the agent's mutual TLS with the proxy (ensure_tls); git ignores build/.
 TLS_DIR="$DEMO_DIR/build/tls"
+# How many days each certificate lasts, the CA's too, and how long one must have left, 30 days, for make up to keep it
+# rather than issue it again, so the certificates a make up leaves last a month at least.
+TLS_DAYS=825
+TLS_RENEW_SECS=$((30 * 24 * 60 * 60))
 
 # The host port a pp-monitoring NodePort is published on, from the node container's port mappings, or nothing, as
 # when the cluster isn't there.
@@ -50,13 +54,22 @@ published_port() {
     true
 }
 
+# Whether this command asks the running cluster for its ports: every one but help, which names none of them. docker
+# port can hang while Docker starts, and help should answer at once.
+case "${1:-}" in
+"" | help | -h | --help) PORTS_FROM_CLUSTER=0 ;;
+*) PORTS_FROM_CLUSTER=1 ;;
+esac
+
 # A host port kind publishes a pp-monitoring NodePort on (kind/pp-monitoring.yaml): its variable's value, read as kind
 # creates the cluster, or, with the variable unset, the port the running cluster publishes, so a port moved when the
 # clusters were created stays moved for every command after; or else the default.
 # cluster_port <the variable's value> <NodePort> <default>
 cluster_port() {
   local port="$1"
-  [[ -n "$port" ]] || port="$(published_port "$2")"
+  if [[ -z "$port" ]] && ((PORTS_FROM_CLUSTER)); then
+    port="$(published_port "$2")"
+  fi
   echo "${port:-$3}"
 }
 DASHBOARD_PORT="$(cluster_port "${KUBERNETES_DEMO_DASHBOARD_PORT:-}" 30094 8294)"
@@ -150,7 +163,9 @@ check_tools() {
   [[ "$helm_version" =~ ^v[34]\. ]] || die "the demo needs Helm 3 or 4, not '$helm_version'"
 }
 
-cluster_exists() { kind get clusters 2>/dev/null | grep -qx "$1"; }
+# Whether kind has a cluster by this name. kind's list is taken whole before grep reads it: piped, grep -q stops at its
+# match, and under pipefail a kind it cut off would answer that there's no such cluster.
+cluster_exists() { grep -qxF -- "$1" <<<"$(kind get clusters 2>/dev/null)"; }
 
 # Creates a cluster from its kind config, with the KUBERNETES_DEMO_*_PORT variables in place of the host ports the
 # config tags with their names. kind makes the new cluster kubectl's current context; the demo names its context on
@@ -223,7 +238,9 @@ build_images() {
 
 # Creates or updates a ConfigMap or a Secret from files, each a path or key=path; succeeds only if an existing one
 # changed, so its users can be restarted: a pod doesn't rerun a script, or reread a config or a certificate, that
-# changed under it. apply_files <kubectl...> -- <configmap|secret> <namespace> <name> <file>...
+# changed under it. Every caller runs it as an if's condition, where set -e is off, so a kubectl that fails, as for a
+# missing file, stops the script here, rather than pass for an object that didn't change.
+# apply_files <kubectl...> -- <configmap|secret> <namespace> <name> <file>...
 apply_files() {
   local -a kc=()
   local kind namespace name result file
@@ -239,7 +256,7 @@ apply_files() {
   local -a from=()
   for file in "$@"; do from+=("--from-file=$file"); done
   result="$("${kc[@]}" -n "$namespace" "${create[@]}" "$name" "${from[@]}" --dry-run=client -o yaml |
-    "${kc[@]}" apply -f -)"
+    "${kc[@]}" apply -f -)" || die "kubectl couldn't create or update the $kind $name in $namespace, as it says above"
   [[ "$result" == *" configured" ]]
 }
 
@@ -272,7 +289,7 @@ issue_cert() {
   shift 2
   if ! openssl req -new -newkey rsa:2048 -nodes -keyout "$TLS_DIR/$name-key.pem" -out "$TLS_DIR/$name.csr" \
     -subj "/CN=$cn" 2>/dev/null ||
-    ! openssl x509 -req -in "$TLS_DIR/$name.csr" -CA "$TLS_DIR/ca.pem" -CAkey "$TLS_DIR/ca-key.pem" -days 825 \
+    ! openssl x509 -req -in "$TLS_DIR/$name.csr" -CA "$TLS_DIR/ca.pem" -CAkey "$TLS_DIR/ca-key.pem" -days "$TLS_DAYS" \
       -set_serial "0x$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" -extfile <(printf '%s\n' "$@") \
       -out "$TLS_DIR/$name.pem" 2>/dev/null; then
     die "openssl couldn't issue the $name certificate in $TLS_DIR"
@@ -280,35 +297,59 @@ issue_cert() {
   rm -f "$TLS_DIR/$name.csr"
 }
 
+# Whether build/tls/<name>.pem is a certificate that lasts another TLS_RENEW_SECS and pairs with the key beside it,
+# <name>-key.pem. A file that's missing or unreadable fails, as does a key of another certificate, which an issue cut
+# short leaves, its new key written and the old certificate kept. usable_cert <name>
+usable_cert() {
+  local cert="$TLS_DIR/$1.pem" key="$TLS_DIR/$1-key.pem" cert_public key_public
+  openssl x509 -in "$cert" -noout -checkend "$TLS_RENEW_SECS" >/dev/null 2>&1 || return 1
+  cert_public="$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null)" || return 1
+  key_public="$(openssl pkey -in "$key" -pubout 2>/dev/null)" || return 1
+  [[ -n "$cert_public" && "$cert_public" == "$key_public" ]]
+}
+
 # Mutual TLS between the agent and the proxy, each presenting a certificate the demo's CA signed: the CA, the proxy's
-# certificate for its node's address, and the agent's client certificate, written to build/tls once, and put in a
+# certificate for its node's address, and the agent's client certificate, written to build/tls and kept, and put in a
 # Secret in each cluster, proxy-tls in pp-monitoring and agent-tls in pp-target, which values/proxy.yaml and
-# values/agent.yaml name. The proxy's certificate is issued again when its node's address changes, as when the cluster
-# is created again. Each side reads its certificates only at startup, so a Secret that changed restarts its pod, after
-# its chart's upgrade (PROXY_TLS_CHANGED, AGENT_TLS_CHANGED). ensure_tls <the pp-monitoring node's address>
+# values/agent.yaml name. A certificate is issued again, with a new key, when it doesn't pair with its key or is within
+# 30 days of its end (usable_cert), and the proxy's also when its node's address changes, as when the cluster is
+# created again; the CA likewise, and both certificates with it. Each side reads its certificates only at startup, so a
+# Secret that changed restarts its pod, after its chart's upgrade (PROXY_TLS_CHANGED, AGENT_TLS_CHANGED).
+# ensure_tls <the pp-monitoring node's address>
 PROXY_TLS_CHANGED=0
 AGENT_TLS_CHANGED=0
 ensure_tls() {
-  local node_ip="$1"
+  local node_ip="$1" old_umask proxy_text
+  # The keys are this user's alone. LibreSSL, macOS's openssl, writes them as the umask lets it, readable by everyone
+  # by default, where OpenSSL 3 makes them 0600 itself; and a key an earlier make up left readable is made so too.
+  old_umask="$(umask)"
+  umask 077
   mkdir -p "$TLS_DIR"
-  if [[ ! -s "$TLS_DIR/ca.pem" || ! -s "$TLS_DIR/ca-key.pem" ]]; then
-    bold "Creating a certificate authority, and certificates for the proxy and the agent, in build/tls"
+  if ! usable_cert ca; then
+    if [[ -e "$TLS_DIR/ca.pem" ]]; then
+      bold "Creating a new certificate authority in build/tls, since the old one ends within 30 days or doesn't pair" \
+        "with its key, and new certificates for the proxy and the agent"
+    else
+      bold "Creating a certificate authority, and certificates for the proxy and the agent, in build/tls"
+    fi
     rm -f "$TLS_DIR"/*.pem
     if ! openssl req -new -newkey rsa:2048 -nodes -keyout "$TLS_DIR/ca-key.pem" -out "$TLS_DIR/ca.csr" \
       -subj "/CN=Prometheus Proxy Kubernetes demo CA" 2>/dev/null ||
-      ! openssl x509 -req -in "$TLS_DIR/ca.csr" -signkey "$TLS_DIR/ca-key.pem" -days 825 -out "$TLS_DIR/ca.pem" \
+      ! openssl x509 -req -in "$TLS_DIR/ca.csr" -signkey "$TLS_DIR/ca-key.pem" -days "$TLS_DAYS" \
         -extfile <(printf '%s\n' "basicConstraints=critical,CA:TRUE" "keyUsage=critical,keyCertSign,cRLSign") \
-        2>/dev/null; then
+        -out "$TLS_DIR/ca.pem" 2>/dev/null; then
       die "openssl couldn't create the demo's certificate authority in $TLS_DIR"
     fi
     rm -f "$TLS_DIR/ca.csr"
   fi
-  if ! openssl x509 -in "$TLS_DIR/proxy.pem" -noout -text 2>/dev/null |
-    grep -Eq "IP Address:${node_ip//./\\.}([^0-9]|\$)"; then
+  # Taken whole before grep reads it, as discovery is.
+  proxy_text="$(openssl x509 -in "$TLS_DIR/proxy.pem" -noout -text 2>/dev/null || true)"
+  if ! usable_cert proxy || ! grep -Eq "IP Address:${node_ip//./\\.}([^0-9]|\$)" <<<"$proxy_text"; then
     issue_cert proxy prometheus-proxy "subjectAltName=IP:$node_ip" "extendedKeyUsage=serverAuth"
   fi
-  [[ -s "$TLS_DIR/agent.pem" && -s "$TLS_DIR/agent-key.pem" ]] ||
-    issue_cert agent prometheus-agent "extendedKeyUsage=clientAuth"
+  usable_cert agent || issue_cert agent prometheus-agent "extendedKeyUsage=clientAuth"
+  chmod 600 "$TLS_DIR"/*-key.pem
+  umask "$old_umask"
   if apply_files "${MK[@]}" -- secret monitoring proxy-tls "cert.pem=$TLS_DIR/proxy.pem" \
     "key.pem=$TLS_DIR/proxy-key.pem" "ca.pem=$TLS_DIR/ca.pem"; then
     PROXY_TLS_CHANGED=1
@@ -361,16 +402,36 @@ lists_agent() {
 # Whether a scrape of a path through the proxy succeeds, as Prometheus's would.
 scrapes() { curl -fsS -m 3 -o /dev/null "$PROXY_URL/$1" 2>/dev/null; }
 
+# The time now in milliseconds, for timing a gap of a second or two: bash 5's EPOCHREALTIME, read whichever decimal
+# separator the locale gives it, or, in bash 3.2, macOS's, which has none, SECONDS, to the second.
+now_ms() {
+  local micros="${EPOCHREALTIME:-}"
+  if [[ -n "$micros" ]]; then
+    micros="${micros//[!0-9]/}"
+    echo $((10#$micros / 1000))
+  else
+    echo $((SECONDS * 1000))
+  fi
+}
+
 # Waits for the agent's replacement after its pod $1 was deleted or replaced at second $2, and reports how long it
 # took: until the new pod's agent is on the dashboard with its paths, and how long a scrape of orders_metrics through
-# the proxy failed meanwhile, checked every half second.
+# the proxy failed meanwhile. It scrapes half a second after each check, which takes its kubectl and curls too, so the
+# gap is timed by the clock, from the first scrape that failed to the next that succeeded, not counted in checks.
 watch_replacement() {
-  local old="$1" start="$2" deadline=$((SECONDS + 180)) new="" registered_at="" failures=0 pod
+  local old="$1" start="$2" deadline=$((SECONDS + 180)) new="" registered_at="" pod now
+  local failures=0 failed_since="" failed_ms=0 secs
   while ((SECONDS < deadline)); do
-    if ! scrapes orders_metrics; then
+    now="$(now_ms)"
+    if scrapes orders_metrics; then
+      if [[ -n "$failed_since" ]]; then
+        failed_ms=$((failed_ms + now - failed_since))
+        failed_since=""
+      fi
+      [[ -z "$new" ]] || break
+    else
       failures=$((failures + 1))
-    elif [[ -n "$new" ]]; then
-      break
+      [[ -n "$failed_since" ]] || failed_since="$now"
     fi
     if [[ -z "$new" ]]; then
       for pod in $(agent_pods); do
@@ -384,10 +445,17 @@ watch_replacement() {
   done
   [[ -n "$new" ]] || die "no new agent pod registered within 180s; see '$0 logs agent' and '$0 status'"
   bold "$new is on the dashboard with its paths, ${registered_at}s after"
+  if [[ -n "$failed_since" ]]; then
+    die "scrapes of orders_metrics through the proxy still fail, $((($(now_ms) - failed_since) / 1000))s after the" \
+      "first one failed; see '$0 logs agent' and '$0 logs proxy'"
+  fi
   if ((failures == 0)); then
     echo "  No scrape of orders_metrics through the proxy failed."
   else
-    echo "  Scrapes of orders_metrics through the proxy failed for about $(((failures + 1) / 2))s."
+    # To the nearest second, and at least one, since SECONDS can give a gap within one second none.
+    secs=$(((failed_ms + 500) / 1000))
+    ((secs > 0)) || secs=1
+    echo "  Scrapes of orders_metrics through the proxy failed for about ${secs}s."
   fi
 }
 
@@ -398,7 +466,9 @@ installed_agent_config() {
 
 # Upgrades the agent chart with its current values but this config file, unless it's installed already, and reports
 # the pod's replacement: the config changes the chart's checksum/config pod annotation, and so the pod. The command
-# is printed with the config's description, $2, since the file may be a temporary one.
+# is printed with the config's description, $2, since the file may be a temporary one. Its callers run it as an if's
+# condition, where set -e is off, so a helm upgrade that fails stops the script here, saying so, rather than leave
+# watch_replacement waiting minutes for a pod that never comes.
 # switch_agent_config <file> <description>
 switch_agent_config() {
   local config="$1" old start
@@ -413,7 +483,11 @@ switch_agent_config() {
     "helm --kube-context kind-$TARGET --namespace monitoring upgrade prometheus-agent ../../charts/prometheus-agent" \
     "--reuse-values --set-file config=$2"
   "${TH[@]}" upgrade prometheus-agent "$REPO_DIR/charts/prometheus-agent" --reuse-values --set-file "config=$config" \
-    >/dev/null
+    >/dev/null ||
+    die "helm couldn't upgrade the prometheus-agent release in $TARGET, as it says above. If it says another" \
+      "operation is in progress, an upgrade cut short left the release pending: 'helm --kube-context kind-$TARGET" \
+      "--namespace monitoring history prometheus-agent' lists its revisions, and a helm rollback to the last one" \
+      "deployed clears it"
   watch_replacement "$old" "$start"
 }
 
@@ -478,7 +552,7 @@ install_monitoring() {
 }
 
 install_target() {
-  local node_ip="$1" node_port service
+  local node_ip="$1" node_port service sync_changed=0
   node_port="$("${MK[@]}" -n monitoring get service prometheus-proxy-agents -o jsonpath='{.spec.ports[0].nodePort}')"
   [[ -n "$node_ip" && -n "$node_port" ]] || die "can't find the proxy's gRPC NodePort on $MONITORING"
 
@@ -486,7 +560,13 @@ install_target() {
   if ! "${TK[@]}" -n monitoring get configmap agent-targets >/dev/null 2>&1; then
     "${TK[@]}" create -f "$DEMO_DIR/k8s/agent-targets.yaml" >/dev/null
   fi
+  # targets-sync's Deployment only once the script it mounts is there: a pod created first would wait for it on the
+  # kubelet's backoff, up to about 2 minutes of a fresh make up.
   if apply_files "${TK[@]}" -- configmap monitoring targets-sync-script "$DEMO_DIR/sync/targets_sync.py"; then
+    sync_changed=1
+  fi
+  "${TK[@]}" apply -f "$DEMO_DIR/k8s/targets-sync.yaml" >/dev/null
+  if ((sync_changed)); then
     "${TK[@]}" -n monitoring rollout restart deployment/targets-sync >/dev/null
   fi
   if apply_files "${TK[@]}" -- configmap apps services-app "$DEMO_DIR/app/services_app.py"; then
@@ -507,13 +587,17 @@ install_target() {
   done
 }
 
-# Checks the ports and the tools, before anything is built, pulled, or created.
+# Checks the ports and the tools, before anything is built, pulled, or created: a running pp-monitoring's ports among
+# them, so a port variable it can't follow fails now rather than after the build.
 check_up() {
   local port
   for port in "$DASHBOARD_PORT" "$PROMETHEUS_PORT" "$PROXY_PORT" "$AGENT_DASHBOARD_PORT"; do
     [[ "$port" =~ ^[0-9]+$ ]] || die "'$port' isn't a port number"
   done
   check_tools
+  if cluster_exists "$MONITORING"; then
+    check_ports
+  fi
 }
 
 # The proxy and agent of the release the docs give, unless it predates what the demo shows or isn't on Docker Hub yet.
@@ -567,10 +651,10 @@ start_demo() {
       --set image.pullPolicy=Never --set-string "podAnnotations.prometheus-proxy-demo/image=$(image_id "$AGENT_IMAGE")")
   fi
 
+  # A pp-monitoring that was running had its ports checked by check_up, and one created now publishes the ports asked.
   for name in "$MONITORING" "$TARGET"; do
     cluster_exists "$name" || create_cluster "$name"
   done
-  check_ports
   if [[ "$built" == local ]]; then
     # Each image goes only to the cluster that runs it. kind skips an image whose ID the node already has, but with
     # Docker's containerd image store the IDs never match, so every up loads both again, which takes a few seconds.
@@ -578,8 +662,9 @@ start_demo() {
     kind load docker-image "$AGENT_IMAGE" --name "$TARGET"
   fi
 
-  # Each cluster's own objects first: their namespaces hold the token's and the certificates' Secrets. Prometheus and
-  # targets-sync wait for the ConfigMaps install_monitoring and install_target create.
+  # Each cluster's own objects first: their namespaces hold the token's and the certificates' Secrets. Prometheus waits
+  # for the ConfigMap install_monitoring creates a few seconds later; targets-sync's Deployment, whose ConfigMap comes
+  # only after the proxy's install, is left to install_target.
   "${MK[@]}" apply -f "$DEMO_DIR/k8s/monitoring.yaml" >/dev/null
   "${TK[@]}" apply -f "$DEMO_DIR/k8s/target.yaml" >/dev/null
   local node_ip
@@ -793,7 +878,8 @@ cmd_delete_agent_pod() {
   watch_replacement "$old" "$start"
   how_it_works "This deletes the agent's pod with kubectl delete pod. The agent runs in a Deployment, from the" \
     "prometheus-agent chart, so Kubernetes starts a replacement pod as soon as the old one goes. Meanwhile this" \
-    "scrapes /orders_metrics through the proxy every half second, which is how it measures the gap above."
+    "scrapes /orders_metrics through the proxy again and again, and times the gap above from the first scrape that" \
+    "failed to the next that succeeded."
   watch_for
   point "The new pod's agent connected out to the proxy and registered every path again, under its own pod's name," \
     "and the old agent left the dashboard as it shut down."
@@ -902,10 +988,19 @@ spec:
 EOF
 }
 
+# What agent-without-cert's log, given on stdin, shows of the refusal: the first line that names CERTIFICATE_REQUIRED,
+# wherever it is, and the WARN before it, Cannot connect to proxy, of the try it failed. Each is shortened as the tour
+# shows it: the WARN without the agent's name, which it ends with, and the cause without its first class's name.
+refusal_lines() {
+  awk '/Cannot connect to proxy/ { tried = $0 }
+    /CERTIFICATE_REQUIRED/ { if (tried != "" && tried != $0) print tried; print; exit }' |
+    sed -E -e 's/ \[Agent agent-without-cert\]$//' -e 's/^Caused by: [^:]*: /  Caused by: /'
+}
+
 # A second agent beside the real one, which trusts the proxy's certificate but has none of its own to show, so the
 # proxy refuses its connection during the TLS handshake, before it reads any of the agent's calls or its token.
 cmd_agent_without_cert() {
-  local container='{.spec.template.spec.containers[0]' image policy hostname deadline refusal
+  local container='{.spec.template.spec.containers[0]' image policy hostname deadline log
   local -a deployment=("${TK[@]}" -n monitoring get deployment prometheus-agent -o)
   if "${TK[@]}" -n monitoring get pod agent-without-cert >/dev/null 2>&1; then
     echo "  agent-without-cert is running already; $0 agent-without-cert-stop removes it."
@@ -923,14 +1018,14 @@ cmd_agent_without_cert() {
     die "agent-without-cert didn't start; see 'kubectl --context kind-$TARGET -n monitoring describe pod" \
       "agent-without-cert'"
   deadline=$((SECONDS + 60))
-  until refusal="$("${TK[@]}" -n monitoring logs agent-without-cert 2>/dev/null |
-    grep -E 'Cannot connect to proxy|CERTIFICATE_REQUIRED' | head -2)" && [[ "$refusal" == *CERTIFICATE_REQUIRED* ]]; do
+  until log="$("${TK[@]}" -n monitoring logs agent-without-cert 2>/dev/null)" &&
+    [[ "$log" == *CERTIFICATE_REQUIRED* ]]; do
     ((SECONDS < deadline)) || die "agent-without-cert logged no refusal within 60s; see" \
       "'kubectl --context kind-$TARGET -n monitoring logs agent-without-cert'"
     sleep 1
   done
   bold "What agent-without-cert logged, its first try to connect, and why it failed:"
-  sed -E -e 's/ \[Agent agent-without-cert\]$//' -e 's/^Caused by: [^:]*: /  Caused by: /' <<<"$refusal"
+  refusal_lines <<<"$log"
   how_it_works "This applies a Pod, agent-without-cert, beside the agent's, with the agent's image and config, its" \
     "token from agent-token, and only ca.pem from agent-tls: the CA that signed the proxy's certificate, so the" \
     "agent trusts the proxy, but not the agent's own certificate and key. The proxy's caFile, in values/proxy.yaml," \

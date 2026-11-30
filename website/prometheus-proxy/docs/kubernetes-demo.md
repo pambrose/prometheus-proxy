@@ -96,8 +96,8 @@ Each port is the [Basics Demo](basics-demo.md)'s plus 200, so the demos can run 
 through NodePort Services in the monitoring cluster, when it creates `pp-monitoring`, so if one is already taken, set
 its variable from the table, all but the agent dashboard's, for the `make up` that creates the clusters, for example
 `KUBERNETES_DEMO_PROMETHEUS_PORT=9291 make up`. You set it once: every command after reads the ports back from the
-running cluster, which keeps them until `make down` deletes it, and `make up` says so if a variable asks for another.
-The proxy dashboard's link into Prometheus keeps the default port (`config/proxy.conf`).
+running cluster, which keeps them until `make down` deletes it, and `make up` says so, before it builds anything, if a
+variable asks for another. The proxy dashboard's link into Prometheus keeps the default port (`config/proxy.conf`).
 
 Every port binds to `127.0.0.1` only. The dashboard runs without its login, so this setup is for a laptop, not for
 anything shared.
@@ -339,7 +339,7 @@ prometheus-agent-85db4c79cb-s6d98 is on the dashboard with its paths, 2s after
 The change turns on the agent's JVM metrics. The chart renders the agent's config into a ConfigMap and stamps the pod
 with its checksum, so the upgrade replaces the pod, and the chart's `strategy: Recreate` stops the old one before
 starting the new, since both would register the same paths. That's a gap: scrapes through the proxy fail for about
-1.3 seconds, which the script rounds up to whole seconds. Compare the annotated Service above, where the targets
+1.3 seconds, which the script gives to the nearest second. Compare the annotated Service above, where the targets
 changed and nothing restarted. That's why the agent chart keeps the targets in a ConfigMap of their own, which the
 agent re-reads in place, apart from its main config, which only a restart applies. `./demo.sh restore-config` puts the
 original config back, with another replacement.
