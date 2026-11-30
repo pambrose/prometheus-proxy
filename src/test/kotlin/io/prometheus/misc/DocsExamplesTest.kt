@@ -64,6 +64,16 @@ class DocsExamplesTest : StringSpec() {
         }.distinct() shouldBe emptyList()
     }
 
+    // The Quick Start's JAR and Homebrew tabs offer examples/agent.conf as a download in place of their agent config,
+    // so the starter sets the proxy and the endpoint the tabs show; its other settings are extras a first run can keep.
+    "examples/agent.conf should set the proxy and the endpoint the Quick Start's agent config sets" {
+      val quickStart = ConfigFactory.parseString(snippetSection(GETTING_STARTED_SNIPPETS, "quick-start-agent"))
+      val starter = ConfigFactory.parseFile(File("$EXAMPLES_DIR/agent.conf"))
+      listOf("agent.proxy.hostname", "agent.pathConfigs").forEach { key ->
+        starter.getValue(key).unwrapped() shouldBe quickStart.getValue(key).unwrapped()
+      }
+    }
+
     // In the Docker quick start, the agent's localhost is its own container, so it gets PROXY_HOSTNAME, the proxy
     // container's name, and simple.conf fetches the proxy's metrics from that host. On one host, without it, they're
     // on localhost. The README runs prom-agent.conf in a container the same way.
@@ -217,6 +227,12 @@ class DocsExamplesTest : StringSpec() {
 
   private fun String.containerPort() = substringAfterLast(":").substringBefore("/").toInt()
 
+  // A snippet file's section: the text between its start and end markers.
+  private fun snippetSection(
+    file: String,
+    name: String,
+  ): String = File(file).readText().substringAfter("[start:$name]\n").substringBefore("; --8<-- [end:$name]")
+
   companion object {
     private const val EXAMPLES_DIR = "examples"
     private val PROXY_METRICS_CONFIGS = listOf("$EXAMPLES_DIR/simple.conf", "$EXAMPLES_DIR/prom-agent.conf")
@@ -231,6 +247,7 @@ class DocsExamplesTest : StringSpec() {
     private const val COMPOSE_DIR = "etc/compose"
     private const val QUICK_START_COMPOSE = "$COMPOSE_DIR/proxy.yml"
     private const val DOCKER_SNIPPETS = "$WEBSITE_SNIPPETS_DIR/DockerExamples.txt"
+    private const val GETTING_STARTED_SNIPPETS = "$WEBSITE_SNIPPETS_DIR/GettingStarted.txt"
     private const val DEMOS_DIR = "demos"
     private const val DEMO_COMPOSE = "docker/compose.yml"
     private const val LOOPBACK = "127.0.0.1:"

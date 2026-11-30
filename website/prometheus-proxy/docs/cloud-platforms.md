@@ -26,8 +26,10 @@ App platform (ECS, Cloud Run, ...)               Proxy host (AWS, GCP, Azure, Di
 - Prometheus scrapes the proxy, on a private network, at the path the agent registered. Keep the proxy's scrape port
   (8080) off the internet: anyone who reaches it scrapes through the agent. Only the agent port (50051) is public,
   behind TLS and a token.
-- Leave the proxy's [dashboard](web-dashboard.md) off, as it is by default, or set its [login](web-dashboard.md#login)
-  and keep it on the private network: without a login, it has no authentication.
+- Keep the proxy's [dashboard](web-dashboard.md) behind a [login](web-dashboard.md#login) and on the private network:
+  without a login, it has no authentication. The example below turns it on, with the apps' agents' dashboards
+  [relayed](screens-page.md#agent-screens) to its screens page, so the apps open no port for them, and publishes it on
+  the VM's loopback only, which you reach with an SSH tunnel.
 
 ## In the App
 
@@ -212,8 +214,8 @@ proxy's config and a Prometheus config for each of them, and a Compose file that
 
 ### AWS
 
-- On an EC2 instance with Docker, copy `examples/cloud-proxy` over, put the certificate, key, and token in its `.env`,
-  and run `docker compose up --detach`. Open the agent port in the instance's security group:
+- On an EC2 instance with Docker, copy `examples/cloud-proxy` over, put the certificate, key, token, and dashboard
+  password in its `.env`, and run `docker compose up --detach`. Open the agent port in the instance's security group:
 
     ```bash
     aws ec2 authorize-security-group-ingress --group-id sg-0123456789abcdef0 --protocol tcp --port 50051 \
@@ -233,9 +235,9 @@ proxy's config and a Prometheus config for each of them, and a Compose file that
 
 ### GCP
 
-- On a Compute Engine VM with Docker, copy `examples/cloud-proxy` over, put the certificate, key, and token in its
-  `.env`, and run `docker compose up --detach`. Open the agent port with a firewall rule that applies to the VM's
-  network tag:
+- On a Compute Engine VM with Docker, copy `examples/cloud-proxy` over, put the certificate, key, token, and dashboard
+  password in its `.env`, and run `docker compose up --detach`. Open the agent port with a firewall rule that applies to
+  the VM's network tag:
 
     ```bash
     gcloud compute firewall-rules create prometheus-proxy-agents --allow=tcp:50051 --target-tags=prometheus-proxy
@@ -258,10 +260,10 @@ proxy's config and a Prometheus config for each of them, and a Compose file that
 
 ### Azure
 
-- On an Azure VM with Docker, copy `examples/cloud-proxy` over, put the certificate, key, and token in its `.env`, and
-  run `docker compose up --detach`. Open the agent port in the VM's network security group with
-  [`az vm open-port`](https://learn.microsoft.com/en-us/cli/azure/vm?view=azure-cli-latest), which admits it from any
-  source; for a narrower one, add the rule with `az network nsg rule create` instead:
+- On an Azure VM with Docker, copy `examples/cloud-proxy` over, put the certificate, key, token, and dashboard password
+  in its `.env`, and run `docker compose up --detach`. Open the agent port in the VM's network security group with [`az
+  vm open-port`](https://learn.microsoft.com/en-us/cli/azure/vm?view=azure-cli-latest), which admits it from any source;
+  for a narrower one, add the rule with `az network nsg rule create` instead:
 
     ```bash
     az vm open-port --resource-group my-group --name my-proxy-vm --port 50051
@@ -277,10 +279,10 @@ proxy's config and a Prometheus config for each of them, and a Compose file that
 
 ### DigitalOcean
 
-- On a Droplet with Docker, copy `examples/cloud-proxy` over, put the certificate, key, and token in its `.env`, and
-  run `docker compose up --detach`. Give the Droplet a
-  [Cloud Firewall](https://docs.digitalocean.com/products/networking/firewalls/) that admits only port 50051, and SSH
-  from your address.
+- On a Droplet with Docker, copy `examples/cloud-proxy` over, put the certificate, key, token, and dashboard password in
+  its `.env`, and run `docker compose up --detach`. Give the Droplet a [Cloud
+  Firewall](https://docs.digitalocean.com/products/networking/firewalls/) that admits only port 50051, and SSH from your
+  address.
 - App Platform is a poorer fit. DigitalOcean documents
   [HTTP/2 for its services](https://docs.digitalocean.com/products/app-platform/how-to/configure-http2/), which gRPC
   needs, but its [limits page](https://docs.digitalocean.com/products/app-platform/details/limits/) says it doesn't
