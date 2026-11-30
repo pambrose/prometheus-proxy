@@ -57,9 +57,9 @@ gives. `INT_MAX` means no limit.
 
 The agent gRPC port is unauthenticated by default. Set a
 [pre-shared token](../security/index.md#agent-authentication-pre-shared-token) so the proxy rejects
-agents that do not present a matching value (`UNAUTHENTICATED`). Resolved from `--agent_token` →
-`AGENT_TOKEN` → `proxy.agentToken`; empty (the default) disables the check unless `proxy.auth` (below) is
-set, and logs a startup warning unless `proxy.auth` or mutual TLS is configured. The token is never logged.
+agents that do not present a matching value (`UNAUTHENTICATED`). `--agent_token` overrides `AGENT_TOKEN`, which
+overrides `proxy.agentToken`. Empty, the default, turns the check off unless `proxy.auth` (below) is set, and the proxy
+then logs a startup warning unless `proxy.auth` or mutual TLS is configured. The token is never logged.
 
 ```hocon
 proxy {
@@ -72,8 +72,8 @@ proxy {
 Scope agents to specific paths with `proxy.auth`: a list of named identities, each with its own token
 and allowed path glob patterns. The proxy resolves an agent's token to an identity and rejects any
 `registerPath` for a path that does not match the identity's patterns. An empty `paths` list allows
-all paths. A pattern loses one leading `/`, as a path does, and one with a `/` left after it fails startup. A legacy `proxy.agentToken` (above) is honored alongside `auth` as an allow-all identity,
-easing migration. See
+all paths. A pattern loses one leading `/`, as a path does, and one with a `/` left after it fails startup. A legacy
+`proxy.agentToken` (above) is honored alongside `auth` as an allow-all identity, which eases migration. See
 [Per-Agent Identities and Path Authorization](../security/index.md#per-agent-identities-and-path-authorization)
 for details and a migration walkthrough.
 
@@ -86,9 +86,9 @@ proxy {
 }
 ```
 
-Because `auth` is a list of objects, it is config-file-only — there is no CLI/env equivalent, and the
-`-D` override cannot express a list. Identity names must be unique, and tokens non-empty and unique, the
-legacy `proxy.agentToken` included. The name `legacy-agent-token` is reserved for the legacy `proxy.agentToken`,
+Because `auth` is a list of objects, it can only be set in a config file: it has no command-line option or
+environment variable, and the `-D` override can't express a list. Identity names must be unique, and tokens non-empty
+and unique, the legacy `proxy.agentToken` included. The name `legacy-agent-token` is reserved for the legacy `proxy.agentToken`,
 which the logs name that way and the dashboard shows as *shared token*, so the proxy refuses to start with an
 entry of that name, whether or not `proxy.agentToken` is set.
 
@@ -150,7 +150,7 @@ When enabled, the following endpoints are available:
 
 ## Dashboard
 
-An operational dashboard on its own port. Off by default.
+The proxy can serve an operational dashboard on a port of its own. It's off by default.
 
 ```hocon
 proxy {
@@ -192,9 +192,9 @@ since a command line shows in `ps`. The proxy never logs the password, and refus
 colon in it, or a control character in either. The dashboard serves plain HTTP, so put TLS in front of it; see
 [Login](../web-dashboard.md#login).
 
-Without a login, the proxy logs a warning at startup when the dashboard is enabled on all interfaces. A WebSocket from a browser
-origin other than the dashboard's own host is refused; behind a reverse proxy that rewrites the Host header, list the
-public origin (for example `"https://dash.example.com"`) in `allowedOrigins`. An origin listed there pins its scheme
+Without a login, the proxy logs a warning at startup when the dashboard is enabled on all interfaces. A WebSocket from a
+browser origin other than the dashboard's own host is refused; behind a reverse proxy that rewrites the Host header,
+list the public origin (for example `"https://dash.example.com"`) in `allowedOrigins`. An origin listed there pins its scheme
 for its host and port, so listing `"https://dash.example.com"` refuses `http://dash.example.com`. Being a list,
 `allowedOrigins` must be set in a config file rather than with `-D`.
 
@@ -231,7 +231,7 @@ that cannot host WebSockets, and partly so the dashboard can be firewalled witho
 `/ping` and `/healthcheck` endpoints Kubernetes probes target.
 
 It serves plain HTTP, with **no TLS**, and without a `password` it has **no authentication**, like the admin and
-metrics endpoints — treat the port as internal. See [Proxy Dashboard](../web-dashboard.md) for what it shows.
+metrics endpoints, so treat the port as internal. See [Proxy Dashboard](../web-dashboard.md) for what it shows.
 
 ## Metrics
 

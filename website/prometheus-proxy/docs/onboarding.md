@@ -176,7 +176,52 @@ step 2:
 ## 5. Give the Team Its Token { #give-the-team-its-token }
 
 Send the token the way your organization shares secrets. The team's agents present it as `AGENT_TOKEN` (or
-`--agent_token`, or `agent.agentToken`), and name their paths with the prefix, as `team_b_orders`.
+`--agent_token`, or `agent.agentToken`), and name their paths with the prefix, as `team_b_orders`, beside the
+settings they already have, such as the proxy's address:
+
+=== "Config file"
+
+    The token comes from the agent's environment, through a substitution, so the config holds no token:
+
+    ```hocon
+    agent {
+      agentToken = ${TEAM_B_TOKEN}
+      pathConfigs = [
+        { name = "Orders", path = team_b_orders, url = "http://orders.internal:8080/metrics" }
+      ]
+    }
+    ```
+
+=== "Environment"
+
+    `AGENT_TOKEN` takes precedence over the config file's token, and the paths stay in the config file:
+
+    ```bash
+    # agent.conf lists the agent's paths, each starting with team_b_
+    AGENT_TOKEN='<the token>' java -jar prometheus-agent.jar --config agent.conf
+    ```
+
+=== "Helm"
+
+    Put the token in a Secret in the agent's namespace, which the agent's chart reads into `AGENT_TOKEN`:
+
+    ```bash
+    kubectl -n team-b create secret generic agent-token --from-literal=token='<the token>'
+    ```
+
+    ```yaml
+    # agent-values.yaml
+    proxy:
+      hostname: proxy.example.com:50051
+    agentToken:
+      existingSecret: agent-token   # its key is token, the chart's default
+    config: |
+      agent {
+        pathConfigs: [
+          { name: "Orders", path: team_b_orders, url: "http://orders.team-b.svc.cluster.local:8080/metrics" }
+        ]
+      }
+    ```
 
 Tell the team, too, whether the proxy shows agents' dashboards on its screens page. With `proxy.dashboard.agentScreens`
 on, each agent's dashboard, with its paths, target URLs, scrapes, and activity, appears there to everyone who can sign
@@ -185,7 +230,16 @@ in to the proxy's dashboard, other teams included, unless the agent sets `agent.
 
 ## 6. Confirm the Team's Agents Are In { #confirm-the-teams-agents-are-in }
 
-The proxy logs each path it adds, so the team's prefix finds them in its log:
+With the proxy's [dashboard](web-dashboard.md) on, three of its views show the team in place:
+
+- **Settings** lists `team-b` and its patterns under Agent authentication.
+- **Agents** shows each of the team's agents, with `team-b` as its identity.
+- **Paths**, searched with `?q=team-b`, shows the paths the team's agents registered.
+
+A path outside the team's patterns appears in the **Activity** view as `rejected`, with the reason, and on the team's
+[agent dashboard](agent-dashboard.md), where it's on, as refused.
+
+With the dashboard off, the proxy's log tells the same. It logs each path it adds, so the team's prefix finds them:
 
 ``` { .text .pp-output .pp-output--ok title="The proxy's log" }
 Added path /team_b_orders for agentId 12
@@ -199,11 +253,7 @@ Refused an agent from 10.0.4.17 (UNAUTHENTICATED): it sent an unknown agent toke
 ```
 
 With the proxy's metrics on, `proxy_path_rejections_total{cause="not_authorized"}` and
-`proxy_agent_auth_failures_total{reason="unknown_token"}` count them. With its [dashboard](web-dashboard.md) on, the
-**Settings** layout lists `team-b` and its patterns under Agent authentication, the **Agents** layout shows each of the
-team's agents with `team-b` as its identity, and the **Paths** layout, searched with `?q=team-b`, shows the paths they
-registered. A path outside the team's patterns appears in **Activity** as `rejected`, with the reason, and on the team's
-[agent dashboard](agent-dashboard.md), where it's on, as refused.
+`proxy_agent_auth_failures_total{reason="unknown_token"}` count them.
 
 ## Taking a Team's Access Away { #taking-a-teams-access-away }
 

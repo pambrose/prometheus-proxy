@@ -6,7 +6,9 @@ icon: lucide/circle-arrow-up
 
 What each release since 4.0 changed for code that [embeds the agent](embedded-agent.md), and what to do about it.
 A release that changed nothing an embedding app sees isn't listed; the
-[changelog](https://github.com/pambrose/prometheus-proxy/blob/master/CHANGELOG.md) lists every change.
+[changelog](https://github.com/pambrose/prometheus-proxy/blob/master/CHANGELOG.md) lists every change. For the proxy
+your app's agent connects to, and the standalone agents beside it, see
+[Upgrading the Proxy and Agents](upgrading.md), including which versions work together.
 
 ## Upgrading from 4.7.0
 

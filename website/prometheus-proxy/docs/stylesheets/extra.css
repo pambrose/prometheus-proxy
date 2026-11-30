@@ -170,12 +170,18 @@ body {
   display: none;
 }
 
-/* A screenshot whose rows fill only its top, as the home page's of the Paths view, shows the top on the page, where its
-   empty lower half doubled its height; the lightbox opens it whole. The basics demo's nine paths end 50% of the way
-   down, and the crop shows 57%. */
+/* A screenshot's edge, a hairline in the dashboard's line color, in either scheme: the light scheme's screenshots are as
+   white at their edges as the page, so where nothing framed them, a screenshot's edge disappeared into the page. */
+.md-typeset figure img {
+  border: 1px solid var(--pp-line);
+}
+
+/* A screenshot whose rows fill only its top, as the Proxy Dashboard page's of the Paths view, shows the top on the page,
+   where its empty lower half doubled its height; the lightbox opens it whole. The basics demo's nine paths end 43% of the
+   way down, and the crop shows 46%. */
 .md-typeset .pp-shot-top img {
   width: 100%;
-  aspect-ratio: 14 / 5;
+  aspect-ratio: 7 / 2;
   object-fit: cover;
   object-position: top;
 }
@@ -483,7 +489,11 @@ html .glightbox-clean .gslide .gslide-title {
 /* On a phone, where a reference table's identifiers ran it to half again the column's width and its descriptions off
    the screen, each row is a block: its first cell, the key, option, or member the row describes, on top, then each
    other cell, in the columns' order, after its column's name in small spaced capitals, as the dashboard labels its
-   columns (tables.js labels each cell). A cell with nothing in it, as an option's with no property, shows nothing.
+   columns (tables.js labels each cell). A description is the row's prose, which reads as one without a label, where
+   "Description" before every one said nothing. A cell with nothing in it, as an option's with no setting, shows
+   nothing. A demo page's tables, of URLs, parts, and commands, stack the same way (tables.js's records), where they ran
+   up to half again a phone's column and scrolled sideways with nothing to say so; their first cell, the row's name, is
+   semibold, which sets it apart as a key's code does in the others.
    The header row stays for a screen reader, which reads each cell with its column, as tables.js keeps the table's
    roles, so the labels are hidden from it. With no columns to share, the rows' code takes 0.9 of the table's text,
    12.6px, about the dashboard's 12.5px table text, where the theme's 0.85 made a key, the row's subject, its smallest
@@ -531,11 +541,15 @@ html .glightbox-clean .gslide .gslide-title {
     margin-top: 0;
   }
 
+  .md-typeset table[data-kind="records"] td:first-child {
+    font-weight: 600;
+  }
+
   .md-typeset table[data-kind] code {
     font-size: 0.9em;
   }
 
-  .md-typeset table[data-kind] td:not(:first-child, :empty)::before {
+  .md-typeset table[data-kind] td:not(:first-child, :empty, [data-label="Description"])::before {
     margin-right: 0.75em;
     color: var(--md-default-fg-color--light);
     font-size: 0.75em;
@@ -706,4 +720,18 @@ html .glightbox-clean .gslide .gslide-title {
 .md-typeset .pp-ways > ul > li:has(a:focus-visible) {
   outline: 2px solid var(--md-accent-fg-color);
   outline-offset: -2px;
+}
+
+/* The Demos page's tour parts, each a number that links to where its demo's page covers that part, take a hit area at
+   least 24px square, where each number's was 6 to 9px wide and 16px tall, less than a finger or an unsteady hand can
+   count on. The number stays at the center of its area, which reaches a little over the space and punctuation around
+   it, so a row reads as it did, a number no further from its comma than a space, and two numbers' areas still 24px
+   apart. */
+.md-typeset .pp-part {
+  display: inline-flex;
+  min-width: 1.2rem;
+  min-height: 1.2rem;
+  margin-inline: -0.25em;
+  align-items: center;
+  justify-content: center;
 }

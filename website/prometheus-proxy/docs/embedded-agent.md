@@ -46,10 +46,10 @@ the builder, and [Every Setting, Every Way](#every-setting-every-way) lists each
 
 ## Configuring in Code
 
-Since 4.6.0, an application that holds the agent's settings itself, such as a token, the proxy's certificate, or
-credentials for its own `/metrics`, can build them in code, so that no config file holds them on disk.
-[`EmbeddedAgentConfig`](embedded-api.md#embeddedagentconfig) has a typed method for each setting: build it with `embeddedAgent { }`
-from Kotlin, or `EmbeddedAgentConfig.builder()` from Java, and start it. Since 4.7.0,
+An application that holds the agent's settings itself, such as a token, the proxy's certificate, or credentials for
+its own `/metrics`, can build them in code, so that no config file holds them on disk.
+[`EmbeddedAgentConfig`](embedded-api.md#embeddedagentconfig) has a typed method for each setting: build it with
+`embeddedAgent { }` from Kotlin, or `EmbeddedAgentConfig.builder()` from Java, and start it.
 [`fromEnvironment()`](#settings-from-the-environment) reads the proxy, the token, and the certificate from the app's
 environment, and [`startIfConfigured()`](#starting-where-theres-a-proxy) starts the agent only where there's a proxy,
 and keeps the app running if it can't:
@@ -72,8 +72,8 @@ and keeps the app running if it can't:
   into the scrape URL, whatever their characters; the agent sends them as Basic Auth and leaves them out of its logs.
   An app with a metrics registry needn't serve it at all: the agent reads it
   [in-process](#metrics-served-in-process).
-- **`stopTimeout`, since 4.8.0, caps how long the agent's stop holds up the app's shutdown,** inside the window the
-  platform gives the app after `SIGTERM`; once it's up, `shutdown()` returns, and the agent goes on stopping on its own
+- **`stopTimeout` caps how long the agent's stop holds up the app's shutdown,** inside the window the platform gives
+  the app after `SIGTERM`; once it's up, `shutdown()` returns, and the agent goes on stopping on its own
   ([`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)).
 - **The settings fall back to the built-in defaults,** as a config file's do, and a setting the agent can't use throws
   `ConfigLoadException` from `start()`; `startIfConfigured()` logs it and returns `null`.
@@ -81,6 +81,12 @@ and keeps the app running if it can't:
   as they do over a config file: give your application's own settings other names, as the `PROMETHEUS_` ones
   `fromEnvironment()` reads are, unless you mean the agent to read them. `AGENT_CONFIG` isn't read.
   [Every Setting, Every Way](#every-setting-every-way) lists each setting's variable.
+
+??? note "Which release added these"
+
+    The builder, `embeddedAgent { }` and `EmbeddedAgentConfig.builder()`, came in 4.6.0; `fromEnvironment()` and
+    `startIfConfigured()` in 4.7.0; and `stopTimeout` in 4.8.0. [Upgrading an Embedded Agent](embedded-upgrading.md)
+    lists what each release changed.
 
 ### Metrics Served In-Process
 

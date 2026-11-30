@@ -61,7 +61,7 @@ Each path config entry has these fields:
     warning naming it, and the agent's other paths still register: the proxy answers a blank path with a
     404, so such an entry could only ever be a dead registration.
 
-    A `path` is one URL segment — it must not contain an embedded `/`, nor a second leading one, as
+    A `path` is one URL segment: it must not contain an embedded `/`, nor a second leading one, as
     `//app_metrics` has. The proxy serves each registered path at `/<path>` (a one-segment route),
     so a multi-segment value like `app/metrics` could never be scraped: the agent refuses a
     `pathConfigs` entry with one at startup, naming it, and skips a discovery entry with one, and the
@@ -84,7 +84,7 @@ Each path config entry has these fields:
 
 By default `pathConfigs` is read once at startup, so adding or removing a target means editing the
 config and restarting the agent. Enable dynamic discovery to have the agent reconcile its registered
-paths against a **watched file** at runtime — no restart, and paths that did not change keep scraping:
+paths against a **watched file** at runtime, with no restart, while paths that didn't change keep scraping:
 
 ```hocon
 agent {
@@ -109,17 +109,17 @@ paths = [
 Every interval the agent registers newly-listed paths, unregisters removed ones, and re-registers a
 path whose URL or labels changed.
 
-Because the file is a plain list, it can be **generated** rather than hand-maintained — a Kubernetes
+Because the file is a plain list, it can be **generated** rather than hand-maintained: by a Kubernetes
 `ConfigMap` mounted into the agent pod (see
 [the Kubernetes walkthrough](../kubernetes.md#updating-targets-without-restarting-the-agent)), an
 Ansible template, or a cron job querying a service registry. Automation then needs permission only to
 write a file, never to restart the agent, and the churning target list stays separate from the stable
 config holding ports, TLS, and the proxy address.
 
-A fully annotated version of this file — required versus defaulted fields, the single-segment `path`
-rule, HOCON substitutions, and the empty-versus-deleted distinction — ships as
-[`examples/discovery-targets.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/discovery-targets.conf)
-and is shown verbatim on the [Example Configs](../examples.md) page.
+A fully annotated version of this file ships as
+[`examples/discovery-targets.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/discovery-targets.conf),
+shown whole on the [Example Configs](../examples.md) page. Its comments cover which fields are required and which have
+defaults, the single-segment `path` rule, HOCON substitutions, and how an empty file differs from a deleted one.
 
 | Situation                                        | Behavior                                                                                                                                                                                                                                                                                                  |
 |:-------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -129,7 +129,7 @@ and is shown verbatim on the [Example Configs](../examples.md) page.
 | Entry with a blank `path` (or just `/`) or `url` | Skipped when the file is read, reported once until the set of skipped entries changes; the file's other entries still apply                                                                                                                                                                               |
 | Entry whose `path` has more than one segment     | Skipped the same way, whether `app/metrics` or `//app_metrics`, whose first segment is empty                                                                                                                                                                                                              |
 | Seeing what discovery did                        | The agent's `/debug` page lists the discovered paths it registered and the entries it skipped                                                                                                                                                                                                             |
-| `pathConfigs` empty                              | Discovery-only — every path comes from the file                                                                                                                                                                                                                                                           |
+| `pathConfigs` empty                              | Every path comes from the file                                                                                                                                                                                                                                                                            |
 | Proxy rejects a discovered path                  | Logged once. A rejection that can clear is retried with a backoff: on the next poll, then after one `reconcileIntervalSecs`, then after waits that double up to `agent.internal.rejectedPathRetryMaxSecs` (5 min). Any other rejection is tried again only when the entry changes or the agent reconnects |
 
 !!! note "Polling, not file-watching"
@@ -140,8 +140,9 @@ and is shown verbatim on the [Example Configs](../examples.md) page.
 
 !!! note "Config-file only"
 
-    `discovery.file.path` points at a list, so — like `pathConfigs` — it has no CLI/env equivalent.
-    The scalar `enabled`, `file.path`, and `reconcileIntervalSecs` can also be set via `-D` overrides.
+    `discovery.file.path` points at a list, so, like `pathConfigs`, it has no command-line option or
+    environment variable. The scalar `enabled`, `file.path`, and `reconcileIntervalSecs` can also be set
+    with `-D` overrides.
 
 Dynamic target discovery is distinct from [Prometheus service discovery](../service-discovery.md),
 which exposes an endpoint so *Prometheus* can find proxied targets; discovery instead lets the *agent*
@@ -218,8 +219,8 @@ startup rather than surfacing later as a connection error.
     certificate carries; otherwise the handshake fails with an opaque error rather than a clear
     configuration error.
 
-See [High availability](../production.md#high-availability) for the Prometheus side — in particular,
-scrape an HA pair with `static_config`, never `http_sd_config`.
+See [High Availability](../production.md#high-availability) for the Prometheus side: in particular, scrape an HA pair
+with `static_config`, never `http_sd_config`.
 
 The [Network Demo](../network-demo.md#the-primary-proxy-stops-and-the-agents-fail-over-to-the-standby) fails two agents
 over to a standby proxy when the primary stops, and again
@@ -229,8 +230,8 @@ over to a standby proxy when the primary stops, and again
 
 If the proxy requires a [pre-shared agent token](../security/index.md#agent-authentication-pre-shared-token),
 set the matching value on the agent. It is presented as a gRPC metadata header on every call and is
-never logged. Resolved from `--agent_token` → `AGENT_TOKEN` → `agent.agentToken`; empty (the default)
-sends no token.
+never logged. `--agent_token` overrides `AGENT_TOKEN`, which overrides `agent.agentToken`; empty, the default, sends
+no token.
 
 ```hocon
 agent {
@@ -349,8 +350,8 @@ loaded as the agent starts, so a missing file or a wrong password fails the agen
 
 ## Metric Filtering
 
-The agent-to-proxy hop is usually the expensive one — a WAN link, metered egress, a constrained
-tunnel — yet filtering with Prometheus `metric_relabel_configs` discards data only *after* it has
+The agent-to-proxy hop is usually the expensive one, over a WAN link, metered egress, or a constrained
+tunnel, yet filtering with Prometheus `metric_relabel_configs` discards data only *after* it has
 crossed it. Filtering at the agent drops unwanted metric families before they are sent, and it runs
 before the payload is gzipped and chunked, so the saving composes with `chunkContentSizeKbs` and
 `minGzipSizeBytes` above. Filters are declared in a top-level `agent.filters` list, keyed by `path`
@@ -366,24 +367,23 @@ rather than nested inside `pathConfigs`:
 | `metricNameAllow` | Yes      | Fully-anchored regexes; an empty list allows every family     |
 | `metricNameDeny`  | Yes      | Fully-anchored regexes; evaluated after `metricNameAllow`     |
 
-Both list fields must be present on every element — write `metricNameAllow: []` for a deny-only
-filter. The default is `filters: []` (no filtering), so an existing config with no `filters` key loads
-unchanged.
+Both list fields must be present on every element, so a filter that only denies writes `metricNameAllow: []`. The
+default is `filters: []`, no filtering, so an existing config with no `filters` key loads unchanged.
 
-**Regexes are fully anchored** (`Regex.matches()`), matching Prometheus `relabel_config` /
-`metric_relabel_configs` semantics: `deny: [ "go_" ]` matches nothing, `deny: [ "go_.*" ]` is required
-to match `go_goroutines`.
+**Regexes are fully anchored** (`Regex.matches()`), as Prometheus's `relabel_config` and
+`metric_relabel_configs` match: `deny: [ "go_" ]` matches nothing, and it takes `deny: [ "go_.*" ]` to match
+`go_goroutines`.
 
-**Matching is against the metric family, not each series.** A `# HELP` or `# TYPE` line (or `# UNIT`,
-for OpenMetrics) opens a family and the allow/deny verdict is computed once against the family name;
-every sample line that belongs to that family — the exact name, or the name plus a recognized
-histogram/summary/OpenMetrics suffix (`_bucket`, `_sum`, `_count`, `_created`, `_total`, `_gsum`,
-`_gcount`, `_info`) — inherits that verdict instead of being matched again. A histogram's `_bucket`,
+**Matching is against the metric family, not each series.** A `# HELP` or `# TYPE` line, or `# UNIT` in
+OpenMetrics, opens a family, and whether it's allowed or denied is decided once, against the family's name.
+Every sample line that belongs to the family, by the exact name or the name plus a histogram's, a summary's,
+or an OpenMetrics suffix (`_bucket`, `_sum`, `_count`, `_created`, `_total`, `_gsum`, `_gcount`, `_info`),
+takes that decision instead of being matched again. A histogram's `_bucket`,
 `_sum`, and `_count` series are therefore always kept or dropped together, along with the family's
 metadata lines. One consequence worth knowing: once a family is open, a series-level rule such as
 `metricNameDeny: [ "http_req_duration_seconds_bucket" ]` is a silent no-op, since the `_bucket` lines
-inherit the family's verdict rather than being matched themselves. A sample line with no open family
-(a payload with no `TYPE` lines at all) is judged literally on its own full name. A name outside the
+take the family's decision rather than being matched themselves. A sample line with no open family, as in a payload
+with no `TYPE` lines at all, is matched on its own full name. A name outside the
 legacy character set, which Prometheus 3 targets write quoted (`# TYPE "http.requests" counter`, and
 `{"http.requests",method="GET"} 3`), is matched without its quotes or escapes, so
 `metricNameAllow: [ "http\\.requests" ]` matches it.
@@ -425,16 +425,16 @@ a scraped payload is transformed like this:
     ```
 
 The `go_goroutines` family goes entirely, `# HELP` and `# TYPE` lines included. The histogram is
-untouched: `deny` never matched it, and its `_bucket` / `_sum` / `_count` series are evaluated as one
-family rather than individually — which is what stops a filter from delivering a histogram with some
+untouched: `deny` never matched it, and its `_bucket`, `_sum`, and `_count` series are evaluated as one
+family rather than one by one, which is what keeps a filter from delivering a histogram with some
 of its series missing.
 
 !!! note "Fails open on payloads it can't safely filter"
 
-    A non-text `Content-Type` (protobuf, an HTML error body) passes through unfiltered. A body that is
-    not valid UTF-8 also passes through unfiltered and byte-exact rather than risk corrupting it. Both
-    conditions log a warning once per path — the worst case is bandwidth not saved, never a corrupted
-    payload.
+    A body with a `Content-Type` that isn't text, such as protobuf or an HTML error page, passes through
+    unfiltered. A body that is not valid UTF-8 also passes through unfiltered and byte-exact rather than
+    risk corrupting it. Each logs a warning once per path. The worst that can happen is bandwidth not
+    saved, never a corrupted payload.
 
 Filters apply by path to both statically configured paths and paths added by
 [dynamic discovery](#dynamic-target-discovery); a filter's `path` is matched the same way regardless
@@ -443,8 +443,8 @@ scrape time.
 
 !!! tip "Confirming a filter attached"
 
-    A filter whose `path` does not match a registered path is otherwise silent — it simply never runs.
-    The agent's registration log line for each path reports whether one attached:
+    A filter whose `path` matches no registered path says nothing: it never runs. The agent's
+    registration log line for each path reports whether a filter attached:
 
     ```text
     Registered http://app1:9090/metrics as /app1_metrics with labels {} (static) with a metric filter
@@ -463,8 +463,8 @@ that actually have a filter configured:
 | `agent_filter_bytes_saved_total`   | `launch_id`, `path`           | Bytes removed from the payload by the filter |
 | `agent_filter_fail_open_total`     | `launch_id`, `path`, `reason` | Scrapes let through unfiltered, by reason    |
 
-Not implemented: `dropLabels`, metric renaming/relabeling, and an agent-global filter — every filter
-is per-path.
+A filter can't drop labels (there's no `dropLabels`), rename or relabel metrics, or apply to every path at once: each
+filter is a path's own.
 
 The [Network Demo](../network-demo.md#a-low-bandwidth-link-fails-scrapes-filtering-at-the-agent-fixes-it) drops a
 metric family no one uses, so a large payload fits a thin link inside Prometheus's timeout.
@@ -571,7 +571,7 @@ agent {
 | `agent.dashboard.refreshIntervalSecs`                                                                            | 2           | Seconds between pushes of values that drift rather than change, such as uptime    |
 | `agent.dashboard.pathHistorySize`                                                                                | 20          | Scrapes kept per path, for its history strip and Recent scrapes                   |
 | `agent.dashboard.scrapeNowEnabled`                                                                               | true        | A Scrape now button on each path, which scrapes its target from the agent at once |
-| `agent.dashboard.activityLogSize`                                                                                | 500         | Lines kept in the Activity feed                                                   |
+| `agent.dashboard.activityLogSize`                                                                                | 500         | Lines kept in the Activity view                                                   |
 | `agent.dashboard.maxSessions`                                                                                    | 50          | Open WebSocket sessions; more are closed                                          |
 | `agent.dashboard.allowedOrigins`                                                                                 | []          | Browser origins allowed besides the dashboard's own host                          |
 | `agent.dashboard.allowedHosts`                                                                                   | []          | Host names the dashboard answers to; empty turns the check off                    |
@@ -657,17 +657,22 @@ Unset, a standalone agent logs at `info`; an embedded agent's loggers follow its
 
 ## Full Example
 
-Here is a real-world config from the `examples/` directory:
+This config, from the `examples/` directory, has the proxy and the agent monitor themselves, the agent serving the
+proxy's metrics and its own through the proxy:
 
 ```hocon
 --8<-- "examples/simple.conf"
 ```
 
-See also:
+The same directory has more:
 
-- [`examples/myapps.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/myapps.conf) — multiple endpoints
-- [`examples/federate.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/federate.conf) — Prometheus federation
-- [`examples/discovery-targets.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/discovery-targets.conf) — a [dynamic discovery](#dynamic-target-discovery) targets file (watched, not passed to `--config`)
+- [`examples/myapps.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/myapps.conf) scrapes
+  several endpoints.
+- [`examples/federate.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/federate.conf) scrapes
+  a Prometheus server's federation endpoint.
+- [`examples/discovery-targets.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/discovery-targets.conf)
+  is a [dynamic discovery](#dynamic-target-discovery) targets file, which the agent watches rather than reads with
+  `--config`.
 
 ## Full Reference
 

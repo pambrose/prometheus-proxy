@@ -476,9 +476,98 @@ If you get anything else, it says which hop failed:
 
 [Troubleshooting](troubleshooting.md#prometheus-scrape-returns-an-error) covers every status.
 
+## 6. See It in the Dashboard { #dashboard }
+
+This step is optional: you're done once Prometheus shows `my-app` up. The proxy's [dashboard](web-dashboard.md) puts
+every path on one page, beside the agent serving it, its target URL, and how its recent scrapes went, so when a scrape
+fails, it shows why. It's off by default. It has no TLS, and no login until you set a password, so the commands below
+keep it local: on the proxy's host, or, with Helm, behind a port-forward.
+
+Restart the proxy with the dashboard on. The agent reconnects by itself within a few seconds, and registers its path
+again.
+
+=== "JAR"
+
+    Stop the proxy with Ctrl+C, and start it again with the dashboard on, listening on the proxy's host only:
+
+    ```bash
+    java -jar prometheus-proxy.jar --dashboard --dashboard_host 127.0.0.1
+    ```
+
+    If you started it with `nohup`, stop it with `kill "$(cat proxy.pid)"` instead, and start it again the same way,
+    with the two flags.
+
+=== "Homebrew"
+
+    Stop the proxy with Ctrl+C, and start it again with the dashboard on, listening on the proxy's host only:
+
+    ```bash
+    prometheus-proxy --dashboard --dashboard_host 127.0.0.1
+    ```
+
+    If `brew services` runs it, add `dashboard.enabled = true` and `dashboard.host = "127.0.0.1"` to the `proxy` block
+    of `$(brew --prefix)/etc/prometheus-proxy.conf` instead, and run `brew services restart prometheus-proxy`.
+
+=== "Docker"
+
+    Stop the container with Ctrl+C, and run it again with the dashboard on, its port published on your host's
+    `127.0.0.1` only:
+
+    ```bash
+    docker run --rm -p 8080:8080 -p 50051:50051 \
+      -p 127.0.0.1:8094:8094 --env DASHBOARD_ENABLED=true \
+      pambrose/prometheus-proxy:4.8.0
+    ```
+
+    The proxy warns that the dashboard has no login and listens on all interfaces. Inside the container it has to, for
+    Docker to reach it; the `127.0.0.1:` before the published port is what keeps it on your host. If the container
+    runs detached, remove it with `docker rm --force prometheus-proxy`, and run it again with the same two additions.
+
+=== "Helm"
+
+    Upgrade the release with the dashboard on. The chart has the dashboard listen on the pod's loopback
+    (`dashboard.host`, `127.0.0.1`) and leaves it off the Service, so only `kubectl port-forward` reaches it:
+
+    ```bash
+    helm upgrade prometheus-proxy ./charts/prometheus-proxy \
+      --namespace monitoring --reuse-values --set dashboard.enabled=true
+    kubectl --namespace monitoring rollout status deployment/prometheus-proxy
+    # Forward the dashboard's port until you stop it with Ctrl+C:
+    kubectl --namespace monitoring port-forward deployment/prometheus-proxy 8094:8094
+    ```
+
+Open `http://localhost:8094/dashboard/paths`. If the proxy runs on another host than your browser, outside Kubernetes,
+forward the port over SSH first, and open the same address:
+
+```bash
+ssh -N -L 8094:127.0.0.1:8094 proxy-host.example.com
+```
+
+The **Paths** view lists `/my_app_metrics`, beside the agent serving it and its target URL, the `url` in `agent.conf`.
+The restarted proxy has no scrapes of the path yet, so run [step 5](#verify)'s `curl` again, or wait for Prometheus's
+next scrape. The row shows it as it lands, with no reload: its time, its status,
+<span class="pp-status pp-status--ok">200</span>, and a green dot in **History**, which keeps the path's last 20
+scrapes. A scrape that fails shows its status in red, and **Problems only**, above the table, keeps just the paths
+whose last scrape failed or whose agent has gone.
+
+<figure markdown="span">
+  ![The Basics Demo's Paths view: nine paths, each beside its agent and target URL, every last scrape a 200, and each path's history a row of green dots](images/demo/layout-paths-top.webp#only-dark){ loading=lazy }
+  ![The Basics Demo's Paths view: nine paths, each beside its agent and target URL, every last scrape a 200, and each path's history a row of green dots](images/demo/layout-paths-top-light.webp#only-light){ loading=lazy }
+  <figcaption>The Basics Demo's Paths view, with nine paths; yours lists one</figcaption>
+</figure>
+
+The [Proxy Dashboard](web-dashboard.md) page covers the rest: the **Agents**, **Activity**, and **Settings** views,
+Scrape now, and links from each path into other tools, such as Grafana. Before anyone else can reach the dashboard,
+set a [login](web-dashboard.md#login), and read [Exposing the Proxy Dashboard](dashboard-exposure.md).
+
 ## Next Steps
 
 <div class="pp-ways" markdown>
+
+- [Watch it in the dashboard](web-dashboard.md)
+
+    Every path on one page, beside its agent, target URL, and recent scrapes: the first place to look when a scrape
+    fails. Its Activity view shows what the proxy refused.
 
 - [Configure the agent](configuration/agent.md)
 
@@ -493,10 +582,6 @@ If you get anything else, it says which hop failed:
 - [Run it in production](production.md)
 
     A checklist for running it for real, with the Docker and Kubernetes pages for each.
-
-- [Fix a failing scrape](troubleshooting.md)
-
-    Every status Prometheus can get from the proxy, and every way an agent can fail to connect or register.
 
 - [Embed the agent](embedded-agent.md)
 

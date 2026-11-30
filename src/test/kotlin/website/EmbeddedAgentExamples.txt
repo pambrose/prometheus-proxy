@@ -36,7 +36,8 @@ dependencies {
 <!-- --8<-- [end:starter-maven-dependency] -->
 
 // --8<-- [start:starter-gradle-dependency]
-// build.gradle.kts, with Spring Boot's dependency management (the io.spring.dependency-management plugin)
+// build.gradle.kts, with Spring Boot's dependency management
+// (the io.spring.dependency-management plugin)
 dependencies {
   implementation("com.pambrose:prometheus-proxy-spring-boot-starter:4.8.0")
   implementation("org.springframework.boot:spring-boot-starter-actuator")

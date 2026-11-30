@@ -214,16 +214,16 @@ reflection calls need a valid agent token, like every other call on the agent po
 
 Increase the number of parallel scrapes for high-throughput scenarios:
 
-=== "CLI"
-
-    ```bash
-    --8<-- "AdvancedExamples.txt:performance-tuning-cli"
-    ```
-
-=== "Config File"
+=== "Config file"
 
     ```hocon
     --8<-- "AdvancedExamples.txt:performance-tuning-config"
+    ```
+
+=== "Command line"
+
+    ```bash
+    --8<-- "AdvancedExamples.txt:performance-tuning-cli"
     ```
 
 ### Key Tuning Parameters

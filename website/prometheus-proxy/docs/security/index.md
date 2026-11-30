@@ -4,25 +4,30 @@ icon: lucide/shield
 
 # Security
 
+The proxy accepts connections from agents and scrapes from Prometheus, and out of the box it authenticates neither.
+This page covers what to decide before a proxy is reachable from more than one machine: who may connect as an agent,
+which paths each agent may register, who can reach the scrape port and the dashboard, and how credentials in target
+URLs and scrape headers are protected. Read it before you put a proxy into production, and before a second team shares
+one.
+
 ## Security Model
 
-Prometheus Proxy is designed to be firewall-friendly:
+The firewall stays closed: the agent opens its gRPC connection *outward* to the proxy, so no inbound port has to be
+opened to reach the agents' networks. From there:
 
-- The **agent** initiates an *outbound* gRPC connection to the proxy
-- **No inbound ports** need to be opened on the firewall
-- Agent connections can be authenticated with an optional
-  [pre-shared token](#agent-authentication-pre-shared-token) — optionally scoped to
-  [per-agent identities](#per-agent-identities-and-path-authorization) — and/or [mutual TLS](tls.md)
-- Stale agent connections are automatically cleaned up
-- The proxy's scrape port, which Prometheus scrapes, has no authentication, so keep it where only Prometheus
-  can reach it (see [Scrape Port Access](#scrape-port-access))
+- An agent can be made to authenticate with a [pre-shared token](#agent-authentication-pre-shared-token), with
+  [per-agent identities](#per-agent-identities-and-path-authorization) that also limit which paths it may register, with
+  [mutual TLS](tls.md), or with a token and mutual TLS together.
+- The proxy evicts an agent whose connection has gone quiet, so a dead connection doesn't hold its paths.
+- The proxy's scrape port, which Prometheus scrapes, has no authentication, so keep it where only Prometheus can reach
+  it (see [Scrape Port Access](#scrape-port-access)).
 
 !!! warning "The agent gRPC port is unauthenticated by default"
 
     With neither a pre-shared agent token nor mutual TLS configured, any process that can reach the
     agent port (default `50051`) can register as an agent. Set a token (below), require mutual TLS,
-    and/or restrict the port to trusted networks. The proxy logs a startup warning when the agent
-    port is left unauthenticated.
+    restrict the port to trusted networks, or do more than one of these. The proxy logs a startup warning
+    when the agent port is left unauthenticated.
 
 ## TLS Encryption
 
@@ -50,8 +55,8 @@ a shared **pre-shared token** so the proxy rejects agents that do not present it
 Both sides must use the **same** value. When set, the agent attaches the token as a gRPC metadata
 header on every call and the proxy rejects any call with a missing or mismatched token
 (`UNAUTHENTICATED`). When the token is empty (the default) and no
-[per-agent identities](#per-agent-identities-and-path-authorization) are configured, the open behavior is preserved
-and the proxy logs a startup warning — unless mutual TLS is configured, which already authenticates agents.
+[per-agent identities](#per-agent-identities-and-path-authorization) are configured, the port stays open, and the
+proxy logs a startup warning unless mutual TLS is configured, which already authenticates agents.
 The token is never logged. If a token or per-agent identities are configured without TLS, the proxy and the
 agent each log a startup warning that tokens are sent in cleartext.
 
@@ -66,17 +71,17 @@ java -jar prometheus-agent.jar --config myconfig.conf --agent_token "$AGENT_TOKE
 !!! note "Token vs. mutual TLS"
 
     A pre-shared token is a lightweight, app-level control that authenticates *that* a peer may
-    connect. [Mutual TLS](tls.md) additionally encrypts the channel and verifies a certificate
-    identity. They can be combined; for production, prefer mutual TLS and/or restrict the agent port
-    to trusted networks.
+    connect. [Mutual TLS](tls.md) also encrypts the channel and verifies a certificate's identity. The
+    two can be combined. For production, prefer mutual TLS, restrict the agent port to trusted
+    networks, or do both.
 
 ## Per-Agent Identities and Path Authorization
 
 A single shared `agentToken` authenticates agents but cannot tell them apart: any agent holding the
-token can register **any** path, including one already served by another agent — silently taking over
-its metrics. Nothing fails and nothing alerts; the dashboard keeps drawing a line, it is just another
-agent's numbers. The shared secret also makes revocation all-or-nothing (rotating it means
-reconfiguring every agent at once) and leaves the proxy unable to say *who* registered a path.
+token can register **any** path, including one already served by another agent, and so silently take over
+its metrics. Nothing fails and nothing alerts: the dashboard keeps drawing a line, but from another
+agent's numbers. The shared secret also makes revocation all-or-nothing, since rotating it means
+reconfiguring every agent at once, and leaves the proxy unable to say *who* registered a path.
 
 Define named identities under `proxy.auth`, each with its own token and a list of allowed path glob
 patterns, to scope what each agent may register. This closes the takeover hole and makes a shared
@@ -96,7 +101,7 @@ Each token comes from an environment variable of the proxy's, through HOCON subs
 the config file; a variable that isn't set stops the proxy at startup.
 
 Each agent presents its identity's token the usual way (`--agent_token`, `AGENT_TOKEN`, or
-`agent.agentToken`) — no agent-side change is needed. The proxy resolves the token to an identity and
+`agent.agentToken`), so the agent's config needs no other change. The proxy resolves the token to an identity and
 enforces, on every path registration, that the requested path matches one of the identity's patterns.
 
 | Condition                | Result                                             |
@@ -110,8 +115,8 @@ The [Basics Demo](../basics-demo.md#per-team-tokens-restrict-which-paths-an-agen
 agent refused a path its identity doesn't allow, with the proxy's reason, and in the
 [nginx Demo](../nginx-demo.md#two-agents-reach-the-proxy-through-nginx-over-tls) each agent has a token of its own.
 
-Patterns are single-segment globs: `*` matches any run of characters and `?` matches exactly one
-(e.g. `team_a_*`). A pattern may start with one `/`, as a path may, and matches the same paths without it:
+Patterns are single-segment globs, such as `team_a_*`: `*` matches any run of characters and `?` matches exactly
+one. A pattern may start with one `/`, as a path may, and matches the same paths without it:
 `/team_a_*` is `team_a_*`. One with a `/` after that, such as `team_a/*` or `//team_a_*`, can't match any path the
 proxy accepts, so the proxy refuses to start with it, naming the identity and the pattern.
 
@@ -142,9 +147,9 @@ legacy token and a `proxy.auth` identity cannot take over each other's live path
 
 !!! note "Config-file only"
 
-    `proxy.auth` is a list of objects, so it can only be set in a config file — there is no
-    equivalent CLI flag or environment variable, and the `-D` property override (parsed as Java
-    properties) cannot express a list. Identity names must be unique, tokens non-empty and distinct, from
+    `proxy.auth` is a list of objects, so it can only be set in a config file: it has no CLI flag or
+    environment variable, and the `-D` property override, parsed as Java properties, can't express a
+    list. Identity names must be unique, tokens non-empty and distinct, from
     each other and from `proxy.agentToken`, and no identity may be named `legacy-agent-token`, the name the
     proxy gives the legacy shared token in its logs (the dashboard shows it as *shared token*), even when
     `proxy.agentToken` isn't set; the proxy fails fast at startup otherwise.
@@ -164,7 +169,7 @@ Setting `proxy.auth` does **not** disable a legacy `proxy.agentToken`. When both
 shared token is honored as an additional **allow-all** identity (the proxy logs a warning that it is
 active), so you can adopt per-agent identities incrementally:
 
-1. Add a `proxy.auth` entry per agent while leaving `proxy.agentToken` in place — existing agents
+1. Add a `proxy.auth` entry per agent while leaving `proxy.agentToken` in place. Existing agents
    keep connecting with the shared token.
 2. Move each agent onto its own identity token, one at a time, stopping the old agent before starting
    its replacement. While the old agent still serves a path, the proxy rejects the new identity's
@@ -175,16 +180,16 @@ active), so you can adopt per-agent identities incrementally:
    allow-all path.
 
 Step 3 is the one that actually secures anything: until the shared token is removed, anyone holding
-it still has allow-all access — the per-agent entries constrain only the agents that use them.
+it still has allow-all access, since the per-agent entries constrain only the agents that use them.
 
 !!! note "Current limits"
 
-    Identities are read at startup, so adding or revoking one requires a **proxy restart**, which
-    reconnects every agent (see [Onboarding a Team](../onboarding.md)) — there is no hot reload. Identity derives
-    from the presented token, not from an mTLS client certificate, and
-    tokens come from the proxy's config, written there or substituted from environment variables as
-    described above. Compare tokens' operational weight against [mutual TLS](tls.md) when choosing a
-    posture; the two can be combined.
+    Identities are read only at startup, so adding or revoking one requires a **proxy restart**, which
+    reconnects every agent (see [Onboarding a Team](../onboarding.md)). An identity comes from the token
+    an agent presents, not from an mTLS client certificate, and tokens come from the proxy's config,
+    written there or substituted from environment variables as described above. Weigh the work of
+    managing tokens against [mutual TLS](tls.md)'s when choosing how to authenticate agents; the two can
+    be combined.
 
 ## Isolation between Agents
 
@@ -241,7 +246,7 @@ To keep it to the people who may read every team's agents:
   `agentScreens` on. The proxy logs a warning at startup when it's on without one.
 - **Keep the port private.** Bind it to an address only operators reach with `proxy.dashboard.host`, and put TLS in
   front of it ([Exposing the Proxy Dashboard](../dashboard-exposure.md#exposure)).
-- **Leave `agentScreens` off** where more people can sign in than may read every agent. The **Settings** layout shows
+- **Leave `agentScreens` off** where more people can sign in than may read every agent. The **Settings** view shows
   whether it's on, as Agent screens. `proxy.dashboard.scrapeNowEnabled = false` turns off Scrape now, the proxy's and
   the agents' through it.
 - **Keep an agent off the proxy** with `agent.dashboard.showOnProxy = false`, in its config file, or as
@@ -348,7 +353,7 @@ header when fetching metrics from the target endpoint.
 
 ## Redirects from Scrape Targets
 
-The agent follows a redirect only to the target's own origin — the same scheme, host, and port.
+The agent follows a redirect only to the target's own origin: the same scheme, host, and port.
 A redirect to any other origin is not followed: the scrape reports the 3xx status and the agent logs
 a warning. This keeps a target, or an open redirect reached through forwarded query parameters, from
 sending the agent to another host that would receive the target's basic-auth credentials, or to an
@@ -357,14 +362,14 @@ final location if a target redirects elsewhere.
 
 ## Scraping HTTPS Endpoints
 
-For HTTPS scrape targets signed by a custom or private CA (e.g. an internal corporate CA),
+For HTTPS scrape targets signed by a custom or private CA, such as an internal corporate CA,
 point the agent at a trust store containing that CA so certificates are **still validated**:
 
 ```text
 --8<-- "TlsExamples.txt:https-truststore"
 ```
 
-An empty path uses the JDK default trust store. The trust store is process-wide — it applies
+An empty path uses the JDK default trust store. The trust store is process-wide: it applies
 to every HTTPS target the agent scrapes, and it is ignored when `trust_all_x509` is enabled.
 
 As a last resort, you can disable SSL verification entirely:
@@ -377,8 +382,8 @@ As a last resort, you can disable SSL verification entirely:
 
     Only use `trust_all_x509` in development or testing environments: it disables certificate
     validation for **every** HTTPS target and takes precedence over the trust store. In
-    production, configure a trust store (or properly trusted certificates) for your metrics
-    endpoints instead.
+    production, configure a trust store, or give your metrics endpoints certificates the JDK
+    already trusts, instead.
 
 ## Reporting a Vulnerability
 

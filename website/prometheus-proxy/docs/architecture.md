@@ -4,6 +4,11 @@ icon: lucide/layers
 
 # Architecture
 
+Prometheus Proxy is two services, a proxy outside the firewall and an agent inside it, joined by a gRPC connection the
+agent opens. This page covers what each one does, how a scrape travels between them, and what happens to a payload on
+the way: filtering, compression, and chunking. Read it before you deploy or tune the two, to know which side each
+setting acts on, and which side to look at when a scrape fails.
+
 ## Components
 
 ### Proxy

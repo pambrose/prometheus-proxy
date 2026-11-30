@@ -24,9 +24,9 @@ Before looking up a specific symptom, gather what the proxy and the agent can te
 
 1. **Enable admin and metrics endpoints** on both proxy and agent (`--admin --metrics`, or
    `ADMIN_ENABLED=true METRICS_ENABLED=true`). See [Monitoring](monitoring.md).
-2. **Check liveness/health**: `curl http://<host>:<admin-port>/ping` (expects `pong`) and
-   `curl http://<host>:<admin-port>/healthcheck` (health JSON). Admin ports default to `8092`
-   (proxy) and `8093` (agent).
+2. **Check that each is up and healthy**: `curl http://<host>:<admin-port>/ping` answers `pong`, and
+   `curl http://<host>:<admin-port>/healthcheck` answers with the health checks' JSON. The admin port is `8092` on the
+   proxy and `8093` on the agent by default.
 3. **Scrape the path directly**, bypassing Prometheus, with `curl -i http://<proxy-host>:8080/<path>`. The HTTP
    status narrows down the cause; [Prometheus Scrape Returns an Error](#prometheus-scrape-returns-an-error) covers
    each one.
@@ -34,7 +34,7 @@ Before looking up a specific symptom, gather what the proxy and the agent can te
    (`success`, `timed_out`, `upstream_timed_out`, `agent_disconnected`, `path_not_found`, `upstream_error`,
    `content_too_large`, `payload_too_large`, …). Whichever `type` is incrementing names the failure
    mode; see [Monitoring](monitoring.md) for the full table.
-5. **Read the logs.** The proxy and agent log the reason for most rejections at WARN/INFO.
+5. **Read the logs.** The proxy and the agent log the reason for most rejections, at WARN or INFO.
 
 ## The Proxy or Agent Exits at Startup
 
@@ -138,48 +138,48 @@ and size limit carry the same labels.
 
 The proxy has no usable mapping for that path, or the target answered 404.
 
-- **`metrics_path` mismatch** (`invalid_path`) — the Prometheus `metrics_path` must exactly equal the agent's
-  `path` (with a single leading slash). `app1_metrics` in the agent → `metrics_path:
-  '/app1_metrics'` in Prometheus.
-- **Multi-segment path** — a registered `path` containing an embedded `/` is rejected at
+- **`metrics_path` mismatch** (`invalid_path`): Prometheus's `metrics_path` must equal the agent's `path` exactly,
+  with a single leading slash: a `path` of `app1_metrics` in the agent is `metrics_path: '/app1_metrics'` in
+  Prometheus.
+- **Multi-segment path**: a registered `path` containing an embedded `/` is rejected at
   registration with `Multi-segment path not supported (use a single path segment)`, and
-  scrapes 404. Use a single segment (e.g. `app_metrics`, not `app/metrics`). The agent refuses
+  scrapes 404. Use a single segment, such as `app_metrics`, not `app/metrics`. The agent refuses
   such a path itself, as it does one with a second leading slash (`//app_metrics`): a
   `pathConfigs` entry at startup, and a discovery entry when it reads the file.
-- **Agent not registered** (`invalid_path`) — confirm the agent started cleanly and registered the path
-  (check `proxy_path_map_size` and the agent logs).
-- **Agent gone** (`invalid_agent_context`) — every agent on the path has disconnected, and the
-  path is on its way out; seen briefly as the path's last agent leaves. Check
+- **Agent not registered** (`invalid_path`): confirm the agent started cleanly and registered the path, with
+  `proxy_path_map_size` and the agent's log.
+- **Agent gone** (`invalid_agent_context`): every agent on the path has disconnected, and the
+  path is on its way out, which shows only briefly, as the path's last agent leaves. Check
   `proxy_agent_map_size` and whether the agent is up.
-- **Target answered 404** (`path_not_found`) — the agent reached the target, but the path's `url` names a page the
+- **Target answered 404** (`path_not_found`): the agent reached the target, but the path's `url` names a page the
   target doesn't serve. Check the `url` in the agent's config.
 
 ### `503 Service Unavailable`
 
 The path is known but cannot be served right now, or the agent couldn't reach the target.
 
-- **Proxy shutting down** (`proxy_stopped`).
-- **Agent disconnected** (`agent_disconnected`) — before or during the scrape, including an eviction
-  or another agent taking over the path. Transient during agent restarts. Consolidated mode keeps a
-  path answering while one of its agents is down, when each agent scrapes its own instance of the
-  service; see [Consolidated Mode](advanced.md#consolidated-mode).
-- **Agent didn't answer in time** (`timed_out`) — the proxy waited `proxy.internal.scrapeRequestTimeoutSecs` (90s)
+- **Proxy shutting down** (`proxy_stopped`): the proxy is stopping, and answers no more scrapes.
+- **Agent disconnected** (`agent_disconnected`): the path's agent left before or during the scrape, whether it
+  disconnected, was evicted, or lost the path to another agent. It's expected, and brief, while an agent restarts.
+  Consolidated mode keeps a path answering while one of its agents is down, when each agent scrapes its own instance
+  of the service; see [Consolidated Mode](advanced.md#consolidated-mode).
+- **Agent didn't answer in time** (`timed_out`): the proxy waited `proxy.internal.scrapeRequestTimeoutSecs` (90s)
   for the agent; see [408 Request Timeout and Other Timeouts](#scrape-hangs-then-times-out).
-- **Agent or proxy busy** (`agent_backlog_full`, `proxy_in_flight_limit`) — the agent's queue already holds twice
+- **Agent or proxy busy** (`agent_backlog_full`, `proxy_in_flight_limit`): the agent's queue already holds twice
   `proxy.internal.scrapeRequestBacklogUnhealthySize` scrapes, or `proxy.internal.maxInFlightScrapeRequests` scrapes
   are in flight across all agents. See [Performance Tuning](advanced.md#performance-tuning).
-- **Target unreachable** (`upstream_error`) — the agent couldn't connect to the target, as when it is down or its name
+- **Target unreachable** (`upstream_error`): the agent couldn't connect to the target, as when it is down or its name
   doesn't resolve, and answered 503 itself. The agent counts these in
   `agent_scrape_request_count_total{type="failure"}`, and a 503 the target answered with as `unsuccessful`.
 
 ### `502 Bad Gateway`
 
-- **Target error** (`upstream_error`) — the target itself answered 502; check the target.
-- **Unusable response** (`invalid_response`) — the agent answered, but a chunk or summary failed
+- **Target error** (`upstream_error`): the target itself answered 502; check the target.
+- **Unusable response** (`invalid_response`): the agent answered, but a chunk or summary failed
   validation, or it reported a status the proxy can't serve: one outside 200–599, or a 204, 205, or 304, which can't
   carry the body the proxy always sends. Check `proxy_chunk_validation_failures_total` and the proxy log, which names
   the status.
-- **Zipped payload too large** (`invalid_response`) — a result sent in chunks passed
+- **Zipped payload too large** (`invalid_response`): a result sent in chunks passed
   `proxy.internal.maxZippedContentSizeMBytes` (default `5`) before it was unzipped, and the proxy log says `Zipped
   content size … exceeds maximum allowed size`. Raise the limit for a target with that much to send.
 
@@ -189,29 +189,30 @@ The scrape body exceeded a configured size limit.
 
 - **Agent side:** raise `agent.http.maxContentLengthMBytes` (default `10`). Outcome label
   `content_too_large`.
-- **Proxy side:** raise `proxy.internal.maxUnzippedContentSizeMBytes` (the decompressed-size
-  guard, which holds a body the agent sent without gzip too; `0` means "reject all"). Outcome label
+- **Proxy side:** raise `proxy.internal.maxUnzippedContentSizeMBytes`, the limit on a result's size once it's
+  unzipped, which holds a body the agent sent without gzip too; `0` rejects every result. Outcome label
   `payload_too_large`.
-- The two limits are independent and both surface as HTTP 413 — the outcome label tells you which
-  one rejected the scrape.
+- The two limits are independent, and both answer with a 413: the outcome label tells you which one rejected the
+  scrape.
 
 ### `408 Request Timeout` and Other Timeouts { #scrape-hangs-then-times-out }
 
 A scrape that hangs ends at one of two timeouts, and its status says which. Because the agent's `scrapeTimeoutSecs`
 (15s) is well below the proxy's `scrapeRequestTimeoutSecs` (90s), a slow target normally ends at the agent's, as a 408.
 
-- **`408 Request Timeout`** (`upstream_timed_out`) — the agent answered in time, to report that its fetch of the
+- **`408 Request Timeout`** (`upstream_timed_out`): the agent answered in time, to report that its fetch of the
   *target* ran out of time: the target is slow, or the agent's connection to it never completed. A 408 or 504 the
-  target answers itself passes through, with the same label. Fix the target, or raise the agent's `scrapeTimeoutSecs` (default `15`) and/or
-  `clientTimeoutSecs` (default `90`). The agent also stops at Prometheus's own `scrape_timeout`, which the proxy
-  forwards in `X-Prometheus-Scrape-Timeout-Seconds`, so raise that too. The agent passes the timeout it enforces on to
-  the target in the same header, so exporters that size their work by it, such as blackbox_exporter, finish within it.
-- **`503 Service Unavailable`** (`timed_out`) — the agent never answered the proxy at all: it's unresponsive, or the
-  link to it is broken. Check the agent is still connected (`proxy_agent_map_size`), and raise
+  target answers itself passes through, with the same label. Fix the target, or raise the agent's
+  `scrapeTimeoutSecs` (default `15`), its `clientTimeoutSecs` (default `90`), or both. The agent also stops at
+  Prometheus's own `scrape_timeout`, which the proxy forwards in `X-Prometheus-Scrape-Timeout-Seconds`, so raise that
+  too. The agent passes the timeout it enforces on to the target in the same header, so exporters that size their work
+  by it, such as blackbox_exporter, finish within it.
+- **`503 Service Unavailable`** (`timed_out`): the agent never answered the proxy at all, because it's unresponsive or
+  the link to it is broken. Check the agent is still connected (`proxy_agent_map_size`), and raise
   `proxy.internal.scrapeRequestTimeoutSecs` only if the agent legitimately needs longer than 90s.
-- Either can mean the agent is saturated — raise `agent.http.maxConcurrentClients` (default `1`) so
-  scrapes run in parallel; watch `agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`.
-- See [Performance Tuning](advanced.md#performance-tuning).
+- Either can mean the agent is saturated: raise `agent.http.maxConcurrentClients` (default `1`) so scrapes run in
+  parallel, and watch `agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`. See
+  [Performance Tuning](advanced.md#performance-tuning).
 
 ## Registration Is Rejected
 
@@ -222,7 +223,7 @@ The proxy logs the reason and returns `valid = false` to the agent:
 | `Multi-segment path not supported (use a single path segment)` | The `path` contains an embedded `/`. Use one segment.                    |
 | `Invalid path: /… ('…' can't appear in a scrape's request path)` | The `path` contains whitespace, a control character, `?`, or `#`, which no scrape can reach. Rename it. |
 | `Consolidated agent rejected for non-consolidated path`     | A consolidated agent tried to join a path another agent owns non-consolidated. Make **all** agents for the path consolidated, or none. |
-| `Non-consolidated agent rejected for consolidated path`     | The reverse of the above — same fix.                                        |
+| `Non-consolidated agent rejected for consolidated path`     | A non-consolidated agent tried to join a consolidated path. Make **all** agents for the path consolidated, or none. |
 | `Agent identity '…' denied registration of path /…` (the agent logs `… is not authorized to register path /…`) | The path matches none of the `paths` patterns of the agent's [`proxy.auth` identity](security/index.md#per-agent-identities-and-path-authorization). Add a pattern that covers it, or rename the path. |
 | `Path /… is served by identity '…'; identity '…' cannot take it over` (or `join it`) | A live agent of another identity serves the path. The agent retries, and registers the path once that agent is gone. To move the path, stop the old agent; for both to serve it, give them the same identity and consolidated mode. |
 | `Path /… is served by agentId … (…), of another launch; agentId … takes it back once that agent leaves` (INFO) | Not a fault. Another agent took the path over, and this one, told so, is waiting to take it back; see [An agent is connected but serves no paths](#an-agent-is-connected-but-serves-no-paths). |
@@ -238,7 +239,7 @@ consolidation and identity conflicts, and a path another agent took over, which 
 leave; it doesn't retry the others while it stays connected.
 
 The proxy logs the first rejection of a path for an agent connection at WARN, and an identical repeat at
-DEBUG — an agent retries a rejection that can clear, and a lasting conflict would otherwise fill the log.
+DEBUG, since an agent retries a rejection that can clear, and a lasting conflict would otherwise fill the log.
 A multi-segment path is logged at ERROR, and a path the agent's identity may not register at WARN, each time, as the
 agent retries neither. To see every attempt, set `io.prometheus.proxy.ProxyPathManager` to DEBUG. The agent logs its
 own side of the same conflict, so its log shows whether it is still retrying.
@@ -269,13 +270,13 @@ taken-over path as registered on the displaced agent, which takes it back only w
 
 ## TLS Handshake Failures
 
-- **Untrusted certificate** — the side validating the cert needs the signing CA in its
+- **Untrusted certificate**: the side validating the certificate needs the CA that signed it in its
   `trustCertCollectionFilePath`.
-- **Hostname / SAN mismatch** — the cert's SAN must match the hostname the agent dials, or set
-  `tls.overrideAuthority` (the test fixtures use `foo.test.google.fr`).
-- **Mutual auth** — with mutual TLS the **agent** must also present `certChainFilePath` /
-  `privateKeyFilePath`, and the proxy must trust the client CA. A server-only config will be
-  rejected.
+- **Host name not in the certificate**: the certificate's SAN must match the host name the agent dials, or the agent
+  must set `tls.overrideAuthority` to a name it does carry, as the test fixtures set `foo.test.google.fr`.
+- **Mutual TLS**: the **agent** must also present a certificate and key, with `certChainFilePath` and
+  `privateKeyFilePath`, and the proxy must trust the CA that signed it. The proxy rejects an agent configured for
+  server-only TLS.
 - For HTTPS **scrape targets** signed by a private CA, point the agent at
   `--https_truststore` rather than disabling validation with `--trust_all_x509`.
 
@@ -366,9 +367,9 @@ the login form says it instead, and the page never loads.
 
 ## Still Stuck?
 
-- Cross-check metric meanings in [Monitoring](monitoring.md).
-- Confirm option names and resolution order in the [CLI Reference](cli-reference.md)
-  (precedence is CLI → env → config → defaults).
+- Check what each metric means in [Monitoring](monitoring.md).
+- Confirm an option's name in the [CLI Reference](cli-reference.md), and which setting wins: an option overrides an
+  environment variable, which overrides the config file, which overrides the built-in default.
 - File an issue at
   [github.com/pambrose/prometheus-proxy/issues](https://github.com/pambrose/prometheus-proxy/issues)
-  with the relevant proxy/agent logs and the direct `curl -i` output.
+  with the proxy's and the agent's logs and the direct `curl -i` output.

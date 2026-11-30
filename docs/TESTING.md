@@ -1377,6 +1377,12 @@ These support helpers also live here (not test classes themselves):
   past the host's firewall. The docs' `docker run` commands may publish the scrape and agents' ports on every interface, as
   the Quick Start and the Production Setup do for a Prometheus or an agent on another host. The cloud-proxy example,
   which publishes the agents' port with a token and TLS, isn't read
+- **DocsTabLabelsTest** — every tab label on the docs site's pages (`=== "…"`) is one the spec lists, since the site
+  links tab sets across pages by their labels' text (`content.tabs.link`): a variant of a listed label, by case or
+  punctuation (`Config File`) or by name (`CLI`, `Environment Variables`), or one qualifying it (`CLI (Mutual Auth)`),
+  fails with the label to use, naming the page and line, and so does a label the spec doesn't list; and a tab set
+  gives `Gradle (Kotlin DSL)` before `Maven`, and `Kotlin` before `Java`. It groups the tabs into sets as
+  pymdownx.tabbed does, which a fixture checks
 - **HomebrewFormulaTest** — every line of the Homebrew formulae in `etc/homebrew`, with the version and checksum
   `make homebrew-formulae` fills in, fits within 118 characters, the limit of the `brew style` check the tap's CI runs
   and this repository's 120 doesn't hold a formula to

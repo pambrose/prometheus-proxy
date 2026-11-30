@@ -4,11 +4,47 @@ icon: lucide/layout-dashboard
 
 # Proxy Dashboard
 
-A dashboard for answering the question this system raises most often: **why isn't this target scraping?**
+The proxy's dashboard answers the question this system raises most often: **why isn't this target scraping?** Without
+it, that answer lives in the logs of two different machines, or in a JSON debug servlet. The proxy already holds
+everything needed to answer it: which agents are connected, which paths they serve, and how recent scrapes went. The
+dashboard shows it on one page, live.
 
-Without it, that answer lives in the logs of two different machines, or in a JSON debug servlet. The
-proxy already holds everything needed to answer it — which agents are connected, which paths they back,
-and how recent scrapes actually went.
+<figure class="pp-shot-top" markdown="span">
+  ![The Paths view in the Basics Demo: nine paths, each beside its agent, identity, target URL, last scrape, and history](images/demo/layout-paths.webp#only-dark){ loading=lazy }
+  ![The Paths view in the Basics Demo: nine paths, each beside its agent, identity, target URL, last scrape, and history](images/demo/layout-paths-light.webp#only-light){ loading=lazy }
+  <figcaption>The Paths view in the Basics Demo</figcaption>
+</figure>
+
+To see it running, run `make up` in a clone's
+[`demos/basics`](https://github.com/pambrose/prometheus-proxy/tree/master/demos/basics): it starts the dashboard with
+three agents, a set of simulated services, Prometheus, and Grafana, all on one machine, and `make down` removes the
+demo. The [Basics Demo](basics-demo.md) page walks through a failing target, paths discovered at runtime, and an
+evicted agent, with screenshots of each.
+
+## Four Views { #four-layouts }
+
+The tabs in the top bar switch between four views, each a URL you can bookmark or share. The Left and Right arrow keys
+open the view before or after the current one, except while you're typing in the search.
+
+| View | Answers |
+|---|---|
+| [**Agents**](#the-agents-layout)<br>`/dashboard` | "what is this agent doing?" |
+| [**Paths**](#the-paths-layout)<br>`/dashboard/paths` | "why isn't this target scraping?" |
+| [**Activity**](#the-activity-layout)<br>`/dashboard/activity` | "what just happened?" |
+| [**Settings**](#the-settings-layout)<br>`/dashboard/settings` | "how is this proxy set up?" |
+
+Start from **Paths** when Prometheus reports a target failing: that view is organized the way the alert is. Use
+**Agents** when you already know which agent you care about. Use **Activity** when an agent's paths never appeared, or
+the agent never did: what the proxy refused is in no other view, since nothing was added. Use **Settings** to check
+what the proxy is running with.
+
+This dashboard shows agents once they connect. For an agent that can't, or a path the proxy refused, turn on the
+agent's own [dashboard](agent-dashboard.md), which shows its connection and each path from the agent's side.
+
+Every view shows times in your browser's time zone, as Grafana does, whatever zone the proxy runs in, so a failed
+scrape here and the spike it caused in a Grafana panel read the same clock. Hover over a time for its date and zone.
+
+## Enabling It
 
 !!! warning "Off by default, and open until you set a password"
 
@@ -21,20 +57,6 @@ and how recent scrapes actually went.
     It listens on all interfaces by default, and without a login the proxy logs a warning at startup when it does. Set
     `proxy.dashboard.host` (or `--dashboard_host`) to `127.0.0.1` to keep it on the proxy host. Before anyone else
     reaches it, read [Exposing the Proxy Dashboard](dashboard-exposure.md).
-
-!!! tip "The agent's side"
-
-    This dashboard shows agents once they connect. For an agent that can't, or a path the proxy refused, turn on the
-    agent's own [dashboard](agent-dashboard.md), which shows its connection and each path from the agent's side.
-
-!!! tip "See it running"
-
-    The repository's [`demos/basics`](https://github.com/pambrose/prometheus-proxy/tree/master/demos/basics)
-    runs the dashboard with three agents, a set of simulated services, Prometheus, and Grafana, all on one machine:
-    `make up` in a clone's `demos/basics` starts it, and `make down` removes it. The [Basics Demo](basics-demo.md) page
-    walks through a failing target, paths discovered at runtime, and an evicted agent, with screenshots of each.
-
-## Enabling It
 
 === "Config file"
 
@@ -82,12 +104,6 @@ a right login, the page it asked for. The username is `admin` unless you set ano
   <figcaption>The login page, once a password is set</figcaption>
 </figure>
 
-=== "Environment"
-
-    ```bash
-    DASHBOARD_ENABLED=true DASHBOARD_PASSWORD='<a long password>' java -jar prometheus-proxy.jar
-    ```
-
 === "Config file"
 
     ```hocon
@@ -100,32 +116,46 @@ a right login, the page it asked for. The username is `admin` unless you set ano
     }
     ```
 
+=== "Environment"
+
+    ```bash
+    DASHBOARD_ENABLED=true DASHBOARD_PASSWORD='<a long password>' java -jar prometheus-proxy.jar
+    ```
+
 The username and password have no command-line flags, since a command line shows in `ps`. Set the password from the
 environment, or from a Secret on a platform that has them, rather than in a config file others can read.
 
-A login starts a session, which the browser keeps in a cookie. It ends after 24 hours without a request, 7 days after
-the login, or with **Log out**, the exit icon at the end of the top bar. The proxy keeps sessions in memory, so a
-restart signs everyone out; a page left open then goes to the login page by itself. The cookie is:
-
-- `HttpOnly` and `SameSite=Lax`;
-- named for the dashboard's port, so two proxies on one host keep their own;
-- set at the dashboard's path, and at `/screens` too while the proxy serves the [screens page](screens-page.md#screens);
-- `Secure` when the browser reached the dashboard over `https`, as through a reverse proxy.
-
-Signing in from a link into the screens page returns to it, with the screen and view the link named. A browser already
-signed in, as from another tab, that opens the login page goes straight on to the page it was for. With a login set,
-the dashboard tells the browser to keep none of its pages (`Cache-Control: no-store`), so a page behind the login isn't
-kept to be shown again after Log out.
-
-A script sends the login with each request as HTTP Basic Auth instead, and needs no session. A browser can't: it always
-gets the login page, even with a Basic login it saved for the dashboard's address earlier, so Log out signs it out. The
-dashboard tells a browser by the headers a script doesn't send: a page navigation's `Accept: text/html` or
-`Upgrade-Insecure-Requests`, an `Origin` or a `Referer`, or `Sec-Fetch-Mode`, which a browser sends only over `https`
-or to `localhost`. So a script that sends one of those gets the login page, or a 401, as a browser does.
+A login in a browser starts a session, which ends after 24 hours without a request, 7 days after the login, or with
+**Log out**, the exit icon at the end of the top bar. A script sends the login with each request as HTTP Basic Auth
+instead, and needs no session:
 
 ```bash
 curl -u admin:'<the password>' http://proxy-host:8094/dashboard/paths
 ```
+
+??? info "How sessions, the cookie, and Basic Auth work"
+
+    The browser keeps its session in a cookie. The proxy keeps sessions in memory, so a restart signs everyone out. A
+    page left open when its session ends goes to the login page by itself: at once after Log out in another tab, within
+    one refresh interval (`proxy.dashboard.refreshIntervalSecs`, 2 seconds by default) after the session expires, and
+    once the proxy is back after a restart. The cookie is:
+
+    - `HttpOnly` and `SameSite=Lax`;
+    - named for the dashboard's port, so two proxies on one host keep their own;
+    - set at the dashboard's path, and at `/screens` too while the proxy serves the
+      [screens page](screens-page.md#screens);
+    - `Secure` when the browser reached the dashboard over `https`, as through a reverse proxy.
+
+    Signing in from a link into the screens page returns to it, with the screen and view the link named. A browser
+    already signed in, as from another tab, that opens the login page goes straight on to the page it was for. With a
+    login set, the dashboard tells the browser to keep none of its pages (`Cache-Control: no-store`), so a page behind
+    the login isn't kept to be shown again after Log out.
+
+    A browser can't use Basic Auth: it always gets the login page, even with a Basic login it saved for the dashboard's
+    address earlier, so Log out signs it out. The dashboard tells a browser by the headers a script doesn't send: a
+    page navigation's `Accept: text/html` or `Upgrade-Insecure-Requests`, an `Origin` or a `Referer`, or
+    `Sec-Fetch-Mode`, which a browser sends only over `https` or to `localhost`. So a script that sends one of those
+    gets the login page, or a 401, as a browser does.
 
 After 10 wrong logins from one address within a minute, or 100 from all of them together, the dashboard refuses every
 login from that address, or from any, with a 429, the right password included. It refuses them until the oldest of
@@ -133,10 +163,6 @@ those wrong logins is a minute old, so a guesser can't try passwords in parallel
 comes from the proxy's address, so the first limit is everyone's, and during an attack the real users wait out the
 minute too. List the reverse proxy in `proxy.dashboard.trustedProxies` to fix that; see
 [Client Addresses](dashboard-exposure.md#client-addresses).
-
-A page left open when its session ends goes to the login page: at once after Log out in another tab, within one
-refresh interval (`proxy.dashboard.refreshIntervalSecs`, 2 seconds by default) after the session expires, and once the
-proxy is back after a restart.
 
 The proxy logs the username and that a password is set, never the password. It logs a wrong login at WARN, with the
 [client's address](dashboard-exposure.md#client-addresses), at most once a minute for each address, and logs reaching
@@ -150,29 +176,9 @@ password), or a control character in either, such as the trailing newline of a p
     TLS (list its public origin in `allowedOrigins`; see [Exposure](dashboard-exposure.md#exposure)), an SSH tunnel, or
     `kubectl port-forward`. A login doesn't make the port safe to expose publicly.
 
-## Four Layouts
-
-The tabs in the top bar switch between them, and each is a real URL you can bookmark or share. The Left and Right
-arrow keys open the view before or after the current one, except while you're typing in the search.
-
-| | Answers | Shape |
-|---|---|---|
-| **Agents** (`/dashboard`) | "what is this agent doing?" | agent list, drill into one |
-| **Paths** (`/dashboard/paths`) | "why isn't this target scraping?" | one flat row per path |
-| **Activity** (`/dashboard/activity`) | "what just happened?" | one row per event, newest first |
-| **Settings** (`/dashboard/settings`) | "how is this proxy set up?" | its settings, in groups |
-
-Start from **Paths** when Prometheus reports a target failing — that is the view organized the way the
-alert is. Use **Agents** when you already know which agent you care about. Use **Activity** when an agent's paths
-never appeared, or the agent never did: what the proxy refused is in no other view, since nothing was added. Use
-**Settings** to check what the proxy is running with.
-
-Every layout shows times in your browser's time zone, as Grafana does, whatever zone the proxy runs in, so a failed
-scrape here and the spike it caused in a Grafana panel read the same clock. Hover over a time for its date and zone.
-
 ## The Status Bar
 
-The bar across the top appears in every layout. It starts with the logo and which proxy the page is: its host's name
+The bar across the top appears in every view. It starts with the logo and which proxy the page is: its host's name
 and the port Prometheus scrapes, as `Proxy: proxy:8080`, so the dashboards of several proxies are told apart at a
 glance. After the tabs it shows the connection's **live** indicator, the current **agents** and **paths** counts, how
 many paths are **failing** (their last scrape failed) or **departed** (their agent has gone) when there are any, and two
@@ -228,12 +234,12 @@ The `/800` is the **unhealthy threshold** (`proxy.internal.scrapeRequestMapUnhea
 it, both turn amber — a backpressure signal that requests are not draining: agents stuck or slow,
 or a leak. Green and near `0` is the healthy resting state.
 
-## The Agents Layout
+## The Agents View { #the-agents-layout }
 
 <figure markdown="span">
-  ![The Agents layout in the Basics Demo, with agent-east selected](images/demo/layout-agents.webp#only-dark){ loading=lazy }
-  ![The Agents layout in the Basics Demo, with agent-east selected](images/demo/layout-agents-light.webp#only-light){ loading=lazy }
-  <figcaption>The Agents layout in the Basics Demo, with agent-east selected</figcaption>
+  ![The Agents view in the Basics Demo, with agent-east selected](images/demo/layout-agents.webp#only-dark){ loading=lazy }
+  ![The Agents view in the Basics Demo, with agent-east selected](images/demo/layout-agents-light.webp#only-light){ loading=lazy }
+  <figcaption>The Agents view in the Basics Demo, with agent-east selected</figcaption>
 </figure>
 
 Agents are listed on the left. Selecting one shows, on the right:
@@ -253,22 +259,17 @@ The remote address is the `host:port` the agent's connection came from, without 
 transport filter disabled, as behind an nginx reverse proxy, it reads `Unknown`: the connection there comes from the
 reverse proxy, not the agent. Before 4.3.0 it read `Unknown` for every agent.
 
-Selection lives in the URL, so a view of one agent is a link you can bookmark or share.
+Selection lives in the URL, so one agent's panel is a link you can bookmark or share.
 
 The page updates **live over a WebSocket** — an agent connecting, disconnecting, or registering a path
 appears without a refresh. If the agent you are looking at disconnects, the panel says so explicitly,
 naming the agent as the other views do, rather than silently freezing on stale data. (The top-bar **live**
 indicator that reflects the connection itself is described under [The status bar](#the-status-bar).)
 
-## The Paths Layout
+## The Paths View { #the-paths-layout }
 
-<figure markdown="span">
-  ![The Paths layout in the Basics Demo](images/demo/layout-paths.webp#only-dark){ loading=lazy }
-  ![The Paths layout in the Basics Demo](images/demo/layout-paths-light.webp#only-light){ loading=lazy }
-  <figcaption>The Paths layout in the Basics Demo</figcaption>
-</figure>
-
-Every path on one row, with the endpoint behind it and how its last scrape went:
+Every path on one row, as in the [screenshot at the top of this page](#proxy-dashboard), with the endpoint behind it and
+how its last scrape went:
 
 | | |
 |---|---|
@@ -400,11 +401,11 @@ with no prefix a link can query `up{path="/{path}"}`, written into the URL as
 
 A path whose agent disconnected **stays on this screen**, marked `gone`, still naming the agent that was
 serving it, the identity it was registered as, and the target URL that agent scraped, with its copy button.
-This is the layout's main reason to exist.
+This is the view's main reason to exist.
 
-The proxy deletes a path the moment its last agent departs, so the Agents layout cannot show it — a
+The proxy deletes a path the moment its last agent departs, so the Agents view cannot show it — a
 target that *stopped* working simply disappears from that view, at exactly the moment you are looking
-for it. The Paths layout keeps those rows from what the proxy recorded as each path left, and from its
+for it. The Paths view keeps those rows from what the proxy recorded as each path left, and from its
 scrape history, both of which outlive the agent. A path whose agent left before Prometheus ever scraped it
 still gets its row, with an en dash for its scrape columns. Otherwise the row keeps its History column, so
 you can see whether the target was failing before its agent went. The search finds a gone path by its
@@ -417,12 +418,12 @@ across all paths, which on a proxy with a hundred paths scraped every 15 seconds
 At most 1,000 gone paths are kept, the one seen least recently dropped first, and none survives a proxy restart.
 It is a recent-past view, not an audit log.
 
-## The Activity Layout
+## The Activity View { #the-activity-layout }
 
 <figure markdown="span">
-  ![The Activity layout in the Basics Demo, searched for one agent, with a path the proxy refused](images/demo/layout-activity.webp#only-dark){ loading=lazy }
-  ![The Activity layout in the Basics Demo, searched for one agent, with a path the proxy refused](images/demo/layout-activity-light.webp#only-light){ loading=lazy }
-  <figcaption>The Activity layout in the Basics Demo, searched for one agent, with a path the proxy refused</figcaption>
+  ![The Activity view in the Basics Demo, searched for one agent, with a path the proxy refused](images/demo/layout-activity.webp#only-dark){ loading=lazy }
+  ![The Activity view in the Basics Demo, searched for one agent, with a path the proxy refused](images/demo/layout-activity-light.webp#only-light){ loading=lazy }
+  <figcaption>The Activity view in the Basics Demo, searched for one agent, with a path the proxy refused</figcaption>
 </figure>
 
 What the proxy did with its agents and their paths, newest first:
@@ -440,7 +441,7 @@ What the proxy did with its agents and their paths, newest first:
 | `bad token` | a call came with no agent token or an unknown one, naming the host it came from |
 
 The last three, and `evicted`, are what **Problems only** keeps, marked in red; a take-over is marked in amber. The
-search works as on the Paths layout, matching the event, agent, identity, paths, and detail, and goes into the URL the
+search works as on the Paths view, matching the event, agent, identity, paths, and detail, and goes into the URL the
 same way, and **Column guide** explains this table's columns as it does the Paths table's.
 
 A burst of like events from one agent within five seconds is one row, counted (`registered ×40`) and naming its first
@@ -455,12 +456,12 @@ changed, or your search has, so a row you are reading or selecting isn't replace
 The feed keeps the last `activityLogSize` rows (default 500), in memory only, so a restart empties it. It is a view of
 the recent past, for finding out why something didn't appear, not an audit log; the proxy's log has every event.
 
-## The Settings Layout
+## The Settings View { #the-settings-layout }
 
 <figure markdown="span">
-  ![The Settings layout in the Basics Demo](images/demo/layout-settings.webp#only-dark){ loading=lazy }
-  ![The Settings layout in the Basics Demo](images/demo/layout-settings-light.webp#only-light){ loading=lazy }
-  <figcaption>The Settings layout in the Basics Demo</figcaption>
+  ![The Settings view in the Basics Demo](images/demo/layout-settings.webp#only-dark){ loading=lazy }
+  ![The Settings view in the Basics Demo](images/demo/layout-settings-light.webp#only-light){ loading=lazy }
+  <figcaption>The Settings view in the Basics Demo</figcaption>
 </figure>
 
 Every setting the proxy resolved from its flags, environment variables, config file, and defaults, so you can check

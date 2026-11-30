@@ -141,7 +141,7 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 
 ## The Dashboard
 
-The proxy's dashboard has four layouts: one organized by agent, one by path, one of what has happened, newest first,
+The proxy's dashboard has four views: one organized by agent, one by path, one of what has happened, newest first,
 and one of its settings. Select any screenshot on this page to see it full size.
 
 <figure markdown="span">

@@ -265,14 +265,14 @@ class CliReferenceTest : StringSpec() {
   // "## Agent Options".
   private fun cliReferenceRows(text: String): List<Row> =
     sections(text).flatMap { (role, section) ->
-      tableRows(section).filter { (_, header) -> "Property" in header }.map { (cells, header) ->
+      tableRows(section).filter { (_, header) -> "Setting" in header }.map { (cells, header) ->
         val first = cells.first()
         Row(
           role = role,
           options = optionsIn(first),
           variable = variableIn(first),
           anchor = SPAN_ID.find(first)?.groupValues?.get(1),
-          key = CODE.find(cells[header.indexOf("Property")])?.groupValues?.get(1),
+          key = CODE.find(cells[header.indexOf("Setting")])?.groupValues?.get(1),
           default = cells[header.indexOf("Default")],
         )
       }

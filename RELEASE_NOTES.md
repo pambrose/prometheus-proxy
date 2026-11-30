@@ -361,6 +361,15 @@ the agent's own gRPC connection, so an agent behind a firewall needs no port ope
   come back, a Helm path, and ways to confirm the team's agents are in without the dashboard.
 - **The docs read better on a phone.** Reference tables, such as the configuration pages' settings and the CLI
   Reference's options, stack each row instead of scrolling sideways.
+- **A new page for upgrading the proxy and its agents.** Upgrading the Proxy and Agents covers which versions work
+  together, what to upgrade first, what a restart interrupts, the steps and the logs to expect for each install method,
+  how to go back, and what each release changes for a standalone deployment.
+- **The Quick Start ends in the dashboard.** An optional last step turns the proxy's dashboard on, kept local, and shows
+  your path in its Paths view.
+- **Tabs keep your choice from page to page.** Every page labels its tabs the same way, Config file, Command line,
+  Environment, and Helm, with Gradle before Maven, so picking one carries across the site.
+- **Every section of the navigation opens an overview page,** the Demos section lists all seven demos, and the dashboard
+  pages are grouped under Operate.
 
 ## 4.7.0
 
