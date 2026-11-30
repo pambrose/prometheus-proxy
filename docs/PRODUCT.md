@@ -161,7 +161,7 @@ lives relative to the docs site.
 
 **Real and usable:**
 
-- **Repo signals only** — GitHub releases (v4.7.0, released 2026-11-24), Docker Hub pull counts for
+- **Repo signals only** — GitHub releases (v4.8.0, released 2026-11-30), Docker Hub pull counts for
   both images, Maven Central presence, Apache 2.0 license, CI / Codecov / Codacy badges. All
   independently verifiable.
 - **Working configuration and demonstration** — the config examples under `examples/`, the reference
