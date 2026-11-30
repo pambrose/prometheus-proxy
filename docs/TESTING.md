@@ -990,8 +990,12 @@ Three support helpers also live here (not test classes themselves):
   stands in for, with no proxy or agent: with framing refused (`framingEnabled = false`), every response refusing it
   once (`frame-ancestors 'none'` and `X-Frame-Options: DENY`), a page, a fragment, an action, an asset, a brand mark
   beside its own `sandbox` policy, the root's redirect, `/session`, a foreign Origin's and a foreign Host's 403, a 404,
-  and a 500 included; without a login, no `Cache-Control` on a page, and the assets' year-long one; with a login,
-  `no-store` once on every response but the assets, the login page, a 303 to it, a 401, a 404, and a 500 included; and
+  and a 500 included; without a login, no `Cache-Control` on a page, and the assets' year-long one, `immutable`; with a
+  login, `no-store` once on every response but the assets, the login page, a 303 to it, a 401, a 404, and a 500
+  included, and the assets' year, the scripts' served gzipped to the session too; every versioned asset, htmx, its
+  WebSocket extension, each script, and a brand mark, kept for good, its bytes to a client that takes no gzip, and
+  gzipped, gunzipping to them exactly, to one that does, each with `Vary: Accept-Encoding`, and htmx's bytes, compressed
+  by no one, to a client that takes deflate alone, refuses gzip, or asks for `identity`; and
   an `Origin`, then a `Host`, of `ESC[2J` and 5,000 characters more, sent twice from one address over a raw socket,
   since the HTTP client refuses a control character, refused with 403 and logged at INFO and then DEBUG, the escape
   written out and the line under 400 characters; framed by its own origin only (`Framing.SAME_ORIGIN`, framing off with
@@ -1028,9 +1032,10 @@ Three support helpers also live here (not test classes themselves):
   which a request restarts, and a check that isn't a request doesn't; 7 days after it began however recently used;
   ended by removal, which says whether there was one; the least recently used dropped past the cap, a check that isn't
   a request leaving a session's place in line; and an expired one forgotten
-- **DashboardAssetsTest** (`dashboard/`) — the dashboards' scripts: each of `FILES` loads from the classpath, the
-  version is a 12-character hash prefix that changes with any script's bytes, moved across a file boundary too, an
-  unknown script has no bytes and no url, a missing one fails the load naming it, a url sits under the base or at the
+- **DashboardAssetsTest** (`dashboard/`) — the dashboards' scripts: each of `FILES` loads from the classpath, gzipped
+  as it loads, smaller and gunzipping to its bytes, as `load` gzips any script, the version is a 12-character hash
+  prefix that changes with any script's bytes, moved across a file boundary too, an unknown script has no bytes and no
+  url, a missing one fails the load naming it, a url sits under the base or at the
   root, `bar.js` guards a second run and owns the theme button's click, and a page's tags (`pageScripts`) are
   `bar.js`'s, with no config, then its own, with its config as JSON that parses back exactly
 - **DashboardScriptContractTest** (`dashboard/`) — the Kotlin constants each dashboard script spells as a literal, a
@@ -1108,6 +1113,11 @@ Three support helpers also live here (not test classes themselves):
 - **SnapshotCacheTest** (`dashboard/`) — the snapshot cache a dashboard's pages and sessions render from: one collect
   per refresh interval however many reads, a fresh collect for the push loop's tick that the reads after it share,
   shared by concurrent reads, and none reused across a change, even one landing mid-collect
+- **StaticAssetTest** (`dashboard/`) — a versioned asset (`StaticAsset`): its bytes kept, and their gzip made once, as
+  it's made, smaller and gunzipping to them, an empty one's too; and which `Accept-Encoding` headers allow gzip, as
+  Ktor's Compression plugin reads them: gzip's own quality, in any case, or else the wildcard's, above zero, none for
+  no header, `identity`, deflate alone, or `x-gzip`, gzip named outright overriding the wildcard both ways, and a
+  quality outside 0 to 1 read as 1
 - **TeardownTest** — the steps the proxy and the agent release what they hold with, as they stop and when their
   startup fails (`Teardown.kt`): `runEachOrThrow` runs every step, even after one that throws, and throws the first
   failure with the rest suppressed; `startOrRelease` runs every release step only when the start fails, and throws the
@@ -1158,10 +1168,14 @@ These support helpers also live here (not test classes themselves):
   `IllegalArgumentException` that rejected it as its cause
 - **SettingsTestSupport** (`dashboard/`) — lookups into a Settings view's groups (`group`, `value`) and all of its text
   (`text`), to search for a secret, shared by `CommonSettingsTest`, `ProxySettingsTest`, and `AgentSettingsTest`
-- **ScriptTestSupport** (`dashboard/`) — a dashboard script's text (`scriptText`) and a function's body in it
-  (`functionBody`), and the script tags a page renders, read back from its markup: each file's URL and its
-  `data-config`, parsed (`scriptTags`, `scriptSrcs`), and the inline scripts (`inlineScripts`); shared by the script
-  specs, the page specs, and the harness specs that fetch the scripts
+- **ScriptTestSupport** (`dashboard/`) — a dashboard script's bytes and text (`scriptBytes`, `scriptText`) and a
+  function's body in it (`functionBody`), and the script tags a page renders, read back from its markup: each file's
+  URL and its `data-config`, parsed (`scriptTags`, `scriptSrcs`), and the inline scripts (`inlineScripts`); and the
+  checks of what a dashboard serves at a versioned URL: `shouldServeAsset`, an asset's bytes as its type, kept for good
+  (`YEAR_CACHED`, `max-age=31536000, public, immutable`), plain to a request that takes no gzip and gzipped to one that
+  does (`gunzip`), each with `Vary: Accept-Encoding`, and `shouldServePageScripts`, which checks a page's scripts are
+  the files it should load, in order, each served so, to the session when the page has one, and a 401 without it;
+  shared by the script specs, the page specs, `DashboardResponsesTest`, and the harness specs that fetch the scripts
 - **EmbeddedTestServer** — `EmbeddedServer.startAndAwaitReady()`, which starts a Ktor server with `wait = false`
   and polls with real HTTP probes until it serves several consecutive clean replies before returning the port
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted,
@@ -1373,7 +1387,8 @@ mechanism that the standard suite cannot reach:
   every path pending, the target's password kept off the page, and its WebSocket pushing the status bar at once and then
   the regions each view asks for; connected, one path registered and one refused, with the proxy's reason, the detail
   pane as a page and as htmx's fragment, the page's scripts, `bar.js` then `dashboard.js`, each its file as JavaScript
-  from the URL the page names, the connection's endpoint, connects, and token, and the root's redirect; a
+  from the URL the page names, kept for good and gzipped to a client that allows it (`shouldServePageScripts`), the
+  connection's endpoint, connects, and token, and the root's redirect; a
   scrape through the proxy in the path's strip and Recent scrapes, and Scrape now fetching the target from the agent
   through the path's filter, recorded nowhere, framing allowed (the default), refused without the page's header or for a
   path the agent doesn't know, saying why, and working with the proxy down, logged with the client's address from
@@ -1471,9 +1486,10 @@ mechanism that the standard suite cannot reach:
   `WWW-Authenticate`; the login page, not cached or framed; a wrong login answered with the alert, and one WARN for two,
   never naming the username; a right one setting the session cookie (`HttpOnly`, `SameSite=Lax`, the base's `Path`, 7
   days, `Secure` from an https origin) and returning to `next`, never off-site; the dashboard, not cached or framed, its
-  scripts, `bar.js` then `dashboard.js` from the URLs the page names (each its file as JavaScript, kept for a year, and
-  a 401 without the session), its WebSocket, and `/session` working with the cookie; Log out ending the session; a
-  foreign origin refused on the login and Log out forms; an oversized or chunked login body refused; Basic Auth for
+  scripts, `bar.js` then `dashboard.js` from the URLs the page names (each its file as JavaScript, kept for good,
+  gzipped to a client that allows it, and a 401 without the session, as `shouldServePageScripts` checks), its
+  WebSocket, and `/session` working with the cookie; Log out ending the session; a foreign origin refused on the login
+  and Log out forms; an oversized or chunked login body refused; Basic Auth for
   scripts; past 10 wrong logins from one address, every login from it refused with a 429 and `Retry-After`, the right
   one included, from the form or as Basic Auth; behind a trusted reverse proxy (`trustedProxies`), a limit and a WARN
   for each client X-Forwarded-For names, its rightmost entry, and a refused Origin noticed at INFO once for each client;
@@ -1484,8 +1500,9 @@ mechanism that the standard suite cannot reach:
   `proxy_dashboard_logins_total` by outcome, a script's right Basic Auth not counted as a sign-in
 - **ProxyRelayPagesTest** — a relayed agent's dashboard on a real proxy, with a real agent connected in-process
   (`proxy.dashboard.agentScreens` on): its Paths page at its launch, waiting for the agent's state while no page of it
-  is open, its scripts served from the proxy's dashboard at the URLs it names, its other views and a selected path's
-  page, and a 404 for a launch the proxy doesn't hold or one outside the launch ID's pattern; a row click's detail pane,
+  is open, its scripts served from the proxy's dashboard at the URLs it names (`shouldServePageScripts`), its other
+  views and a selected path's page, and a 404 for a launch the proxy doesn't hold or one outside the launch ID's
+  pattern; a row click's detail pane,
   a 204 before any state; its page's socket getting the agent's frames once it says what it shows, its opening having
   the agent send its state and its closing letting the proxy drop it, and a socket for an unknown launch told the agent
   is gone; a socket open before its agent registers, as after the proxy restarts, getting the agent's state without a
@@ -1498,7 +1515,8 @@ mechanism that the standard suite cannot reach:
   with screens listed and a login, the root a 302 to `/screens` before any login; with screens, a page of its own with
   the proxy's tab first and no socket, and the dashboard's bar linking to it; behind the login, a 303 to the login page
   with `/screens` as `next`, and signing in returning there with the session cookie at `/dashboard` and `/screens`,
-  the page's two scripts, `bar.js` and `screens.js`, a 200 with the JS type for the session and a 401 without it;
+  the page's two scripts, `bar.js` and `screens.js`, served to the session as `shouldServePageScripts` checks and a 401
+  without it;
   with `framingEnabled = false`, the dashboard and the page framed only by their own origin, and with no screens, by none;
   with `agentScreens` alone, the page served, the root a 302 to it, its framing same-origin, and its agent list empty
   and `no-store` (a 404 with agent screens off); a connected agent named in the list and on the page, the list a 401

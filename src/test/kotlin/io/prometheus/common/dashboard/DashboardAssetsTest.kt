@@ -22,6 +22,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.inspectors.forAll
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -33,12 +34,26 @@ import kotlinx.html.stream.createHTML
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** [DashboardAssets]: the scripts load from the classpath, and their version and URLs follow their bytes. */
+/**
+ * [DashboardAssets]: the scripts load from the classpath, gzipped as they load, and their version and URLs follow their
+ * bytes.
+ */
 class DashboardAssetsTest : StringSpec() {
   init {
     "every script should load from the classpath" {
       DashboardAssets.FILES shouldBe listOf("bar.js", "screens.js", "dashboard.js")
-      DashboardAssets.FILES.forAll { DashboardAssets.bytes(it).shouldNotBeNull().size shouldBeGreaterThan 0 }
+      DashboardAssets.FILES.forAll { DashboardAssets.asset(it).shouldNotBeNull().bytes.size shouldBeGreaterThan 0 }
+    }
+
+    // Once, as each loads, never per request: a request loop on a port with no login must not cost a compression.
+    "every script should be gzipped as it loads, smaller and unzipping to its bytes" {
+      DashboardAssets.FILES.forAll { file ->
+        val asset = DashboardAssets.asset(file).shouldNotBeNull()
+        gunzip(asset.gzipped).toList() shouldBe asset.bytes.toList()
+        asset.gzipped.size shouldBeLessThan asset.bytes.size
+      }
+      val loaded = DashboardAssets.load(listOf("a.js")) { "x".repeat(1_000).toByteArray() }.getValue("a.js")
+      gunzip(loaded.gzipped).toList() shouldBe loaded.bytes.toList()
     }
 
     "the version should be the hash's prefix, and change with any script's bytes" {
@@ -54,7 +69,7 @@ class DashboardAssetsTest : StringSpec() {
     }
 
     "an unknown script should have no bytes, and a url for one should fail" {
-      DashboardAssets.bytes("nope.js").shouldBeNull()
+      DashboardAssets.asset("nope.js").shouldBeNull()
       shouldThrow<IllegalArgumentException> { DashboardAssets.url("/dashboard", "nope.js") }
     }
 

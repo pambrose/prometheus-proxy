@@ -55,12 +55,11 @@ import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts.RELAY_PAGES_DASHBOARD_PORT
 import io.prometheus.common.TestPorts.RELAY_PAGES_HTTP_PORT
-import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADER
 import io.prometheus.common.dashboard.LoginHtml
-import io.prometheus.common.dashboard.scriptSrcs
+import io.prometheus.common.dashboard.shouldServePageScripts
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
@@ -133,13 +132,7 @@ class ProxyRelayPagesTest : StringSpec() {
             // No page of it was open, so the proxy holds none of its state until this page's socket asks.
             this shouldContain "Waiting for the agent's state…"
             // Its scripts at the proxy's dashboard, which serves them, not under the agent's pages, which don't.
-            scriptSrcs(this) shouldBe listOf("bar.js", "dashboard.js").map { DashboardAssets.url("/dashboard", it) }
-            scriptSrcs(this).forEach { src ->
-              client.get("$base$src").apply {
-                status shouldBe HttpStatusCode.OK
-                headers[HttpHeaders.ContentType] shouldBe "application/javascript; charset=UTF-8"
-              }
-            }
+            client.shouldServePageScripts(base, this, listOf("bar.js", "dashboard.js"))
           }
         }
         client.page("${pagePath(launch)}/connection").status shouldBe HttpStatusCode.OK
@@ -265,19 +258,14 @@ class ProxyRelayPagesTest : StringSpec() {
         refusedHandshake(client, launch) shouldContain "401"
 
         val token = logIn(client)
-        val scripts =
+        val markup =
           client.page(pagePath(launch), token).run {
             status shouldBe HttpStatusCode.OK
             // Log out, at the proxy's dashboard, which the session belongs to.
-            bodyAsText() shouldContain """action="/dashboard/logout""""
-            scriptSrcs(bodyAsText())
+            bodyAsText().also { it shouldContain """action="/dashboard/logout"""" }
           }
         // Its scripts, behind the login as the page is, which the session gets.
-        scripts shouldBe listOf("bar.js", "dashboard.js").map { DashboardAssets.url("/dashboard", it) }
-        scripts.forEach { src ->
-          client.get("$base$src") { session(token) }.status shouldBe HttpStatusCode.OK
-          client.get("$base$src").status shouldBe HttpStatusCode.Unauthorized
-        }
+        client.shouldServePageScripts(base, markup, listOf("bar.js", "dashboard.js"), session = { session(token) })
         client.get("$base${pagePath(launch)}/session") { session(token) }.status shouldBe HttpStatusCode.NoContent
         client.scrape(launch, token = token).status shouldBe HttpStatusCode.OK
       }

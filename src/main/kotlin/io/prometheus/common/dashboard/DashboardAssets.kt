@@ -22,9 +22,10 @@ import kotlinx.html.script
 import kotlinx.serialization.json.JsonObject
 
 /**
- * The dashboards' scripts, `.js` files on the classpath that the pages load as versioned assets. They are read once,
- * and [VERSION], the first 12 hex characters of the SHA-256 of their bytes in [FILES] order, names the URLs they are
- * served at ([DIR]), so a URL's content never changes and a browser may keep it for a year.
+ * The dashboards' scripts, `.js` files on the classpath that the pages load as versioned assets. They are read and
+ * gzipped once, when this object loads ([StaticAsset]), and [VERSION], the first 12 hex characters of the SHA-256 of
+ * their bytes in [FILES] order, names the URLs they are served at ([DIR]), so a URL's content never changes and a
+ * browser may keep it for a year without revalidating it (`immutable`).
  *
  * The members are declared in initialization order: each reads the ones before it.
  */
@@ -32,19 +33,19 @@ internal object DashboardAssets {
   /** The scripts, by file name, in the order [VERSION] hashes them. */
   val FILES: List<String> = listOf("bar.js", "screens.js", "dashboard.js")
 
-  private val loaded: Map<String, ByteArray> =
+  private val loaded: Map<String, StaticAsset> =
     load(FILES) { file ->
       DashboardAssets::class.java.classLoader.getResourceAsStream("$RESOURCE_DIR/$file")?.use { it.readBytes() }
     }
 
   /** What the scripts' URLs carry, so a changed script is a new URL. */
-  val VERSION: String = versionOf(FILES.map { it to loaded.getValue(it) })
+  val VERSION: String = versionOf(FILES.map { it to loaded.getValue(it).bytes })
 
   /** The path, under a dashboard's base, that serves [FILES]. */
   val DIR: String = "assets/app/$VERSION"
 
-  /** A script's bytes, or null for a name that isn't one of [FILES]. */
-  fun bytes(file: String): ByteArray? = loaded[file]
+  /** A script, its bytes and their gzip, or null for a name that isn't one of [FILES]. */
+  fun asset(file: String): StaticAsset? = loaded[file]
 
   /** The URL of [file] under [routeBase], which is empty for a dashboard mounted at the root. */
   fun url(
@@ -68,12 +69,14 @@ internal object DashboardAssets {
     return digest.digest().toHexString().take(VERSION_LENGTH)
   }
 
-  /** Each of [names] read with [read] once, failing naming one that [read] finds nothing for. */
+  /** Each of [names] read with [read] and gzipped, once, failing naming one that [read] finds nothing for. */
   internal fun load(
     names: List<String>,
     read: (String) -> ByteArray?,
-  ): Map<String, ByteArray> =
-    names.associateWith { name -> checkNotNull(read(name)) { "Dashboard script not on the classpath: $name" } }
+  ): Map<String, StaticAsset> =
+    names.associateWith { name ->
+      StaticAsset(checkNotNull(read(name)) { "Dashboard script not on the classpath: $name" })
+    }
 
   private const val RESOURCE_DIR = "io/prometheus/dashboard"
   private const val VERSION_LENGTH = 12

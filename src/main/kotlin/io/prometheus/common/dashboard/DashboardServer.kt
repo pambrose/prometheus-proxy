@@ -45,7 +45,6 @@ import io.ktor.server.request.receiveParameters
 import io.ktor.server.request.uri
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
-import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
@@ -68,6 +67,7 @@ import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.runCatchingNonFatal
 import io.prometheus.common.dashboard.LoginHtml.renderLogin
+import io.prometheus.common.dashboard.StaticAsset.Companion.respondAsset
 import io.prometheus.proxy.ProxyHttpConfig.configureKtorServer
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -269,8 +269,10 @@ internal interface DashboardSite<V : Any, S : Any> {
  *   HEAD asking whether the dashboard is up need no login. A refused Origin or Host, which needs no login, is logged
  *   cut and escaped, at INFO at most once a minute for each address. A client's address is its TCP peer's, or, from a
  *   reverse proxy listed in `trustedProxies`, the one its `X-Forwarded-For` gives (see [clientAddress]).
- * - **Assets.** htmx and its WebSocket extension, and the site's brand marks, from the classpath, under URLs that carry
- *   their WebJar's version, so a year-long cache can never run an old script against new markup.
+ * - **Assets.** htmx and its WebSocket extension, the dashboards' own scripts, and the site's brand marks, from the
+ *   classpath, under URLs that carry a version of their content, so a year-long cache, which a reload doesn't
+ *   revalidate (`immutable`), can never run an old script against new markup. Each is read and gzipped once, never
+ *   per request, and a client that allows gzip gets it gzipped (see [StaticAsset]).
  * - **Updates.** One shared push loop, not one per session. It wakes on one of the site's [DashboardSite.changes] or a
  *   timer tick, collects a single snapshot, and fans a frame out to every connected session. The tick is what keeps
  *   drifting values live: without it, an idle process would freeze its countdowns until the next change. Nothing in
@@ -699,9 +701,10 @@ internal class DashboardServer<V : Any, S : Any>(
         }
       },
     ) {
-      // Shares the proxy's own Ktor configuration: compression (htmx.min.js is ~37 KB), StatusPages so a failure
-      // returns a logged 500 rather than a bare one, and DefaultHeaders. Request logging is off -- a dashboard polling
-      // its own socket would drown the process's logs.
+      // Shares the proxy's own Ktor configuration: compression, for the pages (the assets are gzipped once, at load,
+      // and keep it off: see StaticAsset.respondAsset), StatusPages so a failure returns a logged 500 rather than a
+      // bare one, and DefaultHeaders. Request logging is off -- a dashboard polling its own socket would drown the
+      // process's logs.
       configureKtorServer(isLoggingEnabled = false)
       if (settings.framing != Framing.ANY)
         install(noFraming)
@@ -722,7 +725,8 @@ internal class DashboardServer<V : Any, S : Any>(
       install(CachingHeaders) {
         // The served asset URLs carry a version of their content (ASSET_DIR and ICON_DIR, their WebJars' versions;
         // DashboardAssets.DIR, a hash of the dashboards' own scripts), so a URL's content never changes and a year-long
-        // max-age is safe. An unversioned URL would let a browser keep running a cached htmx after an upgrade.
+        // max-age, immutable, is safe. An unversioned URL would let a browser keep running a cached htmx after an
+        // upgrade.
         options { _, outgoing -> caching(outgoing.contentType) }
       }
 
@@ -750,12 +754,12 @@ internal class DashboardServer<V : Any, S : Any>(
       get("/") { call.respondRedirect(site.home ?: basePath, permanent = false) }
   }
 
-  // A year for what ASSET_DIR, ICON_DIR, and DashboardAssets.DIR serve (see CachingHeaders above). With a login set,
-  // no-store for every other response, the login page's included, so a page behind the login isn't kept to be shown
-  // again after Log out, as from the browser's back button; without one, nothing.
+  // A year, immutable, for what ASSET_DIR, ICON_DIR, and DashboardAssets.DIR serve (see CachingHeaders above). With a
+  // login set, no-store for every other response, the login page's included, so a page behind the login isn't kept to
+  // be shown again after Log out, as from the browser's back button; without one, nothing.
   private fun caching(contentType: ContentType?): CachingOptions? =
     when {
-      CACHED_TYPES.any { contentType?.match(it) == true } -> CachingOptions(YEAR_LONG)
+      CACHED_TYPES.any { contentType?.match(it) == true } -> CachingOptions(ImmutableYear)
       loginEnabled -> CachingOptions(NO_STORE)
       else -> null
     }
@@ -793,40 +797,30 @@ internal class DashboardServer<V : Any, S : Any>(
   }
 
   // Explicit allowlists rather than staticResources: the WebJar layout embeds a version in the path, and an allowlist
-  // means there is no path-traversal surface and no dependence on how Ktor interprets a basePackage.
+  // means there is no path-traversal surface and no dependence on how Ktor interprets a basePackage. Each asset is
+  // gzipped already, for a client that allows it (respondAsset).
   private fun Route.assetRoutes() {
     get("$routeBase/$ASSET_DIR/{file}") {
-      call.respondAsset(assetBytes[call.parameters["file"]], ContentType.Application.JavaScript)
+      call.respondAsset(htmxAssets[call.parameters["file"]], ContentType.Application.JavaScript)
     }
 
     // The dashboards' own scripts, at their version, the same way (DashboardAssets).
     get("$routeBase/${DashboardAssets.DIR}/{file}") {
-      val bytes = call.parameters["file"]?.let(DashboardAssets::bytes)
-      call.respondAsset(bytes, ContentType.Application.JavaScript.withCharset(Charsets.UTF_8))
+      val asset = call.parameters["file"]?.let(DashboardAssets::asset)
+      call.respondAsset(asset, ContentType.Application.JavaScript.withCharset(Charsets.UTF_8))
     }
 
     // The site's brand marks, the same way. An SVG is a document that can run script, so one opened directly runs
     // sandboxed, with no access to the dashboard's origin, and a browser may not take it for another type; as a mask
     // image, a page's only use of one, neither header changes anything.
     get("$routeBase/$ICON_DIR/{file}") {
-      val bytes = iconBytes[call.parameters["file"]]
-      if (bytes != null) {
+      val asset = iconAssets[call.parameters["file"]]
+      if (asset != null) {
         call.response.header("X-Content-Type-Options", "nosniff")
         call.response.header(CONTENT_SECURITY_POLICY, "sandbox")
       }
-      call.respondAsset(bytes, ContentType.Image.SVG)
+      call.respondAsset(asset, ContentType.Image.SVG)
     }
-  }
-
-  // An allowlisted asset's [bytes] as [type], or a plain 404 for a name the allowlist lacks.
-  private suspend fun ApplicationCall.respondAsset(
-    bytes: ByteArray?,
-    type: ContentType,
-  ) {
-    if (bytes == null)
-      respondText("Not found", ContentType.Text.Plain, HttpStatusCode.NotFound)
-    else
-      respondBytes(bytes, type, HttpStatusCode.OK)
   }
 
   // The page's WebSocket, at the base and at each of the site's eventPaths: the frame for what it shows at once, and
@@ -1076,19 +1070,19 @@ internal class DashboardServer<V : Any, S : Any>(
   }
 
   /**
-   * The static assets, read from the classpath once.
+   * htmx and its WebSocket extension ([ASSETS]), read from the classpath and gzipped once, at the first request.
    *
-   * Read once rather than per request: the port may have no authentication, so a request loop would otherwise make
-   * the process inflate ~37 KB out of the JAR without bound.
+   * Once rather than per request: the port may have no authentication, so a request loop would otherwise make the
+   * process inflate ~37 KB out of the JAR, and gzip it, without bound.
    */
-  private val assetBytes: Map<String, ByteArray> by lazy { readResources(ASSETS) }
+  private val htmxAssets: Map<String, StaticAsset> by lazy { readResources(ASSETS) }
 
-  /** The site's brand marks, by file name, read from the classpath once, for the reason [assetBytes] is. */
-  private val iconBytes: Map<String, ByteArray> by lazy { readResources(settings.icons) }
+  /** The site's brand marks, by file name, read from the classpath and gzipped once, as [htmxAssets] are. */
+  private val iconAssets: Map<String, StaticAsset> by lazy { readResources(settings.icons) }
 
-  private fun readResources(resources: Map<String, String>): Map<String, ByteArray> =
+  private fun readResources(resources: Map<String, String>): Map<String, StaticAsset> =
     resources.mapNotNull { (name, resource) ->
-      javaClass.classLoader.getResourceAsStream(resource)?.use { name to it.readBytes() }
+      javaClass.classLoader.getResourceAsStream(resource)?.use { name to StaticAsset(it.readBytes()) }
     }.toMap()
 
   companion object {
@@ -1146,7 +1140,14 @@ internal class DashboardServer<V : Any, S : Any>(
     private val CACHED_TYPES = listOf(ContentType.Application.JavaScript, ContentType.Image.SVG)
 
     private const val ASSET_MAX_AGE_SECS = 31_536_000
-    private val YEAR_LONG = CacheControl.MaxAge(ASSET_MAX_AGE_SECS, visibility = CacheControl.Visibility.Public)
+
+    // A year, for any cache, and immutable, so a browser doesn't revalidate it on a reload either, as Firefox does
+    // without it: with no ETag to answer one with a 304, each revalidation fetched the asset whole. Ktor's CacheControl
+    // has no flag for immutable, and its MaxAge is final.
+    private object ImmutableYear : CacheControl(CacheControl.Visibility.Public) {
+      override fun toString() = "max-age=$ASSET_MAX_AGE_SECS, public, immutable"
+    }
+
     private val NO_STORE = CacheControl.NoStore(visibility = null)
     private const val GRACE_MILLIS = 2_000L
     private const val TIMEOUT_MILLIS = 5_000L

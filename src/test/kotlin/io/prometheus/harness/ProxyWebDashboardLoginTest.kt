@@ -18,8 +18,7 @@
 
 package io.prometheus.harness
 
-import io.prometheus.common.dashboard.scriptSrcs
-import io.prometheus.common.dashboard.scriptText
+import io.prometheus.common.dashboard.shouldServePageScripts
 import io.prometheus.common.registeredCounts
 import ch.qos.logback.classic.Level
 import com.pambrose.common.util.runCatchingCancellable
@@ -59,7 +58,6 @@ import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
 import io.prometheus.common.registeredSnapshot
-import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.DashboardServer.Companion.ASSET_DIR
@@ -274,27 +272,18 @@ class ProxyWebDashboardLoginTest : StringSpec() {
     "with the session cookie, the dashboard should work" {
       withProxy {
         val token = loggedIn()
-        val scripts =
+        val markup =
           page("/dashboard", token).run {
             status shouldBe HttpStatusCode.OK
             // Behind a login, a page is never kept in the browser's cache, to be shown again after Log out, or framed.
             headers[HttpHeaders.CacheControl] shouldBe "no-store"
             headers["Content-Security-Policy"].orEmpty() shouldContain "frame-ancestors 'none'"
-            bodyAsText() shouldContain """id="${DashboardPage.LOGOUT_ID}""""
-            scriptSrcs(bodyAsText())
+            bodyAsText().also { it shouldContain """id="${DashboardPage.LOGOUT_ID}"""" }
           }
         // The page's own scripts, from the URLs it names, behind the login as the page is: the bar's, then the
-        // dashboard's, each its file's bytes as JavaScript to the session, kept for a year, and a 401 without it.
-        scripts shouldBe listOf("bar.js", "dashboard.js").map { DashboardAssets.url("/dashboard", it) }
-        scripts.zip(listOf("bar.js", "dashboard.js")).forEach { (src, file) ->
-          get("$base$src") { session(token) }.apply {
-            status shouldBe HttpStatusCode.OK
-            headers[HttpHeaders.ContentType] shouldBe "application/javascript; charset=UTF-8"
-            headers[HttpHeaders.CacheControl].orEmpty() shouldContain "max-age=31536000"
-            bodyAsText() shouldBe scriptText(file)
-          }
-          get("$base$src").status shouldBe HttpStatusCode.Unauthorized
-        }
+        // dashboard's, each its file's bytes as JavaScript to the session, kept for good, and gzipped to a client that
+        // allows it, and a 401 without it.
+        shouldServePageScripts(base, markup, listOf("bar.js", "dashboard.js"), session = { session(token) })
         sessionStatus(token) shouldBe HttpStatusCode.NoContent
         page("/dashboard/login", token).apply {
           status shouldBe HttpStatusCode.SeeOther

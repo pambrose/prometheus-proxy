@@ -318,11 +318,14 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   `cfg.defaultLayout`, and `cfg.selectionSegment`); every page with the bar loads `bar.js`, then its own script. They
   sit in `src/main/resources/io/prometheus/dashboard/`, which `DashboardAssets` serves from `assets/app/<version>/`
   (`DashboardServer.assetRoutes`): `VERSION` is the first 12 hex digits of a SHA-256 over each file's name, length, and
-  bytes, so an edit changes the URL and the year-long cache never holds a stale script, and `pageScripts` renders a
-  page's tags, `bar.js`'s and then its own with the page's `data-config`. A constant a script relies on (an id, a size) stays in Kotlin, and
-  `DashboardScriptContractTest` pins each to the snippet its file spells it in. `make js-check` (CI's `build` job, and
-  `ci-build`) runs `node --check` on each file, since nothing else parses them before a browser does; a new script goes
-  in `DashboardAssets.FILES`.
+  bytes, so an edit changes the URL and the year-long cache, `immutable` so a reload doesn't revalidate it, never holds
+  a stale script, and `pageScripts` renders a page's tags, `bar.js`'s and then its own with the page's `data-config`.
+  Every versioned asset, these, htmx's, and the brand icons, is a `StaticAsset`, read and gzipped once, never per
+  request, since the port may have no login: `respondAsset` sends the gzip to a client whose `Accept-Encoding` allows
+  it, with `Vary: Accept-Encoding`, and keeps off the server's `Compression` plugin, which compresses the pages.
+  A constant a script relies on (an id, a size) stays in Kotlin, and `DashboardScriptContractTest` pins each to the
+  snippet its file spells it in. `make js-check` (CI's `build` job, and `ci-build`) runs `node --check` on each file,
+  since nothing else parses them before a browser does; a new script goes in `DashboardAssets.FILES`.
   With `proxy.dashboard.agentScreens` on, the proxy's site also serves each relayed agent's dashboard at
   `<base>/agent-dashboard/<launch>` (`RelayPages`), drawn from `AgentRelayRegistry` with the agent's renderers
   (`AgentDashboardHtml`, given the proxy's base as `homeBase`, which the assets and Log out are at), behind the proxy's
