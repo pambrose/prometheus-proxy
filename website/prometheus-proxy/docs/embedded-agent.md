@@ -137,7 +137,7 @@ Whatever it throws, an `Error` included, fails only its scrape; only a `VirtualM
 `OutOfMemoryError`, isn't kept to it.
 `MetricsSource.of(registry)` is the source `source(path, registry)` gives a registry.
 
-### The Agent's Own Metrics
+### The Agent's Metrics { #the-agents-own-metrics }
 
 The [Agents dashboard](grafana.md#dashboards) the project ships reads the agent's own metrics, `agent_connected`, its
 scrapes, their latency, and its backlog among them. An embedded agent's metrics port would be no more reachable from
