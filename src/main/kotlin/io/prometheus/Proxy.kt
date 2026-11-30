@@ -208,7 +208,7 @@ class Proxy(
   internal val eventBus = ProxyEventBus()
 
   /** The agents' dashboards the proxy relays to its screens page; see [AgentRelayRegistry]. */
-  internal val relayRegistry = AgentRelayRegistry.of(proxyConfigVals.internal)
+  internal val relayRegistry = AgentRelayRegistry.of(proxyConfigVals)
 
   // Null unless proxy.dashboard.enabled. Off by default, matching the admin and metrics posture: the dashboard shows
   // agent names, hostnames, target URLs and recent activity in one place, on a port with no auth unless

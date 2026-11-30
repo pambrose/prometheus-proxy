@@ -38,21 +38,22 @@ import kotlin.time.Instant
  * The proxy's copy of one agent's dashboard state, built from the [DashboardUpdate]s it relays: a full state (`start`,
  * `paths`, `end`), then changes. Everything is bounded as [RelayDecoder] says, at most [maxPaths] paths are held, and
  * what the copy holds, its header, settings, activity feed, and rows, as [RelayFootprint] estimates the memory they
- * take, at most [maxBytes]. A row past either is dropped, as are the feed's oldest entries, checked whenever the feed
- * changes, and the copy then says it's [truncated], rather than the stream ended, which would have the agent send its
- * whole state again, and again. The feed gets what the held rows leave, since a held row is kept, and holds its newest
- * entries: the agent's changes index its feed from the newest, so the copy holds the start of it, counts the whole of
- * it ([RelayLimits.FEED] entries at most, each naming at most [RelayLimits.ENTRY_PATHS] paths), and still applies a
- * change that keeps entries it doesn't hold. A header that grows past what's left lets go of the feed's oldest
- * entries, then of the last rows. The header and the settings, a message's worth each at most, are always held. Each
- * string is at most [RelayLimits.TEXT] characters, whatever the proxy's settings ([RelayFieldLimits]).
+ * take, at most [maxBytes], and at most what the proxy's total for every copy leaves it ([RelayAllowance]). A row past
+ * any of them is dropped, as are the feed's oldest entries, checked whenever the feed changes, and the copy then says
+ * it's [truncated], rather than the stream ended, which would have the agent send its whole state again, and again.
+ * The feed gets what the held rows leave, since a held row is kept, and holds its newest entries: the agent's changes
+ * index its feed from the newest, so the copy holds the start of it, counts the whole of it ([RelayLimits.FEED]
+ * entries at most, each naming at most [RelayLimits.ENTRY_PATHS] paths), and still applies a change that keeps entries
+ * it doesn't hold. A header that grows past what's left lets go of the feed's oldest entries, then of the last rows.
+ * The header and the settings, a message's worth each at most, are always held. Each string is at most
+ * [RelayLimits.TEXT] characters, whatever the proxy's settings ([RelayFieldLimits]).
  *
  * A full state is built beside the one the copy shows, so a page never blanks while the agent sends it again, and the
- * two share the copy's one budget: the new one takes only what the shown one leaves of [maxBytes]. When it needs more,
- * the copy lets go of the shown state and shows the new one in its place, in part, until its `end`, rather than
- * dropping the new state's rows. So the copy never holds more than its budget, however long an agent leaves a full
- * state unended, and an honest agent sending a large state again shows part of it only until its end. Not thread
- * safe: its owner, [AgentRelayRegistry], reads and writes it under its lock.
+ * two share the copy's one budget: the new one takes only what the shown one leaves, of [maxBytes] and of the proxy's
+ * total. When it needs more, the copy lets go of the shown state and shows the new one in its place, in part, until its
+ * `end`, rather than dropping the new state's rows. So the copy never holds more than its budget, however long an
+ * agent leaves a full state unended, and an honest agent sending a large state again shows part of it only until its
+ * end. Not thread safe: its owner, [AgentRelayRegistry], reads and writes it under its lock.
  *
  * @param maxPaths the most paths held, `proxy.internal.maxPathsPerAgent`, where 0 is unlimited
  * @param clock the proxy's clock, which the agent's send time is compared to for the skew between them
@@ -173,6 +174,12 @@ internal class RelayCopy(
   // Whether the copy shows [building], in part, having let go of [current] for its room, until its end.
   private var showsBuilding = false
 
+  // What the proxy's total leaves the copy, for the update it applies; none for a copy on its own.
+  private var allowance: RelayAllowance? = null
+
+  // The most the copy may hold, its states together, as the proxy's total leaves it.
+  private val totalRoom: Long get() = allowance?.room() ?: Long.MAX_VALUE
+
   private val shown: State? get() = if (showsBuilding) building else current
 
   /**
@@ -188,8 +195,8 @@ internal class RelayCopy(
 
   /**
    * Whether the copy shows only part of the agent's state: a row was dropped, past [maxPaths] or the room its budget
-   * leaves, or the oldest of the feed's entries, or it shows a full state still being sent, which took the room of the
-   * state it showed.
+   * and the proxy's total leave, or the oldest of the feed's entries, or it shows a full state still being sent, which
+   * took the room of the state it showed.
    */
   var truncated: Boolean = false
     private set
@@ -200,10 +207,21 @@ internal class RelayCopy(
    */
   val bytes: Long get() = (building?.bytes ?: 0L) + (current?.bytes ?: 0L)
 
-  /** Applies [update]; false when it is invalid, and the stream should end. Never throws on a hostile update. */
-  fun apply(update: DashboardUpdate): Boolean {
+  /**
+   * Applies [update], within what [allowance] leaves the copy of the proxy's total, if any; false when it is invalid,
+   * and the stream should end. Never throws on a hostile update.
+   */
+  fun apply(
+    update: DashboardUpdate,
+    allowance: RelayAllowance? = null,
+  ): Boolean {
     if (update.serializedSize > RelayCodec.MAX_MESSAGE_BYTES) return false
-    return applyPart(update)
+    this.allowance = allowance
+    return try {
+      applyPart(update)
+    } finally {
+      this.allowance = null
+    }
   }
 
   /**
@@ -229,12 +247,17 @@ internal class RelayCopy(
     }
 
   // The most [state] may hold, once room is made for [wanted]: a full state being built takes the shown one's room
-  // when the copy's budget can't hold both.
+  // when the copy's budget can't hold both, then the registry lets go of copies it can spare when the proxy's total
+  // can't, and then the state being built takes the shown one's room for the total too.
   private fun roomFor(
     state: State,
     wanted: Long,
   ): Long {
     if (wanted + otherBytes(state) > maxBytes) letGoOfShown(state)
+    val need = wanted + otherBytes(state)
+    // Only a need the copy's budget can meet: the registry lets go of nothing for a row that won't fit anyway.
+    if (need > totalRoom && need <= maxBytes) allowance?.makeRoom(need)
+    if (need > totalRoom) letGoOfShown(state)
     return room(state)
   }
 
@@ -243,8 +266,8 @@ internal class RelayCopy(
     wanted: Long,
   ): Boolean = roomFor(state, wanted) >= wanted
 
-  // The most [state] may hold now: what the copy's budget leaves beside the copy's other state.
-  private fun room(state: State): Long = maxBytes - otherBytes(state)
+  // The most [state] may hold now: what the copy's budget and the proxy's total leave beside the copy's other state.
+  private fun room(state: State): Long = minOf(maxBytes, totalRoom) - otherBytes(state)
 
   private fun otherBytes(state: State): Long = (if (state === building) current else building)?.bytes ?: 0L
 
@@ -363,3 +386,19 @@ internal class RelayCopy(
 
 // [limit], `proxy.internal.maxPathsPerAgent`, or [Int.MAX_VALUE] for its 0, unlimited, or less.
 private fun unlimitedAtZero(limit: Int): Int = if (limit <= 0) Int.MAX_VALUE else limit
+
+/**
+ * What the proxy's total for the agents' copies leaves one [RelayCopy] as it applies an update: the room the other
+ * copies leave it within `proxy.dashboard.agentScreensMaxMBytes`, as [RelayFootprint] estimates what each holds.
+ * [AgentRelayRegistry] gives a copy one for each update it applies, under its lock.
+ */
+internal interface RelayAllowance {
+  /** The most the copy may hold, its states together, beside what the other copies hold. */
+  fun room(): Long
+
+  /**
+   * Lets go of other copies the registry can spare, in its order, until the copy may hold [wanted], or none is left to
+   * let go of. A connected agent's copy that a page shows is never let go of for another's.
+   */
+  fun makeRoom(wanted: Long)
+}

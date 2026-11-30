@@ -160,8 +160,12 @@ internal fun honestSnapshot(): AgentSnapshot {
 
 /** What a copy holds of [snapshot] but its rows, as [RelayFootprint] estimates it: its header, settings, and feed. */
 internal fun relayBaseBytes(snapshot: AgentSnapshot = relaySnapshot()): Long =
+  relayCopyBytes(snapshot.copy(paths = emptyList()))
+
+/** What a copy with no budget to keep it from any of [snapshot] holds of it, as [RelayFootprint] estimates it. */
+internal fun relayCopyBytes(snapshot: AgentSnapshot): Long =
   RelayCopy(relayCut(1_000), 0, maxBytes = Long.MAX_VALUE)
-    .apply { feed(RelayDiffer("a1").full(snapshot.copy(paths = emptyList()))) }
+    .apply { feed(RelayDiffer("a1").full(snapshot)) }
     .bytes
 
 /** A header that keeps as many scrapes of a row as the proxy does. */

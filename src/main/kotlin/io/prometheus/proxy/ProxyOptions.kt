@@ -374,6 +374,9 @@ class ProxyOptions internal constructor(
     logger.requirePositive("dashboard.departedPathRetentionSecs", dashboard.departedPathRetentionSecs)
     // At 0 the activity feed would keep nothing, so a refused path or a bad token would again reach only the log.
     logger.requirePositive("dashboard.activityLogSize", dashboard.activityLogSize)
+    // What the proxy keeps of every agent's state together for agent screens (AgentRelayRegistry); at 0 it could keep
+    // none, and a page of an agent would never show its state.
+    logger.requirePositive("dashboard.agentScreensMaxMBytes", dashboard.agentScreensMaxMBytes)
     dashboardLinks = PathLink.parseAll(dashboard.links.map { PathLink.Entry(it.name, it.url, it.icon) })
     logger.info { "dashboard.links: ${dashboardLinks.joinToString { it.logged }.ifEmpty { "(none)" }}" }
     dashboardScreens = Screen.parseAll(dashboard.screens.map { Screen.Entry(it.name, it.url, it.start) })

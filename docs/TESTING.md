@@ -661,7 +661,8 @@ Three support helpers also live here (not test classes themselves):
 - **ProxyDashboardOptionsTest** — the dashboard's options, split from ProxyOptionsTest: off by default, on a port
   apart from the admin port, set by its flags; its port refused out of range, and its path, host, session cap,
   refresh interval, path history, and activity log size refused when unusable while the dashboard is on, and logged
-  at startup; only a wildcard address counted as listening on all interfaces; `proxy.dashboard.links` parsed from a
+  at startup; `agentScreensMaxMBytes` 96 unless set, read from `-D` or a config file, logged, and refused at 0 or less
+  while the dashboard is on; only a wildcard address counted as listening on all interfaces; `proxy.dashboard.links` parsed from a
   config file in order and logged by name, with a link's `icon` read and logged too, and a link the dashboard can't
   render, or one with an icon it doesn't have, failing startup with an `Invalid configuration:` message, naming the
   link, while the dashboard is on; `proxy.dashboard.screens` parsed in order and logged with where each opens, a
@@ -879,7 +880,8 @@ Three support helpers also live here (not test classes themselves):
   relay registry fed the full state an agent's differ sends: the agent's renderers under the proxy, with the tab's
   title, the links and socket at the agent's relay base and the assets, the scripts (`bar.js` and `dashboard.js`, naming
   the proxy as its socket's end), and Log out at the proxy's; the notice for an agent disconnected or whose relay is
-  down, with the time of the state it shows, and, below those, for a state larger than the proxy keeps; no frame for an
+  down, with the time of the state it shows, or whose state the proxy let go of for another's room, and, below those,
+  for a state larger than the proxy keeps; no frame for an
   unchanged state and view, and one for a new message or state; before the first state, a page that waits, with the
   same scripts, in its head, none in its body, holding every region each view's frames fill and the search, its live
   region empty and outside them,
@@ -958,11 +960,22 @@ Three support helpers also live here (not test classes themselves):
   4,096, and no more, and at the defaults each kind of field to its own limit, and a Scrape now's excerpt whole within
   the panel's limit, one it cuts no longer called whole
 - **RelayCopyResendTest** (`relay/`) — a full state sent while the copy shows another, the two sharing the copy's
-  budget: a full state never ended, and restarted again and again, holding with the state shown at most the copy's
-  budget, the newest shown in part; an honest agent's state sent again showing the old state while the new one fits
-  beside it, then the new one in part, a change refused meanwhile, and the whole once it ends, at the defaults' 20,000
-  paths of 20 scrapes too; one built within what the shown one leaves never shown in part; and an unfinished state let
-  go of when its stream can't end it, but one the copy shows kept
+  budget and what the proxy's total leaves it: a full state never ended, and restarted again and again, holding with
+  the state shown at most the copy's budget, the newest shown in part; an honest agent's state sent again showing the
+  old state while the new one fits beside it, then the new one in part, a change refused meanwhile, and the whole once
+  it ends, at the defaults' 20,000 paths of 20 scrapes too; one built within what the shown one leaves never shown in
+  part; an unfinished state let go of when its stream can't end it, but one the copy shows kept; a copy held to what
+  the total leaves, asking for room only for a row its own budget holds; and the new state taking the shown one's room
+  when the total, not the copy's budget, is full
+- **AgentRelayRegistryTotalTest** (`relay/`) — the total every copy shares, `proxy.dashboard.agentScreensMaxMBytes`:
+  thirty agents coming and going held within it, the newest three whole and the rest let go of, the oldest first; a
+  connected agent's copy past it held in part, its next full state too, and no shown copy let go of for it;
+  disconnected launches' copies let go of for room in order, those nobody watches first, then the watched, each the
+  longest idle first, their pages saying so until the agent returns, and with none left, the growing copy held in part;
+  what a copy held leaving the total on every path it goes by (the last page closing, the sweep, the cap of 100, a
+  reconnect with no page open, a full state unfinished as its agent goes or registers under a new launch) and counted
+  after an update the copy refuses; a header held past a full total, and none of its rows; and a registry of the
+  proxy's settings (`AgentRelayRegistry.of`) sharing the setting's total among its copies
 
 Three support helpers also live here (not test classes themselves):
 
@@ -977,6 +990,7 @@ Three support helpers also live here (not test classes themselves):
   test names only the field it is about
 - **RelayTestSupport** (`relay/`) — snapshot, path, discovery, settings, and activity builders for the relay specs,
   `honestSnapshot()` (an honest agent at the defaults), `relayBaseBytes()` (what a copy holds but its rows),
+  `relayCopyBytes()` (what a copy with no budget holds of a state),
   `hostileCopy()` (rows a hostile agent sends in messages as full as the relay allows, with limits at 0),
   `withoutRetryMarks()`, and `UpdateClock`, a clock that reads the next update's send time (plus a set skew)
 

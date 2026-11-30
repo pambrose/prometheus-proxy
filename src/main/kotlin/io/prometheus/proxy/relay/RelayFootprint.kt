@@ -24,11 +24,12 @@ import io.prometheus.grpc.RelayActivityEntry
 import io.prometheus.grpc.RelayHeader
 
 /**
- * An estimate of the memory a [RelayCopy] takes to hold an agent's state, which [RelayLimits.MAX_COPY_BYTES] bounds:
- * what it holds, not what the agent sent, since the proxy keeps a row's few scrapes and patterns of the many it may be
- * sent, and a URL redacted again can be longer than sent. Each string counts at its characters, two bytes each for one
- * with a character past Latin-1, as the JVM then holds them all, plus [STRING]; an empty string counts nothing, as
- * every one is the same `""`. Each object the proxy makes to hold the state counts at its allowance below. The header,
+ * An estimate of the memory a [RelayCopy] takes to hold an agent's state, which [RelayLimits.MAX_COPY_BYTES] bounds,
+ * and `proxy.dashboard.agentScreensMaxMBytes` every copy's together ([AgentRelayRegistry]): what it holds, not what
+ * the agent sent, since the proxy keeps a row's few scrapes and patterns of the many it may be sent, and a URL redacted
+ * again can be longer than sent. Each string counts at its characters, two bytes each for one with a character past
+ * Latin-1, as the JVM then holds them all, plus [STRING]; an empty string counts nothing, as every one is the same
+ * `""`. Each object the proxy makes to hold the state counts at its allowance below. The header,
  * which the copy holds as a message, counts at its encoded size, which is at least its characters, with its allowance.
  *
  * Counted at its size on the wire, as it once was, a hostile agent's state could hold 40 times the budget: a row that

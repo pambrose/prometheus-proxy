@@ -234,13 +234,15 @@ internal class RelayPages(
   private fun shown(snapshot: AgentSnapshot): AgentSnapshot =
     if (scrapeNowEnabled) snapshot else snapshot.copy(scrapeNowEnabled = false)
 
-  // The page's title, the tab's, and what the relay has to say: that the agent is disconnected, or its relay down,
-  // and when the state shown is from, that its state hasn't come yet, or that it shows only part of the state.
+  // The page's title, the tab's, and what the relay has to say: that the agent is disconnected, and its state let go
+  // of for room, or its relay down, and when the state shown is from, that its state hasn't come yet, or that it shows
+  // only part of the state.
   private fun chromeOf(page: AgentRelayRegistry.Page): RelayChrome {
     // A relay that's up has its agent connected.
     val stale = !page.relayUp
     val notice =
       when {
+        !page.connected && page.released -> RelayPageHtml.RELEASED
         !page.connected -> RelayPageHtml.DISCONNECTED
         !page.relayUp -> RelayPageHtml.UNAVAILABLE
         page.snapshot == null -> RelayPageHtml.WAITING

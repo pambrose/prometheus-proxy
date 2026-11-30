@@ -29,6 +29,9 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.kotest.matchers.types.shouldNotBeSameInstanceAs
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import io.prometheus.agent.dashboard.AgentPathView
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
@@ -38,8 +41,8 @@ import io.prometheus.grpc.relayChange
 import io.prometheus.grpc.relayPaths
 import io.prometheus.grpc.relayStart
 
-// A full state sent while the copy shows another: the two share the copy's budget, and the new one takes the shown
-// one's room when it needs it, showing in part until its end.
+// A full state sent while the copy shows another: the two share the copy's budget and what the proxy's total leaves it,
+// and the new one takes the shown one's room when it needs it, showing in part until its end.
 class RelayCopyResendTest : StringSpec() {
   // Paths of one length, so every row counts the same.
   private fun rows(count: Int) = (1..count).map { relayView("p%03d".format(it)) }
@@ -65,8 +68,9 @@ class RelayCopyResendTest : StringSpec() {
   private fun RelayCopy.feedWithin(
     updates: List<DashboardUpdate>,
     maxBytes: Long,
+    allowance: RelayAllowance? = null,
   ) = updates.forAll {
-    apply(it).shouldBeTrue()
+    apply(it, allowance).shouldBeTrue()
     bytes shouldBeLessThanOrEqual maxBytes
   }
 
@@ -175,6 +179,52 @@ class RelayCopyResendTest : StringSpec() {
       copy.feedWithin(fullState(rows, name = "agent-2"), maxBytes)
       copy.truncated.shouldBeFalse()
       copy.snapshot.shouldNotBeNull().agentName shouldBe "agent-2"
+    }
+
+    "a copy should hold what the proxy's total leaves it, asking for room only for a row its own budget holds" {
+      val rows = rows(6)
+      val allowance = mockk<RelayAllowance>(relaxed = true) { every { room() } returns baseBytes + rowBytes * 3 }
+      val copy = RelayCopy(relayCut(1_000), 100, maxBytes = baseBytes + rowBytes * 4)
+      copy.feedWithin(fullState(rows), baseBytes + rowBytes * 3, allowance)
+      copy.truncated.shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly rows.take(3).map { it.path }
+      // Each row past the third asked for the room of a fourth, which the copy's budget holds, and never more.
+      verify(exactly = 3) { allowance.makeRoom(baseBytes + rowBytes * 4) }
+      verify(exactly = 0) { allowance.makeRoom(more(baseBytes + rowBytes * 4)) }
+
+      // With the copy's own budget what holds it back, it asks for nothing.
+      val ample = mockk<RelayAllowance>(relaxed = true) { every { room() } returns Long.MAX_VALUE }
+      val small = RelayCopy(relayCut(1_000), 100, maxBytes = baseBytes + rowBytes * 3)
+      small.feedWithin(fullState(rows), baseBytes + rowBytes * 3, ample)
+      small.truncated.shouldBeTrue()
+      verify(exactly = 0) { ample.makeRoom(any()) }
+    }
+
+    "a full state sent again should take the shown state's room when the proxy's total, not the copy's, is full" {
+      val rows = rows(6)
+      // The copy's budget holds both states; the total, with nothing to spare, holds the shown state and two rows more.
+      val total = baseBytes * 2 + rowBytes * 8
+      val allowance = mockk<RelayAllowance>(relaxed = true) { every { room() } returns total }
+      val copy = RelayCopy(relayCut(1_000), 100, maxBytes = baseBytes * 2 + rowBytes * 12)
+      copy.feedWithin(fullState(rows), total, allowance)
+      val again = fullState(rows, name = "agent-2")
+
+      copy.feedWithin(again.take(3), total, allowance)
+      copy.truncated.shouldBeFalse()
+      copy.snapshot.shouldNotBeNull().agentName shouldBe "agent-1"
+
+      // The third row: the total let go of nothing, so the new state takes the shown one's room, and every row fits.
+      copy.feedWithin(again.drop(3).dropLast(1), total, allowance)
+      copy.truncated.shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().apply {
+        agentName shouldBe "agent-2"
+        paths.size shouldBe 6
+      }
+      verify { allowance.makeRoom(baseBytes * 2 + rowBytes * 9) }
+
+      copy.apply(again.last(), allowance).shouldBeTrue()
+      copy.truncated.shouldBeFalse()
+      copy.bytes shouldBe baseBytes + rowBytes * 6
     }
   }
 }

@@ -306,7 +306,13 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   full feed, takes about 50 MiB of the 64. A full state is built beside the one shown and shares the copy's budget: it
   takes only what the shown state leaves, and when it needs more, the copy lets go of the shown state and shows the new
   one in part until its `end` (`RelayCopy.letGoOfShown`), so an agent that never ends a full state can't hold two, and
-  an honest re-send shows in part only until it ends. Pages are at
+  an honest re-send shows in part only until it ends. Every copy, connected or not, also counts against one total,
+  `proxy.dashboard.agentScreensMaxMBytes` (96 MiB, positive, about 1.6 times it in heap), which `AgentRelayRegistry`
+  counts under its lock after each update a copy applies (`recount`) and lets go of whenever a copy goes (`dropCopy`, the
+  only way to drop one, or the total drifts). A copy past what it leaves has the registry let go of disconnected
+  launches' copies (`spareCopies`: those nobody watches, then the watched, each the longest idle first), whose pages
+  say so (`Page.released`, `RelayPageHtml.RELEASED`), never a connected, watched one's, and is then held `truncated`;
+  only a copy's header and settings, a message's worth each, are held past it, as past a copy's own budget. Pages are at
   `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the screens page lists them
   through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). A link names an agent's tab by the id its agent's
   name gives (`Screen.aliasOf`, carried as `alias` / `data-alias`), as a listed screen's by its own, since the tab's
