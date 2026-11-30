@@ -5,10 +5,8 @@
 # every path below comes from this Makefile's own location, not the directory make runs in. GNU Make 3.81, macOS's
 # make, runs it too.
 
-# This directory, and the repository root two levels up. Taken before any include, while this file is the last in
-# MAKEFILE_LIST.
+# This directory. Taken before any include, while this file is the last in MAKEFILE_LIST.
 DEMO_DIR := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
-REPO_DIR := $(abspath $(DEMO_DIR)/../..)
 
 # demo.sh runs from this directory as ./demo.sh, so the commands it prints with $0 read `./demo.sh restore-config`, as
 # the README's do. The settings the scripts read, the KUBERNETES_DEMO_*_PORT variables and bin/screenshots.sh's

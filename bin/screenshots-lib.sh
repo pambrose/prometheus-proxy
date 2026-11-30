@@ -52,14 +52,22 @@ step() { printf '\033[1m%s\033[0m\n' "$*"; }
 
 # Takes each port saved in the demo's docker/.env that the environment doesn't set, as demo.sh does, so the URLs a
 # script builds match what compose publishes. demo.sh's up saves there the host ports moved with the *_PORT variables;
-# a variable set on the command line wins, and up saves it in turn.
+# a variable set on the command line wins, and up saves it in turn. It reads a line as compose does, and as
+# bin/demo-lib.sh's load_saved_ports does: perhaps after export, the number perhaps quoted, perhaps with a comment after
+# it. A line that names a port but gives it no number fails, rather than point a capture at a port compose doesn't
+# publish.
 load_saved_ports() {
-  local file="$DEMO_DIR/docker/.env" name value
+  local file="$DEMO_DIR/docker/.env" line name
+  local named='^[[:space:]]*(export[[:space:]]+)?([A-Z0-9_]+_PORT)[[:space:]]*='
+  local port="${named}[[:space:]]*[\"']?([0-9]+)[\"']?[[:space:]]*(#.*)?\$"
   [[ -f "$file" ]] || return 0
-  while IFS='=' read -r name value || [[ -n "$name" ]]; do
-    if [[ "$name" =~ ^[A-Z0-9_]+_PORT$ && -z "${!name:-}" ]]; then
-      export "$name=$value"
-    fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ $named ]] || continue
+    name="${BASH_REMATCH[2]}"
+    [[ "$line" =~ $port ]] ||
+      die "$file gives $name no port number: '$line'. Fix the line, or delete it to go back to the default port"
+    [[ -n "${!name:-}" ]] || export "$name=${BASH_REMATCH[3]}"
   done <"$file"
 }
 

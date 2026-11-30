@@ -1,0 +1,235 @@
+/*
+ * Copyright © 2026 Paul Ambrose
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+@file:Suppress("UndocumentedPublicClass", "UndocumentedPublicFunction")
+
+package io.prometheus.misc
+
+import io.kotest.assertions.withClue
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.io.path.createTempDirectory
+
+// Each demo's demo.sh sources bin/demo-lib.sh, the helpers every demo shares. This runs them in bash, with stubs on the
+// PATH for the programs they call, for what the November 28 review of the demo scripts found them getting wrong.
+class DemoLibTest : StringSpec() {
+  private class Run(
+    val exitCode: Int,
+    val output: String,
+  )
+
+  init {
+    "check_jdk should read the version after a line JAVA_TOOL_OPTIONS adds" {
+      val java = """echo 'Picked up JAVA_TOOL_OPTIONS: -Xmx1g' >&2; echo 'openjdk version "25.0.1" 2025-10-21' >&2"""
+      bash("check_jdk && echo checked", stubs = mapOf("java" to java)).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output shouldContain "checked"
+      }
+    }
+
+    "check_jdk should refuse an older Java by its version" {
+      bash("check_jdk", stubs = mapOf("java" to """echo 'java version "1.8.0_292"' >&2""")).apply {
+        exitCode shouldBe 1
+        output shouldContain "takes a JDK 17 or later, not Java 8"
+      }
+    }
+
+    // macOS's /usr/bin/java with no JDK installed: pipefail ended the script silently before the message.
+    "check_jdk should say so when java gives no version" {
+      val java = "echo 'Unable to locate a Java Runtime.' >&2; exit 1"
+      bash("check_jdk", stubs = mapOf("java" to java)).apply {
+        exitCode shouldBe 1
+        output shouldContain "java -version gives no Java version"
+      }
+    }
+
+    "load_saved_ports should read a port as compose does, and leave one the environment sets" {
+      val env = "A_PORT=1001\r\nexport B_PORT=\"1002\"\nC_PORT='1003' # moved\nTOKEN=secret\n# D_PORT=1004\n"
+      val script = "C_PORT=2003; load_saved_ports; echo \"\$A_PORT \$B_PORT \$C_PORT \${D_PORT:-unset}\""
+      bash(script, files = mapOf(ENV_FILE to env)).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.trim() shouldBe "1001 1002 2003 unset"
+      }
+    }
+
+    "load_saved_ports should refuse a port line with no number" {
+      bash("load_saved_ports", files = mapOf(ENV_FILE to "A_PORT=80a\n")).apply {
+        exitCode shouldBe 1
+        output shouldContain "gives A_PORT no port number"
+      }
+    }
+
+    "save_ports should replace a port's line in any form compose reads, and keep the file's other lines" {
+      val files =
+        mapOf(
+          ENV_FILE to "export A_PORT=1\nTOKEN=secret\n",
+          "docker/compose.yml" to "ports: [\"\${A_PORT:-8080}:8080\", \"\${B_PORT:-9090}:9090\"]\n",
+        )
+      bash("A_PORT=5; B_PORT=6; save_ports; cat \"\$PORTS_FILE\"", files = files).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.lines().filter { it.isNotEmpty() } shouldBe listOf("TOKEN=secret", "A_PORT=5", "B_PORT=6")
+      }
+    }
+
+    "version_after should compare three numbers in base 10" {
+      val script =
+        """
+        version_after 4.10.0 4.9.0 && echo later
+        version_after 4.8.0 4.8.0 || echo same
+        version_at_least 4.08.0 4.8.0 && echo base10
+        """.trimIndent()
+      bash(script).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.lines().filter { it.isNotEmpty() } shouldBe listOf("later", "same", "base10")
+      }
+    }
+
+    "version_after should refuse a version that isn't three numbers" {
+      bash("version_after 4.8.0-SNAPSHOT 4.7.0").apply {
+        exitCode shouldBe 1
+        output shouldContain "can't compare the versions '4.8.0-SNAPSHOT' and '4.7.0'"
+      }
+    }
+
+    "check_tour_from should read a part in base 10" {
+      val script =
+        """
+        TOUR_PARTS=(1 2 3 4 5 6 7 8 9 10)
+        check_tour_from 08 && echo "${'$'}TOUR_FROM"
+        check_tour_from 010 && echo "${'$'}TOUR_FROM"
+        check_tour_from 0
+        """.trimIndent()
+      bash(script).apply {
+        exitCode shouldBe 1
+        output shouldContain "8\n10\n"
+        output shouldContain "the part to start from is a number from 1 to 10"
+      }
+    }
+
+    // bash 3.2, macOS's, gave "${*:3}" a DEL character for an empty argument among two or more.
+    "wrap should pass over an empty argument" {
+      bash("wrap '' '' one '' two").apply {
+        exitCode shouldBe 0
+        output shouldBe "one two\n"
+      }
+    }
+
+    "a step whose scenario fails should end the tour saying so" {
+      val script = "TOUR_PARTS=(x x); TOUR_PART=2; step 'Break it.' -- outage </dev/null"
+      bash(script, files = mapOf("demo.sh" to FAILING_DEMO)).apply {
+        exitCode shouldBe 1
+        output shouldContain "./demo.sh outage failed, which ends the tour"
+        output shouldNotContain "To start part"
+      }
+      bash("TOUR_HEALS=1; $script", files = mapOf("demo.sh" to FAILING_DEMO)).apply {
+        exitCode shouldBe 1
+        output shouldContain "To start part 2 again, which puts the demo back first, run make tour PART=2"
+      }
+    }
+
+    // Debian's and Ubuntu's /usr/bin/open is openvt.
+    "cmd_open should run open only on macOS" {
+      val stubs = mapOf("open" to "echo open \"$1\"", "xdg-open" to "echo xdg-open \"$1\"")
+      val script = "SCREENS_HOME_URL=http://localhost:8094/; cmd_open"
+      bash(script, stubs = stubs + ("uname" to "echo Linux")).output.trim() shouldBe "xdg-open http://localhost:8094/"
+      bash(script, stubs = stubs + ("uname" to "echo Darwin")).output.trim() shouldBe "open http://localhost:8094/"
+    }
+
+    "every curl should give up after a time, and need should look only on the PATH" {
+      bash("need curl x; curl -fsS http://localhost/", stubs = mapOf("curl" to "echo \"$@\"")).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output.trim() shouldBe "--max-time 10 -fsS http://localhost/"
+      }
+      bash("need no-such-program 'install it'").apply {
+        exitCode shouldBe 1
+        output shouldContain "no-such-program is not on the PATH; install it"
+      }
+    }
+
+    "check_docker should say why docker info failed" {
+      val docker =
+        """
+        [ "$1" = info ] || exit 0
+        echo 'Client: Docker Engine'
+        echo 'permission denied while trying to connect to the Docker daemon socket' >&2
+        exit 1
+        """.trimIndent()
+      bash("check_docker", stubs = mapOf("docker" to docker)).apply {
+        exitCode shouldBe 1
+        output shouldContain "docker info said: permission denied while trying to connect"
+      }
+    }
+  }
+
+  // Runs [script] in bash once it has sourced bin/demo-lib.sh, with DEMO_DIR a new directory holding [files], and
+  // PORTS_FILE its docker/.env, as a compose demo sets them, and each of [stubs] a program on the PATH before the
+  // system's, a shell script. JAVA_HOME is unset, so check_jdk runs the java on the PATH.
+  private fun bash(
+    script: String,
+    stubs: Map<String, String> = emptyMap(),
+    files: Map<String, String> = emptyMap(),
+  ): Run {
+    val dir = createTempDirectory("demo-lib").toFile()
+    try {
+      val bin = File(dir, "stubs").apply { mkdirs() }
+      stubs.forEach { (name, body) ->
+        File(bin, name).apply {
+          writeText("#!/bin/sh\n$body\n")
+          setExecutable(true).shouldBeTrue()
+        }
+      }
+      files.forEach { (path, text) ->
+        File(dir, path).apply {
+          parentFile.mkdirs()
+          writeText(text)
+          setExecutable(true)
+        }
+      }
+      val process =
+        ProcessBuilder("bash", "-c", "set -euo pipefail; source \"\$DEMO_LIB\"; $script")
+          .redirectErrorStream(true)
+          .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
+          .apply {
+            val env = environment()
+            env.keys.removeAll(listOf("JAVA_HOME", "MAKEFLAGS", "MAKELEVEL", "MFLAGS"))
+            env["PATH"] = bin.path + File.pathSeparator + env["PATH"].orEmpty()
+            env["MAKE"] = "make"
+            env["DEMO_LIB"] = File(DEMO_LIB).absolutePath
+            env["DEMO_DIR"] = dir.path
+            env["PORTS_FILE"] = File(dir, ENV_FILE).path
+          }.start()
+      val output = process.inputStream.bufferedReader().use { it.readText() }
+      process.waitFor(TIMEOUT_SECS, TimeUnit.SECONDS).shouldBeTrue()
+      return Run(process.exitValue(), output)
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  companion object {
+    private const val DEMO_LIB = "bin/demo-lib.sh"
+    private const val ENV_FILE = "docker/.env"
+    private const val TIMEOUT_SECS = 30L
+
+    // A demo.sh whose every scenario fails, which step runs as ./demo.sh from DEMO_DIR.
+    private const val FAILING_DEMO = "#!/bin/sh\nexit 3\n"
+  }
+}

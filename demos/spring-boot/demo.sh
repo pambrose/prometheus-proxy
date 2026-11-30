@@ -5,53 +5,18 @@
 set -euo pipefail
 
 DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_DIR="$(cd "$DEMO_DIR/../.." && pwd)"
-# The make that runs the repository's targets: the one that ran this script, which the Makefile beside it exports as
-# MAKE, or, run directly, make, or else gmake, the name GNU make has on some systems. MAKE_NAME is the one the
-# messages tell the reader to type.
-MAKE="${MAKE:-$(command -v make || command -v gmake || echo make)}"
-MAKE_NAME="${MAKE##*/}"
+# The code every demo's script shares, bin/demo-lib.sh: REPO_DIR, MAKE and MAKE_NAME, and the helpers for the output,
+# the tool and release checks, make open, and the tour.
+# shellcheck source-path=SCRIPTDIR/../.. source=bin/demo-lib.sh
+source "$DEMO_DIR/../../bin/demo-lib.sh"
 COMPOSE=(docker compose -f "$DEMO_DIR/docker/compose.yml")
 # Where up keeps the host ports moved with the *_PORT variables (docker/compose.yml's list), so each later command, and
 # docker compose, which reads this file on its own, uses them with no variable set again. Not committed. Delete a
 # port's line to go back to its default.
 PORTS_FILE="$DEMO_DIR/docker/.env"
-
-# Takes each port saved in docker/.env that the environment doesn't set, so the URLs below match what compose
-# publishes. A variable set on the command line wins, and up saves it in turn.
-load_saved_ports() {
-  local name value
-  [[ -f "$PORTS_FILE" ]] || return 0
-  while IFS='=' read -r name value || [[ -n "$name" ]]; do
-    if [[ "$name" =~ ^[A-Z0-9_]+_PORT$ && -z "${!name:-}" ]]; then
-      export "$name=$value"
-    fi
-  done <"$PORTS_FILE"
-}
+# The ports saved there that the environment doesn't set, so the URLs below match what compose publishes.
 load_saved_ports
 
-# Saves in docker/.env each port variable compose.yml reads that the environment sets, in place of its old line,
-# keeping the file's other lines: save_ports
-save_ports() {
-  local name saved=""
-  local -a lines=()
-  while IFS= read -r name; do
-    if [[ -n "${!name:-}" ]]; then
-      lines+=("$name=${!name}")
-      saved+="|$name"
-    fi
-  done < <(grep -oE '\$\{[A-Z0-9_]+_PORT:-' "$DEMO_DIR/docker/compose.yml" | sed 's/^\${//; s/:-$//' | sort -u)
-  ((${#lines[@]})) || return 0
-  (
-    umask 077
-    {
-      # The file's other lines; grep finds none when every line is a port saved again, which isn't a failure
-      [[ ! -f "$PORTS_FILE" ]] || grep -vE "^(${saved#|})=" "$PORTS_FILE" || true
-      printf '%s\n' "${lines[@]}"
-    } >"$PORTS_FILE.new"
-    mv "$PORTS_FILE.new" "$PORTS_FILE"
-  )
-}
 # The images the demo runs, under these tags whichever way they came. The proxy's is pulled from Docker Hub (up) or
 # built from this checkout (up-local), under the tag the other demos use, so there's one copy of it; the roastery's is
 # built either way, against the latest release (up) or this checkout (up-local).
@@ -88,50 +53,6 @@ PROXY_URL="http://localhost:${SPRING_BOOT_DEMO_PROXY_PORT:-8480}"
 SCREENS_URL="http://localhost:${SPRING_BOOT_DEMO_DASHBOARD_PORT:-8494}/screens"
 # The proxy's dashboard port's root, which leads to the screens page: the short address make up prints.
 SCREENS_HOME_URL="http://localhost:${SPRING_BOOT_DEMO_DASHBOARD_PORT:-8494}/"
-
-bold() { printf '\033[1m%s\033[0m\n' "$*"; }
-die() {
-  echo "Error: $*" >&2
-  exit 1
-}
-
-# The width text is wrapped to: the terminal's, from 60 to 110 columns, or 100 with no terminal to ask.
-text_width() {
-  local cols
-  cols="$({ stty size </dev/tty | cut -d' ' -f2; } 2>/dev/null || true)"
-  [[ "$cols" =~ ^[0-9]+$ ]] || cols=100
-  ((cols >= 60)) || cols=60
-  echo $((cols < 110 ? cols : 110))
-}
-
-# Prints text wrapped to that width, its first line after $1 and the rest after $2, which is as wide as $1 shows:
-# wrap <first> <rest> <text>... It breaks lines only between words, and gives a word longer than a line, such as a
-# Prometheus URL, a line of its own, unbroken, so a terminal still opens it as a link.
-wrap() {
-  local first="$1" rest="$2" line
-  while IFS= read -r line; do
-    printf '%s%s\n' "$first" "$line"
-    first="$rest"
-  done < <(awk -v width=$(($(text_width) - ${#rest})) '{
-      for (i = 1; i <= NF; i++) {
-        if (len > 0 && len + 1 + length($i) > width) { print out; out = ""; len = 0 }
-        out = len > 0 ? out " " $i : $i
-        len += (len > 0 ? 1 : 0) + length($i)
-      }
-    }
-    END { if (len > 0) print out }' <<<"${*:3}")
-}
-
-# What a scenario changed: a heading, then each thing to look for as a point of its own, its arguments joined.
-watch_for() { printf '\033[36m%s\033[0m\n' "What to watch:"; }
-point() { wrap "  - " "    " "$*"; }
-# How a scenario does what it does, under its own heading, before what to watch for.
-how_it_works() {
-  printf '\033[36m%s\033[0m\n' "How it works:"
-  wrap "  " "  " "$*"
-}
-# The command that undoes a scenario, or comes after it: follow_up <what> <command>
-follow_up() { printf '\033[36m%s:\033[0m %s\n' "$1" "$2"; }
 
 usage() {
   cat <<EOF
@@ -205,61 +126,11 @@ said() {
   printf '\033[36mThe %s logged:\033[0m %s\n' "$1" "$(tail -1 <<<"$log_matches")"
 }
 
-# Whether version $1 (x.y.z) is later than $2. bash 3.2, macOS's, has no sort -V everywhere, so field by field.
-version_after() {
-  local IFS=. i
-  local -a have want
-  read -r -a have <<<"$1"
-  read -r -a want <<<"$2"
-  for i in 0 1 2; do
-    ((${have[i]:-0} > ${want[i]:-0})) && return 0
-    ((${have[i]:-0} < ${want[i]:-0})) && return 1
-  done
-  return 1
-}
-
-# The release the docs give: the latest, or, from a version bump until the release is out, the next, whose proxy
-# image and library aren't published yet. make release publishes the library to Maven Central before it pushes
-# the images to Docker Hub, so a release whose proxy image is there has its library there too.
-latest_release() { "$MAKE" -s --no-print-directory -C "$REPO_DIR" site-version; }
-
-# Whether a release's images are published: published <version> <image>... Docker has them already, since a
-# release's images don't change and a demo started again without a network connection uses them, or Docker Hub has
-# them. Only Docker Hub's answer that it has no such image says no, as from a version bump until its release is out;
-# when Docker Hub can't be reached, the pull says so.
-published() {
-  local release="$1" image answer
-  shift
-  for image in "$@"; do
-    docker image inspect "$image:$release" >/dev/null 2>&1 && continue
-    answer="$(docker manifest inspect "$image:$release" 2>&1 >/dev/null)" && continue
-    [[ "$answer" != *"no such manifest"* ]] || return 1
-  done
-}
-
-need() { command -v "$1" >/dev/null 2>&1 || die "$1 is not on the PATH; $2"; }
-
-# The tools up and up-local need, checked before anything is pulled, built, or started. Without curl, the wait for
-# each service would retry for two minutes and then blame the service.
-check_tools() {
-  need docker "install Docker: https://docs.docker.com/get-started/get-docker/"
-  docker info >/dev/null 2>&1 || die "Docker isn't running"
-  docker compose version >/dev/null 2>&1 ||
-    die "the demo needs Docker Compose v2, the docker compose plugin: https://docs.docker.com/compose/install/"
-  need curl "install curl; the demo uses it to wait for each service to answer"
-}
-
 # Building from this checkout runs Gradle for the library and the proxy, and Maven for the roastery, which need a JDK 17
-# or later: the one JAVA_HOME names, as both take it, or else the java on the PATH. Checked before anything is built,
-# so a missing tool is named up front.
+# or later: the one JAVA_HOME names, as both take it, or else the java on the PATH (check_jdk). Checked before
+# anything is built, so a missing tool is named up front.
 check_build_tools() {
-  local java="${JAVA_HOME:+$JAVA_HOME/bin/}java" version
-  command -v "$java" >/dev/null 2>&1 ||
-    die "building from this checkout takes a JDK 17 or later; set JAVA_HOME to one, or get one at https://adoptium.net"
-  version="$("$java" -version 2>&1 | sed -nE '1s/.*version "(1\.)?([0-9]+).*/\2/p')"
-  if ! [[ "$version" =~ ^[0-9]+$ ]] || ((version < 17)); then
-    die "building from this checkout takes a JDK 17 or later, not Java ${version:-of an unknown version} ($java)"
-  fi
+  check_jdk
   need mvn "install Maven 3.9 or later, which builds the roastery: https://maven.apache.org/install.html"
 }
 
@@ -379,16 +250,6 @@ cmd_status() {
   print_urls
 }
 
-cmd_open() {
-  if command -v open >/dev/null 2>&1; then
-    open "$SCREENS_HOME_URL"
-  elif command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$SCREENS_HOME_URL"
-  else
-    print_urls
-  fi
-}
-
 # A library's version in a jar file name from the roastery's lib/, such as grpc-core-1.84.1.jar: lib_version
 # <listing> <artifact> [major], where major, if given, picks the version starting with it, as Jackson 2's beside 3's.
 lib_version() {
@@ -398,8 +259,10 @@ lib_version() {
 # A library's version in the repository's version catalog, which the agent is built with: catalog_version <key>
 catalog_version() { sed -nE "s/^$1 *= *\"([^\"]+)\".*/\1/p" "$REPO_DIR/gradle/libs.versions.toml"; }
 
-# A version's first three numbers, as version_after compares them: 4.2.21.Final gives 4.2.21.
-version_numbers() { sed -nE 's/^([0-9]+)\.([0-9]+)(\.([0-9]+))?.*/\1.\2.\4/p' <<<"$1"; }
+# A version's first three numbers, as version_after compares them: 4.2.21.Final gives 4.2.21, and 1.3 gives 1.3.0.
+version_numbers() {
+  sed -nE -e 's/^([0-9]+)\.([0-9]+)\.([0-9]+).*/\1.\2.\3/p' -e 't' -e 's/^([0-9]+)\.([0-9]+).*/\1.\2.0/p' <<<"$1"
+}
 
 # How the roastery's version of a library compares with the agent's: older, the same, or newer, or nothing when either
 # is missing. compared <the agent's> <the roastery's>
@@ -450,116 +313,8 @@ cmd_versions() {
     "command makes, so this reads their versions from their names: $0 logs roastery shows no error from any."
 }
 
-# The tour: the presenter's script (README.md), one part at a time. It numbers each part's steps, and waits for Enter
-# after each one, and before it runs a scenario.
-TOUR_FROM=1
-TOUR_STEP=0
-# Whether the last thing the tour printed was a pause, which leaves an empty line of its own.
-AFTER_PAUSE=0
-
-# Waits for Enter, then leaves an empty line. At the end of input, as when the tour is piped, it doesn't wait.
-pause() {
-  read -r -p "$(printf '\033[33m> %s\033[0m ' "$1")" _ || true
-  echo
-  AFTER_PAUSE=1
-}
-
-# Starts a new block of the tour's output with an empty line, unless a pause has just left one.
-blank_line() {
-  ((AFTER_PAUSE)) || echo
-  AFTER_PAUSE=0
-}
-
-# Waits for Enter before a new part, or the tour's end, when a scenario's output came last, so it isn't printed
-# straight after that output: wait_after_output <prompt>
-wait_after_output() {
-  if ((!AFTER_PAUSE)); then
-    echo
-    pause "$1"
-  fi
-}
-
-# Lists the parts from the one the tour starts at, with about how long each takes and in all, then waits:
-# tour_contents <the demo's name>
-tour_contents() {
-  local n entry total=0
-  for ((n = TOUR_FROM; n <= ${#TOUR_PARTS[@]}; n++)); do
-    entry="${TOUR_PARTS[n - 1]}"
-    total=$((total + ${entry%% *}))
-  done
-  echo
-  if ((TOUR_FROM == 1)); then
-    bold "A tour of the $1: ${#TOUR_PARTS[@]} parts, about $total minutes"
-  else
-    bold "A tour of the $1, from part $TOUR_FROM of ${#TOUR_PARTS[@]}: about $total minutes"
-  fi
-  for ((n = TOUR_FROM; n <= ${#TOUR_PARTS[@]}; n++)); do
-    entry="${TOUR_PARTS[n - 1]}"
-    printf '  %2d. %s (%s min)\n' "$n" "${entry#* }" "${entry%% *}"
-  done
-  echo
-  wrap "  " "  " "Each step waits for you to press Enter, so you set the pace. To start from another part, run" \
-    "$MAKE_NAME tour PART=<n>, or $0 tour <n>."
-  wrap "  " "  " "Demo overview: ${PAGE_URL}#what-this-demo-shows"
-  pause "Press Enter to start"
-}
-
-# Starts part [n], unless the tour began after it: prints its title, from TOUR_PARTS, and what it shows. Fails for a
-# skipped part. part <n> <what it shows>...
-part() {
-  local n="$1"
-  shift
-  ((n >= TOUR_FROM)) || return 1
-  wait_after_output "Press Enter to go on to part $n"
-  TOUR_STEP=0
-  blank_line
-  bold "Part $n of ${#TOUR_PARTS[@]}: ${TOUR_PARTS[n - 1]#* }"
-  wrap "  " "  " "$*"
-}
-
-# Prints the part's next step, numbered: what to do, then what it shows, its words joined.
-# number_step <what to do> [<what it shows>...]
-number_step() {
-  local indent
-  TOUR_STEP=$((TOUR_STEP + 1))
-  indent="$(printf '%*s' $((${#TOUR_STEP} + 4)) '')"
-  blank_line
-  wrap "  $TOUR_STEP. " "$indent" "$1"
-  shift
-  (($# == 0)) || wrap "$indent" "$indent" "$*"
-}
-
-# A step the presenter takes, such as opening a page, then waits: instruct <what to do> [<what it shows>...]
-instruct() {
-  number_step "$@"
-  pause "Press Enter to continue"
-}
-
-# A step that runs a scenario once the presenter presses Enter: step <what it does>... -- <command> [argument]. What
-# it does is joined into one paragraph. It runs as ./demo.sh from this directory, so the commands it prints read
-# ./demo.sh too, and its stdin is closed, so docker compose can't take the tour's input.
-step() {
-  local -a text=()
-  while [[ "$1" != -- ]]; do
-    text+=("$1")
-    shift
-  done
-  shift
-  number_step "${text[*]}"
-  pause "Press Enter to run ./demo.sh $*"
-  (cd "$DEMO_DIR" && ./demo.sh "$@" </dev/null)
-  AFTER_PAUSE=0
-}
-
-# Checks the part the tour starts from: check_tour_from <argument>
-check_tour_from() {
-  TOUR_FROM="${1:-1}"
-  if ! [[ "$TOUR_FROM" =~ ^[0-9]+$ ]] || ((TOUR_FROM < 1 || TOUR_FROM > ${#TOUR_PARTS[@]})); then
-    die "the part to start from is a number from 1 to ${#TOUR_PARTS[@]}"
-  fi
-}
-
-# Each part's title, after about how many minutes it takes to show.
+# The tour's parts, which cmd_tour shows one at a time with bin/demo-lib.sh's part, instruct, and step: each part's
+# title, after about how many minutes it takes to show.
 TOUR_PARTS=(
   "2 A Spring Boot app with the agent embedded"
   "2 The app's metrics, read in-process, through the proxy"
@@ -567,57 +322,6 @@ TOUR_PARTS=(
   "2 The proxy goes away, and the roastery stays healthy"
   "2 A graceful shutdown takes the agent down first"
 )
-
-# The tour's last words: how to start it again, the other demos, in the order the docs site's Demos page gives them,
-# and how to stop this one. tour_ending <this demo's directory under demos/>
-tour_ending() {
-  local demo
-  bold "That's the tour."
-  wrap "" "" "To start again from a part, run $MAKE_NAME tour PART=<n>, or $0 tour <n>."
-  echo
-  bold "The other demos:"
-  for demo in basics network nginx kubernetes ktor spring-boot plain-kotlin; do
-    [[ "$demo" != "$1" ]] || continue
-    case "$demo" in
-    basics)
-      wrap "  - " "    " "Standalone agents behind a simulated firewall, with the proxy's dashboard, discovery," \
-        "eviction, and an identity for each agent, are in the basics demo, in demos/basics."
-      ;;
-    network)
-      wrap "  - " "    " "Proxy failover, filtering at the agent, and tracing, over a simulated WAN, are in the" \
-        "network demo, in demos/network."
-      ;;
-    nginx)
-      wrap "  - " "    " "The proxy behind nginx, a reverse proxy that ends the agents' TLS, is in the nginx demo," \
-        "in demos/nginx."
-      ;;
-    kubernetes)
-      wrap "  - " "    " "The proxy and agent deployed on Kubernetes with their Helm charts are in the Kubernetes" \
-        "demo, in demos/kubernetes, which needs kind, kubectl, and Helm as well as Docker."
-      ;;
-    ktor)
-      wrap "  - " "    " "The agent embedded in a Ktor app through the Ktor plugin, under load, with alerts and a" \
-        "deploy, is in the Ktor demo, in demos/ktor."
-      ;;
-    spring-boot)
-      wrap "  - " "    " "The agent embedded in a Spring Boot app written in Java, through the Spring Boot starter," \
-        "is in the Spring Boot demo, in demos/spring-boot."
-      ;;
-    plain-kotlin)
-      wrap "  - " "    " "The agent embedded in plain Kotlin programs with no framework or HTTP server, scaled out" \
-        "and in, is in the plain Kotlin demo, in demos/plain-kotlin."
-      ;;
-    esac
-  done
-  echo
-  if [[ "$1" == kubernetes ]]; then
-    wrap "" "" "This demo's two kind clusters take a few GB of memory. To delete them and free it, run" \
-      "$MAKE_NAME down, or $0 down."
-  else
-    wrap "" "" "The demos use different ports, so they can run side by side, but each takes memory and CPU." \
-      "To stop this one and free its resources, run $MAKE_NAME down, or $0 down."
-  fi
-}
 
 cmd_tour() {
   check_tour_from "${1:-}"

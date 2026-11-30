@@ -1313,6 +1313,14 @@ These support helpers also live here (not test classes themselves):
   closed after the spec, which must leave none of their shared collectors registered
 - **DataClassTest** — Config data classes (AdminConfig, MetricsConfig, ZipkinConfig parsing); the buffer pool,
   compilation, and native memory export flags each turn on only their own MetricsConfig field
+- **DemoLibTest** — `bin/demo-lib.sh`, the helpers every demo's `demo.sh` sources, run in bash with stubs on the
+  `PATH`: `check_jdk` reads the version after a `Picked up JAVA_TOOL_OPTIONS` line, and names a `java` that gives no
+  version; `load_saved_ports` reads a `docker/.env` port as compose does (a CR, `export`, quotes, a comment) and refuses
+  one with no number, and `save_ports` replaces an `export` line rather than add a second; `version_after` compares
+  three numbers in base 10 and refuses any other form; `check_tour_from` reads `08` as part 8; `wrap` passes over an
+  empty argument; a failed scenario ends the tour saying so, and how to start the part again where the tour puts the
+  demo back first (`TOUR_HEALS`); `cmd_open` runs `open` only on macOS; every `curl` has a time limit; `need` looks
+  only on the `PATH`; and `check_docker` gives `docker info`'s reason
 - **DemoReleaseGateTest** — each demo's `make up` (its `demo.sh`'s `cmd_up`, run with a stubbed `docker` and
   `start_demo`) builds from the checkout while the release the docs give is no later than its `NEEDS_RELEASE_AFTER`,
   or while Docker Hub answers that it has no image of the release, and runs the release once Docker Hub has it; the
@@ -1341,9 +1349,10 @@ These support helpers also live here (not test classes themselves):
   names the demo's tour parts, its `TOUR_PARTS` in `demo.sh`, in order; a README's rows link to their parts' sections
   of its Guided Tour, each headed with its part's name; a page's rows, where they link, link only to sections below the
   table; each `demo.sh`'s `PAGE_URL`, which `make up` and `make tour` print, is its page, and every section of the page
-  it links to (`${PAGE_URL}#running-it`) is one the page has; a step of a demo's `bin/screenshots.sh` that names a tour
-  part, `Part <n>: <name>`, names that part as `TOUR_PARTS` does; and no `demo.sh` prints a Markdown file's path, only a
-  comment may name one, since a raw `.md` file isn't readable without a viewer
+  it or the `bin/demo-lib.sh` it sources links to (`${PAGE_URL}#running-it`) is one the page has; a step of a demo's
+  `bin/screenshots.sh` that names a tour part, `Part <n>: <name>`, names that part as `TOUR_PARTS` does; and no
+  `demo.sh`, nor `bin/demo-lib.sh`, prints a Markdown file's path, only a comment may name one, since a raw `.md` file
+  isn't readable without a viewer
 - **DocsCodeBlocksTest** — the fenced blocks of the docs site's pages, the maintainer docs, and the READMEs: every
   HOCON block that has an agent scrape its own metrics port, `localhost:8083`, turns the port on too, as it's off by
   default; and no line of a Mermaid diagram's `accDescr`, the text a screen reader gives for it, ends with a word broken
