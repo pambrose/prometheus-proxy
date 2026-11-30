@@ -579,7 +579,7 @@ agent {
 | `agent.dashboard.framingEnabled`                                                                                 | true        | Lets any web page show the dashboard in a frame; false refuses framing            |
 | `agent.dashboard.showOnProxy`                                                                                    | true        | Lets a proxy with `proxy.dashboard.agentScreens` on show this agent's dashboard, on or off its own port |
 
-## The Agent's Metrics { #the-agents-own-metrics }
+## Agent's Metrics { #the-agents-own-metrics }
 
 The agent's own metrics, the `agent_*` series the [Agents dashboard](../grafana.md#dashboards) reads, are off unless
 turned on, on a metrics port of their own, at a path of the proxy's, or both:

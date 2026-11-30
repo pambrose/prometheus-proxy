@@ -77,7 +77,7 @@ agent {
 An [embedded agent](embedded-agent.md) sets the path with its builder's `agentMetricsAt(path)`, or with the
 `metrics-proxy-path` property of the [Spring Boot Starter](spring-boot-starter.md) or the
 [Ktor Plugin](ktor-plugin.md). It serves its own `agent_*` series there, and leaves the JVM's metrics to the app's own
-path (see [The Agent's Metrics](embedded-agent.md#the-agents-own-metrics)).
+path (see [Agent's Metrics](embedded-agent.md#the-agents-own-metrics)).
 
 ### Port or Proxy Path
 
