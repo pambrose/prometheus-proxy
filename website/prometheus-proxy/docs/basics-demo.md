@@ -71,9 +71,9 @@ make down    # stops it and removes its containers, network, and volume
 The first `make up` pulls the proxy, agent, Prometheus, Grafana, and Python images, which takes a few minutes. After
 that it starts in under a minute, and runs without a network connection.
 
-Then open the proxy's [screens page](web-dashboard.md#screens), <http://localhost:8094/>, one browser tab that
+Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8094/>, one browser tab that
 holds every screen in the demo, each in a tab of its own: the proxy's dashboard, Prometheus, Grafana, and each agent's,
-which the proxy shows through the agent's connection ([agent screens](web-dashboard.md#agent-screens)), so the browser
+which the proxy shows through the agent's connection ([agent screens](screens-page.md#agent-screens)), so the browser
 needs no way through the firewall. `make open` opens it. A link can name what the page shows, as the tour's links do:
 <http://localhost:8094/screens#proxy/paths?problems=1+grafana> puts the proxy's Paths view, filtered to problems,
 beside Grafana.
@@ -141,7 +141,7 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 
 ## The Dashboard
 
-The proxy's dashboard has four views: one organized by agent, one by path, one of what has happened, newest first,
+The proxy's dashboard has four layouts: one organized by agent, one by path, one of what has happened, newest first,
 and one of its settings. Select any screenshot on this page to see it full size.
 
 <figure markdown="span">

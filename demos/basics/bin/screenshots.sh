@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Retakes the screenshots on the website's Basics Demo page (website/prometheus-proxy/docs/basics-demo.md), and the
-# login page's, the screens page's, and the Agents, Paths, Activity, and Settings views' on its Dashboard page
-# (web-dashboard.md), from the running demo: it plays the page's scenarios, captures them in headless Chrome at three
-# times the pixel density in both themes, each a whole window, and writes lossless WebP to
-# website/prometheus-proxy/docs/images/demo/: <name>.webp in the dark theme and <name>-light.webp in the light one,
+# login page's and the Agents, Paths, Activity, and Settings views' on its Dashboard page (web-dashboard.md), and the
+# screens page's on the Screens Page (screens-page.md), from the running demo: it plays the page's scenarios, captures
+# them in headless Chrome at three times the pixel density in both themes, each a whole window, and writes lossless WebP
+# to website/prometheus-proxy/docs/images/demo/: <name>.webp in the dark theme and <name>-light.webp in the light one,
 # which the page shows by the reader's theme. It puts the demo back to normal when it finishes, or when it fails.
 #
 # The demo page's shots are of the proxy's screens page, where the tour has the reader work, each opened on the screen

@@ -68,7 +68,7 @@ That still works, and suits an agent whose port is on for a reason of its own
 agent {
   metrics.enabled = true
   pathConfigs: [
-    # ... the agent's targets, plus its own metrics, from its own port:
+    // ... the agent's targets, plus its own metrics, from its own port:
     { name: "Agent metrics", path: cluster_a_agent_metrics, url: "http://localhost:8083/metrics" }
   ]
 }

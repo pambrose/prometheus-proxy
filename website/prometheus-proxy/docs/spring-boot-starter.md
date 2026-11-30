@@ -25,10 +25,11 @@ runs it in a roastery app.
     --8<-- "EmbeddedAgentExamples.txt:starter-gradle-dependency"
     ```
 
-The starter needs Spring Boot 4.2 or later and Java 17 or later, and is released with the agent, at the agent's version.
-It brings Micrometer's Prometheus registry, so with Actuator, or `spring-boot-starter-micrometer-metrics` in an app
-without it, Spring Boot puts the app's meters in a `PrometheusRegistry` bean, which the agent serves. Spring Boot's
-dependency management sets that registry's version, as it does the app's own dependencies'.
+The starter runs on Spring Boot 4.0 or later and Java 17 or later, and is released with the agent, at the agent's
+version; on Spring Boot 4.0 or 4.1, it also needs the two versions below. It brings Micrometer's Prometheus registry,
+so with Actuator, or `spring-boot-starter-micrometer-metrics` in an app without it, Spring Boot puts the app's meters in
+a `PrometheusRegistry` bean, which the agent serves. Spring Boot's dependency management sets that registry's version,
+as it does the app's own dependencies'.
 
 On Spring Boot 4.0 or 4.1, whose dependency management sets kotlinx-coroutines and the Prometheus Java client below the
 versions the agent runs on, set those two to the agent's: `kotlin-coroutines.version` to `1.11.0`, and
@@ -105,6 +106,11 @@ Each is under `prometheus-proxy.agent`, and an IDE completes and describes them 
 
 A `settings` key keeps its case only in a properties or YAML file: Spring Boot lowercases one read from an environment
 variable, which then names no setting.
+
+A proxy with agent screens on shows the agent's dashboard on its screens page, through the agent's connection, to
+everyone who can sign in to the proxy's dashboard, whether or not `dashboard.port` is set
+([Showing It on the Proxy](agent-dashboard.md#showing-it-on-the-proxy)). To keep the app's agent off every proxy's
+screens page, set `prometheus-proxy.agent.settings.dashboard.showOnProxy` to `false` in a properties or YAML file.
 
 ## Customizing in Code
 

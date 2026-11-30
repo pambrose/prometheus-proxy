@@ -214,8 +214,10 @@ serves, and at which path on the proxy.
 
 ### Create an Agent Config
 
-Create a file called `agent.conf`. Each entry in `pathConfigs` maps a `path`, the URL path on the proxy that
-Prometheus scrapes, to a `url`, the metrics endpoint the agent fetches:
+Create a file called `agent.conf`, in [HOCON](glossary.md#hocon), the format of the proxy's and the agent's config
+files: JSON that also takes comments, unquoted strings, and dotted keys such as `proxy.hostname`. Each entry in
+`pathConfigs` maps a `path`, the URL path on the proxy that Prometheus scrapes, to a `url`, the metrics endpoint the
+agent fetches:
 
 === "JAR"
 
@@ -435,33 +437,18 @@ Then have Prometheus read the job: send it a `SIGHUP`, or `POST` to its `/-/relo
 
 Scrape the path through the proxy, as Prometheus will:
 
-=== "JAR"
+```bash
+curl -i http://proxy-host.example.com:8080/my_app_metrics
+```
 
-    ```bash
-    curl -i http://proxy-host.example.com:8080/my_app_metrics
-    ```
+With Helm, the proxy's scrape port is inside the cluster. From your workstation, forward it, scrape through it, and
+stop the forward:
 
-=== "Homebrew"
-
-    ```bash
-    curl -i http://proxy-host.example.com:8080/my_app_metrics
-    ```
-
-=== "Docker"
-
-    ```bash
-    curl -i http://proxy-host.example.com:8080/my_app_metrics
-    ```
-
-=== "Helm"
-
-    From your workstation, forward the proxy's scrape port, scrape through it, and stop the forward:
-
-    ```bash
-    kubectl --namespace monitoring port-forward service/prometheus-proxy 8080:8080 &
-    curl -i http://localhost:8080/my_app_metrics
-    kill %1
-    ```
+```bash
+kubectl --namespace monitoring port-forward service/prometheus-proxy 8080:8080 &
+curl -i http://localhost:8080/my_app_metrics
+kill %1
+```
 
 <span class="pp-status pp-status--ok">HTTP/1.1 200 OK</span>, followed by the same metrics the app serves at
 `:9100/metrics`, means every hop works: Prometheus can reach the proxy, the agent is connected and has registered the

@@ -1,8 +1,9 @@
 ---
 icon: lucide/terminal
-# The page's tables of flags, variables, and keys take the table of contents' width to fit. A row's first cell holds
-# its option over its variable, so its description has room, and an anchor named by its key (#agent.scrapeTimeoutSecs),
-# which the configuration pages link to.
+# The page's tables of flags, variables, and keys take the table of contents' width to fit: with it shown, at 1283px,
+# the Proxy gRPC table overflowed and every key broke at its dots. The list under the intro links to each table
+# instead. A row's first cell holds its option over its variable, so its description has room, and an anchor named by
+# its key (#agent.scrapeTimeoutSecs), which the configuration pages link to.
 hide:
   - toc
 ---
@@ -11,6 +12,15 @@ hide:
 
 Each row is one setting: its command-line option over its environment variable, its config key, and its default. An
 option overrides the variable, which overrides the config file (see [Configuration](configuration/index.md)).
+
+- **Proxy:** [Startup](#proxy-startup), [Ports and Agents](#proxy-ports-and-agents),
+  [Admin and Metrics](#proxy-admin-and-metrics), [Service Discovery](#proxy-service-discovery),
+  [Dashboard](#proxy-dashboard), [TLS](#proxy-tls), [gRPC](#proxy-grpc-options)
+- **Agent:** [Startup](#agent-startup), [Proxy Connection](#agent-proxy-connection),
+  [Admin and Metrics](#agent-admin-and-metrics), [Dashboard](#agent-dashboard), [Scraping](#agent-scraping),
+  [HTTP Client](#agent-http-client), [HTTP Client Cache](#agent-http-client-cache-options), [TLS](#agent-tls),
+  [gRPC](#agent-grpc-options)
+- **Both:** [Log Levels](#log-levels), [Validation](#validation), [Dynamic Properties](#dynamic-properties)
 
 ## Proxy Options
 

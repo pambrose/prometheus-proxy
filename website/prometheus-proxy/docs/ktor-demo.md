@@ -70,10 +70,10 @@ make down    # stops it and removes its containers and network
 The first `make up` pulls the images and builds the coffee shop, which takes a few minutes. After that it starts in
 under a minute.
 
-Then open the proxy's [screens page](web-dashboard.md#screens), <http://localhost:8394/>, one browser tab that holds
+Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8394/>, one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, the coffee shop, the agent's `/debug` page,
 Prometheus, Grafana, and each version's agent dashboard, which the proxy shows through the agent's connection
-([agent screens](web-dashboard.md#agent-screens)), 1.1's after a deploy. `make open` opens it, and the tour's links open
+([agent screens](screens-page.md#agent-screens)), 1.1's after a deploy. `make open` opens it, and the tour's links open
 in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
@@ -187,7 +187,12 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 | 6. [The proxy goes away, and the shop keeps serving](#the-proxy-goes-away) | The shop keeps serving and its `/healthcheck` stays healthy while the proxy is down, and the agent reconnects | A proxy outage never becomes an app outage |
 | 7. [The secrets come from the environment](#secrets-from-the-environment) | The app's token and certificate, and the proxy's, come from environment variables rather than files | It fits platforms that pass secrets as environment variables |
 
-## The Agent's Own Dashboard
+## Scenarios
+
+The scenarios are the tour's parts 2 to 7, in order; [The App and Its Agent](#the-app-and-its-agent), above, is part 1.
+`calm`, `fix-machine`, `rollback`, and `proxy-start` undo them.
+
+### The Agent's Own Dashboard
 
 The proxy's dashboard shows only what reaches the proxy. The agent has a [dashboard](agent-dashboard.md) of its own,
 served from inside the app, with its side: its connection, each path's registration, its scrapes as it saw them, and
@@ -214,10 +219,10 @@ The screens page's tab needs nothing from the app: the proxy turns agent screens
 there unless `setting("dashboard.showOnProxy", false)`, in the plugin's `agent { }`, says not to. The coffee shop's
 environment also serves it on a port of its own, which the tour reads while the proxy is down, with nothing in the app's
 code: `DASHBOARD_ENABLED=true`, and a `DASHBOARD_PORT` for each version, 8395 for 1.0 and 8396 for 1.1, which the agent
-reads itself, over anything the app's code sets. It has no login unless `DASHBOARD_PASSWORD` sets one, so the demo publishes it on `127.0.0.1`; on a
-platform, its port would stay on the internal network.
+reads itself, over anything the app's code sets. It has no login unless `DASHBOARD_PASSWORD` sets one, so the demo
+publishes it on `127.0.0.1`; on a platform, its port would stay on the internal network.
 
-## The Coffee Shop in Grafana
+### The Coffee Shop in Grafana
 
 <figure markdown="span">
   ![The Coffee Shop dashboard during a rush, with the espresso machine broken](images/ktor-demo/grafana.webp#only-dark){ loading=lazy }
@@ -246,7 +251,7 @@ the coffee shop's status page beside it to watch the queue on both:
 ./demo.sh fix-machine
 ```
 
-## A Deploy
+### A Deploy
 
 <figure markdown="span">
   ![The proxy dashboard's Paths view after a deploy: coffee-shop-1.1 serves both paths](images/ktor-demo/deploy.webp#only-dark){ loading=lazy }
@@ -269,7 +274,7 @@ from 1.1's.
 Each version's agent has its own dashboard, inside its own app, and its own tab on the screens page, which comes as the
 agent connects. 1.1's lists the two paths registered: <http://localhost:8394/screens#coffee-shop-1-1>
 
-## Debugging the Agent
+### Debugging the Agent
 
 When an embedded agent doesn't connect, or a path doesn't scrape, its admin endpoints show what it's doing. The coffee
 shop's environment turns them on with `ADMIN_ENABLED`, and its `/debug` page with `DEBUG_ENABLED`, with nothing in its
@@ -303,7 +308,7 @@ why the proxy refused a path, and its Activity view the order things happened in
 startup that the dashboard has no authentication and listens on all interfaces; inside the container it has to, for
 Docker to publish its port, which the demo binds to `127.0.0.1`.
 
-## The Proxy Goes Away
+### The Proxy Goes Away
 
 A health check that restarted the app whenever the proxy was down would turn a proxy outage into an app outage. The
 agent's `/healthcheck` reports the agent itself, not its connection, and the app never waits on its agent, so the shop
@@ -323,7 +328,7 @@ agent's last try got, at <http://localhost:8395/dashboard/connection>, and the
 `./demo.sh proxy-start` brings the proxy back, and the agent reconnects within a few seconds and registers its paths
 again.
 
-## Secrets from the Environment
+### Secrets from the Environment
 
 `./demo.sh secrets` lists the coffee shop's and the proxy's secrets by name, and shows that the app's container holds
 no config file. The app builds its agent's settings in code from its environment, with `fromEnvironment()`, and the

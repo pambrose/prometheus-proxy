@@ -170,6 +170,16 @@ body {
   display: none;
 }
 
+/* A screenshot whose rows fill only its top, as the home page's of the Paths view, shows the top on the page, where its
+   empty lower half doubled its height; the lightbox opens it whole. The basics demo's nine paths end 50% of the way
+   down, and the crop shows 57%. */
+.md-typeset .pp-shot-top img {
+  width: 100%;
+  aspect-ratio: 14 / 5;
+  object-fit: cover;
+  object-position: top;
+}
+
 /* Reading text at 16px, the theme's 15px a step up, so a long page's measure comes nearer the comfortable range. */
 .md-typeset {
   font-size: 0.8rem;
@@ -273,10 +283,19 @@ body {
 .md-typeset .pp-output > .filename {
   border: 1px solid var(--pp-line);
   border-bottom: 0;
+  border-radius: 0.4rem 0.4rem 0 0;
   background-color: transparent;
   color: var(--md-default-fg-color--light);
   font-family: var(--md-code-font-family);
   font-weight: 500;
+}
+
+/* On a phone the theme runs a code block out to the screen's edges and squares its corners, which suits a filled block
+   but set an output's outline on the edges themselves, so an output keeps the column's gutter, as a callout and code
+   in a tab do, and its corners stay round, as on a wider screen. */
+.md-typeset .pp-output {
+  margin-right: 0;
+  margin-left: 0;
 }
 
 .md-typeset .pp-output--ok > .filename::before {
@@ -293,6 +312,8 @@ body {
 /* Nothing in it is copied, so a long line wraps, where it scrolled sideways, as a command's line still does. */
 .md-typeset .pp-output > pre > code {
   border: 1px solid var(--pp-line);
+  border-bottom-right-radius: 0.4rem;
+  border-bottom-left-radius: 0.4rem;
   background-color: transparent;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -323,21 +344,27 @@ body {
   color: var(--pp-crit);
 }
 
-/* The screenshots' lightbox caption, on the dashboard's dark surface in the site's reading face, under the dark
-   overlay, where GLightbox set it black in Arial on a white bar. */
-.glightbox-clean .gslide-description {
+/* The screenshots' lightbox caption, on the dashboard's dark surface in the site's reading face at the tables' size,
+   under the dark overlay, where it was 16px Arial, near-black on a white bar in the light scheme and on the page's
+   ground in the dark. Each rule takes the html element and three classes, to outrank the theme's caption rules, which
+   take it and two (html .gslide .gslide-title), and GLightbox's, whose stylesheet loads after this one, and which take
+   three on a window 768px wide or less, where they laid the caption over the screen's foot on a gradient, in white at
+   10px, under 50px of padding. */
+html .glightbox-clean .gslide .gslide-description {
+  padding: 0;
   background: #151a21;
 }
 
-.glightbox-clean .gdesc-inner {
-  padding: 0.7em 1em;
+html .glightbox-clean .gslide .gdesc-inner {
+  padding: 0.5rem 0.7rem;
 }
 
-.glightbox-clean .gslide-title {
+html .glightbox-clean .gslide .gslide-title {
   margin-bottom: 0;
   color: #e7ebf1;
   font-family: var(--md-text-font-family);
   font-size: 0.7rem;
+  line-height: 1.5;
 }
 
 /* The screenshots' lightbox is dark in either scheme, so its buttons' focus ring is the dark scheme's accent, 7:1 on
@@ -408,7 +435,7 @@ body {
    rows; a value wider than its column widens it. In them an option or a variable never breaks, and a key breaks only
    before its last part, as proxy.grpc. / permitKeepAliveWithoutCalls: a break opportunity tables.js puts in is
    gone when its <wbr> isn't displayed, as white-space can't take it away. On a narrower screen, the tables size
-   their columns to their rows and break where tables.js allows. */
+   their columns to their rows and break where tables.js allows, and on a phone's they stack (below). */
 @media screen and (min-width: 45em) {
   .md-typeset__table:has(> table[data-kind="settings"]) {
     display: block;
@@ -450,6 +477,72 @@ body {
   .md-typeset table[data-kind="options"] td:first-child wbr,
   .md-typeset table[data-kind="options"] td:nth-child(2) wbr:not(:last-of-type) {
     display: none;
+  }
+}
+
+/* On a phone, where a reference table's identifiers ran it to half again the column's width and its descriptions off
+   the screen, each row is a block: its first cell, the key, option, or member the row describes, on top, then each
+   other cell, in the columns' order, after its column's name in small spaced capitals, as the dashboard labels its
+   columns (tables.js labels each cell). A cell with nothing in it, as an option's with no property, shows nothing.
+   The header row stays for a screen reader, which reads each cell with its column, as tables.js keeps the table's
+   roles, so the labels are hidden from it. With no columns to share, the rows' code takes 0.9 of the table's text,
+   12.6px, about the dashboard's 12.5px table text, where the theme's 0.85 made a key, the row's subject, its smallest
+   text, at 11.9px. On a wider screen it stays at 0.85, as in a callout: at 0.9 the variables and options that never
+   break, as CLIENT_CACHE_CLEANUP_INTERVAL_MINS, widen the shared first column of five tables by up to 17px. */
+@media screen and (width < 45em) {
+  .md-typeset__table:has(> table[data-kind]) {
+    display: block;
+  }
+
+  .md-typeset table[data-kind],
+  .md-typeset table[data-kind] tbody,
+  .md-typeset table[data-kind] tr,
+  .md-typeset table[data-kind] td {
+    display: block;
+  }
+
+  .md-typeset table[data-kind] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .md-typeset table[data-kind] tr {
+    padding: 0.6em 1em;
+  }
+
+  .md-typeset table[data-kind] tr + tr {
+    border-top: 0.05rem solid var(--md-typeset-table-color);
+  }
+
+  .md-typeset table[data-kind] td {
+    padding: 0;
+    border-top: 0;
+  }
+
+  .md-typeset table[data-kind] td + td {
+    margin-top: 0.25em;
+  }
+
+  .md-typeset table[data-kind] td:empty {
+    margin-top: 0;
+  }
+
+  .md-typeset table[data-kind] code {
+    font-size: 0.9em;
+  }
+
+  .md-typeset table[data-kind] td:not(:first-child, :empty)::before {
+    margin-right: 0.75em;
+    color: var(--md-default-fg-color--light);
+    font-size: 0.75em;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    content: attr(data-label) / "";
   }
 }
 

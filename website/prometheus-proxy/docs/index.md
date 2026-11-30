@@ -80,6 +80,15 @@ Prometheus Proxy has two parts:
   it serves a path on the proxy, such as `/app1_metrics`: Prometheus scrapes `proxy:8080/app1_metrics`, and the agent
   fetches the service's metrics behind it.
 
+When a scrape fails, the proxy's [dashboard](web-dashboard.md) shows why on one page: each path beside the agent that
+serves it, its target URL, and how its recent scrapes went.
+
+<figure class="pp-shot-top" markdown="span">
+  ![The proxy's Paths view: each path beside its agent and target URL, inventory's scrapes timing out with a 408 and payments' failing with a 500](images/demo/outage.webp#only-dark){ loading=lazy }
+  ![The proxy's Paths view: each path beside its agent and target URL, inventory's scrapes timing out with a 408 and payments' failing with a 500](images/demo/outage-light.webp#only-light){ loading=lazy }
+  <figcaption>The Basics Demo: payments failing with a 500, and inventory timing out</figcaption>
+</figure>
+
 ## Why Prometheus Proxy
 
 - **No inbound ports.** The agent dials out to the proxy, and nothing outside can reach in. It works across a
@@ -109,19 +118,19 @@ Prometheus Proxy has two parts:
     Install the proxy beside Prometheus and an agent beside your services, from the JAR, Homebrew, Docker, or Helm,
     and watch Prometheus scrape through them.
 
-- [Try a demo](basics-demo.md)
+- [Try a demo](demos/index.md)
 
-    With Docker and git, one `make up` runs the proxy, three agents behind a simulated firewall, Prometheus, and
-    Grafana, with a guided tour. Six more are under Demos and Embed in the navigation.
+    One `make up` runs the proxy, its agents, and Prometheus on your laptop, in Docker, with a guided tour. Start with
+    the Basics Demo; six more show a simulated WAN, nginx, Kubernetes, and apps that embed the agent.
 
-- [Onboard a team](security/index.md#onboarding-a-team)
+- [Onboard a team](onboarding.md)
 
     Give each team's agents an identity of their own, scoped to the paths they may register, so one proxy serves every
     team.
 
 - [Fix a failing scrape](troubleshooting.md)
 
-    When Prometheus gets a 404, 502, or 503 from the proxy, or an agent won't connect or register, start from the
+    When Prometheus gets a 404, 408, or 503 from the proxy, or an agent won't connect or register, start from the
     symptom and find what to check.
 
 </div>

@@ -118,8 +118,8 @@ startup that agent tokens cross without TLS, as they do on the hop from nginx to
 private network.
 
 To put the proxy's dashboard behind nginx too, see
-[Behind a reverse proxy](web-dashboard.md#behind-a-reverse-proxy): its live updates need nginx to pass the WebSocket
-on. The [nginx Demo](nginx-demo.md) runs all of this, and shows each of the warnings above.
+[Behind a reverse proxy](dashboard-exposure.md#behind-a-reverse-proxy): its live updates need nginx to pass the
+WebSocket on. The [nginx Demo](nginx-demo.md) runs all of this, and shows each of the warnings above.
 
 ## Prometheus Federation
 

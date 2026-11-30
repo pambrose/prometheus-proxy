@@ -200,17 +200,18 @@ for its host and port, so listing `"https://dash.example.com"` refuses `http://d
 
 `allowedHosts` (for example `["dash.internal"]`) lists the names you reach the dashboard by, which stops DNS rebinding.
 It is off while empty, the default, and like `allowedOrigins` must be set in a config file. See
-[Exposure](../web-dashboard.md#exposure) for what both lists guard against.
+[Exposure](../dashboard-exposure.md#exposure) for what both lists guard against.
 
 `trustedProxies` (for example `["10.0.0.5", "10.1.0.0/16"]`) lists the reverse proxies in front of the dashboard. A
 request from one of them takes the client's address from `X-Forwarded-For`, for the limit on wrong logins, the log, and
 the Activity view, so the users behind a reverse proxy don't share one limit. Each entry is an IP address or a CIDR
 range, and one that isn't fails startup. Empty, the default, every client is its connection's peer. It too must be set
-in a config file. See [Client Addresses](../web-dashboard.md#client-addresses).
+in a config file. See [Client Addresses](../dashboard-exposure.md#client-addresses).
 
 `framingEnabled` lets any web page show the dashboard in a frame, the default; `false` refuses framing on every
-response, but for the proxy's own `/screens` while `screens` lists any, which may then frame it from its own origin.
-See [Exposure](../web-dashboard.md#exposure) for what framing lets another site's page do.
+response, but for the proxy's own `/screens` while `screens` lists any or `agentScreens` is on, which may then frame
+it from its own origin.
+See [Exposure](../dashboard-exposure.md#exposure) for what framing lets another site's page do.
 
 `links` gives each row of the Paths table links into other tools, each a `name` and a `url` template whose
 placeholders (`{path}`, `{agent}`, `{identity}`, and `{label.<name>}`) every row fills from its path, for example
@@ -223,7 +224,7 @@ title, whose lowercase form is its id in links into the page; a `url`, an absolu
 from the environment can set with `${?NAME}`; and optionally a `start`, the path it opens on, appended to `url`, such as
 `/alerts`. While it lists any, the dashboard port's root leads to the page; with none, it leads to the dashboard, and
 `/screens` answers 404. It too must be set in a config file, and a list the page can't use stops
-the proxy at startup, naming the screen. See [The Screens Page](../web-dashboard.md#screens).
+the proxy at startup, naming the screen. See [The Screens Page](../screens-page.md#screens).
 
 It runs on its own port rather than the admin port, partly because the admin port is a servlet container
 that cannot host WebSockets, and partly so the dashboard can be firewalled without also cutting off the

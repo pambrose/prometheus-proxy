@@ -62,7 +62,10 @@ nav = [
   ]},
   { "Operate" = [
     { "Dashboard" = "web-dashboard.md" },
+    { "Screens Page" = "screens-page.md" },
+    { "Exposing the Dashboard" = "dashboard-exposure.md" },
     { "Agent Dashboard" = "agent-dashboard.md" },
+    { "Onboarding a Team" = "onboarding.md" },
     { "Monitoring" = "monitoring.md" },
     { "Grafana & Alerting" = "grafana.md" },
     { "Troubleshooting" = "troubleshooting.md" },
@@ -207,7 +210,7 @@ permalink = true
 
 # Syntax highlighting. Pygments has no HOCON lexer, so the config blocks are read as Scala, which colors their
 # comments, strings, numbers, booleans, and ${?VAR} substitutions and, unlike JavaScript or HCL, flags none of their
-# syntax as an error.
+# syntax as an error. Scala has no # comments, so the blocks and the snippets they include write theirs with //.
 [project.markdown_extensions.pymdownx.highlight]
 anchor_linenums = true
 line_spans = "__span"
