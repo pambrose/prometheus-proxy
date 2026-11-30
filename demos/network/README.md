@@ -366,7 +366,7 @@ The optional `[agent]` is `agent-branch` (the default) or `agent-hq`.
 | `demo.sh cut [agent]` | Silences the agent's link to the primary, both ways, closes included | Two `timeout` toxics with a timeout of 0, which drop all data, and two `slow_close` toxics, which hold the closes |
 | `demo.sh flaky [agent]` | Closes each connection through the agent's link to the primary after about 15 seconds of its traffic | A `limit_data` toxic, which closes each connection after a set number of bytes |
 | `demo.sh wan-down` / `wan-up` | Takes every link down, or brings every link back | Disables or enables all four Toxiproxy links; a disabled link closes its connections and refuses new ones |
-| `demo.sh heal` | Removes every toxic, brings back every link and proxy, and returns any agent on the standby to the primary | Removes the toxics, enables the links, starts the proxies, and disables an agent's link to the standby for a second, so it reconnects to the primary |
+| `demo.sh heal` | Removes every toxic, brings back every link and proxy, and returns any agent on the standby to the primary | Removes the toxics, creates any link the WAN lacks from `config/toxiproxy.json`, enables the links, starts the proxies, and disables an agent's link to the standby for a second, so it reconnects to the primary |
 | `make tour [PART=n]` | Walks through the guided tour above, from part 1 or the one given, pausing before each step |  |
 | `make status` | The containers, each link's state and toxics, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given (`wan` is Toxiproxy) |  |
@@ -406,7 +406,7 @@ To change the dashboard, edit `grafana/dashboards/network-overview.json` and run
 `docker compose -f docker/compose.yml restart grafana`. Grafana doesn't reliably notice a change to a mounted file, and
 Prometheus doesn't notice one at all, so `make up` reloads Prometheus's config and restarts Grafana each time. Toxiproxy
 reads `config/toxiproxy.json` only as it starts, so a change to the links takes `make down && make up`; `make up` on a
-running demo resets the links it has: every link up, with no toxics.
+running demo resets the links: every link up, with no toxics, and any the WAN lacks created from that file.
 
 ## Troubleshooting
 
@@ -420,6 +420,9 @@ running demo resets the links it has: every link up, with no toxics.
   `demo.sh` refuses; run `./demo.sh heal` first. `heal` creates a cut link again rather than clearing it. If the
   `wan` service ever restarts on its own, every connection through it drops: the agents reconnect, perhaps onto the
   standby, and `heal` sorts them out.
+- **`the WAN has no link named branch-to-proxy`**: `heal` creates a cut link again by deleting it and creating it, so
+  a Ctrl-C between the two leaves the link gone. Run `./demo.sh heal` again: it creates any link the WAN lacks from
+  `config/toxiproxy.json`, as `make up` and `make tour` do too. Until then, `make status` shows the link as missing.
 - **The primary's tab is red during part 4**: that's the point; the standby's tab and agent-branch's Connection view
   keep working, side by side at <http://localhost:8195/screens#agent-branch/connection+proxy>.
 - **agent-branch's Activity view is empty, or starts over**: `filter` and `unfilter` restart agent-branch, and an agent

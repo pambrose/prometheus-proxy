@@ -1379,6 +1379,12 @@ These support helpers also live here (not test classes themselves):
   show the logo, `website/prometheus-proxy/docs/images/logo.svg`, and the website's tabs (`favicon`) and the
   dashboards' tabs and bars show its small-size cut, `favicon.svg`; the dashboards carry both inline
   (`DashboardLogo.LOGO_SVG` and `SMALL_LOGO_SVG`) as the same markup
+- **NetworkDemoTest** — the network demo's `demo.sh`, sourced and run in bash with a stub of `toxiproxy-cli` that keeps
+  the WAN's links and toxics in files: every link it expects is one `config/toxiproxy.json` gives, as its `link_config`
+  reads the file; `heal`'s `reset_wan` creates a link the WAN lacks, as a Ctrl-C between `recreate_link`'s delete and
+  its create leaves it, from that file; a command that needs a missing link says `heal` creates it again, and `status`
+  shows it missing; and `proxy-down` on a proxy stopped already, or `proxy-up` on one running already, says so and
+  changes nothing
 - **NginxDemoTest** — the nginx demo's `demo.sh`, sourced with a stubbed `docker` that keeps the containers' state in
   files: `keepalive` refuses an interval past the proxy's int, one that would wrap around in bash's arithmetic
   included, before it stops nginx, and reads one in base 10; a recreate of the proxy that fails, a new proxy that
