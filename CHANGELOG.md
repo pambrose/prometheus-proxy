@@ -642,6 +642,14 @@ All notable changes to this project are documented in this file.
   scrolls sideways shades its cut edge, the contents and back-to-top buttons have an opaque ground, code line numbers
   and the other scheme's screenshot links are hidden from screen readers, the nav's section toggles are named buttons,
   and Onboarding explains path patterns where it first uses one
+- The docs site's ninth critique. Upgrading, Onboarding a Team, and Exposing the Proxy Dashboard open with what the
+  change does, how to check it, and how to go back, or a checklist of what to set, with the reasoning after it;
+  Upgrading shows the current release's breaking changes in an open warning. The sidebar lists Demos after Operate.
+  Home's Next Steps link the Embed overview, its dashboard excerpt has a section, When a Scrape Fails, and its section
+  rules stop at the text's edge. Code in a heading reads at the heading's size, body text doesn't leave a word alone on
+  its last line, an excerpt's caption starts at its left edge, the Production checklist's boxes can be ticked, and
+  Troubleshooting links its dashboard terms to the Glossary. The Basics Demo opens with a flow line in place of its
+  diagram and shows excerpts of its Grafana and Paths screenshots, which its `screenshots.sh` makes
 - Each demo's guided tour links every part to the section of its demo's page that covers it, the one the page's What
   This Demo Shows table links it to, and a step that explains a setting links to the page that covers setting it up.
   The tours and their pages were checked against the demos and the dashboards: a step that sent the reader to a list

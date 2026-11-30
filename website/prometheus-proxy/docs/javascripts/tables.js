@@ -92,6 +92,7 @@ const KINDS = new Map([
   ["Member|Type", "members"],
   ["Parameter|Type", "members"],
   ["What|URL", "records"],
+  ["Demo|What it shows", "records"],
   ["Part|What it shows", "records"],
   ["Command|Effect", "records"],
   ["Cluster|Workload", "records"],

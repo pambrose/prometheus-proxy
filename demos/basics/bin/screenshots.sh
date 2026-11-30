@@ -207,6 +207,9 @@ wait_until "agent-east's scrapes" has_scrapes "$DASHBOARD_URL/agents/$east" 12
 step "The Agents, Paths, and Settings views"
 shoot_dashboard agents "proxy/agents/$east"
 shoot_dashboard paths proxy/paths
+# The demo page's: the nine paths' Path, Agent(s), and Status columns side by side, shipping_metrics' +1 among them,
+# 1,234 pixels wide, which a phone's column shows at about 10px, where the whole view showed its text at 5 on a desktop.
+excerpt_shot paths paths-rows 690x963+33+620 390x963+912+620 154x963+3730+620
 # The Proxy Dashboard page's layouts of the same views, the dashboard alone: the Paths table in the wide window, since
 # at WIDTH it scrolls and its right edge is cut off.
 shoot layout-agents "$DASHBOARD_URL/agents/$east"
@@ -229,6 +232,13 @@ shoot_dashboard outage proxy/paths
 # copy and refresh buttons, which follow each path's text.
 excerpt_shot outage outage-rows 616x426+56+942 154x426+3728+942 524x426+4218+942
 shoot_screens grafana "grafana/d/prometheus-proxy-demo?orgId=1&kiosk&from=now-15m&to=now&theme={theme}"
+# The demo page's: Grafana's Target health panel, its title over its job names beside the panel's last minute and a
+# half, where the outage, begun just before the shot, turns inventory's and payments' rows red, narrow enough that a
+# phone's column shows its text at about 10px, where the whole dashboard showed it at 5 on a desktop. Each region keeps
+# inside the panel's rounded border.
+crop_shot grafana grafana-title 852x94+162+1036
+excerpt_shot grafana grafana-health 366x860+162+1130 486x860+4462+1130
+stack_shot grafana-rows grafana-title grafana-health
 # The screens page as part 4 of the tour opens it: the proxy's failing paths beside Grafana. In Split each pane gets
 # half the window, and at WIDTH the proxy's Paths table would show little more than its paths.
 shoot_screens screens \
@@ -305,7 +315,7 @@ run_demo login
 shoot login "$DASHBOARD_URL/login"
 run_demo login-off
 
-write_webp agents paths layout-agents layout-paths layout-paths-top layout-paths-rows layout-settings outage \
-  outage-rows grafana screens duplicate duplicate-agents discovered discovered-rows evicting evicting-rows evicted \
-  evicted-rows activity activity-rows layout-activity agent agent-paths login
+write_webp agents paths paths-rows layout-agents layout-paths layout-paths-top layout-paths-rows layout-settings \
+  outage outage-rows grafana grafana-rows screens duplicate duplicate-agents discovered discovered-rows evicting \
+  evicting-rows evicted evicted-rows activity activity-rows layout-activity agent agent-paths login
 step "Done; the demo is back to normal"
