@@ -37,7 +37,6 @@ import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.agent.dashboard.AgentLayout
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.RelayChrome
-import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
@@ -51,7 +50,9 @@ import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.scrapeNowReply
 import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.RelayFootprint
 import io.prometheus.proxy.relay.RelayLimits
+import io.prometheus.proxy.relay.relayBaseBytes
 import io.prometheus.proxy.relay.relayLimits
 import io.prometheus.proxy.relay.relaySnapshot
 import io.prometheus.proxy.relay.relayView
@@ -164,8 +165,8 @@ class RelayPagesTest : StringSpec() {
 
     "a page of an agent whose state is larger than the proxy keeps should say it shows part of it while connected" {
       val views = (1..5).map { relayView("p$it") }
-      val rowBytes = RelayCodec.path(views.first()).serializedSize.toLong()
-      val relayed = Relayed(relaySnapshot(views), maxCopyBytes = rowBytes * 2 + rowBytes / 2)
+      val rowBytes = RelayFootprint.row(views.first())
+      val relayed = Relayed(relaySnapshot(views), maxCopyBytes = relayBaseBytes() + rowBytes * 2 + rowBytes / 2)
       val pages = relayed.pages
       relayed.registry.page(LAUNCH).shouldNotBeNull().truncated.shouldBeTrue()
       relayed.page().apply {

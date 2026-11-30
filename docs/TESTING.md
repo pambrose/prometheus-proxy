@@ -927,12 +927,24 @@ Three support helpers also live here (not test classes themselves):
   and an agent's longest string kept whole
 - **RelayCopyTest** (`relay/`) — the proxy's copy of an agent's state: nothing shown until a full state ends, changes
   replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit, or with
-  a feed tail past the held feed, paths past `maxPaths` dropped (20,000 held), strings cut, every row and an agent's
-  longest strings kept with limits of 0, which cut a hostile agent's strings to 4,096 characters, its feed's grown a
-  change at a time included, and drop a longer path's row, and times shifted by the clock skew; a state past the copy's
-  byte budget keeping the rows that fit, its feed and settings counted beside them, with every update taken and the
-  copy marked truncated, as it is past `maxPaths`, and one within it not; and a row's history capped at the header's
-  history size, itself at most 100, and each filter list at 100 patterns
+  a feed tail past the agent's feed, paths past `maxPaths` dropped, strings cut, every row and an agent's longest
+  strings kept with limits of 0, which cut a hostile agent's strings to 4,096 characters, its feed's grown a change at a
+  time included, and drop a longer path's row, and times shifted by the clock skew; a state past the copy's budget, as
+  `RelayFootprint` estimates it, keeping the rows that fit, its header, feed, and settings counted beside them, with
+  every update taken and the copy marked truncated, as it is past `maxPaths`, and one within it not; an honest agent at
+  the defaults (20,000 paths of 20 scrapes and a full feed) held whole, within four fifths of the budget; a hostile
+  agent's rows of bare paths, of 100 tiny scrapes, and of 200 tiny filter patterns, within the budget on the wire,
+  ending truncated within it with limits at 0; a full state's feed past what's left keeping its newest entries; a feed
+  that grows after the rows are held losing its oldest entries, never a row, within the budget, a change keeping
+  entries of the agent's feed the copy dropped still taken, and the copy whole again once the feed fits; a header that
+  grows past what's left taking the feed's oldest entries, then the last rows; and a row's history capped at the
+  header's history size, itself at most 100, and each filter list at 100 patterns
+- **RelayFootprintTest** (`relay/`) — the estimate of what a relay copy holds (`RelayFootprint`): a row's strings at
+  their characters and an allowance for each object it holds, its failure, filter, patterns, and scrapes; an empty
+  string counting nothing, and a string with a character past Latin-1 two bytes a character; a row counted as held,
+  its history only as kept and a URL a redaction lengthened at its held length; a feed entry's strings and its paths'
+  slots; settings' groups and rows; a header's encoded size and its lists' elements; and an honest agent at the
+  defaults within four fifths of a copy's budget
 - **AgentRelayRegistryTest** (`relay/`) — the proxy's registry of relaying agents: tabs for connected agents and titles
   told apart, launch IDs outside the pattern and launches of another identity refused (a disconnected entry's included),
   `watch` and `unwatch` following the open sockets and again on a reopened stream, and an agent that registers while its
@@ -958,6 +970,8 @@ Three support helpers also live here (not test classes themselves):
   by every spec in `dashboard/` but `ProxySettingsTest`, and by `PathHistoryTest` and `ProxyWebDashboardTest`, so a
   test names only the field it is about
 - **RelayTestSupport** (`relay/`) — snapshot, path, discovery, settings, and activity builders for the relay specs,
+  `honestSnapshot()` (an honest agent at the defaults), `relayBaseBytes()` (what a copy holds but its rows),
+  `hostileCopy()` (rows a hostile agent sends in messages as full as the relay allows, with limits at 0),
   `withoutRetryMarks()`, and `UpdateClock`, a clock that reads the next update's send time (plus a set skew)
 
 ### Unit Tests — Common (`common/`)
