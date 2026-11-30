@@ -1379,6 +1379,13 @@ These support helpers also live here (not test classes themselves):
   show the logo, `website/prometheus-proxy/docs/images/logo.svg`, and the website's tabs (`favicon`) and the
   dashboards' tabs and bars show its small-size cut, `favicon.svg`; the dashboards carry both inline
   (`DashboardLogo.LOGO_SVG` and `SMALL_LOGO_SVG`) as the same markup
+- **NginxDemoTest** — the nginx demo's `demo.sh`, sourced with a stubbed `docker` that keeps the containers' state in
+  files: `keepalive` refuses an interval past the proxy's int, one that would wrap around in bash's arithmetic
+  included, before it stops nginx, and reads one in base 10; a recreate of the proxy that fails, a new proxy that
+  doesn't answer, and a Ctrl-C each start nginx again, and a failed recreate doesn't claim the new interval; `reset`
+  starts a stopped nginx before it runs anything in its container; a config scenario says nginx isn't running rather
+  than that it refused the config, and a config nginx refuses shows nginx's reason; and `make up` restarts nginx,
+  once, when it recreated the proxy and not nginx
 - **OptionsTest** — ProxyOptions and AgentOptions config file loading
 - **ReleaseCheckTest** — the parts of `make release-check` that read the checkout, run as `make` runs them:
   `_check-version-files`, given the version as the previous one, names every line of the files step 2 of
