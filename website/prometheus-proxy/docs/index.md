@@ -83,10 +83,11 @@ Prometheus Proxy has two parts:
 When a scrape fails, the proxy's [dashboard](web-dashboard.md) shows why on one page: each path beside the agent that
 serves it, its target URL, and how its recent scrapes went.
 
-<figure class="pp-shot-top" markdown="span">
-  ![The proxy's Paths view: each path beside its agent and target URL, inventory's scrapes timing out with a 408 and payments' failing with a 500](images/demo/outage.webp#only-dark){ loading=lazy }
-  ![The proxy's Paths view: each path beside its agent and target URL, inventory's scrapes timing out with a 408 and payments' failing with a 500](images/demo/outage-light.webp#only-light){ loading=lazy }
-  <figcaption>The Basics Demo: payments failing with a 500, and inventory timing out</figcaption>
+<figure markdown="span">
+  ![Four rows of the proxy's Paths view, each a target URL with its last scrape and its history: catalog and orders scraped with a 200 and 100% of their recent scrapes, inventory's last scrape a 408 after 3002 ms and 76%, and payments' a 500 and 72%](images/demo/outage-rows.webp#only-dark){ loading=lazy }
+  ![Four rows of the proxy's Paths view, each a target URL with its last scrape and its history: catalog and orders scraped with a 200 and 100% of their recent scrapes, inventory's last scrape a 408 after 3002 ms and 76%, and payments' a 500 and 72%](images/demo/outage-rows-light.webp#only-light){ loading=lazy }
+  <figcaption>Four targets in the Basics Demo's Paths view: inventory's scrapes timing out with a 408, and payments'
+  failing with a 500</figcaption>
 </figure>
 
 ## Why Prometheus Proxy
@@ -121,7 +122,8 @@ serves it, its target URL, and how its recent scrapes went.
 - [Try a demo](demos/index.md)
 
     One `make up` runs the proxy, its agents, and Prometheus on your laptop, in Docker, with a guided tour. Start with
-    the Basics Demo; six more show a simulated WAN, nginx, Kubernetes, and apps that embed the agent.
+    the Basics Demo; the Demos page lists six more: a simulated WAN, nginx, Kubernetes, and three apps that embed the
+    agent.
 
 - [Onboard a team](onboarding.md)
 

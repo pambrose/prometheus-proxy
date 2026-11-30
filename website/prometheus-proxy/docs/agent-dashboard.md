@@ -234,7 +234,7 @@ view updates as each line is added.
 ## The Settings View
 
 Every setting the agent resolved from its flags, environment variables, config, and defaults, as on the proxy's
-[Settings layout](web-dashboard.md#the-settings-layout):
+[Settings view](web-dashboard.md#the-settings-layout):
 
 | Group | What it shows |
 |---|---|

@@ -26,7 +26,7 @@ option overrides the variable, which overrides the config file (see [Configurati
 
 ### Proxy Startup
 
-| CLI Option / Env Var                                                | Property         | Default | Description                  |
+| CLI Option / Env Var                                                | Setting          | Default | Description                  |
 |:--------------------------------------------------------------------|:-----------------|:--------|:-----------------------------|
 | `--config, --conf, -c`<br>`PROXY_CONFIG`                            |                  |         | Config file path or URL      |
 | <span id="proxy.logLevel"></span>`--log_level`<br>`PROXY_LOG_LEVEL` | `proxy.logLevel` | "info"  | Log level                    |
@@ -36,7 +36,7 @@ option overrides the variable, which overrides the config file (see [Configurati
 
 ### Proxy Ports and Agents
 
-| CLI Option / Env Var                                                                                          | Property                        | Default | Description                 |
+| CLI Option / Env Var                                                                                          | Setting                         | Default | Description                 |
 |:--------------------------------------------------------------------------------------------------------------|:--------------------------------|:--------|:----------------------------|
 | <span id="proxy.http.port"></span>`--port, -p`<br>`PROXY_PORT`                                                | `proxy.http.port`               | 8080    | HTTP listen port            |
 | <span id="proxy.agent.port"></span>`--agent_port, -a`<br>`AGENT_PORT`                                         | `proxy.agent.port`              | 50051   | gRPC listen port for agents |
@@ -46,7 +46,7 @@ option overrides the variable, which overrides the config file (see [Configurati
 
 ### Proxy Admin and Metrics
 
-| CLI Option / Env Var                                                         | Property                   | Default | Description               |
+| CLI Option / Env Var                                                         | Setting                    | Default | Description               |
 |:-----------------------------------------------------------------------------|:---------------------------|:--------|:--------------------------|
 | <span id="proxy.admin.enabled"></span>`--admin, -r`<br>`ADMIN_ENABLED`       | `proxy.admin.enabled`      | false   | Enable admin endpoints    |
 | <span id="proxy.admin.port"></span>`--admin_port, -i`<br>`ADMIN_PORT`        | `proxy.admin.port`         | 8092    | Admin listen port         |
@@ -56,7 +56,7 @@ option overrides the variable, which overrides the config file (see [Configurati
 
 ### Proxy Service Discovery
 
-| CLI Option / Env Var                                                                              | Property                               | Default          | Description                  |
+| CLI Option / Env Var                                                                              | Setting                                | Default          | Description                  |
 |:--------------------------------------------------------------------------------------------------|:---------------------------------------|:-----------------|:-----------------------------|
 | <span id="proxy.service.discovery.enabled"></span>`--sd_enabled`<br>`SD_ENABLED`                  | `proxy.service.discovery.enabled`      | false            | Enable service discovery     |
 | <span id="proxy.service.discovery.path"></span>`--sd_path`<br>`SD_PATH`                           | `proxy.service.discovery.path`         | "discovery"      | SD endpoint path             |
@@ -64,7 +64,7 @@ option overrides the variable, which overrides the config file (see [Configurati
 
 ### Proxy Dashboard
 
-| CLI Option / Env Var                                                           | Property                   | Default     | Description                  |
+| CLI Option / Env Var                                                           | Setting                    | Default     | Description                  |
 |:-------------------------------------------------------------------------------|:---------------------------|:------------|:-----------------------------|
 | <span id="proxy.dashboard.enabled"></span>`--dashboard`<br>`DASHBOARD_ENABLED` | `proxy.dashboard.enabled`  | false       | Enable operational dashboard |
 | <span id="proxy.dashboard.port"></span>`--dashboard_port`<br>`DASHBOARD_PORT`  | `proxy.dashboard.port`     | 8094        | Dashboard listen port        |
@@ -78,7 +78,7 @@ password turns the login on, with the username `admin` unless set (see [Login](w
 
 ### Proxy TLS
 
-| CLI Option / Env Var                                                                                       | Property                                | Default | Description             |
+| CLI Option / Env Var                                                                                       | Setting                                 | Default | Description             |
 |:-----------------------------------------------------------------------------------------------------------|:----------------------------------------|:--------|:------------------------|
 | <span id="proxy.tls.certChainFilePath"></span>`--cert, -t`<br>`CERT_CHAIN_FILE_PATH`                       | `proxy.tls.certChainFilePath`           |         | TLS cert chain file     |
 | <span id="proxy.tls.privateKeyFilePath"></span>`--key, -k`<br>`PRIVATE_KEY_FILE_PATH`                      | `proxy.tls.privateKeyFilePath`          |         | TLS private key file    |
@@ -94,7 +94,7 @@ shows in a process listing.
 
 ### Proxy gRPC { #proxy-grpc-options }
 
-| CLI Option / Env Var                                                                                                            | Property                                 | Default | Description                                 |
+| CLI Option / Env Var                                                                                                            | Setting                                  | Default | Description                                 |
 |:--------------------------------------------------------------------------------------------------------------------------------|:-----------------------------------------|:--------|:--------------------------------------------|
 | <span id="proxy.grpc.handshakeTimeoutSecs"></span>`--handshake_timeout_secs`<br>`HANDSHAKE_TIMEOUT_SECS`                        | `proxy.grpc.handshakeTimeoutSecs`        | 120     | Handshake timeout (seconds)                 |
 | <span id="proxy.grpc.keepAliveTimeSecs"></span>`--keepalive_time_secs`<br>`KEEPALIVE_TIME_SECS`                                 | `proxy.grpc.keepAliveTimeSecs`           | 7200    | Interval between PING frames (seconds)      |
@@ -109,7 +109,7 @@ shows in a process listing.
 
 ### Agent Startup
 
-| CLI Option / Env Var                                                | Property         | Default | Description                        |
+| CLI Option / Env Var                                                | Setting          | Default | Description                        |
 |:--------------------------------------------------------------------|:-----------------|:--------|:-----------------------------------|
 | `--config, --conf, -c`<br>`AGENT_CONFIG`                            |                  |         | Config file path or URL (required) |
 | <span id="agent.name"></span>`--name, -n`<br>`AGENT_NAME`           | `agent.name`     |         | Agent name                         |
@@ -120,7 +120,7 @@ shows in a process listing.
 
 ### Agent Proxy Connection
 
-| CLI Option / Env Var                                                                                          | Property                        | Default     | Description                                         |
+| CLI Option / Env Var                                                                                          | Setting                         | Default     | Description                                         |
 |:--------------------------------------------------------------------------------------------------------------|:--------------------------------|:------------|:----------------------------------------------------|
 | <span id="agent.proxy.hostname"></span>`--proxy, -p`<br>`PROXY_HOSTNAME`                                      | `agent.proxy.hostname`          | "localhost" | Proxy host[:port], or comma-separated failover list |
 | <span id="agent.agentToken"></span>`--agent_token`<br>`AGENT_TOKEN`                                           | `agent.agentToken`              | ""          | Pre-shared token presented to proxy                 |
@@ -132,7 +132,7 @@ reads `agent.proxy.hostname` only when it's empty (see [Proxy failover](configur
 
 ### Agent Admin and Metrics
 
-| CLI Option / Env Var                                                                     | Property                   | Default | Description                                     |
+| CLI Option / Env Var                                                                     | Setting                    | Default | Description                                     |
 |:-----------------------------------------------------------------------------------------|:---------------------------|:--------|:------------------------------------------------|
 | <span id="agent.admin.enabled"></span>`--admin, -r`<br>`ADMIN_ENABLED`                   | `agent.admin.enabled`      | false   | Enable admin endpoints                          |
 | <span id="agent.admin.port"></span>`--admin_port, -i`<br>`ADMIN_PORT`                    | `agent.admin.port`         | 8093    | Admin listen port                               |
@@ -147,7 +147,7 @@ or variable (see [Monitoring](monitoring.md#port-or-proxy-path)).
 
 ### Agent Dashboard
 
-| CLI Option / Env Var                                                           | Property                   | Default     | Description                      |
+| CLI Option / Env Var                                                           | Setting                    | Default     | Description                      |
 |:-------------------------------------------------------------------------------|:---------------------------|:------------|:---------------------------------|
 | <span id="agent.dashboard.enabled"></span>`--dashboard`<br>`DASHBOARD_ENABLED` | `agent.dashboard.enabled`  | false       | Enable the agent's dashboard     |
 | <span id="agent.dashboard.port"></span>`--dashboard_port`<br>`DASHBOARD_PORT`  | `agent.dashboard.port`     | 8095        | Agent dashboard listen port      |
@@ -162,7 +162,7 @@ process reads them for its own dashboard, as with `ADMIN_*` and `METRICS_*`.
 
 ### Agent Scraping
 
-| CLI Option / Env Var                                                              | Property                    | Default | Description                            |
+| CLI Option / Env Var                                                              | Setting                     | Default | Description                            |
 |:----------------------------------------------------------------------------------|:----------------------------|:--------|:---------------------------------------|
 | <span id="agent.scrapeTimeoutSecs"></span>`--timeout`<br>`SCRAPE_TIMEOUT_SECS`    | `agent.scrapeTimeoutSecs`   | 15      | Scrape timeout (seconds)               |
 | <span id="agent.scrapeMaxRetries"></span>`--max_retries`<br>`SCRAPE_MAX_RETRIES`  | `agent.scrapeMaxRetries`    | 0       | Max scrape retries (0 = disabled)      |
@@ -171,7 +171,7 @@ process reads them for its own dashboard, as with `ADMIN_*` and `METRICS_*`.
 
 ### Agent HTTP Client
 
-| CLI Option / Env Var                                                                                            | Property                                    | Default | Description                   |
+| CLI Option / Env Var                                                                                            | Setting                                     | Default | Description                   |
 |:----------------------------------------------------------------------------------------------------------------|:--------------------------------------------|:--------|:------------------------------|
 | <span id="agent.http.enableTrustAllX509Certificates"></span>`--trust_all_x509`<br>`TRUST_ALL_X509_CERTIFICATES` | `agent.http.enableTrustAllX509Certificates` | false   | Disable SSL verification      |
 | <span id="agent.http.trustStorePath"></span>`--https_truststore`<br>`HTTPS_TRUST_STORE_PATH`                    | `agent.http.trustStorePath`                 | ""      | Trust store for HTTPS targets |
@@ -182,7 +182,7 @@ process reads them for its own dashboard, as with `ADMIN_*` and `METRICS_*`.
 
 ### Agent HTTP Client Cache { #agent-http-client-cache-options }
 
-| CLI Option / Env Var                                                                                                                 | Property                                     | Default | Description                             |
+| CLI Option / Env Var                                                                                                                 | Setting                                      | Default | Description                             |
 |:-------------------------------------------------------------------------------------------------------------------------------------|:---------------------------------------------|:--------|:----------------------------------------|
 | <span id="agent.http.clientCache.maxSize"></span>`--max_cache_size`<br>`MAX_CLIENT_CACHE_SIZE`                                       | `agent.http.clientCache.maxSize`             | 100     | Max cached HTTP clients                 |
 | <span id="agent.http.clientCache.maxAgeMins"></span>`--max_cache_age_mins`<br>`MAX_CLIENT_CACHE_AGE_MINS`                            | `agent.http.clientCache.maxAgeMins`          | 30      | Max age of cached clients (minutes)     |
@@ -191,7 +191,7 @@ process reads them for its own dashboard, as with `ADMIN_*` and `METRICS_*`.
 
 ### Agent TLS
 
-| CLI Option / Env Var                                                                                       | Property                                | Default | Description             |
+| CLI Option / Env Var                                                                                       | Setting                                 | Default | Description             |
 |:-----------------------------------------------------------------------------------------------------------|:----------------------------------------|:--------|:------------------------|
 | <span id="agent.tls.certChainFilePath"></span>`--cert, -t`<br>`CERT_CHAIN_FILE_PATH`                       | `agent.tls.certChainFilePath`           |         | TLS cert chain file     |
 | <span id="agent.tls.privateKeyFilePath"></span>`--key, -k`<br>`PRIVATE_KEY_FILE_PATH`                      | `agent.tls.privateKeyFilePath`          |         | TLS private key file    |
@@ -206,7 +206,7 @@ command-line option.
 
 ### Agent gRPC { #agent-grpc-options }
 
-| CLI Option / Env Var                                                                                        | Property                           | Default | Description                               |
+| CLI Option / Env Var                                                                                        | Setting                            | Default | Description                               |
 |:------------------------------------------------------------------------------------------------------------|:-----------------------------------|:--------|:------------------------------------------|
 | <span id="agent.grpc.keepAliveTimeSecs"></span>`--keepalive_time_secs`<br>`KEEPALIVE_TIME_SECS`             | `agent.grpc.keepAliveTimeSecs`     | INT_MAX | Interval between PING frames (seconds)    |
 | <span id="agent.grpc.keepAliveTimeoutSecs"></span>`--keepalive_timeout_secs`<br>`KEEPALIVE_TIMEOUT_SECS`    | `agent.grpc.keepAliveTimeoutSecs`  | 20      | Timeout for PING acknowledgment (seconds) |
@@ -219,17 +219,17 @@ Available log levels for both proxy and agent:
 
 `trace`, `debug`, `info`, `warn`, `error`, `off`
 
-The deprecated `all` level was removed in 3.2.0 — use `trace` for the most verbose output.
+The deprecated `all` level was removed in 3.2.0: use `trace` for the most verbose output.
 
 ## Validation
 
-Options are validated at startup and an invalid value fails fast with a clear message rather than an
+Options are checked at startup, and an invalid value stops the process with a message naming it, rather than an
 opaque bind or builder error:
 
-- **Ports** — `--port` / `--agent_port` (proxy), `--admin_port`, `--metrics_port`, and `--dashboard_port` must be in
-  `1..65535`.
-- **Agent scrape timeout** — `--timeout` / `agent.scrapeTimeoutSecs` must be `> 0`.
-- **gRPC keepalive timeouts** — must be `-1` (use the gRPC default) or `> 0`.
+- **Ports:** the proxy's `--port` and `--agent_port`, and `--admin_port`, `--metrics_port`, and `--dashboard_port`, must
+  be in `1..65535`.
+- **The agent's scrape timeout:** `--timeout`, or `agent.scrapeTimeoutSecs`, must be more than `0`.
+- **gRPC keepalive timeouts:** each must be `-1`, which leaves gRPC's default, or more than `0`.
 
 ## Dynamic Properties
 

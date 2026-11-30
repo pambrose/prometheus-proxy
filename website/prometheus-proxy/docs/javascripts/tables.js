@@ -6,10 +6,13 @@
 // description column to a word wide. This splits each word of a table's code after each dot, underscore, and slash
 // that a letter or digit follows, holds each piece on one line (stylesheets/extra.css), and puts a break opportunity, a
 // <wbr>, between the pieces, so a key wraps as proxy.admin. / debugEnabled, and a flag never after its dashes, as
-// --conf, - / c. The spaces between words still break. A <wbr> adds no character, so copied text is unchanged.
+// --conf, - / c. The spaces between words still break. A <wbr> adds no character, so copied text is unchanged. A short
+// identifier in a row's other cells, as PROXY_HOSTNAME or "127.0.0.1" in a description, which fits its column whole, is
+// held on one line instead, where a break at its underscore or dot left PROXY_ or "127. at a line's end.
 //
-// It also marks each reference table by its kind, for extra.css's layout of it, and labels each of its cells with its
-// column's header, for a phone's, which stacks each row (KINDS below).
+// It also marks each reference table, and the demo pages' tables of URLs, tour parts, and commands, by its kind, for
+// extra.css's layout of it, and labels each of its cells with its column's header, for a phone's, which stacks each row
+// (KINDS below).
 
 /* global document$ */ // The theme's bundle defines it: it emits for the first page and each one instant navigation shows
 
@@ -40,6 +43,20 @@ const makeBreakable = (text) => {
   text.replaceWith(fragment);
 };
 
+// The longest code in a row's other cells that's held whole: 20 characters of the tables' code, about 150px, which fit
+// a phone's stacked row with room to spare
+const WHOLE_MAX_LENGTH = 20;
+
+const staysWhole = (code) => code.textContent.length <= WHOLE_MAX_LENGTH && !code.closest("td:first-child, th");
+
+// Code held on one line, its content in one piece, which extra.css keeps from breaking
+const holdWhole = (code) => {
+  const piece = document.createElement("span");
+  piece.className = "md-table-key";
+  piece.append(...code.childNodes);
+  code.append(piece);
+};
+
 // An element's text nodes, all found before any is replaced
 const textNodes = (element) => {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -55,10 +72,12 @@ const textNodes = (element) => {
 // config takes (the Spring Boot Starter's properties, the Ktor Plugin's keys, an endpoint's or a filter's fields), a
 // setting's names in each place it's set (an embedded agent's, TLS's), and the embedded API's members. On a phone,
 // where their identifiers ran a table to half again the column's width and its descriptions off the screen, extra.css
-// stacks each of their rows. A table's class would take it out of the theme's table styles, which select a table with
-// none, so the kind is a data attribute.
+// stacks each of their rows. So it does the records: each demo page's tables of URLs, tour parts, and commands, and the
+// other tables of three or four columns that ran past a phone's column and scrolled sideways with nothing to say so.
+// A table's class would take it out of the theme's table styles, which select a table with none, so the kind is a data
+// attribute.
 const KINDS = new Map([
-  ["CLI Option / Env Var|Property", "options"],
+  ["CLI Option / Env Var|Setting", "options"],
   ["Setting / CLI Option / Env Var|Default", "settings"],
   ["Setting|Default", "settings"],
   ["Property|Default", "keys"],
@@ -72,6 +91,16 @@ const KINDS = new Map([
   ["EmbeddedAgentConfig member|Type", "members"],
   ["Member|Type", "members"],
   ["Parameter|Type", "members"],
+  ["What|URL", "records"],
+  ["Part|What it shows", "records"],
+  ["Command|Effect", "records"],
+  ["Cluster|Workload", "records"],
+  ["Side|CLI", "records"],
+  ["RPC|Type", "records"],
+  ["Your application|Start the agent with", "records"],
+  ["Span|Reported by", "records"],
+  ["State|Light", "records"],
+  ["Limit|Value", "records"],
 ]);
 
 const headers = (table) => [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim());
@@ -115,10 +144,17 @@ const markTable = (table) => {
   }
 };
 
-document$.subscribe(() => {
-  for (const code of document.querySelectorAll(".md-typeset table:not([class]) code:not([data-breaks])")) {
-    code.dataset.breaks = "";
+// A table's code, held whole or made breakable, once
+const markCode = (code) => {
+  code.dataset.breaks = "";
+  if (staysWhole(code)) {
+    holdWhole(code);
+  } else {
     textNodes(code).forEach(makeBreakable);
   }
+};
+
+document$.subscribe(() => {
+  document.querySelectorAll(".md-typeset table:not([class]) code:not([data-breaks])").forEach(markCode);
   document.querySelectorAll(".md-typeset table:not([class]):not([data-kind])").forEach(markTable);
 });

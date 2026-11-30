@@ -1,8 +1,13 @@
-// A code block's lines out of the Tab order, and an option in running text kept whole.
+// A code block's lines out of the Tab order, its buttons named, and an option in running text kept whole.
 //
 // The highlighter gives each line of a code block an empty link (anchor_linenums in zensical.toml), the target that
 // the Select button's line ranges link to. Each was a stop for Tab with nothing to show, so tabbing past a block took
 // a press for each of its lines. The links still work as targets; Tab skips them.
+//
+// A code block's Copy and Select buttons are icons, named only by their title, which the theme takes away as it shows
+// its tooltip for the button, on hover or focus, and points the button at the tooltip with aria-describedby. A
+// description isn't a name, so a screen reader announced a focused button as a button and no more. Each takes its
+// title's words as its name, which the tooltip still shows.
 //
 // A line of text could break after the dashes of an option in it, as `--restart unless-stopped`, and leave them alone
 // at its end. An option, inline code that starts with a dash, short enough to fit on a phone's line, takes pp-flag,
@@ -19,6 +24,21 @@ const untabLines = () => {
   }
 };
 
+// The theme's titles for a code block's buttons, by each button's data-md-type
+const BUTTON_NAMES = new Map([
+  ["copy", "Copy to clipboard"],
+  ["select", "Toggle line selection"],
+]);
+
+const nameButtons = () => {
+  for (const button of document.querySelectorAll(".md-typeset .md-code__button:not([aria-label])")) {
+    const name = BUTTON_NAMES.get(button.dataset.mdType);
+    if (name) {
+      button.setAttribute("aria-label", name);
+    }
+  }
+};
+
 const isOption = (text) => OPTION.test(text) && text.length <= OPTION_MAX_LENGTH;
 
 const keepOptionsWhole = () => {
@@ -29,5 +49,6 @@ const keepOptionsWhole = () => {
 
 document$.subscribe(() => {
   untabLines();
+  nameButtons();
   keepOptionsWhole();
 });

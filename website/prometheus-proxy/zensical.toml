@@ -25,15 +25,20 @@ Copyright &copy; 2026 Paul Ambrose
 
 # The sections follow what a reader is doing: getting started, watching a demo run, configuring, deploying, and
 # operating the proxy and its agents, then embedding the agent in an app, which fewer readers do, and looking something
-# up. Each embedded demo sits beside the integration it shows. A section's index.md, as its first entry, is the
-# section's own page (navigation.indexes): its label opens it, and shows the page's icon, so those pages have none, and
-# every section's label reads alike. The home page stands above the sections, a page with an icon like the rest: as
-# Get Started's first entry, it was that section's own page, and its label, shown as the current page, had no icon.
-# Given with no title of its own, a page takes its title from its heading, where a title like "Overview" named three
-# pages.
+# up. A page is in the nav once: all seven demos are under Demos, the three that embed the agent last, and the Embed
+# overview links those three. Every section and subsection starts with its index.md, its own page (navigation.indexes),
+# so every label opens a page: where only two did, labels that looked alike behaved differently. A section's label
+# shows its page's icon, so a top-level section's page has none, and every section's label reads alike; a subsection's
+# page has one, so its label lines up with the pages beside it. A subsection keeps a level to about five entries:
+# Security holds TLS Setup, and Dashboards the four dashboard pages. Embed's debugging and upgrading entries name the
+# embedded agent, since the footer's previous and next links show a label on its own, and Operate has an Upgrading of
+# its own. The home page stands above the sections, a page with an icon like the rest: as Get Started's first entry, it
+# was that section's own page, and its label, shown as the current page, had no icon. Given with no title of its own, a
+# page takes its title from its heading, where a title like "Overview" named three pages.
 nav = [
   { "Home" = "index.md" },
   { "Get Started" = [
+    "get-started/index.md",
     { "Quick Start" = "getting-started.md" },
     { "Architecture" = "architecture.md" },
   ]},
@@ -43,17 +48,23 @@ nav = [
     { "Network Demo" = "network-demo.md" },
     { "nginx Demo" = "nginx-demo.md" },
     { "Kubernetes Demo" = "kubernetes-demo.md" },
+    { "Ktor Demo" = "ktor-demo.md" },
+    { "Spring Boot Demo" = "spring-boot-demo.md" },
+    { "Plain Kotlin Demo" = "plain-kotlin-demo.md" },
   ]},
   { "Configure" = [
     "configuration/index.md",
     { "Agent" = "configuration/agent.md" },
     { "Proxy" = "configuration/proxy.md" },
-    "security/index.md",
-    { "TLS Setup" = "security/tls.md" },
+    { "Security" = [
+      "security/index.md",
+      { "TLS Setup" = "security/tls.md" },
+    ]},
     { "Service Discovery" = "service-discovery.md" },
     { "Example Configs" = "examples.md" },
   ]},
   { "Deploy" = [
+    "deploy/index.md",
     { "Docker" = "docker.md" },
     { "Kubernetes" = "kubernetes.md" },
     { "Cloud Platforms" = "cloud-platforms.md" },
@@ -61,27 +72,31 @@ nav = [
     { "Advanced Topics" = "advanced.md" },
   ]},
   { "Operate" = [
-    { "Proxy Dashboard" = "web-dashboard.md" },
-    { "Screens Page" = "screens-page.md" },
-    { "Exposing the Proxy Dashboard" = "dashboard-exposure.md" },
-    { "Agent Dashboard" = "agent-dashboard.md" },
+    "operate/index.md",
+    { "Dashboards" = [
+      "dashboards/index.md",
+      { "Proxy Dashboard" = "web-dashboard.md" },
+      { "Screens Page" = "screens-page.md" },
+      { "Exposing the Proxy Dashboard" = "dashboard-exposure.md" },
+      { "Agent Dashboard" = "agent-dashboard.md" },
+    ]},
     { "Onboarding a Team" = "onboarding.md" },
+    { "Upgrading" = "upgrading.md" },
     { "Monitoring" = "monitoring.md" },
     { "Grafana & Alerting" = "grafana.md" },
     { "Troubleshooting" = "troubleshooting.md" },
   ]},
   { "Embed" = [
+    "embed/index.md",
     { "Embedded Agent" = "embedded-agent.md" },
-    { "Embedded Agent API" = "embedded-api.md" },
-    { "Debugging" = "embedded-debugging.md" },
-    { "Plain Kotlin Demo" = "plain-kotlin-demo.md" },
     { "Ktor Plugin" = "ktor-plugin.md" },
-    { "Ktor Demo" = "ktor-demo.md" },
     { "Spring Boot Starter" = "spring-boot-starter.md" },
-    { "Spring Boot Demo" = "spring-boot-demo.md" },
-    { "Upgrading" = "embedded-upgrading.md" },
+    { "Embedded Agent API" = "embedded-api.md" },
+    { "Debugging an Embedded Agent" = "embedded-debugging.md" },
+    { "Upgrading an Embedded Agent" = "embedded-upgrading.md" },
   ]},
   { "Reference" = [
+    "reference/index.md",
     { "CLI Reference" = "cli-reference.md" },
     { "Glossary" = "glossary.md" },
     { "KDocs" = "api.md" },

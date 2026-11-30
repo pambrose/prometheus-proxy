@@ -116,7 +116,7 @@ the agent's dashboard, its log, and its `agent_paths` metric call them `static` 
 
 An agent that has left the proxy, by disconnecting or being [evicted](#stale-agent-cleanup), and a path no agent serves
 any more, since its last agent left or unregistered it. The proxy stops routing a departed path at once, so a scrape of
-it gets a 404, but its dashboard's Paths layout keeps the path, its agent tagged [`gone`](#gone), for
+it gets a 404, but its dashboard's Paths view keeps the path, its agent tagged [`gone`](#gone), for
 `proxy.dashboard.departedPathRetentionSecs` (an hour by default) or until an agent registers it again, and the status
 bar counts it among the departed. A path another agent still serves, as in [consolidated mode](#consolidated-mode),
 hasn't departed. See [Paths Whose Agent Has Gone](web-dashboard.md#paths-whose-agent-has-gone).
@@ -186,13 +186,21 @@ password is set. See [Proxy Dashboard](web-dashboard.md).
 
 ### `gone`
 
-The tag the proxy dashboard's Paths layout puts beside the agent of a [departed](#departed) path: the last agent that
+The tag the proxy dashboard's Paths view puts beside the agent of a [departed](#departed) path: the last agent that
 served it, which has left. The status bar counts such paths as `departed`.
 
 ### Screens Page
 
 A page the proxy serves at `/screens` on its dashboard's port while `proxy.dashboard.screens` lists any screens or
 `proxy.dashboard.agentScreens` is on. It shows the proxy's dashboard and each other screen, such as an agent's
-dashboard, Grafana, or Prometheus, in a tab of its own, one at a time, two side by side, or all in a grid. With agent
-screens on, each connected agent that allows it gets a tab of its dashboard, shown through the agent's own connection,
-so the agent opens no port. See [The Screens Page](screens-page.md).
+dashboard, Grafana, or Prometheus, in a tab of its own, in one of three layouts: one at a time (One), two side by side
+(Split), or all in a grid (All). With agent screens on, each connected agent that allows it gets a tab of its
+dashboard, shown through the agent's own connection, so the agent opens no port. See
+[The Screens Page](screens-page.md).
+
+### View
+
+One of a dashboard's tabs, each at an address of its own: the proxy dashboard's Agents, Paths, Activity, and Settings,
+and the agent dashboard's Paths, Connection, Activity, and Settings. The [screens page](#screens-page)'s One, Split,
+and All aren't views but layouts, which arrange screens. See [Proxy Dashboard](web-dashboard.md#four-layouts) and
+[Agent Dashboard](agent-dashboard.md).

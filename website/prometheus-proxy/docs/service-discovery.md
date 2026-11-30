@@ -12,19 +12,19 @@ config.
 
 ## Enabling Service Discovery
 
-=== "CLI"
-
-    ```bash
-    --8<-- "ServiceDiscoveryExamples.txt:sd-enable-cli"
-    ```
-
-=== "Config File"
+=== "Config file"
 
     ```hocon
     --8<-- "ServiceDiscoveryExamples.txt:sd-enable-config"
     ```
 
-=== "Environment Variables"
+=== "Command line"
+
+    ```bash
+    --8<-- "ServiceDiscoveryExamples.txt:sd-enable-cli"
+    ```
+
+=== "Environment"
 
     ```text
     --8<-- "ServiceDiscoveryExamples.txt:sd-env-vars"

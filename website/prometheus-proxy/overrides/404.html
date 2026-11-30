@@ -1,13 +1,28 @@
 {#- A page that isn't there: the theme's said only "404 - Not found". This one says so, and offers the ways back: the
-    header's search, which instant navigation keeps, and the pages most addresses were looking for. -#}
+    header's search, which instant navigation keeps, and the pages most addresses were looking for, in the rows the
+    home page's ways on use (pp-ways in stylesheets/extra.css), each row its link, with where it goes under its name. -#}
 {% extends "main.html" %}
 {% block content %}
   <h1>Page not found</h1>
   <p>There's no page at this address; it may have been renamed. Search for it above, or start from one of these:</p>
-  <ul>
-    <li><a href="{{ 'getting-started/' | url }}">Quick Start</a>: run a proxy and an agent, and scrape through them</li>
-    <li><a href="{{ 'configuration/' | url }}">Configuration</a>: every setting, in the config file, as a flag, and as an environment variable</li>
-    <li><a href="{{ 'troubleshooting/' | url }}">Troubleshooting</a>: why a target isn't being scraped</li>
-    <li><a href="{{ '.' | url }}">Home</a></li>
-  </ul>
+  <div class="pp-ways">
+    <ul>
+      <li>
+        <p><a href="{{ 'getting-started/' | url }}">Run the Quick Start</a></p>
+        <p>Install a proxy and an agent, and watch Prometheus scrape through them.</p>
+      </li>
+      <li>
+        <p><a href="{{ 'configuration/' | url }}">Find a setting</a></p>
+        <p>Every setting, in the config file, as a flag, and as an environment variable.</p>
+      </li>
+      <li>
+        <p><a href="{{ 'troubleshooting/' | url }}">Fix a failing scrape</a></p>
+        <p>Why a target isn't being scraped, from the symptom to what to check.</p>
+      </li>
+      <li>
+        <p><a href="{{ '.' | url }}">Go to the home page</a></p>
+        <p>What the proxy and its agents do, and where to start.</p>
+      </li>
+    </ul>
+  </div>
 {% endblock %}

@@ -418,6 +418,15 @@ shoot_wide() {
 # unless given. shoot_screens <name> <link> [timing]
 shoot_screens() { shoot_wide "$1" "$SCREENS_URL#$2" "${3:-15000}"; }
 
+# Cuts a region out of a shot, in every theme, as a shot of its own, for a page that shows only part of a capture at a
+# size its text can be read at. The region is in the capture's pixels, WxH+X+Y. crop_shot <name> <new name> <region>
+crop_shot() {
+  local theme
+  for theme in "${THEMES[@]}"; do
+    magick "$WORK/$(named "$1" "$theme").png" -crop "$3" +repage "$WORK/$(named "$2" "$theme").png"
+  done
+}
+
 # Writes a shot, by its file name with no extension, to OUT_DIR as lossless WebP, and lists it with its size in
 # pixels.
 webp() {

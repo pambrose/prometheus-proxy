@@ -205,6 +205,8 @@ shoot_dashboard paths proxy/paths
 # at WIDTH it scrolls and its right edge is cut off.
 shoot layout-agents "$DASHBOARD_URL/agents/$east"
 shoot_wide layout-paths "$DASHBOARD_URL/paths"
+# The Quick Start's: the Paths view down to just below its last row.
+crop_shot layout-paths layout-paths-top 5040x1340+0+0
 shoot layout-settings "$DASHBOARD_URL/settings"
 
 step "A failing service and a hung one"
@@ -212,6 +214,9 @@ step "A failing service and a hung one"
 "$DEMO" slow >/dev/null
 wait_until "DemoTargetDown to fire for payments and inventory" alerts_firing 2
 shoot_dashboard outage proxy/paths
+# The home page's: four targets' Target to History columns, inventory's 408 and payments' 500 among them, the most of
+# the table whose text the page's column shows at a readable size. Its region follows the rows this scene shows.
+crop_shot outage outage-rows 3060x426+1707+942
 shoot_screens grafana "grafana/d/prometheus-proxy-demo?orgId=1&kiosk&from=now-15m&to=now&theme={theme}"
 # The screens page as part 4 of the tour opens it: the proxy's failing paths beside Grafana. In Split each pane gets
 # half the window, and at WIDTH the proxy's Paths table would show little more than its paths.
@@ -274,6 +279,6 @@ run_demo login
 shoot login "$DASHBOARD_URL/login"
 run_demo login-off
 
-write_webp agents paths layout-agents layout-paths layout-settings outage grafana screens duplicate discovered \
-  evicting evicted activity layout-activity agent login
+write_webp agents paths layout-agents layout-paths layout-paths-top layout-settings outage outage-rows grafana screens \
+  duplicate discovered evicting evicted activity layout-activity agent login
 step "Done; the demo is back to normal"

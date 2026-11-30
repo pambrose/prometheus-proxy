@@ -13,16 +13,16 @@ runs it in a roastery app.
 
 ## Adding the Dependency
 
-=== "Maven"
-
-    ```xml
-    --8<-- "EmbeddedAgentExamples.txt:starter-maven-dependency"
-    ```
-
 === "Gradle (Kotlin DSL)"
 
     ```kotlin
     --8<-- "EmbeddedAgentExamples.txt:starter-gradle-dependency"
+    ```
+
+=== "Maven"
+
+    ```xml
+    --8<-- "EmbeddedAgentExamples.txt:starter-maven-dependency"
     ```
 
 The starter runs on Spring Boot 4.0 or later and Java 17 or later, and is released with the agent, at the agent's
@@ -33,9 +33,27 @@ as it does the app's own dependencies'.
 
 On Spring Boot 4.0 or 4.1, whose dependency management sets kotlinx-coroutines and the Prometheus Java client below the
 versions the agent runs on, set those two to the agent's: `kotlin-coroutines.version` to `1.11.0`, and
-`prometheus-client.version` to `1.10.0`, in the pom's `<properties>`, or with Spring's dependency-management plugin in
-Gradle, as `extra["kotlin-coroutines.version"]` and `extra["prometheus-client.version"]`. Without them the agent
-doesn't start, and the reason it gives names each property to set.
+`prometheus-client.version` to `1.10.0`. Without them the agent doesn't start, and the reason it gives names each
+property to set:
+
+=== "Gradle (Kotlin DSL)"
+
+    ```kotlin
+    // build.gradle.kts, on Spring Boot 4.0 or 4.1, with the
+    // io.spring.dependency-management plugin
+    extra["kotlin-coroutines.version"] = "1.11.0"
+    extra["prometheus-client.version"] = "1.10.0"
+    ```
+
+=== "Maven"
+
+    ```xml
+    <!-- pom.xml, under spring-boot-starter-parent 4.0 or 4.1 -->
+    <properties>
+      <kotlin-coroutines.version>1.11.0</kotlin-coroutines.version>
+      <prometheus-client.version>1.10.0</prometheus-client.version>
+    </properties>
+    ```
 
 ## Configuring
 

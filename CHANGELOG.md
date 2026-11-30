@@ -593,6 +593,22 @@ All notable changes to this project are documented in this file.
   The Glossary is grouped and alphabetical, with entries for departed, `gone`, takeover, target URL, the screens page,
   static and discovered paths, and HOCON; Troubleshooting has a 408 heading; the Ktor, Spring Boot, and plain Kotlin
   demo pages group their scenarios as the other demos do; and the CLI Reference links each of its tables from its top
+- The docs site's sixth critique. Tab labels are the same on every page (Config file, Command line, Environment, Helm;
+  Gradle before Maven), so a choice carries from page to page, and `DocsTabLabelsTest` fails on a label outside that set
+  or Maven before Gradle; the TLS page's four qualified tabs are two sets. The dashboard's four tabs are views
+  everywhere, and layout means only the screens page's One, Split, and All. A new Upgrading the Proxy and Agents page
+  covers which versions work together, the order, what a restart interrupts, the steps and logs per install method,
+  going back, and what each release changes. The Quick Start ends with an optional step that shows the reader's path in
+  the dashboard's Paths view. Home shows four targets' rows of the Basics Demo's Paths view at a readable size, and the
+  Proxy Dashboard page opens with its screenshot and a table of the four views, one warning, and the login's session
+  details folded away. Every nav section opens an overview page, the Demos section lists all seven demos, TLS Setup sits
+  under Security, and the four dashboard pages are grouped under Operate. The older pages read in full sentences;
+  Architecture, Security, and Configuration Overview have intros; the CLI Reference's column is Setting; the demo pages'
+  and other wide tables stack on phones; screenshots have a frame; the tour-part links have 24px targets; code blocks'
+  Copy and Select buttons have names; Onboarding's step 5 shows the agent's side and step 6 leads with the dashboard;
+  the Spring Boot Starter page has copyable version pins for Spring Boot 4.0 and 4.1; and the 404 page uses the home
+  page's rows. The basics demo's `screenshots.sh` makes the two cropped shots with a new `crop_shot` in
+  `bin/screenshots-lib.sh`
 
 ### Dependencies
 

@@ -73,7 +73,15 @@ every certificate, so keep it off the proxy and agent hosts.
 
 ## Configuration
 
-=== "CLI (No Mutual Auth)"
+### Without Mutual Authentication
+
+=== "Config file"
+
+    ```hocon
+    --8<-- "TlsExamples.txt:tls-no-mutual-conf"
+    ```
+
+=== "Command line"
 
     ```bash
     --8<-- "TlsExamples.txt:tls-no-mutual-proxy-cli"
@@ -83,7 +91,15 @@ every certificate, so keep it off the proxy and agent hosts.
     --8<-- "TlsExamples.txt:tls-no-mutual-agent-cli"
     ```
 
-=== "CLI (Mutual Auth)"
+### With Mutual Authentication
+
+=== "Config file"
+
+    ```hocon
+    --8<-- "TlsExamples.txt:tls-mutual-conf"
+    ```
+
+=== "Command line"
 
     ```bash
     --8<-- "TlsExamples.txt:tls-mutual-proxy-cli"
@@ -91,18 +107,6 @@ every certificate, so keep it off the proxy and agent hosts.
 
     ```bash
     --8<-- "TlsExamples.txt:tls-mutual-agent-cli"
-    ```
-
-=== "Config File (No Mutual Auth)"
-
-    ```hocon
-    --8<-- "TlsExamples.txt:tls-no-mutual-conf"
-    ```
-
-=== "Config File (Mutual Auth)"
-
-    ```hocon
-    --8<-- "TlsExamples.txt:tls-mutual-conf"
     ```
 
 ## Confirm It's On

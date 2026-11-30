@@ -41,7 +41,7 @@ answering says so, then reloads by itself once it answers again.
 | Layout | Shows |
 |---|---|
 | **One** | the selected screen at full size |
-| **Split** | two screens side by side, each at its own narrow layout; shift-click a tab to put its screen on the right |
+| **Split** | two screens side by side, each laid out to fit its pane; shift-click a tab to put its screen on the right |
 | **All** | every screen in a grid, each laid out at 1280×800 and scaled to its tile; click a tile's title to open it |
 
 Switching tabs or layouts never reloads a screen, so a dashboard keeps the agent or path you selected. Each pane's

@@ -67,7 +67,7 @@ does so at most once a minute for each address the requests come from, and logs 
 to 270 characters, the longest a real one can be, and escapes its control characters, since a client sends it before
 any login.
 
-The Activity layout shows the address each call with a bad token came from, so anyone who can read the dashboard can
+The Activity view shows the address each call with a bad token came from, so anyone who can read the dashboard can
 see who has tried the agent port.
 
 Anyone who can reach the dashboard, with its login when one is set, can also have the proxy
@@ -250,8 +250,8 @@ State is collected once per update and shared across every connected browser, so
 number of open dashboards. Loading or reloading a page reuses that collection too, as long as it is less than
 `refreshIntervalSecs` old and no agent or path has changed since. So requesting pages in a loop can't make the proxy
 collect any faster. Counters that drift rather than change, such as backlog depth, map sizes, and eviction countdowns,
-refresh on `refreshIntervalSecs` rather than on every event. An Activity page is sent its table only when the feed or
-its search has changed.
+refresh on `refreshIntervalSecs` rather than on every event. A page on the Activity view is sent its table only when
+the feed or its search has changed.
 
 [Agent screens](screens-page.md#agent-screens) cost memory while a page shows an agent: see
 [What the Proxy Keeps](screens-page.md#what-the-proxy-keeps).

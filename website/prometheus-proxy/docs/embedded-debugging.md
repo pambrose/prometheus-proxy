@@ -85,7 +85,7 @@ whether one overrode the builder.
 The [Agents dashboard](grafana.md#dashboards) the project ships shows an embedded agent like any other: its
 connections to the proxy, its scrapes and their failures, their latency, and its backlog. It reads them from the
 agent's own metrics, which `agentMetricsAt(path)` serves through the proxy, with no port opened for them (see
-[The Agent's Own Metrics](embedded-agent.md#the-agents-own-metrics)):
+[Agent's Metrics](embedded-agent.md#the-agents-own-metrics)):
 
 === "Kotlin"
 
