@@ -34,7 +34,15 @@ import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.dashboard.PathState
 import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
+import com.google.protobuf.Empty
+import io.prometheus.agent.relay.RelayCodec
+import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.grpc.DashboardUpdate
+import io.prometheus.grpc.RelayHeader
+import io.prometheus.grpc.RelayPath
+import io.prometheus.grpc.dashboardUpdate
+import io.prometheus.grpc.relayPaths
+import io.prometheus.grpc.relayStart
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -114,6 +122,71 @@ internal fun relaySnapshot(
   activity,
   changeCount,
 )
+
+/**
+ * An honest agent at the defaults: 20,000 paths (`proxy.internal.maxPathsPerAgent`), each with 20 scrapes
+ * (`agent.dashboard.pathHistorySize`), a full activity feed of entries naming three paths each, and its settings.
+ */
+internal fun honestSnapshot(): AgentSnapshot {
+  val paths =
+    (1..20_000).map { i ->
+      AgentPathView(
+        "service-$i/metrics",
+        PathSource.STATIC,
+        "http://host-$i.example.internal:9100/metrics",
+        PathState.REGISTERED,
+        name = "node exporter $i",
+        labels = """{"job":"node","instance":"host-$i"}""",
+        history = List(20) {
+          AgentScrapeRecord(200, "success", 12L + it, 123_456L, 0L, true, false, "", false, relayAt)
+        },
+      )
+    }
+  val activity =
+    (1..RelayLimits.FEED).map { i ->
+      AgentActivityEntry(
+        relayAt,
+        AgentActivityKind.PATH_REGISTERED,
+        (i..i + 2).map { "service-$it/metrics" },
+        count = 40,
+        detail = "registered on proxy.example.internal:50051",
+        group = "proxy.example.internal:50051",
+        pathCount = 40,
+      )
+    }
+  val settings = List(6) { g -> SettingsGroup("Group $g", List(15) { Setting("agent.setting.$it", "value $it") }) }
+  return relaySnapshot(paths, settings = settings, activity = activity).copy(pathHistorySize = 20)
+}
+
+/** What a copy holds of [snapshot] but its rows, as [RelayFootprint] estimates it: its header, settings, and feed. */
+internal fun relayBaseBytes(snapshot: AgentSnapshot = relaySnapshot()): Long =
+  RelayCopy(relayCut(1_000), 0, maxBytes = Long.MAX_VALUE)
+    .apply { feed(RelayDiffer("a1").full(snapshot.copy(paths = emptyList()))) }
+    .bytes
+
+/** A header that keeps as many scrapes of a row as the proxy does. */
+internal fun fullHistoryHeader(): RelayHeader =
+  RelayCodec.header(relaySnapshot()).toBuilder().setPathHistorySize(RelayLimits.HISTORY).build()
+
+/**
+ * A copy of [rows], sent after [header] by a hostile agent, in messages as full as the relay allows, to a proxy whose
+ * limits are at 0: every string at most 4,096 characters, and no limit on the paths.
+ */
+internal fun hostileCopy(
+  rows: List<RelayPath>,
+  maxBytes: Long = RelayLimits.MAX_COPY_BYTES,
+  header: RelayHeader = fullHistoryHeader(),
+): RelayCopy {
+  // Each row with its tag and length.
+  val perMessage = (RelayCodec.MAX_MESSAGE_BYTES - 1_024) / (rows.maxOf { it.serializedSize } + 8)
+  val copy = RelayCopy(relayCut(0), maxPaths = 0, maxBytes = maxBytes)
+  copy.feed(
+    listOf(dashboardUpdate { start = relayStart { this.header = header } }) +
+      rows.chunked(perMessage).map { batch -> dashboardUpdate { paths = relayPaths { paths.addAll(batch) } } } +
+      dashboardUpdate { end = Empty.getDefaultInstance() },
+  )
+  return copy
+}
 
 /** A snapshot without its retry marks, which are a clock's and so never equal. */
 internal fun AgentSnapshot.withoutRetryMarks(): AgentSnapshot =

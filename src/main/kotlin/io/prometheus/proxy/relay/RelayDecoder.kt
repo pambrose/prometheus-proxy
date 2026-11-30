@@ -84,7 +84,10 @@ internal object RelayLimits {
   /** The patterns kept of each of a filter's lists. */
   const val FILTER_PATTERNS = 100
 
-  /** The bytes a copy holds of an agent's rows, activity feed, and settings, as received. */
+  /**
+   * The most a copy holds of an agent's state, its header, settings, activity feed, and rows, as [RelayFootprint]
+   * estimates the memory they take: the heap they hold stays under 1.6 times the estimate.
+   */
   const val MAX_COPY_BYTES: Long = 64L * 1024 * 1024
 }
 
@@ -178,7 +181,8 @@ internal object RelayDecoder {
 
   /**
    * The feed as received, cut, capped, and shifted, unknown kinds included: the agent's `tail_from` indexes the feed it
-   * sent, so the copy holds it whole, and [activityOf] drops what the proxy can't show only when it renders.
+   * sent, so the copy holds every entry its budget leaves room for, from the newest, and [activityOf] drops what the
+   * proxy can't show only when it renders.
    */
   fun heldActivityOf(
     protos: List<RelayActivityEntry>,

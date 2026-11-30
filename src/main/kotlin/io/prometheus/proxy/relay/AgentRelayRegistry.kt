@@ -61,7 +61,7 @@ import kotlin.time.Instant
  *
  * @param limits the longest each kind of agent-supplied string is kept
  * @param maxPaths the most paths a copy holds, where 0 is unlimited
- * @param maxCopyBytes the most bytes a copy holds (see [RelayCopy])
+ * @param maxCopyBytes the most a copy holds, as [RelayFootprint] estimates it (see [RelayCopy])
  */
 internal class AgentRelayRegistry(
   limits: RelayFieldLimits,

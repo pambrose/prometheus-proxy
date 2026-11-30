@@ -291,11 +291,19 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   beside its tab, agent, and Scrape nows. The proxy cuts each relayed string to the `proxy.internal` limit for its kind
   (`RelayCut`), never past `RelayLimits.TEXT`, the 4,096 characters the agent cuts every string to, which a setting
   of 0 gives too (`RelayFieldLimits.of`), since a hostile agent doesn't cut, and with no limit the held feed alone
-  could reach a gibibyte, a thousand entries of a 1 MiB string each. A copy's rows, feed, and settings, as received,
-  count against `RelayLimits.MAX_COPY_BYTES` (64 MiB): a row past it is dropped and the copy marked `truncated`, which
-  its page says, never the stream ended, which would have the agent send its whole state again, and again. The feed,
-  which the agent's changes index, is held whole, bounded by its own caps (`RelayLimits.FEED` entries of at most
-  `RelayLimits.ENTRY_PATHS`, the agent's `AgentActivityLog.MAX_SAMPLE_PATHS`, paths each). Pages are at
+  could reach a gibibyte, a thousand entries of a 1 MiB string each. What a copy holds, its header, settings, feed,
+  and rows, counts against `RelayLimits.MAX_COPY_BYTES` (64 MiB) as `RelayFootprint` estimates its memory: each held
+  string at its characters, two bytes each past Latin-1, and an allowance for each object the proxy makes to hold it,
+  about two thirds of its measured heap, so the heap held stays under 1.6 times the estimate whatever the agent sends;
+  counted at its wire size, as it once was, a hostile agent's tiny rows held 40 times the budget. Re-measure the
+  allowances when a held view gains an object (`RelayFootprint`'s KDoc says how), and count what's held, never what
+  was sent. A row past the budget is dropped, as are the feed's oldest entries, checked whenever the feed changes, and
+  the copy marked `truncated`, which its page says, never the stream ended, which would have the agent send its whole
+  state again, and again. The feed, which the agent's changes index from the newest, is held as the start of the
+  agent's, whose whole length the copy counts, so a change keeping entries it dropped still applies, bounded by its own
+  caps too (`RelayLimits.FEED` entries of at most `RelayLimits.ENTRY_PATHS`, the agent's
+  `AgentActivityLog.MAX_SAMPLE_PATHS`, paths each). An honest agent at the defaults, 20,000 paths of 20 scrapes and a
+  full feed, takes about 50 MiB of the 64. Pages are at
   `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the screens page lists them
   through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). A link names an agent's tab by the id its agent's
   name gives (`Screen.aliasOf`, carried as `alias` / `data-alias`), as a listed screen's by its own, since the tab's
