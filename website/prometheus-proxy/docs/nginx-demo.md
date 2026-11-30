@@ -47,11 +47,15 @@ graph TB
     Browser
   end
 
+  %% The firewall class draws this zone's edge, the firewall, in the accent, and product the proxy's and the agents'
+  %% boxes, as on the home page (javascripts/diagrams.js).
   subgraph Inside ["<br>Inside Firewall"]
     Current
     Legacy
     App
   end
+  class Inside firewall
+  class Proxy,Current,Legacy product
 ```
 
 ## Running It
@@ -298,7 +302,7 @@ from, not from nginx's, so each user behind nginx has a limit on wrong logins of
 
 `reset` undoes every scenario. For a clean slate, `make down && make up`.
 
-## Going Further
+## Next Steps { #going-further }
 
 - The demo's [README](https://github.com/pambrose/prometheus-proxy/tree/master/demos/nginx) has these scenarios as
   a guided tour, explaining how each one works, and lists the files that set the demo up, nginx's configs among them.

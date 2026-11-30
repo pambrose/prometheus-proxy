@@ -2,7 +2,7 @@
 icon: lucide/container
 ---
 
-# Docker Usage
+# Docker
 
 Multi-platform images (amd64, arm64, s390x, ppc64le) are published on Docker Hub for every release.
 

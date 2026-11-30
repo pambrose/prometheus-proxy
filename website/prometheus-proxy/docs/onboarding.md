@@ -4,32 +4,40 @@ icon: lucide/user-plus
 
 # Onboarding a Team
 
-When several teams share one proxy, each team, meaning a group that runs its own agents, gets an
-[identity](security/index.md#per-agent-identities-and-path-authorization) of its own: a name, a token, and the path
-patterns its agents may register. Identities are read only at startup, so adding one restarts the proxy, and every
-team's agents reconnect. Plan it as a change to shared infrastructure: a proxy that can't read the new identity doesn't
-start, and while it's down no team's paths are scraped. Step 3 checks for that before the restart, and
+When several teams share one proxy, give each team its own
+[identity](security/index.md#per-agent-identities-and-path-authorization): a name, a token, and the path patterns its
+agents may register. A team here is a group that runs its own agents. The proxy reads identities only at startup, so
+adding one restarts it, and every team's agents reconnect.
+
+Treat it as a change to shared infrastructure. A proxy that can't read the new identity doesn't start, and while it's
+down, no team's paths are scraped. Step 3 checks for that before the restart, and
 [If It Doesn't Come Back](#if-it-doesnt-come-back) puts the proxy back as it was.
+
+Each step that changes the proxy has a tab for each way it runs: JAR, Homebrew, Docker, and Helm, as in the
+[Quick Start](getting-started.md). Choosing one opens the same tab in every step.
 
 ## 1. Choose a Prefix and Make a Token { #choose-a-prefix-and-make-a-token }
 
-Agree with the team on a prefix that every one of its paths will start with, such as `team_b_`, and generate its token:
+Agree with the team on a prefix that every one of its paths will start with, such as `team_b_`. Then generate its
+token into a file that only you can read:
 
 ```bash
-openssl rand -hex 32
+(umask 077 && openssl rand -hex 32 > team-b-token)
 ```
 
-Make a new token for each team. The proxy refuses to start when two identities, or an identity and the shared
-`proxy.agentToken`, have the same one.
+The commands below read the token from `team-b-token`, so run them in the same directory. Make a new token for each
+team: the proxy refuses to start when two identities, or an identity and the shared `proxy.agentToken`, have the same
+one.
 
 ## 2. Add the Identity { #add-the-identity }
 
-The identity goes in the proxy's config, and its token in an environment variable the config reads, so no token is
-written in the config.
+The identity goes in the proxy's config. Its token goes in an environment variable that the config reads, so the
+config holds no token. Homebrew's service passes the proxy no variables, so there the token goes in the config.
 
-=== "Config file"
+=== "JAR"
 
-    First keep a copy of the config the proxy runs with now, to go back to:
+    These steps use the systemd unit in [Running as a Service](production.md#running-as-a-service), with the config in
+    `/etc/prometheus-proxy`. First keep a copy of the config the proxy runs with now, to go back to:
 
     ```bash
     sudo cp /etc/prometheus-proxy/proxy.conf /etc/prometheus-proxy/proxy.conf.before-team-b
@@ -48,23 +56,94 @@ written in the config.
     ]
     ```
 
-    Then set `TEAM_B_TOKEN` where the proxy gets its environment, beside the other identities' variables, not only in
-    your shell: for example, a file that the proxy's systemd unit names with `EnvironmentFile=`, readable only by root.
-    The steps below use `/etc/prometheus-proxy/tokens.env`:
+    Set `TEAM_B_TOKEN` in the file the unit reads its environment from, beside the other identities' variables. The
+    steps below use `/etc/prometheus-proxy/tokens.env`, which only root can read:
 
     ```bash
-    echo 'TEAM_B_TOKEN=<the token>' | sudo tee -a /etc/prometheus-proxy/tokens.env > /dev/null
+    sudo touch /etc/prometheus-proxy/tokens.env
+    sudo chmod 600 /etc/prometheus-proxy/tokens.env
+    echo "TEAM_B_TOKEN=$(cat team-b-token)" |
+      sudo tee -a /etc/prometheus-proxy/tokens.env > /dev/null
     ```
 
-    A container gets its environment when it's created, from `--env-file` or Compose's `env_file:`, so the new variable
-    reaches the proxy only once the container is created again, not with `docker restart`.
+    If the unit doesn't name that file yet, run `sudo systemctl edit prometheus-proxy`, add these lines, and save:
+
+    ```ini
+    [Service]
+    EnvironmentFile=/etc/prometheus-proxy/tokens.env
+    ```
+
+    For a proxy you run by hand with `nohup`, as in the Quick Start, keep both files in the directory you start it
+    from, and leave out `sudo`. Step 4 starts it with the file's variables.
+
+=== "Homebrew"
+
+    `brew services` starts the proxy without your shell's environment, and the formula's service sets no variables.
+    So the token goes in the service's config, which you make readable only by you. Then keep a copy to go back to:
+
+    ```bash
+    CONF="$(brew --prefix)/etc/prometheus-proxy.conf"
+    chmod 600 "$CONF"
+    cp "$CONF" "$CONF.before-team-b"
+    # The token, to write in the identity:
+    cat team-b-token
+    ```
+
+    Add the identity to `$(brew --prefix)/etc/prometheus-proxy.conf`, with the token in quotes:
+
+    ```hocon
+    proxy.auth = [
+      // ...the identities already there
+      {
+        name = team-b
+        token = "<the token>"
+        paths = ["team_b_*"]
+      }
+    ]
+    ```
+
+=== "Docker"
+
+    The container reads the proxy's config from a file it mounts, named by `PROXY_CONFIG`, as in
+    [TLS with Docker](docker.md#tls-with-docker). It gets its environment from an env file, named by `--env-file` or
+    Compose's `env_file:`. The steps below use `./proxy.conf` and `./proxy.env`, in the directory you run `docker` from.
+
+    Keep a copy of the config, to go back to, and make the env file readable only by you:
+
+    ```bash
+    cp proxy.conf proxy.conf.before-team-b
+    touch proxy.env && chmod 600 proxy.env
+    ```
+
+    Add the identity to `./proxy.conf`, with its token read from a variable:
+
+    ```hocon
+    proxy.auth = [
+      // ...the identities already there
+      {
+        name = team-b
+        token = ${TEAM_B_TOKEN}
+        paths = ["team_b_*"]
+      }
+    ]
+    ```
+
+    Then add the variable to the env file:
+
+    ```bash
+    echo "TEAM_B_TOKEN=$(cat team-b-token)" >> proxy.env
+    ```
+
+    Docker reads the env file only when it creates the container, so `docker restart` doesn't pass the new variable.
+    Step 4 creates the container again.
 
 === "Helm"
 
     Put the token in a Secret of its own, in the proxy's namespace:
 
     ```bash
-    kubectl -n monitoring create secret generic proxy-auth-team-b --from-literal=token='<the token>'
+    kubectl -n monitoring create secret generic proxy-auth-team-b \
+      --from-literal=token="$(cat team-b-token)"
     ```
 
     Then add the identity to the values file the proxy's release was installed with, and its variable, read from that
@@ -86,45 +165,123 @@ written in the config.
         valueFrom: { secretKeyRef: { name: proxy-auth-team-b, key: token } }
     ```
 
-    The chart renders `config` into a ConfigMap, which anyone who can read ConfigMaps in the namespace can read, so the
-    token stays in the Secret. To keep the whole config in a Secret instead, with the tokens written in it, name that
-    Secret in the chart's `existingSecret`.
+    The chart renders `config` into a ConfigMap, which anyone who can read the namespace's ConfigMaps can read, so the
+    token stays in the Secret. To keep the whole config in a Secret instead, tokens and all, name that Secret in the
+    chart's `existingSecret`.
 
 ## 3. Check Before You Restart { #check-before-you-restart }
 
-Make sure that the proxy, once restarted, finds a token for the new identity, and that no other identity has it:
+Check that the proxy, once restarted, will find a token for the new identity, and that no other identity has it:
 
-=== "Config file"
+=== "JAR"
 
     ```bash
-    sudo grep -c '^TEAM_B_TOKEN=.' /etc/prometheus-proxy/tokens.env     # 1: set, and not empty
-    sudo cut -d= -f2- /etc/prometheus-proxy/tokens.env | sort | uniq -d  # nothing: no two tokens alike
+    # Names tokens.env:
+    systemctl show prometheus-proxy --property=EnvironmentFiles
+    # 1: set, and not empty:
+    sudo grep -c '^TEAM_B_TOKEN=.' /etc/prometheus-proxy/tokens.env
+    # Nothing: no two tokens alike:
+    sudo cut -d= -f2- /etc/prometheus-proxy/tokens.env | sort | uniq -d
     ```
 
-    The second check covers the tokens in that file; a token set anywhere else, such as `proxy.agentToken` in the
-    config, you compare by hand.
+    The last check covers the tokens in that file. Compare a token set anywhere else, such as `proxy.agentToken` in the
+    config, by hand. For a proxy you run by hand, skip the first check, and run the others on your file.
+
+=== "Homebrew"
+
+    ```bash
+    CONF="$(brew --prefix)/etc/prometheus-proxy.conf"
+    # 1: written once:
+    grep -cF "$(cat team-b-token)" "$CONF"
+    # Nothing: no two tokens alike:
+    grep -Eo '[0-9a-f]{64}' "$CONF" | sort | uniq -d
+    ```
+
+    The last check finds tokens made as step 1 makes them, 64 hexadecimal characters. Compare any other by hand.
+
+=== "Docker"
+
+    ```bash
+    # 1: set, and not empty:
+    grep -c '^TEAM_B_TOKEN=.' proxy.env
+    # Nothing: no two tokens alike:
+    grep '_TOKEN=' proxy.env | cut -d= -f2- | sort | uniq -d
+    ```
+
+    The env file can hold other settings, so the last check compares only the variables that end in `_TOKEN`, the
+    shared token's `AGENT_TOKEN` among them. Compare a token set anywhere else by hand.
 
 === "Helm"
 
     ```bash
-    kubectl -n monitoring get secret proxy-auth-team-b     # the Secret the env entry names
-    helm history prometheus-proxy --namespace monitoring   # the revision to go back to
+    # The Secret the env entry names:
+    kubectl -n monitoring get secret proxy-auth-team-b
+    # The revision to go back to:
+    helm history prometheus-proxy --namespace monitoring
     ```
 
-    The pod can't start if a Secret or key its environment names is missing, and the chart replaces the proxy's pod by
-    stopping the old one first, so check each name in `env` against the Secrets.
+    The chart stops the old pod before it starts the new one, and the new pod can't start while a Secret or key that
+    its `env` names is missing. So check each name in `env` against the Secrets.
 
 ## 4. Restart the Proxy { #restart-the-proxy }
 
-Every team's agents lose their connection, reconnect on their own within seconds of the proxy being back (each tries
-every `agent.internal.reconnectPauseSecs`, 3 seconds by default), and register their paths again; a scrape that lands
-in between fails.
+Every team's agents lose their connection, and a scrape that lands in between fails. Each agent reconnects on its own
+within seconds of the proxy being back, trying every `agent.internal.reconnectPauseSecs` (3 seconds by default), and
+registers its paths again.
 
-=== "Config file"
+=== "JAR"
 
     ```bash
     sudo systemctl restart prometheus-proxy
     journalctl -u prometheus-proxy -f       # follow its log
+    ```
+
+    ??? info "Run by hand"
+
+        A proxy run with `nohup`, as in the Quick Start's Keep it running, gets its variables from the shell that
+        starts it. Stop it, wait for it to exit, and start it again with the variables in `tokens.env`:
+
+        ```bash
+        kill "$(cat proxy.pid)"
+        # Wait until it has exited and freed its ports:
+        while kill -0 "$(cat proxy.pid)" 2>/dev/null; do sleep 1; done
+        # Start it with the file's variables, in a subshell, so they stay out of your shell:
+        (set -a && . ./tokens.env &&
+          exec nohup java -jar prometheus-proxy.jar --config proxy.conf > proxy.log 2>&1) &
+        echo $! > proxy.pid
+        tail -f proxy.log   # follow its log
+        ```
+
+=== "Homebrew"
+
+    ```bash
+    brew services restart prometheus-proxy
+    tail -f "$(brew --prefix)/var/log/prometheus-proxy.log"   # follow its log
+    ```
+
+=== "Docker"
+
+    Remove the container and create it again, so it gets the new variable. The command below gives it the ports, the
+    config, and the env file. Add any other option you started it with, such as an `--env` for TLS:
+
+    ```bash
+    # The image it runs now, to run again:
+    IMAGE=$(docker inspect --format '{{.Config.Image}}' prometheus-proxy)
+    docker rm --force prometheus-proxy
+    docker run --detach --name prometheus-proxy --restart unless-stopped \
+      -p 50051:50051 -p 127.0.0.1:8080:8080 \
+      --mount type=bind,source="$(pwd)"/proxy.conf,target=/app/proxy.conf \
+      --env PROXY_CONFIG=proxy.conf --env-file proxy.env \
+      "$IMAGE"
+    docker logs --follow prometheus-proxy   # follow its log
+    ```
+
+    With Compose, whose service mounts the config and names the env file in `env_file:`, recreate the service,
+    `proxy` here:
+
+    ```bash
+    docker compose up --detach --force-recreate proxy
+    docker compose logs --follow proxy   # follow its log
     ```
 
 === "Helm"
@@ -143,8 +300,9 @@ All Proxy services healthy
 
 ### If It Doesn't Come Back { #if-it-doesnt-come-back }
 
-A proxy that rejects its config logs why, after `Invalid configuration:`, and exits with status 1. Its supervisor
-starts it again with the same config, and it fails the same way, so find the reason in its log:
+A proxy that rejects its config logs why, after `Invalid configuration:`, and exits with status 1. Under systemd,
+Homebrew's service, Docker's restart policy, or Kubernetes, it starts again and fails the same way. Find the reason in
+its log, which step 4 follows:
 
 | The log says | What's wrong |
 |:---|:---|
@@ -160,12 +318,32 @@ get pods` shows the pod in `CreateContainerConfigError`.
 Put the proxy back as it was, and every team's agents reconnect to it. Then correct the change, and make it again from
 step 2:
 
-=== "Config file"
+=== "JAR"
 
     ```bash
     sudo cp /etc/prometheus-proxy/proxy.conf.before-team-b /etc/prometheus-proxy/proxy.conf
     sudo systemctl restart prometheus-proxy
     ```
+
+    For a proxy you run by hand, copy the config back the same way, then start the proxy again as in step 4.
+
+=== "Homebrew"
+
+    ```bash
+    CONF="$(brew --prefix)/etc/prometheus-proxy.conf"
+    cp "$CONF.before-team-b" "$CONF"
+    brew services restart prometheus-proxy
+    ```
+
+=== "Docker"
+
+    ```bash
+    cp proxy.conf.before-team-b proxy.conf
+    docker restart prometheus-proxy
+    ```
+
+    The container mounts the file, so a restart reads the copy. The variable the container gained stays, unused. With
+    Compose, run `docker compose restart proxy`.
 
 === "Helm"
 
@@ -175,9 +353,9 @@ step 2:
 
 ## 5. Give the Team Its Token { #give-the-team-its-token }
 
-Send the token the way your organization shares secrets. The team's agents present it as `AGENT_TOKEN` (or
-`--agent_token`, or `agent.agentToken`), and name their paths with the prefix, as `team_b_orders`, beside the
-settings they already have, such as the proxy's address:
+Send the token the way your organization shares secrets, then delete `team-b-token`. The team's agents present the
+token as `AGENT_TOKEN`, `--agent_token`, or `agent.agentToken`. They name their paths with the prefix, as
+`team_b_orders`, and keep their other settings, such as the proxy's address:
 
 === "Config file"
 
@@ -194,19 +372,22 @@ settings they already have, such as the proxy's address:
 
 === "Environment"
 
-    `AGENT_TOKEN` takes precedence over the config file's token, and the paths stay in the config file:
+    `AGENT_TOKEN` takes precedence over the config file's token, and the paths stay in the config file. Here the team
+    keeps the token in a file of its own, `team-b-token`:
 
     ```bash
     # agent.conf lists the agent's paths, each starting with team_b_
-    AGENT_TOKEN='<the token>' java -jar prometheus-agent.jar --config agent.conf
+    AGENT_TOKEN="$(cat team-b-token)" java -jar prometheus-agent.jar --config agent.conf
     ```
 
 === "Helm"
 
-    Put the token in a Secret in the agent's namespace, which the agent's chart reads into `AGENT_TOKEN`:
+    Put the token in a Secret in the agent's namespace, which the agent's chart reads into `AGENT_TOKEN`. Here the team
+    keeps the token in a file of its own, `team-b-token`:
 
     ```bash
-    kubectl -n team-b create secret generic agent-token --from-literal=token='<the token>'
+    kubectl -n team-b create secret generic agent-token \
+      --from-literal=token="$(cat team-b-token)"
     ```
 
     ```yaml
@@ -224,9 +405,9 @@ settings they already have, such as the proxy's address:
     ```
 
 Tell the team, too, whether the proxy shows agents' dashboards on its screens page. With `proxy.dashboard.agentScreens`
-on, each agent's dashboard, with its paths, target URLs, scrapes, and activity, appears there to everyone who can sign
-in to the proxy's dashboard, other teams included, unless the agent sets `agent.dashboard.showOnProxy = false` (see
-[The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy)).
+on, each agent's dashboard appears there, with its paths, target URLs, scrapes, and activity. Everyone who can sign in
+to the proxy's dashboard sees it, other teams included, unless the agent sets `agent.dashboard.showOnProxy = false`
+(see [The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy)).
 
 ## 6. Confirm the Team's Agents Are In { #confirm-the-teams-agents-are-in }
 
@@ -257,6 +438,9 @@ With the proxy's metrics on, `proxy_path_rejections_total{cause="not_authorized"
 
 ## Taking a Team's Access Away { #taking-a-teams-access-away }
 
-Remove the team's identity, and its entry in `env` in Kubernetes, and restart the proxy, with the same check before and
-the same way back. From then on its agents are refused with `UNAUTHENTICATED`, and its paths leave the proxy. Remove
-its variable, or delete its Secret, only after the restart, since the config the proxy was running still named it.
+Remove the team's identity from the config, and with Helm, its entry in `env`. Then restart the proxy as in step 4,
+with the same check before and the same way back. From then on the proxy refuses the team's agents with
+`UNAUTHENTICATED`, and their paths leave it.
+
+Remove the team's variable, or delete its Secret, only once the restarted proxy is up: the config you'd go back to
+still names it. With Homebrew, the token goes with the identity.

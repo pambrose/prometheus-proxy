@@ -50,11 +50,15 @@ graph TB
     Standby
   end
 
+  %% The firewall class draws this zone's edge, the firewall, in the accent, and product the proxies' and the agents'
+  %% boxes, as on the home page (javascripts/diagrams.js).
   subgraph Inside ["<br>Inside Firewall"]
     HQ
     Branch
     App
   end
+  class Inside firewall
+  class Proxy,Standby,HQ,Branch product
 ```
 
 ## Running It
@@ -367,7 +371,7 @@ the standby to the primary.
 The optional `[agent]` is `agent-branch`, the default, or `agent-hq`. `heal` and `unfilter` undo every scenario. For a
 clean slate, `make down && make up`.
 
-## Going Further
+## Next Steps { #going-further }
 
 - The demo's [README](https://github.com/pambrose/prometheus-proxy/tree/master/demos/network) has these scenarios as
   a guided tour, explaining how each one works, and lists the files that set the demo up,

@@ -34,7 +34,10 @@ Copyright &copy; 2026 Paul Ambrose
 # embedded agent, since the footer's previous and next links show a label on its own, and Operate has an Upgrading of
 # its own. The home page stands above the sections, a page with an icon like the rest: as Get Started's first entry, it
 # was that section's own page, and its label, shown as the current page, had no icon. Given with no title of its own, a
-# page takes its title from its heading, where a title like "Overview" named three pages.
+# page takes its title from its heading, where a title like "Overview" named three pages. A page's label is its
+# heading, so the sidebar, the browser's tab, search, and the footer's links name it alike: a tab titled "Agent" didn't
+# say which of the agent's pages it was. Prometheus Service Discovery is the proxy's, named apart from the agent's
+# Dynamic Target Discovery.
 nav = [
   { "Home" = "index.md" },
   { "Get Started" = [
@@ -54,13 +57,13 @@ nav = [
   ]},
   { "Configure" = [
     "configuration/index.md",
-    { "Agent" = "configuration/agent.md" },
-    { "Proxy" = "configuration/proxy.md" },
+    { "Agent Configuration" = "configuration/agent.md" },
+    { "Proxy Configuration" = "configuration/proxy.md" },
     { "Security" = [
       "security/index.md",
       { "TLS Setup" = "security/tls.md" },
     ]},
-    { "Service Discovery" = "service-discovery.md" },
+    { "Prometheus Service Discovery" = "service-discovery.md" },
     { "Example Configs" = "examples.md" },
   ]},
   { "Deploy" = [

@@ -42,7 +42,8 @@ graph TB
   end
 
   %% agent-west-1's gRPC edge runs up the middle, where Mermaid centers a zone's title, so the title-start class
-  %% sets this title in the gap beside the edge (javascripts/diagrams.js).
+  %% sets this title in the gap beside the edge (javascripts/diagrams.js). The firewall class draws this zone's edge,
+  %% the firewall, in the accent, and product the proxy's and the agents' boxes, as on the home page.
   subgraph Inside ["<br>Inside Firewall"]
     East
     West1
@@ -50,6 +51,8 @@ graph TB
     App
   end
   class Inside title-start
+  class Inside firewall
+  class Proxy,East,West1,West2 product
 ```
 
 ## Running It
@@ -390,7 +393,7 @@ over. `./demo.sh login-off` restarts the proxy without the password.
 `recover`, `undiscover`, `agent-thaw`, `agent-start`, `rogue-agent-stop`, `proxy-up`, `duplicate-agent-stop`, and
 `login-off` undo every scenario. For a clean slate, `make down && make up`.
 
-## Going Further
+## Next Steps { #going-further }
 
 - The demo's [README](https://github.com/pambrose/prometheus-proxy/tree/master/demos/basics) has these scenarios
   as a guided tour, explaining how each one works, and lists the files that set the demo up.

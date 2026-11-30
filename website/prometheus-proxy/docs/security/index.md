@@ -158,10 +158,9 @@ legacy token and a `proxy.auth` identity cannot take over each other's live path
     Kubernetes, set the variables from a Secret, or keep the whole config in one (the proxy chart's
     `existingSecret`); a ConfigMap can be read by anyone who can read ConfigMaps in its namespace.
 
-### Onboarding a Team
-
-Adding a team's identity restarts the shared proxy; [Onboarding a Team](../onboarding.md) walks through it, with a
-check before the restart and the way back if the proxy doesn't start.
+<span id="onboarding-a-team"></span>Adding a team's identity restarts the shared proxy;
+[Onboarding a Team](../onboarding.md) walks through it, with a check before the restart and the way back if the proxy
+doesn't start.
 
 ### Migrating from a Shared Token
 

@@ -25,13 +25,15 @@ flowchart TB
     port 50051. In the target cluster, behind a firewall, the agent scrapes my-app's /metrics on port 9100 in the
     cluster and connects out to the proxy over gRPC on port 50051.
   }
-  subgraph monitoring["Monitoring cluster"]
+  %% Each zone's title starts with a line break, which grows the zone to fit it, so the title stands clear of the
+  %% zone's top edge, as in the demos' diagrams.
+  subgraph monitoring["<br>Monitoring cluster"]
     prom["Prometheus"]
     proxy["Prometheus Proxy<br/>:8080 HTTP / :50051 gRPC"]
     prom -- "scrape :8080" --> proxy
   end
 
-  subgraph target["Target cluster (behind firewall)"]
+  subgraph target["<br>Target cluster (behind firewall)"]
     agent["Prometheus Agent"]
     app["my-app :9100/metrics"]
     agent -- "scrape in-cluster" --> app
@@ -42,6 +44,10 @@ flowchart TB
   %% the agent, it needed an invisible link to keep that order, and the layout bent the edge around the link.
   proxy <-->|"outbound gRPC :50051"| agent
   linkStyle 2 marker-end:none
+  %% The firewall class draws the target cluster's edge, the firewall, in the accent, and product the proxy's and the
+  %% agent's boxes, as on the home page (javascripts/diagrams.js).
+  class target firewall
+  class proxy,agent product
 ```
 
 The agent always initiates the connection, so a target cluster only needs **egress** to the
@@ -256,7 +262,7 @@ match the `path` value from the agent `ConfigMap`.
 
     Rather than listing every path by hand, enable the proxy's service-discovery endpoint and
     let Prometheus pull the target list with `http_sd_config`. See
-    [Service Discovery](service-discovery.md). (This is the *Prometheus-facing* half; the
+    [Prometheus Service Discovery](service-discovery.md). (This is the *Prometheus-facing* half; the
     *agent-facing* half — picking up target changes inside the cluster without a restart — is
     [dynamic target discovery above](#updating-targets-without-restarting-the-agent). The two
     compose: discovered paths appear in the service-discovery output like any other.
@@ -320,7 +326,7 @@ which requires `ADMIN_ENABLED=true`. The manifests also set conservative CPU/mem
 
     Secure the proxy-agent channel with TLS and mutual authentication
 
-- [Service Discovery](service-discovery.md)
+- [Prometheus Service Discovery](service-discovery.md)
 
     Let Prometheus discover proxied targets dynamically
 

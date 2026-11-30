@@ -50,7 +50,8 @@ graph TB
 
   %% The roastery's zone sits inside the firewall's. The gRPC edge runs up the middle, where Mermaid centers a zone's
   %% title, so the title-start class sets the firewall's title in the gap beside the edge (javascripts/diagrams.js), as
-  %% on the home page.
+  %% on the home page. The firewall class draws the firewall's zone's edge in the accent, and product the proxy's and
+  %% the agent's boxes.
   subgraph inside ["<br>Inside Firewall"]
     subgraph roastery ["<br>roastery: one container, one JVM"]
       Agent
@@ -60,6 +61,8 @@ graph TB
 
   linkStyle 1 marker-end:none
   class inside title-start
+  class inside firewall
+  class Proxy,Agent product
 ```
 
 ## Running It
@@ -142,7 +145,8 @@ show each part:
 - It's the `prometheusAgent` component of `/actuator/health`, UP while it's connected and UNKNOWN, not DOWN, while
   it isn't, so a lost proxy leaves the roastery's health UP. `./demo.sh health` shows it.
 
-[In Spring Boot](embedded-agent.md#in-spring-boot) shows how to wire the agent into an app yourself instead.
+[Without the Starter](spring-boot-starter.md#without-the-starter) shows how to wire the agent into an app yourself
+instead.
 
 ## What This Demo Shows
 
@@ -253,7 +257,7 @@ down, so its agent serves the oven's metrics until its work is done.
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
 | `make open` | Opens the proxy's screens page, which holds the roastery, the proxy's and the agent's dashboards, and Prometheus's graph of the batches roasted, in the browser |  |
 
-## Going Further
+## Next Steps { #going-further }
 
 - The demo's [README](https://github.com/pambrose/prometheus-proxy/tree/master/demos/spring-boot) has its guided tour
   and lists the files that set it up. The roastery's code is in `demos/spring-boot/app`.

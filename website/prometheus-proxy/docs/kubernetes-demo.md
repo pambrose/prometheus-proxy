@@ -43,12 +43,16 @@ graph TB
     Proxy
   end
 
+  %% The firewall class draws this zone's edge, the firewall, in the accent, and product the charts' boxes, the proxy's
+  %% and the agent's, as on the home page (javascripts/diagrams.js).
   subgraph pp-target ["<br>pp-target: behind the firewall, nothing exposed"]
     Agent
     Sync
     CM
     Svc
   end
+  class pp-target firewall
+  class Proxy,Agent product
 ```
 
 ## Running It
@@ -128,11 +132,11 @@ The charts get nothing but a values file each, a config file, the proxy's addres
 ```bash
 helm --kube-context kind-pp-monitoring --namespace monitoring upgrade --install prometheus-proxy \
     ../../charts/prometheus-proxy -f values/proxy.yaml --set-file config=config/proxy.conf \
-    --set-string image.tag=<release> --wait --timeout 5m
+    --set-string image.tag="${RELEASE:?the release}" --wait --timeout 5m
 helm --kube-context kind-pp-target --namespace monitoring upgrade --install prometheus-agent \
     ../../charts/prometheus-agent -f values/agent.yaml --set-file config=config/agent.conf \
-    --set proxy.hostname=<pp-monitoring node's address>:<the proxy's gRPC NodePort> \
-    --set-string image.tag=<release> --wait --timeout 5m
+    --set proxy.hostname="${NODE_IP:?the pp-monitoring node address}:${NODE_PORT:?the proxy gRPC NodePort}" \
+    --set-string image.tag="${RELEASE:?the release}" --wait --timeout 5m
 ```
 
 The proxy chart's install also gives the proxy two `env` entries, the addresses its screens page opens the agent's
@@ -392,7 +396,7 @@ come from your CA, or from cert-manager; [TLS Setup](security/tls.md#creating-ce
 `remove-service`, `restore-config`, and `agent-without-cert-stop` undo every scenario. For a clean slate,
 `make down && make up`.
 
-## Going Further
+## Next Steps { #going-further }
 
 - The demo's [README](https://github.com/pambrose/prometheus-proxy/tree/master/demos/kubernetes) has these scenarios
   as a guided tour, explaining how each one works, and lists the files that set the demo up,

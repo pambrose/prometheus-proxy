@@ -40,10 +40,10 @@ ADMIN_ENABLED=true   # the admin endpoints, on port 8093 (ADMIN_PORT for another
 DEBUG_ENABLED=true   # adds /debug
 ```
 
-They take effect at the app's next start, and override the code, so a deployed app turns them on, and off once the
-agent works, with a restart and no new build. In code, `setting("admin.enabled", true)`, `setting("admin.port", 8093)`,
-and `setting("admin.debugEnabled", true)` set them, since the builder has no method for them; in a config file or a
-`Config`, they're `agent.admin.enabled`, `agent.admin.port`, and `agent.admin.debugEnabled`.
+They take effect at the app's next start, and override the code. So a deployed app turns them on with a restart, and
+off again once the agent works, with no new build. The builder has no method for them: in code, set them with
+`setting("admin.enabled", true)`, `setting("admin.port", 8093)`, and `setting("admin.debugEnabled", true)`. In a config
+file or a `Config`, they're `agent.admin.enabled`, `agent.admin.port`, and `agent.admin.debugEnabled`.
 
 The agent then serves these on its admin port, as the standalone agent does:
 
@@ -59,8 +59,8 @@ The agent then serves these on its admin port, as the standalone agent does:
 connection: [`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)'s `isConnected` and `proxyEndpoint` tell you that.
 
 Turn them off once the agent works. The admin port answers on every interface, without authentication, and
-`/threaddump` shows your application's threads too, so while they're on, keep the port on an internal network, as for a
-standalone agent (see [Production](production.md)). It must be one your application doesn't use: a port in use makes
+`/threaddump` shows your application's threads too. While they're on, keep the port on an internal network, as for a
+standalone agent (see [Production](production.md)). Pick a port your application doesn't use: a port in use makes
 `start()` throw `IllegalStateException`. The [Ktor Demo](ktor-demo.md#debugging-the-agent)'s coffee shop turns
 them on, and its tour shows each one.
 
@@ -68,17 +68,16 @@ them on, and its tour shows each one.
 
 The agent's own [dashboard](agent-dashboard.md) shows what the admin endpoints and the proxy's dashboard can't: whether
 the agent is connected, and if not, the last error from each proxy endpoint, and each path, with the proxy's reason for
-refusing one. `DASHBOARD_ENABLED=true` in the app's environment turns it on, on port 8095 (`DASHBOARD_PORT` for
-another), and `dashboard(port = 8095, host = "127.0.0.1")` does it in code. Like the admin port, it has no login unless
-one is set, so keep it on an internal network or on `127.0.0.1`.
+refusing one. To turn it on, set `DASHBOARD_ENABLED=true` in the app's environment, for port 8095 (`DASHBOARD_PORT`
+for another). In code, `dashboard(port = 8095, host = "127.0.0.1")` does it. Like the admin port, it has no login
+unless one is set, so keep it on an internal network or on `127.0.0.1`.
 
 ## Logs
 
-`setting("logLevel", "debug")`, or `AGENT_LOG_LEVEL=debug`, logs the agent's `io.prometheus` loggers at DEBUG, and
-leaves your application's own logging alone (see [Logging](#logging)), where a standalone agent's sets the root
-logger's level. Even at INFO, the agent logs its settings as it
-starts, such as `adminEnabled: true`, after the environment variables have taken precedence, so its startup log shows
-whether one overrode the builder.
+To log the agent's `io.prometheus` loggers at DEBUG, set `setting("logLevel", "debug")` or `AGENT_LOG_LEVEL=debug`.
+That leaves your application's own logging alone (see [Logging](#logging)), where a standalone agent's sets the root
+logger's level. Even at INFO, the agent logs its settings as it starts, such as `adminEnabled: true`, after the
+environment variables have taken precedence. So its startup log shows whether one overrode the builder.
 
 ## On the Agents Dashboard
 
@@ -112,5 +111,5 @@ Then give the path a Prometheus job of its own, since the dashboard tells agents
 ## The Proxy's View
 
 The proxy's [dashboard](web-dashboard.md) shows whether the agent registered, the paths it holds, and each path's
-recent scrapes, and `curl -i http://<proxy-host>:8080/<path>` scrapes a path through the proxy without Prometheus.
+recent scrapes. To scrape a path through the proxy without Prometheus, run `curl -i http://<proxy-host>:8080/<path>`.
 [Troubleshooting](troubleshooting.md) says what each status code and outcome means.

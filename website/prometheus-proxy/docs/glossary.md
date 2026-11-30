@@ -96,11 +96,11 @@ The agent's reconcile loop (`agent.discovery`) that keeps its registered paths i
 touches the agent's [static paths](#static-and-discovered-paths). See
 [Dynamic Target Discovery](configuration/agent.md#dynamic-target-discovery).
 
-### Service Discovery
+### Prometheus Service Discovery { #service-discovery }
 
 The proxy's HTTP endpoint that lists the registered paths as targets in Prometheus's `http_sd_config` format, so
-Prometheus finds them with no target in its own config. It's distinct from
-[dynamic target discovery](#dynamic-target-discovery), the agent's side. See [Service Discovery](service-discovery.md).
+Prometheus finds them with no target in its own config. It's distinct from [dynamic target
+discovery](#dynamic-target-discovery), the agent's side. See [Prometheus Service Discovery](service-discovery.md).
 
 ### `STATIC` and `DISCOVERED` Paths
 
@@ -196,7 +196,7 @@ A page the proxy serves at `/screens` on its dashboard's port while `proxy.dashb
 dashboard, Grafana, or Prometheus, in a tab of its own, in one of three layouts: one at a time (One), two side by side
 (Split), or all in a grid (All). With agent screens on, each connected agent that allows it gets a tab of its
 dashboard, shown through the agent's own connection, so the agent opens no port. See
-[The Screens Page](screens-page.md).
+[Screens Page](screens-page.md).
 
 ### View
 

@@ -2,7 +2,7 @@
 icon: lucide/layout-grid
 ---
 
-# The Screens Page { #screens }
+# Screens Page { #screens }
 
 An operator works across several screens: the proxy's dashboard, each agent's dashboard, Prometheus, Grafana, and tools
 of their own. The screens page holds them all in one browser tab, at `/screens` on the

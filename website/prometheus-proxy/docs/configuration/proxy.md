@@ -92,7 +92,7 @@ and unique, the legacy `proxy.agentToken` included. The name `legacy-agent-token
 which the logs name that way and the dashboard shows as *shared token*, so the proxy refuses to start with an
 entry of that name, whether or not `proxy.agentToken` is set.
 
-## Service Discovery
+## Prometheus Service Discovery { #service-discovery }
 
 Enable Prometheus HTTP service discovery:
 
@@ -107,7 +107,7 @@ Enable Prometheus HTTP service discovery:
 | [`proxy.service.discovery.targetPrefix`](../cli-reference.md#proxy.service.discovery.targetPrefix)<br>`--sd_target_prefix`<br>`SD_TARGET_PREFIX` | "localhost:8080" | Each target's address: the proxy's `host:port` as Prometheus reaches it, or an `http(s)` URL             |
 | `proxy.service.discovery.reserveJobAndInstanceLabels`                                                                                            | false            | Also drop the `job` and `instance` labels an agent gives a path; labels starting `__` are always dropped |
 
-See [Service Discovery](../service-discovery.md) for complete details.
+See [Prometheus Service Discovery](../service-discovery.md) for complete details.
 
 ## Admin Endpoints
 
@@ -224,7 +224,7 @@ title, whose lowercase form is its id in links into the page; a `url`, an absolu
 from the environment can set with `${?NAME}`; and optionally a `start`, the path it opens on, appended to `url`, such as
 `/alerts`. While it lists any, the dashboard port's root leads to the page; with none, it leads to the dashboard, and
 `/screens` answers 404. It too must be set in a config file, and a list the page can't use stops
-the proxy at startup, naming the screen. See [The Screens Page](../screens-page.md#screens).
+the proxy at startup, naming the screen. See [Screens Page](../screens-page.md#screens).
 
 It runs on its own port rather than the admin port, partly because the admin port is a servlet container
 that cannot host WebSockets, and partly so the dashboard can be firewalled without also cutting off the

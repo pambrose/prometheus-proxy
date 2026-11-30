@@ -1,12 +1,42 @@
-# Configuration Overview
+# Configure
 
 The proxy and the agent each take their settings from command-line options, environment variables, `-D` properties, a
-config file, and built-in defaults. This page covers where a config file can come from, how it's written, and which
-setting wins when two places set it: read it before you write a first config, or when a value you set doesn't take.
-[Agent Configuration](agent.md) and [Proxy Configuration](proxy.md) list each setting.
+config file, and built-in defaults. Below the list of pages, this page covers which setting wins and how a config file
+is written: read it before you write a first config, or when a value you set doesn't take.
 
-Both use the [Typesafe Config](https://github.com/lightbend/config) library, and take a setting from the first of
-these that sets it:
+<div class="pp-ways" markdown>
+
+- [Agent Configuration](agent.md)
+
+    Each setting of the agent: the paths it serves and their targets, its connection to the proxy and failover,
+    dynamic target discovery, metric filters, scraping, and its dashboard and metrics.
+
+- [Proxy Configuration](proxy.md)
+
+    Each setting of the proxy: its scrape and agent ports, agent tokens and per-agent identities, service discovery,
+    its dashboard and screens page, its metrics, and the limits on what agents may register.
+
+- [Security](../security/index.md)
+
+    Who may connect as an agent, which paths each may register, who can reach the scrape port and the dashboard, and
+    how credentials are protected, with TLS between the proxy and its agents in TLS Setup.
+
+- [Prometheus Service Discovery](../service-discovery.md)
+
+    The proxy's endpoint for Prometheus's HTTP service discovery, from which Prometheus finds each path the agents
+    register, with no change to its config.
+
+- [Example Configs](../examples.md)
+
+    Ready-to-run config files from the repository: self-monitoring, several endpoints, metric filters, a discovery
+    file, federation, and TLS.
+
+</div>
+
+## Which Setting Wins
+
+The proxy and the agent both use the [Typesafe Config](https://github.com/lightbend/config) library, and take a setting
+from the first of these that sets it:
 
 ```text
 --8<-- "ConfigExamples.txt:precedence-example"
@@ -96,22 +126,5 @@ What the example uses, and two features it doesn't:
 ## Configuration Reference
 
 The reference file, [`config/config.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/config/config.conf),
-declares every setting, with its default.
-
-## Next Steps
-
-<div class="pp-ways" markdown>
-
-- [Agent Configuration](agent.md)
-
-    Path configs, HTTP client, and scrape settings
-
-- [Proxy Configuration](proxy.md)
-
-    HTTP service, gRPC, and service discovery settings
-
-- [CLI Reference](../cli-reference.md)
-
-    All CLI options and environment variables
-
-</div>
+declares every setting, with its default. The [CLI Reference](../cli-reference.md) gives the command-line option and
+environment variable of each setting that has them.

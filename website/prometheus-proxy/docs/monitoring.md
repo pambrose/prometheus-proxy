@@ -2,7 +2,7 @@
 icon: lucide/activity
 ---
 
-# Monitoring & Observability
+# Monitoring
 
 Both the proxy and agent expose their own operational metrics and admin endpoints.
 

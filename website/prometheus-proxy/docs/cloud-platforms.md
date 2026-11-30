@@ -77,8 +77,8 @@ Start the agent once the app serves `/metrics`, and stop it when the app stops. 
 ```
 
 In Spring Boot, the [Spring Boot Starter](spring-boot-starter.md) starts and stops it with the app, as the
-[Spring Boot Demo](spring-boot-demo.md) shows; [In Spring Boot](embedded-agent.md#in-spring-boot) covers doing it with
-a bean of your own.
+[Spring Boot Demo](spring-boot-demo.md) shows; [Without the Starter](spring-boot-starter.md#without-the-starter)
+covers doing it with a bean of your own.
 
 The platform stops the app with `SIGTERM`, then kills it once its shutdown window is up: 10 seconds on Cloud Run. Set
 the builder's [`stopTimeout`](embedded-api.md#embeddedagentinfo) inside that window, as the example above does, so the

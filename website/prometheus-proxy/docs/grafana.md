@@ -71,7 +71,7 @@ through the proxy can't be scraped while it isn't connected, so neither rule see
     `launch_id` and the proxy's `version`, so an upgrade shows as a new version on the proxy dashboard's Version
     stat, and `agent_build_info` each agent's on the agents dashboard's Versions table.
 
-## See Also
+## Next Steps { #see-also }
 
 - [Monitoring](monitoring.md) — full metric reference and PromQL examples
 - [Running in Production](production.md) — where alerting fits in the operational checklist

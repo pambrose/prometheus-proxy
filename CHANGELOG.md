@@ -610,6 +610,18 @@ All notable changes to this project are documented in this file.
   the Spring Boot Starter page has copyable version pins for Spring Boot 4.0 and 4.1; and the 404 page uses the home
   page's rows. The basics demo's `screenshots.sh` makes the Quick Start's cropped shot and Home's columns with
   `crop_shot` and `excerpt_shot`, new in `bin/screenshots-lib.sh`
+- The docs site's seventh critique. Onboarding a Team tabs its steps by how the proxy runs (JAR, Homebrew, Docker,
+  Helm), as the Quick Start and Upgrading do, with each method's restart, checks, and rollback; Docker recreates the
+  container, since `docker restart` doesn't load a new variable, and the token is read from a private file. Upgrading's
+  `NEW=` and `OLD=` lines and the Kubernetes demo's Helm commands run when pasted, and nothing stops the proxy before
+  its download or pull has worked. The Embed overview, Embedded Agent, Ktor Plugin, and Spring Boot Starter pages say
+  where to get a proxy, Embedded Agent says when not to embed and points to the plugin's and the starter's pages, whose
+  sentences are shorter, as are Home's, the Quick Start's, Onboarding's, and Upgrading's. The Quick Start's step 6 says
+  the restart is expected, its 408 entry says what to check, and its Next Steps lead to sharing the dashboard. Nav
+  labels match page headings, Configure opens like the other overviews, the proxy's endpoint is Prometheus Service
+  Discovery with its own icon, and pointer sections are out of the contents lists, their anchors kept. Every flowchart
+  draws the firewall and the product as Home's does, Troubleshooting uses status pills and an output block, every page
+  that ends in a list of links calls it Next Steps, and the 404 page's settings row goes to the CLI Reference
 
 ### Dependencies
 

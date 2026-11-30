@@ -4,14 +4,29 @@ icon: lucide/package
 
 # Embedded Agent
 
-If your application runs on the JVM, you can embed the prometheus-agent directly in your app
-instead of running a separate agent process.
+A JVM app can run the agent inside itself instead of beside it, as a process of its own. The agent then connects out to
+the proxy from within the app, and can read the app's metrics without an HTTP request.
 
-## When to Use
+## When to Embed { #when-to-use }
 
-- Your application already runs on the JVM (Java, Kotlin, Scala, etc.)
-- You want to avoid managing a separate agent process
-- You need tight integration between your app and the agent lifecycle
+Embed the agent in an app you build and deploy yourself when:
+
+- **There's nothing more to deploy.** The agent ships inside the app, so no sidecar, second process, or agent config
+  runs beside each replica. The Ktor plugin and the Spring Boot starter start and stop it with the app.
+- **The app can't open a metrics port, or shouldn't.** The agent reads the app's metrics registry in-process, so the
+  app needs no `/metrics` endpoint, port, or credentials for a scraper. A worker with no HTTP server is scraped as a
+  web app is.
+- **The app keeps its own secrets.** It can build the agent's settings in code, so no file on disk holds the token or
+  the proxy's certificate.
+
+Run a [standalone agent](getting-started.md#start-the-agent) beside the app instead when:
+
+- **One agent should scrape several services,** such as every service on a host. Embedding puts an agent in each app,
+  and in each of its replicas.
+- **The app isn't on the JVM, or isn't yours to rebuild.**
+- **The agent should upgrade apart from the app.** An embedded agent changes only when the app is released. Its
+  libraries, such as gRPC, Netty, and Ktor, share the app's classpath, so a Ktor or Spring Boot app lines their
+  versions up with the agent's.
 
 ## Ways to Run It
 
@@ -26,9 +41,33 @@ Each of these runs the same agent from the same settings, the tree a config file
 | Any JVM program, its settings in a file | [`Agent.startAsyncAgent(file, false)`](embedded-api.md#agentstartasyncagent)                               | A HOCON config file or URL, as the standalone agent reads one                                           |
 | Any JVM program, a `Config` it builds   | [`Agent.startAsyncAgent(config)`](#a-config-of-your-own)                                    | A Typesafe `Config`, rooted at `agent`                                                                  |
 
-The starter and the plugin start the agent with the app and stop it as the app stops; with the others, the app stops
-it itself (see [`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)). The starter and the plugin set the agent's settings through
-the builder, and [Every Setting, Every Way](#every-setting-every-way) lists each setting's name in all of them.
+The starter and the plugin start the agent with the app, and stop it as the app stops. With the others, the app stops it
+itself (see [`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)). The starter and the plugin pass their settings to
+the builder, and [Every Setting, Every Way](#every-setting-every-way) gives each setting's name in each of them.
+
+## You Need a Proxy
+
+The agent connects out to a proxy, and Prometheus scrapes the proxy, so start a proxy first. The builder's
+`proxy(...)` tells the agent where it is, or `fromEnvironment()` reads it from `PROMETHEUS_PROXY`, as the examples below
+do. Without one, `startIfConfigured()` leaves the agent off.
+
+<div class="pp-ways" markdown>
+
+- [Start a proxy on your machine](getting-started.md#start-the-proxy)
+
+    The Quick Start's step 2, with a JAR, Homebrew, or Docker. It takes agents on port 50051 and Prometheus's scrapes
+    on 8080, so an app on the same machine sets `PROMETHEUS_PROXY` to `localhost:50051`.
+
+- [Run a proxy in a container](docker.md#production-setup)
+
+    The proxy's Docker image, with TLS and an agent token, which the agent then needs too.
+
+- [Run a proxy for an app on a cloud platform](cloud-platforms.md#where-to-run-the-proxy)
+
+    A proxy beside Prometheus on AWS, GCP, Azure, DigitalOcean, or Railway, for an app on ECS, Cloud Run, or Azure
+    Container Apps.
+
+</div>
 
 ## Adding the Dependency
 
@@ -46,13 +85,13 @@ the builder, and [Every Setting, Every Way](#every-setting-every-way) lists each
 
 ## Configuring in Code
 
-An application that holds the agent's settings itself, such as a token, the proxy's certificate, or credentials for
-its own `/metrics`, can build them in code, so that no config file holds them on disk.
-[`EmbeddedAgentConfig`](embedded-api.md#embeddedagentconfig) has a typed method for each setting: build it with
-`embeddedAgent { }` from Kotlin, or `EmbeddedAgentConfig.builder()` from Java, and start it.
+An app that holds the agent's settings itself, such as a token, the proxy's certificate, or credentials for its own
+`/metrics`, can build them in code, so no config file holds them on disk.
+[`EmbeddedAgentConfig`](embedded-api.md#embeddedagentconfig) has a typed method for each setting. Build it with
+`embeddedAgent { }` from Kotlin, or `EmbeddedAgentConfig.builder()` from Java, and start it. In this example,
 [`fromEnvironment()`](#settings-from-the-environment) reads the proxy, the token, and the certificate from the app's
-environment, and [`startIfConfigured()`](#starting-where-theres-a-proxy) starts the agent only where there's a proxy,
-and keeps the app running if it can't:
+environment. [`startIfConfigured()`](#starting-where-theres-a-proxy) starts the agent only where there's a proxy, and
+keeps the app running if the agent can't start:
 
 === "Kotlin"
 
@@ -72,13 +111,13 @@ and keeps the app running if it can't:
   into the scrape URL, whatever their characters; the agent sends them as Basic Auth and leaves them out of its logs.
   An app with a metrics registry needn't serve it at all: the agent reads it
   [in-process](#metrics-served-in-process).
-- **`stopTimeout` caps how long the agent's stop holds up the app's shutdown,** inside the window the platform gives
-  the app after `SIGTERM`; once it's up, `shutdown()` returns, and the agent goes on stopping on its own
+- **`stopTimeout` caps how long the agent's stop holds up the app's shutdown.** Set it inside the window the platform
+  gives the app after `SIGTERM`. Once it's up, `shutdown()` returns, and the agent goes on stopping on its own
   ([`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)).
-- **The settings fall back to the built-in defaults,** as a config file's do, and a setting the agent can't use throws
-  `ConfigLoadException` from `start()`; `startIfConfigured()` logs it and returns `null`.
-- **The environment variables of single settings still take precedence,** such as `AGENT_TOKEN` or `PROXY_HOSTNAME`,
-  as they do over a config file: give your application's own settings other names, as the `PROMETHEUS_` ones
+- **The settings fall back to the built-in defaults,** as a config file's do. A setting the agent can't use throws
+  `ConfigLoadException` from `start()`, and `startIfConfigured()` logs it and returns `null`.
+- **The agent's variables for single settings still take precedence,** such as `AGENT_TOKEN` or `PROXY_HOSTNAME`, as
+  they do over a config file. Give your application's own settings other names, as the `PROMETHEUS_` ones
   `fromEnvironment()` reads are, unless you mean the agent to read them. `AGENT_CONFIG` isn't read.
   [Every Setting, Every Way](#every-setting-every-way) lists each setting's variable.
 
@@ -90,11 +129,11 @@ and keeps the app running if it can't:
 
 ### Metrics Served In-Process
 
-Since 4.7.0, an app with a metrics registry can hand it to the agent instead of serving it at a URL:
+Since 4.7.0, an app with a metrics registry can hand it to the agent instead of serving it at a URL.
 `source(path, registry)` takes the Prometheus Java client's `PrometheusRegistry`, which Micrometer's
-`PrometheusMeterRegistry` gives with `getPrometheusRegistry()`, and the agent reads it on each scrape, in-process. The
-app then needs no metrics endpoint, port, or credentials for the agent, and the agent opens no connection to it. A
-program with no HTTP server at all, such as a worker that consumes a queue, is scraped as a web app is, as the
+`PrometheusMeterRegistry` gives with `getPrometheusRegistry()`. The agent reads it on each scrape, in-process. The app
+then needs no metrics endpoint, port, or credentials for the agent, and the agent opens no connection to it. A program
+with no HTTP server at all, such as a worker that consumes a queue, is scraped as a web app is, as the
 [Plain Kotlin Demo](plain-kotlin-demo.md)'s ovens are:
 
 === "Kotlin"
@@ -129,8 +168,8 @@ program with no HTTP server at all, such as a worker that consumes a queue, is s
   leaves it out: start the agent with the builder's `start()` or `startIfConfigured()`.
 
 For metrics in another form, `source(path, source)` takes a `MetricsSource`, which the agent asks for the app's metrics
-on each scrape: it writes them, in a format the scrape's `Accept` header allows, to the stream it's given, and returns
-the content type it wrote, an empty one meaning the text format. Calls can overlap, as scrapes do, so it must be safe to
+on each scrape. It writes them to the stream it's given, in a format the scrape's `Accept` header allows, and returns
+the content type it wrote; an empty one means the text format. Calls can overlap, as scrapes do, so it must be safe to
 call from several threads. At the scrape timeout, the agent interrupts the call; one that ignores the interrupt, such as
 one blocked on a socket read, keeps its thread, and the source isn't called again until every such call has returned.
 Whatever it throws, an `Error` included, fails only its scrape; only a `VirtualMachineError`, such as
@@ -141,13 +180,14 @@ Whatever it throws, an `Error` included, fails only its scrape; only a `VirtualM
 
 The [Agents dashboard](grafana.md#dashboards) the project ships reads the agent's own metrics, `agent_connected`, its
 scrapes, their latency, and its backlog among them. An embedded agent's metrics port would be no more reachable from
-outside than the app's, so since 4.7.0, `agentMetricsAt(path)` has the agent serve them through the proxy, at a path of
-their own, read in-process as the app's registry is, with no port opened for them. The example above serves them at
-`/worker_agent_metrics`.
+outside than the app's. So since 4.7.0, `agentMetricsAt(path)` has the agent serve them through the proxy, at a path of
+their own. They're read in-process, as the app's registry is, with no port opened for them. The example above serves
+them at `/worker_agent_metrics`.
 
 `agentMetricsAt(path, labels)` sets `agent.metrics.proxyPath` and `agent.metrics.proxyPathLabels`, the settings a
-standalone agent serves its metrics through the proxy with, so `toConfig()` holds them, and a config file, a `Config`,
-the starter's and the plugin's `metrics-proxy-path`, or `METRICS_PROXY_PATH` in the app's environment sets the same:
+standalone agent uses to serve its metrics through the proxy. So `toConfig()` holds them, and a config file, a
+`Config`, the starter's and the plugin's `metrics-proxy-path`, or `METRICS_PROXY_PATH` in the app's environment sets
+the same:
 
 - **They're the `agent_*` series, this agent's alone:** another agent in the same JVM serves its own, and the JVM's
   metrics stay with the app's path, which the dashboard doesn't read them from. A standalone agent's path serves its
@@ -182,9 +222,9 @@ agent's `agent.metrics` settings turn on. Without such a scraper, the path is al
 
 ### Settings from the Environment
 
-Since 4.7.0, `fromEnvironment()` reads the proxy, and how to reach it, from the app's environment, under names apart from
-the agent's own, which the [Ktor Demo](ktor-demo.md), the [Spring Boot Demo](spring-boot-demo.md), and
-[Cloud Platforms](cloud-platforms.md) use:
+Since 4.7.0, `fromEnvironment()` reads the proxy, and how to reach it, from the app's environment. Its variables have
+names apart from the agent's own. The [Ktor Demo](ktor-demo.md), the [Spring Boot Demo](spring-boot-demo.md), and
+[Cloud Platforms](cloud-platforms.md) use them:
 
 | Variable                     | Sets                                                                                                                              |
 |:-----------------------------|:----------------------------------------------------------------------------------------------------------------------------------|
@@ -205,8 +245,8 @@ the agent's own, which the [Ktor Demo](ktor-demo.md), the [Spring Boot Demo](spr
   `PROMETHEUS_PROXY_CERT` it can't read as a certificate, fails `start()`, or has `startIfConfigured()` log, with the
   variable, the setting, and the agent's reason: `Invalid configuration: PROMETHEUS_PROXY, read by fromEnvironment() for
   agent.proxy.endpoints: Invalid port in 'proxy:abc': 'abc' is not a valid integer`. An endpoint it can't parse is
-  quoted, as here, but never a certificate, and no token is checked as the agent starts. The agent
-  takes any token or authority as it starts: a token the proxy refuses is logged once the agent connects
+  quoted, as here, but never a certificate. The agent takes any token or authority as it starts: a token the proxy
+  refuses is logged once the agent connects
   ([Troubleshooting](troubleshooting.md#unauthenticated-missing-or-invalid-agent-token)), and a wrong authority fails
   the TLS handshake.
 
@@ -215,25 +255,27 @@ the agent's own, which the [Ktor Demo](ktor-demo.md), the [Spring Boot Demo](spr
 `start()` throws when the agent can't start, which suits an app that can't run without it. Since 4.7.0,
 `startIfConfigured()` suits one that can, as most can, since their metrics aren't worth an outage:
 
-- **Without a proxy,** from the builder's `proxy`, a `setting()` of the proxy's endpoints or host name, or the agent's
-  own `PROXY_HOSTNAME`, as on a developer's machine, it logs one INFO line,
-  `No proxy is set, so the Prometheus agent stays off`, and returns `null`. `namesProxy()` tells whether the settings
-  name one, for an app that decides for itself, as the [Ktor Plugin](ktor-plugin.md) and the
+- **Without a proxy,** as on a developer's machine, it logs one INFO line,
+  `No proxy is set, so the Prometheus agent stays off`, and returns `null`. A proxy comes from the builder's `proxy`, a
+  `setting()` of the proxy's endpoints or host name, or the agent's own `PROXY_HOSTNAME`. `namesProxy()` tells whether
+  the settings name one, for an app that decides for itself, as the [Ktor Plugin](ktor-plugin.md) and the
   [Spring Boot Starter](spring-boot-starter.md) do.
-- **A start that fails,** for a setting the agent rejects or for anything else, such as its admin port being in use or
-  its start taking over 30 seconds, is logged at ERROR, `The Prometheus agent could not start, so it stays off:` and
-  why, which holds no token, password, or PEM, and it returns `null`, so the app runs on. Since 4.8.0, to report the
-  failure elsewhere, as to a chat channel, add a handler with the builder's `onFailure`, which is given why, as the log
-  line has it, and what was thrown. Each handler added runs, in turn, and one that throws is logged, without failing the
-  start, so a [Ktor](ktor-plugin.md) `agent { }` block or a [Spring Boot](spring-boot-starter.md) customizer can add one
-  beside the app's own. `startIfConfigured(onFailure)` still takes one too, which runs after them. `start()` tells none
-  of them: it throws, for its caller to handle. A host that makes the settings from its own configuration before the
-  app's code adds its handlers, as those two do, tells them of a value there that a builder method rejects with the
-  builder's `reportFailure(cause)`, which logs it as a failed start is logged.
-- **The handle is `AutoCloseable`,** and Kotlin's `use` and Java's try-with-resources both take a `null` one, so a
-  program that runs while its agent does reads as `startIfConfigured().use { worker.run() }`: the worker runs whether
+- **A start that fails returns `null`,** so the app runs on. That covers a setting the agent rejects, and anything else,
+  such as its admin port being in use or its start taking over 30 seconds. It's logged at ERROR, as
+  `The Prometheus agent could not start, so it stays off:` and why, which holds no token, password, or PEM.
+- **To report a failed start elsewhere,** such as to a chat channel, add a handler with the builder's `onFailure`,
+  since 4.8.0. It's given why, as the log line has it, and what was thrown. Each handler added runs in turn, and one
+  that throws is logged without failing the start. So a [Ktor](ktor-plugin.md) `agent { }` block or a
+  [Spring Boot](spring-boot-starter.md) customizer can add one beside the app's own. `startIfConfigured(onFailure)`
+  still takes one too, which runs after them. `start()` tells none of them: it throws, for its caller to handle.
+- **A host that makes the settings from its own configuration** before the app's code adds its handlers, as those two
+  do, reports a value there that a builder method rejects with the builder's `reportFailure(cause)`. That logs it as a
+  failed start is logged, and tells the handlers.
+- **The handle is `AutoCloseable`,** and Kotlin's `use` and Java's try-with-resources both take a `null` one. So a
+  program that runs while its agent does reads as `startIfConfigured().use { worker.run() }`. The worker runs whether
   or not the agent started, and the agent stops after it. Write `.use`, not `?.use`, which skips the block for `null`.
-  One that runs until it's stopped needs a shutdown hook too (see [`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)).
+  A program that runs until it's stopped needs a shutdown hook too (see
+  [`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)).
 
 === "Kotlin"
 
@@ -270,10 +312,10 @@ and `ConfigValueFactory.fromMap` build one, and a builder's `toConfig()` gives t
 config file is, so a `${?ENV_VAR}` substitution in it works.
 
 [Cloud Platforms](cloud-platforms.md) builds on this to run an embedded agent in an app on ECS on Fargate, Cloud Run,
-Azure Container Apps, or another platform, with the proxy on AWS, GCP, Azure, DigitalOcean, or Railway, and the
-[Ktor Demo](ktor-demo.md) runs an embedded agent on one machine, in a Ktor app, with the
-[Ktor Plugin](ktor-plugin.md). The [Plain Kotlin Demo](plain-kotlin-demo.md) runs one in each of a plain Kotlin
-program's replicas, with no framework or HTTP server, scaled out and in.
+Azure Container Apps, or another platform, with the proxy on AWS, GCP, Azure, DigitalOcean, or Railway. The
+[Ktor Demo](ktor-demo.md) runs an embedded agent on one machine, in a Ktor app, with the [Ktor Plugin](ktor-plugin.md).
+The [Plain Kotlin Demo](plain-kotlin-demo.md) runs one in each of a plain Kotlin program's replicas, with no framework
+or HTTP server, scaled out and in.
 
 ## Configuring with a File { #usage }
 
@@ -299,11 +341,13 @@ The file holds the same HOCON settings as the standalone agent's (see
 --8<-- "EmbeddedAgentExamples.txt:embedded-agent-config"
 ```
 
+A relative file path is read from the app's working directory, so use an absolute path where that differs.
+
 ## Every Setting, Every Way
 
 A setting has a name in each way of giving it. The builder's methods, the starter's properties, and the plugin's keys
-all set the agent's config keys, the ones a config file holds, and the agent reads each key's environment variable
-itself, embedded or not:
+all set the agent's config keys, the ones a config file holds. The agent reads each key's environment variable itself,
+embedded or not:
 
 | Setting                         | Builder                                             | Config key                                                                 | Starter property, plugin key                       | Environment variable                                   |
 |:--------------------------------|:----------------------------------------------------|:---------------------------------------------------------------------------|:---------------------------------------------------|:-------------------------------------------------------|
@@ -324,9 +368,9 @@ itself, embedded or not:
 | Its stop's timeout              | `stopTimeout(timeout)`                              | none: it's the handle's                                                    | `stop-timeout`                                     |                                                        |
 | Anything else                   | `setting(key, value)`                               | the key                                                                    | `settings.<key>`                                   | the key's, if it has one                               |
 
-The starter serves the app's `PrometheusRegistry` bean at `path` unless its `source` is `none`, and the plugin serves
-the registry its install block gives. `fromEnvironment()`'s `PROMETHEUS_` variables are the app's, which only it reads
-([Settings From the Environment](#settings-from-the-environment)); the variables above are the agent's own, which it
+The starter serves the app's `PrometheusRegistry` bean at `path` unless its `source` is `none`. The plugin serves the
+registry its install block gives. `fromEnvironment()`'s `PROMETHEUS_` variables are the app's, which only it reads
+([Settings From the Environment](#settings-from-the-environment)). The variables above are the agent's own, which it
 reads whether or not the app asks, so keep their names out of the app's environment unless you mean the agent to use
 them.
 
@@ -366,43 +410,14 @@ setting.
 
 ## In Ktor
 
-The [Ktor Plugin](ktor-plugin.md) does this for a Ktor app: `install(PrometheusProxyAgent)` with the app's registry
-starts the agent once the app's modules load, stops it as the server stops, and serves the registry in-process, with
-its settings from the install block or `application.conf`.
+The [Ktor Plugin](ktor-plugin.md) runs the agent in a Ktor app. `install(PrometheusProxyAgent)` starts it with the
+app, stops it with the server, and serves the app's registry in-process.
 
 ## In Spring Boot
 
-The [Spring Boot Starter](spring-boot-starter.md) does all of this for a Spring Boot app, from a dependency and a few
-properties, reading the app's metrics in-process, as the [Spring Boot Demo](spring-boot-demo.md)'s roastery shows. To
-wire the agent yourself, run it from a bean, so it starts and stops with the app, with each of these:
-
-- **A `SmartLifecycle` bean** in the last phase, the default, starts the agent once the web server is serving, so the
-  agent's first scrape finds the app's metrics, and stops it first on shutdown, before the web server drains: the
-  agent disconnects, the proxy drops its paths, and no scrape reaches a server that's going away.
-- **Actuator's metrics:** with `micrometer-registry-prometheus` on the classpath, and `prometheus` in
-  `management.endpoints.web.exposure.include`, which exposes only `health` by default, Actuator serves them at
-  `/actuator/prometheus`, so `scrapeSelf` takes `"actuator/prometheus"` as its `metricsPath`, with the credentials the
-  app's Spring Security asks for. Or the agent reads the registry in-process, with `source` and the app's
-  `PrometheusRegistry` bean ([Metrics Served In-Process](#metrics-served-in-process)), and `/actuator/prometheus` needn't
-  be exposed at all.
-- **The settings:** a `@ConfigurationProperties` record can hold them, with `application.yml` reading each from the
-  environment, as `${PROMETHEUS_AGENT_TOKEN:}` does. Give it a `toString` that leaves the secrets out, so the app can
-  log it.
-- **Spring Boot's dependency management** sets the versions of the libraries it knows, some of the agent's among them,
-  and some of those run older than the agent's own. The agent runs with Spring Boot 4.2's, and the demo's roastery
-  runs it at those versions on every pull request
-  ([Spring Boot's versions](spring-boot-demo.md#spring-boots-versions-of-the-agents-libraries)). Spring Boot 4.0 and
-  4.1 set kotlinx-coroutines and the Prometheus Java client below the versions the agent runs on: set
-  `kotlin-coroutines.version` to `1.11.0` and `prometheus-client.version` to `1.10.0`, or the agent doesn't start, and
-  says so. Were a Spring Boot release to break it, the app's pom sets that library to the agent's version with the
-  property Spring Boot names it by, such as `grpc-java.version` or `netty.version`, which Spring Boot's
-  [Version Properties](https://docs.spring.io/spring-boot/appendix/dependency-versions/properties.html) lists for every
-  library it manages. netty-tcnative has none, since Netty's BOM sets it: pin `netty-tcnative-classes` and
-  `netty-tcnative-boringssl-static`, with each native's classifier, in the pom's own `dependencyManagement`.
-- **A health indicator** can report the agent in Actuator's `/actuator/health` from `EmbeddedAgentInfo.isConnected`
-  and `proxyEndpoint`: UP while it's connected, and UNKNOWN, not DOWN, when it's off or reconnecting, so a lost proxy
-  leaves the app's health UP.
-- **Logging:** see [Logging](embedded-debugging.md#logging) for the line Spring Boot's `application.yml` takes.
+The [Spring Boot Starter](spring-boot-starter.md) runs the agent in a Spring Boot app from a dependency and a few
+properties, and reports its connection in Actuator's health. To wire the agent into the app yourself, see
+[Without the Starter](spring-boot-starter.md#without-the-starter).
 
 ## API Reference
 
@@ -434,11 +449,6 @@ Your application code runs normally while the agent handles metrics scraping in 
     not see them. Every agent in the JVM, two at once or one started again after `shutdown()`, shares one set of agent
     metrics, and each series carries the agent's `launch_id`. An agent's series go when it shuts down. A host metric
     with one of the agent metrics' names makes `startAsyncAgent()` throw.
-
-!!! tip "Config file location"
-
-    The config file path is relative to your application's working directory.
-    Use an absolute path if needed.
 
 ## Logging
 
