@@ -905,14 +905,21 @@ Three support helpers also live here (not test classes themselves):
 - **RelayDecoderTest** (`relay/`) — the proxy's decoding of an agent's relayed state: a snapshot coming back as sent
   but for its retry marks, a path row with an empty, long, or refused character dropped, unknown states and kinds given
   neutral values, URLs redacted again, history, feed, settings, and lists capped, a scrape summary's optional filtered
-  size, and an agent's times shifted without wrapping
+  size, an agent's times shifted without wrapping, and a hostile feed entry's 1 MiB paths, group, and detail cut to
+  4,096 characters with the proxy's limits at 0
+- **RelayCutTest** (`relay/`) — the limits and cuts of the strings an agent relays (`RelayFieldLimits`, `RelayCut`):
+  each kind (field, path, URL, labels) kept to a setting below 4,096 characters, and to 4,096, the agent's own cut, for
+  a setting of 0, a negative one, or one past it; each kind reading its own setting, and the proxy's settings at their
+  defaults, at 0, and past 4,096; free text kept to 4,096 whatever the settings; a path row kept only within the limit;
+  and an agent's longest string kept whole
 - **RelayCopyTest** (`relay/`) — the proxy's copy of an agent's state: nothing shown until a full state ends, changes
   replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit, or with
-  a feed tail past the held feed, paths past `maxPaths` dropped (20,000 held), strings cut, every row and string kept
-  with limits of 0, which are unlimited, and times shifted by the clock skew; a state past the copy's byte budget
-  keeping the rows that fit, its feed and settings counted beside them, with every update taken and the copy marked
-  truncated, as it is past `maxPaths`, and one within it not; and a row's history capped at the header's history size,
-  itself at most 100, and each filter list at 100 patterns
+  a feed tail past the held feed, paths past `maxPaths` dropped (20,000 held), strings cut, every row and an agent's
+  longest strings kept with limits of 0, which cut a hostile agent's strings to 4,096 characters, its feed's grown a
+  change at a time included, and drop a longer path's row, and times shifted by the clock skew; a state past the copy's
+  byte budget keeping the rows that fit, its feed and settings counted beside them, with every update taken and the
+  copy marked truncated, as it is past `maxPaths`, and one within it not; and a row's history capped at the header's
+  history size, itself at most 100, and each filter list at 100 patterns
 - **AgentRelayRegistryTest** (`relay/`) — the proxy's registry of relaying agents: tabs for connected agents and titles
   told apart, launch IDs outside the pattern and launches of another identity refused (a disconnected entry's included),
   `watch` and `unwatch` following the open sockets and again on a reopened stream, and an agent that registers while its
@@ -921,9 +928,10 @@ Three support helpers also live here (not test classes themselves):
   stream's end leaving its successor up, a pinned launch's tombstone outliving its eviction and another identity's
   churn, the relay up only with both streams, stale updates after a re-watch ignored, and Scrape now answered, refused,
   timed out, cancelled, or failed when its agent goes or replies from another agent; and a registry of the proxy's
-  `proxy.internal` settings (`AgentRelayRegistry.of`) keeping names, paths, URLs, and every row with each at 0,
-  unlimited, and at the defaults each kind of field to its own limit, and a Scrape now's excerpt whole within the
-  panel's limit, one it cuts no longer called whole
+  `proxy.internal` settings (`AgentRelayRegistry.of`) keeping names, paths, URLs, and every row with each at 0, which
+  cuts a hostile agent's feed entry to 4,096 characters a string, an agent's longest strings whole with each past
+  4,096, and no more, and at the defaults each kind of field to its own limit, and a Scrape now's excerpt whole within
+  the panel's limit, one it cuts no longer called whole
 
 Three support helpers also live here (not test classes themselves):
 

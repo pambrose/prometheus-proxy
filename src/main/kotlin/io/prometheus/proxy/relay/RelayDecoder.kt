@@ -75,7 +75,10 @@ internal object RelayLimits {
   /** The endpoints and discovery lists, each, as many as the agent sends. */
   const val LIST = RelayCodec.MAX_LIST
 
-  /** The characters of free text kept, as many as the agent sends of any string. */
+  /**
+   * The characters kept of free text, and the most kept of any other string ([RelayFieldLimits]), whatever the proxy's
+   * settings: as many as the agent sends of any string.
+   */
   const val TEXT = RelayCodec.MAX_FIELD_CHARS
 
   /** The patterns kept of each of a filter's lists. */

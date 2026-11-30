@@ -43,6 +43,7 @@ import io.prometheus.grpc.RelayPathKt
 import com.google.protobuf.UnknownFieldSet
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.prometheus.agent.AgentActivityLog
+import io.prometheus.common.proxyOptions
 
 class RelayDecoderTest : StringSpec() {
   private val cut = relayCut(1_000)
@@ -113,6 +114,29 @@ class RelayDecoderTest : StringSpec() {
       // As many as the agent's own feed names of an entry's paths.
       held.pathsList shouldContainExactly List(AgentActivityLog.MAX_SAMPLE_PATHS) { "p$it" }
       held.pathCount shouldBe 300
+    }
+
+    "a hostile feed entry's 1 MiB path should be cut to 4,096 characters with the proxy's limits at 0" {
+      val settings = listOf("maxAgentFieldLength", "maxPathLength", "maxTargetUrlLength", "maxLabelsSizeBytes")
+      val internal = proxyOptions(settings.map { "-Dproxy.internal.$it=0" }).configVals.proxy.internal
+      val atZero = RelayCut(RelayFieldLimits.of(internal))
+      // As long as a relay message can be, which a hostile agent sends uncut.
+      val mebibyte = "p".repeat(RelayCodec.MAX_MESSAGE_BYTES)
+      val entry =
+        relayActivityEntry {
+          kind = AgentActivityKind.CONNECTED.name
+          paths.addAll(List(AgentActivityLog.MAX_SAMPLE_PATHS) { mebibyte })
+          group = mebibyte
+          detail = mebibyte
+          pathCount = AgentActivityLog.MAX_SAMPLE_PATHS
+        }
+      val held = RelayDecoder.heldActivityOf(listOf(entry), atZero).single()
+      held.pathsList.size shouldBe AgentActivityLog.MAX_SAMPLE_PATHS
+      held.pathsList.forAll { it shouldBe mebibyte.take(RelayLimits.TEXT) }
+      held.group.length shouldBe RelayLimits.TEXT
+      held.detail.length shouldBe RelayLimits.TEXT
+      // As its page shows it, too.
+      RelayDecoder.activityOf(listOf(held), atZero).single().paths.forAll { it.length shouldBe RelayLimits.TEXT }
     }
 
     "a header should be held without any field the proxy doesn't know" {

@@ -40,7 +40,8 @@ import kotlin.time.Instant
  * the rows in what the activity feed and the settings leave of [maxBytes], each counted at the size it was received
  * at. A row past either is dropped, and the copy says it's [truncated], rather than the stream ended, which would have
  * the agent send its whole state again, and again. The feed, which the agent's changes index, is held whole, within its
- * own caps: [RelayLimits.FEED] entries, each naming at most [RelayLimits.ENTRY_PATHS] paths. Not thread safe: its
+ * own caps: [RelayLimits.FEED] entries, each naming at most [RelayLimits.ENTRY_PATHS] paths, with each of its strings
+ * at most [RelayLimits.TEXT] characters, whatever the proxy's settings ([RelayFieldLimits]). Not thread safe: its
  * owner, [AgentRelayRegistry], reads and writes it under its lock.
  *
  * @param maxPaths the most paths held, `proxy.internal.maxPathsPerAgent`, where 0 is unlimited
@@ -244,3 +245,6 @@ internal class RelayCopy(
 }
 
 private fun bytesOf(entries: List<RelayActivityEntry>): Long = entries.sumOf { it.serializedSize.toLong() }
+
+// [limit], `proxy.internal.maxPathsPerAgent`, or [Int.MAX_VALUE] for its 0, unlimited, or less.
+private fun unlimitedAtZero(limit: Int): Int = if (limit <= 0) Int.MAX_VALUE else limit

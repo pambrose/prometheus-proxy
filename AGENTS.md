@@ -289,10 +289,12 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   state while a page of it is open and the agent sends it whole in batches, then only changes (`RelayDiffer`,
   `RelayCodec`, bounded by `RelayCodec.MAX_MESSAGE_BYTES`), which `AgentRelayRegistry` keeps as a `RelayCopy` per launch
   beside its tab, agent, and Scrape nows. The proxy cuts each relayed string to the `proxy.internal` limit for its kind
-  (`RelayCut`, 0 being unlimited), and a copy's rows, feed, and settings, as received, count against
-  `RelayLimits.MAX_COPY_BYTES` (64 MiB): a row past it is dropped and the copy marked `truncated`, which its page says,
-  never the stream ended, which would have the agent send its whole state again, and again. The feed, which the agent's
-  changes index, is held whole, bounded by its own caps (`RelayLimits.FEED` entries of at most
+  (`RelayCut`), never past `RelayLimits.TEXT`, the 4,096 characters the agent cuts every string to, which a setting
+  of 0 gives too (`RelayFieldLimits.of`), since a hostile agent doesn't cut, and with no limit the held feed alone
+  could reach a gibibyte, a thousand entries of a 1 MiB string each. A copy's rows, feed, and settings, as received,
+  count against `RelayLimits.MAX_COPY_BYTES` (64 MiB): a row past it is dropped and the copy marked `truncated`, which
+  its page says, never the stream ended, which would have the agent send its whole state again, and again. The feed,
+  which the agent's changes index, is held whole, bounded by its own caps (`RelayLimits.FEED` entries of at most
   `RelayLimits.ENTRY_PATHS`, the agent's `AgentActivityLog.MAX_SAMPLE_PATHS`, paths each). Pages are at
   `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the screens page lists them
   through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). A link names an agent's tab by the id its agent's
