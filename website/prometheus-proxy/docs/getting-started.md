@@ -234,10 +234,11 @@ Create a file called `./agent.conf`. Each entry in its `pathConfigs` serves one 
 === "JAR"
 
     ```hocon
-    --8<-- "examples/agent.conf:agent"
+    --8<-- "GettingStarted.txt:quick-start-agent"
     ```
 
-    Or download it, ready to edit:
+    Or download [`examples/agent.conf`](examples.md#production-agent-agentconf), which sets the same proxy and
+    endpoint, with the agent's production settings ready to turn on:
 
     ```bash
     curl -fL -o agent.conf https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/agent.conf
@@ -246,10 +247,11 @@ Create a file called `./agent.conf`. Each entry in its `pathConfigs` serves one 
 === "Homebrew"
 
     ```hocon
-    --8<-- "examples/agent.conf:agent"
+    --8<-- "GettingStarted.txt:quick-start-agent"
     ```
 
-    Or download it, ready to edit:
+    Or download [`examples/agent.conf`](examples.md#production-agent-agentconf), which sets the same proxy and
+    endpoint, with the agent's production settings ready to turn on:
 
     ```bash
     curl -fL -o agent.conf https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/agent.conf

@@ -181,3 +181,10 @@ agent.logLevel = "debug"
 
 // Available levels: trace, debug, info, warn, error, off
 ; --8<-- [end:log-level-config]
+
+; --8<-- [start:starter-configs]
+BASE=https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples
+sudo mkdir -p /etc/prometheus-proxy /etc/prometheus-agent
+sudo curl -fL -o /etc/prometheus-proxy/proxy.conf "$BASE/proxy.conf"
+sudo curl -fL -o /etc/prometheus-agent/agent.conf "$BASE/agent.conf"
+; --8<-- [end:starter-configs]

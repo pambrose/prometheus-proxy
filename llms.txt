@@ -317,6 +317,8 @@ dependencies {
 
 ## Example Configurations
 
+- Production proxy, a starting point with the Pre-Flight Checklist's settings: `examples/proxy.conf`
+- Production agent, a starting point with the Pre-Flight Checklist's settings: `examples/agent.conf`
 - Basic setup: `examples/simple.conf`
 - Multiple apps: `examples/myapps.conf`
 - Metric filtering: `examples/agent-filters.conf`

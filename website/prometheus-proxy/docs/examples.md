@@ -15,16 +15,6 @@ shown below verbatim, except `examples/cloud-proxy`, which
     Config files rank below every other source but the built-in defaults: CLI args → env vars →
     `-D` properties → config file → built-in defaults. See the [CLI Reference](cli-reference.md).
 
-## Quick Start Agent — `agent.conf`
-
-The agent config the [Quick Start](getting-started.md#create-an-agent-config) starts from: one endpoint, an app's
-metrics on port 9100 of the agent's host, which Prometheus scrapes at `/my_app_metrics` on the proxy. Set the proxy's
-host, `agent.proxy.hostname`, and the `url` before you run it.
-
-```hocon
---8<-- "examples/agent.conf"
-```
-
 ## Production Proxy — `examples/proxy.conf` { #production-proxy-proxyconf }
 
 A starting point for a proxy that carries production scrapes: the settings [Running in
@@ -36,6 +26,20 @@ runs with no config file, on its defaults.
 
 ```hocon
 --8<-- "examples/proxy.conf"
+```
+
+## Production Agent — `examples/agent.conf` { #production-agent-agentconf }
+
+A starting point for an agent: the [Quick Start](getting-started.md#create-an-agent-config)'s proxy and endpoint,
+which the Quick Start offers this file as a download for, and the agent's side of [Running in
+Production](production.md#pre-flight-checklist)'s Pre-Flight Checklist. It turns on the agent's admin endpoints, for
+health checks, serves its metrics through the proxy, and shows its dashboard on the proxy's screens page as a relayed
+agent dashboard. It leaves a name, a standby proxy, discovery, TLS, and a direct agent dashboard commented out, to fill
+in. The agent reads its token from `AGENT_TOKEN`, so no secret goes in the file. Set the proxy's host,
+`agent.proxy.hostname`, and the endpoint's `url` before you run it.
+
+```hocon
+--8<-- "examples/agent.conf"
 ```
 
 ## Self-Monitoring — `simple.conf`

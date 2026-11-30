@@ -29,7 +29,7 @@ and environment variable, where it has them, and links the key to its row in the
 | [Metrics](#metrics)                                              | `agent.metrics`: the agent's own metrics                  |
 | [Internal Settings](#internal-settings)                          | `agent.internal`: reconnects, retries, and heartbeats     |
 | [Log Level](#log-level)                                          | `agent.logLevel`                                          |
-| [Full Example](#full-example), [Full Reference](#full-reference) | A whole config, and every setting with its default        |
+| [Full Example](#full-example), [Full Reference](#full-reference) | A starting point, and every setting with its default      |
 
 ## Path Configs
 
@@ -680,15 +680,18 @@ Unset, a standalone agent logs at `info`; an embedded agent's loggers follow its
 
 ## Full Example
 
-This config, from the `examples/` directory, has the proxy and the agent monitor themselves, the agent serving the
-proxy's metrics and its own through the proxy:
+[`examples/agent.conf`](../examples.md#production-agent-agentconf) is a starting point for an agent's config file: the
+Quick Start's proxy and endpoint, and the settings the [Pre-Flight Checklist](../production.md#pre-flight-checklist)
+asks for, each with the section that explains it:
 
 ```hocon
---8<-- "examples/simple.conf"
+--8<-- "examples/agent.conf"
 ```
 
 The same directory has more:
 
+- [`examples/simple.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/simple.conf) has the
+  proxy and the agent monitor themselves, the agent serving the proxy's metrics and its own through the proxy.
 - [`examples/myapps.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/myapps.conf) scrapes
   several endpoints.
 - [`examples/federate.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/federate.conf) scrapes

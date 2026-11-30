@@ -398,6 +398,8 @@ scrape_configs:
 
 | Use Case                   | Configuration                                                              |
 |:---------------------------|:---------------------------------------------------------------------------|
+| **Production proxy**       | [`examples/proxy.conf`](examples/proxy.conf)                               |
+| **Production agent**       | [`examples/agent.conf`](examples/agent.conf)                               |
 | **Basic setup**            | [`examples/simple.conf`](examples/simple.conf)                             |
 | **Multiple apps**          | [`examples/myapps.conf`](examples/myapps.conf)                             |
 | **Metric filtering**       | [`examples/agent-filters.conf`](examples/agent-filters.conf)               |

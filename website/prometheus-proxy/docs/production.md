@@ -10,7 +10,8 @@ settings documented elsewhere: first as a checklist, then section by section.
 ## Pre-Flight Checklist
 
 What to have in place before the proxy and its agents carry production scrapes, grouped as the sections below
-explain them. [`examples/proxy.conf`](examples.md#production-proxy-proxyconf) sets the proxy's side of it, to start
+explain them. [`examples/proxy.conf`](examples.md#production-proxy-proxyconf) and
+[`examples/agent.conf`](examples.md#production-agent-agentconf) set the proxy's side of it and the agent's, to start
 from.
 
 **Security**
@@ -136,8 +137,19 @@ its admin and metrics ports, so no restart policy ever fired. See
     WantedBy=multi-user.target
     ```
 
-    For an agent, use `prometheus-agent.jar` and its config, and name the unit
-    `prometheus-agent.service`. Then:
+    For an agent, use `prometheus-agent.jar` and its config, `/etc/prometheus-agent/agent.conf`, and name the unit
+    `prometheus-agent.service`.
+
+    Start each config from its starter, [`examples/proxy.conf`](examples.md#production-proxy-proxyconf) and
+    [`examples/agent.conf`](examples.md#production-agent-agentconf), each the settings the
+    [Pre-Flight Checklist](#pre-flight-checklist) asks for, and edit it before you start its unit: the agent's needs
+    its proxy and its endpoints.
+
+    ```bash
+    --8<-- "ConfigExamples.txt:starter-configs"
+    ```
+
+    Then:
 
     ```bash
     sudo systemctl daemon-reload

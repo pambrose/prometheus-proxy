@@ -37,3 +37,17 @@ curl -s http://proxy-host.example.com:8080/app1_metrics | head
 # If service discovery is enabled, check registered targets:
 curl -s http://proxy-host.example.com:8080/discovery | jq '.'
 ; --8<-- [end:verify-sd]
+
+; --8<-- [start:quick-start-agent]
+agent {
+  proxy.hostname = "proxy-host.example.com"
+
+  pathConfigs: [
+    {
+      name: "My App metrics"
+      path: my_app_metrics
+      url: "http://localhost:9100/metrics"
+    }
+  ]
+}
+; --8<-- [end:quick-start-agent]

@@ -667,8 +667,14 @@ All notable changes to this project are documented in this file.
 - The docs, the demo tours, and the READMEs call an agent's dashboard direct, on the agent's own port, or relayed, on a
   proxy's screens page through the agent's connection. Agent Dashboard compares the two, what each needs, whose login
   guards it, and what each shows while the agent isn't connected or is failing over, and the Glossary defines both
-- `examples/agent.conf`, the agent config the Quick Start starts from, which its JAR and Homebrew tabs show and offer
-  to download with `curl`, pinned to the release's tag; the Example Configs page shows it too
+- `examples/agent.conf`, a starting point for an agent: the Quick Start's proxy and endpoint, and the agent's side of
+  the Pre-Flight Checklist, with admin, its metrics through the proxy, and its relayed agent dashboard on, and a
+  standby proxy, discovery, TLS, and a direct agent dashboard left to fill in. The Quick Start's JAR and Homebrew tabs
+  offer it as a `curl` download, pinned to the release's tag, and a spec keeps its proxy and endpoint the Quick
+  Start's
+- Running in Production's systemd steps download `examples/proxy.conf` and `examples/agent.conf` to start each
+  service's config, Agent and Proxy Configuration show them as their Full Example, and the README and `llms.txt`
+  list them
 - `examples/simple.conf` and `examples/prom-agent.conf` turn on the proxy's dashboard, on `127.0.0.1`, with relayed
   agent dashboards, so a first run opens the screens page at `http://localhost:8094/`
 - `examples/proxy.conf`, a starting point for a production proxy: the settings Running in Production's Pre-Flight

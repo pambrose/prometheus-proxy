@@ -26,6 +26,7 @@ and environment variable, where it has them, and links the key to its row in the
 | [Transport Filter](#transport-filter)              | `proxy.transportFilterDisabled`, behind a reverse proxy                                              |
 | [gRPC Reflection](#grpc-reflection)                | `proxy.reflectionDisabled`                                                                           |
 | [Log Level](#log-level)                            | `proxy.logLevel`                                                                                     |
+| [Full Example](#full-example)                      | A starting point for a proxy's config file                                                           |
 | [Full Reference](#full-reference)                  | Every setting with its default                                                                       |
 
 ## HTTP Service
@@ -402,6 +403,16 @@ token, like every other call on the agent port.
 
 ```hocon
 --8<-- "ConfigExamples.txt:log-level-config"
+```
+
+## Full Example
+
+[`examples/proxy.conf`](../examples.md#production-proxy-proxyconf) is a starting point for a proxy's config file: the
+settings the [Pre-Flight Checklist](../production.md#pre-flight-checklist) asks for, each with the section that
+explains it. The proxy also runs with no config file, on its defaults.
+
+```hocon
+--8<-- "examples/proxy.conf"
 ```
 
 ## Full Reference
