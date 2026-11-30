@@ -83,7 +83,7 @@ its targets:
 git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/spring-boot
 make up      # builds the roastery, starts everything, prints the screens page's URL
-make tour    # walks through the parts below, pausing before each step
+make tour    # walks through the guided tour, pausing before each step
 make down    # stops it and removes its containers and network
 ```
 
@@ -252,7 +252,7 @@ down, so its agent serves the oven's metrics until its work is done.
 | `demo.sh versions` | Compares the versions of the agent's libraries in the roastery with the agent's own | The jar names in the image's `/app/lib`, against `gradle/libs.versions.toml` |
 | `demo.sh proxy-stop` / `proxy-start` | Stops the proxy, or starts it again, which the agent's dashboard shows | `docker compose stop` / `start proxy`: the agent retries every few seconds, its dashboard's Connection view shows the error, and its Activity view the disconnect and the reconnect |
 | `demo.sh stop-app` / `start-app` | Stops the roastery with SIGTERM, or starts it again | `docker compose stop` / `start roastery`: Spring Boot stops the agent first, then shuts down the web server |
-| `make tour [PART=n]` | Walks through every scenario, from part 1 or the one given, pausing before each step |  |
+| `make tour [PART=n]` | Walks through the guided tour, from part 1 or the one given, pausing before each step |  |
 | `make status` | The containers, the roastery's state, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
 | `make open` | Opens the proxy's screens page, which holds the roastery, the proxy's and the agent's dashboards, and Prometheus's graph of the batches roasted, in the browser |  |

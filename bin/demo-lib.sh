@@ -11,7 +11,8 @@
 #   PORTS_FILE        a compose demo's docker/.env, where load_saved_ports and save_ports keep its moved ports
 #   PAGE_URL          its page on the docs site, which the tour links to
 #   SCREENS_HOME_URL  the proxy's dashboard port's root, which leads to the screens page, for cmd_open
-#   TOUR_PARTS        its tour's parts, each "<minutes> <title>"
+#   TOUR_PARTS        its tour's parts, each "<minutes> <title>", or "<minutes> <title> #<section>" for a part its
+#                     page covers in a section of its own, the one the page's What This Demo Shows table links it to
 #   TOUR_HEALS        1 where its tour puts the demo back before the first part, as the network and nginx demos' do
 # and defines print_urls, which cmd_open prints with no way to open a browser.
 #
@@ -267,7 +268,7 @@ tour_contents() {
   fi
   for ((n = TOUR_FROM; n <= ${#TOUR_PARTS[@]}; n++)); do
     entry="${TOUR_PARTS[n - 1]}"
-    printf '  %2d. %s (%s min)\n' "$n" "${entry#* }" "${entry%% *}"
+    printf '  %2d. %s (%s min)\n' "$n" "$(part_title "$n")" "${entry%% *}"
   done
   echo
   wrap "  " "  " "Each step waits for you to press Enter, so you set the pace." ${2:+"$2"} \
@@ -276,18 +277,35 @@ tour_contents() {
   pause "Press Enter to start"
 }
 
-# Starts part [n], unless the tour began after it: prints its title, from TOUR_PARTS, and what it shows. Fails for a
-# skipped part. part <n> <what it shows>...
+# Part n's title, its TOUR_PARTS entry without the minutes before it or the section after it: part_title <n>
+part_title() {
+  local entry="${TOUR_PARTS[$1 - 1]#* }"
+  echo "${entry%% #*}"
+}
+
+# The section of the demo's page that covers part n, after the # its TOUR_PARTS entry ends with, or nothing for a part
+# the page covers in no section of its own: part_section <n>
+part_section() {
+  local entry="${TOUR_PARTS[$1 - 1]}"
+  if [[ "$entry" == *" #"* ]]; then
+    echo "${entry##* #}"
+  fi
+}
+
+# Starts part [n], unless the tour began after it: prints its title, from TOUR_PARTS, what it shows, and a link to the
+# section of the demo's page that covers it, if one does. Fails for a skipped part. part <n> <what it shows>...
 part() {
-  local n="$1"
+  local n="$1" section
   shift
   ((n >= TOUR_FROM)) || return 1
   wait_after_output "Press Enter to go on to part $n"
   TOUR_PART="$n"
   TOUR_STEP=0
   blank_line
-  bold "Part $n of ${#TOUR_PARTS[@]}: ${TOUR_PARTS[n - 1]#* }"
+  bold "Part $n of ${#TOUR_PARTS[@]}: $(part_title "$n")"
   wrap "  " "  " "$*"
+  section="$(part_section "$n")"
+  [[ -z "$section" ]] || wrap "  " "  " "The demo's page covers this part: ${PAGE_URL}#$section"
 }
 
 # Prints the part's next step, numbered: what to do, then what it shows, its words joined.

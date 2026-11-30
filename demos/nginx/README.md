@@ -50,7 +50,7 @@ make down    # stops it and removes its containers and network
 The first `make up` pulls the proxy, agent, nginx, Prometheus, and Python images, which takes a few minutes. After that
 it starts in under a minute, even without a network connection.
 
-Then open the proxy's [screens page](https://prometheus-proxy.com/web-dashboard/#screens), one browser tab that holds
+Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, the same dashboard through nginx,
 Prometheus, and agent-current's dashboard, which the proxy shows through the agent's gRPC connection, and so through
 nginx. `make open` opens it, and the guided tour's links open in it: <http://localhost:8594/>
@@ -261,7 +261,7 @@ nginx: <http://localhost:8594/screens#through-nginx>
 | `demo.sh dashboard-upgrade` | The same, passing the WebSocket handshake's headers | `nginx/dashboard-upgrade.conf`: HTTP/1.1, `Upgrade`, and `Connection` |
 | `demo.sh dashboard-host` | The same, passing the browser's `Host` and address too | `nginx/dashboard-host.conf`: `proxy_set_header Host $http_host`, and `X-Forwarded-For`, which the proxy trusts from nginx |
 | `demo.sh reset` | nginx and the proxy as `make up` starts them | nginx started if it had stopped, the stock configs, no `worker_shutdown_timeout`, a restart of nginx if anything differed, and the default keepalive |
-| `make tour [PART=n]` | Walks through the guided tour above, from part 1 or the one given, pausing before each step |  |
+| `make tour [PART=n]` | Walks through the guided tour above, from part 1 or the one given, pausing before each step | First runs `reset`, so a part starts from the demo as `make up` starts it |
 | `make status` | The containers, nginx's configs in use, its old workers, the proxy's keepalive, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
 | `make open` | Opens the proxy's screens page, which holds the proxy's dashboard, directly and through nginx, agent-current's, and Prometheus, in the browser |  |

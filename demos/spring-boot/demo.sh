@@ -89,7 +89,7 @@ print_urls() {
   echo
   wrap "" "" "Demo overview: ${PAGE_URL}#what-this-demo-shows"
   echo
-  echo "Start the demo with: $MAKE_NAME tour, or $0 tour"
+  echo "To take the guided tour, run $MAKE_NAME tour, or $0 tour."
 }
 
 # Runs a command every second until it succeeds, for up to the given seconds; fails if it never does:
@@ -317,14 +317,18 @@ cmd_versions() {
     "asks for, so some run older than the agent's own. The agent runs with these, as the roastery shows here and its" \
     "RoasteryAgentTest checks on every pull request. Were one to break it, the pom sets that library to the agent's" \
     "version with the property Spring Boot names it by, such as prometheus-client.version, grpc-java.version, or" \
-    "netty.version, which Spring Boot's Version Properties appendix lists for every library it manages. An app on" \
-    "Spring Boot 4.0 or 4.1 sets two of them, as the Spring Boot Starter page says. netty-tcnative has none, since" \
-    "Netty's BOM sets it: the pom would pin netty-tcnative-classes and netty-tcnative-boringssl-static, with each" \
-    "native's classifier, in its own dependencyManagement."
+    "netty.version, which Spring Boot's Version Properties appendix lists for every library it manages." \
+    "netty-tcnative has none, since Netty's BOM sets it: the pom would pin netty-tcnative-classes and" \
+    "netty-tcnative-boringssl-static, with each native's classifier, in its own dependencyManagement. An app on" \
+    "Spring Boot 4.0 or 4.1 needs to set two of these properties, kotlin-coroutines.version and" \
+    "prometheus-client.version, as the Spring Boot Starter page says:" \
+    "https://prometheus-proxy.com/spring-boot-starter/#adding-the-dependency"
   watch_for
   point "Each row ends with how the roastery's version compares with the agent's: older, the same, or newer."
   point "The roastery's image holds its dependencies as jars in /app/lib, the layout Spring Boot's own extract" \
-    "command makes, so this reads their versions from their names: $0 logs roastery shows no error from any."
+    "command makes, so this reads each version from its jar's name."
+  point "The agent runs with the older versions: the roastery's log, which $0 logs roastery follows, shows no error" \
+    "from any of them."
 }
 
 # The tour's parts, which cmd_tour shows one at a time with bin/demo-lib.sh's part, instruct, and step: each part's
@@ -332,9 +336,9 @@ cmd_versions() {
 TOUR_PARTS=(
   "2 A Spring Boot app with the agent embedded"
   "2 The app's metrics, read in-process, through the proxy"
-  "2 What Spring Boot's dependency management picked"
-  "2 The proxy goes away, and the roastery stays healthy"
-  "2 A graceful shutdown takes the agent down first"
+  "2 What Spring Boot's dependency management picked #spring-boots-versions-of-the-agents-libraries"
+  "2 The proxy goes away, and the roastery stays healthy #the-agents-dashboard"
+  "2 A graceful shutdown takes the agent down first #a-graceful-shutdown"
 )
 
 cmd_tour() {
@@ -345,8 +349,8 @@ cmd_tour() {
   if part 1 "The roastery is a Spring Boot app, written in Java, that roasts the coffee shop's beans. The" \
     "prometheus-proxy agent runs inside it, started by the project's Spring Boot starter from a few properties in" \
     "application.yml, with no code of the roastery's own."; then
-    instruct "What runs in this demo." \
-      "The roastery, one container and one JVM, with the agent inside it, and outside it the proxy and" \
+    instruct "Look at the diagram at the top of the demo's page, which draws what runs in this demo: ${PAGE_URL}" \
+      "The roastery runs in one container and one JVM, with the agent inside it, and outside it are the proxy and" \
       "Prometheus, as on a proxy host in the cloud. The roastery roasts a batch of beans every two seconds and" \
       "ships some to the coffee shop every five, and counts both in Micrometer meters."
     instruct "Open the proxy's screens page, on the roastery's status page: ${SCREENS_URL}#roastery" \
@@ -437,7 +441,8 @@ main() {
       "PROMETHEUS_PROXY_AUTHORITY, the names the coffee shop uses. Its PrometheusProxyAgent, a SmartLifecycle bean," \
       "builds the agent's settings from them with EmbeddedAgentConfig.builder(), names the agent after the app and" \
       "its build's version, serves the app's metrics registry at roastery_metrics, and starts the agent once the" \
-      "app is up."
+      "app is up. The Spring Boot Starter page lists every property it binds:" \
+      "https://prometheus-proxy.com/spring-boot-starter/#properties"
     watch_for
     point "The token and the certificate show only as (set): their values never reach the log."
     point "The path's target is in-process: the agent reads the registry, not a URL."

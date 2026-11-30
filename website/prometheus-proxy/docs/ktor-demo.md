@@ -67,7 +67,7 @@ its targets:
 git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/ktor
 make up      # builds the coffee shop, starts everything, prints the screens page's URL
-make tour    # walks through every scenario below, pausing before each step
+make tour    # walks through the guided tour, pausing before each step
 make down    # stops it and removes its containers and network
 ```
 
@@ -118,29 +118,6 @@ The secrets are the repository's test certificates and a token, which `make up` 
 the first time it runs, beside any port you moved. The certificates are public, so this suits a laptop and nothing
 shared; [Cloud Platforms](cloud-platforms.md#securing-the-link) shows how to make your own.
 
-## The App and Its Agent
-
-Select any screenshot on this page to see it full size.
-
-<figure markdown="span">
-  ![The coffee shop's status page](images/ktor-demo/coffee-shop.webp#only-dark){ loading=lazy }
-  ![The coffee shop's status page](images/ktor-demo/coffee-shop-light.webp#only-light){ loading=lazy }
-  <figcaption>The coffee shop's status page</figcaption>
-</figure>
-
-The coffee shop's status page shows the queue, the baristas on shift, and the drinks served. It has no `/metrics`:
-`./demo.sh peek` shows it answering 404, then reads the shop's metrics through the proxy, where Prometheus finds them.
-The agent reads the app's registry in-process, so Prometheus needs no password, port, or way into the app.
-
-<figure markdown="span">
-  ![The proxy dashboard's Agents view, with the coffee shop's agent selected](images/ktor-demo/agents.webp#only-dark){ loading=lazy }
-  ![The proxy dashboard's Agents view, with the coffee shop's agent selected](images/ktor-demo/agents-light.webp#only-light){ loading=lazy }
-  <figcaption>The coffee shop's embedded agent on the proxy dashboard</figcaption>
-</figure>
-
-On the proxy dashboard, the embedded agent is an agent like any other: `coffee-shop-1.0`, named after the app's version,
-with two paths, the coffee shop's metrics and its own, and its scrapes as they happen.
-
 ## Where the Agent Is Configured
 
 The coffee shop configures its agent in code, with no config file. `installPrometheusAgent`, in
@@ -183,7 +160,7 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 
 | Part | What it shows | Why it matters |
 |---|---|---|
-| 1. An app with the agent embedded, and no port open for Prometheus | The app serves no `/metrics`; the agent inside it reads its registry and sends the metrics out to the proxy | An app on ECS, Cloud Run, or Azure Container Apps is scraped with no port open |
+| 1. [An app with the agent embedded, and no port open for Prometheus](#the-app-and-its-agent) | The app serves no `/metrics`; the agent inside it reads its registry and sends the metrics out to the proxy | An app on ECS, Cloud Run, or Azure Container Apps is scraped with no port open |
 | 2. [The agent's own dashboard, served from inside the app](#the-agents-own-dashboard) | The agent's own dashboard, served from inside the app, and Scrape now reading the registry on demand | The agent's side of its connection, turned on from the environment with no rebuild |
 | 3. [The coffee shop's metrics in Grafana, and an alert](#the-coffee-shop-in-grafana) | The app's business metrics, Ktor's and the JVM's, the embedded agent on the dashboard the project ships, and a rush that fires an alert | Framework and runtime metrics come for free, the agent needs no tooling of its own, and the app's own metrics drive alerts through the proxy |
 | 4. [A deploy hands the path to the new version](#a-deploy) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs, and 1.0's takes it back when the deploy is rolled back | Rolling deploys keep metrics continuous, and a failed one gives the path back |
@@ -193,8 +170,30 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 
 ## Scenarios
 
-The scenarios are the tour's parts 2 to 7, in order; [The App and Its Agent](#the-app-and-its-agent), above, is part 1.
-`calm`, `fix-machine`, `rollback`, and `proxy-start` undo them.
+The scenarios are the tour's parts, in order, and `calm`, `fix-machine`, `rollback`, and `proxy-start` undo them.
+Select any screenshot on this page to see it full size.
+
+### The App and Its Agent
+
+<figure markdown="span">
+  ![The coffee shop's status page](images/ktor-demo/coffee-shop.webp#only-dark){ loading=lazy }
+  ![The coffee shop's status page](images/ktor-demo/coffee-shop-light.webp#only-light){ loading=lazy }
+  <figcaption>The coffee shop's status page</figcaption>
+</figure>
+
+The coffee shop's status page shows the queue, the baristas on shift, and the drinks served. It has no `/metrics`:
+`./demo.sh peek` shows it answering 404, then reads the shop's metrics through the proxy, where Prometheus finds them.
+The agent reads the app's registry in-process, so Prometheus needs no password, port, or way into the app.
+
+<figure markdown="span">
+  ![The proxy dashboard's Agents view, with the coffee shop's agent selected](images/ktor-demo/agents.webp#only-dark){ loading=lazy }
+  ![The proxy dashboard's Agents view, with the coffee shop's agent selected](images/ktor-demo/agents-light.webp#only-light){ loading=lazy }
+  <figcaption>The coffee shop's embedded agent on the proxy dashboard</figcaption>
+</figure>
+
+On the proxy dashboard, the embedded agent is an agent like any other: `coffee-shop-1.0`, named after the app's version,
+with two paths, the coffee shop's metrics and its own, and its scrapes as they happen.
+[Where the Agent Is Configured](#where-the-agent-is-configured), above, shows the code that embeds it.
 
 ### The Agent's Own Dashboard
 
@@ -254,6 +253,11 @@ the coffee shop's status page beside it to watch the queue on both:
 ./demo.sh break-machine   # every espresso drink fails
 ./demo.sh fix-machine
 ```
+
+The Coffee Shop dashboard's **Prometheus Agents** link opens the dashboard the project ships for its agents, which
+shows the embedded agent like any other, from the agent's own metrics, which `agentMetricsAt` serves through the proxy.
+[Debugging an Embedded Agent](embedded-debugging.md#on-the-agents-dashboard) shows how to give your own app's agent the
+same.
 
 ### A Deploy
 
@@ -355,7 +359,7 @@ no shell to write a variable to a file, takes its certificate and key as base64 
 | `demo.sh proxy-stop` / `proxy-start` | Stops or starts the proxy | `docker compose stop` / `start proxy`: the agent retries every 3 seconds until it's back |
 | `demo.sh debug` | Calls each of the agent's admin endpoints, and shows its `/debug` page | `curl` of `/ping`, `/version`, `/healthcheck`, `/threaddump`, and `/debug` on the agent's admin port, which the coffee shop's environment turns on |
 | `demo.sh secrets` | Shows where the secrets come from | The names of the app's and the proxy's variables, and the app's container's files |
-| `make tour [PART=n]` | Walks through every scenario, from part 1 or the one given, pausing before each step |  |
+| `make tour [PART=n]` | Walks through the guided tour, from part 1 or the one given, pausing before each step |  |
 | `make status` | The containers, the coffee shop's state, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
 | `make open` | Opens the proxy's screens page, which holds the coffee shop, every dashboard, Prometheus, and Grafana, in the browser |  |

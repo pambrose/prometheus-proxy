@@ -65,7 +65,7 @@ make down    # stops it and removes its containers and network
 The first `make up` pulls the images and builds the coffee shop, which takes a few minutes. After that it starts in
 under a minute.
 
-Then open the proxy's [screens page](https://prometheus-proxy.com/web-dashboard/#screens), one browser tab that holds
+Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, the coffee shop, the agent's `/debug` page,
 Prometheus, Grafana, and each version's agent dashboard, which the proxy shows through the agent's connection, 1.1's
 after a deploy. `make open` opens it, and the guided tour's links open in it: <http://localhost:8394/>
@@ -180,6 +180,7 @@ through the proxy, in a tab named after the agent, marked with a signal.
 - The **Activity** view lists what the agent did, newest first: the two paths `registered`, above `connected`. If the
   agent tried before the proxy was listening, a `connect failed` sits below them. Open it at
   <http://localhost:8394/screens#coffee-shop-1-0/activity>
+- Open the same dashboard on a port of its own, which the agent serves too: <http://localhost:8395/dashboard>
 
 The screens page's tab needs nothing from the app: the proxy turns agent screens on (`agentScreens` in
 `config/proxy.conf`), and an agent shows its dashboard there unless `setting("dashboard.showOnProxy", false)`, in the
@@ -275,7 +276,9 @@ next part comes back to it, with the proxy down, at its own address.
 Turn them off once the agent works, since the admin port has no authentication and `/threaddump` shows the app's
 threads: take `ADMIN_ENABLED` and `DEBUG_ENABLED` out of the app's environment and restart it, with no new build, and
 set them again when you need to look. `ADMIN_PORT` moves the port. In code, `setting("admin.enabled", true)` and
-`setting("admin.debugEnabled", true)` do the same, though the environment overrides them.
+`setting("admin.debugEnabled", true)` do the same, though the environment overrides them. The website's
+[Debugging an Embedded Agent](https://prometheus-proxy.com/embedded-debugging/#admin-and-debug-endpoints) page shows how
+to turn them on in your own app.
 
 ### 6. The Proxy Goes Away, and the Shop Keeps Serving
 

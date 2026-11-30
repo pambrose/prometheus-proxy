@@ -52,7 +52,7 @@ make down    # stops it and removes its containers and network
 The first `make up` pulls the proxy, agent, Prometheus, Grafana, Zipkin, Toxiproxy, and Python images, which takes a few
 minutes. After that it starts in under a minute, even without a network connection.
 
-Then open the standby proxy's [screens page](https://prometheus-proxy.com/web-dashboard/#screens), one browser tab that
+Then open the standby proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that
 holds every screen in the demo, each in a tab of its own: both proxies' dashboards, each agent's, Prometheus, Grafana,
 and Zipkin. The standby serves it, since part 4 stops the primary and no part of the tour stops the standby
 (`./demo.sh proxy-down proxy-standby` takes the page down with it). An agent also gets a tab marked with a signal, its
@@ -171,9 +171,9 @@ These are the basics demo's proxy and agents, now with a simulated WAN between t
 ```
 
 - The filter (`config/agent-branch-filtered.conf`) drops the per-item price family, which no dashboard uses, at the
-  agent, before the payload is compressed and chunked. In agent-branch's **Recent scrapes** on the proxy's dashboard,
-  the inventory falls from about 496,000 characters to about 199,000, 21 KB gzipped, and each scrape takes about 3
-  seconds on the thin link.
+  agent, before the payload is compressed and chunked. The restart makes a new connection, so click agent-branch on
+  the primary's dashboard again, the row with paths: its **Recent scrapes** show the inventory at about 199,000
+  characters, 21 KB gzipped, down from about 496,000, and each scrape takes about 3 seconds on the thin link.
 - Every path is green again within about 5 seconds, and **Filter bytes saved at the agent** climbs to about 60 KB/s.
   What never crosses the WAN costs nothing to send, store, or query.
 - The restarted agent connects at once. Its old connection stays on the proxy dashboard's agent list, with no paths,
@@ -367,7 +367,7 @@ The optional `[agent]` is `agent-branch` (the default) or `agent-hq`.
 | `demo.sh flaky [agent]` | Closes each connection through the agent's link to the primary after about 15 seconds of its traffic | A `limit_data` toxic, which closes each connection after a set number of bytes |
 | `demo.sh wan-down` / `wan-up` | Takes every link down, or brings every link back | Disables or enables all four Toxiproxy links; a disabled link closes its connections and refuses new ones |
 | `demo.sh heal` | Removes every toxic, brings back every link and proxy, and returns any agent on the standby to the primary | Removes the toxics, creates any link the WAN lacks from `config/toxiproxy.json`, enables the links, starts the proxies, and disables an agent's link to the standby for a second, so it reconnects to the primary |
-| `make tour [PART=n]` | Walks through the guided tour above, from part 1 or the one given, pausing before each step |  |
+| `make tour [PART=n]` | Walks through the guided tour above, from part 1 or the one given, pausing before each step | First runs `heal`, and `unfilter` if agent-branch has the filter, so a part starts from the demo as `make up` starts it |
 | `make status` | The containers, each link's state and toxics, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given (`wan` is Toxiproxy) |  |
 | `make open` | Opens the standby's screens page, which holds every dashboard, Prometheus, Grafana, and Zipkin, in the browser |  |

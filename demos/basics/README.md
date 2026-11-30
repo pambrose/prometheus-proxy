@@ -171,7 +171,7 @@ Open Grafana, which lands on the **Prometheus Proxy Demo** dashboard: <http://lo
 - **Business metrics from behind the firewall** shows orders, payments, inventory, and shipping. These are ordinary
   application metrics that Prometheus collected through the proxy.
 - The **Prometheus Proxy** and **Prometheus Agents** links open the dashboards the project ships for operating the
-  proxy itself.
+  proxy and its agents.
 - Prometheus's config lists no targets. It asks the proxy (`/discovery`) what exists, and each path's labels set the
   `job`. Its answer is at <http://localhost:8080/discovery>
 
@@ -207,6 +207,11 @@ Within a scrape or two the filtered Paths view is empty again, and Grafana's row
 
 ### 5. Two Agents, One Path
 
+agent-west-1 and agent-west-2 both serve `/shipping_metrics` in consolidated mode, so the proxy merges their answers.
+Watch the proxy's paths beside Grafana. Unfiltered, the **Paths** view lists every path: `/shipping_metrics` names one
+of the west agents, followed by `+1`. In Grafana, **Shipping by replica** draws a line for each agent's replica:
+<http://localhost:8094/screens#proxy/paths+grafana>
+
 ```bash
 ./demo.sh agent-stop      # stops agent-west-2
 ```
@@ -225,7 +230,8 @@ Within a scrape or two the filtered Paths view is empty again, and Grafana's row
 ```
 
 - Within about 5 seconds, `/search_metrics`, `/recommendations_metrics`, and `/notifications_metrics` appear in the
-  Paths view with source `disc` (discovered), alongside the `cfg` (configured) ones.
+  Paths view with source `disc` (discovered), alongside the `cfg` (configured) ones:
+  <http://localhost:8094/screens#proxy/paths>
 - Prometheus finds them through the proxy's service discovery, and Grafana's **Discovered services** panel fills. No
   restart, and no change to Prometheus's config.
 
@@ -241,7 +247,8 @@ In the Paths view, a removed path that had been scraped stays listed as `gone`, 
 ./demo.sh agent-freeze    # freezes agent-west-2: connected, but silent
 ```
 
-- In the dashboard, click agent-west-2. Its **idle** time climbs and the **evicted in** countdown runs.
+- On the proxy dashboard's **Agents** view, click agent-west-2: its **idle** time climbs and the **evicted in**
+  countdown runs. The view is at <http://localhost:8094/screens#proxy>
 - A consolidated path waits for all of its agents, so `/shipping_metrics` stalls while agent-west-2 is frozen.
 - After 30 seconds the proxy evicts it. **DemoAgentEvicted** fires, its own `/agent_west_2_metrics` path shows as
   `gone` (the status bar counts it as departed), Grafana's **Agent disconnects at the proxy, by reason** shows it as
@@ -331,7 +338,8 @@ agent-rogue, which part 8 left running.
 ```
 
 - Someone deployed agent-east's config twice. The copy registers the same paths, with the same identity, and the
-  newer registration takes each one: the dashboard shows agent-east-copy with 6 paths and agent-east with 0.
+  newer registration takes each one: the proxy dashboard's **Agents** view lists agent-east-copy with 6 paths and
+  agent-east with 0: <http://localhost:8094/screens#proxy>
 - They settle. agent-east stays connected without paths and waits, rather than the two taking the paths from each
   other every few seconds. The command prints the proxy's log line, which names both agents by agentId and says the
   fix: `agent.consolidated = true` on each, if both should serve the paths.

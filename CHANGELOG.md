@@ -411,6 +411,9 @@ All notable changes to this project are documented in this file.
   stopped or running
 - `.gitignore` ignores the Impeccable skill's subagents, `.claude/agents/impeccable-*` and
   `.github/agents/impeccable-*`, as it does the skill itself; an agent written for the project there is still tracked
+- `DemoTourTablesTest` fails on a tour part whose section differs from the one its page's table links it to, on a
+  docs-site page or section a demo links to that the site doesn't have, and on a Demos page link to a demo's part that
+  lands anywhere but where the part's tour links
 
 ### Documentation
 
@@ -647,6 +650,15 @@ All notable changes to this project are documented in this file.
   its last line, an excerpt's caption starts at its left edge, the Production checklist's boxes can be ticked, and
   Troubleshooting links its dashboard terms to the Glossary. The Basics Demo opens with a flow line in place of its
   diagram and shows excerpts of its Grafana and Paths screenshots, which its `screenshots.sh` makes
+- Each demo's guided tour links every part to the section of its demo's page that covers it, the one the page's What
+  This Demo Shows table links it to, and a step that explains a setting links to the page that covers setting it up.
+  The tours and their pages were checked against the demos and the dashboards: a step that sent the reader to a list
+  shown only once an agent is clicked says to click it, one started on its own (`make tour PART=<n>`) no longer leans
+  on an earlier part, and the names of views, panels, Prometheus's scrape pools, and timings match what the demos
+  show. `make up` and `make status` say how to take the tour, where they said to start a demo already running, and
+  every demo's page says `make up` builds from the checkout until its release is on Docker Hub. The plain Kotlin
+  demo's part 4 starts three ovens first when fewer than two run, and links to where its page tells of scaling in,
+  not of scaling out. The demo READMEs link the Screens Page, not the Dashboard page's old anchor for it
 
 ### Dependencies
 

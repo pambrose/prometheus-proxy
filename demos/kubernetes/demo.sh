@@ -92,6 +92,10 @@ AGENT_DASHBOARD_URL="http://localhost:$AGENT_DASHBOARD_PORT/dashboard"
 SCREENS_URL="http://localhost:$DASHBOARD_PORT/screens"
 # The proxy's dashboard port's root, which leads to the screens page: the short address make up prints.
 SCREENS_HOME_URL="http://localhost:$DASHBOARD_PORT/"
+# Prometheus's count of the agent's JVM series, as a path on Prometheus for its screen in the page, which change-config
+# turns on and restore-config off: count({job="prometheus-agent", __name__=~"jvm_.*|process_.*"})
+JVM_SERIES_QUERY="count%28%7Bjob%3D%22prometheus-agent%22%2C%20__name__%3D~%22jvm_.%2A%7Cprocess_.%2A%22%7D%29"
+JVM_SERIES_PATH="query?g0.expr=$JVM_SERIES_QUERY"
 # Where a browser on this machine reaches each of the page's screens, which the proxy chart's env gives the proxy
 # (KUBERNETES_DEMO_*_URL, which config/proxy.conf reads): the agent's dashboard at the port agent-dashboard forwards,
 # for the agent screen config/proxy.conf has commented out, so it works once added back, and Prometheus at the one kind
@@ -136,12 +140,12 @@ print_urls() {
   echo "  Proxy discovery:  $PROXY_URL/discovery"
   echo "  kubectl:          kubectl --context kind-$MONITORING ...   kubectl --context kind-$TARGET ..."
   echo
-  wrap "" "" "The agent's dashboard is one of the screens, shown through the proxy. Its own port answers at" \
-    "$AGENT_DASHBOARD_URL while $0 agent-dashboard runs."
+  wrap "" "" "The agent's dashboard is one of the screens, shown through the proxy. Its own port answers while" \
+    "$0 agent-dashboard runs: $AGENT_DASHBOARD_URL"
   echo
   wrap "" "" "Demo overview: ${PAGE_URL}#what-this-demo-shows"
   echo
-  echo "Start the demo with: $MAKE_NAME tour, or $0 tour"
+  echo "To take the guided tour, run $MAKE_NAME tour, or $0 tour."
 }
 
 # The tools up and up-local need, in place of the compose demos' (bin/demo-lib.sh): kind, kubectl, Helm, and
@@ -179,11 +183,12 @@ create_cluster() {
     -e "s/^( *hostPort: )[0-9]+( *# KUBERNETES_DEMO_PROMETHEUS_PORT)$/\1$PROMETHEUS_PORT\2/" \
     -e "s/^( *hostPort: )[0-9]+( *# KUBERNETES_DEMO_PROXY_PORT)$/\1$PROXY_PORT\2/" \
     "$DEMO_DIR/kind/$name.yaml" >"$rendered"
-  bold "Creating the $name cluster"
+  bold "Creating the $name cluster with kind. A new cluster pulls its images as the demo installs, which takes a few" \
+    "minutes"
   if ! kind create cluster --name "$name" --config "$rendered" --wait 2m; then
     rm -f "$rendered"
-    die "kind couldn't create $name. If a port is taken, run '$MAKE_NAME down', then move the port as the Quick Start" \
-      "on the demo's page says: ${PAGE_URL}#running-it"
+    die "kind couldn't create $name. If a port is taken, run '$MAKE_NAME down', then move the port as Running It, on" \
+      "the demo's page, says: ${PAGE_URL}#running-it"
   fi
   rm -f "$rendered"
   if [[ -n "$previous" ]]; then
@@ -822,7 +827,9 @@ cmd_add_service() {
     "demo runs in the $TARGET cluster, watches the Services in apps and writes each annotated one into the agent's" \
     "targets ConfigMap, agent-targets. The kubelet copies a changed ConfigMap into the pods that mount it every" \
     "syncFrequency, a minute by default, which this demo lowers to 5 seconds. The agent re-reads the file every 5" \
-    "seconds too, and registers each new path, so the two waits make the time above up to about 10 seconds."
+    "seconds too, and registers each new path, so the two waits make the time above up to about 10 seconds. The" \
+    "website's Kubernetes page covers giving an agent its targets in a ConfigMap of their own:" \
+    "https://prometheus-proxy.com/kubernetes/#updating-targets-without-restarting-the-agent"
   watch_for
   point "On the proxy dashboard's Paths view, search_metrics appears with source 'disc'. The agent's pod is the" \
     "same one, with no restarts, and no other path missed a scrape: ${SCREENS_URL}#proxy/paths"
@@ -911,7 +918,8 @@ cmd_change_config() {
       "paths."
     point "The new pod's agent_metrics carries the JVM's metrics. In Prometheus," \
       "count({job=\"prometheus-agent\", __name__=~\"jvm_.*|process_.*\"}) found no series before, and finds about" \
-      "80 within about 10 seconds, at Prometheus's next scrape of the new pod."
+      "80 within about 10 seconds, at Prometheus's next scrape of the new pod:" \
+      "${SCREENS_URL}#prometheus/$JVM_SERIES_PATH"
     point "Compare part 3, where the targets changed and nothing restarted. That's why the agent chart keeps its" \
       "targets in a ConfigMap of their own, which the agent re-reads in place."
     point "If $0 agent-dashboard was running, it fails at the next request, since it reached the old pod; run it" \
@@ -932,7 +940,7 @@ cmd_restore_config() {
       "did."
     point "The new pod's agent_metrics carries no JVM metrics. In Prometheus," \
       "count({job=\"prometheus-agent\", __name__=~\"jvm_.*|process_.*\"}) finds no series again, once the old pod's" \
-      "target has gone, a few seconds after the replacement."
+      "target has gone, a few seconds after the replacement: ${SCREENS_URL}#prometheus/$JVM_SERIES_PATH"
     point "If $0 agent-dashboard was running, it fails at the next request once more; run it again to reach the" \
       "new pod."
   fi
@@ -1028,9 +1036,9 @@ cmd_agent_without_cert() {
   refusal_lines <<<"$log"
   how_it_works "This applies a Pod, agent-without-cert, beside the agent's, with the agent's image and config, its" \
     "token from agent-token, and only ca.pem from agent-tls: the CA that signed the proxy's certificate, so the" \
-    "agent trusts the proxy, but not the agent's own certificate and key. The proxy's caFile, in values/proxy.yaml," \
-    "makes it ask every agent for a client certificate signed by that CA, and end the handshake of one that has" \
-    "none, before it reads any gRPC call, so it never reads the token."
+    "agent trusts the proxy, but not the agent's own certificate and key. The proxy chart's tls.caFile, in" \
+    "values/proxy.yaml, makes it ask every agent for a client certificate signed by that CA, and end the handshake" \
+    "of one that has none, before it reads any gRPC call, so it never reads the token."
   watch_for
   point "The agent tried TLS without mutual auth, and the proxy ended the handshake with a certificate_required" \
     "alert, TLSV1_ALERT_CERTIFICATE_REQUIRED. The agent tries again every 3 seconds, logging only that it" \
@@ -1053,12 +1061,12 @@ cmd_agent_without_cert_stop() {
 # The tour's parts, which cmd_tour shows one at a time with bin/demo-lib.sh's part, instruct, and step: each part's
 # title, after about how many minutes it takes to show.
 TOUR_PARTS=(
-  "3 Two clusters, no inbound access"
-  "2 The agent's own dashboard"
-  "3 Annotate a Service, and Prometheus scrapes it"
-  "3 Kubernetes replaces a deleted agent pod"
-  "3 A config change and a targets change"
-  "3 Mutual TLS refuses an agent without a certificate"
+  "3 Two clusters, no inbound access #the-helm-charts-on-two-clusters-with-no-inbound-access"
+  "2 The agent's own dashboard #the-agents-own-dashboard-reached-with-kubectl-port-forward"
+  "3 Annotate a Service, and Prometheus scrapes it #annotate-a-service-and-prometheus-scrapes-it"
+  "3 Kubernetes replaces a deleted agent pod #kubernetes-replaces-a-deleted-agent-pod-in-about-a-second"
+  "3 A config change and a targets change #a-config-change-restarts-the-agent-a-targets-change-doesnt"
+  "3 Mutual TLS refuses an agent without a certificate #mutual-tls-refuses-an-agent-without-a-certificate"
 )
 
 cmd_tour() {
@@ -1068,26 +1076,28 @@ cmd_tour() {
   tour_contents "Kubernetes demo"
 
   if part 1 "This demo runs the other demos' proxy and agent on Kubernetes, installed with the project's Helm" \
-    "charts, on two kind clusters. $MONITORING, outside the firewall, runs the proxy, its dashboard, and" \
-    "Prometheus. $TARGET, behind the firewall, runs the services and the agent, and exposes nothing."; then
+    "charts, on two kind clusters, Kubernetes clusters that kind runs in Docker on this machine. $MONITORING," \
+    "outside the firewall, runs the proxy, its dashboard, and Prometheus. $TARGET, behind the firewall, runs the" \
+    "services and the agent, and exposes nothing."; then
     step "List what runs in each cluster: $TARGET's Services, each cluster's Helm release, and Prometheus's" \
       "scrape config." -- clusters
-    instruct "Read how make up installed the charts: demos/kubernetes/values/proxy.yaml and values/agent.yaml" \
-      "make up ran helm upgrade --install for each chart, and printed the command: the proxy chart in" \
-      "$MONITORING with values/proxy.yaml and config/proxy.conf, and the agent chart in $TARGET with" \
-      "values/agent.yaml, config/agent.conf, and the proxy's address. values/proxy.yaml turns on the dashboard," \
-      "makes the proxy's gRPC port a NodePort, the chart's agentService, for the agent in the other cluster, and" \
-      "requires mutual TLS on it, from the proxy-tls Secret. values/agent.yaml gives the agent its token from a" \
-      "Secret, its client certificate from agent-tls, its targets from a ConfigMap, and its pod's name. make up made" \
-      "the certificates with openssl, in build/tls, and part 6 shows what mutual TLS refuses. On a cloud cluster," \
-      "agentService would be a LoadBalancer. The Helm Installs, on the demo's page, gives both commands:" \
-      "${PAGE_URL}#the-helm-installs"
+    instruct "Read the values files make up gave each chart, on the demo's page: ${PAGE_URL}#the-helm-installs" \
+      "They're demos/kubernetes/values/proxy.yaml and values/agent.yaml. make up ran helm upgrade --install for each" \
+      "chart, and printed the command: the proxy chart in $MONITORING with values/proxy.yaml and config/proxy.conf," \
+      "and the agent chart in $TARGET with values/agent.yaml, config/agent.conf, and the proxy's address." \
+      "values/proxy.yaml turns on the dashboard, makes the proxy's gRPC port a NodePort, the chart's agentService," \
+      "for the agent in the other cluster, and requires mutual TLS on it, from the proxy-tls Secret." \
+      "values/agent.yaml gives the agent its token from a Secret, its client certificate from agent-tls, its targets" \
+      "from a ConfigMap, and its pod's name. make up made the certificates with openssl, in build/tls, and part 6" \
+      "shows what mutual TLS refuses. On a cloud cluster, agentService would be a LoadBalancer, and the website's" \
+      "Kubernetes page covers installing the charts in a cluster of your own:" \
+      "https://prometheus-proxy.com/kubernetes/#installing-with-helm"
     instruct "Open the proxy's screens page, on the proxy dashboard: ${SCREENS_URL}#proxy" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's dashboard," \
       "Prometheus, and the agent's dashboard, marked with a signal, which the proxy shows through the agent's" \
       "connection. The steps from here link into this page, so keep it open, and each link opens in it. One agent is" \
-      "connected, named for its pod: the same name kubectl shows. It has four paths: its own metrics, with source" \
-      "'cfg', from its config, and the three services, with source 'disc', from discovery."
+      "connected, named for its pod, the same name kubectl shows, with four paths: its own metrics, from its config," \
+      "and the three services, from discovery, which the Paths view's Src column gives as 'cfg' and 'disc'."
     instruct "Open Prometheus's targets page: ${SCREENS_URL}#prometheus/targets" \
       "All four targets are up, each scraped through the proxy."
   fi
@@ -1105,9 +1115,10 @@ cmd_tour() {
     instruct "Reach its own port too, as the chart's notes tell an operator to: ./demo.sh agent-dashboard" \
       "Run it in a second terminal, in demos/kubernetes. It runs kubectl port-forward, which carries" \
       "localhost:$AGENT_DASHBOARD_PORT through $TARGET's API server to port 8095 in the agent's pod, and listens on" \
-      "localhost only, so only someone kubectl lets into $TARGET can reach it: $AGENT_DASHBOARD_URL." \
-      "values/agent.yaml turns it on, with the chart's dashboard.enabled. The screens page's tab needs neither: the" \
-      "agent shows its dashboard on a proxy with agent screens on unless agent.dashboard.showOnProxy is false."
+      "localhost only, so only someone kubectl lets into $TARGET can reach it. values/agent.yaml turns the dashboard" \
+      "on, with the chart's dashboard.enabled. The screens page's tab needs neither: the agent shows its dashboard on" \
+      "a proxy with agent screens on unless agent.dashboard.showOnProxy is false. While agent-dashboard runs, the" \
+      "agent's own port answers: $AGENT_DASHBOARD_URL"
     instruct "See the dashboard's other views in the Ktor demo's part 2." \
       "Every agent's dashboard has the same views: each path's recent scrapes, its Connection, Settings, and" \
       "Activity. The Ktor demo's part 2 walks through them, and the basics demo's part 9 shows how they read when" \
@@ -1132,9 +1143,9 @@ cmd_tour() {
     instruct "Open the new pod's agent's Activity view beside the proxy's: $(agent_screen)/activity+proxy/activity" \
       "The old pod's agent's tab turned red, keeping its last state, and the new pod's agent has a tab of its own," \
       "named for its pod, from when it connected. Its Activity view lists only its own start: it connected, and" \
-      "registered every path. The proxy saw both pods, but each agent sees only its own. A port-forward from part 2" \
-      "reached the old pod, so it fails at the next request; run ./demo.sh agent-dashboard again to reach the new" \
-      "one."
+      "registered every path. The proxy saw both pods, but each agent sees only its own. If ./demo.sh" \
+      "agent-dashboard from part 2 still runs, it reached the old pod, so it fails at the next request; run it again" \
+      "to reach the new one."
   fi
 
   if part 5 "The agent chart keeps the agent's targets apart from its main config. Part 3 changed the targets," \
@@ -1150,11 +1161,11 @@ cmd_tour() {
     step "Start a second agent beside the real one, with its token and the CA that signed the proxy's certificate," \
       "but no client certificate." -- agent-without-cert
     instruct "Read the proxy's certificate: openssl x509 -in build/tls/proxy.pem -noout -text" \
-      "Run it in demos/kubernetes. make up issued it with the demo's CA, build/tls/ca.pem, to the address the agent dials, the $MONITORING" \
-      "node's, under Subject Alternative Name, which is how the agent checks it's talking to the proxy. The agent's," \
-      "agent.pem, is issued for client authentication. Both go into the clusters as Secrets, proxy-tls and" \
-      "agent-tls; on a cluster of your own, they'd come from your CA, or from cert-manager. The website's TLS Setup" \
-      "page covers making them: https://prometheus-proxy.com/security/tls/#creating-certificates"
+      "Run it in demos/kubernetes. make up issued it with the demo's CA, build/tls/ca.pem, to the address the agent" \
+      "dials, the $MONITORING node's, under Subject Alternative Name, which is how the agent checks it's talking to" \
+      "the proxy. The agent's, agent.pem, is issued for client authentication. Both go into the clusters as Secrets," \
+      "proxy-tls and agent-tls; on a cluster of your own, they'd come from your CA, or from cert-manager. The" \
+      "website's TLS Setup page covers making them: https://prometheus-proxy.com/security/tls/#creating-certificates"
     put_back "remove the agent without a certificate" agent-without-cert-stop
   fi
 
