@@ -11,7 +11,7 @@ metrics. For the full metric reference and what each panel watches, see
 !!! info "Prerequisite"
 
     The proxy's metrics must be enabled (`--metrics` / `METRICS_ENABLED=true`), and a Prometheus
-    datasource must be scraping them and each agent's metrics, each agent in its own job and through
+    datasource must be scraping them and each agent's metrics, each agent in a separate job and through
     the proxy, at its `agent.metrics.proxyPath` (or a path to its metrics port). See
     [Scraping Internal Metrics](monitoring.md#scraping-internal-metrics).
 
@@ -52,7 +52,7 @@ What each dashboard section watches is described under
 The rules below ship as [`grafana/alerts.yml`](https://github.com/pambrose/prometheus-proxy/blob/master/grafana/alerts.yml)
 in the repository: add that file to Prometheus' `rule_files`. The thresholds are starting points —
 tune them to your environment. Each rule is grounded in a metric documented in
-[Monitoring](monitoring.md), except `ProxyDown`, which uses Prometheus' own `up` series and expects
+[Monitoring](monitoring.md), except `ProxyDown`, which uses Prometheus' `up` series and expects
 the proxy's scrape job to be named `prometheus-proxy`.
 
 `AgentConnectFailures` and `AgentDisconnected` are for an agent Prometheus scrapes directly. An agent scraped

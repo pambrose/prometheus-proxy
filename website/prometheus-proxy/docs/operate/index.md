@@ -1,7 +1,7 @@
 # Operate
 
 For the team that runs the proxy once it's deployed, often for several teams at once: seeing what the proxy and its
-agents are doing, giving each team's agents an identity of their own, upgrading, watching their metrics and alerts,
+agents are doing, giving each team's agents a separate identity, upgrading, watching their metrics and alerts,
 and finding out why a scrape fails.
 
 <div class="pp-ways" markdown>
@@ -13,7 +13,7 @@ and finding out why a scrape fails.
 
 - [Onboarding a Team](../onboarding.md)
 
-    Give a team's agents an identity of their own, scoped to the paths they may register, so one proxy serves every
+    Give a team's agents a separate identity, scoped to the paths they may register, so one proxy serves every
     team.
 
 - [Upgrading](../upgrading.md)
@@ -23,7 +23,7 @@ and finding out why a scrape fails.
 
 - [Monitoring](../monitoring.md)
 
-    The proxy's and the agents' own metrics and admin endpoints: how to turn them on, and what each metric measures.
+    The proxy's and the agents' metrics and admin endpoints: how to turn them on, and what each metric measures.
 
 - [Grafana & Alerting](../grafana.md)
 

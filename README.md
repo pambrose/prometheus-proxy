@@ -54,13 +54,13 @@ it one step at a time: what to open, what to look for, and how each step does wh
 
 | Demo | What you'll see | Tour |
 |---|---|---|
-| [Basics](demos/basics) | The proxy, its live dashboard, and three agents behind a simulated firewall, with Prometheus and Grafana. A service fails and another hangs, a redundant pair of agents keeps a path up, new targets appear without a restart, a frozen agent is evicted, the proxy refuses a path an agent's identity doesn't allow, an agent's own dashboard shows the refusal and a lost proxy from its side, and the dashboard asks for a login. | 11 parts, about 28 minutes |
-| [Network](demos/network) | The same proxy and agents with a simulated WAN between them, and a standby proxy. A far link, a thin one fixed by filtering at the agent, a proxy that goes away, a link that dies silently, a flaky link traced in Zipkin, and the whole WAN going down, each also seen from the agent's own dashboard. | 7 parts, about 24 minutes |
+| [Basics](demos/basics) | The proxy, its live dashboard, and three agents behind a simulated firewall, with Prometheus and Grafana. A service fails and another hangs, a redundant pair of agents keeps a path up, new targets appear without a restart, a frozen agent is evicted, the proxy refuses a path an agent's identity doesn't allow, an agent's dashboard shows the refusal and a lost proxy from its side, and the dashboard asks for a login. | 11 parts, about 28 minutes     |
+| [Network](demos/network) | The same proxy and agents with a simulated WAN between them, and a standby proxy. A far link, a thin one fixed by filtering at the agent, a proxy that goes away, a link that dies silently, a flaky link traced in Zipkin, and the whole WAN going down, each also seen from the agent's direct dashboard. | 7 parts, about 24 minutes |
 | [nginx](demos/nginx) | The same proxy and agents behind nginx, which ends the agents' TLS. An agent from before the stream keepalives is cut off every minute by nginx's timeouts, a reload of nginx never reaches an agent that's connected until `worker_shutdown_timeout` is set, a load balancer's shorter timeout calls for a shorter keepalive, and the dashboard's live updates need nginx to pass its WebSocket on. | 4 parts, about 21 minutes |
-| [Kubernetes](demos/kubernetes) | The project's Helm charts on two kind clusters. The target cluster exposes nothing, annotating a Service is all it takes for Prometheus to scrape it, Kubernetes replaces a lost agent by itself, a config change costs a restart where a target change doesn't, and mutual TLS refuses an agent without a certificate, with the agent's own dashboard reached through `kubectl port-forward`. Needs kind, `kubectl`, and Helm as well as Docker. | 6 parts, about 17 minutes |
-| [Ktor](demos/ktor) | A Ktor coffee shop with the agent embedded in it, its metrics in Grafana with no port opened for them. A rush fires an alert, a deploy hands the agent's paths to the new version, the shop keeps serving while the proxy is away, the agent's own dashboard runs inside the app, and every secret comes from the environment. | 7 parts, about 20 minutes |
-| [Spring Boot](demos/spring-boot) | A Spring Boot roastery, written in Java, with the agent embedded by the project's Spring Boot starter. The agent starts and stops with the app, reports its connection in Actuator's health, reads the app's metrics in-process, with no `/actuator/prometheus`, runs with the versions of its libraries Spring Boot picks, serves its own dashboard from inside the app, and goes first in a graceful shutdown. | 5 parts, about 10 minutes |
-| [Plain Kotlin](demos/plain-kotlin) | A bakery whose ovens are plain Kotlin programs, with no framework or HTTP server, each with the agent embedded in a few lines of its `main`. An oven listens on no port and is scraped through the proxy all the same, a rush builds a backlog that two more ovens clear, each its own Prometheus target through the proxy's service discovery with no config change, a scale-in stops ovens cleanly, and ovens with no proxy, a bad certificate, or a wrong token bake all the same. | 5 parts, about 12 minutes |
+| [Kubernetes](demos/kubernetes) | The project's Helm charts on two kind clusters. The target cluster exposes nothing, annotating a Service is all it takes for Prometheus to scrape it, Kubernetes replaces a lost agent by itself, a config change costs a restart where a target change doesn't, and mutual TLS refuses an agent without a certificate, with the agent's direct dashboard reached through `kubectl port-forward`. Needs kind, `kubectl`, and Helm as well as Docker. | 6 parts, about 17 minutes |
+| [Ktor](demos/ktor) | A Ktor coffee shop with the agent embedded in it, its metrics in Grafana with no port opened for them. A rush fires an alert, a deploy hands the agent's paths to the new version, the shop keeps serving while the proxy is away, the agent's direct dashboard runs inside the app, and every secret comes from the environment. | 7 parts, about 20 minutes |
+| [Spring Boot](demos/spring-boot) | A Spring Boot roastery, written in Java, with the agent embedded by the project's Spring Boot starter. The agent starts and stops with the app, reports its connection in Actuator's health, reads the app's metrics in-process, with no `/actuator/prometheus`, runs with the versions of its libraries Spring Boot picks, serves its direct dashboard from inside the app, and goes first in a graceful shutdown. | 5 parts, about 10 minutes |
+| [Plain Kotlin](demos/plain-kotlin) | A bakery whose ovens are plain Kotlin programs, with no framework or HTTP server, each with the agent embedded in a few lines of its `main`. An oven listens on no port and is scraped through the proxy all the same, a rush builds a backlog that two more ovens clear, each a separate Prometheus target through the proxy's service discovery with no config change, a scale-in stops ovens cleanly, and ovens with no proxy, a bad certificate, or a wrong token bake all the same. | 5 parts, about 12 minutes |
 
 Start with the basics demo. The proxy and agent are the released images, from Docker Hub, so there's nothing to build:
 on macOS or Linux, the basics, network, nginx, Ktor, Spring Boot, and plain Kotlin demos need only
@@ -100,15 +100,16 @@ Version 4.8.0 adds:
 - **A capped stop** - for apps that embed the agent, the builder's `stopTimeout`, and the Ktor plugin's and the Spring
   Boot starter's `stop-timeout`, cap how long the agent's stop holds up the app's shutdown, to fit the window its
   platform gives it, such as Cloud Run's 10 seconds after `SIGTERM`
-- **Screens page** - list your screens, the agents' dashboards, Prometheus, Grafana, or any page that allows framing,
-  in `proxy.dashboard.screens`, and the proxy serves
+- **Screens page** - list your screens, the agents' direct dashboards, Prometheus, Grafana, or any page that allows
+  framing, in `proxy.dashboard.screens`, and the proxy serves
   [one page that holds them all](https://prometheus-proxy.com/web-dashboard/#screens), `/screens` on its dashboard's
   port, in One, Split, or All layouts
 - **Agent screens** - with `proxy.dashboard.agentScreens = true`, the screens page gets a tab for each connected agent,
-  showing [the agent's dashboard through the proxy](https://prometheus-proxy.com/web-dashboard/#agent-screens), over
-  its gRPC connection, so the agent opens no port for it; an agent opts out with `agent.dashboard.showOnProxy = false`
-- **Framing again** - any page, such as a portal, can show the proxy's and the agents' dashboards in a frame;
-  `framingEnabled = false` refuses framing, as every dashboard did in 4.7.0
+  showing its [relayed agent dashboard](https://prometheus-proxy.com/web-dashboard/#agent-screens), which the proxy
+  shows over the agent's gRPC connection, so the agent opens no port for it; an agent opts out with
+  `agent.dashboard.showOnProxy = false`
+- **Framing again** - any page, such as a portal, can show the proxy's dashboard and the agents' direct dashboards in a
+  frame; `framingEnabled = false` refuses framing, as every dashboard did in 4.7.0
 
 The [release notes](RELEASE_NOTES.md) and the [changelog](CHANGELOG.md) have the full list. Read the release notes'
 **Before you upgrade** first: this release lets any site frame the dashboards unless you refuse it, and stops at
@@ -160,7 +161,7 @@ proxy) and register the paths for which they will provide data. One proxy can wo
   timeouts: no push gateway, no VPN. You point a scrape job at the proxy, and an inner Prometheus's `/federate` can be
   scraped the same way
 - ✅ **One proxy for every team** - One proxy serves many agents, each with many paths. Per-agent identities limit each
-  team to its own paths, with optional TLS and mutual auth, and a live dashboard shows whose agent serves what
+  team to its paths, with optional TLS and mutual auth, and a live dashboard shows whose agent serves what
 - ✅ **Targets change without restarts** - Agents reread a watched file, so a generated target list for a changing
   fleet takes effect at runtime
 - ✅ **Built for the WAN link** - Agents drop unwanted metric families before they cross it. They also fail over across
@@ -528,12 +529,12 @@ store that can't be loaded), the embedded `startAsyncAgent` / `startSyncAgent` e
 `exitProcess`; credentials in a config URL are redacted from it. Stand-alone agents (run from the CLI) still log the
 reason and exit with code 1. If the agent then fails to start (for example, its admin or metrics port is already in
 use), `startAsyncAgent` throws `IllegalStateException` with the startup failure as its cause, after releasing everything
-the agent had opened. The agent runs on a daemon thread, so it doesn't keep the JVM running: your application's own
+the agent had opened. The agent runs on a daemon thread, so it doesn't keep the JVM running: your application's
 threads do, and a `main()` that only starts the agent and returns ends it. With its admin or metrics port on, those
 ports' servers do keep the JVM running, until the agent stops.
 
 An application that holds the agent's settings itself, such as a token, the proxy's certificate, or credentials for
-its own `/metrics`, can build them in code instead of in a file, with `embeddedAgent { }` (or
+its `/metrics`, can build them in code instead of in a file, with `embeddedAgent { }` (or
 `EmbeddedAgentConfig.builder()` from Java), or pass a Typesafe `Config` rooted at `agent` to
 `Agent.startAsyncAgent(config)`. The docs site's
 [Cloud Platforms](https://prometheus-proxy.com/cloud-platforms/) page builds an app on ECS, Cloud Run,
@@ -554,8 +555,8 @@ embeddedAgent {
 
 Several agents can run in one JVM with metrics on, at once or one after another: they share one set of agent metrics,
 and each series carries its agent's `launch_id`. An embedded agent's `logLevel` sets only the `io.prometheus` loggers,
-so it leaves your application's own logging alone. The agent logs through SLF4J and brings no provider or configuration
-of its own, so your application's logging, Logback or another provider, configures the agent's loggers too; the
+so it leaves your application's logging alone. The agent logs through SLF4J and brings no provider or configuration,
+so your application's logging, Logback or another provider, configures the agent's loggers too; the
 standalone agent's sets `io.grpc.internal` to WARN, which you may want too.
 
 To debug an embedded agent, start by turning on its admin endpoints and its `/debug` page, which are off unless asked
@@ -679,7 +680,7 @@ worth knowing:
   family and the verdict is computed once, so a histogram's `_bucket`, `_sum`, and `_count` series are
   kept or dropped together with their metadata lines — a filter never delivers such a histogram with
   some of its series missing. A series that follows no metadata line of its family is judged on its
-  own full name.
+  full name.
 - **Fails open.** A non-text `Content-Type` (protobuf, an HTML error body) or a body that is not
   valid UTF-8 passes through unfiltered and byte-exact. The worst case is bandwidth not saved, never
   a corrupted payload.
@@ -816,13 +817,13 @@ Then open `http://proxy-host:8094/dashboard`. Four layouts share the page:
 - **Settings**: every setting the proxy resolved, from its listeners, agent authentication, and TLS to its limits and
   gRPC settings, with a token, a password, or a PEM shown only as set or not set.
 
-List your other screens, such as each agent's dashboard, Prometheus, and Grafana, in `proxy.dashboard.screens`, in a
-config file, and the proxy serves one page that holds them all beside its own dashboard, `/screens` on the same port,
-in One, Split, or All layouts; the port's root, `http://proxy-host:8094/`, then leads to it. See
+List your other screens, such as each agent's direct dashboard, Prometheus, and Grafana, in `proxy.dashboard.screens`,
+in a config file, and the proxy serves one page that holds them all beside its dashboard, `/screens` on the same
+port, in One, Split, or All layouts; the port's root, `http://proxy-host:8094/`, then leads to it. See
 [The Screens Page](https://prometheus-proxy.com/web-dashboard/#screens).
 
 Every layout names agents the same way, so they can be read against each other, and with agent authentication on,
-the identity each agent connected as. It runs on its own port — not the admin port — so it can be firewalled without
+the identity each agent connected as. It runs on a separate port — not the admin port — so it can be firewalled without
 cutting off Kubernetes health probes, and it loads no CDN assets, so it works in airgapped deployments. It has **no
 TLS, and no authentication until you set a password**: keep the port internal. Anyone who can reach it can scrape a
 path and read the start of what it returns; `proxy.dashboard.scrapeNowEnabled = false` removes the button.
@@ -839,7 +840,7 @@ host name by default, which leaves it open to DNS rebinding (a page pointing its
 dashboard's address); list the names you reach it by in `proxy.dashboard.allowedHosts` to close that. Any page can
 show it in a frame by default, so a portal can embed it, and so can another site's page, to steer a viewer's clicks;
 set `proxy.dashboard.framingEnabled = false` and every response forbids framing, or, with screens listed, allows it
-only from the dashboard's own origin (`frame-ancestors 'self'`), so its `/screens` page can still show it. See
+only from the dashboard's origin (`frame-ancestors 'self'`), so its `/screens` page can still show it. See
 [Dashboard exposure](https://prometheus-proxy.com/web-dashboard/#exposure).
 
 Accessibility: text clears the WCAG AA contrast threshold of 4.5:1 with a measured floor of 4.59:1,
@@ -850,15 +851,17 @@ loss and recovery are announced to screen readers rather than signalled by colou
 
 #### The Agent's Dashboard
 
-The agent can serve a dashboard of its own, for what the proxy's can't see: an agent that can't connect, and a path the
-proxy refused. It shows the agent's connection, with the last error from each proxy endpoint while it can't connect,
-and every path, configured or discovered, with the proxy's reason for refusing one and when it's tried again, plus each
+The agent can serve a dashboard, for what the proxy's can't see: an agent that can't connect, and a path the
+proxy refused. It shows the agent's connection, with the last error from each proxy endpoint while it can't connect, and
+every path, configured or discovered, with the proxy's reason for refusing one and when it's tried again, plus each
 path's recent scrapes as the agent saw them, a Scrape now button that fetches its target from the agent, each path's
-metric filter, the agent's discovery file, an Activity view of what happened to its connection and paths, and a
-Settings view of every setting it resolved. It is off by default, takes the same login settings as the proxy's (`agent.dashboard.password`, or
-`DASHBOARD_PASSWORD`), and listens on port 8095; the agent's Helm chart turns it on with `dashboard.enabled`, and every
-demo turns it on for its agents, all but the nginx demo's 4.6.0 agent, which predates it, and the plain Kotlin demo's
-ovens, which listen on no port:
+metric filter, the agent's discovery file, an Activity view of what happened to its connection and paths, and a Settings
+view of every setting it resolved. A proxy with `proxy.dashboard.agentScreens` on shows it on its screens page as a
+relayed agent dashboard, through the agent's gRPC connection, with no port opened on the agent, but only while the agent
+is connected. The direct agent dashboard, on the agent's port, answers either way: it is off by default, takes the
+same login settings as the proxy's (`agent.dashboard.password`, or `DASHBOARD_PASSWORD`), and listens on port 8095; the
+agent's Helm chart turns it on with `dashboard.enabled`, and every demo turns it on for its agents, all but the nginx
+demo's 4.6.0 agent, which predates it, and the plain Kotlin demo's ovens, which listen on no port:
 
 ```bash
 java -jar prometheus-agent.jar --config agent.conf --dashboard    # or DASHBOARD_ENABLED=true / agent.dashboard.enabled
@@ -1035,7 +1038,7 @@ trusted networks); the token complements, but does not replace, those controls. 
 
 A single shared `agentToken` authenticates agents but does not distinguish between them: any agent holding the token can
 register **any** path, including one already served by another agent. To scope agents, define named identities under
-`proxy.auth`, each with its own token and a list of allowed path glob patterns:
+`proxy.auth`, each with a separate token and a list of allowed path glob patterns:
 
 ```hocon
 proxy {
@@ -1074,7 +1077,7 @@ identities incrementally:
 
 1. Add a `proxy.auth` entry per agent while leaving `proxy.agentToken` in place — existing agents keep connecting with the
    shared token.
-2. Move each agent onto its own identity token one at a time.
+2. Move each agent from the shared token to the identity token step 1 gave it, one at a time.
 3. Once every agent presents an identity token, remove `proxy.agentToken` to close the shared allow-all path.
 
 ### Auth Header Forwarding
@@ -1102,7 +1105,7 @@ The proxy logs a warning on the first request that includes an `Authorization` h
 ### Scrape Port Access
 
 The scrape port (default `8080`, listening on `0.0.0.0`) has no authentication. Anyone who can reach it can have the
-agents scrape their targets, with the request's own query string and `Authorization` header passed through, and, with
+agents scrape their targets, with the request's query string and `Authorization` header passed through, and, with
 service discovery on, list every path with its agents' names and hosts. With an exporter that takes its target as a
 query parameter, such as blackbox_exporter's `/probe?target=…`, that reaches any host the exporter can. Bind
 `proxy.http.host` to a private address and firewall the port so only Prometheus reaches it; see

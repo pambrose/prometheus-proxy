@@ -1,12 +1,12 @@
 # Network Demo
 
-A self-contained demo of what the network between the agents and the proxies does to Prometheus Proxy, and how the
-proxy and agents cope. It runs a proxy and its standby, each with its web dashboard, two agents behind a simulated
-firewall, each with a dashboard of its own, a simulated WAN between them
-([Toxiproxy](https://github.com/Shopify/toxiproxy)), a set of simulated services, and Prometheus, Grafana, and Zipkin,
-all on one laptop. It shows a far link, a thin one and filtering at the agent, a proxy that goes away, a link that dies
-silently, a flaky link followed in Zipkin, and the whole WAN going down and coming back, each seen from both ends: on
-the proxies' dashboards and on the agents' own.
+A self-contained demo of what the network between the agents and the proxies does to Prometheus Proxy, and how the proxy
+and agents cope. It runs a proxy and its standby, each with its web dashboard, two agents behind a simulated firewall,
+each with a direct agent dashboard, a simulated WAN between them ([Toxiproxy](https://github.com/Shopify/toxiproxy)), a
+set of simulated services, and Prometheus, Grafana, and Zipkin, all on one laptop. It shows a far link, a thin one and
+filtering at the agent, a proxy that goes away, a link that dies silently, a flaky link followed in Zipkin, and the
+whole WAN going down and coming back, each seen from both ends: on the proxies' dashboards and on the agents' direct
+dashboards.
 
 It follows the [basics demo](../basics), which shows the dashboard, Grafana, and the proxy's features: start with
 that one. This one keeps the same pieces and changes only the link through the firewall, the thing the product
@@ -38,8 +38,8 @@ links, so the dashboards' "via" line names the link it connected through.
 On macOS or Linux, the demo needs [Docker](https://docs.docker.com/get-started/get-docker/) with Compose v2, `git`, GNU
 `make`, and `curl`. Where GNU make is installed as `gmake`, type `gmake` wherever these instructions say `make`.
 
-Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
-its targets:
+Clone the repository at the latest release, then run the demo's commands from its directory, where `make help` lists its
+targets:
 
 ```bash
 git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
@@ -52,22 +52,23 @@ make down    # stops it and removes its containers and network
 The first `make up` pulls the proxy, agent, Prometheus, Grafana, Zipkin, Toxiproxy, and Python images, which takes a few
 minutes. After that it starts in under a minute, even without a network connection.
 
-Then open the standby proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that
-holds every screen in the demo, each in a tab of its own: both proxies' dashboards, each agent's, Prometheus, Grafana,
-and Zipkin. The standby serves it, since part 4 stops the primary and no part of the tour stops the standby
-(`./demo.sh proxy-down proxy-standby` takes the page down with it). An agent also gets a tab marked with a signal, its
-dashboard shown through the standby, once it connects to the standby, as part 4's failover has it do (`agentScreens`
-in `config/proxy.conf`). `make open` opens it, and the guided tour's links open in it: <http://localhost:8195/>
+Then open the standby proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds
+every screen in the demo, each in a separate tab: both proxies' dashboards, each agent's direct agent dashboard, which
+the agent serves on a separate port, Prometheus, Grafana, and Zipkin. The standby serves it, since part 4 stops the
+primary and no part of the tour stops the standby (`./demo.sh proxy-down proxy-standby` takes the page down with it). An
+agent also gets a relayed agent dashboard, a tab marked with a signal, which the standby shows through the agent's
+connection once the agent connects to it, as part 4's failover has it do (`agentScreens` in `config/proxy.conf`). `make
+open` opens it, and the guided tour's links open in it: <http://localhost:8195/>
 
-Each screen also has an address of its own, which the table gives with the variable that moves its port:
+Each screen also has a separate address, which the table gives with the variable that moves its port:
 
 | What | URL | Port variable |
 |---|---|---|
 | The screens page, every screen in one tab | <http://localhost:8195/> | `NETWORK_DEMO_STANDBY_DASHBOARD_PORT` |
 | Proxy dashboard | <http://localhost:8194/dashboard> | `NETWORK_DEMO_DASHBOARD_PORT` |
 | Standby proxy's dashboard | <http://localhost:8195/dashboard> | `NETWORK_DEMO_STANDBY_DASHBOARD_PORT` |
-| agent-hq's dashboard | <http://localhost:8196/dashboard> | `NETWORK_DEMO_HQ_DASHBOARD_PORT` |
-| agent-branch's dashboard | <http://localhost:8197/dashboard> (its connection at `/connection`, its history at `/activity`) | `NETWORK_DEMO_BRANCH_DASHBOARD_PORT` |
+| agent-hq's direct dashboard | <http://localhost:8196/dashboard> | `NETWORK_DEMO_HQ_DASHBOARD_PORT` |
+| agent-branch's direct dashboard | <http://localhost:8197/dashboard> (its connection at `/connection`, its history at `/activity`) | `NETWORK_DEMO_BRANCH_DASHBOARD_PORT` |
 | Grafana (no sign-in needed; admin / admin to edit) | <http://localhost:3100> | `NETWORK_DEMO_GRAFANA_PORT` |
 | Prometheus | <http://localhost:9190> (alerts at `/alerts`) | `NETWORK_DEMO_PROMETHEUS_PORT` |
 | The proxy's service discovery | <http://localhost:8180/discovery> | `NETWORK_DEMO_PROXY_PORT` |
@@ -86,14 +87,14 @@ password, so this setup is for a laptop, not for anything shared.
 | Service | Role |
 |---|---|
 | `proxy` | The proxy, outside the firewall. Its dashboard is on; service discovery tells Prometheus about every path the agents connected to it register. |
-| `proxy-standby` | The standby: the same config, with its own dashboard. Each agent lists its link to the standby second, so the standby serves nothing until an agent can't connect to the primary. |
-| `wan` | Toxiproxy, the WAN between the firewall and the proxies: four links, one per agent per proxy, each reached by its own name. `demo.sh` degrades them with Toxiproxy's toxics, and takes them down and up. |
-| `agent-hq` | The agent at headquarters. It scrapes the orders and payments services and its own metrics. The scenarios that degrade one agent's links leave its links alone unless they're given its name, so it is the steady reference. Its [dashboard](https://prometheus-proxy.com/agent-dashboard/) is on, on port 8196. |
-| `agent-branch` | The agent at a branch office. It scrapes the inventory service, whose payload is about 496,000 characters (about 56 KB gzipped, so the agent sends it in chunks), the shipping service, and its own metrics. Its dashboard is on, on port 8197, and shows the agent's side of each scenario: its connection, each proxy endpoint's last error, and what has happened, newest first. |
+| `proxy-standby` | The standby: the same config, with a separate dashboard. Each agent lists its link to the standby second, so the standby serves nothing until an agent can't connect to the primary. |
+| `wan` | Toxiproxy, the WAN between the firewall and the proxies: four links, one per agent per proxy, each reached by a separate name. `demo.sh` degrades them with Toxiproxy's toxics, and takes them down and up. |
+| `agent-hq` | The agent at headquarters. It scrapes the orders and payments services and its own metrics. The scenarios that degrade one agent's links leave its links alone unless they're given its name, so it is the steady reference. Its [direct dashboard](https://prometheus-proxy.com/agent-dashboard/) is on, on port 8196. |
+| `agent-branch` | The agent at a branch office. It scrapes the inventory service, whose payload is about 496,000 characters (about 56 KB gzipped, so the agent sends it in chunks), the shipping service, and its own metrics. Its direct dashboard is on, on port 8197, and shows the agent's side of each scenario: its connection, each proxy endpoint's last error, and what has happened, newest first. |
 | `network-app` | The simulated services (`app/network_app.py`). Traffic follows a 5-minute "day", so the graphs move. |
 | `prometheus` | Scrapes every agent's paths through whichever proxy advertises them, every 5s with a 4s timeout, and both proxies' own metrics directly, from this side of the WAN. It loads the demo's fast alerts (`prometheus/network-alerts.yml`). |
 | `grafana` | Opens on the **Prometheus Proxy Network Demo** dashboard. |
-| `zipkin` | Every proxy and agent reports a span for each gRPC call between them but heartbeats and the stream of path notices, and each scrape's spans, under its own name. |
+| `zipkin` | Every proxy and agent reports a span for each gRPC call between them but heartbeats and the stream of path notices, and each scrape's spans, under its name. |
 
 ## What This Demo Shows
 
@@ -127,7 +128,7 @@ These are the basics demo's proxy and agents, now with a simulated WAN between t
   **via hq-to-proxy:50051 (1 of 2)**, its link to the primary, the first of its two endpoints. agent-branch is **via
   branch-to-proxy:50053 (1 of 2)**. The standby's dashboard, the page's first tab,
   <http://localhost:8195/screens#proxy>, has no agents.
-- Open agent-branch's own dashboard, <http://localhost:8195/screens#agent-branch>. Each agent serves one, from behind
+- Open agent-branch's direct dashboard, <http://localhost:8195/screens#agent-branch>. Each agent serves one, from behind
   the firewall, showing what only the agent can see. Its three paths are registered, each with a green light and its
   last scrapes under its URL. On its **Connection** tab it's connected through branch-to-proxy:50053, and **Proxy
   endpoints** lists its two links in failover order, the one in use tagged **in use**. agent-hq's is at
@@ -157,14 +158,14 @@ These are the basics demo's proxy and agents, now with a simulated WAN between t
 ```
 
 - The inventory payload is about 56 KB gzipped, which takes 7 seconds on this link, and Prometheus gives up at 4.
-- Every path shares the link, so it backs up behind the inventory: within about 15 seconds the shipping service and
-  the agent's own metrics fail too, and at about 30 seconds **NetworkTargetDown** fires for all three. agent-hq, on
-  its own links, is untouched.
+- Every path shares the link, so it backs up behind the inventory: within about 15 seconds the shipping service and the
+  agent's own metrics fail too, and at about 30 seconds **NetworkTargetDown** fires for all three. agent-hq, on separate
+  links, is untouched.
 - agent-branch stays connected the whole time. Its answers keep arriving, too late for Prometheus, and each one tells
   the proxy the agent is alive, so on the proxy's dashboard its **idle** time stays near zero and nothing is evicted:
   a saturated link is slow, not dead. Part 5 shows a link that is.
-- agent-branch's own dashboard shows the other side: every path's last scrape is a success, fetched from its target in
-  a fraction of a second. The targets are fine; the time goes on the link.
+- agent-branch's direct dashboard shows the other side: every path's last scrape is a success, fetched from its target
+  in a fraction of a second. The targets are fine; the time goes on the link.
 
 ```bash
 ./demo.sh filter          # restarts agent-branch with a filter that drops the inventory's price list
@@ -178,7 +179,7 @@ These are the basics demo's proxy and agents, now with a simulated WAN between t
   What never crosses the WAN costs nothing to send, store, or query.
 - The restarted agent connects at once. Its old connection stays on the proxy dashboard's agent list, with no paths,
   for about 20 seconds more: what it had queued has to drain through the thin link before its close gets through.
-- agent-branch's own dashboard reconnects to the restarted agent by itself. The inventory path's page,
+- agent-branch's direct dashboard reconnects to the restarted agent by itself. The inventory path's page,
   <http://localhost:8195/screens#agent-branch/paths/inventory_metrics>, shows the filter's rules and how many lines and
   bytes it has dropped, and its **Recent scrapes** give each body's size before and after the filter.
 
@@ -203,9 +204,9 @@ got connecting to each.
 ```
 
 - The primary's connections close, so both agents know at once. Within about 4 seconds they're on the standby: its
-  dashboard, <http://localhost:8195/screens#proxy>, shows each one **via hq-to-standby:50052 (2 of 2)** or
-  **via branch-to-standby:50054 (2 of 2)**, marked **failed over**. Nobody touched the agents. The screens page gains a
-  tab for each, marked with a signal, its dashboard shown through the standby, beside the agent's own.
+  dashboard, <http://localhost:8195/screens#proxy>, shows each one **via hq-to-standby:50052 (2 of 2)** or **via
+  branch-to-standby:50054 (2 of 2)**, marked **failed over**. Nobody touched the agents. The screens page gains each
+  one's relayed dashboard, a tab marked with a signal, shown through the standby, beside the agent's direct dashboard.
 - Grafana: within about 15 seconds every service is up again on **Target health**, scraped through the standby, and
   **Connected agents, by proxy** has moved to the standby. Only `prometheus-proxy`, the primary's own metrics, stays
   red, and **NetworkTargetDown** fires for it alone. **Agents off their primary** shows each agent at 1, the second
@@ -216,8 +217,8 @@ got connecting to each.
   branch-to-proxy:50053 keeps the error its connect got: a proxy that's down shows there, not only in the agent's log.
 - Its **Activity** view, <http://localhost:8195/screens#agent-branch/activity>, lists what the agent went through,
   newest first: **disconnected**, **connect failed** on branch-to-proxy:50053, **failed over** from it to
-  branch-to-standby:50054, **connected**, and **registered**, one line for its three paths. agent-hq's dashboard,
-  <http://localhost:8195/screens#agent-hq/activity>, shows the same for its own links.
+  branch-to-standby:50054, **connected**, and **registered**, one line for its three paths. agent-hq's direct dashboard,
+  <http://localhost:8195/screens#agent-hq/activity>, shows the same for its links.
 
 ```bash
 ./demo.sh proxy-up        # the primary returns; the agents stay on the standby
@@ -286,7 +287,7 @@ hears, the other what the agent tries.
   stays on branch-to-proxy:50053 with no **failed over** tag. Its Activity view shows each drop as **disconnected**,
   then **connected** and **registered**.
 - Every proxy and agent reports a span to Zipkin for each gRPC call between them but heartbeats and the stream of path
-  notices, under its own service name. In Zipkin, the search is `serviceName` = `agent-branch` and `spanName` =
+  notices, under its service name. In Zipkin, the search is `serviceName` = `agent-branch` and `spanName` =
   `proxyservice/connectagent`. Open
   <http://localhost:8195/screens#zipkin/zipkin/?serviceName=agent-branch&spanName=proxyservice%2Fconnectagent>, which
   fills that search in, and click **Run Query**. Each reconnect is a `connectagent` trace, then `registeragent` and a
@@ -295,8 +296,8 @@ hears, the other what the agent tries.
   it.
 - A connection's scrape streams (`readrequestsfromproxy`, `writeresponsestoproxy`, `writechunkedresponsestoproxy`) are
   traced too, and appear as the connection closes, each about 15 seconds long: as long as the connection lasted.
-- Each scrape is a trace of its own: the proxy's `scrape` span, a `forward` span for the agent it went to, and under
-  that agent-branch's `fetch` of the target, which joins the trace the proxy sent with the request. Open
+- Each scrape is a separate trace: the proxy's `scrape` span, a `forward` span for the agent it went to, and under that
+  agent-branch's `fetch` of the target, which joins the trace the proxy sent with the request. Open
   <http://localhost:8195/screens#zipkin/zipkin/?serviceName=agent-branch&spanName=fetch> and click **Run Query**. A
   failed scrape's spans are red: the one in flight as a connection drops ends its `forward` span as
   `agent_disconnected`.
@@ -314,12 +315,12 @@ hears, the other what the agent tries.
 - Both agents leave both proxies' dashboards at once, and retry every 3 seconds, alternating between their two links.
 - Their paths leave the proxies' `/discovery`, so within about 15 seconds their targets vanish from Prometheus rather
   than staying red: on **Target health** their rows go red for a scrape or two, then stop.
-- Prometheus scrapes the proxies directly, on its own side of the WAN, so it still sees them. The **Agents** stat reads
-  0, and at about 20 seconds **NetworkNoAgentsConnected** fires, built on the proxies' `proxy_agent_map_size`.
-- The proxies can't show an agent that can't reach them, but its own dashboard can. agent-branch's Connection view
+- Prometheus scrapes the proxies directly, on its side of the WAN, so it still sees them. The **Agents** stat reads 0,
+  and at about 20 seconds **NetworkNoAgentsConnected** fires, built on the proxies' `proxy_agent_map_size`.
+- The proxies can't show an agent that can't reach them, but its direct dashboard can. agent-branch's Connection view
   reads **failing**, and the endpoint it's trying alternates between its two links, each with the error from its last
-  connect. Its Activity view records **disconnected**, then **connect failed** once for each link, since a repeat of
-  the same failure isn't listed again, and **failed over**, which repeats with each pass back through its link to the
+  connect. Its Activity view records **disconnected**, then **connect failed** once for each link, since a repeat of the
+  same failure isn't listed again, and **failed over**, which repeats with each pass back through its link to the
   primary, counted on one line rather than listed each time.
 
 ```bash
@@ -347,10 +348,10 @@ them:
   port
 - [Kubernetes demo](../kubernetes): the Helm charts on two kind clusters, with Kubernetes doing the operating and the
   target cluster exposing nothing
-- [Ktor demo](../ktor): a coffee shop, a Ktor app that runs the agent in its own JVM through the Ktor plugin
+- [Ktor demo](../ktor): a coffee shop, a Ktor app that runs the agent in its JVM through the Ktor plugin
 - [Spring Boot demo](../spring-boot): a roastery, a Spring Boot app in Java whose agent the starter starts from
   properties
-- [Plain Kotlin demo](../plain-kotlin): a bakery's ovens, workers with no framework or HTTP server, each reading its own
+- [Plain Kotlin demo](../plain-kotlin): a bakery's ovens, workers with no framework or HTTP server, each reading its
   metrics in-process
 
 ## Scenario Reference
@@ -381,7 +382,7 @@ The optional `[agent]` is `agent-branch` (the default) or `agent-hq`.
 | `docker/compose.yml` | The services, their ports, the WAN's network aliases, and their images |
 | `config/toxiproxy.json` | The WAN's four links: each one's name, the port it listens on, and the proxy it reaches |
 | `config/proxy.conf` | The dashboard, service discovery, a shared agent token, tracing, and a 30-second eviction limit, so part 5 fits a demo |
-| `config/proxy-standby.conf` | The standby: `proxy.conf`, with its own scrape address for service discovery, its own Zipkin service name, and the screens its screens page shows: the primary's dashboard, each agent's, Prometheus, Grafana, and Zipkin |
+| `config/proxy-standby.conf` | The standby: `proxy.conf`, with its scrape address for service discovery, its Zipkin service name, and the screens its screens page shows: the primary's dashboard, each agent's, Prometheus, Grafana, and Zipkin |
 | `config/agent-hq.conf`, `config/agent-branch.conf` | Each agent's two links in order, its token, its dashboard and the port it listens on, tracing, paths and their labels (the `job` Prometheus uses), and a 3-second scrape timeout |
 | `config/agent-branch-filtered.conf` | `agent-branch.conf`, dashboard included, plus the filter that drops the inventory's price list, for part 3 |
 | `prometheus/prometheus.yml` | One HTTP service discovery job against both proxies, and one job for each proxy's own metrics |
@@ -394,9 +395,9 @@ The optional `[agent]` is `agent-branch` (the default) or `agent-hq`.
 
 The toxics behind each scenario: `far` is a `latency` toxic on both streams of both of the agent's links; `thin` a
 `bandwidth` toxic toward the proxies on both; `cut` a `timeout` toxic (with no timeout, so it never closes) on both
-streams of the link to the primary, plus a `slow_close` toxic on each, so the agent's own close doesn't cross either;
-and `flaky` a `limit_data` toxic toward the proxy on the link to the primary. Toxiproxy's `reset_peer` toxic doesn't
-suit `flaky`: it holds a connection's data until it resets it, so an agent could never register through it.
+streams of the link to the primary, plus a `slow_close` toxic on each, so the agent's close doesn't cross either; and
+`flaky` a `limit_data` toxic toward the proxy on the link to the primary. Toxiproxy's `reset_peer` toxic doesn't suit
+`flaky`: it holds a connection's data until it resets it, so an agent could never register through it.
 
 From the repository root, `make check-rules` validates the Prometheus config and rules with promtool, and
 `ConfigFileKeysTest` checks every key in `config/*.conf` against `config/config.conf`, and that each file loads as the
@@ -426,8 +427,8 @@ running demo resets the links: every link up, with no toxics, and any the WAN la
 - **The primary's tab is red during part 4**: that's the point; the standby's tab and agent-branch's Connection view
   keep working, side by side at <http://localhost:8195/screens#agent-branch/connection+proxy>.
 - **agent-branch's Activity view is empty, or starts over**: `filter` and `unfilter` restart agent-branch, and an agent
-  keeps its activity in memory only. Its dashboard reconnects to the restarted agent on its own.
+  keeps its activity in memory only. Its direct dashboard reconnects to the restarted agent on its own.
 - The proxies log warnings at startup that the dashboard has no authentication, and that the agents' token crosses
-  without TLS; the agents, that their dashboard listens on every interface without a login, and that their token
+  without TLS; the agents, that their direct dashboard listens on every interface without a login, and that their token
   crosses without TLS; and Toxiproxy, that its API is unauthenticated. All are expected here, and are why every port
   binds to `127.0.0.1` and the WAN's API is published nowhere.

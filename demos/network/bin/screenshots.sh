@@ -48,7 +48,7 @@ SKIP_PATHLESS_ROWS=1
 GRAFANA_DASHBOARD="grafana/d/prometheus-proxy-network-demo?orgId=1&kiosk&to=now&theme={theme}&from=now-"
 
 # Undoes every scenario, whatever state a failure left the demo in: heal brings back every link and proxy and removes
-# every toxic, and unfilter restarts agent-branch on its own config.
+# every toxic, and unfilter restarts agent-branch on its usual config.
 restore() {
   "$DEMO" heal >/dev/null 2>&1 || true
   "$DEMO" unfilter >/dev/null 2>&1 || true

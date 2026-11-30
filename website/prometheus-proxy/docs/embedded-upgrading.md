@@ -12,16 +12,16 @@ your app's agent connects to, and the standalone agents beside it, see
 
 ## Upgrading from 4.7.0
 
-- The agent shows its [dashboard](agent-dashboard.md#showing-it-on-the-proxy) on any proxy with
-  `proxy.dashboard.agentScreens` on, through its connection, whether or not the app turns the dashboard on: its paths,
-  target URLs, scrapes, and activity, to everyone who can sign in to that proxy's dashboard. To keep the app's agent
-  off every proxy, call `setting("dashboard.showOnProxy", false)`, or set the Ktor plugin's or the Spring Boot
-  starter's `settings.dashboard.showOnProxy` to `false`. Unless you do, an agent with its dashboard off now keeps its
-  activity feed in memory, within `dashboard.activityLogSize`, and refuses to start with a
+- The agent's relayed [dashboard](agent-dashboard.md#showing-it-on-the-proxy) shows on any proxy with
+  `proxy.dashboard.agentScreens` on, through the agent's connection, whether or not the app turns its direct dashboard
+  on: its paths, target URLs, scrapes, and activity, to everyone who can sign in to that proxy's dashboard. To keep the
+  app's agent off every proxy, call `setting("dashboard.showOnProxy", false)`, or set the Ktor plugin's or the Spring
+  Boot starter's `settings.dashboard.showOnProxy` to `false`. Unless you do, an agent with its direct dashboard off now
+  keeps its activity feed in memory, within `dashboard.activityLogSize`, and refuses to start with a
   `dashboard.refreshIntervalSecs`, `dashboard.pathHistorySize`, or `dashboard.activityLogSize` that isn't positive;
-  4.7.0 checked only the last two, and only with the dashboard on.
-- The agent's [dashboard](agent-dashboard.md), when it's on, allows framing by default, so any page can show it in a
-  frame, such as a portal's. 4.7.0 refused framing on every dashboard response. To keep refusing it, call
+  4.7.0 checked only the last two, and only with the direct dashboard on.
+- The agent's direct [dashboard](agent-dashboard.md), when it's on, allows framing by default, so any page can show it
+  in a frame, such as a portal's. 4.7.0 refused framing on every dashboard response. To keep refusing it, call
   `setting("dashboard.framingEnabled", false)`, or set the Ktor plugin's or the Spring Boot starter's
   `settings.dashboard.framingEnabled` to `false` (see [Exposure](dashboard-exposure.md#exposure)).
 - `shutdown()` and `close()`, and `Agent.stop()`, throw an `IllegalStateException`, with the
@@ -30,8 +30,8 @@ your app's agent connects to, and the standalone agents beside it, see
   catch it, and a catch of `RuntimeException` missed it. Kotlin code that caught `TimeoutException` there should catch
   `IllegalStateException` (see [`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)).
 - The Spring Boot starter's stop waits for the agent at most its new `prometheus-proxy.agent.stop-timeout`, 30 seconds
-  by default, then returns, with a warning, and the agent goes on stopping on a daemon thread of its own. Through 4.7.0
-  it waited the agent's own 30 seconds, then threw out of `stop()`. Set `stop-timeout` inside the window your platform
+  by default, then returns, with a warning, and the agent goes on stopping on a separate daemon thread. Through 4.7.0
+  it waited the agent's 30 seconds, then threw out of `stop()`. Set `stop-timeout` inside the window your platform
   gives the app to stop (see [Properties](spring-boot-starter.md#properties)).
 - `startIfConfigured(onFailure)` logs an exception its `onFailure` throws, and still returns `null`, as it does for the
   handlers the builder's new `onFailure` adds. Through 4.7.0 the exception escaped the call. An app that can't run
@@ -65,7 +65,7 @@ your app's agent connects to, and the standalone agents beside it, see
 ## Upgrading from 4.6.x
 
 - The agent no longer brings Logback. Through 4.6.0, `ch.qos.logback:logback-classic` came with it, at runtime
-  scope, and displaced an application's own SLF4J provider: Spring Boot failed to start an app on Log4j2, or ignored
+  scope, and displaced an application's SLF4J provider: Spring Boot failed to start an app on Log4j2, or ignored
   its Log4j2 configuration. The agent's loggers now go to your application's provider. An application that logged
   through the Logback the agent brought, with no SLF4J provider of its own, now gets SLF4J's warning that it found
   none, and no logs, so add Logback to it (see [Logging](embedded-debugging.md#logging)).
@@ -75,8 +75,8 @@ your app's agent connects to, and the standalone agents beside it, see
   on port 8095 unless `DASHBOARD_PORT` names another, or serves its metrics at that path, and a value it can't parse,
   such as an empty `DASHBOARD_PORT`, or a dashboard port that's taken, fails its start.
 - An agent started with `startAsyncAgent()` or `EmbeddedAgentConfig` registers no JVM shutdown hook. Through 4.6.0 it
-  did, and on SIGTERM it stopped at the same time as your application's own hooks, in no set order. Stop it with
-  `shutdown()` or `close()` where your application stops its own services (see
+  did, and on SIGTERM it stopped at the same time as your application's hooks, in no set order. Stop it with
+  `shutdown()` or `close()` where your application stops its services (see
   [`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)); one that's never stopped ends with the JVM, without draining the scrapes
   in flight.
 - An agent started with `startAsyncAgent()` or `EmbeddedAgentConfig` runs on a daemon thread, so it no longer keeps the
@@ -103,11 +103,11 @@ your app's agent connects to, and the standalone agents beside it, see
 - The library jar no longer carries a `logback.xml`. Through 4.4.2 it did, and Logback, and Spring Boot ahead of
   your `logback-spring.xml`, took it for your application's configuration. An application with no Logback
   configuration of its own now gets Logback's default, which logs everything at DEBUG, so add one (see
-  [Logging](embedded-debugging.md#logging)); one whose own configuration was being replaced gets it back.
+  [Logging](embedded-debugging.md#logging)); one whose configuration was being replaced gets it back.
 - Maven builds now get Jackson 2.23.0 and netty-tcnative 2.0.86.Final, natives included, through the agent, where
   they got Jackson 2.12.7 and the 2.0.84.Final natives. A Jackson your build declares itself still wins.
 - The agent's generated gRPC classes need protobuf-java 4.36.2 or later, which Maven and Gradle builds now resolve
-  through it, where they got 3.25.9. Your own code generated by protoc 3.x keeps working on it. A build that pins
+  through it, where they got 3.25.9. Your code generated by protoc 3.x keeps working on it. A build that pins
   protobuf-java to 3.x must move the pin to 4.36.2 or later, or the agent fails when it connects, with a
   `NoClassDefFoundError` for `com.google.protobuf.RuntimeVersion`.
 

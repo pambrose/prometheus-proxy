@@ -4,7 +4,7 @@ icon: lucide/activity
 
 # Monitoring
 
-Both the proxy and agent expose their own operational metrics and admin endpoints.
+Both the proxy and agent expose operational metrics and admin endpoints.
 
 ## Enabling Metrics
 
@@ -48,10 +48,10 @@ labels, `agent.metrics.proxyPathLabels`, are the path's labels in the proxy's
 checked as a `pathConfigs` entry is: one another path also names, or that has a character the proxy refuses, stops the
 agent at startup.
 
-Give each agent a path of its own, as each is a job of its own. Agents that share a config file, such as replicas or
+Give each agent a separate path, as each is a separate job. Agents that share a config file, such as replicas or
 the agents of a [consolidated](advanced.md#consolidated-mode) path, would otherwise name the same one, and the proxy
 would serve one agent there, or, consolidated, one job for them all. Set each one's path with `METRICS_PROXY_PATH` or
-`--metrics_proxy_path`, or build it in the shared file from an environment variable each agent has its own value of,
+`--metrics_proxy_path`, or build it in the shared file from an environment variable whose value differs per agent,
 such as the host name a container gets: `proxyPath = ${HOSTNAME}_agent_metrics`.
 
 Then add the scrape jobs to your `prometheus.yml`:
@@ -60,8 +60,8 @@ Then add the scrape jobs to your `prometheus.yml`:
 --8<-- "PrometheusConfigs.txt:metrics-scrape-config"
 ```
 
-Before 4.7.0, an agent served them only on its metrics port, so it scraped its own port through a path of its own.
-That still works, and suits an agent whose port is on for a reason of its own
+Before 4.7.0, an agent served them only on its metrics port, so it scraped that port through a separate path.
+That still works, and suits an agent whose port is on for another reason
 (see [Port or Proxy Path](#port-or-proxy-path)):
 
 ```hocon
@@ -76,7 +76,7 @@ agent {
 
 An [embedded agent](embedded-agent.md) sets the path with its builder's `agentMetricsAt(path)`, or with the
 `metrics-proxy-path` property of the [Spring Boot Starter](spring-boot-starter.md) or the
-[Ktor Plugin](ktor-plugin.md). It serves its own `agent_*` series there, and leaves the JVM's metrics to the app's own
+[Ktor Plugin](ktor-plugin.md). It serves its `agent_*` series there, and leaves the JVM's metrics to the app's
 path (see [Agent's Metrics](embedded-agent.md#the-agents-own-metrics)).
 
 ### Port or Proxy Path
@@ -89,13 +89,13 @@ An agent serves its metrics on its metrics port, at its proxy path, or both:
 | Read                     | At `http://agent-host:8083/metrics`, by whatever can reach the agent's host                    | Through the proxy, as the agent's targets are, while the agent is connected                 |
 | Opens a port             | Yes                                                                                            | No                                                                                          |
 | A standalone agent's     | Its `agent_*` metrics, and the [JVM metrics](#jvm-metrics) its `agent.metrics` settings turn on | The same                                                                                    |
-| An embedded agent's      | Everything in its JVM's default registry, the app's metrics too, when they're kept there       | Its own `agent_*` series alone: the app's path carries the JVM's                            |
+| An embedded agent's      | Everything in its JVM's default registry, the app's metrics too, when they're kept there       | Its `agent_*` series alone: the app's path carries the JVM's                                |
 
 Prometheus, outside the firewall, can read only the proxy path, so an agent that serves its metrics only to it needs no
 port, as the [Plain Kotlin Demo](plain-kotlin-demo.md#its-metrics-and-its-agents)'s agents do. The port is for
 something inside the firewall:
 
-- **A scraper on the agent's own network,** such as a Prometheus, Grafana Alloy, or an OpenTelemetry Collector there,
+- **A scraper on the agent's network,** such as a Prometheus, Grafana Alloy, or an OpenTelemetry Collector there,
   which reads the agent whether or not it reaches the proxy.
 - **An agent that can't reach the proxy.** What the proxy serves of an agent stops when the agent's link does: an
   agent that never connects, for a wrong endpoint, token, or certificate, one whose registration fails, and every agent
@@ -134,7 +134,7 @@ Since 4.3.0, three more groups are available, also off by default:
 - `nativeMemoryExportsEnabled` adds `jvm_native_memory_reserved_bytes` and `jvm_native_memory_committed_bytes`, by
   `pool`. It reads the JVM's Native Memory Tracking, which is off unless the JVM starts with
   `-XX:NativeMemoryTracking=summary` (for the Docker images, set `JAVA_TOOL_OPTIONS=-XX:NativeMemoryTracking=summary`).
-  Without it the flag exports nothing, and tracking adds some overhead of its own.
+  Without it the flag exports nothing, and tracking adds some overhead.
 
 ## Proxy Metrics
 
@@ -217,13 +217,13 @@ timeout, counts in `proxy_late_scrape_results_total`. The scrape itself was alre
     `timed_out` means the proxy gave up waiting on the agent; `upstream_timed_out` means the agent
     answered promptly to report that the *target* was slow. Since `agent.scrapeTimeoutSecs` (15s)
     is well under the proxy's `scrapeRequestTimeoutSecs` (90s), `upstream_timed_out` is the one you
-    will usually see for a slow endpoint. The agent also stops at Prometheus's own `scrape_timeout` when that is
+    will usually see for a slow endpoint. The agent also stops at Prometheus's `scrape_timeout` when that is
     shorter.
 
-    Likewise `content_too_large` is the agent's `maxContentLengthMBytes` limit, or the target's own 413,
+    Likewise `content_too_large` is the agent's `maxContentLengthMBytes` limit, or the target's 413,
     while `payload_too_large` is the proxy's unzip limit. Both surface as HTTP 413.
 
-    The target's own non-2xx status passes through, so each agent-side label is the agent's own condition or
+    The target's non-2xx status passes through, so each agent-side label is the agent's own condition or
     the target's same status: `path_not_found` for 404, `upstream_timed_out` for 408 or 504,
     `content_too_large` for 413, and `upstream_error` for the rest. A target the agent couldn't reach, such as
     a refused connection, is the agent's own 503 `upstream_error`; the agent's
@@ -290,14 +290,14 @@ script's right Basic Auth logs in on every request, so it isn't counted.
 | `agent_filter_bytes_saved_total`   | `launch_id`, `path` | Bytes saved before gzip by the metric filter                                                  |
 | `agent_filter_fail_open_total`     | `launch_id`, `path`, `reason` | Scrapes the filter passed through unfiltered (`non_text`, `invalid_utf8`)           |
 | `agent_dashboard_scrapes_total`    | `launch_id`         | Scrapes the proxy's dashboard asked for, which the `agent_scrape_*` metrics leave out         |
-| `agent_dashboard_logins_total`     | `launch_id`, `outcome` | The agent dashboard's logins (`success`, `failure`, `blocked`)                             |
+| `agent_dashboard_logins_total`     | `launch_id`, `outcome` | The direct agent dashboard's logins (`success`, `failure`, `blocked`)                      |
 
 The `launch_id` label identifies each agent instance: an agent gets a new one each time it starts, and each of several
-agents embedded in one JVM has its own. `unsuccessful` means the target answered with a non-2xx status or a response
-over `agent.http.maxContentLengthMBytes`; `timed_out` means the target didn't answer within the agent's scrape
+agents embedded in one JVM has a different one. `unsuccessful` means the target answered with a non-2xx status or a
+response over `agent.http.maxContentLengthMBytes`; `timed_out` means the target didn't answer within the agent's scrape
 timeout; `failure` means the fetch failed without an answer, such as a refused connection or a DNS failure;
-`invalid_path` means the proxy asked for a path the agent doesn't serve. A result counts as sent once gRPC takes it
-to send, and as `dropped` when the connection to the proxy closes first.
+`invalid_path` means the proxy asked for a path the agent doesn't serve. A result counts as sent once gRPC takes it to
+send, and as `dropped` when the connection to the proxy closes first.
 
 A connect counts as `success` once the proxy has registered the agent, as `rejected` when the proxy refuses the
 registration, and as `failure` when it can't be made or registered. `agent_disconnects_total` counts each registered
@@ -317,7 +317,7 @@ zero from the start, and discovery's and the dashboard's logins' do on an agent 
 The `agent_scrape_*` counters and latency histogram count only Prometheus's scrapes. A
 [scrape from the dashboard](web-dashboard.md#scrape-now) counts in `agent_dashboard_scrapes_total` instead, whatever
 its outcome, which the dashboard shows to whoever asked. Neither it nor a [Scrape now](agent-dashboard.md#scrape-now) on
-the agent's own dashboard counts in the `agent_filter_*` counters, and the agent's own counts in none of these.
+the agent's dashboard counts in the `agent_filter_*` counters, and the agent's Scrape now counts in none of these.
 
 The three `agent_filter_*` counters only create series for paths that have a filter configured, so
 they are absent entirely unless [metric filtering](configuration/agent.md#metric-filtering) is in
@@ -344,12 +344,12 @@ histogram does.
 | `agent_proxy_endpoint_index`                     | `launch_id`                        | The endpoint in use, by its place in `agent.proxy.endpoints`: 0 is the primary |
 | `agent_paths`                                    | `launch_id`, `source`              | Paths registered with the proxy (`static`, `discovered`)   |
 | `agent_discovery_last_success_timestamp_seconds` | `launch_id`                        | Path discovery's last successful reconcile (Unix epoch)    |
-| `agent_dashboard_sessions`                       | `launch_id`                        | The agent dashboard's open pages, with the dashboard on    |
+| `agent_dashboard_sessions`                       | `launch_id`                        | The direct agent dashboard's open pages, with it on        |
 | `agent_scrape_backlog_size`                      | `launch_id`                        | Pending scrape requests queued                             |
 | `agent_client_cache_size`                        | `launch_id`                        | Number of cached HTTP clients                              |
 
 An agent's metrics reach Prometheus through the proxy unless it scrapes the agent directly, so a disconnected agent
-can't report `agent_connected` as 0: its job's `up` goes to 0 instead. A scraper on the agent's own network can read
+can't report `agent_connected` as 0: its job's `up` goes to 0 instead. A scraper on the agent's network can read
 it from its metrics port throughout (see [Port or Proxy Path](#port-or-proxy-path)).
 
 ## Metric Flow
@@ -460,7 +460,7 @@ Key panels to monitor:
 | **Paths & Discovery** | A path the proxy keeps refusing, by cause; a discovery file that fails to read                        |
 | **Latency**           | Per-agent latency outliers point to slow targets; queue wait climbing means too few `agent.http.maxConcurrentClients` |
 | **Agent Internals**   | Growing backlog means the agent is falling behind                                                     |
-| **Dashboard**         | Wrong or blocked logins to an agent's dashboard                                                       |
+| **Dashboard**         | Wrong or blocked logins to a direct agent dashboard                                                   |
 
-Every agent panel keys on `job`, so scrape each agent in its own job, as in
+Every agent panel keys on `job`, so scrape each agent in a separate job, as in
 [Scraping Internal Metrics](#scraping-internal-metrics).

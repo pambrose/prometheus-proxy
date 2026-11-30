@@ -47,9 +47,9 @@ at_least() {
   [[ -n "$count" ]] && ((count >= $2))
 }
 
-# How many disconnects a dashboard's Activity view lists, agent-current's unless another dashboard is given, or
-# nothing. A row's event cell (ActivityTable.kt) reads disconnected: in a tag on an agent's dashboard, where it's a
-# notice, and as plain text on the proxy's. disconnects [dashboard url]
+# How many disconnects a dashboard's Activity view lists, agent-current's direct dashboard's unless another dashboard
+# is given, or nothing. A row's event cell (ActivityTable.kt) reads disconnected: in a tag on an agent's dashboard,
+# where it's a notice, and as plain text on the proxy's. disconnects [dashboard url]
 disconnects() {
   local body
   body="$(curl -fsS "${1:-$AGENT_DASHBOARD_URL}/activity" 2>/dev/null)" || return 0
@@ -117,7 +117,7 @@ step "Part 3: A shorter timeout, and a reload"
 "$DEMO" nginx-shutdown-timeout >/dev/null
 wait_until "both agents back after nginx's restart" both_connected
 before="$(disconnects)"
-[[ -n "$before" ]] || die "agent-current's dashboard doesn't answer at $AGENT_DASHBOARD_URL"
+[[ -n "$before" ]] || die "agent-current's direct dashboard doesn't answer at $AGENT_DASHBOARD_URL"
 "$DEMO" nginx-short-timeouts >/dev/null
 # Within 10 seconds the old worker closes agent-current's connection, and the agent moves to a worker under the
 # 20-second timeouts, which then cut it off about every 20 seconds: that disconnect and three cuts, so its Activity

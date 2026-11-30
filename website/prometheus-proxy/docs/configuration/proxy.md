@@ -67,7 +67,7 @@ Configure the gRPC service that agents connect to:
 | [`proxy.grpc.maxConnectionAgeSecs`](../cli-reference.md#proxy.grpc.maxConnectionAgeSecs)<br>`--max_connection_age_secs`<br>`MAX_CONNECTION_AGE_SECS`                             | INT_MAX | Seconds a connection lasts before the proxy closes it gracefully                                    |
 | [`proxy.grpc.maxConnectionAgeGraceSecs`](../cli-reference.md#proxy.grpc.maxConnectionAgeGraceSecs)<br>`--max_connection_age_grace_secs`<br>`MAX_CONNECTION_AGE_GRACE_SECS`       | INT_MAX | Seconds a connection past its age has to finish its calls                                           |
 
-A gRPC setting of `-1`, which the config file has unless you set it, leaves gRPC's own default, the one the table
+A gRPC setting of `-1`, which the config file has unless you set it, leaves gRPC's default, the one the table
 gives. `INT_MAX` means no limit.
 
 ## Agent Authentication
@@ -86,7 +86,7 @@ proxy {
 
 ## Per-Agent Identities
 
-Scope agents to specific paths with `proxy.auth`: a list of named identities, each with its own token
+Scope agents to specific paths with `proxy.auth`: a list of named identities, each with a token
 and allowed path glob patterns. The proxy resolves an agent's token to an identity and rejects any
 `registerPath` for a path that does not match the identity's patterns. An empty `paths` list allows
 all paths. A pattern loses one leading `/`, as a path does, and one with a `/` left after it fails startup. A legacy
@@ -167,7 +167,7 @@ When enabled, the following endpoints are available:
 
 ## Dashboard
 
-The proxy can serve an operational dashboard on a port of its own. It's off by default.
+The proxy can serve an operational dashboard on a separate port. It's off by default.
 
 ```hocon
 proxy {
@@ -194,14 +194,14 @@ proxy {
 | `proxy.dashboard.activityLogSize`                                                                                | 500         | Lines kept in the Activity view: agents and paths coming, going, and refused                       |
 | `proxy.dashboard.scrapeNowEnabled`                                                                               | true        | A Scrape button on each path, which scrapes it at once and shows the result                        |
 | `proxy.dashboard.maxSessions`                                                                                    | 50          | Open WebSocket sessions; more are closed                                                           |
-| `proxy.dashboard.allowedOrigins`                                                                                 | []          | Browser origins allowed besides the dashboard's own host                                           |
+| `proxy.dashboard.allowedOrigins`                                                                                 | []          | Browser origins allowed besides the dashboard's host                                               |
 | `proxy.dashboard.allowedHosts`                                                                                   | []          | Host names the dashboard answers to; empty turns the check off                                     |
 | `proxy.dashboard.trustedProxies`                                                                                 | []          | Reverse proxies, IP addresses or CIDR ranges, whose `X-Forwarded-For` gives the client's address   |
 | `proxy.dashboard.framingEnabled`                                                                                 | true        | Lets any web page show the dashboard in a frame; false refuses framing                             |
 | `proxy.dashboard.links`                                                                                          | []          | Links from each path into other tools, each `{ name = "...", url = "...", icon = "..." }`          |
 | `proxy.dashboard.screens`                                                                                        | []          | Screens `/screens` shows beside the dashboard, each `{ name = "...", url = "...", start = "..." }` |
-| `proxy.dashboard.agentScreens`                                                                                   | false       | A tab on `/screens` for each connected agent that allows it, its dashboard shown through the proxy |
-| `proxy.dashboard.agentScreensMaxMBytes`                                                                          | 96          | MiB the proxy keeps of every agent's dashboard state together, as it estimates their memory        |
+| `proxy.dashboard.agentScreens`                                                                                   | false       | A tab on `/screens` for each connected agent that allows it, its relayed agent dashboard           |
+| `proxy.dashboard.agentScreensMaxMBytes`                                                                          | 96          | MiB the proxy keeps of every relayed agent dashboard's state together, as it estimates their memory |
 
 `password` turns on a login, from the dashboard's login page or, for a script, as HTTP Basic Auth, with `username`
 (`admin` unless set). Both are settable as `DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD`, but have no command-line flags,
@@ -210,7 +210,7 @@ colon in it, or a control character in either. The dashboard serves plain HTTP, 
 [Login](../web-dashboard.md#login).
 
 Without a login, the proxy logs a warning at startup when the dashboard is enabled on all interfaces. A WebSocket from a
-browser origin other than the dashboard's own host is refused; behind a reverse proxy that rewrites the Host header,
+browser origin other than the dashboard's host is refused; behind a reverse proxy that rewrites the Host header,
 list the public origin (for example `"https://dash.example.com"`) in `allowedOrigins`. An origin listed there pins its scheme
 for its host and port, so listing `"https://dash.example.com"` refuses `http://dash.example.com`. Being a list,
 `allowedOrigins` must be set in a config file rather than with `-D`.
@@ -226,8 +226,8 @@ range, and one that isn't fails startup. Empty, the default, every client is its
 in a config file. See [Client Addresses](../dashboard-exposure.md#client-addresses).
 
 `framingEnabled` lets any web page show the dashboard in a frame, the default; `false` refuses framing on every
-response, but for the proxy's own `/screens` while `screens` lists any or `agentScreens` is on, which may then frame
-it from its own origin.
+response, but for the proxy's `/screens` while `screens` lists any or `agentScreens` is on, which may then frame
+it from the same origin.
 See [Exposure](../dashboard-exposure.md#exposure) for what framing lets another site's page do.
 
 `links` gives each row of the Paths table links into other tools, each a `name` and a `url` template whose
@@ -235,15 +235,15 @@ placeholders (`{path}`, `{agent}`, `{identity}`, and `{label.<name>}`) every row
 `{ name = "Grafana", url = "http://grafana:3000/d/proxy-targets?var-job={label.job}" }`. It too must be set in a config
 file, and a link the dashboard can't use stops the proxy at startup. See [Links](../web-dashboard.md#links).
 
-`screens` lists the screens the proxy's screens page, `/screens` on the dashboard's port, shows beside its own dashboard,
-each in a tab: agents' dashboards, Prometheus, Grafana, or any page that allows framing. Each has a `name`, the tab's
-title, whose lowercase form is its id in links into the page; a `url`, an absolute `http` or `https` URL, which a value
-from the environment can set with `${?NAME}`; and optionally a `start`, the path it opens on, appended to `url`, such as
-`/alerts`. While it lists any, the dashboard port's root leads to the page; with none, it leads to the dashboard, and
-`/screens` answers 404. It too must be set in a config file, and a list the page can't use stops
-the proxy at startup, naming the screen. See [Screens Page](../screens-page.md#screens).
+`screens` lists the screens the proxy's screens page, `/screens` on the dashboard's port, shows beside its
+dashboard, each in a tab: direct agent dashboards, Prometheus, Grafana, or any page that allows framing. Each has a
+`name`, the tab's title, whose lowercase form is its id in links into the page; a `url`, an absolute `http` or `https`
+URL, which a value from the environment can set with `${?NAME}`; and optionally a `start`, the path it opens on,
+appended to `url`, such as `/alerts`. While it lists any, the dashboard port's root leads to the page; with none, it
+leads to the dashboard, and `/screens` answers 404. It too must be set in a config file, and a list the page can't use
+stops the proxy at startup, naming the screen. See [Screens Page](../screens-page.md#screens).
 
-It runs on its own port rather than the admin port, partly because the admin port is a servlet container
+It runs on a separate port rather than the admin port, partly because the admin port is a servlet container
 that cannot host WebSockets, and partly so the dashboard can be firewalled without also cutting off the
 `/ping` and `/healthcheck` endpoints Kubernetes probes target.
 
@@ -260,7 +260,7 @@ Enable internal metrics collection:
 
 | Setting / CLI Option / Env Var                                                                               | Default   | Description                                      |
 |:-------------------------------------------------------------------------------------------------------------|:----------|:-------------------------------------------------|
-| [`proxy.metrics.enabled`](../cli-reference.md#proxy.metrics.enabled)<br>`--metrics, -e`<br>`METRICS_ENABLED` | false     | Serve the proxy's metrics on a port of their own |
+| [`proxy.metrics.enabled`](../cli-reference.md#proxy.metrics.enabled)<br>`--metrics, -e`<br>`METRICS_ENABLED` | false     | Serve the proxy's metrics on a separate port     |
 | [`proxy.metrics.port`](../cli-reference.md#proxy.metrics.port)<br>`--metrics_port, -m`<br>`METRICS_PORT`     | 8082      | Their port                                       |
 | `proxy.metrics.path`                                                                                         | "metrics" | Their path                                       |
 
@@ -338,14 +338,14 @@ proxy.internal {
 `maxZippedContentSizeMBytes` bounds a result the agent sends in chunks, as it arrives, before the proxy unzips it: one
 past it fails its scrape with a 502 (`invalid_response`). `maxUnzippedContentSizeMBytes` bounds any result once it's
 unzipped, and one the agent sent without gzip, as it does a small one: one past it fails its scrape with a 413
-(`payload_too_large`). The agent's own
+(`payload_too_large`). The agent's
 `agent.http.maxContentLengthMBytes` bounds what it takes from a target ([Troubleshooting](../troubleshooting.md#413-payload-too-large)).
 
 ## Transport Filter
 
 The transport filter detects agent disconnections immediately. Disable it when using a
 reverse proxy like nginx, on the proxy and on each of its agents, since the proxy refuses an agent
-whose setting doesn't match its own:
+whose setting doesn't match the proxy's:
 
 ```hocon
 proxy.transportFilterDisabled = true   // The proxy's config

@@ -67,8 +67,8 @@ On macOS or Linux, the demo needs [Docker](https://docs.docker.com/get-started/g
 release with everything the demo shows is on Docker Hub, it builds the proxy and agent-current's agent from the checkout
 instead, which needs a JDK 17 or later, as `make up-local` always does.
 
-Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
-its targets:
+Clone the repository at the latest release, then run the demo's commands from its directory, where `make help` lists its
+targets:
 
 ```bash
 git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
@@ -82,18 +82,19 @@ The first `make up` pulls the proxy, agent, nginx, Prometheus, and Python images
 it starts in under a minute, and runs without a network connection.
 
 Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8594/>, one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, the same dashboard through nginx, Prometheus,
-and agent-current's dashboard, marked with a signal, which the proxy shows through the agent's gRPC connection, and so
-through nginx ([agent screens](screens-page.md#agent-screens)). `make open` opens it, and the tour's links open in it.
+every screen in the demo, each in a separate tab: the proxy's dashboard, the same dashboard through nginx, Prometheus,
+and agent-current's relayed agent dashboard, marked with a signal, which the proxy shows through the agent's gRPC
+connection, and so through nginx ([relayed agent dashboards](screens-page.md#agent-screens)). `make open` opens it, and
+the tour's links open in it.
 
-Each screen also has an address of its own, which the table gives with the variable that moves its port:
+Each screen also has a separate address, which the table gives with the variable that moves its port:
 
 | What | URL | Port variable |
 |---|---|---|
 | The screens page, every screen in one tab | <http://localhost:8594/> | `NGINX_DEMO_DASHBOARD_PORT` |
 | Proxy dashboard | <http://localhost:8594/dashboard> (its history at `/activity`) | `NGINX_DEMO_DASHBOARD_PORT` |
 | The proxy dashboard, through nginx | <http://localhost:8590/dashboard> | `NGINX_DEMO_NGINX_PORT` |
-| agent-current's dashboard | <http://localhost:8595/dashboard> (its connection at `/connection`, its history at `/activity`) | `NGINX_DEMO_AGENT_DASHBOARD_PORT` |
+| agent-current's direct dashboard | <http://localhost:8595/dashboard> (its connection at `/connection`, its history at `/activity`) | `NGINX_DEMO_AGENT_DASHBOARD_PORT` |
 | Prometheus | <http://localhost:9590> | `NGINX_DEMO_PROMETHEUS_PORT` |
 | The proxy's service discovery | <http://localhost:8580/discovery> | `NGINX_DEMO_PROXY_PORT` |
 
@@ -111,7 +112,7 @@ anything shared.
 |---|---|
 | `proxy` | The proxy, outside the firewall, with its [transport filter](configuration/proxy.md#transport-filter) off, as it must be behind a reverse proxy, its dashboard and [service discovery](service-discovery.md) on, and an identity for each agent. |
 | `nginx` | The agents' entrance, TLS on port 443 with the repository's test certificate, which passes their gRPC calls to the proxy's agent port, and the dashboard's entrance, on port 8590. The scenarios swap each entrance's config and reload nginx. |
-| `agent-current` | An agent of this release, beside a web storefront. It and the proxy send a keepalive on each stream between them after 30 seconds of quiet. Its [dashboard](agent-dashboard.md) is on, on port 8595. |
+| `agent-current` | An agent of this release, beside a web storefront. It and the proxy send a keepalive on each stream between them after 30 seconds of quiet. Its [direct dashboard](agent-dashboard.md) is on, on port 8595. |
 | `agent-legacy` | An agent of release 4.6.0, beside a warehouse, from before the stream keepalives, to show what an agent without them goes through behind nginx. It has no dashboard, which came later. |
 | `nginx-app` | The simulated services, with small metrics. |
 | `prometheus` | Scrapes both agents' paths through the proxy every 5 seconds, and the proxy's own metrics directly. |
@@ -122,7 +123,7 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 
 | Part | What it shows | Why it matters |
 |---|---|---|
-| 1. [Two agents through nginx, over TLS](#two-agents-reach-the-proxy-through-nginx-over-tls) | nginx ends the agents' TLS and passes their gRPC calls on; each agent has a token of its own | The usual way to put a service behind one TLS endpoint, and what nginx needs for it |
+| 1. [Two agents through nginx, over TLS](#two-agents-reach-the-proxy-through-nginx-over-tls) | nginx ends the agents' TLS and passes their gRPC calls on; each agent has a separate token | The usual way to put a service behind one TLS endpoint, and what nginx needs for it |
 | 2. [A 4.6.0 agent cut off every minute](#nginxs-stream-timeouts-cut-off-an-agent-from-460-every-minute) | An agent without stream keepalives is cut off every minute, beside one that has them; longer timeouts fix it | What you see behind nginx with a proxy or agent from 4.6.0 or earlier, and the fix short of upgrading |
 | 3. [A shorter timeout, and a reload](#a-shorter-stream-timeout-and-a-reload-that-doesnt-reach-connected-agents) | A timeout under the 30-second keepalive cuts agents off, and a reload doesn't reach connected ones | How to set `streamKeepAliveSecs` under a load balancer's idle timeout, and make a reload apply |
 | 4. [The dashboard behind nginx](#the-dashboard-behind-nginx) | A plain `proxy_pass` breaks the dashboard's live updates, and two settings fix it | What an nginx in front of the dashboard has to pass on |
@@ -147,7 +148,7 @@ which only nginx can reach.
 nginx relays each agent's calls over connections of its own, so the proxy can't watch an agent's connection, as its
 transport filter does, and both the proxy and the agents turn the filter off. The proxy then learns an agent has gone
 when the agent's stream of scrape requests ends, and ties each agent's calls to the identity its token names, so each
-agent has a token of its own.
+agent has a separate token.
 
 ```bash
 ./demo.sh nginx-log      # the last gRPC calls nginx passed to the proxy, by agent
@@ -155,7 +156,7 @@ agent has a token of its own.
 
 An agent connects with three calls, `connectAgentWithTransportFilterDisabled`, `registerAgent`, and `registerPath` for
 each path, and then keeps its streams open, which nginx logs only when they end: six for an agent of this release, two
-of them for its dashboard on the screens page, and three for one of 4.6.0.
+of them for its relayed dashboard, and three for one of 4.6.0.
 
 nginx counts all an agent sends on a stream as one request body, and stops a body at `client_max_body_size`, 1 MB by
 default. A stream of results stays open while the agent is connected, so behind nginx's default, every agent is cut off
@@ -271,12 +272,11 @@ it to proxy.dashboard.allowedOrigins if expected`. Passing the browser's `Host` 
 `proxy_set_header Host $http_host` (`$host` drops the port), or listing the address in
 `proxy.dashboard.allowedOrigins`, puts the page live.
 
-The same entrance passes the browser's address too, with
-`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`, which the dashboard reads only from nginx: the demo
-gives nginx a fixed address, `10.85.90.10`, and lists it in `proxy.dashboard.trustedProxies`. A scrape from the Paths
-view shows in the proxy's Activity view from `10.85.90.1`, the address a browser on this machine reaches the containers
-from, not from nginx's, so each user behind nginx has a limit on wrong logins of their own; see
-[Client Addresses](dashboard-exposure.md#client-addresses).
+The same entrance passes the browser's address too, with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`,
+which the dashboard reads only from nginx: the demo gives nginx a fixed address, `10.85.90.10`, and lists it in
+`proxy.dashboard.trustedProxies`. A scrape from the Paths view shows in the proxy's Activity view from `10.85.90.1`, the
+address a browser on this machine reaches the containers from, not from nginx's, so each user behind nginx has a
+separate limit on wrong logins; see [Client Addresses](dashboard-exposure.md#client-addresses).
 
 <figure markdown="span">
   ![The dashboard through nginx beside the one reached directly, both live](images/nginx-demo/dashboard-live.webp#only-dark){ loading=lazy }
@@ -320,8 +320,8 @@ from, not from nginx's, so each user behind nginx has a limit on wrong logins of
       flaky, or missing link does
     - [Kubernetes Demo](kubernetes-demo.md): the Helm charts on two kind clusters, with Kubernetes doing the operating
       and the target cluster exposing nothing
-    - [Ktor Demo](ktor-demo.md): a coffee shop, a Ktor app that runs the agent in its own JVM through the Ktor plugin
+    - [Ktor Demo](ktor-demo.md): a coffee shop, a Ktor app that runs the agent in its JVM through the Ktor plugin
     - [Spring Boot Demo](spring-boot-demo.md): a roastery, a Spring Boot app in Java whose agent the starter starts
       from properties
     - [Plain Kotlin Demo](plain-kotlin-demo.md): a bakery's ovens, workers with no framework or HTTP server, each
-      reading its own metrics in-process
+      reading its metrics in-process

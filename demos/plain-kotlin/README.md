@@ -3,19 +3,19 @@
 A self-contained demo of Prometheus Proxy's agent embedded in a plain Kotlin program, with no framework and no HTTP
 server. A bakery's ovens are workers that take orders from a Redis queue, as a queue consumer, a scheduler, or a daemon
 does. Such a worker often has no HTTP server at all, so reading its metrics in-process is the only way to get them to
-Prometheus without opening a port. Each oven runs the agent inside its own JVM, wired in with a few lines of its `main`:
+Prometheus without opening a port. Each oven runs the agent inside its JVM, wired in with a few lines of its `main`:
 the agent reads the oven's metrics from the Prometheus Java client's registry and sends them out to a proxy, which
 Prometheus scrapes.
 
 The demo shows the oven listening on no port, its metrics in Grafana all the same, a rush that two more ovens clear,
-each a Prometheus target of its own with no change to Prometheus's config, a scale-in that stops ovens cleanly, and
+each a separate Prometheus target with no change to Prometheus's config, a scale-in that stops ovens cleanly, and
 ovens that bake with no proxy, a certificate the agent rejects, or a token the proxy refuses.
 
 The website's [Plain Kotlin Demo](https://prometheus-proxy.com/plain-kotlin-demo/) page walks through it. The agent in a
-Ktor app, with its own dashboard, TLS, and secrets from the environment, is in the [Ktor demo](../ktor), and in a Spring
-Boot app in the [Spring Boot demo](../spring-boot). A job that finishes before Prometheus's next scrape, such as a
-nightly batch, needs the [Pushgateway](https://github.com/prometheus/pushgateway), not an agent: there's nothing left to
-scrape when Prometheus comes.
+Ktor app, with a direct agent dashboard, TLS, and secrets from the environment, is in the [Ktor demo](../ktor), and in
+a Spring Boot app in the [Spring Boot demo](../spring-boot). A job that finishes before Prometheus's next scrape, such
+as a nightly batch, needs the [Pushgateway](https://github.com/prometheus/pushgateway), not an agent: there's nothing
+left to scrape when Prometheus comes.
 
 ```mermaid
 flowchart TB
@@ -53,7 +53,7 @@ On macOS or Linux, the demo needs [Docker](https://docs.docker.com/get-started/g
 release's library, from Maven Central, so it needs no JDK. Until a release with everything the demo shows is on Docker
 Hub, it builds from the checkout instead, which needs a JDK 17 or later, as `make up-local` always does.
 
-Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
+Clone the repository at the latest release, then run the demo's commands from its directory, where `make help` lists
 its targets:
 
 ```bash
@@ -68,12 +68,12 @@ The first `make up` pulls the images and builds the oven, which takes a few minu
 minute.
 
 Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds every
-screen in the demo, each in a tab of its own: the proxy's dashboard, Grafana, Prometheus, and each oven's agent's
-dashboard. The ovens serve no HTTP, so the proxy shows each agent's dashboard through the agent's connection, in a tab
-named after the agent, `oven-<host name>`, marked with a signal. `make open` opens it, and the guided tour's links open
-in it: <http://localhost:8694/>
+screen in the demo, each in a separate tab: the proxy's dashboard, Grafana, Prometheus, and each oven's agent's
+dashboard. The ovens serve no HTTP, so each is a relayed agent dashboard, which the proxy shows through the agent's
+connection, in a tab named after the agent, `oven-<host name>`, marked with a signal. `make open` opens it, and the
+guided tour's links open in it: <http://localhost:8694/>
 
-Each screen also has an address of its own, which the table gives with the variable that moves its port:
+Each screen also has a separate address, which the table gives with the variable that moves its port:
 
 | What | URL | Port variable |
 |---|---|---|
@@ -100,8 +100,8 @@ and Grafana uses its default admin password, so this setup is for a laptop, not 
 | `redis` | The order queue, a Redis list, which every oven takes from. Not published on the host; it keeps nothing on disk. |
 | `counter` | Where the customers' orders come in (`counter/counter.sh`, in the Redis image): a steady trickle onto the queue, about one and a half a second, which one oven keeps up with. `./demo.sh rush` runs a rush beside it. |
 | `proxy` | The stock proxy image, with a token the ovens' agents present, and its service discovery on. Its agent port is reachable only on the compose network; its dashboard is on. |
-| `prometheus` | One job that reads the proxy's service discovery, so each oven is a target of its own, with its agent's metrics as a job of their own, and the proxy's own metrics. |
-| `grafana` | Opens on the **Bakery** dashboard. The project's own **Prometheus Proxy** and **Prometheus Agents** dashboards (`grafana/*.json`) are linked from its top bar. |
+| `prometheus` | One job that reads the proxy's service discovery, so each oven is a separate target, with its agent's metrics as a separate job, and the proxy's own metrics. |
+| `grafana` | Opens on the **Bakery** dashboard. The project's **Prometheus Proxy** and **Prometheus Agents** dashboards (`grafana/*.json`) are linked from its top bar. |
 
 The agent's token, `demo-bakery-token`, is in `docker/compose.yml`, a public file, so this suits a laptop and nothing
 else; never reuse it.
@@ -146,7 +146,7 @@ fun main() {
 - `fromEnvironment()` reads the proxy and the token from `PROMETHEUS_PROXY` and `PROMETHEUS_AGENT_TOKEN`, which
   `docker/compose.yml` sets.
 - `source(path, registry)` serves the default registry, where the oven's `Counter`, `Gauge`, and `Histogram` are, read
-  in-process on each scrape, and `agentMetricsAt(path)` the agent's own metrics, at a path of their own.
+  in-process on each scrape, and `agentMetricsAt(path)` the agent's own metrics, at a separate path.
 - `startIfConfigured()` starts the agent where a proxy is set, and returns `null`, having logged why, where there isn't
   one or the agent can't start. `use { }` takes a `null` handle too, so the oven runs either way, and the agent stops
   when it returns.
@@ -164,8 +164,8 @@ Tour](#guided-tour).
 | Part | What it shows | Why it matters |
 |---|---|---|
 | 1. [A worker with no port at all](#1-a-worker-with-no-port-at-all) | A worker with no HTTP server and nothing listening is scraped anyway, through the agent its `main` starts | Queue consumers, schedulers, and daemons can be monitored with no port |
-| 2. [The metrics in Grafana](#2-the-metrics-in-grafana) | The worker's metrics and its agent's at paths of their own, each series served once | No duplicate series, and no metrics port for the agent |
-| 3. [A rush, and two more ovens clear it](#3-a-rush-and-two-more-ovens-clear-it) | A backlog builds, and two more workers register paths of their own and clear it | Scaling out needs no change to Prometheus |
+| 2. [The metrics in Grafana](#2-the-metrics-in-grafana) | The worker's metrics and its agent's at separate paths, each series served once | No duplicate series, and no metrics port for the agent |
+| 3. [A rush, and two more ovens clear it](#3-a-rush-and-two-more-ovens-clear-it) | A backlog builds, and two more workers register their paths and clear it | Scaling out needs no change to Prometheus |
 | 4. [Scaling in stops ovens cleanly](#4-scaling-in-stops-ovens-cleanly) | On SIGTERM, each worker finishes its order, then its agent disconnects and its paths leave discovery | Scaling in loses no work, and Prometheus stops scraping the stopped workers by itself |
 | 5. [No proxy, no outage](#5-no-proxy-no-outage) | Workers with no proxy set, a bad certificate, or a refused token keep working, and log why | Trouble with metrics never stops the work |
 
@@ -212,11 +212,12 @@ its `agent_` series and no `bakery_` series: the agent keeps its own metrics in 
 of the default registry leaves them out, so each series is served once. The **Prometheus Agents** link opens the
 project's agents dashboard, which shows the ovens' embedded agents, the `oven-agent` job, like any other.
 
-The oven serves no HTTP, so its agent's dashboard has no port of its own: the screens page shows it through the agent's
-connection, in a tab named after the agent, `oven-<host name>`. Its Paths view lists the oven's two paths, each with
-the target `in-process`, and Scrape now reads the oven's registry at once. Every agent's dashboard has the same views,
-which the Ktor demo's part 2 walks through, in
-[The Agent's Own Dashboard](https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard).
+The oven serves no HTTP, so its agent's dashboard has no port: there's no direct agent dashboard, only the
+relayed one the screens page shows, in a tab named after the agent, `oven-<host name>`.
+[Direct and Relayed Agent Dashboards](https://prometheus-proxy.com/agent-dashboard/#direct-and-relayed-agent-dashboards)
+compares the two. Its Paths view lists the oven's two paths, each with the target `in-process`, and Scrape now reads
+the oven's registry at once. Every agent's dashboard has the same views, which the Ktor demo's part 2 walks through, in
+[Relayed and Direct Agent Dashboards](https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard).
 
 ### 3. A Rush, and Two More Ovens Clear It
 
@@ -230,7 +231,7 @@ One oven bakes about two orders a second, which keeps up with the counter's one 
 In Grafana's **Waiting orders, and ovens**, the backlog climbs by about nine orders a second while the rush lasts. Left
 to one oven, it would reach nearly 500 and take about a quarter of an hour to clear. Each new oven's agent registers its
 two paths, the proxy's service discovery lists them at once, and Prometheus, which reads it every 5 seconds, scrapes
-each new oven as a target of its own, with no change to its config. **Orders baked / sec, by oven** gains a series for
+each new oven as a separate target, with no change to its config. **Orders baked / sec, by oven** gains a series for
 each, and the three clear the backlog in about two minutes. Watch the new ovens' paths join the proxy dashboard's
 Paths view beside Grafana: <http://localhost:8694/screens#proxy/paths+grafana>
 
@@ -285,7 +286,7 @@ Each oven bakes all the same. That's the tour. The other demos, in the order the
   port
 - [Kubernetes demo](../kubernetes): the Helm charts on two kind clusters, with Kubernetes doing the operating and the
   target cluster exposing nothing
-- [Ktor demo](../ktor): a coffee shop, a Ktor app that runs the agent in its own JVM through the Ktor plugin
+- [Ktor demo](../ktor): a coffee shop, a Ktor app that runs the agent in its JVM through the Ktor plugin
 - [Spring Boot demo](../spring-boot): a roastery, a Spring Boot app in Java whose agent the starter starts from
   properties
 
@@ -297,26 +298,26 @@ and frees its resources.
 | Command | Effect | How it works |
 |---|---|---|
 | `demo.sh sockets` | Shows that the oven publishes no port and listens on none, and its targets in Prometheus | `docker port` of the oven, its JVM's sockets from `/proc/1/fd` and `/proc/net` in its container, and Prometheus's targets API |
-| `demo.sh metrics` | Reads the oven's metrics, and its agent's, through the proxy, each at its own path | `curl` of the proxy's `/oven_<id>_metrics` and `/oven_<id>_agent_metrics` |
+| `demo.sh metrics` | Reads the oven's metrics, and its agent's, through the proxy, each at a separate path | `curl` of the proxy's `/oven_<id>_metrics` and `/oven_<id>_agent_metrics` |
 | `demo.sh rush` | 500 more orders, ten a second | `counter.sh rush 500`, run in the counter's container |
 | `demo.sh scale <count>` | Runs this many ovens (1 to 5) | `docker compose up --scale oven=<count>` to add ovens; `docker stop`, a SIGTERM, to stop the extra ones, whose logs it shows |
 | `demo.sh no-proxy` / `bad-cert` / `wrong-token` | Starts an oven with no proxy, a certificate that isn't one, or a token the proxy refuses, shows its log, and stops it | Starts the compose service `oven-no-proxy`, `oven-bad-cert`, or `oven-wrong-token` (profile `misconfigured`) |
 | `make tour [PART=n]` | Walks through the guided tour above, from part 1 or the one given, pausing before each step |  |
 | `make status` | The containers, the ovens and their paths, the queue, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
-| `make open` | Opens the proxy's screens page, which holds its dashboard, Grafana, Prometheus, and the ovens' agents' dashboards, in the browser |  |
+| `make open` | Opens the proxy's screens page, which holds its dashboard, Grafana, Prometheus, and the ovens' relayed agent dashboards, in the browser |  |
 
 ## How It's Put Together
 
 | File | What it sets up |
 |---|---|
-| `app/` | The oven: a Gradle project of its own, outside the repository's build, which reads the repository's version catalog (`settings.gradle.kts`). `Main.kt` is its `main`, with the agent, `Oven.kt` the oven and its menu and metrics, and `OrderQueue.kt` the Redis queue, through Jedis. With `-PlocalProxy` it builds against this checkout's library (a composite build), as `make up-local` and CI do. |
+| `app/` | The oven: a separate Gradle project, outside the repository's build, which reads the repository's version catalog (`settings.gradle.kts`). `Main.kt` is its `main`, with the agent, `Oven.kt` the oven and its menu and metrics, and `OrderQueue.kt` the Redis queue, through Jedis. With `-PlocalProxy` it builds against this checkout's library (a composite build), as `make up-local` and CI do. |
 | `app/src/main/resources/logback.xml` | The oven's logging, which is its agent's too, since the library brings neither an SLF4J provider nor a configuration (the oven's build adds Logback): INFO to the console, with gRPC's internals and Netty at WARN. A plain program has no framework to set logging up, and with no configuration Logback logs everything at DEBUG, gRPC and Netty included, which would bury the lines `startIfConfigured()` logs |
 | `app/Dockerfile` | Builds the oven's image: compiled inside Docker against the latest release (`make up`), or from the build on the host (`make up-local`), on the Temurin JRE, whose shell `demo.sh sockets` reads `/proc` with |
 | `counter/counter.sh` | The counter: the trickle of orders, and a rush |
 | `docker/compose.yml` | The services, their ports, their images, the ovens' settings, and the misconfigured ovens' |
-| `config/proxy.conf` | The proxy's dashboard, its screens page's screens and agent screens, metrics, and service discovery; its token comes from the environment |
-| `prometheus/prometheus.yml` | One job from the proxy's service discovery, with the agents' metrics as a job of their own, and the proxy's own metrics |
+| `config/proxy.conf` | The proxy's dashboard, its screens page's screens and relayed agent dashboards, metrics, and service discovery; its token comes from the environment |
+| `prometheus/prometheus.yml` | One job from the proxy's service discovery, with the agents' metrics as a separate job, and the proxy's own metrics |
 | `grafana/` | The provisioned datasource, dashboard folder, and Bakery dashboard |
 | `Makefile` | The demo's targets: `make up`, `make up-local`, `down`, `status`, `open`, `tour`, and `logs`, which `make help` lists, and `screenshots`, which it leaves out, since it's for maintaining the site |
 | `demo.sh` | Starting, stopping, and the scenarios. Its `NEEDS_RELEASE_AFTER` is the newest release that lacks something the demo shows: until the release the docs give is later and its images are on Docker Hub, `make up` builds from this checkout, as `make up-local` does, so set it to the latest release on Docker Hub when the demo comes to use something no release has yet |

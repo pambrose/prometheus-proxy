@@ -146,7 +146,7 @@ identity's registration is rejected while the first agent is connected.
 The displaced agent stays connected without the path, so two agents configured with the same path settle with
 the later one serving it. The proxy tells the displaced agent, whose [dashboard](agent-dashboard.md) and log show the
 path as taken over, and the agent takes the path back once no agent serves it, as when a rolling deploy's new version
-stops, without reconnecting. While the other agent serves the path it only waits, through its own reconnects too, so
+stops, without reconnecting. While the other agent serves the path it only waits, through its reconnects too, so
 the two never take it from each other. Only a connection the agent itself has since replaced, one of the same launch,
 is disconnected when it loses its last path. To serve a path from both agents, make them consolidated.
 
@@ -162,7 +162,7 @@ remaining agents continue serving the path.
 
 Use cases:
 
-- **Several instances behind one path** — each agent scrapes its own instance of a service, whose
+- **Several instances behind one path** — each agent scrapes a separate instance of a service, whose
   series carry a label that tells the instances apart, and Prometheus scrapes them as one target
 - **Redundancy** — the path keeps answering, with the remaining agents' series, while one agent is down
 - **Rolling upgrades** — new agent registers before old one deregisters
@@ -174,7 +174,7 @@ Use cases:
     sample of each and drops the others, logging `Error on ingesting samples with different value but same
     timestamp` for the target on every scrape and counting them in
     `prometheus_target_scrapes_sample_duplicate_timestamp_total`, while `up` stays 1. Give each
-    consolidated agent its own endpoint, and keep the agent Helm chart's `replicaCount` at 1, since its
+    consolidated agent a separate endpoint, and keep the agent Helm chart's `replicaCount` at 1, since its
     replicas all run the same config and scrape the same targets; Kubernetes replaces a failed agent pod.
     A rolling upgrade sends each series twice for as long as the old and new agents overlap.
 
@@ -290,11 +290,11 @@ agent.internal.zipkin {
 }
 ```
 
-Tracing covers each scrape and the gRPC calls between agent and proxy, each side reporting its spans under its own
+Tracing covers each scrape and the gRPC calls between agent and proxy, each side reporting its spans under its
 `serviceName`. Spans are sent in the background, so a Zipkin server that can't be reached costs the spans, not the
 agent or the proxy.
 
-**A scrape's trace.** Each scrape Prometheus makes is a trace of its own:
+**A scrape's trace.** Each scrape Prometheus makes is a separate trace:
 
 | Span      | Reported by | Covers                                                    | Tags                                                                                                                                      |
 |:----------|:------------|:----------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------|
@@ -322,7 +322,7 @@ trace names both services. Connecting and registering are unary calls (`connectA
 seconds, is never traced, and neither is `readPathNoticesFromProxy`, a stream that lasts the connection and tells the
 agent only when another agent takes one of its paths. Scrapes travel over long-lived streams (`readRequestsFromProxy`, `writeResponsesToProxy`, and
 `writeChunkedResponsesToProxy`), and a stream's span completes only when the stream ends, so it appears when its
-connection closes, lasting as long as it did; each scrape's own trace shows the scrape.
+connection closes, lasting as long as it did; each scrape's trace shows the scrape.
 
 **Sampling.** `sampleRate` is the share of traces each side keeps: 1.0, the default, keeps every one, 0.1 one in ten,
 and 0 none. It takes 0, or from 0.01 to 1, and anything else fails startup. The proxy decides for each scrape, and the

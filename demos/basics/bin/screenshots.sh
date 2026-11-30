@@ -68,9 +68,9 @@ page() { curl -fsS "$DASHBOARD_URL$1"; }
 # Counts the matches of an extended regex in a dashboard page.
 count_in() { page "$1" | grep -Eo "$2" | wc -l | tr -d ' '; }
 
-# The state agent-rogue's own dashboard gives one of its paths, or nothing. Each row of its Paths view carries its path
-# and its state as data attributes (pathListInner in AgentDashboardHtml.kt), which this reads rather than the row's
-# text, as agent_row does on the proxy's. The path's closing quote keeps one path from matching a longer one.
+# The state agent-rogue's direct dashboard gives one of its paths, or nothing. Each row of its Paths view carries its
+# path and its state as data attributes (pathListInner in AgentDashboardHtml.kt), which this reads rather than the
+# row's text, as agent_row does on the proxy's. The path's closing quote keeps one path from matching a longer one.
 rogue_path_state() {
   local html
   html="$(curl -fsS "$ROGUE_DASHBOARD_URL" 2>/dev/null)" || return 0
@@ -78,7 +78,7 @@ rogue_path_state() {
     head -1 || true)"
 }
 
-# Whether agent-rogue's dashboard shows its payments path refused, as once the proxy has turned it away.
+# Whether agent-rogue's direct dashboard shows its payments path refused, as once the proxy has turned it away.
 rogue_payments_refused() { [[ "$(rogue_path_state payments_metrics)" == refused ]]; }
 
 # Whether agent-west-2 is connected, as once it reconnects after a thaw.
@@ -87,8 +87,8 @@ west2_connected() { [[ -n "$(agent_id agent-west-2)" ]]; }
 # Whether agent-east is listed with no paths, as once its copy has taken them.
 east_has_no_paths() { [[ "$(attr data-path-count "$(agent_row agent-east)")" == 0 ]]; }
 
-# Whether agent-east's own dashboard answers and lists none of the services discover adds, as once it has re-read its
-# emptied discovery file. Its Paths view lists every path it knows, configured, discovered, or registered.
+# Whether agent-east's direct dashboard answers and lists none of the services discover adds, as once it has re-read
+# its emptied discovery file. Its Paths view lists every path it knows, configured, discovered, or registered.
 east_discovers_none() {
   local html
   html="$(curl -fsS "$EAST_DASHBOARD_URL" 2>/dev/null)" || return 1
@@ -273,7 +273,7 @@ step "An agent that goes silent, and its eviction"
 west2="$(agent_id agent-west-2)"
 [[ -n "$west2" ]] || die "agent-west-2 isn't connected"
 run_demo agent-freeze
-# Its dashboard's port, paused with it, never answers the screens page's check.
+# Its direct dashboard's port, paused with it, never answers the screens page's check.
 refuse "localhost:${DEMO_AGENT_WEST_2_DASHBOARD_PORT:-8097}"
 wait_until "agent-west-2 to be idle for 16 seconds" page_has "$DASHBOARD_URL/agents/$west2" 'idle (1[6-9]|2[0-9])s'
 shoot_dashboard evicting "proxy/agents/$west2"
@@ -300,9 +300,9 @@ shoot_dashboard activity "proxy/activity?q=agent-rogue"
 # Its three events' Event, Identity, and Path columns, the refusal among them.
 excerpt_shot activity activity-rows 273x319+425+717 275x319+1315+717 479x319+1742+717
 shoot layout-activity "$DASHBOARD_URL/activity?q=agent-rogue"
-# The same refusal on agent-rogue's own dashboard, as the screens page shows it, through the proxy, with the path
-# selected, so the shot shows the proxy's reason.
-wait_until "agent-rogue's dashboard to show its payments path refused" rogue_payments_refused
+# The same refusal on agent-rogue's relayed dashboard, as the screens page shows it, with the path selected, so the
+# shot shows the proxy's reason.
+wait_until "agent-rogue's direct dashboard to show its payments path refused" rogue_payments_refused
 shoot_relayed agent-rogue shoot_dashboard agent agent-rogue/paths/payments_metrics
 # Its path list: /contractor_metrics scraped, and /payments_metrics refused.
 crop_shot agent agent-paths 783x461+33+620

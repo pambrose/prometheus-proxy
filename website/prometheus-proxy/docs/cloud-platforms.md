@@ -6,7 +6,7 @@ icon: lucide/cloud
 
 An app on a platform such as ECS, Cloud Run, or Azure Container Apps can't be scraped by a Prometheus outside the
 platform without opening its metrics to the internet. An [embedded agent](embedded-agent.md) reverses the direction: it
-connects to a proxy beside Prometheus, and answers each scrape by reading the app's own `/metrics`. This page sets
+connects to a proxy beside Prometheus, and answers each scrape by reading the app's `/metrics`. This page sets
 that up for a JVM app, with the proxy on AWS, GCP, Azure, DigitalOcean, or Railway. The
 [Ktor Demo](ktor-demo.md) runs the same setup on one machine.
 
@@ -21,7 +21,7 @@ App platform (ECS, Cloud Run, ...)               Proxy host (AWS, GCP, Azure, Di
 
 - The agent runs inside the app and connects out to the proxy's agent port, so the app opens no port, and nothing
   outside reaches into the platform.
-- It answers each scrape by reading the app's own `/metrics` on `127.0.0.1`. If that endpoint asks for Basic Auth, the
+- It answers each scrape by reading the app's `/metrics` on `127.0.0.1`. If that endpoint asks for Basic Auth, the
   agent sends the credentials with each scrape and leaves them out of its logs.
 - Prometheus scrapes the proxy, on a private network, at the path the agent registered. Keep the proxy's scrape port
   (8080) off the internet: anyone who reaches it scrapes through the agent. Only the agent port (50051) is public,
@@ -33,7 +33,7 @@ App platform (ECS, Cloud Run, ...)               Proxy host (AWS, GCP, Azure, Di
 
 ### Starting the Agent
 
-Build the agent's settings in code from the app's own, with
+Build the agent's settings in code from the app's settings, with
 [`embeddedAgent { }` or `EmbeddedAgentConfig.builder()`](embedded-agent.md#configuring-in-code), so no file holds the
 token or the password, and start it:
 
@@ -53,9 +53,9 @@ token or the password, and start it:
   `PROMETHEUS_PROXY_CERT` (the proxy's certificate, as PEM or its base64), which
   [`fromEnvironment()`](embedded-agent.md#settings-from-the-environment) reads, with the certificate checked against
   `prometheus-proxy`, the name [Securing the Link](#securing-the-link) issues it to (`PROMETHEUS_PROXY_AUTHORITY` for
-  another), and `METRICS_USER` and `METRICS_PASSWORD` for its own `/metrics`. Without `PROMETHEUS_PROXY`, as on a
+  another), and `METRICS_USER` and `METRICS_PASSWORD` for the app's `/metrics`. Without `PROMETHEUS_PROXY`, as on a
   developer's machine, `startIfConfigured()` leaves the agent off.
-- The agent reads its own environment variables too, such as `AGENT_TOKEN` and `PROXY_HOSTNAME`, and they take
+- The agent reads its standard environment variables too, such as `AGENT_TOKEN` and `PROXY_HOSTNAME`, and they take
   precedence over the config, so keep those names out of the app's environment unless you mean the agent to use them.
 - The app's version in `agent.name` tells the old and new revisions apart in the proxy's logs during a deploy.
 - The agent's admin and metrics servers stay off, as they are unless asked for, since the app has no port to spare for
@@ -78,7 +78,7 @@ Start the agent once the app serves `/metrics`, and stop it when the app stops. 
 
 In Spring Boot, the [Spring Boot Starter](spring-boot-starter.md) starts and stops it with the app, as the
 [Spring Boot Demo](spring-boot-demo.md) shows; [Without the Starter](spring-boot-starter.md#without-the-starter)
-covers doing it with a bean of your own.
+covers doing it with a bean you write.
 
 The platform stops the app with `SIGTERM`, then kills it once its shutdown window is up: 10 seconds on Cloud Run. Set
 the builder's [`stopTimeout`](embedded-api.md#embeddedagentinfo) inside that window, as the example above does, so the
@@ -105,7 +105,7 @@ environment variables. A two-stage Dockerfile, for a Gradle app named `my-app` t
 --8<-- "EmbeddedAgentExamples.txt:embedded-app-dockerfile"
 ```
 
-- It builds with the app's own Gradle wrapper on a JDK, and runs the result on a JRE as a user that isn't root, named by
+- It builds with the app's Gradle wrapper on a JDK, and runs the result on a JRE as a user that isn't root, named by
   number, so a platform that checks for one, such as Kubernetes with `runAsNonRoot`, can. Add a `.dockerignore` that
   leaves out `build/`, `.gradle/`, `.kotlin/`, `.git/`, and `.idea/`, so `COPY . .` sends only the sources, and a commit
   or an IDE doesn't make the next build start over.
@@ -146,7 +146,7 @@ The [Ktor Demo](ktor-demo.md)'s coffee shop is built the same way.
 - **One instance per path.** Each agent registers its path as its own, and the last one to register serves it, so a
   second instance's agent takes the path from the first. Run one instance (a desired count of 1 for an ECS service,
   `--max-instances=1` on Cloud Run, `--max-replicas 1` on Container Apps), or make the agents
-  [consolidated](advanced.md#consolidated-mode) and give each instance's series a label of its own, such as a common
+  [consolidated](advanced.md#consolidated-mode) and give each instance's series a distinct label, such as a common
   tag with the instance's ID: the proxy merges the instances' answers into one scrape, and without the label it would
   repeat each series once per instance.
 - **Deploys need nothing more.** While the old and new revisions overlap, the new revision's agent takes the path
@@ -225,8 +225,8 @@ proxy's config and a Prometheus config for each of them, and a Compose file that
   anyway.
 - To run the proxy on ECS on Fargate, as a service with one task, put a
   [Network Load Balancer](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-listeners.html)
-  in front of it with a TCP listener on 50051. A TCP listener forwards the connection as it is, so the proxy does its
-  own TLS, and the agent's heartbeat, which it sends whenever the connection has been idle for a few
+  in front of it with a TCP listener on 50051. A TCP listener forwards the connection as it is, so the proxy terminates
+  TLS, and the agent's heartbeat, which it sends whenever the connection has been idle for a few
   seconds, keeps the connection inside the listener's idle timeout. Run Prometheus as another service that reaches
   the proxy's scrape port inside the VPC.
 - On EKS, see [Kubernetes](kubernetes.md).
@@ -251,7 +251,7 @@ proxy's config and a Prometheus config for each of them, and a Compose file that
   end-to-end HTTP/2 (`--use-http2`) with TLS from Google's front end, and Prometheus runs as a sidecar that scrapes the
   proxy on `localhost:8080`. The front end is a reverse proxy, so turn the
   [transport filter](advanced.md#nginx-reverse-proxy) off on both sides. Its certificate comes from a public CA, so
-  the agent dials the service's own host on port 443 and trusts a CA bundle in place of `server.crt`, with no authority
+  the agent dials the service's host on port 443 and trusts a CA bundle in place of `server.crt`, with no authority
   override, as with [TLS at nginx](advanced.md#tls-at-nginx). The agent's stream ends at the service's
   request timeout, at most 60 minutes, and the agent reconnects. The proxy needs the same single, always-on instance
   as the app. A VM is simpler.
@@ -272,7 +272,7 @@ proxy's config and a Prometheus config for each of them, and a Compose file that
 - On AKS, see [Kubernetes](kubernetes.md).
 - The proxy can run on [Container Apps](https://learn.microsoft.com/en-us/azure/container-apps/ingress-overview) too, as
   an app with one replica. External TCP ingress on port 50051 forwards the agent's connection as it is, so the proxy
-  does its own TLS; Container Apps offers it only in an environment with a virtual network. Run Prometheus as another
+  terminates TLS; Container Apps offers it only in an environment with a virtual network. Run Prometheus as another
   app in the environment, and give it the proxy's scrape port as an additional, internal TCP port.
 
 ### DigitalOcean
@@ -280,13 +280,13 @@ proxy's config and a Prometheus config for each of them, and a Compose file that
 - On a Droplet with Docker, copy `examples/cloud-proxy` over, put the certificate, key, and token in its `.env`, and
   run `docker compose up --detach`. Give the Droplet a
   [Cloud Firewall](https://docs.digitalocean.com/products/networking/firewalls/) that admits only port 50051, and SSH
-  from your own address.
+  from your address.
 - App Platform is a poorer fit. DigitalOcean documents
   [HTTP/2 for its services](https://docs.digitalocean.com/products/app-platform/how-to/configure-http2/), which gRPC
   needs, but its [limits page](https://docs.digitalocean.com/products/app-platform/details/limits/) says it doesn't
   support gRPC. Its edge is also a reverse proxy, which needs the
   [transport filter](advanced.md#nginx-reverse-proxy) off on both sides and, as on Cloud Run, a CA bundle for the agent
-  to trust. Try it with your own app before relying on it.
+  to trust. Try it with your app before relying on it.
 - On DigitalOcean Kubernetes, see [Kubernetes](kubernetes.md).
 
 ### Railway
@@ -294,7 +294,7 @@ proxy's config and a Prometheus config for each of them, and a Compose file that
 - Railway's HTTPS domains don't carry the agent's gRPC through to the container, so give the proxy service a
   [TCP Proxy](https://docs.railway.com/networking/tcp-proxy) on port 50051, and no HTTPS domain. Railway gives it a
   host and port, such as `shuttle.proxy.rlwy.net:15140`, which is the agent's `PROMETHEUS_PROXY`.
-- The TCP Proxy forwards the connection as it is and adds no TLS, so the proxy does its own: deploy the
+- The TCP Proxy forwards the connection as it is and adds no TLS, so the proxy terminates it: deploy the
   `pambrose/prometheus-proxy` image, 4.6.0 or later, and set `CERT_CHAIN_PEM`, `PRIVATE_KEY_PEM`, and `AGENT_TOKEN` as
   the service's variables, with `METRICS_ENABLED=true` for the proxy's own metrics. The image needs no config file for
   this.

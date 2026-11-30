@@ -55,8 +55,8 @@ flowchart TB
 On macOS or Linux, the demo needs [Docker](https://docs.docker.com/get-started/get-docker/) with Compose v2, `git`, GNU
 `make`, and `curl`. Where GNU make is installed as `gmake`, type `gmake` wherever these instructions say `make`.
 
-Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
-its targets:
+Clone the repository at the latest release, then run the demo's commands from its directory, where `make help` lists its
+targets:
 
 ```bash
 git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
@@ -69,21 +69,21 @@ make down    # stops it and removes its containers, network, and volume
 The first `make up` pulls the proxy, agent, Prometheus, Grafana, and Python images, which takes a few minutes. After
 that it starts in under a minute, even without a network connection.
 
-Then open the proxy's screens page, one browser tab that holds every screen in the demo, each in a tab of its own: the
-proxy's dashboard, Prometheus, Grafana, and each agent's, which the proxy shows through the agent's connection. `make
-open` opens it, and the guided tour's links open in it: <http://localhost:8094/>
+Then open the proxy's screens page, one browser tab that holds every screen in the demo, each in a separate tab: the
+proxy's dashboard, Prometheus, Grafana, and each agent's relayed agent dashboard, which the proxy shows through the
+agent's connection. `make open` opens it, and the guided tour's links open in it: <http://localhost:8094/>
 
-Each screen also has an address of its own, which the table gives with the variable that moves its port:
+Each screen also has a separate address, which the table gives with the variable that moves its port:
 
 | What | URL | Port variable |
 |---|---|---|
 | The screens page, every screen in one tab | <http://localhost:8094/> | `DEMO_DASHBOARD_PORT` |
 | Proxy dashboard | <http://localhost:8094/dashboard> | `DEMO_DASHBOARD_PORT` |
-| agent-east's dashboard | <http://localhost:8095/dashboard> | `DEMO_AGENT_EAST_DASHBOARD_PORT` |
-| agent-west-1's dashboard | <http://localhost:8096/dashboard> | `DEMO_AGENT_WEST_1_DASHBOARD_PORT` |
-| agent-west-2's dashboard | <http://localhost:8097/dashboard> | `DEMO_AGENT_WEST_2_DASHBOARD_PORT` |
-| agent-rogue's dashboard, while its scenario runs | <http://localhost:8098/dashboard> | `DEMO_AGENT_ROGUE_DASHBOARD_PORT` |
-| agent-east-copy's dashboard, while its scenario runs | <http://localhost:8099/dashboard> | `DEMO_AGENT_EAST_COPY_DASHBOARD_PORT` |
+| agent-east's direct dashboard | <http://localhost:8095/dashboard> | `DEMO_AGENT_EAST_DASHBOARD_PORT` |
+| agent-west-1's direct dashboard | <http://localhost:8096/dashboard> | `DEMO_AGENT_WEST_1_DASHBOARD_PORT` |
+| agent-west-2's direct dashboard | <http://localhost:8097/dashboard> | `DEMO_AGENT_WEST_2_DASHBOARD_PORT` |
+| agent-rogue's direct dashboard, while its scenario runs | <http://localhost:8098/dashboard> | `DEMO_AGENT_ROGUE_DASHBOARD_PORT` |
+| agent-east-copy's direct dashboard, while its scenario runs | <http://localhost:8099/dashboard> | `DEMO_AGENT_EAST_COPY_DASHBOARD_PORT` |
 | Grafana (no sign-in needed; admin / admin to edit) | <http://localhost:3000> | `DEMO_GRAFANA_PORT` |
 | Prometheus | <http://localhost:9090> (alerts at `/alerts`) | `DEMO_PROMETHEUS_PORT` |
 | The proxy's service discovery | <http://localhost:8080/discovery> | `DEMO_PROXY_PORT` |
@@ -103,13 +103,13 @@ and Grafana uses its default admin password, so this setup is for a laptop, not 
 | Service | Role |
 |---|---|
 | `proxy` | The proxy, outside the firewall. Its dashboard is on; service discovery tells Prometheus about every path the agents register. |
-| `agent-east` | The agent in the "east" data center. It scrapes the orders, payments, inventory, and catalog services, the proxy's own metrics, its own, and whatever its discovery file lists. Its own dashboard is on port 8095. |
+| `agent-east` | The agent in the "east" data center. It scrapes the orders, payments, inventory, and catalog services, the proxy's own metrics, its own, and whatever its discovery file lists. Its direct dashboard is on port 8095. |
 | `agent-west-1`, `agent-west-2` | A redundant pair in the "west" data center. Both run consolidated and serve `shipping_metrics`, and the proxy merges their two replicas. Their dashboards are on ports 8096 and 8097. |
 | `agent-rogue` | Not started by default. `demo.sh rogue-agent` starts a contractor's agent whose identity may register only `contractor_*` paths, and which tries to register `payments_metrics` too. Its dashboard is on port 8098. |
 | `agent-east-copy` | Not started by default. `demo.sh duplicate-agent` starts a second copy of agent-east's config, without consolidated mode. Its dashboard is on port 8099. |
 | `demo-app` | The simulated services (`app/demo_app.py`). Traffic follows a 5-minute "day", so the graphs move. It also writes agent-east's discovery file. |
 | `prometheus` | Scrapes every path through the proxy every 5s, with no target in its config. It loads the project's alerting rules (`grafana/alerts.yml`) and the demo's fast ones (`prometheus/demo-alerts.yml`). |
-| `grafana` | Opens on the **Prometheus Proxy Demo** dashboard. The project's own **Prometheus Proxy** and **Prometheus Agents** dashboards (`grafana/*.json`) are linked from its top bar. |
+| `grafana` | Opens on the **Prometheus Proxy Demo** dashboard. The project's **Prometheus Proxy** and **Prometheus Agents** dashboards (`grafana/*.json`) are linked from its top bar. |
 
 ## What This Demo Shows
 
@@ -120,13 +120,13 @@ Tour](#guided-tour).
 |---|---|---|
 | 1. [How Prometheus scrapes services behind a firewall](#1-how-prometheus-scrapes-services-behind-a-firewall) | Agents dial out to the proxy over gRPC, and Prometheus scrapes the proxy as if it were each service | A firewall that allows no inbound connections stays closed |
 | 2. [Agents, paths, and live scrapes on the proxy dashboard](#2-agents-paths-and-live-scrapes-on-the-proxy-dashboard) | Every agent, the paths it registered, and each scrape as it happens, the proxy's own metrics included | One place to see who's connected and what's flowing, without reading logs |
-| 3. [Target health and business metrics in Grafana](#3-target-health-and-business-metrics-in-grafana) | Target health, scrape outcomes, and the services' own metrics, which Prometheus finds through the proxy's discovery | Metrics arrive unchanged, and adding a service never touches Prometheus's config |
-| 4. [An outage and a timeout](#4-an-outage-and-a-timeout) | A service that answers 500 and one that hangs, each reported on its own path while the rest keep answering | A failing target is named, and a hung one gets a timeout rather than stalling Prometheus |
+| 3. [Target health and business metrics in Grafana](#3-target-health-and-business-metrics-in-grafana) | Target health, scrape outcomes, and the services' metrics, which Prometheus finds through the proxy's discovery | Metrics arrive unchanged, and adding a service never touches Prometheus's config |
+| 4. [An outage and a timeout](#4-an-outage-and-a-timeout) | A service that answers 500 and one that hangs, each reported on its path while the rest keep answering | A failing target is named, and a hung one gets a timeout rather than stalling Prometheus |
 | 5. [Two agents, one path](#5-two-agents-one-path) | One agent of a consolidated pair stops, and the other keeps their path up | Consolidated mode gives a path redundancy |
 | 6. [New services, no restart](#6-new-services-no-restart) | Services added to an agent's discovery file are scraped within seconds, and leave as cleanly | Services come and go with no restart and no change to Prometheus |
 | 7. [A silent agent is evicted](#7-a-silent-agent-is-evicted) | A frozen agent keeps its connection but goes quiet; the proxy evicts it after 30 seconds | A hung agent is found, and doesn't hold its paths |
 | 8. [Per-team tokens](#8-per-team-tokens) | A contractor's agent is refused a path its identity doesn't allow, with the proxy's reason | One team's agent can't take over another team's metrics |
-| 9. [A refused path, a lost proxy](#9-a-refused-path-a-lost-proxy) | The agent's own dashboard shows a refused path and a lost proxy, and Scrape now checks a target directly | When something's wrong, the agent's side says what, even while the proxy is down |
+| 9. [A refused path, a lost proxy](#9-a-refused-path-a-lost-proxy) | The agent's dashboard shows a refused path and a lost proxy, and Scrape now checks a target directly | When something's wrong, the agent's side says what, even while the proxy is down |
 | 10. [A duplicate agent](#10-a-duplicate-agent) | A copy of an agent without consolidated mode takes its paths, the two settle, and the proxy logs the fix | A misdeployment is reported with its fix, not left to flap |
 | 11. [A login for the dashboard](#11-a-login-for-the-dashboard) | A dashboard password from the proxy's environment, with signing in and out | The dashboard can be locked without a password in a file |
 
@@ -143,10 +143,10 @@ the proxy as if it were each service. The demo simulates the firewall: its conta
 Prometheus has no targets of its own, so it reaches each service only through the proxy.
 
 Each tab along the top of the screens page is one of the boxes in the diagram: the proxy's dashboard, Prometheus,
-Grafana, and each agent's own dashboard, marked with a signal, which the proxy shows through the agent's connection
-(`agentScreens` in `config/proxy.conf`), so the browser needs no way through the firewall. A tab's dot is green while
-its screen answers, and an agent's tab comes when the agent connects, so agent-rogue and agent-east-copy get theirs in
-the parts that start them. The links below open in it, so keep it open: <http://localhost:8094/screens>
+Grafana, and each agent's relayed agent dashboard, marked with a signal, which the proxy shows through the agent's
+connection (`agentScreens` in `config/proxy.conf`), so the browser needs no way through the firewall. A tab's dot is
+green while its screen answers, and an agent's tab comes when the agent connects, so agent-rogue and agent-east-copy get
+theirs in the parts that start them. The links below open in it, so keep it open: <http://localhost:8094/screens>
 
 ### 2. Agents, Paths, and Live Scrapes on the Proxy Dashboard
 
@@ -178,8 +178,8 @@ Open Grafana, which lands on the **Prometheus Proxy Demo** dashboard: <http://lo
 ### 4. An Outage and a Timeout
 
 Watch the proxy's failing paths beside Grafana. The screens page's Split layout shows two screens side by side, each at
-its own narrow layout, too narrow for the **Paths** table's status column, so the link filters the table to problems:
-it lists only failing paths, none yet. <http://localhost:8094/screens#proxy/paths?problems=1+grafana>
+its narrow layout, too narrow for the **Paths** table's status column, so the link filters the table to problems: it
+lists only failing paths, none yet. <http://localhost:8094/screens#proxy/paths?problems=1+grafana>
 
 ```bash
 ./demo.sh outage          # payments now answers 500
@@ -260,7 +260,7 @@ In the Paths view, a removed path that had been scraped stays listed as `gone`, 
 
 ### 8. Per-Team Tokens
 
-The proxy has per-agent identities: each data center's agents connect with their own token, and an identity may
+The proxy has per-agent identities: each data center's agents connect with a different token, and an identity may
 register only the paths its patterns allow.
 
 ```bash
@@ -281,9 +281,11 @@ register only the paths its patterns allow.
 ### 9. A Refused Path, a Lost Proxy
 
 The proxy's dashboard shows only what reaches the proxy. A path the proxy refused, or a proxy an agent can't reach,
-shows on the agent's side, so each agent here has a dashboard of its own, which the screens page shows through the
-proxy, and the agent serves on a port of its own (`agent.dashboard` in `config/agent-*.conf`). This part starts with
-agent-rogue, which part 8 left running.
+shows on the agent's side, so each agent here has a dashboard, reached two ways: a relayed agent dashboard, which the
+screens page shows through the proxy, and a direct agent dashboard, which the agent serves on a separate port
+(`agent.dashboard` in `config/agent-*.conf`),
+[compared](https://prometheus-proxy.com/agent-dashboard/#direct-and-relayed-agent-dashboards) in the docs. This part
+starts with agent-rogue, which part 8 left running.
 
 - agent-rogue's **Paths** view gives each path a light, green while the proxy routes the path's scrapes to this agent.
   `/contractor_metrics` is green, and `/payments_metrics` is red, tagged `refused`:
@@ -302,16 +304,16 @@ agent-rogue, which part 8 left running.
 - agent-east's **Connection** view shows it connected to `proxy:50051`, its one proxy endpoint, with its discovery file
   below: <http://localhost:8094/screens#agent-east/connection>
 - Its **Settings** view shows the settings it resolved: <http://localhost:8094/screens#agent-east/settings>
-- Open the same view on agent-east's own port, in a browser tab of its own:
-  <http://localhost:8095/dashboard/connection>. The screens page shows an agent's dashboard through the proxy, so it
-  can't while the proxy is down; behind a real firewall, you'd open the agent's own from inside.
+- Open the same view on agent-east's direct dashboard, in a separate browser tab:
+  <http://localhost:8095/dashboard/connection>. A relayed dashboard comes through the proxy, so it's gone while the
+  proxy is down; behind a real firewall, you'd open the direct dashboard from inside.
 
 ```bash
 ./demo.sh proxy-down      # stops the proxy
 ```
 
-- The proxy's dashboard goes with it, and so do the screens page's agent tabs, but agent-east's own dashboard keeps
-  answering, since it runs on the agent. Its Connection view turns `failing`, and `proxy:50051` shows the error from
+- The proxy's dashboard goes with it, and so do the relayed agent dashboards, but agent-east's direct dashboard keeps
+  answering, since the agent serves it. Its Connection view turns `failing`, and `proxy:50051` shows the error from
   the agent's last try. The agent tries again every 3 seconds.
 - The screens page stays open, since your browser already has it: its proxy tab turns red. Don't reload it until the
   proxy is back.
@@ -328,7 +330,7 @@ agent-rogue, which part 8 left running.
 
 - Within a few seconds agent-east connects and registers its paths again: its Connection view turns `connected`, its
   paths turn green, and **Activity** lists `connected` and `registered`. A new proxy holds nothing from the old one,
-  so the proxy's dashboard starts its histories over, and the screens page's agent tabs come back as each agent
+  so the proxy's dashboard starts its histories over, and the relayed agent dashboards come back as each agent
   connects.
 
 ### 10. A Duplicate Agent
@@ -343,9 +345,9 @@ agent-rogue, which part 8 left running.
 - They settle. agent-east stays connected without paths and waits, rather than the two taking the paths from each
   other every few seconds. The command prints the proxy's log line, which names both agents by agentId and says the
   fix: `agent.consolidated = true` on each, if both should serve the paths.
-- The proxy told agent-east. Its own dashboard lists its six paths as `retrying`, each taken over by agent-east-copy,
-  and its **Activity** view has the takeover: <http://localhost:8094/screens#agent-east>
-- The copy's own dashboard lists the six paths, each green, since the proxy accepted every one:
+- The proxy told agent-east. Its relayed dashboard lists its six paths as `retrying`, each taken over by
+  agent-east-copy, and its **Activity** view has the takeover: <http://localhost:8094/screens#agent-east>
+- The copy's relayed dashboard lists the six paths, each green, since the proxy accepted every one:
   <http://localhost:8094/screens#agent-east-copy>
 
 ```bash
@@ -384,10 +386,10 @@ them:
   port
 - [Kubernetes demo](../kubernetes): the Helm charts on two kind clusters, with Kubernetes doing the operating and the
   target cluster exposing nothing
-- [Ktor demo](../ktor): a coffee shop, a Ktor app that runs the agent in its own JVM through the Ktor plugin
+- [Ktor demo](../ktor): a coffee shop, a Ktor app that runs the agent in its JVM through the Ktor plugin
 - [Spring Boot demo](../spring-boot): a roastery, a Spring Boot app in Java whose agent the starter starts from
   properties
-- [Plain Kotlin demo](../plain-kotlin): a bakery's ovens, workers with no framework or HTTP server, each reading its own
+- [Plain Kotlin demo](../plain-kotlin): a bakery's ovens, workers with no framework or HTTP server, each reading its
   metrics in-process
 
 The demos use different ports, so they can run side by side, but each takes memory and CPU: `make down` stops this one
@@ -421,7 +423,7 @@ The services are `orders`, `payments`, `inventory`, `catalog`, and `shipping`, p
 |---|---|
 | `docker/compose.yml` | The services, their ports, and their images, and the proxy's dashboard password for part 11 |
 | `config/proxy.conf` | The dashboard, service discovery, the per-agent identities, and a 30-second eviction limit, so part 7 fits a demo |
-| `config/agent-duplicate.conf` | agent-east's config under another name, with a dashboard port of its own, for part 10 |
+| `config/agent-duplicate.conf` | agent-east's config under another name, with a separate dashboard port, for part 10 |
 | `config/agent-*.conf` | Each agent's proxy endpoint, identity token, dashboard port, paths, and their labels (the `job` Prometheus uses), discovery for agent-east, consolidated mode for the west pair, and a 3-second scrape timeout for agent-east and the west pair |
 | `prometheus/prometheus.yml` | One HTTP service discovery job against the proxy |
 | `prometheus/demo-alerts.yml` | The fast demo alerts |
@@ -450,5 +452,5 @@ and Prometheus doesn't notice one at all, so `make up` reloads Prometheus's conf
   `rogue-agent-stop`, `proxy-up`, `duplicate-agent-stop`, and `login-off` undo every scenario. For a clean slate,
   `make down && make up`.
 - The proxy logs warnings at startup that the dashboard has no authentication, and that agent tokens are sent without
-  TLS; each agent logs the same for its own dashboard, which listens on every interface in its container, and that its
-  token crosses without TLS. All are expected here, and are why every port binds to `127.0.0.1`.
+  TLS; each agent logs the same for its direct dashboard, which listens on every interface in its container, and that
+  its token crosses without TLS. All are expected here, and are why every port binds to `127.0.0.1`.

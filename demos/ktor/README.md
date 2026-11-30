@@ -1,11 +1,11 @@
 # Ktor Demo
 
 A self-contained demo of Prometheus Proxy's agent embedded in an app. A coffee shop, a small Ktor app with built-in
-customers, runs the agent inside its own JVM. The agent connects to a proxy, and Prometheus and Grafana sit beside
-the proxy, as they would on a proxy host in the cloud. The demo runs on one laptop and shows the app's metrics
-reaching Grafana with no port opened for them. It also shows the agent's own dashboard, served from inside the app, a
-rush, a failure that fires an alert, a deploy that hands the agent's paths to the new version, the proxy going away
-while the app keeps serving, and secrets that come from the environment.
+customers, runs the agent inside its JVM. The agent connects to a proxy, and Prometheus and Grafana sit beside the
+proxy, as they would on a proxy host in the cloud. The demo runs on one laptop and shows the app's metrics reaching
+Grafana with no port opened for them. It also shows the agent's dashboard, served from inside the app, relayed through
+the proxy and direct on a separate port, a rush, a failure that fires an alert, a deploy that hands the agent's paths
+to the new version, the proxy going away while the app keeps serving, and secrets that come from the environment.
 
 It's the setup the website's [Cloud Platforms](https://prometheus-proxy.com/cloud-platforms/) page
 describes, on one machine, and the website's
@@ -51,7 +51,7 @@ On macOS or Linux, the demo needs [Docker](https://docs.docker.com/get-started/g
 latest release's library, from Maven Central, so it needs no JDK. Until a release with everything the demo shows is
 on Docker Hub, it builds from the checkout instead, which needs a JDK 17 or later, as `make up-local` always does.
 
-Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
+Clone the repository at the latest release, then run the demo's commands from its directory, where `make help` lists
 its targets:
 
 ```bash
@@ -65,12 +65,13 @@ make down    # stops it and removes its containers and network
 The first `make up` pulls the images and builds the coffee shop, which takes a few minutes. After that it starts in
 under a minute.
 
-Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, the coffee shop, the agent's `/debug` page,
-Prometheus, Grafana, and each version's agent dashboard, which the proxy shows through the agent's connection, 1.1's
-after a deploy. `make open` opens it, and the guided tour's links open in it: <http://localhost:8394/>
+Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds every
+screen in the demo, each in a separate tab: the proxy's dashboard, the coffee shop, the agent's `/debug` page,
+Prometheus, Grafana, and each version's relayed agent dashboard, which the proxy shows through the agent's connection,
+marked with a signal, 1.1's after a deploy. `make open` opens it, and the guided tour's links open in it:
+<http://localhost:8394/>
 
-Each screen also has an address of its own, which the table gives with the variable that moves its port:
+Each screen also has a separate address, which the table gives with the variable that moves its port:
 
 | What | URL | Port variable |
 |---|---|---|
@@ -80,8 +81,8 @@ Each screen also has an address of its own, which the table gives with the varia
 | Grafana (no sign-in needed; admin / admin to edit) | <http://localhost:3300> | `KTOR_DEMO_GRAFANA_PORT` |
 | Prometheus | <http://localhost:9390> (alerts at `/alerts`) | `KTOR_DEMO_PROMETHEUS_PORT` |
 | The coffee shop's metrics, through the proxy | <http://localhost:8380/coffee_shop_metrics> | `KTOR_DEMO_PROXY_PORT` |
-| The coffee shop agent's dashboard | <http://localhost:8395/dashboard> | `KTOR_DEMO_AGENT_DASHBOARD_PORT` |
-| Version 1.1's agent's dashboard, after `./demo.sh deploy` | <http://localhost:8396/dashboard> | `KTOR_DEMO_NEXT_AGENT_DASHBOARD_PORT` |
+| The coffee shop agent's direct dashboard | <http://localhost:8395/dashboard> | `KTOR_DEMO_AGENT_DASHBOARD_PORT` |
+| Version 1.1's agent's direct dashboard, after `./demo.sh deploy` | <http://localhost:8396/dashboard> | `KTOR_DEMO_NEXT_AGENT_DASHBOARD_PORT` |
 | The agent's `/debug` page, on its admin port | <http://localhost:8393/debug> | `KTOR_DEMO_AGENT_ADMIN_PORT` |
 
 Each port is the basics demo's plus 300, so the demos can run side by side. If a port is already taken, set its variable
@@ -96,12 +97,12 @@ shared.
 
 | Service | Role |
 |---|---|
-| `coffee-shop` | The app, version 1.0 (`app/`): a Ktor server whose built-in customers order over HTTP, and whose baristas brew from a queue. Its metrics, with Ktor's HTTP and the JVM's, are in a Micrometer registry, and it serves no `/metrics`. The prometheus-proxy agent runs inside it, installed with the [Ktor plugin](https://prometheus-proxy.com/ktor-plugin/) from settings the app builds in memory from its environment, and reads the registry in-process. Its admin endpoints, `/debug` among them, are on port 8393, for debugging it, and its [dashboard](https://prometheus-proxy.com/agent-dashboard/) on port 8395. |
-| `coffee-shop-next` | Not started by default. A deploy (`demo.sh deploy` or `finish-deploy`) starts version 1.1 of the same image beside 1.0, as a rolling deploy does. Its agent's dashboard is on port 8396. |
+| `coffee-shop` | The app, version 1.0 (`app/`): a Ktor server whose built-in customers order over HTTP, and whose baristas brew from a queue. Its metrics, with Ktor's HTTP and the JVM's, are in a Micrometer registry, and it serves no `/metrics`. The prometheus-proxy agent runs inside it, installed with the [Ktor plugin](https://prometheus-proxy.com/ktor-plugin/) from settings the app builds in memory from its environment, and reads the registry in-process. Its admin endpoints, `/debug` among them, are on port 8393, for debugging it, and its direct [agent dashboard](https://prometheus-proxy.com/agent-dashboard/) on port 8395. |
+| `coffee-shop-next` | Not started by default. A deploy (`demo.sh deploy` or `finish-deploy`) starts version 1.1 of the same image beside 1.0, as a rolling deploy does. Its agent's direct dashboard is on port 8396. |
 | `load-balancer` | Caddy (`config/Caddyfile`), the coffee shop's one address, on port 8390, as a platform's load balancer is. It sends every request to 1.0, or to 1.1 once `finish-deploy` has stopped 1.0, so the status page, the order counter, and the knobs keep answering at the same URL through a deploy. |
 | `proxy` | The stock proxy image, which takes its TLS certificate and key, and the agents' token, from environment variables, with none of them in a file. Its agent port is reachable only on the compose network; its dashboard is on. |
 | `prometheus` | Scrapes the coffee shop's paths through the proxy every 5s, and the proxy's own metrics. It loads the project's alerting rules (`grafana/alerts.yml`) and the coffee shop's (`prometheus/ktor-alerts.yml`). |
-| `grafana` | Opens on the **Coffee Shop** dashboard. The project's own **Prometheus Proxy** and **Prometheus Agents** dashboards (`grafana/*.json`) are linked from its top bar. |
+| `grafana` | Opens on the **Coffee Shop** dashboard. The project's **Prometheus Proxy** and **Prometheus Agents** dashboards (`grafana/*.json`) are linked from its top bar. |
 
 The secrets, the proxy's certificate and key, the certificate its agents trust, and the token, are in `docker/.env`,
 which `make up` writes the first time it runs, beside any port you moved, and docker compose reads. The certificates
@@ -116,8 +117,8 @@ Tour](#guided-tour).
 | Part | What it shows | Why it matters |
 |---|---|---|
 | 1. [An app with the agent embedded, and no port open for Prometheus](#1-an-app-with-the-agent-embedded-and-no-port-open-for-prometheus) | The app serves no `/metrics`; the agent inside it reads its registry and sends the metrics out to the proxy | An app on ECS, Cloud Run, or Azure Container Apps is scraped with no port open |
-| 2. [The agent's own dashboard, served from inside the app](#2-the-agents-own-dashboard-served-from-inside-the-app) | The agent's own dashboard, served from inside the app, and Scrape now reading the registry on demand | The agent's side of its connection, turned on from the environment with no rebuild |
-| 3. [The coffee shop's metrics in Grafana, and an alert](#3-the-coffee-shops-metrics-in-grafana-and-an-alert) | The app's business metrics, Ktor's and the JVM's, the embedded agent on the dashboard the project ships, and a rush that fires an alert | Framework and runtime metrics come for free, the agent needs no tooling of its own, and the app's own metrics drive alerts through the proxy |
+| 2. [Relayed and direct agent dashboards, served from inside the app](#2-relayed-and-direct-agent-dashboards-served-from-inside-the-app) | The agent's dashboard, served from inside the app, relayed through the proxy and direct on a separate port, and Scrape now reading the registry on demand | The agent's side of its connection, turned on from the environment with no rebuild |
+| 3. [The coffee shop's metrics in Grafana, and an alert](#3-the-coffee-shops-metrics-in-grafana-and-an-alert) | The app's business metrics, Ktor's and the JVM's, the embedded agent on the dashboard the project ships, and a rush that fires an alert | Framework and runtime metrics come for free, the agent needs no separate tooling, and the app's own metrics drive alerts through the proxy |
 | 4. [A deploy hands the path to the new version](#4-a-deploy-hands-the-path-to-the-new-version) | Version 1.1's agent takes the path from 1.0's, with no gap in the graphs, and 1.0's takes it back when the deploy is rolled back | Rolling deploys keep metrics continuous, and a failed one gives the path back |
 | 5. [The agent's admin endpoints, for debugging it](#5-the-agents-admin-endpoints-for-debugging-it) | `/ping`, `/version`, `/healthcheck`, `/threaddump`, and `/debug`, turned on from the environment | Tools for an agent that won't connect or scrape, with no rebuild |
 | 6. [The proxy goes away, and the shop keeps serving](#6-the-proxy-goes-away-and-the-shop-keeps-serving) | The shop keeps serving and its `/healthcheck` stays healthy while the proxy is down, and the agent reconnects | A proxy outage never becomes an app outage |
@@ -156,12 +157,12 @@ the proxy.
   after the app's version, with two paths: the coffee shop's metrics, and the agent's own. It connected to the proxy
   over TLS.
 
-### 2. The Agent's Own Dashboard, Served from inside the App
+### 2. Relayed and Direct Agent Dashboards, Served from inside the App
 
 The proxy's dashboard shows only what reaches the proxy. The agent has a
-[dashboard of its own](https://prometheus-proxy.com/agent-dashboard/), from inside the app, that shows its side: its
+[dashboard](https://prometheus-proxy.com/agent-dashboard/) too, from inside the app, that shows its side: its
 connection, each path's registration, its scrapes as it saw them, and what it did, in order. The screens page shows it
-through the proxy, in a tab named after the agent, marked with a signal.
+as a relayed agent dashboard, through the agent's connection, in a tab named after the agent, marked with a signal.
 
 - Open it: <http://localhost:8394/screens#coffee-shop-1-0>
 
@@ -180,17 +181,20 @@ through the proxy, in a tab named after the agent, marked with a signal.
 - The **Activity** view lists what the agent did, newest first: the two paths `registered`, above `connected`. If the
   agent tried before the proxy was listening, a `connect failed` sits below them. Open it at
   <http://localhost:8394/screens#coffee-shop-1-0/activity>
-- Open the same dashboard on a port of its own, which the agent serves too: <http://localhost:8395/dashboard>
+- Open the direct agent dashboard, the same dashboard on a separate port, which the agent serves too:
+  <http://localhost:8395/dashboard>
 
-The screens page's tab needs nothing from the app: the proxy turns agent screens on (`agentScreens` in
+The relayed agent dashboard needs nothing from the app: the proxy turns agent screens on (`agentScreens` in
 `config/proxy.conf`), and an agent shows its dashboard there unless `setting("dashboard.showOnProxy", false)`, in the
-plugin's `agent { }`, says not to. The coffee shop's environment also serves it on a port of its own, which part 6 reads
-while the proxy is down, with nothing in its code: `DASHBOARD_ENABLED: "true"` in the `x-coffee-shop-env` block of
-`docker/compose.yml`, for both versions, and a `DASHBOARD_PORT` for each, 8395 for 1.0 and 8396 for 1.1, which the
-agent reads itself. Turning it off, or on again, takes a restart and no new build. In code,
-`dashboard(port = 8395)` in the plugin's `agent { }` does the same, though the environment overrides it. It has no login
-unless `DASHBOARD_PASSWORD` sets one, so the demo publishes it on `127.0.0.1`; on a platform, its port would stay on the
-internal network.
+plugin's `agent { }`, says not to. The coffee shop's environment also serves a direct agent dashboard, on a separate
+port, which part 6 reads while the proxy is down, where the relayed one can't, with nothing in its code:
+`DASHBOARD_ENABLED: "true"` in the `x-coffee-shop-env` block of `docker/compose.yml`, for both versions, and a
+`DASHBOARD_PORT` for each, 8395 for 1.0 and 8396 for 1.1, which the agent reads itself. Turning it off, or on again,
+takes a restart and no new build. In code, `dashboard(port = 8395)` in the plugin's `agent { }` does the same, though
+the environment overrides it. It has no login unless `DASHBOARD_PASSWORD` sets one, so the demo publishes it on
+`127.0.0.1`; on a platform, its port would stay on the internal network. The website's
+[Agent Dashboard](https://prometheus-proxy.com/agent-dashboard/#direct-and-relayed-agent-dashboards) page compares the
+direct and relayed agent dashboards.
 
 ### 3. The Coffee Shop's Metrics in Grafana, and an Alert
 
@@ -231,16 +235,17 @@ Version 1.1's agent registers the same paths with the same token, and the proxy 
 registration and tells 1.0's agent, which logs a warning that `deploy` prints. 1.0 keeps running, and its agent stays
 connected without paths: its dashboard shows them as `retrying`, taken over by `coffee-shop-1.1`. On the proxy
 dashboard, `coffee-shop-1.1` has the paths, and in Grafana the graphs go on without a gap, since each version's
-customers order from inside their own app.
+customers order from inside its app.
 
 The first `rollback` removes 1.1, as a failed deploy's new version goes, and 1.0's agent takes the paths back within
 seconds, which it logs. `finish-deploy` then starts 1.1 again and stops 1.0, as the end of a deploy does: the coffee
 shop's page, at the same address, now reads Version 1.1, since its load balancer sends requests to 1.0 while it runs
 and to 1.1 once it has stopped. The last `rollback` starts 1.0, whose agent takes the paths from 1.1's, and removes 1.1.
 
-Each version's agent has its own dashboard, inside its own app, and its own tab on the screens page, which comes as the
-agent connects. 1.1's lists the two paths registered, at <http://localhost:8394/screens#coffee-shop-1-1>. 1.0's stops
-with its app, its tab turning red, and the last rollback's new 1.0 takes the tab back, its dashboard starting over.
+Each version's agent has a dashboard, inside its app, relayed in a separate tab on the screens page, which
+comes as the agent connects. 1.1's lists the two paths registered, at <http://localhost:8394/screens#coffee-shop-1-1>.
+1.0's stops with its app, its tab turning red, and the last rollback's new 1.0 takes the tab back, its dashboard
+starting over.
 
 ### 5. The Agent's Admin Endpoints, for Debugging It
 
@@ -266,12 +271,12 @@ It calls each endpoint and shows what it answered:
 |---|---|
 | `/ping` | `pong`, while the agent is running, for a liveness probe |
 | `/version` | The agent's version, release date, and build time, as JSON |
-| `/healthcheck` | The agent's health checks, as JSON: its own health, not its connection, so it stays healthy while the proxy is down |
+| `/healthcheck` | The agent's health checks, as JSON: its health, not its connection, so it stays healthy while the proxy is down |
 | `/threaddump` | Every thread in the coffee shop's JVM, the app's as well as the agent's |
 | `/debug` | Only with `DEBUG_ENABLED`: the agent's name, the ID the proxy gave it when it connected, which is empty while it isn't connected, the proxy it's connected to or trying, and each path with the URL it scrapes, or `in-process` for the app's registry |
 
 When a path doesn't scrape, its URL on `/debug` is the first thing to check: <http://localhost:8394/screens#debug>. The
-next part comes back to it, with the proxy down, at its own address.
+next part comes back to it, with the proxy down, at its address.
 
 Turn them off once the agent works, since the admin port has no authentication and `/threaddump` shows the app's
 threads: take `ADMIN_ENABLED` and `DEBUG_ENABLED` out of the app's environment and restart it, with no new build, and
@@ -295,13 +300,14 @@ keeps serving and stays healthy while its metrics stop.
 
 The agent retries in the background, and the app's requests never wait on it. Grafana's **Scrape** turns Down,
 **Agent** reads Disconnected, its graphs stop, and `CoffeeShopDown` fires. The screens page is the proxy's, so until
-the proxy is back, a link into it can't load, and this part gives each screen's own address. The agent's `/debug` page
+the proxy is back, a link into it can't load, and this part gives each screen's address. The agent's `/debug` page
 shows an empty AgentId, since the agent has lost its connection, and the proxy it keeps trying, while its
 `/healthcheck` still reads healthy: <http://localhost:8393/debug>
 
-The agent's dashboard reads the outage as any agent's does: its **Connection** view turns `failing`, with the error the
-agent's last try to reach `proxy:50051` got, at <http://localhost:8395/dashboard/connection>, and its **Activity** view
-tells the outage in order once the proxy is back. The basics demo's part 9 walks through both, in
+The direct agent dashboard, which answers while the proxy is down, where the relayed one can't, reads the outage as any
+agent's does: its **Connection** view turns `failing`, with the error the agent's last try to reach `proxy:50051` got,
+at <http://localhost:8395/dashboard/connection>, and its **Activity** view tells the outage in order once the proxy is
+back. The basics demo's part 9 walks through both, in
 [A Refused Path, a Lost Proxy](https://prometheus-proxy.com/basics-demo/#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy).
 
 Once the proxy is back, the agent reconnects within a few seconds and registers its paths again, `/debug` shows the
@@ -335,7 +341,7 @@ gives them:
   target cluster exposing nothing
 - [Spring Boot demo](../spring-boot): a roastery, a Spring Boot app in Java whose agent the starter starts from
   properties
-- [Plain Kotlin demo](../plain-kotlin): a bakery's ovens, workers with no framework or HTTP server, each reading its own
+- [Plain Kotlin demo](../plain-kotlin): a bakery's ovens, workers with no framework or HTTP server, each reading its
   metrics in-process
 
 The demos use different ports, so they can run side by side, but each takes memory and CPU: `make down` stops this one
@@ -368,7 +374,7 @@ machine.
 
 | File | What it sets up |
 |---|---|
-| `app/` | The coffee shop: a Gradle project of its own, outside the repository's build, which reads the repository's version catalog (`settings.gradle.kts`). `Main.kt` is the Ktor module and its routes, `CoffeeShop.kt` the queue and baristas, `Customers.kt` the customers, who order over HTTP, `ShopMetrics.kt` its Micrometer meters, and `PrometheusAgent.kt` the embedded agent, started from a config built in memory. With `-PlocalProxy` it builds against this checkout's library (a composite build), as `make up-local` and CI do. |
+| `app/` | The coffee shop: a separate Gradle project, outside the repository's build, which reads the repository's version catalog (`settings.gradle.kts`). `Main.kt` is the Ktor module and its routes, `CoffeeShop.kt` the queue and baristas, `Customers.kt` the customers, who order over HTTP, `ShopMetrics.kt` its Micrometer meters, and `PrometheusAgent.kt` the embedded agent, started from a config built in memory. With `-PlocalProxy` it builds against this checkout's library (a composite build), as `make up-local` and CI do. |
 | `app/Dockerfile` | Builds the coffee shop's image: compiled inside Docker against the latest release (`make up`), or from the build on the host (`make up-local`) |
 | `docker/compose.yml` | The services, their ports, their images, and the secrets they read from `docker/.env`; the coffee shop's environment also turns on its agent's admin endpoints, `/debug`, and dashboard |
 | `config/proxy.conf` | The proxy's dashboard and metrics; its TLS and token come from the environment |
@@ -391,14 +397,15 @@ that breaks it fails the build.
   saves it.
 - **The first `make up` is slow**: it downloads Gradle's dependencies to build the coffee shop; Docker keeps them, so
   the next build takes seconds.
-- **The proxy dashboard shows no agent**: the coffee shop's agent connects a few seconds after the proxy starts. Give
-  it ten seconds, or run `make logs SERVICE=coffee-shop`, or check the Connection view of the agent's dashboard for the
-  proxy it's trying and why it can't connect: <http://localhost:8394/screens#coffee-shop-1-0/connection>
+- **The proxy dashboard shows no agent**: the coffee shop's agent connects a few seconds after the proxy starts. Give it
+  ten seconds, or run `make logs SERVICE=coffee-shop`, or check the Connection view of the direct agent dashboard, which
+  answers whether or not the agent is connected, for the proxy it's trying and why it can't connect:
+  <http://localhost:8395/dashboard/connection>
 - **A scenario left things in an odd state**: `./demo.sh calm`, `fix-machine`, `rollback`, and `proxy-start` undo every
   scenario. For a clean slate, `make down && make up`.
 - **New secrets**: delete `docker/.env`, and the next `make up` writes a new one, with a new token. Set any port you had
   moved again for that `make up`.
 - The proxy logs a warning at startup that its dashboard has no authentication. That's expected here, and is why
   every port binds to `127.0.0.1`.
-- The coffee shop logs a warning at startup that its agent's dashboard has no authentication and listens on all
+- The coffee shop logs a warning at startup that its agent's direct dashboard has no authentication and listens on all
   interfaces. Inside the container it has to, for Docker to publish its port, which binds to `127.0.0.1` on the host.

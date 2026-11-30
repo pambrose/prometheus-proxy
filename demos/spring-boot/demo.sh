@@ -22,11 +22,11 @@ load_saved_ports
 # built either way, against the latest release (up) or this checkout (up-local).
 IMAGES=(prometheus-proxy-demo/proxy:local prometheus-proxy-demo/spring-boot-app:local)
 RELEASED_PROXY_IMAGE=pambrose/prometheus-proxy
-# The newest release that lacks something the demo shows (the proxy's screens page, an agent dashboard that lets the
-# page frame it, and agent screens, which 4.8.0 brings). up runs the release the docs give (make site-version) once it's
-# later than this and its proxy image is on Docker Hub, and otherwise builds everything from this checkout, as up-local
-# does, so nothing here changes with a release. When the demo comes to use something no release has yet, set this to the
-# latest release on Docker Hub.
+# The newest release that lacks something the demo shows (the proxy's screens page, a direct agent dashboard that lets
+# the page frame it, and relayed agent dashboards, which 4.8.0 brings). up runs the release the docs give (make
+# site-version) once it's later than this and its proxy image is on Docker Hub, and otherwise builds everything from
+# this checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
+# release has yet, set this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.7.0
 # The version up-local publishes this checkout's library at, to the local Maven repository, for the roastery's Maven
 # build: never a released one, so nothing mistakes it for one.
@@ -41,15 +41,15 @@ CERTS_DIR="$REPO_DIR/testing/certs"
 # there, never to a raw Markdown file, which isn't readable without a viewer.
 PAGE_URL="https://prometheus-proxy.com/spring-boot-demo/"
 APP_URL="http://localhost:${SPRING_BOOT_DEMO_APP_PORT:-8490}"
-# The roastery's agent's own dashboard, which compose.yml turns on from the environment
+# The roastery agent's direct agent dashboard, on its port, which compose.yml turns on from the environment
 AGENT_DASHBOARD_URL="http://localhost:${SPRING_BOOT_DEMO_AGENT_DASHBOARD_PORT:-8495}/dashboard"
 PROMETHEUS_URL="http://localhost:${SPRING_BOOT_DEMO_PROMETHEUS_PORT:-9490}"
 PROXY_URL="http://localhost:${SPRING_BOOT_DEMO_PROXY_PORT:-8480}"
 # The proxy's screens page, which holds the roastery's status page, the proxy's dashboard, and Prometheus on its graph
-# of the batches roasted, in one browser tab (proxy.conf's screens), and the agent's dashboard, shown through the proxy
-# (its agentScreens). The tour links into it: ${SCREENS_URL}#<screen>, #<screen>/<view>, or #<screen>+<screen> for two
+# of the batches roasted, in one browser tab (proxy.conf's screens), and the agent's relayed agent dashboard (its
+# agentScreens). The tour links into it: ${SCREENS_URL}#<screen>, #<screen>/<view>, or #<screen>+<screen> for two
 # side by side, the agent's screen named by the agent's name, #roastery-1-0 for roastery-1.0. It's the proxy's, so while
-# part 4 has the proxy stopped, the proxy-stop scenario gives the agent dashboard's own address instead.
+# part 4 has the proxy stopped, the proxy-stop scenario gives the direct agent dashboard's address instead.
 SCREENS_URL="http://localhost:${SPRING_BOOT_DEMO_DASHBOARD_PORT:-8494}/screens"
 # The proxy's dashboard port's root, which leads to the screens page: the short address make up prints.
 SCREENS_HOME_URL="http://localhost:${SPRING_BOOT_DEMO_DASHBOARD_PORT:-8494}/"
@@ -73,8 +73,8 @@ Scenarios:
   peek               Show that /actuator/prometheus isn't served, then read the metrics through the proxy
   health             Show the agent in Actuator's /actuator/health: connected, and to which proxy
   versions           Compare the versions of the agent's libraries the roastery runs, which Spring Boot picked, with
-                     the agent's own
-  proxy-stop         Stop the proxy: the roastery keeps serving, and its agent's dashboard shows it retrying
+                     the agent's
+  proxy-stop         Stop the proxy: the roastery keeps serving, and its direct agent dashboard shows it retrying
   proxy-start        Start it again
   stop-app           Stop the roastery, as a platform does, with SIGTERM
   start-app          Start it again
@@ -233,7 +233,7 @@ start_demo() {
       -Dmaven.test.skip=true package
     SPRING_BOOT_DEMO_APP_BUILD=prebuilt "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
   fi
-  # Compose recreates a container when its own config changes, not when a file it mounts does: reload Prometheus's
+  # Compose recreates a container when its config changes, not when a file it mounts does: reload Prometheus's
   # config (SIGHUP), so a demo started from an older checkout runs this one's.
   "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
 
@@ -245,7 +245,7 @@ start_demo() {
 
   wait_for "$APP_URL/actuator/health" "The roastery"
   wait_for "$SCREENS_URL" "The proxy's screens page"
-  wait_for "$AGENT_DASHBOARD_URL" "The agent's dashboard"
+  wait_for "$AGENT_DASHBOARD_URL" "The direct agent dashboard"
   wait_for "$PROMETHEUS_URL/-/ready" "Prometheus"
   print_urls
 }
@@ -314,18 +314,18 @@ cmd_versions() {
   row "Prometheus client" "$(catalog_version prometheus)" "$(lib_version "$libs" prometheus-metrics-model)"
   how_it_works "Spring Boot's dependency management, which the roastery's pom takes from spring-boot-starter-parent," \
     "sets the version of every library it knows, the agent's dependencies among them, whatever version the agent" \
-    "asks for, so some run older than the agent's own. The agent runs with these, as the roastery shows here and its" \
+    "asks for, so some run older than the agent's. The agent runs with these, as the roastery shows here and its" \
     "RoasteryAgentTest checks on every pull request. Were one to break it, the pom sets that library to the agent's" \
     "version with the property Spring Boot names it by, such as prometheus-client.version, grpc-java.version, or" \
     "netty.version, which Spring Boot's Version Properties appendix lists for every library it manages." \
     "netty-tcnative has none, since Netty's BOM sets it: the pom would pin netty-tcnative-classes and" \
-    "netty-tcnative-boringssl-static, with each native's classifier, in its own dependencyManagement. An app on" \
+    "netty-tcnative-boringssl-static, with each native's classifier, in its dependencyManagement. An app on" \
     "Spring Boot 4.0 or 4.1 needs to set two of these properties, kotlin-coroutines.version and" \
     "prometheus-client.version, as the Spring Boot Starter page says:" \
     "https://prometheus-proxy.com/spring-boot-starter/#adding-the-dependency"
   watch_for
   point "Each row ends with how the roastery's version compares with the agent's: older, the same, or newer."
-  point "The roastery's image holds its dependencies as jars in /app/lib, the layout Spring Boot's own extract" \
+  point "The roastery's image holds its dependencies as jars in /app/lib, the layout Spring Boot's extract" \
     "command makes, so this reads each version from its jar's name."
   point "The agent runs with the older versions: the roastery's log, which $0 logs roastery follows, shows no error" \
     "from any of them."
@@ -348,16 +348,16 @@ cmd_tour() {
 
   if part 1 "The roastery is a Spring Boot app, written in Java, that roasts the coffee shop's beans. The" \
     "prometheus-proxy agent runs inside it, started by the project's Spring Boot starter from a few properties in" \
-    "application.yml, with no code of the roastery's own."; then
+    "application.yml, with no agent code in the roastery."; then
     instruct "Look at the diagram at the top of the demo's page, which draws what runs in this demo: ${PAGE_URL}" \
       "The roastery runs in one container and one JVM, with the agent inside it, and outside it are the proxy and" \
       "Prometheus, as on a proxy host in the cloud. The roastery roasts a batch of beans every two seconds and" \
       "ships some to the coffee shop every five, and counts both in Micrometer meters."
     instruct "Open the proxy's screens page, on the roastery's status page: ${SCREENS_URL}#roastery" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's" \
-      "dashboard, the roastery's status page, Prometheus, and the agent's dashboard, marked with a signal, which the" \
-      "proxy shows through the agent's connection. The steps from here link into this page, so keep it open, and" \
-      "each link opens in it. The status page shows the batches roasted by origin," \
+      "dashboard, the roastery's status page, Prometheus, and a relayed agent dashboard, the roastery agent's, which" \
+      "the proxy shows through the agent's connection, its tab marked with a signal. The steps from here link into" \
+      "this page, so keep it open, and each link opens in it. The status page shows the batches roasted by origin," \
       "the stock, and what it has shipped."
     instruct "Read the roastery's whole setup for its agent: demos/spring-boot/app/pom.xml and its application.yml" \
       "The pom's one dependency for it, prometheus-proxy-spring-boot-starter, runs the agent with the app, and the" \
@@ -384,7 +384,7 @@ cmd_tour() {
       "seconds. Prometheus scrapes the proxy at /roastery_metrics, and the instance label names the roastery."
   fi
 
-  if part 3 "Spring Boot sets the versions of the libraries it knows, which include some of the agent's own." \
+  if part 3 "Spring Boot sets the versions of the libraries it knows, which include some of the agent's." \
     "Here you see which versions the roastery runs, against the ones the agent is built with."; then
     step "Compare the versions." -- versions
   fi
@@ -392,12 +392,14 @@ cmd_tour() {
   if part 4 "A platform takes an app out of service, or restarts it, when its health check fails. The starter's" \
     "health indicator reports the agent UNKNOWN, not DOWN, when it loses the proxy, so a proxy outage never fails" \
     "the roastery's health. Here you stop the proxy, and watch Actuator's health."; then
-    instruct "Open the roastery agent's dashboard on its Connection view: ${SCREENS_URL}#roastery-1-0/connection" \
+    instruct "Open the roastery agent's relayed dashboard on its Connection view:" \
+      "${SCREENS_URL}#roastery-1-0/connection" \
       "It reads connected, to proxy:50051. Its other views are every agent's, which the Ktor demo's part 2 walks" \
       "through: https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard"
-    instruct "Open the same view on the agent's own port, in a browser tab: $AGENT_DASHBOARD_URL/connection" \
-      "The screens page shows the agent's dashboard through the proxy, so it can't while the proxy is down, but the" \
-      "agent serves it itself too, and there it turns failing once the proxy has gone. The demo turns it on from the" \
+    instruct "Open the same view on the agent's direct dashboard, in a browser tab: $AGENT_DASHBOARD_URL/connection" \
+      "A direct agent dashboard is the one the agent serves itself, on its port. The relayed one comes through" \
+      "the proxy, so the screens page can't show it while the proxy is down, but the direct one still answers, and" \
+      "there the view turns failing once the proxy has gone. The demo turns it on from the" \
       "environment, with PROMETHEUSPROXY_AGENT_DASHBOARD_PORT, which Spring Boot binds to the starter's" \
       "prometheus-proxy.agent.dashboard.port, so application.yml needn't change."
     step "Stop the proxy, as when a proxy host goes away." -- proxy-stop
@@ -407,7 +409,7 @@ cmd_tour() {
 
   if part 5 "A platform stops an app with SIGTERM, on a deploy or a scale-down. Spring Boot shuts down" \
     "gracefully, and the agent, a lifecycle bean in the last phase, stops first."; then
-    step "Stop the roastery, and watch its agent leave the proxy dashboard's Agents view as the agent's own" \
+    step "Stop the roastery, and watch its agent leave the proxy dashboard's Agents view as the agent's relayed" \
       "dashboard stops with it. Open the two side by side before you press Enter: ${SCREENS_URL}#proxy+roastery-1-0" \
       -- stop-app
     step "Start it again." -- start-app
@@ -460,7 +462,7 @@ main() {
     echo "  ..."
     how_it_works "The roastery exposes only Actuator's health, so /actuator/prometheus isn't there to guard. For each" \
       "scrape, the agent reads the app's PrometheusRegistry bean, where Micrometer keeps the roastery's meters, in" \
-      "the format Prometheus asked for, and sends the metrics to the proxy over its own connection. Prometheus" \
+      "the format Prometheus asked for, and sends the metrics to the proxy over its connection. Prometheus" \
       "scrapes the proxy at the path the agent registered, /roastery_metrics."
     watch_for
     point "The metrics are the ones /actuator/prometheus would serve: the roastery's meters, and the JVM's and" \
@@ -472,14 +474,14 @@ main() {
       die "the demo may not be running; '$0 status' shows whether it is. The roastery doesn't answer at $APP_URL"
     bold "The agent's component of Actuator's /actuator/health:"
     sed -nE 's/.*("prometheusAgent":\{"details":\{[^}]*\},"status":"[A-Z_]+"\}).*/  \1/p' <<<"$json"
-    # The app's own status, the last in the JSON
+    # The app's status, the last in the JSON
     bold "The app's health: $(sed -nE 's/.*"status":"([A-Z_]+)"\}$/\1/p' <<<"$json")"
     how_it_works "The starter's health indicator reads the agent's EmbeddedAgentInfo, isConnected and" \
       "proxyEndpoint, each time Actuator asks: UP while the agent is connected to a proxy that can scrape through" \
       "it, and UNKNOWN when it's off or reconnecting. Not DOWN: the roastery keeps serving without its agent, so a" \
       "lost proxy leaves the app's health UP, and a platform that checks it keeps sending it requests."
     watch_for
-    # The agent's own status, inside its component
+    # The agent's status, inside its component
     agent_status="$(sed -nE 's/.*"prometheusAgent":\{"details":\{[^}]*\},"status":"([A-Z_]+)"\}.*/\1/p' <<<"$json")"
     if [[ "$agent_status" == UNKNOWN ]]; then
       point "The agent's component reads UNKNOWN while it has no proxy, and the app's health stays UP, so a" \
@@ -497,17 +499,17 @@ main() {
     bold "The proxy has stopped"
     how_it_works "This runs docker compose stop proxy. The roastery's agent loses its connection and retries every" \
       "few seconds, in the background, while the roastery keeps roasting and serving. The proxy's dashboard and" \
-      "screens page went with the proxy, and the agent's tab there, which comes through the proxy, but the agent's" \
-      "dashboard runs inside the roastery, so on its own port it still answers, and shows what the agent sees from" \
-      "its side of the connection. The links below give that address."
+      "screens page went with the proxy, and the agent's relayed dashboard with them, but its direct dashboard runs" \
+      "inside the roastery, on its port, so it still answers, and shows what the agent sees from its side of the" \
+      "connection. The links below give that address."
     watch_for
-    point "The agent dashboard's Connection view turns failing within a few seconds, and shows the error the agent" \
-      "got connecting to proxy:50051: $AGENT_DASHBOARD_URL/connection"
+    point "The direct agent dashboard's Connection view turns failing within a few seconds, and shows the error the" \
+      "agent got connecting to proxy:50051: $AGENT_DASHBOARD_URL/connection"
     point "Its Activity view adds disconnected, then connect failed, which isn't listed again as each retry fails" \
       "the same way: $AGENT_DASHBOARD_URL/activity"
     point "On its Paths view, /roastery_metrics turns pending, and its scrapes stop, since Prometheus can't reach the" \
       "proxy. Scrape now, which doesn't need the proxy, still reads the roastery's metrics: $AGENT_DASHBOARD_URL"
-    point "Actuator's health shows the agent's component UNKNOWN, while the roastery's own health stays UP:" \
+    point "Actuator's health shows the agent's component UNKNOWN, while the roastery's health stays UP:" \
       "$0 health"
     follow_up "To bring it back, run" "$0 proxy-start"
     ;;
@@ -519,8 +521,8 @@ main() {
     how_it_works "This runs docker compose start proxy. The roastery's agent, still retrying, connects within a few" \
       "seconds, and registers its path again. Nothing in the roastery was restarted or told."
     watch_for
-    point "The agent dashboard's Connection view reads connected again, and the endpoint's error is gone, on the" \
-      "screens page's agent tab too, back with the proxy: ${SCREENS_URL}#roastery-1-0/connection"
+    point "The agent's Connection view reads connected again, and the endpoint's error is gone, on its direct" \
+      "dashboard and on its relayed one, back with the proxy: ${SCREENS_URL}#roastery-1-0/connection"
     point "Its Activity view adds connected, then registered, for /roastery_metrics:" \
       "${SCREENS_URL}#roastery-1-0/activity"
     point "On its Paths view, /roastery_metrics is registered again, and its scrapes resume now that Prometheus" \
@@ -541,8 +543,8 @@ main() {
     watch_for
     point "roastery-1.0 leaves the proxy dashboard's Agents view, and its path goes with it."
     said proxy "Removed path /roastery_metrics" "$stops"
-    point "The agent's dashboard, which runs in the roastery, stops with the agent: its tab on the screens page turns" \
-      "red, and keeps the last state it showed until you reload the page."
+    point "The agent's dashboard, which runs in the roastery, stops with the agent: its relayed dashboard's tab on" \
+      "the screens page turns red, and keeps the last state it showed until you reload the page."
     point "In the roastery's log, the agent stopped before Tomcat began its graceful shutdown:"
     log_lines roastery "Stopping the Prometheus agent|Commencing graceful shutdown|Graceful shutdown complete" |
       tail -3 | sed -E 's/^.* : //; s/^/    /'

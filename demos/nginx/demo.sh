@@ -27,7 +27,7 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # once it's later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
 # release has yet, set this to the latest release on Docker Hub. 4.7.0 lacks the proxy's screens page, the
-# dashboards' framing, the dashboard's trusted proxies, and agent screens, which 4.8.0 brings.
+# dashboards' framing, the dashboard's trusted proxies, and relayed agent dashboards, which 4.8.0 brings.
 NEEDS_RELEASE_AFTER=4.7.0
 
 # nginx's config variants (nginx/): the agents' entrance, agents-<variant>.conf, and the dashboard's,
@@ -49,12 +49,12 @@ PAGE_URL="https://prometheus-proxy.com/nginx-demo/"
 DASHBOARD_URL="http://localhost:${NGINX_DEMO_DASHBOARD_PORT:-8594}/dashboard"
 # The same dashboard, through nginx (nginx/dashboard-*.conf).
 NGINX_DASHBOARD_URL="http://localhost:${NGINX_DEMO_NGINX_PORT:-8590}/dashboard"
-# agent-current's own dashboard, behind the firewall with it (agent.dashboard in config/agent-current.conf).
+# agent-current's direct dashboard, behind the firewall with it (agent.dashboard in config/agent-current.conf).
 AGENT_DASHBOARD_URL="http://localhost:${NGINX_DEMO_AGENT_DASHBOARD_PORT:-8595}/dashboard"
 PROMETHEUS_URL="http://localhost:${NGINX_DEMO_PROMETHEUS_PORT:-9590}"
 PROXY_URL="http://localhost:${NGINX_DEMO_PROXY_PORT:-8580}"
 # The proxy's screens page, which holds every screen above in one browser tab (proxy.conf's screens), and
-# agent-current's dashboard, shown through the proxy (its agentScreens). The tour links into it:
+# agent-current's relayed dashboard, shown through the proxy (its agentScreens). The tour links into it:
 # ${SCREENS_URL}#<screen>, #<screen>/<view>, or #<screen>+<screen> for two side by side, an agent's screen named by the
 # agent's name; a link with a view, such as #through-nginx/, reloads its screen. keepalive and reset recreate the proxy,
 # and the page with it, but wait for its dashboard before they go on.
@@ -157,7 +157,7 @@ conf_file() {
 
 # Whether nginx runs with worker_shutdown_timeout: `nginx-shutdown-timeout` puts the file in place and restarts nginx
 # in one go, so the file being there means the running nginx read it. The exec prints the answer rather than failing
-# without the file, since in a terminal Docker follows a failed exec with a hint of its own, before any headline.
+# without the file, since in a terminal Docker follows a failed exec with a hint, before any headline.
 shutdown_timeout_set() { [[ "$(nginx_exec sh -c "[ -f $SHUTDOWN_CONF ] && echo set || true")" == set ]]; }
 
 # How many of nginx's workers are old ones, shutting down after a reload, holding connections they opened before it.
@@ -170,7 +170,7 @@ old_workers() { nginx_exec ps -o args | grep -c 'worker process is shutting down
 # one, the old ones having exited or turned "worker process is shutting down" (old_workers), or fails after 10 seconds.
 # A config nginx refuses goes, and the one before it is put back, so the file in conf.d is always the config nginx runs,
 # which status reports. The exec's output is read, not left to the terminal, so a refusal shows nginx's reason, which
-# no log has, and Docker adds no hint of its own after a failed exec. use_conf <kind> <variant>
+# no log has, and Docker adds no hint after a failed exec. use_conf <kind> <variant>
 use_conf() {
   local status=0 output
   require_nginx
@@ -466,7 +466,7 @@ start_demo() {
   if [[ "$(started proxy)" != "$proxy_before" && "$(started nginx)" == "$nginx_before" ]]; then
     nginx_stale=1
   fi
-  # Compose recreates a container when its own config changes, not when a file it mounts does, and Prometheus doesn't
+  # Compose recreates a container when its config changes, not when a file it mounts does, and Prometheus doesn't
   # notice a changed file on its own: reload its config (SIGHUP), so a demo started from an older checkout runs this
   # one's.
   "${COMPOSE[@]}" --progress quiet kill --signal SIGHUP prometheus >/dev/null
@@ -482,7 +482,7 @@ start_demo() {
 
   wait_for "$DASHBOARD_URL" "The proxy dashboard"
   wait_for "$NGINX_DASHBOARD_URL" "The proxy dashboard, through nginx,"
-  wait_for "$AGENT_DASHBOARD_URL" "agent-current's dashboard"
+  wait_for "$AGENT_DASHBOARD_URL" "agent-current's direct dashboard"
   wait_for "$PROMETHEUS_URL/-/ready" "Prometheus"
   wait_for "$SCREENS_URL" "The proxy's screens page"
   print_urls
@@ -545,21 +545,22 @@ cmd_tour() {
       "Prometheus scrapes both agents' paths through the proxy every 5 seconds."
     instruct "Open the proxy's screens page, on the proxy dashboard: ${SCREENS_URL}#proxy" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's dashboard," \
-      "the same dashboard through nginx, which part 4 comes to, Prometheus, and agent-current's dashboard, marked" \
-      "with a signal, which the proxy shows through the agent's connection. The steps from here link into this page," \
-      "so keep it open, and each link opens in it. On the proxy dashboard, both agents are connected, each listed at" \
-      "the address Unknown. nginx relays each agent's calls over connections of its own, so the proxy can't watch an" \
-      "agent's connection, as its transport filter does, and both the proxy and the agents turn the filter off. The" \
-      "proxy then learns an agent has gone when the agent's stream of scrape requests ends, and ties each agent's" \
-      "calls to the identity its token names, so each agent has a token of its own. Click agent-current: its host is" \
-      "storefront-01, which the agent reports itself."
+      "the same dashboard through nginx, which part 4 comes to, Prometheus, and agent-current's relayed agent" \
+      "dashboard, marked with a signal, which the proxy shows through the agent's connection. The steps from here" \
+      "link into this page, so keep it open, and each link opens in it. On the proxy dashboard, both agents are" \
+      "connected, each listed at the address Unknown. nginx relays each agent's calls over connections of its own, so" \
+      "the proxy can't watch an agent's connection, as its transport filter does, and both the proxy and the agents" \
+      "turn the filter off. The proxy then learns an agent has gone when the agent's stream of scrape requests ends," \
+      "and ties each agent's calls to the identity its token names, so each agent has a separate token. Click" \
+      "agent-current: its host is storefront-01, which the agent reports itself."
     step "Show the last gRPC calls nginx passed to the proxy, by agent." -- nginx-log
-    instruct "Open agent-current's own dashboard, on its Connection view: ${SCREENS_URL}#agent-current/connection" \
-      "agent-current is connected to nginx.test.google.fr:443, using TLS (no mutual auth). The agent checks nginx's" \
-      "certificate against the name it dials: the certificate names *.test.google.fr, and the agent trusts the CA" \
-      "that signed it, which its config names. The proxy shows this dashboard through the agent's gRPC connection," \
-      "so it comes through nginx too, as the scrapes do. agent-legacy, of 4.6.0, has no tab: the agent dashboard" \
-      "came later. To end your own agents' TLS at nginx, see https://prometheus-proxy.com/advanced/#tls-at-nginx"
+    instruct "Open agent-current's relayed dashboard: ${SCREENS_URL}#agent-current/connection" \
+      "On its Connection view, agent-current is connected to nginx.test.google.fr:443, using TLS (no mutual auth)." \
+      "The agent checks nginx's certificate against the name it dials: the certificate names *.test.google.fr, and" \
+      "the agent trusts the CA that signed it, which its config names. The proxy shows this relayed dashboard through" \
+      "the agent's gRPC connection, so it comes through nginx too, as the scrapes do. agent-legacy, of 4.6.0, has no" \
+      "tab: the agent dashboard came later. To end your own agents' TLS at nginx, see" \
+      "https://prometheus-proxy.com/advanced/#tls-at-nginx"
   fi
 
   if part 2 "An agent keeps several gRPC streams open to the proxy, and nginx closes a stream that carries nothing" \
@@ -641,18 +642,18 @@ main() {
     point "An agent connects with three calls: connectAgentWithTransportFilterDisabled, which gives it its agent ID," \
       "registerAgent, which tells the proxy about it, and registerPath, for each of its paths."
     point "Its streams, readRequestsFromProxy, writeResponsesToProxy, writeChunkedResponsesToProxy, and, for an agent" \
-      "of this release, readPathNoticesFromProxy, and the two that show its dashboard on the proxy's screens page," \
+      "of this release, readPathNoticesFromProxy, and the two that carry its relayed dashboard to the proxy," \
       "readDashboardRequestsFromProxy and writeDashboardUpdatesToProxy, stay open while it's connected, so a line" \
       "for one appears only when it ends: when its connection drops, or when nginx closes it."
     point "A stream nginx closed for its timeout ends with 408, from client_body_timeout, on a stream the agent" \
       "sends results on, or 504, from grpc_read_timeout, on one the proxy sends on: scrape requests, or path" \
-      "notices. The agent's other streams then end too, and it connects again a few seconds later. A dashboard" \
-      "stream nginx closes ends only the two dashboard streams: the agent stays connected, and opens them again a" \
-      "few seconds later."
+      "notices. The agent's other streams then end too, and it connects again a few seconds later. A relayed" \
+      "dashboard stream nginx closes ends only those two streams: the agent stays connected, and opens them again" \
+      "a few seconds later."
     point "A stream that ends with 413 passed nginx's limit on a request body, client_max_body_size, 1 MB by" \
       "default. nginx counts all an agent sends on a stream as one body, and a stream of results stays open while" \
       "the agent is connected, so every entrance in nginx/ turns the limit off with client_max_body_size 0."
-    point "An agent nobody scrapes sends sendHeartBeat every 5 seconds, a call of its own, so the proxy knows it's" \
+    point "An agent nobody scrapes sends sendHeartBeat every 5 seconds, a separate call, so the proxy knows it's" \
       "alive. An agent that's scraped doesn't need to."
     follow_up "To see every request as it comes, run" "$0 logs nginx"
     ;;
@@ -745,7 +746,7 @@ main() {
     reload_point "$shutdown"
     if [[ "$vs" == sooner ]]; then
       point "agent-current stays connected, whichever worker it's on: a keepalive every $ka seconds keeps each of" \
-        "its streams from going quiet for 20, so these timeouts never end one. Its own Activity view shows no" \
+        "its streams from going quiet for 20, so these timeouts never end one. Its Activity view shows no" \
         "disconnect from a timeout: ${SCREENS_URL}#agent-current/activity"
       if ((shutdown)); then
         point "agent-legacy, which sends no keepalives, is cut off about every 20 seconds, and a scrape that lands" \
@@ -755,18 +756,18 @@ main() {
       case "$vs" in
       off)
         point "Then both agents are cut off about every 20 seconds, agent-current included: with the keepalives" \
-          "off, its streams go as quiet as agent-legacy's. Its own Activity view shows each disconnect, with the" \
+          "off, its streams go as quiet as agent-legacy's. Its Activity view shows each disconnect, with the" \
           "reason: ${SCREENS_URL}#agent-current/activity"
         ;;
       same)
         point "Then agent-legacy is cut off about every 20 seconds. agent-current's keepalives come after 20" \
-          "seconds, just as these timeouts would end a quiet stream, so whether it's cut off too is a race. Its own" \
+          "seconds, just as these timeouts would end a quiet stream, so whether it's cut off too is a race. Its" \
           "Activity view shows any disconnect, with the reason: ${SCREENS_URL}#agent-current/activity"
         ;;
       *)
         point "Then both agents are cut off about every 20 seconds, agent-current included: its stream for results" \
           "in chunks, and the proxy's stream of path notices to it, go quiet for 20 seconds before their keepalives" \
-          "come, at $ka. Its own Activity view shows each disconnect, with the reason:" \
+          "come, at $ka. Its Activity view shows each disconnect, with the reason:" \
           "${SCREENS_URL}#agent-current/activity"
         ;;
       esac
@@ -775,12 +776,12 @@ main() {
       follow_up "Next, run" "$0 keepalive 10"
     elif [[ "$(keepalive_vs "$ka" "$(timeout_of "$before")")" == sooner ]]; then
       point "agent-current isn't cut off, though its keepalives come after $ka seconds: its connection is with an" \
-        "old worker, under the timeouts it opened with. Its own Activity view stays quiet:" \
+        "old worker, under the timeouts it opened with. Its Activity view stays quiet:" \
         "${SCREENS_URL}#agent-current/activity"
     else
       point "agent-current keeps the connection it has only until the timeouts of the worker it's on end a quiet" \
         "stream. It then reconnects to a new worker, under these timeouts, and is cut off about every 20 seconds." \
-        "Its own Activity view shows each disconnect: ${SCREENS_URL}#agent-current/activity"
+        "Its Activity view shows each disconnect: ${SCREENS_URL}#agent-current/activity"
     fi
     ((shutdown)) || follow_up "To see the old workers, run" "$0 nginx-workers"
     ;;

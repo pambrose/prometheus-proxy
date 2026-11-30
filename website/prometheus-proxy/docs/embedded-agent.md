@@ -4,7 +4,7 @@ icon: lucide/package
 
 # Embedded Agent
 
-A JVM app can run the agent inside itself instead of beside it, as a process of its own. The agent then connects out to
+A JVM app can run the agent inside itself instead of beside it, as a separate process. The agent then connects out to
 the proxy from within the app, and can read the app's metrics without an HTTP request.
 
 ## When to Embed { #when-to-use }
@@ -16,7 +16,7 @@ Embed the agent in an app you build and deploy yourself when:
 - **The app can't open a metrics port, or shouldn't.** The agent reads the app's metrics registry in-process, so the
   app needs no `/metrics` endpoint, port, or credentials for a scraper. A worker with no HTTP server is scraped as a
   web app is.
-- **The app keeps its own secrets.** It can build the agent's settings in code, so no file on disk holds the token or
+- **The app keeps its secrets.** It can build the agent's settings in code, so no file on disk holds the token or
   the proxy's certificate.
 
 Run a [standalone agent](getting-started.md#start-the-agent) beside the app instead when:
@@ -89,13 +89,13 @@ server: the agent reads its metrics registry in-process, on each scrape, and ser
   the proxy's certificate where they're set.
 - **[`source(path, registry)`](#metrics-served-in-process) serves the registry,** so the app needs no metrics
   endpoint, port, or credentials for the agent.
-- **[`agentMetricsAt(path)`](#the-agents-own-metrics) serves the agent's own metrics** at a path of their own.
+- **[`agentMetricsAt(path)`](#the-agents-own-metrics) serves the agent's own metrics** at a separate path.
 - **[`startIfConfigured()`](#starting-where-theres-a-proxy) starts the agent only where there's a proxy,** and keeps
   the app running if the agent can't start. `use` stops the agent once the work is done.
 - **The settings fall back to the built-in defaults,** as a config file's do. A setting the agent can't use throws
   `ConfigLoadException` from `start()`, and `startIfConfigured()` logs it and returns `null`.
 - **The agent's variables for single settings still take precedence,** such as `AGENT_TOKEN` or `PROXY_HOSTNAME`, as
-  they do over a config file. Give your application's own settings other names, as the `PROMETHEUS_` ones
+  they do over a config file. Give your application's settings other names, as the `PROMETHEUS_` ones
   `fromEnvironment()` reads are, unless you mean the agent to read them. `AGENT_CONFIG` isn't read.
   [Every Setting, Every Way](#every-setting-every-way) lists each setting's variable.
 
@@ -144,7 +144,7 @@ scrape_configs:
     After Prometheus's next scrape, its target page (Status → Target health) shows `worker` as up: Prometheus is
     scraping the worker's registry, in-process, through the proxy.
 
-The agent's own metrics, at `/worker_agent_metrics`, take a job of their own (see
+The agent's own metrics, at `/worker_agent_metrics`, take a separate job (see
 [Agent's Metrics](#the-agents-own-metrics)).
 
 ### Metrics Served In-Process
@@ -163,9 +163,9 @@ with no HTTP server at all, such as a worker that consumes a queue, is scraped a
 - **It's read as a target's body is,** on a thread it can block: up to `agent.http.maxContentLengthMBytes`, past which
   the scrape is refused, and through the path's [metric filter](configuration/agent.md#metric-filtering).
 - **The agent's own metrics aren't among the app's.** With its metrics on, the agent keeps them in the default
-  registry, `PrometheusRegistry.defaultRegistry`, which a plain program's own metrics are often in too; a source of it
-  leaves them out, so each series is served once. [`agentMetricsAt`](#the-agents-own-metrics) serves them at a path of
-  their own.
+  registry, `PrometheusRegistry.defaultRegistry`, which a plain program's metrics are often in too; a source of it
+  leaves them out, so each series is served once. [`agentMetricsAt`](#the-agents-own-metrics) serves them at a
+  separate path.
 - **A source's trouble stays in its scrape.** At the scrape timeout, the agent answers without waiting for it, and
   whatever reading the registry throws, short of a `VirtualMachineError`, fails the scrape, as a target that can't be
   reached does, and the agent goes on.
@@ -184,7 +184,7 @@ Whatever it throws, an `Error` included, fails only its scrape; only a `VirtualM
 `OutOfMemoryError`, isn't kept to it.
 `MetricsSource.of(registry)` is the source `source(path, registry)` gives a registry.
 
-### Scraping the App's Own Endpoint
+### Scraping the App's Endpoint { #scraping-the-apps-own-endpoint }
 
 An app whose metrics the agent can't read in-process can have it scrape the app's `/metrics` over HTTP instead, as a
 standalone agent does. Settings the app holds itself, such as a token, the proxy's certificate, or the credentials for
@@ -204,7 +204,7 @@ that endpoint, are built in code, so no config file holds them on disk:
 
 - **The certificate is PEM text,** or its base64
   ([`agent.tls.trustCertCollectionPem`](security/tls.md#certificates-as-environment-variables)).
-- **`scrapeSelf` points the agent at the app's own metrics** on `127.0.0.1`. It percent-encodes a username and password
+- **`scrapeSelf` points the agent at the app's metrics** on `127.0.0.1`. It percent-encodes a username and password
   into the scrape URL, whatever their characters; the agent sends them as Basic Auth and leaves them out of its logs.
 - **`stopTimeout` caps how long the agent's stop holds up the app's shutdown.** Set it inside the window the platform
   gives the app after `SIGTERM`. Once it's up, `shutdown()` returns, and the agent goes on stopping on its own
@@ -218,8 +218,8 @@ as `***`, where the worker's names `in-process`. The first scrape goes as [above
 
 The [Agents dashboard](grafana.md#dashboards) the project ships reads the agent's own metrics, `agent_connected`, its
 scrapes, their latency, and its backlog among them. An embedded agent's metrics port would be no more reachable from
-outside than the app's. So since 4.7.0, `agentMetricsAt(path)` has the agent serve them through the proxy, at a path of
-their own. They're read in-process, as the app's registry is, with no port opened for them. The example above serves
+outside than the app's. So since 4.7.0, `agentMetricsAt(path)` has the agent serve them through the proxy, at a separate
+path. They're read in-process, as the app's registry is, with no port opened for them. The example above serves
 them at `/worker_agent_metrics`.
 
 `agentMetricsAt(path, labels)` sets `agent.metrics.proxyPath` and `agent.metrics.proxyPathLabels`, the settings a
@@ -237,9 +237,9 @@ the same:
   it's on too.
 - **The path is checked as a `pathConfigs` entry is:** one another path also names, or that has a character the proxy
   refuses, fails `start()`, and the error names `agent.metrics.proxyPath`.
-- **Give each of the app's replicas a path of its own,** as the [Plain Kotlin Demo](plain-kotlin-demo.md) names its
+- **Give each of the app's replicas a separate path,** as the [Plain Kotlin Demo](plain-kotlin-demo.md) names its
   replicas' after their host names: replicas sharing one would have the proxy serve only one of them there.
-- **Give the path a Prometheus job of its own,** since the dashboard tells agents apart by `job`:
+- **Give the path a separate Prometheus job,** since the dashboard tells agents apart by `job`:
 
 ```yaml
 scrape_configs:
@@ -252,7 +252,7 @@ scrape_configs:
 The [Ktor Demo](ktor-demo.md) serves its coffee shop's agent's metrics this way, and its Grafana links to the
 dashboard.
 
-The metrics port, `agentMetrics(port)`, is for a scraper on the app's own network, such as a Prometheus inside the
+The metrics port, `agentMetrics(port)`, is for a scraper on the app's network, such as a Prometheus inside the
 cluster, which can read the agent while it can't reach the proxy, when nothing reaches its path. The port serves
 everything in the JVM's default registry, the app's metrics too when they're kept there, and the JVM metric groups the
 agent's `agent.metrics` settings turn on. Without such a scraper, the path is all the agent needs (see
@@ -295,7 +295,7 @@ names apart from the agent's own. The [Ktor Demo](ktor-demo.md), the [Spring Boo
 
 - **Without a proxy,** as on a developer's machine, it logs one INFO line,
   `No proxy is set, so the Prometheus agent stays off`, and returns `null`. A proxy comes from the builder's `proxy`, a
-  `setting()` of the proxy's endpoints or host name, or the agent's own `PROXY_HOSTNAME`. `namesProxy()` tells whether
+  `setting()` of the proxy's endpoints or host name, or the agent's `PROXY_HOSTNAME`. `namesProxy()` tells whether
   the settings name one, for an app that decides for itself, as the [Ktor Plugin](ktor-plugin.md) and the
   [Spring Boot Starter](spring-boot-starter.md) do.
 - **A start that fails returns `null`,** so the app runs on. That covers a setting the agent rejects, and anything else,
@@ -306,7 +306,7 @@ names apart from the agent's own. The [Ktor Demo](ktor-demo.md), the [Spring Boo
   that throws is logged without failing the start. So a [Ktor](ktor-plugin.md) `agent { }` block or a
   [Spring Boot](spring-boot-starter.md) customizer can add one beside the app's own. `startIfConfigured(onFailure)`
   still takes one too, which runs after them. `start()` tells none of them: it throws, for its caller to handle.
-- **A host that makes the settings from its own configuration** before the app's code adds its handlers, as those two
+- **A host that makes the settings from its configuration** before the app's code adds its handlers, as those two
   do, reports a value there that a builder method rejects with the builder's `reportFailure(cause)`. That logs it as a
   failed start is logged, and tells the handlers.
 - **The handle is `AutoCloseable`,** and Kotlin's `use` and Java's try-with-resources both take a `null` one. So a
@@ -397,12 +397,12 @@ embedded or not:
 | Consolidated mode               | `consolidated(consolidated)`                        | `agent.consolidated`                                                       | `consolidated`                                     | `CONSOLIDATED`                                         |
 | Its metrics, on a port          | `agentMetrics(port)`                                | `agent.metrics.enabled`, `agent.metrics.port`                              | `metrics-port`                                     | `METRICS_ENABLED`, `METRICS_PORT`                      |
 | Its metrics, through the proxy  | `agentMetricsAt(path, labels)`                      | `agent.metrics.proxyPath`, `agent.metrics.proxyPathLabels`                 | `metrics-proxy-path`, `metrics-proxy-path-labels`  | `METRICS_PROXY_PATH`                                   |
-| Its dashboard                   | `dashboard(port, host)`                             | `agent.dashboard.enabled`, `agent.dashboard.port`, `agent.dashboard.host`  | `dashboard.port`, `dashboard.host`                 | `DASHBOARD_ENABLED`, `DASHBOARD_PORT`, `DASHBOARD_HOST` |
-| Its dashboard's login           | `dashboardLogin(password, username)`                | `agent.dashboard.password`, `agent.dashboard.username`                     | `dashboard.password`, `dashboard.username`         | `DASHBOARD_PASSWORD`, `DASHBOARD_USERNAME`             |
-| Its dashboard's framing         | `setting("dashboard.framingEnabled", false)`        | `agent.dashboard.framingEnabled`                                           | `settings.dashboard.framingEnabled`                |                                                        |
-| Show it on the proxy            | `setting("dashboard.showOnProxy", false)`           | `agent.dashboard.showOnProxy`                                              | `settings.dashboard.showOnProxy`                   |                                                        |
+| Its direct dashboard            | `dashboard(port, host)`                             | `agent.dashboard.enabled`, `agent.dashboard.port`, `agent.dashboard.host`  | `dashboard.port`, `dashboard.host`                 | `DASHBOARD_ENABLED`, `DASHBOARD_PORT`, `DASHBOARD_HOST` |
+| Its direct dashboard's login    | `dashboardLogin(password, username)`                | `agent.dashboard.password`, `agent.dashboard.username`                     | `dashboard.password`, `dashboard.username`         | `DASHBOARD_PASSWORD`, `DASHBOARD_USERNAME`             |
+| Its direct dashboard's framing  | `setting("dashboard.framingEnabled", false)`        | `agent.dashboard.framingEnabled`                                           | `settings.dashboard.framingEnabled`                |                                                        |
+| Its relayed dashboard           | `setting("dashboard.showOnProxy", false)`           | `agent.dashboard.showOnProxy`                                              | `settings.dashboard.showOnProxy`                   |                                                        |
 | A target it scrapes             | `path(…)`, `scrapeSelf(…)`                          | `agent.pathConfigs`                                                        | `paths`                                            |                                                        |
-| The app's own registry          | `source(path, registry)`                            | none: it's code                                                            | `path` and `labels`, with the app's registry       |                                                        |
+| The app's registry              | `source(path, registry)`                            | none: it's code                                                            | `path` and `labels`, with the app's registry       |                                                        |
 | Its stop's timeout              | `stopTimeout(timeout)`                              | none: it's the handle's                                                    | `stop-timeout`                                     |                                                        |
 | Anything else                   | `setting(key, value)`                               | the key                                                                    | `settings.<key>`                                   | the key's, if it has one                               |
 
@@ -414,7 +414,7 @@ them.
 
 Where one setting is given more than one way, the first of these that gives it wins:
 
-1. **The agent's own environment variable,** such as `AGENT_TOKEN`, read as the agent starts.
+1. **The agent's environment variable,** such as `AGENT_TOKEN`, read as the agent starts.
 2. **`setting(key, value)`,** and the starter's and the plugin's `settings.<key>`, which call it.
 3. **A builder method,** its last call; the starter's customizers and the plugin's install block run after the
    properties or the file, so their calls replace what those set.
@@ -440,7 +440,7 @@ A config file or a `Config` takes the place of the second and third: its keys, t
 | `agent.logLevel`                       | ""      | The level of the agent's `io.prometheus` loggers, and no others; unset, they follow your application's logging ([Logging](embedded-debugging.md#logging)) |
 | `agent.metrics.standardExportsEnabled` | false   | The process metrics, one of the [JVM metric groups](monitoring.md#jvm-metrics), which the agent's metrics port serves |
 
-An embedded agent's JVM metrics are usually its app's, which its own registry, such as Micrometer's, keeps and serves:
+An embedded agent's JVM metrics are usually its app's, which its registry, such as Micrometer's, keeps and serves:
 the agent's JVM metric groups add only to what its metrics port serves, and do nothing with the port off. A list or an
 object, such as `filters` or `discovery`, is clearer in a config file or a `Config` (see
 [A `Config` of Your Own](#a-config-of-your-own)); [Agent Configuration](configuration/agent.md) describes every
@@ -482,7 +482,7 @@ Your application code runs normally while the agent handles metrics scraping in 
     With its metrics on, on their port (`agentMetrics(port)`, `agent.metrics.enabled`) or at a proxy path
     (`agentMetricsAt(path)`, `agent.metrics.proxyPath`), the embedded agent's metrics register in the Prometheus Java
     client 1.x default registry (`io.prometheus.metrics.model.registry.PrometheusRegistry.defaultRegistry`). A host
-    that serves its own metrics from that registry over HTTP exposes the agent's too, though the agent's
+    that serves its metrics from that registry over HTTP exposes the agent's too, though the agent's
     `source(path, registry)` of it leaves them out; a host still on the 0.x client (`io.prometheus:simpleclient`) does
     not see them. Every agent in the JVM, two at once or one started again after `shutdown()`, shares one set of agent
     metrics, and each series carries the agent's `launch_id`. An agent's series go when it shuts down. A host metric

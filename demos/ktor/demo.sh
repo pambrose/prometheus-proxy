@@ -22,11 +22,11 @@ load_saved_ports
 # is built either way, against the latest release (up) or this checkout (up-local).
 IMAGES=(prometheus-proxy-demo/proxy:local prometheus-proxy-demo/ktor-app:local)
 RELEASED_PROXY_IMAGE=pambrose/prometheus-proxy
-# The newest release that lacks something the demo shows (the proxy's screens page, an agent dashboard that lets the
-# page frame it, and agent screens, which 4.8.0 brings). up runs the release the docs give (make site-version) once it's
-# later than this and its proxy image is on Docker Hub, and otherwise builds everything from this checkout, as up-local
-# does, so nothing here changes with a release. When the demo comes to use something no release has yet, set this to the
-# latest release on Docker Hub.
+# The newest release that lacks something the demo shows (the proxy's screens page, a direct agent dashboard that lets
+# the page frame it, and relayed agent dashboards, which 4.8.0 brings). up runs the release the docs give (make
+# site-version) once it's later than this and its proxy image is on Docker Hub, and otherwise builds everything from
+# this checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
+# release has yet, set this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.7.0
 # The secrets the demo's containers read (compose.yml), which up writes the first time it runs.
 ENV_FILE="$DEMO_DIR/docker/.env"
@@ -43,14 +43,14 @@ GRAFANA_URL="http://localhost:${KTOR_DEMO_GRAFANA_PORT:-3300}"
 PROMETHEUS_URL="http://localhost:${KTOR_DEMO_PROMETHEUS_PORT:-9390}"
 PROXY_URL="http://localhost:${KTOR_DEMO_PROXY_PORT:-8380}"
 AGENT_ADMIN_URL="http://localhost:${KTOR_DEMO_AGENT_ADMIN_PORT:-8393}"
-# The dashboard of version 1.0's agent. 1.1's, which runs only after a deploy, needs no URL here: the tour and
-# the deploy scenario open it only in the screens page.
+# The direct dashboard of version 1.0's agent. 1.1's, which runs only after a deploy, needs no URL here: the tour and
+# the deploy scenario open only its relayed agent dashboard, in the screens page.
 AGENT_DASHBOARD_URL="http://localhost:${KTOR_DEMO_AGENT_DASHBOARD_PORT:-8395}/dashboard"
 # The proxy's screens page, which holds every screen above in one browser tab (proxy.conf's screens), and each version's
-# agent dashboard, shown through the proxy (its agentScreens). The tour links into it: ${SCREENS_URL}#<screen>,
+# relayed agent dashboard, shown through the proxy (its agentScreens). The tour links into it: ${SCREENS_URL}#<screen>,
 # #<screen>/<view>, or #<screen>+<screen> for two side by side, an agent's screen named by the agent's name, as
 # #coffee-shop-1-0 for coffee-shop-1.0. It's the proxy's, so while part 6 has the proxy stopped, the tour gives each
-# screen's own address instead.
+# screen's address instead.
 SCREENS_URL="http://localhost:${KTOR_DEMO_DASHBOARD_PORT:-8394}/screens"
 # The proxy's dashboard port's root, which leads to the screens page: the short address make up prints.
 SCREENS_HOME_URL="http://localhost:${KTOR_DEMO_DASHBOARD_PORT:-8394}/"
@@ -58,7 +58,7 @@ SCREENS_HOME_URL="http://localhost:${KTOR_DEMO_DASHBOARD_PORT:-8394}/"
 # One of the agent's admin endpoints and what it answered, the answer's later lines indented under its first:
 # endpoint <path> <answer>
 endpoint() { awk -v path="$1" '{ printf "  %-13s %s\n", (NR == 1 ? path : ""), $0 }' <<<"$2"; }
-# What to do once the agent works, under its own heading, after what to watch for.
+# What to do once the agent works, under a separate heading, after what to watch for.
 once_it_works() {
   printf '\033[36m%s\033[0m\n' "Once the agent works:"
   wrap "  " "  " "$*"
@@ -110,7 +110,7 @@ print_urls() {
   echo "To take the guided tour, run $MAKE_NAME tour, or $0 tour."
 }
 
-# POSTs to the coffee shop's own knobs, on its published port, and prints its answer: shop <path>. When the shop
+# POSTs to the coffee shop's knobs, on its published port, and prints its answer: shop <path>. When the shop
 # refuses, its answer says why, and that's the error; with no answer, the shop isn't there. The status code comes from
 # -w, as order reads it, not from --fail-with-body, which curl has only from 7.76, later than RHEL 8's or Ubuntu
 # 20.04's.
@@ -118,7 +118,7 @@ shop() {
   local answer code
   answer="$(curl -s -w '%{http_code}' -X POST "$APP_URL$1")" ||
     die "the coffee shop didn't answer $1; is the demo running? See '$0 status'"
-  # The status code is the last three characters, after the answer's own newline.
+  # The status code is the last three characters, after the answer's newline.
   code="${answer: -3}"
   answer="${answer%???}"
   answer="${answer%$'\n'}"
@@ -272,7 +272,7 @@ start_demo() {
     "$REPO_DIR/gradlew" --quiet -p "$DEMO_DIR/app" -PlocalProxy installDist
     KTOR_DEMO_APP_BUILD=prebuilt "${COMPOSE[@]}" up --detach --build --wait --wait-timeout 180
   fi
-  # Compose recreates a container when its own config changes, not when a file it mounts does, and neither Prometheus
+  # Compose recreates a container when its config changes, not when a file it mounts does, and neither Prometheus
   # nor Grafana reliably notices a changed file on its own. Reload Prometheus's config and rules (SIGHUP), and restart
   # a Grafana that was already running for its dashboards, so a demo started from an older checkout runs this one's. A
   # Grafana just created read them as they are.
@@ -289,7 +289,7 @@ start_demo() {
 
   wait_for "$APP_URL/healthz" "The coffee shop"
   wait_for "$DASHBOARD_URL" "The proxy dashboard"
-  wait_for "$AGENT_DASHBOARD_URL" "The coffee shop agent's dashboard"
+  wait_for "$AGENT_DASHBOARD_URL" "The coffee shop agent's direct dashboard"
   wait_for "$PROMETHEUS_URL/-/ready" "Prometheus"
   wait_for "$GRAFANA_URL/api/health" "Grafana"
   wait_for "$SCREENS_URL" "The proxy's screens page"
@@ -315,7 +315,7 @@ cmd_status() {
 # title, after about how many minutes it takes to show.
 TOUR_PARTS=(
   "2 An app with the agent embedded, and no port open for Prometheus #the-app-and-its-agent"
-  "3 The agent's own dashboard, served from inside the app #the-agents-own-dashboard"
+  "3 Relayed and direct agent dashboards, served from inside the app #the-agents-own-dashboard"
   "4 The coffee shop's metrics in Grafana, and an alert #the-coffee-shop-in-grafana"
   "4 A deploy hands the path to the new version #a-deploy"
   "2 The agent's admin endpoints, for debugging it #debugging-the-agent"
@@ -333,17 +333,17 @@ cmd_tour() {
     "and connects out to the proxy."; then
     instruct "Look at the diagram at the top of the demo's page, which draws what runs in this demo: ${PAGE_URL}" \
       "The coffee shop is a Ktor app, with built-in customers who order over HTTP on their own. The" \
-      "prometheus-proxy agent runs inside it, started from the app's own code: one container, one JVM. Outside it" \
+      "prometheus-proxy agent runs inside it, started from the app's code: one container, one JVM. Outside it" \
       "are the proxy," \
       "Prometheus, and Grafana, as on a proxy host in the cloud, and a load balancer in front of the coffee shop," \
       "its one address, as a platform has."
     instruct "Open the proxy's screens page, on the coffee shop's status page: ${SCREENS_URL}#coffee-shop" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's" \
-      "dashboard, the coffee shop, the agent's /debug page, Prometheus, Grafana, and the agent's dashboard, marked" \
-      "with a signal, which the proxy shows through the agent's connection. An agent's tab comes when it connects, so" \
-      "1.1's comes with part 4's deploy. The steps from here link into this page, so keep it open, and each link" \
-      "opens in it. The status page shows the queue, the baristas on shift, and the drinks served so far, and" \
-      "refreshes every two seconds."
+      "dashboard, the coffee shop, the agent's /debug page, Prometheus, Grafana, and a relayed agent dashboard," \
+      "marked with a signal, which the proxy shows through the agent's connection. An agent's tab comes when it" \
+      "connects, so 1.1's comes with part 4's deploy. The steps from here link into this page, so keep it open, and" \
+      "each link opens in it. The status page shows the queue, the baristas on shift, and the drinks served so far," \
+      "and refreshes every two seconds."
     step "Look for the coffee shop's /metrics, then read its metrics through the proxy." \
       -- peek
     instruct "Read the code that embeds the agent: demos/ktor/app/src/main/kotlin/coffeeshop/PrometheusAgent.kt" \
@@ -360,10 +360,12 @@ cmd_tour() {
       "version in its name is what makes part 4's deploy, from 1.0 to 1.1, plain on the dashboard."
   fi
 
-  if part 2 "The proxy's dashboard shows only what reaches the proxy. The agent has a dashboard of its own, from" \
+  if part 2 "The proxy's dashboard shows only what reaches the proxy. The agent has a dashboard too, from" \
     "inside the app, that shows its side: its connection, each path's registration, its scrapes as it saw them, and" \
-    "what it did, in order. The screens page shows it through the proxy, with nothing in the app's code."; then
-    instruct "Open the coffee shop agent's dashboard, its tab named after the agent: ${SCREENS_URL}#coffee-shop-1-0" \
+    "what it did, in order. The screens page shows it as a relayed agent dashboard, through the agent's connection," \
+    "with nothing in the app's code."; then
+    instruct "Open the coffee shop agent's relayed dashboard, its tab named after the agent:" \
+      "${SCREENS_URL}#coffee-shop-1-0" \
       "Its Paths view lists the agent's two paths, each with a green light; select one and its header reads" \
       "registered: the proxy routes its scrapes to this agent. Beside each are the status of its last scrape and its" \
       "recent scrapes, a strip of dots, green for a success, which fills as Prometheus scrapes every five seconds."
@@ -384,16 +386,18 @@ cmd_tour() {
       "It lists what the agent did, newest first: registered, the two paths on one line, above connected, to" \
       "proxy:50051, from when the app started. If the agent tried before the proxy was listening, a connect failed" \
       "sits below them. The search box and Problems only narrow the list."
-    instruct "Open the same dashboard on a port of its own, which the agent serves too: $AGENT_DASHBOARD_URL" \
-      "The screens page's tab needs nothing from the app: the proxy turns agent screens on (agentScreens in" \
+    instruct "Open the direct agent dashboard, the same dashboard on a separate port: $AGENT_DASHBOARD_URL" \
+      "The relayed agent dashboard needs nothing from the app: the proxy turns agent screens on (agentScreens in" \
       "config/proxy.conf), and an agent shows its dashboard there unless setting(\"dashboard.showOnProxy\", false)," \
       "in the plugin's agent { }, says not to. The coffee shop's environment also sets DASHBOARD_ENABLED=true for" \
       "both versions, and DASHBOARD_PORT, 8395 for 1.0 and 8396 for 1.1 (docker/compose.yml), which the agent reads" \
-      "itself, so it serves the dashboard on that port, which part 6 reads while the proxy is down; turning it off," \
-      "or on again, takes a restart and no new build. In code, dashboard(port = 8395) in the plugin's agent { } does" \
-      "the same, though the environment overrides it. It has no login unless DASHBOARD_PASSWORD sets one, so the demo" \
-      "publishes it on 127.0.0.1, and on a platform its port would stay on the internal network. The Agent Dashboard" \
-      "page shows each way to turn it on: https://prometheus-proxy.com/agent-dashboard/#enabling-it"
+      "itself, so it serves the direct agent dashboard on that port, which part 6 reads while the proxy is down," \
+      "where the relayed one can't; turning it off, or on again, takes a restart and no new build. In code," \
+      "dashboard(port = 8395) in the plugin's agent { } does the same, though the environment overrides it. It has no" \
+      "login unless DASHBOARD_PASSWORD sets one, so the demo publishes it on 127.0.0.1, and on a platform its port" \
+      "would stay on the internal network. The Agent Dashboard page shows each way to turn it on:" \
+      "https://prometheus-proxy.com/agent-dashboard/#enabling-it, and compares direct and relayed agent dashboards:" \
+      "https://prometheus-proxy.com/agent-dashboard/#direct-and-relayed-agent-dashboards"
   fi
 
   if part 3 "Prometheus scrapes the proxy at the paths the agent registered, and Grafana shows what it" \
@@ -408,28 +412,28 @@ cmd_tour() {
       "These are Ktor's HTTP latency and the JVM's heap, from Micrometer, as any Ktor app has, and how long each" \
       "scrape through the proxy took. Nothing in the app had to change for Prometheus to get them. The 'Prometheus" \
       "Agents' link at the top opens the dashboard the project ships for its agents, which shows the embedded agent" \
-      "like any other, so it needs no tooling of its own. Debugging an Embedded Agent shows how to give your own" \
+      "like any other, so it needs no separate tooling. Debugging an Embedded Agent shows how to give your own" \
       "app's agent the same: https://prometheus-proxy.com/embedded-debugging/#on-the-agents-dashboard"
     step "Start a rush, which triples the orders, and watch the queue on the coffee shop's status page and in" \
       "Grafana. Open the two side by side before you press Enter: ${SCREENS_URL}#coffee-shop+grafana" -- rush
     instruct "Once CoffeeQueueBacklog has fired, find the rest of the shop's story in the Scenario Reference:" \
-      "The alert fired on the queue the agent sent through the proxy, from the app's own registry, with the proxy" \
+      "The alert fired on the queue the agent sent through the proxy, from the app's registry, with the proxy" \
       "and the agent untouched: the app's metrics report its trouble, as any app's do. baristas 8 drains the queue," \
-      "and break-machine fails the espresso drinks and fires CoffeeShopErrors, each a scenario of its own:" \
+      "and break-machine fails the espresso drinks and fires CoffeeShopErrors, each a separate scenario:" \
       "${PAGE_URL}#scenario-reference"
     put_back "end the rush" calm
   fi
 
-  if part 4 "A rolling deploy starts the new version beside the old one, then stops the old. Each runs its own" \
+  if part 4 "A rolling deploy starts the new version beside the old one, then stops the old. Each runs an" \
     "agent, which registers the same path. Here you deploy version 1.1 and watch the path move to it with no gap in" \
     "the metrics, roll the deploy back, as after a failure, and watch the path come back, then deploy to the end."; then
     step "Deploy version 1.1 beside 1.0, and watch the agents on the proxy dashboard's Agents view, beside the" \
       "version the shop answers from on its status page. Open the two side by side before you press Enter:" \
       "${SCREENS_URL}#coffee-shop+proxy" -- deploy
-    instruct "Open 1.0's agent dashboard: ${SCREENS_URL}#coffee-shop-1-0" \
+    instruct "Open 1.0's relayed agent dashboard: ${SCREENS_URL}#coffee-shop-1-0" \
       "Its Paths view shows both paths as retrying, taken over by coffee-shop-1.1: the proxy tells an agent when it" \
       "gives one of its paths to another, and the agent takes the path back if the other goes away first. 1.1's" \
-      "dashboard, whose tab came as its agent connected, lists them registered: ${SCREENS_URL}#coffee-shop-1-1"
+      "relayed dashboard, whose tab came as its agent connected, lists them registered: ${SCREENS_URL}#coffee-shop-1-1"
     step "Roll the deploy back, as you would if 1.1 misbehaved, and watch 1.0's agent dashboard take the paths back" \
       "within seconds." -- rollback
     step "Deploy again, to the end this time: 1.1 starts, then 1.0 stops, and the status page reads Version 1.1 at" \
@@ -443,7 +447,7 @@ cmd_tour() {
     step "Call each of the agent's admin endpoints, and read its /debug page." -- debug
     instruct "Open the agent's /debug page: ${SCREENS_URL}#debug" \
       "It's there because the coffee shop's environment sets DEBUG_ENABLED=true, beside ADMIN_ENABLED=true. The next" \
-      "part comes back to it, with the proxy down, at its own address. As with the dashboard, the environment" \
+      "part comes back to it, with the proxy down, at its address. As with the dashboard, the environment" \
       "turns the admin endpoints off once the agent works, or on again later, with a restart and no new build;" \
       "ADMIN_PORT moves them from 8093. In code, setting(\"admin.enabled\", true) and" \
       "setting(\"admin.debugEnabled\", true) do the same, though the environment overrides them. Debugging an" \
@@ -458,16 +462,16 @@ cmd_tour() {
     step "Stop the proxy." -- proxy-stop
     instruct "Open the agent's /healthcheck on its own: $AGENT_ADMIN_URL/healthcheck" \
       "The screens page is the proxy's, so while the proxy is down, a link into it can't load; the page you have" \
-      "open keeps working, and until the proxy is back, these steps give each screen's own address. /healthcheck" \
-      "still reads healthy, since it reports the agent's own state, not its connection, so a platform that checks it" \
+      "open keeps working, and until the proxy is back, these steps give each screen's address. /healthcheck" \
+      "still reads healthy, since it reports the agent's state, not its connection, so a platform that checks it" \
       "keeps the shop in service. On the agent's /debug page, the AgentId is empty: the agent has lost its" \
       "connection, and has no ID until the proxy gives it one again. ProxyHost is the proxy it keeps trying:" \
       "$AGENT_ADMIN_URL/debug"
-    instruct "Open the agent's dashboard on its own port, at its Connection view: $AGENT_DASHBOARD_URL/connection" \
+    instruct "Open the direct agent dashboard, at its Connection view: $AGENT_DASHBOARD_URL/connection" \
       "It reads failing, with the error from the agent's last try to reach proxy:50051, and its Paths view has both" \
-      "paths pending. The agent serves this page itself, so it answers while the proxy is down, where its tab on the" \
-      "screens page, which comes through the proxy, can't. Once the proxy is back, its Activity view tells the outage" \
-      "in order, as any agent's does. The basics demo's part 9 walks through both views:" \
+      "paths pending. The agent serves the direct agent dashboard itself, so it answers while the proxy is down," \
+      "where the relayed agent dashboard, which comes through the proxy, can't. Once the proxy is back, its Activity" \
+      "view tells the outage in order, as any agent's does. The basics demo's part 9 walks through both views:" \
       "https://prometheus-proxy.com/basics-demo/#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy"
     step "Once CoffeeShopDown has fired, start the proxy again. Prometheus's alerts page shows the alert:" \
       "$PROMETHEUS_URL/alerts" -- proxy-start
@@ -510,19 +514,19 @@ main() {
     echo "  ..."
     how_it_works "The coffee shop serves no metrics endpoint at all. Its embedded agent, which the app installs" \
       "with the Ktor plugin, reads the app's metrics registry in-process for each scrape, and sends the metrics to" \
-      "the proxy over its own connection. Prometheus scrapes the proxy at the path the agent registered," \
+      "the proxy over the connection it opened. Prometheus scrapes the proxy at the path the agent registered," \
       "/coffee_shop_metrics, and needs no password, port, or way into the app."
     watch_for
     point "Past these lines are Ktor's HTTP metrics and the JVM's, which Micrometer keeps in the same registry, so" \
       "the one path carries them all. Open it in a browser to see the whole page: $PROXY_URL/coffee_shop_metrics"
-    point "The agent's own metrics, its connection and its scrapes, come through the proxy too, at a path of their" \
-      "own that the app's code adds with agentMetricsAt: $PROXY_URL/coffee_shop_agent_metrics"
+    point "The agent's own metrics, its connection and its scrapes, come through the proxy too, at a separate path" \
+      "that the app's code adds with agentMetricsAt: $PROXY_URL/coffee_shop_agent_metrics"
     ;;
   order)
     local drink="${1:-latte}" reply code
     reply="$(curl -sS -w '%{http_code}' -X POST "$APP_URL/orders?drink=$drink")" ||
       die "the coffee shop didn't answer; is the demo running? See '$0 status'"
-    # The status code is the last three characters, after the answer's own newline.
+    # The status code is the last three characters, after the answer's newline.
     code="${reply: -3}"
     reply="${reply%???}"
     bold "The counter answered $code: ${reply%$'\n'}"
@@ -616,7 +620,7 @@ main() {
     start_next
     bold "Version 1.1 runs beside version 1.0, and has taken its paths"
     how_it_works "This starts coffee-shop-next, version 1.1 of the same image, which the compose file keeps in a" \
-      "profile of its own, deploy. Its agent registers the same paths as 1.0's, with the same token, and the proxy" \
+      "separate profile, deploy. Its agent registers the same paths as 1.0's, with the same token, and the proxy" \
       "gives each path to the newer registration and tells 1.0's agent, which logged the warning above. 1.0 keeps" \
       "running, as it would while a rolling deploy checks the new version, and its agent stays connected, ready to" \
       "take the paths back should 1.1 go away. The load balancer in front of the shop, its one address, sends" \
@@ -626,10 +630,10 @@ main() {
       "connected, has none: ${SCREENS_URL}#proxy"
     point "1.0's agent dashboard shows both paths as retrying, taken over by coffee-shop-1.1, and its Activity view" \
       "says the proxy gave them away: ${SCREENS_URL}#coffee-shop-1-0"
-    point "Version 1.1's agent has a dashboard of its own, inside its app, which lists the two paths registered, in" \
-      "a tab of its own on the screens page: ${SCREENS_URL}#coffee-shop-1-1"
+    point "Version 1.1's agent has a dashboard too, inside its app. Its relayed dashboard, in a new tab" \
+      "on the screens page, lists the two paths registered: ${SCREENS_URL}#coffee-shop-1-1"
     point "The coffee shop's page still reads Version 1.0, since the load balancer sends its requests to 1.0 while" \
-      "it runs. Each version's customers order from inside their own app, so in Grafana the graphs go on without a" \
+      "it runs. Each version's customers order from inside its app, so in Grafana the graphs go on without a" \
       "gap, now from 1.1's metrics."
     follow_up "To finish the deploy, stopping 1.0, run" "$0 finish-deploy"
     follow_up "To roll it back, as after a failed deploy, run" "$0 rollback"
@@ -657,8 +661,8 @@ main() {
       "opened: the knobs now act on it. The coffee shop's page, at the same address, now reads Version 1.1:" \
       "${SCREENS_URL}#coffee-shop"
     point "On the proxy dashboard's Agents view, coffee-shop-1.0 goes, and coffee-shop-1.1 keeps the two paths."
-    point "1.0's agent dashboard stopped with its app: its tab on the screens page turns red, keeping the last state" \
-      "it showed until you reload the page."
+    point "1.0's relayed agent dashboard stopped with its app: its tab on the screens page turns red, keeping the" \
+      "last state it showed until you reload the page."
     point "In Grafana, the graphs go on without a gap: Prometheus scraped the path through 1.0's agent, then 1.1's," \
       "and rate() takes the counters starting again in its stride."
     follow_up "To put 1.0 back, run" "$0 rollback"
@@ -722,8 +726,9 @@ main() {
     point "The coffee shop's log shows its agent retrying: $0 logs coffee-shop"
     point "The agent's /debug page shows an empty AgentId, and the proxy it keeps trying, while its /healthcheck" \
       "stays healthy: $0 debug"
-    point "On the agent's dashboard, the Connection view reads failing, with the error the agent's last try to reach" \
-      "proxy:50051 got, and the Paths view has both paths pending: $AGENT_DASHBOARD_URL/connection"
+    point "On the direct agent dashboard, which answers while the proxy is down, the Connection view reads failing," \
+      "with the error the agent's last try to reach proxy:50051 got, and the Paths view has both paths pending:" \
+      "$AGENT_DASHBOARD_URL/connection"
     follow_up "To bring it back, run" "$0 proxy-start"
     ;;
   proxy-start)
@@ -738,8 +743,9 @@ main() {
     point "Grafana's graphs resume, with a gap for the time the proxy was down, and CoffeeShopDown resolves."
     point "The agent's /debug page shows an AgentId again, the one the proxy gave it when it reconnected:" \
       "${SCREENS_URL}#debug"
-    point "On the agent's dashboard, the Connection view reads connected again, and the Activity view tells the" \
-      "outage in order: disconnected, connect failed, then connected and the two paths registered:" \
+    point "On the relayed agent dashboard, back on the screens page, the Connection view reads connected again, and" \
+      "the Activity view tells the outage in order: disconnected, connect failed, then connected and the two paths" \
+      "registered:" \
       "${SCREENS_URL}#coffee-shop-1-0/activity"
     ;;
   debug)
@@ -764,7 +770,7 @@ main() {
     endpoint /debug "the page below, which DEBUG_ENABLED adds"
     echo
     bold "The agent's /debug page, at $AGENT_ADMIN_URL/debug"
-    # awk ends the page's last line, which has no newline of its own, and leaves its blank lines empty.
+    # awk ends the page's last line, which has no newline, and leaves its blank lines empty.
     curl -fsS "$AGENT_ADMIN_URL/debug" | awk '{ print ($0 == "" ? "" : "  " $0) }'
     how_it_works "The agent in the coffee shop reads ADMIN_ENABLED=true from the container's environment" \
       "(docker/compose.yml), which turns on its admin endpoints, and DEBUG_ENABLED=true, which adds /debug; without" \
@@ -775,7 +781,7 @@ main() {
       "empty while it isn't connected, the proxy it's connected to or trying, and each path with the URL the agent" \
       "scrapes, or in-process for the app's registry. When a path doesn't scrape, its target here is the first thing" \
       "to check."
-    point "/healthcheck is the agent's own health, not its connection: it stays healthy while the proxy is down." \
+    point "/healthcheck is the agent's health, not its connection: it stays healthy while the proxy is down." \
       "To see /debug tell them apart, run $0 proxy-stop, then $0 debug again."
     point "/ping is for a liveness probe, and /version tells you which release of the agent the app runs."
     once_it_works "Take ADMIN_ENABLED and DEBUG_ENABLED out of the app's environment, and restart it. The admin port" \

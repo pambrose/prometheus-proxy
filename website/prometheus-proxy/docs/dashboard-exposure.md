@@ -17,15 +17,15 @@ ports to firewall, how it runs on an HA pair, and what it costs the proxy.
   reaches the port; the settings below stop only a browser.
 - **A private address.** Keep the dashboard's port, 8094, on an internal network, or bind it to a private address with
   `proxy.dashboard.host`: `127.0.0.1` keeps it on the proxy host ([Ports](#why-it-is-on-its-own-port)).
-- **TLS in front of it.** The dashboard has no TLS of its own, so put a reverse proxy that terminates TLS in front of
+- **TLS in front of it.** The dashboard has no TLS, so put a reverse proxy that terminates TLS in front of
   it ([Behind a Reverse Proxy](#behind-a-reverse-proxy)). Over `https`, the dashboard marks its session cookie
   `Secure`.
 - **The reverse proxy's headers.** Have it pass the browser's `Host` on, or list the address viewers open in
   `proxy.dashboard.allowedOrigins`, so the live updates pass the [Origin check](#origin-check).
-- **The reverse proxy's address.** List it in `proxy.dashboard.trustedProxies`, so each viewer has a limit on wrong
-  logins of their own ([Client Addresses](#client-addresses)).
+- **The reverse proxy's address.** List it in `proxy.dashboard.trustedProxies`, so each viewer, not the reverse proxy,
+  has a limit on wrong logins ([Client Addresses](#client-addresses)).
 - **The names viewers use.** List the host names viewers open the dashboard by in `proxy.dashboard.allowedHosts`, so it
-  refuses a page that points a name of its own at it ([DNS rebinding](#dns-rebinding)).
+  refuses a page that points a name it controls at it ([DNS rebinding](#dns-rebinding)).
 
 Two settings are yours to weigh: `proxy.dashboard.framingEnabled = false` refuses framing, which some policies and
 security scanners require ([Framing](#framing)), and `proxy.dashboard.scrapeNowEnabled = false` takes
@@ -80,7 +80,7 @@ server {
 ```
 
 `$http_host` is the `Host` header as the browser sent it, port included. `$host` drops the port, which breaks the match
-on a port other than the scheme's. To keep nginx's own `Host`, list the address the browser opens in
+on a port other than the scheme's. To keep the `Host` nginx sets, list the address the browser opens in
 `proxy.dashboard.allowedOrigins` instead, for example `["https://dashboard.example.com"]`.
 
 Keep the path as it is. The page's links, its assets, and its WebSocket are all under `proxy.dashboard.path`, and the
@@ -90,7 +90,7 @@ cookie is set at those two paths, so leave its paths alone too, rather than have
 
 Every request reaches the dashboard from nginx's address. Until you list that address in
 `proxy.dashboard.trustedProxies`, the per-address limit on wrong logins is everyone's; see
-[Client Addresses](#client-addresses). The agent's dashboard takes the same settings under `agent.dashboard`. The
+[Client Addresses](#client-addresses). A direct agent dashboard takes the same settings under `agent.dashboard`. The
 [nginx Demo](nginx-demo.md) shows each step.
 
 ### Client Addresses { #client-addresses }
@@ -116,22 +116,22 @@ proxy {
 
 Each reverse proxy appends the address it heard from to the header. So the dashboard reads the header from the right,
 skips each listed proxy's address, and takes the first address that isn't one. Anything a client writes in the header
-itself is to the left of that, so it can't choose its own address.
+itself is to the left of that, so it can't choose its address.
 
 - When every entry is a listed proxy, the dashboard takes the leftmost.
 - A request from a peer that isn't listed keeps the peer's address, its header ignored. So does one whose header, read
   from the right, holds something other than an IP address before the client's.
 - An entry may carry a port (`203.0.113.7:51000`, `[2001:db8::7]:4711`), which is dropped.
 - The dashboard reads only `X-Forwarded-For`, never `Forwarded` (RFC 7239): a reverse proxy that writes one passes a
-  client's own copy of the other on untouched.
+  client's copy of the other on untouched.
 
-List only the reverse proxies' own addresses, never a network their clients are on. List only reverse proxies that set
+List only the reverse proxies' addresses, never a network their clients are on. List only reverse proxies that set
 the header or append to it in every location that forwards to the dashboard, as nginx's `$proxy_add_x_forwarded_for`
 does in both locations of the example above.
 
 A client that reaches the dashboard, or a listed reverse proxy, from a listed address can name any address it likes.
-So can one sent through a location that leaves the header out: nginx passes a client's own header on untouched there,
-and a location with a `proxy_set_header` of its own drops every one its `server` sets.
+So can one sent through a location that leaves the header out: nginx passes a client's header on untouched there,
+and a location with any `proxy_set_header` drops every one its `server` sets.
 
 The proxy logs the list at startup. It refuses to start with an entry that isn't an IP address or a CIDR range, a range
 with bits set past its prefix (`10.1.2.3/16`), or one that holds every address (`0.0.0.0/0`, `::/0`).
@@ -143,35 +143,35 @@ dashboard reads `agent.dashboard.trustedProxies` the same way.
 
 Without a [login](web-dashboard.md#login), anyone who can reach the dashboard's port can read it. Keep the port on an
 internal network, or bind it to a private address with `proxy.dashboard.host`. Without a login, the proxy warns at
-startup when the dashboard listens on all interfaces. With [agent screens](screens-page.md#agent-screens) on, the same
-reach shows every connected agent's dashboard too.
+startup when the dashboard listens on all interfaces. With [relayed agent dashboards](screens-page.md#agent-screens) on,
+the same reach shows every connected agent's dashboard too.
 
 A browser inside that network can still be used to reach it. A web page can do that in three ways. The dashboard
 guards against the first on its own, and against the other two with a setting each:
 
 - <span id="origin-check"></span>**A WebSocket from another site.** Browsers let any page open a WebSocket to any
-  address, so the dashboard refuses a handshake whose `Origin` is not its own host. Behind a reverse proxy that
+  address, so the dashboard refuses a handshake whose `Origin` is not its host. Behind a reverse proxy that
   rewrites the Host header, the browser's origin is the proxy's public name, so list it in
   `proxy.dashboard.allowedOrigins`, or pass the browser's Host on; see
   [Behind a Reverse Proxy](#behind-a-reverse-proxy).
 
-    The dashboard can't tell whether a reverse proxy in front of it terminates TLS, so it takes its own host over `http`
+    The dashboard can't tell whether a reverse proxy in front of it terminates TLS, so it takes its host over `http`
     or `https`. An origin listed in `allowedOrigins` pins its scheme for its host and port. With
     `https://dash.example.com` listed, a page at `http://dash.example.com` is refused, though the Host the reverse proxy
     passes on matches. An origin must be `http` or `https`, a host, and an optional port, as a browser sends it.
 
-- <span id="dns-rebinding"></span>**DNS rebinding.** A page can point its own DNS name at the dashboard's address. The
+- <span id="dns-rebinding"></span>**DNS rebinding.** A page can point its DNS name at the dashboard's address. The
   browser then sends that name as both `Origin` and `Host`, and the Origin check passes. List the names you reach the
   dashboard by in `proxy.dashboard.allowedHosts`, and it refuses any other host name with a 403, on every route.
 
     IP addresses, `localhost`, and the hosts in `allowedOrigins` are always allowed. This check is off until you set it.
 
 - <span id="framing"></span>**Framing.** A page can show the dashboard in a frame. That's allowed by default
-  (`proxy.dashboard.framingEnabled`), so a portal or a page of your own can embed the dashboard, and so can a page on
+  (`proxy.dashboard.framingEnabled`), so a portal or another page of yours can embed the dashboard, and so can a page on
   another site that a viewer opens.
 
-    Such a page can hide the dashboard under content of its own and steer the viewer's clicks onto Scrape now or Log
-    out, since the frame's requests come from the dashboard's own page and pass the Origin check. It can't read what
+    Such a page can hide the dashboard under its content and steer the viewer's clicks onto Scrape now or Log
+    out, since the frame's requests come from the dashboard's page and pass the Origin check. It can't read what
     the frame shows.
 
     - With a login set, a page on another site gets only the login page, since the session cookie (`SameSite=Lax`)
@@ -181,9 +181,9 @@ guards against the first on its own, and against the other two with a setting ea
     - Set `proxy.dashboard.framingEnabled = false`, and every response forbids framing
       (`Content-Security-Policy: frame-ancestors 'none'`, and `X-Frame-Options: DENY` for older browsers), so no
       page, on any site, can frame it.
-    - While the proxy serves the [screens page](screens-page.md#screens), with screens listed or agent screens on,
-      `false` still lets the page show the dashboard. Every response then says `frame-ancestors 'self'` and
-      `X-Frame-Options: SAMEORIGIN` instead, so only a page of the dashboard's own origin can frame it.
+    - While the proxy serves the [screens page](screens-page.md#screens), with screens listed or relayed agent
+      dashboards on, `false` still lets the page show the dashboard. Every response then says `frame-ancestors 'self'`
+      and `X-Frame-Options: SAMEORIGIN` instead, so only a page of the dashboard's origin can frame it.
 
 `allowedOrigins` and `allowedHosts` stop a browser, not someone who can reach the port directly; a login does.
 
@@ -214,7 +214,7 @@ proxy [scrape a path](web-dashboard.md#scrape-now) and read the first 2 KB of wh
 port firewalled to Prometheus. Set `proxy.dashboard.scrapeNowEnabled = false` where that is more than the dashboard's
 readers should have.
 
-The route takes a request only from the dashboard's own page. It applies the same Origin check as the WebSocket, and
+The route takes a request only from the dashboard's page. It applies the same Origin check as the WebSocket, and
 requires the header the page's script sends, which a page on another site can't add without the proxy's permission.
 So a link or form elsewhere can't make it scrape.
 
@@ -229,7 +229,7 @@ A page's messages, which say what it shows, update it only when they change that
 milliseconds, the first at once. So a client sending them in a loop can't have the proxy render its pages as fast as
 it sends.
 
-## Why It Is on Its Own Port
+## Why It Is on a Separate Port { #why-it-is-on-its-own-port }
 
 The proxy's admin port (8092) is a servlet container that cannot host WebSockets, so the dashboard could not live there
 even if that were desirable.
@@ -261,8 +261,8 @@ fail when someone opens the page during an incident, not at deploy time.
 
 Each proxy's dashboard shows **only the agents connected to that proxy**. With
 [proxy failover](production.md#high-availability) configured, an agent holds one connection at a time, so it appears
-on exactly one dashboard. With [agent screens](screens-page.md#agent-screens) on, the same holds for agents' tabs: the
-standby's screens page lists an agent only once it fails over to it.
+on exactly one dashboard. The same holds for [relayed agent dashboards](screens-page.md#agent-screens): the standby's
+screens page shows an agent's only once it fails over to it.
 
 An agent that reached this proxy by failing over says so. Its detail panel shows the endpoint it connected through and
 its position in the configured list:
@@ -277,7 +277,7 @@ predating this, show no position line.
 
 To follow one specific agent across the pair, use its **launch ID**. That value is generated once per agent process, so
 it survives a failover and identifies the same process on whichever proxy it lands on. The agent ID will *not* match:
-each proxy assigns its own.
+each proxy assigns a different one.
 
 ## Cost
 
@@ -302,7 +302,7 @@ its search has changed.
 - **One action.** Nothing on the dashboard changes the proxy's state. Its one action,
   [scrape now](web-dashboard.md#scrape-now), scrapes a target as Prometheus would.
 - **One shared login, over plain HTTP.** The [login](web-dashboard.md#login) is one username and password for
-  everyone, and the dashboard has no TLS of its own. Without a login, rely on network isolation, as with the admin
+  everyone, and the dashboard has no TLS. Without a login, rely on network isolation, as with the admin
   port; see [Exposure](#exposure) for what the dashboard itself guards against.
 - **Consolidated paths show one agent's target.** When several agents register the same path, the row names one of
   them, with the others counted in the `+N`, and shows that agent's target URL and source. When it leaves, the row

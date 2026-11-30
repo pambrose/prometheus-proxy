@@ -35,7 +35,7 @@ explain them.
 **High Availability**
 
 - [ ] [Consolidated mode](advanced.md#consolidated-mode) where you need agent redundancy, with each agent scraping
-      its own instance
+      a separate instance
 
 **Sizing & Tuning**
 
@@ -61,7 +61,7 @@ explain them.
   logs a startup warning.
 - **Prefer per-agent identities over one shared token.** A shared token cannot tell agents
   apart, so any holder can register any path, and silently take it over, including one already
-  served by another agent. Named identities under `proxy.auth` scope each agent to its own path
+  served by another agent. Named identities under `proxy.auth` scope each agent to its path
   patterns, and one can be revoked without touching the others, though adding or revoking one takes a proxy
   restart, which reconnects every agent. See
   [Per-Agent Identities](security/index.md#per-agent-identities-and-path-authorization), including
@@ -69,28 +69,27 @@ explain them.
   with a check before the restart and the way back.
 - **Segment the network** so only trusted agents can reach the gRPC port (`50051`).
 - **Keep the scrape port (`8080`) to Prometheus.** It has no authentication, and whoever reaches it can have
-  the agents scrape their targets with their own query string and `Authorization` header. Bind it to a
+  the agents scrape their targets with any query string and `Authorization` header. Bind it to a
   private address with `proxy.http.host` and firewall it. See
   [Scrape Port Access](security/index.md#scrape-port-access).
-- **Do not expose the admin or dashboard ports publicly.** `/threaddump` and the other admin endpoints are
-  operational tools, not public endpoints, so keep ports `8092` and `8093` on an internal network. The
-  [dashboard](web-dashboard.md) port (`8094`) is unauthenticated too, until you set its
-  [login](web-dashboard.md#login) with `DASHBOARD_PASSWORD`, and shows agent names, hostnames, and target URLs. It runs
-  on its own port precisely so it can be firewalled without cutting off the `/ping` and `/healthcheck` probes. Bind it
-  to a private address with `proxy.dashboard.host`, and set a login, with TLS in front of it, where more people can
-  reach the port than should read it.
+- **Do not expose the admin or dashboard ports publicly.** `/threaddump` and the other admin endpoints are operational
+  tools, not public endpoints, so keep ports `8092` and `8093` on an internal network. The [dashboard](web-dashboard.md)
+  port (`8094`) is unauthenticated too, until you set its [login](web-dashboard.md#login) with `DASHBOARD_PASSWORD`, and
+  shows agent names, hostnames, and target URLs. It runs on a separate port precisely so it can be firewalled without
+  cutting off the `/ping` and `/healthcheck` probes. Bind it to a private address with `proxy.dashboard.host`, and set a
+  login, with TLS in front of it, where more people can reach the port than should read it.
 - **Guard the dashboard against other sites.** If browsers that also load untrusted pages can reach it, set
   `proxy.dashboard.allowedHosts` to the names you use. Behind a reverse proxy, list its public origin in
   `proxy.dashboard.allowedOrigins` and its address in `proxy.dashboard.trustedProxies`, so each user behind it has a
-  limit on wrong logins of their own ([Client Addresses](dashboard-exposure.md#client-addresses)). Unless a page of
+  limit on wrong logins ([Client Addresses](dashboard-exposure.md#client-addresses)). Unless a page of
   yours embeds the dashboard, set `proxy.dashboard.framingEnabled = false`, so no other site's page can frame it, and a
   security scan doesn't report the dashboard as missing an anti-clickjacking header; with `proxy.dashboard.screens`
-  listed, the proxy's own [screens page](screens-page.md#screens) still frames it, from the dashboard's own origin.
-  Each screen that page lists must allow framing, and keeps its own login, which works in a frame only on the same
+  listed, the proxy's [screens page](screens-page.md#screens) still frames it, from the dashboard's origin.
+  Each screen that page lists must allow framing, and keeps its login, which works in a frame only on the same
   site; for one login across them, put single sign-on in front of them all. See
   [Exposure](dashboard-exposure.md#exposure).
-- **Set the login before turning on agents' screens.** With `proxy.dashboard.agentScreens` on, the same login guards
-  every connected agent's dashboard, shown through the proxy. On a proxy several teams share, see
+- **Set the login before turning on relayed agent dashboards.** With `proxy.dashboard.agentScreens` on, the same
+  login guards every connected agent's relayed dashboard. On a proxy several teams share, see
   [The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy).
 - When forwarding auth headers to targets, **require TLS** so credentials aren't sent in
   plaintext between proxy and agent. See
@@ -194,7 +193,7 @@ its admin and metrics ports, so no restart policy ever fired. See
     with an opaque error rather than a clear configuration error.
 
 - For **agent** redundancy, use [consolidated mode](advanced.md#consolidated-mode), with each agent
-  scraping its own instance of the service: the proxy merges their answers into each scrape of the
+  scraping a separate instance of the service: the proxy merges their answers into each scrape of the
   path, and keeps serving it, with the remaining agents' series, while one is down. Agents that scrape
   the same endpoint send every series once per agent, which Prometheus rejects as duplicates, logging
   an error on every scrape. A **rolling upgrade** needs no consolidated mode: an agent redeployed with
@@ -234,7 +233,7 @@ all the time. Alert on the job instead, which fires only when neither proxy serv
 
 The series come from whichever proxy has the agent, so their `instance` label changes when the agent fails over.
 The `metric_relabel_configs` above give them one `instance` either way, so each series carries on across a failover,
-and leave `up`, which metric relabelling doesn't touch, with each proxy's own. Or aggregate `without (instance)` in
+and leave `up`, which metric relabelling doesn't touch, with each proxy's. Or aggregate `without (instance)` in
 your queries.
 
 ## Sizing & Tuning
@@ -280,15 +279,15 @@ backlog means agents can't keep up. See [Performance Tuning](advanced.md#perform
   they won't flood INFO on a busy proxy.
 - Use `logLevel = "trace"` for the most verbose output; the legacy `"all"` level was removed
   and now fails fast at startup.
-- gRPC's own log lines come out through Logback with the rest, so a config named with
+- gRPC's log lines come out through Logback with the rest, so a config named with
   `-Dlogback.configurationFile` sets their levels too, such as `<logger name="io.grpc.netty" level="WARN"/>` to
   quiet the INFO line and stack trace that a stray connection to the agent port logs.
 
 ## Shutdown
 
 - A standalone proxy or agent shuts down cleanly on SIGTERM. **Embedded** agents register no
-  shutdown hook of their own: stop one with `EmbeddedAgentInfo.shutdown()` where the application
-  stops its own services. The Ktor plugin and the Spring Boot starter do this with the app. See
+  shutdown hook: stop one with `EmbeddedAgentInfo.shutdown()` where the application
+  stops its services. The Ktor plugin and the Spring Boot starter do this with the app. See
   [Embedded Agent](embedded-api.md#embeddedagentinfo).
 - `shutdown()` blocks until the agent has stopped, up to the builder's `stopTimeout`, or, without
   one, 30 seconds, after which it throws. Set `stopTimeout` inside the window the platform gives a

@@ -48,8 +48,8 @@ SKIP_UPTIME_WAIT="${SKIP_UPTIME_WAIT:-}"
 # registered them.
 SKIP_PATHLESS_ROWS=1
 
-# Undoes every scenario, whatever state a failure left the demo in: the search service goes, and the agent runs its own
-# config.
+# Undoes every scenario, whatever state a failure left the demo in: the search service goes, and the agent runs its
+# original config.
 restore() {
   "$DEMO" remove-service >/dev/null 2>&1 || true
   "$DEMO" restore-config >/dev/null 2>&1 || true
@@ -112,8 +112,8 @@ step "Part 3: Annotate a Service, and Prometheus scrapes it"
 "$DEMO" add-service >/dev/null
 wait_until "search up in Prometheus" prometheus_has 'up{job="search"} == 1'
 shoot_dashboard discovered /paths
-# The proxy's Paths view beside Prometheus's targets, as the tour has it, with Prometheus's budget. The agent's tab
-# shows its dashboard through the proxy (agentScreens), so it needs no port-forward.
+# The proxy's Paths view beside Prometheus's targets, as the tour has it, with Prometheus's budget. The agent's tab is
+# its relayed agent dashboard, shown through the proxy (agentScreens), so it needs no port-forward.
 shoot_screens screens "proxy/paths+prometheus/targets" 8000
 "$DEMO" remove-service >/dev/null
 

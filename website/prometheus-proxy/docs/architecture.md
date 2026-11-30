@@ -16,7 +16,7 @@ setting acts on, and which side to look at when a scrape fails.
 The proxy runs outside the firewall, beside the Prometheus server. It serves the paths Prometheus scrapes over HTTP and
 accepts the agents' persistent gRPC connections, on ports 8080 and 50051 by default. It can also serve a
 [service discovery](service-discovery.md) endpoint, so Prometheus finds the paths on its own, and admin and metrics
-endpoints, for health checks and its own operational metrics.
+endpoints, for health checks and its operational metrics.
 
 ### Agent
 

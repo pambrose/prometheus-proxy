@@ -22,8 +22,8 @@ helm install prometheus-agent ./charts/prometheus-agent --namespace monitoring -
 
 ## Changing Targets without a Restart
 
-Changing `config` restarts the agent, which interrupts every path it serves. With discovery, the targets live in their
-own ConfigMap, which the agent re-reads in place:
+Changing `config` restarts the agent, which interrupts every path it serves. With discovery, the targets live in a
+separate ConfigMap, which the agent re-reads in place:
 
 ```yaml
 discovery:
@@ -50,13 +50,15 @@ picks up the change within `discovery.reconcileIntervalSecs`, after the kubelet 
 
 One replica is enough for availability: the Deployment replaces a failed pod, and the new agent registers its paths
 again once it starts and connects. Consolidated mode suits agents whose answers differ, such as separate releases that
-each scrape their own instance of a service whose series carry an instance label.
+each scrape a different instance of a service whose series carry an instance label.
 
 ## The Agent's Dashboard
 
-The agent's dashboard (`dashboard.enabled`) shows what the proxy's can't: whether the agent is connected, and if not,
-the last error from each proxy endpoint; every path, with the proxy's reason for refusing one; each path's recent
-scrapes; and what has happened to the agent. It listens on the pod's loopback (`dashboard.host`, `127.0.0.1`), so you
+The agent's direct dashboard (`dashboard.enabled`), on the agent's port, shows what the proxy's can't: whether the
+agent is connected, and if not, the last error from each proxy endpoint; every path, with the proxy's reason for
+refusing one; each path's recent scrapes; and what has happened to the agent. Without it, a proxy with
+`proxy.dashboard.agentScreens` on still shows the agent's relayed dashboard, through the agent's gRPC connection, but
+only while the agent is connected. The direct one listens on the pod's loopback (`dashboard.host`, `127.0.0.1`), so you
 reach it with `kubectl port-forward`, which connects there, and no other pod in the cluster can. Its port isn't on the
 Service either:
 
@@ -93,7 +95,7 @@ network in plain HTTP.
 | `existingConfigMap`                      | `""`                                       | A ConfigMap with an `agent.conf` key, instead of `config`                          |
 | `existingSecret`                         | `""`                                       | A Secret with an `agent.conf` key, instead of either; for credentials in URLs      |
 | `replicaCount`                           | `1`                                        | Keep it at 1: see [More than one replica](#more-than-one-replica)                  |
-| `discovery.enabled`                      | `false`                                    | Re-read a paths list from its own ConfigMap                                        |
+| `discovery.enabled`                      | `false`                                    | Re-read a paths list from a separate ConfigMap                                     |
 | `discovery.targets`                      | `""`                                       | The paths list in HOCON                                                            |
 | `discovery.existingConfigMap`            | `""`                                       | A ConfigMap with a `targets.conf` key, instead of `targets`                        |
 | `discovery.reconcileIntervalSecs`        | `30`                                       | How often the list is re-read                                                      |
@@ -103,7 +105,7 @@ network in plain HTTP.
 | `tls.overrideAuthority`                  | `""`                                       | The name to verify the proxy's certificate against                                 |
 | `admin.enabled` / `admin.port`           | `true` / `8093`                            | `/ping` and `/healthcheck`, used by the probes                                     |
 | `metrics.enabled` / `metrics.port`       | `true` / `8083`                            | The agent's own metrics                                                            |
-| `dashboard.enabled` / `dashboard.port`   | `false` / `8095`                           | The agent's dashboard; not on the Service, so use `port-forward`                   |
+| `dashboard.enabled` / `dashboard.port`   | `false` / `8095`                           | The agent's direct dashboard; not on the Service, so use `port-forward`            |
 | `dashboard.host`                         | `127.0.0.1`                                | Its listen address (`DASHBOARD_HOST`); the pod's loopback keeps it local           |
 | `dashboard.login.existingSecret`         | `""`                                       | Secret holding the dashboard's password (`DASHBOARD_PASSWORD`), at `key`           |
 | `dashboard.login.username`               | `admin`                                    | The username the dashboard's login takes (`DASHBOARD_USERNAME`)                    |

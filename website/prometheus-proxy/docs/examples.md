@@ -32,7 +32,7 @@ java -jar prometheus-proxy.jar --config examples/simple.conf
 java -jar prometheus-agent.jar  --config examples/simple.conf
 ```
 
-In Docker, the agent's `localhost` is its own container, so give it `PROXY_HOSTNAME`, the proxy's host name without a
+In Docker, the agent's `localhost` is its container, so give it `PROXY_HOSTNAME`, the proxy's host name without a
 port: the agent connects to the proxy there, and fetches the proxy's metrics from there too. The
 [Docker quick start](docker.md#basic-usage) runs it that way.
 
@@ -53,7 +53,7 @@ This is the config behind the bundled *Agent (no auth)* IntelliJ run configurati
 
 ## Multiple Application Endpoints — `myapps.conf`
 
-Three application endpoints, each on its own proxy path and tagged with custom `labels`. This
+Three application endpoints, each on a separate proxy path and tagged with custom `labels`. This
 is the typical shape of a real agent config.
 
 ```hocon
@@ -91,7 +91,7 @@ paths that did not change keep scraping.
 --8<-- "examples/discovery-targets.conf"
 ```
 
-An agent points at it from its own config:
+An agent points at it from its config:
 
 ```hocon
 agent {
@@ -125,7 +125,7 @@ present a client certificate. Note the non-default agent port `50440` and the
 
 ## Mutual TLS — `tls-with-mutual-auth.conf`
 
-Both sides present certificates: the proxy trusts the client CA and the agent supplies its own
+Both sides present certificates: the proxy trusts the client CA and the agent supplies its
 `certChainFilePath` / `privateKeyFilePath`. This is the recommended production posture.
 
 ```hocon

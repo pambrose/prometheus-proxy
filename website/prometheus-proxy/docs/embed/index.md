@@ -1,6 +1,6 @@
 # Embed
 
-For developers whose app runs on the JVM: the agent can run inside the app instead of as a process of its own. It reads
+For developers whose app runs on the JVM: the agent can run inside the app instead of as a separate process. It reads
 the app's metrics registry in-process, so the app needs no `/metrics` endpoint and no port for the agent to scrape. Set
 it up in code, or let the Ktor plugin or the Spring Boot starter start it with the app.
 
@@ -75,7 +75,7 @@ Each runs on your laptop with `make up`, in Docker, with a guided tour.
 
 - [Ktor Demo](../ktor-demo.md)
 
-    A coffee shop, a Ktor app that runs the agent in its own JVM through the Ktor plugin.
+    A coffee shop, a Ktor app that runs the agent in-process through the Ktor plugin.
 
 - [Spring Boot Demo](../spring-boot-demo.md)
 

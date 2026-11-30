@@ -12,7 +12,7 @@
 #   PAGE_URL          its page on the docs site, which the tour links to
 #   SCREENS_HOME_URL  the proxy's dashboard port's root, which leads to the screens page, for cmd_open
 #   TOUR_PARTS        its tour's parts, each "<minutes> <title>", or "<minutes> <title> #<section>" for a part its
-#                     page covers in a section of its own, the one the page's What This Demo Shows table links it to
+#                     page covers in a dedicated section, the one the page's What This Demo Shows table links it to
 #   TOUR_HEALS        1 where its tour puts the demo back before the first part, as the network and nginx demos' do
 # and defines print_urls, which cmd_open prints with no way to open a browser.
 #
@@ -28,7 +28,7 @@ MAKE="${MAKE:-$(command -v make || command -v gmake || echo make)}"
 MAKE_NAME="${MAKE##*/}"
 
 # Every curl a demo runs gives up after 10 seconds, so a port that takes a connection and never answers, as a paused
-# container's does, fails one try of a wait rather than hanging it. A curl given its own --max-time keeps that.
+# container's does, fails one try of a wait rather than hanging it. A curl given a --max-time keeps it.
 curl() { command curl --max-time 10 "$@"; }
 
 bold() { printf '\033[1m%s\033[0m\n' "$*"; }
@@ -48,7 +48,7 @@ text_width() {
 
 # Prints text wrapped to that width, its first line after $1 and the rest after $2, which is as wide as $1 shows:
 # wrap <first> <rest> <text>... It breaks lines only between words, and gives a word longer than a line, such as a
-# Prometheus URL, a line of its own, unbroken, so a terminal still opens it as a link.
+# Prometheus URL, a separate line, unbroken, so a terminal still opens it as a link.
 wrap() {
   local first="$1" rest="$2" line
   # "$*" after shift, not "${*:3}", which bash 3.2 gives a DEL character for an empty argument among two or more.
@@ -66,10 +66,10 @@ wrap() {
     END { if (len > 0) print out }' <<<"$*")
 }
 
-# What a scenario changed: a heading, then each thing to look for as a point of its own, its arguments joined.
+# What a scenario changed: a heading, then each thing to look for as a separate point, its arguments joined.
 watch_for() { printf '\033[36m%s\033[0m\n' "What to watch:"; }
 point() { wrap "  - " "    " "$*"; }
-# How a scenario does what it does, under its own heading, before what to watch for.
+# How a scenario does what it does, under a separate heading, before what to watch for.
 how_it_works() {
   printf '\033[36m%s\033[0m\n' "How it works:"
   wrap "  " "  " "$*"
@@ -227,7 +227,7 @@ TOUR_STEP=0
 # 1 in a demo whose tour puts the demo back as up starts it before the first part, so any part can be started again
 # after a scenario fails, which tour_failed then says how to do.
 TOUR_HEALS=0
-# Whether the last thing the tour printed was a pause, which leaves an empty line of its own.
+# Whether the last thing the tour printed was a pause, which leaves an empty line.
 AFTER_PAUSE=0
 
 # Waits for Enter, then leaves an empty line. At the end of input, as when the tour is piped, it doesn't wait.
@@ -284,7 +284,7 @@ part_title() {
 }
 
 # The section of the demo's page that covers part n, after the # its TOUR_PARTS entry ends with, or nothing for a part
-# the page covers in no section of its own: part_section <n>
+# the page has no section for: part_section <n>
 part_section() {
   local entry="${TOUR_PARTS[$1 - 1]}"
   if [[ "$entry" == *" #"* ]]; then
