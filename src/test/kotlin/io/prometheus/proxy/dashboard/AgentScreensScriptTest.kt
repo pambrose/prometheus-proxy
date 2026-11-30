@@ -25,7 +25,6 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.dashboard.DashboardAssets
-import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.functionBody
 import io.prometheus.common.dashboard.scriptText
 import io.prometheus.proxy.dashboard.ScreensHtml.renderScreens
@@ -68,27 +67,27 @@ class AgentScreensScriptTest : StringSpec() {
       page shouldContain """data-agent-list="${ScreensHtml.agentListPath("/dashboard")}""""
       body("refreshAgents").apply {
         this shouldContain "if (!agentList || refreshing) return;"
-        this shouldContain "fetch(agentList, {"
+        this shouldContain "window.dashboardBar.request(agentList, {"
       }
     }
 
-    // With the session cookie, behind the login, and the header the page's script sends with each request; never from
-    // the browser's cache; and given up before the next round, as a probe is.
+    // With the session cookie, behind the login, and the header the page's script sends with each request, which
+    // bar.js's request adds (DashboardAssetsTest); never from the browser's cache; and given up before the next round,
+    // as a probe is.
     "the agent list should be asked for with the session and the page's header, uncached and bounded" {
       body("refreshAgents").apply {
-        this shouldContain "credentials: 'same-origin'"
-        this shouldContain "cache: 'no-store'"
-        this shouldContain "headers: { '${DashboardServer.HX_REQUEST_HEADER}': 'true' }"
-        this shouldContain "signal: probeSignal()"
+        this shouldContain
+          "window.dashboardBar.request(agentList, { cache: 'no-store', credentials: 'same-origin', " +
+          "signal: probeSignal() })"
         this shouldNotContain "credentials: 'omit'"
       }
     }
 
-    // A 401 means the login ended: the reload leads to the login page. Any other refusal, or an answer that isn't a
-    // list, changes nothing.
+    // A 401 means the login ended: the reload leads to the login page (bar.js's sessionEnded). Any other refusal, or an
+    // answer that isn't a list, changes nothing.
     "a 401 from the agent list should reload the page, and any other refusal change nothing" {
       body("refreshAgents").apply {
-        this shouldContain "if (response.status === 401) location.reload();"
+        this shouldContain "if (window.dashboardBar.sessionEnded(response)) return null;"
         this shouldContain "return response.ok ? response.json() : null;"
         this shouldContain "if (Array.isArray(list)) applyAgents(list);"
         // Freed before the list is applied, or on a failure, so an entry that throws can't stop the polling.

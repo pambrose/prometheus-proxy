@@ -104,17 +104,21 @@ internal fun String.functionBody(name: String): String =
   substringAfter("function $name(").substringBefore("\n  function ")
 
 /**
- * The scripts [page] loads from files after its head, in order: each its src, and its `data-config` parsed, or null
- * for none.
+ * The scripts [page] loads from files in its head, deferred, in order: each its src, and its `data-config` parsed, or
+ * null for none. htmx's own, which aren't deferred, aren't among them.
  */
 internal fun scriptTags(page: String): List<Pair<String, JsonObject?>> =
-  Regex("""<script src="([^"]*)"(?: data-config="([^"]*)")?></script>""")
-    .findAll(page.substringAfter("<body"))
+  Regex("""<script src="([^"]*)" defer="defer"(?: data-config="([^"]*)")?></script>""")
+    .findAll(page.substringBefore("</head>"))
     .map { m -> m.groupValues[1] to m.groupValues[2].takeIf { it.isNotEmpty() }?.let(::parsedConfig) }
     .toList()
 
-/** The URLs of the scripts [page] loads from files after its head, in order. */
+/** The URLs of the scripts [page] loads from files in its head, deferred, in order. */
 internal fun scriptSrcs(page: String): List<String> = scriptTags(page).map { it.first }
+
+/** The tags of the scripts in [page]'s body, of any kind, each of which htmx would run again on a back or forward. */
+internal fun bodyScripts(page: String): List<String> =
+  Regex("""<script\b[^>]*>""").findAll(page.substringAfter("<body")).map { it.value }.toList()
 
 /** The text of each of [page]'s inline scripts, in order. */
 internal fun inlineScripts(page: String): List<String> =

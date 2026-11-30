@@ -477,9 +477,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   carrying them out of band, or not when told; the polite live region on every view's page and in no push; each tab
   carrying its view's icon, a different one for each view; the stored theme applied in the page's head, with the
   theme button in the bar and in no push; and each view's scripts, `bar.js` then `dashboard.js` with a `data-config`
-  that parses to the agent's values (`agent`, its views, Paths by default, `paths`), at the current version, and no
-  inline script but the head's theme one, and a page drawn for the proxy loading both at the proxy's base, its config
-  naming the proxy
+  that parses to the agent's values (`agent`, its views, Paths by default, `paths`), at the current version, both
+  deferred in the head, no script in the body, and no inline script but the head's theme one, and a page drawn for the
+  proxy loading both at the proxy's base, its config naming the proxy
 - **AgentSettingsTest** (`dashboard/`) — the agent's Settings view (`AgentSettings`), from an agent built but never
   started: its groups in order; what it resolved, its endpoints, the client timeout the deprecated `cioTimeoutSecs` set,
   its trust store and TLS files, and its login's username; the defaults with nothing configured; discovery's file and
@@ -754,12 +754,13 @@ Three support helpers also live here (not test classes themselves):
   only while a link shows an icon, with each mark's URL under the route base, at a root mount too, and each colour per
   theme, and in no push), and each view's scripts, `bar.js` then `dashboard.js` with a `data-config` that parses to the
   proxy's values (`proxy`, its layouts by route, Agents by default, `agents`), at the current version, under a base
-  path and at the root, and no inline script but the head's theme one
+  path and at the root, both deferred in the head, no script in the body, and no inline script but the head's theme one
 - **DashboardScriptTest** (`dashboard/`) — the dashboards' script, `dashboard.js`, read through `DashboardAssets`, and
   the htmx it runs on: frames stamped below its message count dropped, the arrow keys switching views from anywhere but
   a text field, the column guide opened and closed from its button, its close button, and Escape from anywhere but a
-  text field, the scrape-now request with htmx's header, each layout named by its route, an ended session sent to the
-  login page (a session check on the socket's close, and a reload on a refused scrape), the WebSocket connection
+  text field (`bar.js`'s `typingIn`), the scrape-now request through `bar.js`'s `request`, each layout named by its
+  route, an ended session sent to the login page (a session check on the socket's close, and a reload on a refused
+  scrape, after a stale one's answer is dropped, both through `bar.js`'s `sessionEnded`), the WebSocket connection
   indicator (both labels in the status region, the lifecycle events it flips on and the ones it must not, a close while
   the tab is hidden ignored, a lost connection announced once per outage, the capped reconnect backoff, and the
   stylesheet's disconnected treatment), the socket closed while the screens page hides the page's pane, told only by a
@@ -767,8 +768,8 @@ Three support helpers also live here (not test classes themselves):
   and connected again when shown, no htmx 2 WebSocket names, history pushes heard on the document, copy clicks from one
   listener on the body (the clipboard fallback outside a secure context, a proxy URL from the page's own host and the
   scrape port, and the result announced and put back after each push), scrape times in the viewer's zone before each
-  swap, one run per document, kept by the page's subject, a second doing nothing (`bar.js`'s names the theme button
-  swapped in), error responses
+  swap, its tags deferred in every view's head with no script in the body and no re-run guard, htmx's history swap
+  cutting a page's head before it runs the scripts it swaps in (read from the served htmx's source), error responses
   kept from being swapped in, and the htmx config ahead of the versioned htmx script; the four values it reads from its
   tag's config (`DashboardScript.config()`: `subject`, `layouts`, `defaultLayout`, `selectionSegment`), a selected row's
   id matched by prefix and never by a `RegExp`, and htmx and the bar's script named through `window`; and the stored
@@ -819,7 +820,8 @@ Three support helpers also live here (not test classes themselves):
   theme button; no bare dark rule; the tab's 7px dot coloured by its
   state; the down notice styled only inside its view, apart from a tab's `down` class; its scripts, `bar.js` then
   `screens.js` with a `data-config` that parses to `ScreensScript.config()`, at the current version, under a base path
-  and at the root, and no inline script but the head's theme one; and with agent screens on, the
+  and at the root, both deferred in the head, no script in the body, and no inline script but the head's theme one;
+  and with agent screens on, the
   connected agents' screens after the listed ones, `agent.<launch>` ids, panes with `data-agent` and no probe or down
   notice, the stage naming the agent list, and the agent list's JSON; and each agent's screen marked as shown through
   the proxy: the relay glyph on its tab, entry, and pane bar, the words after its name, outside the name, and in its
@@ -847,8 +849,9 @@ Three support helpers also live here (not test classes themselves):
   showing the no-match line in the list's place and saying it once through `bar.js`'s live region; and the theme
   button left to `bar.js`, the script naming neither `cycleTheme` nor the button
 - **AgentScreensScriptTest** (`dashboard/`) — the agents' part of the screens page's script, in `screens.js` after the
-  probes: the agent list asked for at the stage's `data-agent-list`, with the session cookie, the
-  `HX-Request` header, `no-store`, and a timeout; a 401 reloading the page and any other refusal changing nothing;
+  probes: the agent list asked for at the stage's `data-agent-list`, through `bar.js`'s `request`, which adds the
+  `HX-Request` header, with the session cookie, `no-store`, and a timeout; a 401 reloading the page (`bar.js`'s
+  `sessionEnded`) and any other refusal changing nothing;
   only an entry with an `agent.` id applied, each new agent added once, each listed agent's dot set by its relay and
   an unlisted one marked down, never removed, and the tabs measured only when one is added; a new agent's screen
   built from text, never markup, matching the page's own markup, with the relay glyph (`relayGlyph`), the words, and
@@ -878,7 +881,8 @@ Three support helpers also live here (not test classes themselves):
   the proxy as its socket's end), and Log out at the proxy's; the notice for an agent disconnected or whose relay is
   down, with the time of the state it shows, and, below those, for a state larger than the proxy keeps; no frame for an
   unchanged state and view, and one for a new message or state; before the first state, a page that waits, with the
-  same scripts, holding every region each view's frames fill and the search, its live region empty and outside them,
+  same scripts, in its head, none in its body, holding every region each view's frames fill and the search, its live
+  region empty and outside them,
   filled by the first frame; a socket for a launch the registry doesn't hold told so once, keeping the
   page's title; the Scrape now button only while both the agent and the proxy allow it; Scrape now through the registry,
   a launch ID that can't be one refused as unknown and an agent that can't be asked refused without spending a cooldown,
@@ -1052,18 +1056,22 @@ Three support helpers also live here (not test classes themselves):
 - **DashboardAssetsTest** (`dashboard/`) — the dashboards' scripts: each of `FILES` loads from the classpath, gzipped
   as it loads, smaller and gunzipping to its bytes, as `load` gzips any script, the version is a 12-character hash
   prefix that changes with any script's bytes, moved across a file boundary too, an unknown script has no bytes and no
-  url, a missing one fails the load naming it, a url sits under the base or at the
-  root, `bar.js` guards a second run and owns the theme button's click, and a page's tags (`pageScripts`) are
-  `bar.js`'s, with no config, then its own, with its config as JSON that parses back exactly
+  url, a missing one fails the load naming it, a url sits under the base or at the root; `bar.js` runs with no guard
+  against a second run, names the theme button after each htmx swap, writing only a change, owns the button's click,
+  and shares `typingIn` (editable text, a text area, a select, or an input but a checkbox), which the page scripts call
+  and no longer define, `request`, which adds the `HX-Request` header to a caller's options, and `sessionEnded`, which
+  reloads on a 401, the page scripts making no request of their own but the screens page's probes; and a page's tags
+  (`pageScripts`) are `bar.js`'s, with no config, then its own, with its config as JSON that parses back exactly, both
+  deferred
 - **DashboardScriptContractTest** (`dashboard/`) — the Kotlin constants each dashboard script spells as a literal, a
   table per file of `DashboardAssets.FILES`, each constant as the snippet its file spells it in, built from the
   constant, so a constant renamed in Kotlin alone fails the build: for `bar.js`, the theme button's id, the live
-  region's, and the theme's storage key; for `screens.js`, the page's element ids, the proxy's, the grid's, and the
-  agents' screen ids, the `HX-Request` header, the message key that tells a frame whether its pane is shown, and the
+  region's, the theme's storage key, and the `HX-Request` header; for `screens.js`, the page's element ids, the
+  proxy's, the grid's, and the agents' screen ids, the message key that tells a frame whether its pane is shown, and the
   relay glyph's class, the words an agent's screen is shown through, and its picker group's label; for
   `dashboard.js`, the dashboards' element ids and attributes (the status bar, the tabs, the search, the column guide,
-  the scrape-now panel and buttons, the copy buttons, Log out), the search's parameters, the `HX-Request` header, the
-  screens page's message key, and the scrape-now result's close button's name
+  the scrape-now panel and buttons, the copy buttons, Log out), the search's parameters, the screens page's message
+  key, and the scrape-now result's close button's name
 - **DashboardThemeTest** (`dashboard/`) — the dashboards' theme: a dark rule written for the system's dark preference
   unless the page is set to light and for a page set to dark, with a selector or at `:root`; the tokens' dark colours
   under both, and the browser's own widgets following the choice; every text colour (`--ink`, `--ink-2`, `--ink-3`,
@@ -1186,13 +1194,14 @@ These support helpers also live here (not test classes themselves):
 - **SettingsTestSupport** (`dashboard/`) — lookups into a Settings view's groups (`group`, `value`) and all of its text
   (`text`), to search for a secret, shared by `CommonSettingsTest`, `ProxySettingsTest`, and `AgentSettingsTest`
 - **ScriptTestSupport** (`dashboard/`) — a dashboard script's bytes and text (`scriptBytes`, `scriptText`) and a
-  function's body in it (`functionBody`), and the script tags a page renders, read back from its markup: each file's
-  URL and its `data-config`, parsed (`scriptTags`, `scriptSrcs`), and the inline scripts (`inlineScripts`); and the
-  checks of what a dashboard serves at a versioned URL: `shouldServeAsset`, an asset's bytes as its type, kept for good
-  (`YEAR_CACHED`, `max-age=31536000, public, immutable`), plain to a request that takes no gzip and gzipped to one that
-  does (`gunzip`), each with `Vary: Accept-Encoding`, and `shouldServePageScripts`, which checks a page's scripts are
-  the files it should load, in order, each served so, to the session when the page has one, and a 401 without it;
-  shared by the script specs, the page specs, `DashboardResponsesTest`, and the harness specs that fetch the scripts
+  function's body in it (`functionBody`), and the script tags a page renders, read back from its markup: each deferred
+  file's URL in its head and its `data-config`, parsed (`scriptTags`, `scriptSrcs`), the inline scripts
+  (`inlineScripts`), and any script in its body (`bodyScripts`); and the checks of what a dashboard serves at a
+  versioned URL: `shouldServeAsset`, an asset's bytes as its type, kept for good (`YEAR_CACHED`,
+  `max-age=31536000, public, immutable`), plain to a request that takes no gzip and gzipped to one that does
+  (`gunzip`), each with `Vary: Accept-Encoding`, and `shouldServePageScripts`, which checks a page's scripts are the
+  files it should load, in order, each served so, to the session when the page has one, and a 401 without it; shared
+  by the script specs, the page specs, `DashboardResponsesTest`, and the harness specs that fetch the scripts
 - **EmbeddedTestServer** — `EmbeddedServer.startAndAwaitReady()`, which starts a Ktor server with `wait = false`
   and polls with real HTTP probes until it serves several consecutive clean replies before returning the port
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted,

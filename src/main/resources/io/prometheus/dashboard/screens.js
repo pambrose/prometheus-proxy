@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-// The screens page's script (ScreensHtml), which the page loads after bar.js, the bar's script. It reads the page's
-// markup, a tab and a pane per screen, and runs what the page does in the browser:
+// The screens page's script (ScreensHtml), which the page loads from its head, deferred, after bar.js, the bar's
+// script. It reads the page's markup, a tab and a pane per screen, and runs what the page does in the browser:
 //
 // - Layouts. One, Split, and All show, hide, and size panes, and never move one in the page, which would reload its
 //   frame. A frame loads the first time its pane shows, in All once its tile nears the grid's view, and keeps its
@@ -377,10 +377,6 @@
   function lacksSecond() {
     return !second || second === first;
   }
-  function typingIn(el) {
-    var tag = el.tagName;
-    return el.isContentEditable || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'INPUT';
-  }
   // Closes the More menu if it's open; nothing where the browser has no popovers, whose selector would throw.
   function closeMenu() {
     if (menuOpen()) menu.hidePopover();
@@ -506,14 +502,15 @@
     }
   });
   // Left and Right step through the tabs, from a focused tab or the current one, wrapping, as the dashboards' do.
-  // Not while typing, nor with a modifier, nor a held key, which would load every screen on the way, not from
-  // inside a frame, whose keys are its own, nor from the More menu, which would change the screen behind it.
+  // Not while typing (bar.js's typingIn, as the dashboards'), nor with a modifier, nor a held key, which would load
+  // every screen on the way, not from inside a frame, whose keys are its own, nor from the More menu, which would
+  // change the screen behind it.
   document.body.addEventListener('keydown', function (evt) {
     if (!isThePage) return;
     if (evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight') return;
     if (evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.repeat || !evt.target.closest) return;
     if (evt.target.closest('#screens-menu')) return;
-    if (typingIn(evt.target)) return;
+    if (window.dashboardBar.typingIn(evt.target)) return;
     var focusedTab = evt.target.closest('#screen-nav a');
     var from = focusedTab ? focusedTab.getAttribute('data-screen') : first;
     var next = ids[(ids.indexOf(from) + (evt.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length];
@@ -633,20 +630,19 @@
   // The agents' screens, with agent screens on (proxy.dashboard.agentScreens): the agent list (ScreensHtml.agentList),
   // the page's route for the agents connected to the proxy, asked for with the probes, a screen added at the end for
   // each agent that connects (addScreen), which moves no frame, and each agent's dot set from the list. An agent's
-  // screen is never removed: one the list no longer names is marked down. The request carries the session cookie,
-  // behind the login, which doesn't count it as the reader's (the site's quiet paths), and the header the page's
-  // script sends with each request. A 401 means the login ended: the reload leads to the login page. One at a time,
-  // given up before the next round, and freed before the list is applied, as a probe is.
+  // screen is never removed: one the list no longer names is marked down. The request is bar.js's, with the header the
+  // page's script sends with each request, and carries the session cookie, behind the login, which doesn't count it as
+  // the reader's (the site's quiet paths); never a cached answer. A 401 means the login ended: the reload leads to the
+  // login page (bar.js's sessionEnded). One at a time, given up before the next round, and freed before the list is
+  // applied, as a probe is.
   var agentList = stage.getAttribute('data-agent-list');
   var refreshing = false;
   function refreshAgents() {
     if (!agentList || refreshing) return;
     refreshing = true;
-    fetch(agentList, {
-      cache: 'no-store', credentials: 'same-origin', headers: { 'HX-Request': 'true' }, signal: probeSignal()
-    })
+    window.dashboardBar.request(agentList, { cache: 'no-store', credentials: 'same-origin', signal: probeSignal() })
       .then(function (response) {
-        if (response.status === 401) location.reload();
+        if (window.dashboardBar.sessionEnded(response)) return null;
         return response.ok ? response.json() : null;
       })
       .then(function (list) {

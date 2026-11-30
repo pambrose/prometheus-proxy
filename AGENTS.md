@@ -314,10 +314,15 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   `DashboardCss` are the page and stylesheet both render with, `dashboard.js` their script (`DashboardScript` is its
   Kotlin side: the per-page config and the message key), and `RowFilter` and `TableText` the filtered
   tables of both Activity views and the proxy's Paths view.
-  The scripts are files, `bar.js` (the theme button and live region, `window.dashboardBar`, which guards against htmx
-  re-running it when a swap brings it back), `screens.js` (the screens page's, reading `cfg.frameWidth`), and
-  `dashboard.js` (the proxy's, the agent's, and a relayed agent's pages, reading `cfg.subject`, `cfg.layouts`,
-  `cfg.defaultLayout`, and `cfg.selectionSegment`); every page with the bar loads `bar.js`, then its own script. They
+  The scripts are files, `bar.js` (the theme button and live region, and, as `window.dashboardBar`, what the page
+  scripts share: `say`, `showTheme`, `typingIn`, to which a checkbox isn't typing, and `request` and `sessionEnded`, a
+  request with htmx's header and the 401 that reloads to the login page), `screens.js` (the screens page's, reading
+  `cfg.frameWidth`), and `dashboard.js` (the proxy's, the agent's, and a relayed agent's pages, reading `cfg.subject`,
+  `cfg.layouts`, `cfg.defaultLayout`, and `cfg.selectionSegment`); every page with the bar loads `bar.js`, then its own
+  script, both deferred from its head (`DashboardPage.dashboardHead`), which htmx 4 cuts from a back or forward's
+  refetched page before it runs the scripts it swaps into `<body>`, so each runs once per page load, with no guard
+  against a second run (`bar.js` names the theme button a restore brings on `htmx:after:swap`). Never move them into
+  `<body>`, where each back or forward would run them again and stack their listeners. They
   sit in `src/main/resources/io/prometheus/dashboard/`, which `DashboardAssets` serves from `assets/app/<version>/`
   (`DashboardServer.assetRoutes`): `VERSION` is the first 12 hex digits of a SHA-256 over each file's name, length, and
   bytes, so an edit changes the URL and the year-long cache, `immutable` so a reload doesn't revalidate it, never holds

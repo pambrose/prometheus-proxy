@@ -15,15 +15,16 @@
  */
 
 // The bar's part of a page's script, which the dashboards' and the proxy's screens page include, so the theme button
-// works the same on every page that has it. It defines `say`, which speaks into the page's live region, and
-// `showTheme`, which window.dashboardBar offers the page scripts, and owns the theme button: its name, its listeners,
-// and the click that cycles the theme.
+// works the same on every page that has it. It owns the theme button: its name, its listeners, and the click that
+// cycles the theme. And it offers the page scripts, as window.dashboardBar, what they share: `say`, which speaks into
+// the page's live region; `showTheme`, which names the theme button; `typingIn`, whether a key goes to a field being
+// typed in; and `request` and `sessionEnded`, a request of a page's script to its dashboard and the 401 that sends the
+// page to the login page.
+//
+// The page loads it from its head, deferred, before its own script (DashboardPage.dashboardHead), so it runs once per
+// page load: htmx 4 runs the scripts of what it swaps in, but a back or forward swaps the refetched page into <body>
+// with its head cut.
 (function () {
-  // htmx 4 runs the scripts of content it swaps in, and every back or forward navigation refetches the page and swaps
-  // it into <body>, so this script runs again on each one. The listeners below are on the window and the body, which
-  // survive the swap, so a second run only names the theme button the swap brought.
-  if (window.dashboardBar) { window.dashboardBar.showTheme(); return; }
-
   // The theme: light, dark, or auto, which follows the system's, from the bar's button, and kept in this browser. The
   // head applies a stored one before the page draws, so the theme in force is the page's own, whose icon the
   // stylesheet draws on the button. This keeps the button's name and tooltip in step with it, naming the theme in
@@ -46,6 +47,8 @@
     var label = 'Theme: ' + current;
     if (current === 'auto') label += ', following your system, now ' + (systemDark.matches ? 'dark' : 'light');
     label += '. Press for ' + nextTheme(current) + '.';
+    // Only a change: every swap names the button, each push's included.
+    if (btn.getAttribute('aria-label') === label && btn.title === label) return;
     btn.setAttribute('aria-label', label);
     btn.title = label;
   }
@@ -82,5 +85,37 @@
   document.body.addEventListener('click', function (evt) {
     if (evt.target.closest && evt.target.closest('#theme-button')) cycleTheme();
   });
-  window.dashboardBar = { say: say, showTheme: showTheme };
+  // A back or forward swaps the refetched page's <body> in, its theme button with the bare name the server renders,
+  // which this names. Every other swap, a push or a row's detail, leaves the button named.
+  document.addEventListener('htmx:after:swap', showTheme);
+
+  // Whether a key pressed in el goes to a field being typed in, which the page scripts leave the arrow keys and Escape
+  // to: editable text, a text area, a select, or an input other than a checkbox, which a key doesn't type into.
+  function typingIn(el) {
+    if (el.isContentEditable) return true;
+    var tag = el.tagName;
+    return tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && el.type !== 'checkbox');
+  }
+  // A request of a page's script to its dashboard, with options, the caller's own (a method, a cache mode, credentials,
+  // a signal), and the header htmx sends, which pageGuard requires of every request but a GET, so no page on another
+  // site can send one, and which has a dashboard with a login answer one without a session with a 401.
+  function request(url, options) {
+    var init = Object.assign({}, options);
+    init.headers = Object.assign({}, init.headers, { 'HX-Request': 'true' });
+    return fetch(url, init);
+  }
+  // Whether response says the page's session has ended, by expiring, a Log out elsewhere, or a restart: a 401, on which
+  // the page reloads, which the server answers with its login page.
+  function sessionEnded(response) {
+    if (response.status !== 401) return false;
+    location.reload();
+    return true;
+  }
+  window.dashboardBar = {
+    say: say,
+    showTheme: showTheme,
+    typingIn: typingIn,
+    request: request,
+    sessionEnded: sessionEnded
+  };
 })();

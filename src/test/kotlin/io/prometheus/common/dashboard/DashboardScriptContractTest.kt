@@ -73,6 +73,7 @@ class DashboardScriptContractTest : StringSpec() {
           "'#$THEME_BUTTON_ID'",
           "getElementById('$ANNOUNCER_ID')",
           "var THEME_KEY = '$THEME_KEY';",
+          "{ '$HX_REQUEST_HEADER': 'true' }",
         ),
       "screens.js" to
         listOf(
@@ -93,7 +94,6 @@ class DashboardScriptContractTest : StringSpec() {
           "var RELAYED_WORDS = '${ScreensHtml.THROUGH_PROXY}';",
           "var RELAYED_GROUP = '${ScreensHtml.THROUGH_PROXY_GROUP}';",
           "element('span', '${ScreensHtml.RELAY_GLYPH_CLASS}')",
-          "{ '$HX_REQUEST_HEADER': 'true' }",
           "$SCREENS_SHOWN:",
         ),
       "dashboard.js" to
@@ -104,7 +104,6 @@ class DashboardScriptContractTest : StringSpec() {
           "getAttribute('$VIEW_ATTR')",
           "getAttribute('$TITLE_ATTR')",
           "getElementById('$LOGOUT_ID')",
-          "{ '$HX_REQUEST_HEADER': 'true' }",
           "e.data.$SCREENS_SHOWN",
           "getElementById('$FILTER_QUERY_ID')",
           "evt.target.id !== '$FILTER_QUERY_ID'",
