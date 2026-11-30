@@ -1380,6 +1380,15 @@ These support helpers also live here (not test classes themselves):
 - **HomebrewFormulaTest** — every line of the Homebrew formulae in `etc/homebrew`, with the version and checksum
   `make homebrew-formulae` fills in, fits within 118 characters, the limit of the `brew style` check the tap's CI runs
   and this repository's 120 doesn't hold a formula to
+- **KubernetesDemoTest** — the Kubernetes demo's `demo.sh`, run in bash with stubs on the `PATH` for `docker`, `kind`,
+  `kubectl`, and `helm`: `help` answers without asking Docker for the cluster's ports, where `status` asks;
+  `cluster_exists` finds a cluster whose `kind get clusters` dies of SIGPIPE after naming it; `apply_files` names the
+  object a failing `kubectl` couldn't create, and `switch_agent_config` stops when `helm upgrade` fails, rather than
+  pass either over from inside an `if`; `ensure_tls`, with the real `openssl`, writes its keys `0600`, keeps
+  certificates it can, and issues one again for a missing or unpaired key, a new address, or an end within 30 days, a
+  CA's with both certificates; `agent-without-cert` shows the `CERTIFICATE_REQUIRED` line wherever the log has it;
+  `watch_replacement` times the scrapes' gap by the clock; `up` refuses a port the running cluster doesn't publish
+  before it builds; and `install_target` applies targets-sync's Deployment only after its script's ConfigMap
 - **LocalTestConfigTest** — no test source under `src/test/kotlin/io` names `raw.githubusercontent.com`, so a spec
   reads its config from the checkout, and a renamed or deleted one fails instead of testing a copy on GitHub `master`
 - **LogbackConfigTest** — the fat JARs' `logback.xml` (`src/shadow/resources`, kept out of the library jar), loaded

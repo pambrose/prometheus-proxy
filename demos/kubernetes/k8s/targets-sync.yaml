@@ -1,0 +1,61 @@
+# targets-sync's Deployment in pp-target: the controller that writes the agent's targets, the agent-targets ConfigMap,
+# from the Services in apps annotated prometheus-proxy/path, with the account and RBAC k8s/target.yaml gives it. Its
+# script is the targets-sync-script ConfigMap, which demo.sh creates from sync/targets_sync.py, and only then applies
+# this file with `kubectl --context kind-pp-target apply -f k8s/targets-sync.yaml`: a pod created before the
+# ConfigMap it mounts waits for it on the kubelet's backoff, which grows to about 2 minutes.
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: targets-sync
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: targets-sync
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: targets-sync
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: targets-sync
+    spec:
+      serviceAccountName: targets-sync
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: targets-sync
+          # The basics demo's Python image, digest included.
+          image: python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
+          command: ["python", "-u", "/sync/targets_sync.py"]
+          env:
+            - name: WATCH_NAMESPACE
+              value: apps
+            - name: CONFIGMAP_NAME
+              value: agent-targets
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: script
+              mountPath: /sync
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: targets-sync-script
