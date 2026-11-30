@@ -397,6 +397,9 @@ All notable changes to this project are documented in this file.
   and on a port `bin/docker-agent.sh` or `bin/docker-proxy.sh` publishes beyond it
 - `DemoTourTablesTest` fails on a step of a demo's `bin/screenshots.sh` that names a tour part, `Part <n>: <name>`,
   other than as the demo's `TOUR_PARTS` does, where a part renamed in the tour left the script's copy behind
+- The network demo's `heal`, `make up`, and `make tour` recreate a WAN link an interrupted heal deleted, from
+  `config/toxiproxy.json`, where each failed on it, and its `proxy-down` and `proxy-up` say when the proxy is already
+  stopped or running
 
 ### Documentation
 
