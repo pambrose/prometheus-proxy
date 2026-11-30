@@ -27,8 +27,9 @@ The agent's own dashboard shows those. It runs on the agent, on a port of its ow
 
     Its own port is off by default, but the dashboard isn't hidden: a proxy with `proxy.dashboard.agentScreens` on
     shows it on its [screens page](screens-page.md#agent-screens) to everyone who can sign in to that proxy's
-    dashboard, unless `agent.dashboard.showOnProxy` is `false` ([Showing It on the Proxy](#showing-it-on-the-proxy)).
-    There the proxy's login guards it, not the agent's.
+    dashboard, unless `agent.dashboard.showOnProxy` is `false`
+    ([Showing It on the Proxy's Screens Page](#showing-it-on-the-proxy)). There the proxy's login guards it, not the
+    agent's.
 
     On its own port, like the proxy's, the agent's dashboard has **no TLS**, and **no authentication until you set a
     password** (`agent.dashboard.password`, or `DASHBOARD_PASSWORD`). It listens on all interfaces by default, and
@@ -111,7 +112,7 @@ dashboard, as with the admin and metrics settings. The other settings, `maxSessi
 `allowedHosts`, `trustedProxies`, and `framingEnabled`, work as the proxy's do; see
 [Exposure](dashboard-exposure.md#exposure).
 
-## Showing It on the Proxy
+## Showing It on the Proxy's Screens Page { #showing-it-on-the-proxy }
 
 A proxy with `proxy.dashboard.agentScreens` on can show this dashboard on its
 [screens page](screens-page.md#agent-screens) through the agent's connection, with no port opened on the agent.

@@ -136,9 +136,9 @@ environment variable gives:
 
 A proxy with agent screens on shows the agent's dashboard on its screens page, through the agent's connection, to
 everyone who can sign in to the proxy's dashboard, whether or not `dashboard.port` is set
-([Showing It on the Proxy](agent-dashboard.md#showing-it-on-the-proxy)). To keep the app's agent off every proxy's
-screens page, set `settings.dashboard.showOnProxy = false` in the file's `prometheus-proxy.agent` section, or call
-`setting("dashboard.showOnProxy", false)` in an `agent { }` block.
+([Showing It on the Proxy's Screens Page](agent-dashboard.md#showing-it-on-the-proxy)). To keep the app's agent off
+every proxy's screens page, set `settings.dashboard.showOnProxy = false` in the file's `prometheus-proxy.agent`
+section, or call `setting("dashboard.showOnProxy", false)` in an `agent { }` block.
 
 ## The Agent's Connection
 
