@@ -16,7 +16,6 @@
 
 package io.prometheus.agent.dashboard
 
-import io.prometheus.common.MetricBuilders.metricLabel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
@@ -25,8 +24,8 @@ import io.ktor.server.html.respondHtml
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
-import io.ktor.server.routing.route
 import io.prometheus.Agent
+import io.prometheus.common.MetricBuilders.metricLabel
 import io.prometheus.common.dashboard.DashboardFrame
 import io.prometheus.common.dashboard.DashboardLogin
 import io.prometheus.common.dashboard.DashboardMessage
@@ -35,13 +34,13 @@ import io.prometheus.common.dashboard.DashboardService
 import io.prometheus.common.dashboard.DashboardSettings
 import io.prometheus.common.dashboard.DashboardSite
 import io.prometheus.common.dashboard.Framing
+import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.href
+import io.prometheus.common.dashboard.scrapeNowRoute
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
 import kotlin.time.Duration.Companion.seconds
-import io.prometheus.common.dashboard.RowFilter
-import io.prometheus.common.dashboard.scrapeNowRoute
-import kotlinx.coroutines.flow.drop
 
 /**
  * The agent's dashboard, served from its own Ktor server on its own port ([DashboardServer], which the proxy's

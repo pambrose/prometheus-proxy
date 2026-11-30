@@ -19,19 +19,15 @@
 package io.prometheus.agent
 
 import ch.qos.logback.classic.Level
-import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.collections.shouldContain as shouldContainElement
 import io.kotest.matchers.collections.shouldNotBeIn
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
-import io.kotest.matchers.types.shouldBeInstanceOf
-import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.TestPorts.AGENT_ADMIN_PORT
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_PORT
 import io.prometheus.common.TestPorts.PROXY_DASHBOARD_PORT
@@ -39,6 +35,7 @@ import io.prometheus.common.agentOptions
 import io.prometheus.common.agentOptionsFromConfig
 import io.prometheus.common.captureLogs
 import io.prometheus.common.shouldBeRejected
+import io.kotest.matchers.collections.shouldContain as shouldContainElement
 
 /**
  * The agent dashboard's options, `agent.dashboard` and the `--dashboard*` flags, which the agent resolves as the proxy

@@ -18,16 +18,10 @@
 
 package io.prometheus.harness
 
-import io.prometheus.common.dashboard.shouldServePageScripts
-import io.prometheus.common.registeredCounts
-import io.kotest.matchers.doubles.shouldBeGreaterThan
-import io.prometheus.metrics.model.snapshots.GaugeSnapshot
-import io.prometheus.metrics.model.snapshots.CounterSnapshot
-import io.prometheus.common.registeredSnapshot
-import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_METRICS_PORT
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -59,21 +53,26 @@ import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.agent.dashboard.AgentDashboardService
 import io.prometheus.agent.dashboard.AgentScrapeNow
 import io.prometheus.common.LOOPBACK_HOST
-import io.prometheus.common.captureLogs
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_DASHBOARD_PORT
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_DOWN_DASHBOARD_PORT
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_DOWN_GRPC_PORT
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_GRPC_PORT
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_HTTP_PORT
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_LOGIN_DASHBOARD_PORT
+import io.prometheus.common.TestPorts.AGENT_DASHBOARD_UI_METRICS_PORT
+import io.prometheus.common.captureLogs
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADER
 import io.prometheus.common.dashboard.LoginHtml
+import io.prometheus.common.dashboard.shouldServePageScripts
+import io.prometheus.common.registeredCounts
+import io.prometheus.common.registeredSnapshot
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.metrics.model.registry.PrometheusRegistry
+import io.prometheus.metrics.model.snapshots.GaugeSnapshot
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.server.cio.CIO as ServerCIO

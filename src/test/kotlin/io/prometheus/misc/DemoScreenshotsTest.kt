@@ -184,29 +184,29 @@ class DemoScreenshotsTest : StringSpec() {
 
     // make --no-print-directory -C <demo's directory> up-local: records the start, and fails for a demo with fail-up.
     private val STUB_MAKE =
-      """
-      [[ "${'$'}4" == up-local ]] || { echo "unexpected make ${'$'}*"; exit 2; }
-      demo="${'$'}(basename "${'$'}3")"
-      echo "up ${'$'}demo start" >>"${'$'}CALLS"
+      $$"""
+      [[ "$4" == up-local ]] || { echo "unexpected make $*"; exit 2; }
+      demo="$(basename "$3")"
+      echo "up $demo start" >>"$CALLS"
       sleep 0.2
-      echo "${'$'}demo is up"
-      echo "up ${'$'}demo end" >>"${'$'}CALLS"
-      [[ ! -e "${'$'}3/fail-up" ]]
+      echo "$demo is up"
+      echo "up $demo end" >>"$CALLS"
+      [[ ! -e "$3/fail-up" ]]
       """.trimIndent()
 
     // A demo's bin/screenshots.sh, run from its demo's directory: records its shots, waits for every demo in BARRIER to
     // begin its own, and fails for a demo with fail-shots.
     private val STUB_SHOTS =
-      """
-      demo="${'$'}(basename "${'$'}PWD")"
-      echo "shots ${'$'}demo start" >>"${'$'}CALLS"
-      echo "shooting ${'$'}demo"
-      touch "${'$'}CALLS.${'$'}demo"
-      for other in ${'$'}BARRIER; do
-        for ((i = 0; i < 100; i++)); do [[ -e "${'$'}CALLS.${'$'}other" ]] && break; sleep 0.1; done
-        [[ -e "${'$'}CALLS.${'$'}other" ]] || { echo "shot without ${'$'}other"; exit 3; }
+      $$"""
+      demo="$(basename "$PWD")"
+      echo "shots $demo start" >>"$CALLS"
+      echo "shooting $demo"
+      touch "$CALLS.$demo"
+      for other in $BARRIER; do
+        for ((i = 0; i < 100; i++)); do [[ -e "$CALLS.$other" ]] && break; sleep 0.1; done
+        [[ -e "$CALLS.$other" ]] || { echo "shot without $other"; exit 3; }
       done
-      echo "shots ${'$'}demo end" >>"${'$'}CALLS"
+      echo "shots $demo end" >>"$CALLS"
       [[ ! -e fail-shots ]]
       """.trimIndent()
   }

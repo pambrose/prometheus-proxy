@@ -35,7 +35,6 @@ import io.prometheus.common.mockProxyForMetrics
 import io.prometheus.common.registeredMetricNames
 import io.prometheus.common.registeredSnapshot
 import io.prometheus.metrics.model.registry.PrometheusRegistry
-import io.prometheus.metrics.model.snapshots.CounterSnapshot
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot
 import io.prometheus.metrics.model.snapshots.Labels
 import kotlin.time.Clock

@@ -18,6 +18,7 @@ package io.prometheus.common.dashboard
 
 import com.google.common.net.HostAndPort
 import com.google.common.net.InetAddresses
+import com.pambrose.common.util.runCatchingCancellable
 import com.pambrose.common.util.simpleClassName
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.ktor.http.CacheControl
@@ -587,7 +588,7 @@ internal class DashboardServer<V : Any, S : Any>(
     val length = request.headers[HttpHeaders.ContentLength]?.toLongOrNull()
     if (length == null || length > MAX_LOGIN_BODY_BYTES)
       return respondText("Login form too large", ContentType.Text.Plain, HttpStatusCode.PayloadTooLarge)
-    val form = runCatching { receiveParameters() }.getOrDefault(Parameters.Empty)
+    val form = runCatchingCancellable { receiveParameters() }.getOrDefault(Parameters.Empty)
     val username = form[LoginHtml.USERNAME_FIELD].orEmpty().take(LoginHtml.MAX_FIELD_LENGTH)
     val next = safeNext(form[LoginHtml.NEXT_FIELD], routeBase, site.outsidePages)
     val address = clientAddress(request)

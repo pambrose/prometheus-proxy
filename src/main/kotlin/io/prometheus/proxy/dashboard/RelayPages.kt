@@ -25,7 +25,6 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.RoutingCall
 import io.ktor.server.routing.get
-import io.ktor.server.routing.route
 import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.agent.dashboard.AgentDashboardHtml.SELECTION_SEGMENT
 import io.prometheus.agent.dashboard.AgentLayout

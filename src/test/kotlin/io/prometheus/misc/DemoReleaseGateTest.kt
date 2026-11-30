@@ -197,32 +197,32 @@ class DemoReleaseGateTest : StringSpec() {
     private val NEEDS_RELEASE_AFTER = Regex("""(?m)^NEEDS_RELEASE_AFTER=([0-9]+\.[0-9]+\.[0-9]+)$""")
 
     private val HARNESS =
-      """
+      $$"""
       set -euo pipefail
       docker() {
-        case "${'$'}1 ${'$'}{2:-}" in
-        "image inspect") [[ -n "${'$'}GATE_LOCAL" ]] ;;
+        case "$1 ${2:-}" in
+        "image inspect") [[ -n "$GATE_LOCAL" ]] ;;
         "manifest inspect")
-          case "${'$'}GATE_HUB" in
+          case "$GATE_HUB" in
           published) return 0 ;;
-          missing) echo "no such manifest: docker.io/${'$'}3" >&2; return 1 ;;
+          missing) echo "no such manifest: docker.io/$3" >&2; return 1 ;;
           *) echo "failed to configure transport: dial tcp: lookup registry-1.docker.io: no such host" >&2; return 1 ;;
           esac
           ;;
         *) return 0 ;;
         esac
       }
-      source "${'$'}DEMO_SH" help >/dev/null
-      NEEDS_RELEASE_AFTER="${'$'}GATE_NEEDS"
-      latest_release() { echo "${'$'}GATE_RELEASE"; }
+      source "$DEMO_SH" help >/dev/null
+      NEEDS_RELEASE_AFTER="$GATE_NEEDS"
+      latest_release() { echo "$GATE_RELEASE"; }
       check_tools() { :; }
       check_up() { :; }
-      wrap() { shift 2; echo "${'$'}*"; }
-      bold() { echo "${'$'}*"; }
-      start_demo() { echo "start_demo:${'$'}*"; }
-      die() { echo "die: ${'$'}*"; exit $DIED; }
+      wrap() { shift 2; echo "$*"; }
+      bold() { echo "$*"; }
+      start_demo() { echo "start_demo:$*"; }
+      die() { echo "die: $*"; exit $$DIED; }
       cmd_up
-      echo "values:${'$'}{PROXY_IMAGE_VALUES[*]:-}"
+      echo "values:${PROXY_IMAGE_VALUES[*]:-}"
       """.trimIndent()
   }
 }

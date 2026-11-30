@@ -89,8 +89,7 @@ class WebsiteConfigKeysTest : StringSpec() {
 
       ConfigValueType.STRING -> {
         val declared = value.unwrapped() as String
-        val spec = TSCFG_SPEC.matchEntire(declared)?.groupValues?.get(1)
-        when (spec) {
+        when (val spec = TSCFG_SPEC.matchEntire(declared)?.groupValues?.get(1)) {
           null -> declared == default
           GRPC_DEFAULT_SPEC -> grpcDefaults[key] == default
           else -> spec == default
