@@ -25,7 +25,7 @@ proxy.dashboard.screens = [
 Each screen has a `name`, which titles its tab, a `url`, its address, and an optional `start`, the path it opens on,
 appended to `url`.
 
-The dashboard's top bar links to the page, and the port's root, `http://proxy-host:8094/`, leads to it. While no
+The dashboard's top bar links to the page, and the port's root, `http://proxy-host:8094/`, leads to it. When no
 screens are listed and [agent screens](#agent-screens) are off, the root leads to the dashboard instead. The root needs
 no login: it only redirects, and the page asks for one.
 
