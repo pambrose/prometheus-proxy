@@ -9,17 +9,17 @@ it, that answer lives in the logs of two different machines, or in a JSON debug 
 everything needed to answer it: which agents are connected, which paths they serve, and how recent scrapes went. The
 dashboard shows it on one page, live.
 
-<figure class="pp-shot-top" markdown="span">
-  ![The Paths view in the Basics Demo: nine paths, each beside its agent, identity, target URL, last scrape, and history](images/demo/layout-paths.webp#only-dark){ loading=lazy }
-  ![The Paths view in the Basics Demo: nine paths, each beside its agent, identity, target URL, last scrape, and history](images/demo/layout-paths-light.webp#only-light){ loading=lazy }
-  <figcaption>The Paths view in the Basics Demo</figcaption>
+<figure class="pp-shot-excerpt" style="--pp-shot-px: 1226" markdown="span">
+  ![Nine rows of the Paths view, each a path, the agent serving it, and its last scrape's status, all 200: agent-east serves its own path and the catalog, inventory, orders, payments, and proxy paths, agent-west-1 and agent-west-2 serve their own, and shipping_metrics is served by agent-west-2 and one more agent](images/demo/layout-paths-rows.webp#only-dark){ loading=lazy data-src="images/demo/layout-paths.webp#only-dark" data-title="The Paths view in the Basics Demo: nine paths, each beside its agent, identity, target URL, last scrape, and history" }
+  ![Nine rows of the Paths view, each a path, the agent serving it, and its last scrape's status, all 200: agent-east serves its own path and the catalog, inventory, orders, payments, and proxy paths, agent-west-1 and agent-west-2 serve their own, and shipping_metrics is served by agent-west-2 and one more agent](images/demo/layout-paths-rows-light.webp#only-light){ loading=lazy data-src="images/demo/layout-paths-light.webp#only-light" data-title="The Paths view in the Basics Demo: nine paths, each beside its agent, identity, target URL, last scrape, and history" }
+  <figcaption>The Path, Agent(s), and Status columns of the Paths view in the Basics Demo</figcaption>
 </figure>
 
 To see it running, run `make up` in a clone's
 [`demos/basics`](https://github.com/pambrose/prometheus-proxy/tree/master/demos/basics): it starts the dashboard with
 three agents, a set of simulated services, Prometheus, and Grafana, all on one machine, and `make down` removes the
 demo. The [Basics Demo](basics-demo.md) page walks through a failing target, paths discovered at runtime, and an
-evicted agent, with screenshots of each.
+evicted agent, with screenshots of each. Select any screenshot on either page to see the whole view full size.
 
 ## Four Views { #four-layouts }
 
@@ -101,6 +101,10 @@ scrape here and the spike it caused in a Grafana panel read the same clock. Hove
     ```
 
 Then open `http://<proxy-host>:8094/dashboard`.
+
+The proxy reads these settings only as it starts, so turning the dashboard on restarts the proxy, which interrupts
+every team's scrapes ([What a Proxy Restart Interrupts](upgrading.md#what-a-proxy-restart-interrupts)). Turn it on
+before you need it, rather than during an incident.
 
 ## Login
 
@@ -302,6 +306,23 @@ The copy button copies the URL as the table shows it. The agent [redacts](securi
 target URL's user info and query values before sending it to the proxy, so a URL that carries either is copied with
 `***` in their place.
 
+### What a Failing Row Means
+
+Status gives the HTTP status of the path's last scrape. Each red status, a `gone` agent, and a path with no row has a
+Troubleshooting section that says why, and what to do:
+
+| The row shows | What it means | See |
+|---|---|---|
+| <span class="pp-status pp-status--crit">404</span> | The target answered 404: the target URL names a page it doesn't serve | [404 Not Found](troubleshooting.md#404-not-found) |
+| <span class="pp-status pp-status--crit">503</span> | The agent couldn't reach the target, left, was too busy, or didn't answer in time | [503 Service Unavailable](troubleshooting.md#503-service-unavailable) |
+| <span class="pp-status pp-status--crit">502</span> | The target answered 502, or the proxy couldn't use the agent's answer | [502 Bad Gateway](troubleshooting.md#502-bad-gateway) |
+| <span class="pp-status pp-status--crit">413</span> | The body passed the agent's or the proxy's size limit | [413 Payload Too Large](troubleshooting.md#413-payload-too-large) |
+| <span class="pp-status pp-status--crit">408</span> or <span class="pp-status pp-status--crit">504</span> | The target was too slow for the agent's scrape timeout, or answered so itself | [408 Request Timeout and Other Timeouts](troubleshooting.md#scrape-hangs-then-times-out) |
+| <span class="pp-status pp-status--crit">499</span> | Prometheus hung up at its `scrape_timeout`, before the agent answered | [408 Request Timeout and Other Timeouts](troubleshooting.md#scrape-hangs-then-times-out) |
+| Another red status | The target's own answer, passed through | [Prometheus Scrape Returns an Error](troubleshooting.md#prometheus-scrape-returns-an-error) |
+| `gone` | The path's agent left, and Prometheus gets a 404 for the path | [Agent Can't Connect to the Proxy](troubleshooting.md#agent-cant-connect-to-the-proxy) |
+| No row | No agent registered the path; a refusal shows in the [Activity](#the-activity-layout) view | [404 Not Found](troubleshooting.md#404-not-found) |
+
 ### Searching and Filtering
 
 A search box above the table keeps only the rows whose path, agent, target URL or identity contains what you type, as
@@ -449,9 +470,10 @@ What the proxy did with its agents and their paths, newest first:
 | `refused` | an identity was already at `proxy.internal.maxAgentsPerIdentity`, so a connect was turned away |
 | `bad token` | a call came with no agent token or an unknown one, naming the host it came from |
 
-The last three, and `evicted`, are what **Problems only** keeps, marked in red; a take-over is marked in amber. The
-search works as on the Paths view, matching the event, agent, identity, paths, and detail, and goes into the URL the
-same way, and **Column guide** explains this table's columns as it does the Paths table's.
+The last three, and `evicted`, are what **Problems only** keeps, marked in red; a take-over is marked in amber.
+Troubleshooting's [From the Dashboard](troubleshooting.md#from-the-dashboard) leads from each of them to the section
+that explains it. The search works as on the Paths view, matching the event, agent, identity, paths, and detail, and
+goes into the URL the same way, and **Column guide** explains this table's columns as it does the Paths table's.
 
 A burst of like events from one agent within five seconds is one row, counted (`registered ×40`) and naming its first
 three paths. So an agent registering two thousand paths takes one row rather than the whole feed. A path the burst

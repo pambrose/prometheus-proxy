@@ -7,34 +7,70 @@ icon: lucide/life-buoy
 A symptom-driven guide to the failures Prometheus Proxy most commonly produces, with how to confirm each cause and how
 to fix it.
 
-!!! tip "Try the dashboards first"
+## From the Dashboard { #from-the-dashboard }
 
-    The proxy's [dashboard](web-dashboard.md) shows the connected agents, the paths each one serves, and their recent
-    scrapes on one screen, and can scrape a path on demand, which answers most of the questions below without reading
-    logs. It's off by default: the proxy's `--dashboard` turns it on. Anyone who can reach its port can read it until
-    you set a login, so read [Exposure](dashboard-exposure.md#exposure) first.
+If the proxy's [dashboard](web-dashboard.md) is on, find what it shows below. If it isn't, start from
+[First Steps](#first-steps), which need nothing turned on.
 
-    It shows only what reaches the proxy, so an agent that can't connect never appears there. The agent's own
-    [dashboard](agent-dashboard.md), which the agent's `--dashboard` turns on, shows that side: the last error from
-    each proxy endpoint, and each path the proxy refused, with its reason.
+**The Paths view** gives each path's last status in its Status column, and each earlier failure as a red dot in
+History. The Agents view's Recent scrapes give the same statuses.
+
+| The dashboard shows | See |
+|---|---|
+| <span class="pp-status pp-status--crit">404</span> | [404 Not Found](#404-not-found): the target answered 404 |
+| <span class="pp-status pp-status--crit">503</span> | [503 Service Unavailable](#503-service-unavailable) |
+| <span class="pp-status pp-status--crit">502</span> | [502 Bad Gateway](#502-bad-gateway) |
+| <span class="pp-status pp-status--crit">413</span> | [413 Payload Too Large](#413-payload-too-large) |
+| <span class="pp-status pp-status--crit">408</span>, <span class="pp-status pp-status--crit">504</span>, or <span class="pp-status pp-status--crit">499</span> | [408 Request Timeout and Other Timeouts](#scrape-hangs-then-times-out) |
+| Another red status | [Prometheus Scrape Returns an Error](#prometheus-scrape-returns-an-error): the target's own answer |
+| `gone` beside the agent | [Agent Can't Connect to the Proxy](#agent-cant-connect-to-the-proxy): the path's agent left |
+| No row for the path | [404 Not Found](#404-not-found): no agent has the path |
+
+**The Activity view** is the one place a path or agent the proxy refused shows, since nothing was added.
+
+| The dashboard shows | See |
+|---|---|
+| `rejected`, with the reason in Detail | [Registration Is Rejected](#registration-is-rejected) |
+| `taken over` | [An Agent Is Connected but Serves No Paths](#an-agent-is-connected-but-serves-no-paths) |
+| `bad token` | [`UNAUTHENTICATED: Missing or invalid agent token`](#unauthenticated-missing-or-invalid-agent-token) |
+| `refused` | [`RESOURCE_EXHAUSTED` When an Agent Connects behind nginx](#resource_exhausted-when-an-agent-connects-behind-nginx) |
+| `disconnected` or `evicted`, with no `connected` after it | [Agent Can't Connect to the Proxy](#agent-cant-connect-to-the-proxy) |
+| `disconnected`, then `connected`, every minute | [Agents Reconnect Every Minute behind nginx](#agents-reconnect-every-minute-behind-nginx) |
+
+**An agent's own [dashboard](agent-dashboard.md)** shows what never reaches the proxy.
+
+| The dashboard shows | See |
+|---|---|
+| Connection `failing`, with each endpoint's last error | [Agent Can't Connect to the Proxy](#agent-cant-connect-to-the-proxy), or [TLS Handshake Failures](#tls-handshake-failures) |
+| A path `refused` or `retrying`, with the proxy's reason | [Registration Is Rejected](#registration-is-rejected) |
+| A path `retrying`, taken over by another agent | [An Agent Is Connected but Serves No Paths](#an-agent-is-connected-but-serves-no-paths) |
 
 ## First Steps
 
-Before looking up a specific symptom, gather what the proxy and the agent can tell you:
+Start with what changes nothing. None of these restarts the proxy or an agent, so every team's scrapes carry on.
 
-1. **Enable admin and metrics endpoints** on both proxy and agent (`--admin --metrics`, or
-   `ADMIN_ENABLED=true METRICS_ENABLED=true`). See [Monitoring](monitoring.md).
-2. **Check that each is up and healthy**: `curl http://<host>:<admin-port>/ping` answers `pong`, and
-   `curl http://<host>:<admin-port>/healthcheck` answers with the health checks' JSON. The admin port is `8092` on the
-   proxy and `8093` on the agent by default.
-3. **Scrape the path directly**, bypassing Prometheus, with `curl -i http://<proxy-host>:8080/<path>`. The HTTP
-   status narrows down the cause; [Prometheus Scrape Returns an Error](#prometheus-scrape-returns-an-error) covers
-   each one.
-4. **Watch the outcome metric**: `proxy_scrape_requests_total` is labeled by `type`
-   (`success`, `timed_out`, `upstream_timed_out`, `agent_disconnected`, `path_not_found`, `upstream_error`,
-   `content_too_large`, `payload_too_large`, …). Whichever `type` is incrementing names the failure
-   mode; see [Monitoring](monitoring.md) for the full table.
-5. **Read the logs.** The proxy and the agent log the reason for most rejections, at WARN or INFO.
+1. **Scrape the path through the proxy**, bypassing Prometheus, with `curl -i http://<proxy-host>:8080/<path>`. The
+   HTTP status narrows down the cause; [Prometheus Scrape Returns an Error](#prometheus-scrape-returns-an-error)
+   covers each one.
+2. **Read both logs**, the proxy's and the agent's. Each logs the reason for most rejections, at WARN or INFO.
+3. **Use what's already on:**
+    - **A dashboard:** start [From the Dashboard](#from-the-dashboard).
+    - **The admin endpoints**, on port `8092` on the proxy and `8093` on the agent by default:
+      `curl http://<host>:<admin-port>/ping` answers `pong`, and `/healthcheck` answers with the health checks' JSON.
+    - **The metrics:** whichever `type` of `proxy_scrape_requests_total` is incrementing, such as `timed_out` or
+      `agent_disconnected`, names the failure mode. [Monitoring](monitoring.md#proxy-metrics) says what each means.
+
+!!! warning "Turning on the dashboard, admin, or metrics restarts the proxy"
+
+    The proxy reads whether each is on (`--dashboard`, `--admin`, and `--metrics`, their environment variables, or its
+    config file) only as it starts. On a shared proxy, that restart stops every team's scrapes until each agent has
+    reconnected and registered its paths again. Do it in a window you announce, as an upgrade is
+    ([What a Proxy Restart Interrupts](upgrading.md#what-a-proxy-restart-interrupts)). Turning one on for an agent
+    restarts only that agent, which interrupts only the paths it serves.
+
+    Better, turn them on ahead of time, as [Running in Production](production.md#pre-flight-checklist) lists, so
+    finding a cause never needs a restart. Set the dashboard's [login](web-dashboard.md#login) first: anyone who can
+    reach its port can read it until you do ([Exposing the Proxy Dashboard](dashboard-exposure.md#exposure)).
 
 ## The Proxy or Agent Exits at Startup
 
@@ -42,52 +78,64 @@ Before looking up a specific symptom, gather what the proxy and the agent can te
 
 Another process already listens on one of the proxy's ports: the HTTP port Prometheus scrapes (default `8080`),
 the agent gRPC port (`50051`), or, when they're enabled, the admin (`8092`), metrics (`8082`), or dashboard
-(`8094`) port. The proxy logs the exception and exits with status 1, so a supervisor's restart policy retries it;
-before 4.3.0 it kept running instead. An agent does the same when its admin (`8093`), metrics (`8083`), or dashboard
-(`8095`) port is taken, and an [embedded agent](embedded-api.md#agentstartasyncagent) throws an
-`IllegalStateException` with the `BindException` as its cause, having released the ports it had opened.
+(`8094`) port. The proxy logs the exception and exits with status 1, so a supervisor's restart policy retries it. An
+agent does the same when its admin (`8093`), metrics (`8083`), or dashboard (`8095`) port is taken, and an
+[embedded agent](embedded-api.md#agentstartasyncagent) throws an `IllegalStateException` with the `BindException` as
+its cause, having released the ports it had opened.
 
 - Find what holds the port: `lsof -nP -iTCP:8080 -sTCP:LISTEN` (macOS, Linux) or `ss -ltnp 'sport = :8080'`
   (Linux).
 - Stop that process, or move the proxy to a free port with the matching option in the
   [CLI Reference](cli-reference.md).
 
+??? note "Through 4.2.0"
+
+    A proxy whose port was taken logged the error and kept running, holding its admin and metrics ports, so no
+    supervisor's restart policy fired.
+
 ### `Invalid configuration: …`
 
 A setting failed a check at startup. The line names the setting and why it was refused: fix it and start again. A
-standalone proxy or agent logs this one line and exits with status 1; before 4.5.0, some of these settings ended in
-an uncaught exception's stack trace instead. An [embedded agent](embedded-api.md#agentstartasyncagent) throws a
-`ConfigLoadException` with the same reason. When the setting came from the app's environment through
+standalone proxy or agent logs this one line and exits with status 1. An
+[embedded agent](embedded-api.md#agentstartasyncagent) throws a `ConfigLoadException` with the same reason. When the
+setting came from the app's environment through
 [`fromEnvironment()`](embedded-agent.md#settings-from-the-environment), the line names the variable too, as in
 `Invalid configuration: PROMETHEUS_PROXY_CERT, read by fromEnvironment() for agent.tls.trustCertCollectionPem:
 trustCertCollectionPem is neither PEM text nor the base64 of PEM text`: fix the variable.
 
-Settings that fail startup since 4.5.0:
+The proxy refuses to start with:
 
-- `proxy.http.idleTimeoutSecs` of `0`, or a negative value other than `-1`. `0` never turned the timeout off; `-1`
-  gives the default, 45 seconds ([Proxy Configuration](configuration/proxy.md)).
-- A service discovery `targetPrefix` with a query or fragment ([Prometheus Service Discovery](service-discovery.md)).
-- A `proxy.auth` identity named `legacy-agent-token`, the name the legacy shared token has
-  ([Security](security/index.md)).
-- An agent `pathConfigs` path with whitespace, a control character, `?`, or `#`, which no scrape can reach.
-- A `proxy.dashboard.links` entry the dashboard can't use, or an `icon` it doesn't have
-  ([Links](web-dashboard.md#links)).
-- A negative `proxy.internal.maxTargetUrlLength` or `proxy.internal.maxAgentsPerIdentity`, and since 4.7.0 a negative
-  `proxy.internal.maxPathsPerIdentity` or `proxy.internal.maxLabelsPerPath`.
-- Since 4.8.0, a `proxy.auth` path pattern with a `/` after its leading one, such as `team_a/*`, which no path can
-  match ([Security](security/index.md#per-agent-identities-and-path-authorization)), and, with service discovery on, a
-  `proxy.service.discovery.path` of whitespace, `/` alone, or more than one leading slash
+- **A timeout or limit out of range:** a `proxy.http.idleTimeoutSecs` of `0`, or a negative value other than `-1`
+  (`0` never turned the timeout off; `-1` gives the default, 45 seconds;
+  [Proxy Configuration](configuration/proxy.md)), or a negative `proxy.internal.maxTargetUrlLength`,
+  `proxy.internal.maxAgentsPerIdentity`, `proxy.internal.maxPathsPerIdentity`, or `proxy.internal.maxLabelsPerPath`.
+- **An auth identity it can't use:** a `proxy.auth` identity named `legacy-agent-token`, the name the legacy shared
+  token has, or a path pattern with a `/` after its leading one, such as `team_a/*`, which no path can match
+  ([Security](security/index.md#per-agent-identities-and-path-authorization)).
+- **A service discovery address it can't serve:** a `targetPrefix` with a query or fragment, or, with service
+  discovery on, a `proxy.service.discovery.path` of whitespace, `/` alone, or more than one leading slash
   ([Prometheus Service Discovery](service-discovery.md)).
-- Since 4.8.0, an agent proxy endpoint with no host, such as `:50051` or `[]`, or with anything but `:port` after a
-  bracketed IPv6 address, such as `[::1]50051`, and a TLS certificate, key, or trust collection file the proxy or
-  agent can't read, which ended in a stack trace before.
-- Since 4.8.0, an agent `pathConfigs` path or `agent.metrics.proxyPath` of more than one segment, such as
-  `app/metrics` or `//metrics`, which no scrape can reach ([Path Rules](configuration/agent.md#path-rules)).
-- Since 4.8.0, a `proxy.dashboard.screens` entry the screens page can't use: a name that's blank, has no letter or
-  digit, or is longer than 64 characters, two names with the same id, a name whose id is `proxy` or `all`, a `url`
-  that's empty, as an unset variable leaves it, that isn't an absolute `http` or `https` URL, or that carries a
-  username or password, or a `start` that doesn't begin with `/` or `?`; more than 32 screens; and, with screens
-  listed, a `proxy.dashboard.path` of `/screens` ([Screens Page](screens-page.md#screens)).
+- **A dashboard entry it can't use:** a `proxy.dashboard.links` entry, or an `icon` it doesn't have
+  ([Links](web-dashboard.md#links)), or a `proxy.dashboard.screens` list the screens page can't use, such as a screen
+  whose `url` is empty, as an unset variable leaves it ([Startup Checks](screens-page.md#startup-checks)).
+
+The agent refuses to start with:
+
+- **A path no scrape can reach:** a `pathConfigs` path with whitespace, a control character, `?`, or `#`, or a
+  `pathConfigs` path or `agent.metrics.proxyPath` of more than one segment, such as `app/metrics` or `//metrics`
+  ([Path Rules](configuration/agent.md#path-rules)).
+- **A proxy endpoint it can't dial:** one with no host, such as `:50051` or `[]`, or with anything but `:port` after
+  a bracketed IPv6 address, such as `[::1]50051`.
+
+Either refuses to start with a TLS certificate, key, or trust collection file it can't read.
+
+??? note "Which release added these"
+
+    Through 4.4.2, some of these settings ended in an uncaught exception's stack trace instead of the one line. Most of
+    the checks came in 4.5.0. A negative `proxy.internal.maxPathsPerIdentity` or `proxy.internal.maxLabelsPerPath`
+    fails startup from 4.7.0. These fail it from 4.8.0: a `proxy.auth` path pattern with a `/`, the service discovery
+    path, a path of more than one segment, the agent's proxy endpoint, the screens, and a TLS file the proxy or agent
+    can't read, which ended in a stack trace before.
 
 ## Agent Can't Connect to the Proxy
 
@@ -96,7 +144,8 @@ An agent that can't connect never appears on the proxy's dashboard. Its own dash
 error the agent got connecting to it, so a proxy that's down, a wrong port, a refused token, and a TLS mismatch each
 show there, not only in the agent's log. Turn it on with the agent's `--dashboard` and open it on the agent's port,
 `8095` by default: the proxy's [screens page](screens-page.md#agent-screens) shows an agent's dashboard only through
-the connection that's failing.
+the connection that's failing. Turning it on restarts the agent, but an agent that can't connect serves no path to
+interrupt.
 
 ### Connection Refused / Timeouts on the gRPC Port
 
@@ -111,14 +160,15 @@ the connection that's failing.
 
 The proxy has an agent token configured and the agent's token is missing or doesn't match.
 
-- **Where it shows:** since 4.7.0, the agent logs it at ERROR, without a stack trace, as
+- **Where it shows:** the agent logs it at ERROR, without a stack trace, as
   `The proxy at <host:port> refused the agent's token (...)`, or, with no token,
   `The proxy at <host:port> requires an agent token, and the agent sends none (...)`, followed by where the token is
   set. It logs it on its first attempt, again every 10 minutes while it lasts, and again once it has connected in
   between, as after a failover; its reconnects every few seconds are at DEBUG. It keeps retrying, since a token
   changed on the proxy can make the rejection go away. The proxy logs
   `Refused an agent from <host> (UNAUTHENTICATED): it sent an unknown agent token` (or `no agent token`) at WARN, at
-  most once a minute for each host.
+  most once a minute for each host. Its dashboard's Activity view shows a `bad token` row naming the host, and the
+  agent's [Connection view](agent-dashboard.md#the-connection-view) shows the error beside the endpoint.
 
 - **Fix:** set the **same** `--agent_token` / `AGENT_TOKEN` on the agent as on the proxy, or, with
   [per-agent identities](security/index.md#per-agent-identities-and-path-authorization), the token of the agent's
@@ -127,30 +177,37 @@ The proxy has an agent token configured and the agent's token is missing or does
   one, takes precedence over it. An empty token on the proxy disables the check only when no `proxy.auth` identities
   are configured. See [Security](security/index.md#agent-authentication-pre-shared-token).
 
+??? note "Through 4.6.0"
+
+    The agent logged a WARN with a stack trace on every refused attempt, and the proxy logged no refused token: only
+    its dashboard's Activity view showed one.
+
 ## Prometheus Scrape Returns an Error
 
 Scrape the path directly with `curl -i` and match the status. A non-2xx status the target answers with passes
-through to Prometheus. Its label in `proxy_scrape_requests_total` is `path_not_found` for a 404, `upstream_timed_out`
-for a 408 or 504, `content_too_large` for a 413, and `upstream_error` for any other; the agent's own 404, timeout,
-and size limit carry the same labels.
+through to Prometheus. Each cause below gives, in parentheses, the `type` it counts as in
+`proxy_scrape_requests_total`, which tells apart causes that share a status. A target's own status counts as
+`path_not_found` for a 404, `upstream_timed_out` for a 408 or 504, `content_too_large` for a 413, and `upstream_error`
+for any other; the agent's own 404, timeout, and size limit count the same way.
 
 ### `404 Not Found`
 
 The proxy has no usable mapping for that path, or the target answered 404.
 
-- **`metrics_path` mismatch** (`invalid_path`): Prometheus's `metrics_path` must equal the agent's `path` exactly,
-  with a single leading slash: a `path` of `app1_metrics` in the agent is `metrics_path: '/app1_metrics'` in
-  Prometheus.
+- **`metrics_path` mismatch** (`invalid_path`, no agent has the path): Prometheus's `metrics_path` must equal the
+  agent's `path` exactly, with a single leading slash: a `path` of `app1_metrics` in the agent is
+  `metrics_path: '/app1_metrics'` in Prometheus.
 - **Multi-segment path**: a registered `path` containing an embedded `/` is rejected at
   registration with `Multi-segment path not supported (use a single path segment)`, and
   scrapes 404. Use a single segment, such as `app_metrics`, not `app/metrics`. The agent refuses
   such a path itself, as it does one with a second leading slash (`//app_metrics`): a
   `pathConfigs` entry at startup, and a discovery entry when it reads the file.
 - **Agent not registered** (`invalid_path`): confirm the agent started cleanly and registered the path, with
-  `proxy_path_map_size` and the agent's log.
-- **Agent gone** (`invalid_agent_context`): every agent on the path has disconnected, and the
-  path is on its way out, which shows only briefly, as the path's last agent leaves. Check
-  `proxy_agent_map_size` and whether the agent is up.
+  `proxy_path_map_size` and the agent's log. The dashboard's Paths view has no row for the path, and its Activity
+  view shows a `rejected` row if the proxy refused it.
+- **Agent gone** (`invalid_agent_context`, every agent on the path has left): the proxy hasn't removed the path yet.
+  That lasts only a moment, as the path's last agent leaves. After it, the scrape counts as `invalid_path`, and the
+  dashboard's Paths view marks the path `gone`. Check `proxy_agent_map_size` and whether the agent is up.
 - **Target answered 404** (`path_not_found`): the agent reached the target, but the path's `url` names a page the
   target doesn't serve. Check the `url` in the agent's config.
 
@@ -178,7 +235,7 @@ The path is known but cannot be served right now, or the agent couldn't reach th
 - **Unusable response** (`invalid_response`): the agent answered, but a chunk or summary failed
   validation, or it reported a status the proxy can't serve: one outside 200–599, or a 204, 205, or 304, which can't
   carry the body the proxy always sends. Check `proxy_chunk_validation_failures_total` and the proxy log, which names
-  the status.
+  the status. A gzipped result the proxy can't unzip counts as `invalid_gzip`.
 - **Zipped payload too large** (`invalid_response`): a result sent in chunks passed
   `proxy.internal.maxZippedContentSizeMBytes` (default `5`) before it was unzipped, and the proxy log says `Zipped
   content size … exceeds maximum allowed size`. Raise the limit for a target with that much to send.
@@ -197,8 +254,9 @@ The scrape body exceeded a configured size limit.
 
 ### `408 Request Timeout` and Other Timeouts { #scrape-hangs-then-times-out }
 
-A scrape that hangs ends at one of two timeouts, and its status says which. Because the agent's `scrapeTimeoutSecs`
-(15s) is well below the proxy's `scrapeRequestTimeoutSecs` (90s), a slow target normally ends at the agent's, as a 408.
+A scrape that hangs ends at the agent's timeout, the proxy's, or Prometheus's own, and its status says which. Because
+the agent's `scrapeTimeoutSecs` (15s) is well below the proxy's `scrapeRequestTimeoutSecs` (90s), a slow target
+normally ends at the agent's, as a 408.
 
 - <span class="pp-status pp-status--crit">408 Request Timeout</span> (`upstream_timed_out`): the agent answered in
   time, to report that its fetch of the *target* ran out of time: the target is slow, or the agent's connection to it
@@ -211,13 +269,20 @@ A scrape that hangs ends at one of two timeouts, and its status says which. Beca
   proxy at all, because it's unresponsive or the link to it is broken. Check the agent is still connected
   (`proxy_agent_map_size`), and raise `proxy.internal.scrapeRequestTimeoutSecs` only if the agent legitimately needs
   longer than 90s.
-- Either can mean the agent is saturated: raise `agent.http.maxConcurrentClients` (default `1`) so scrapes run in
+- <span class="pp-status pp-status--crit">499</span> (`client_cancelled`), on the dashboard and in the proxy's
+  metrics only: Prometheus hung up at its own `scrape_timeout`, before the agent answered, so no status reached it,
+  and Prometheus records its own timeout. A frozen or saturated agent ends this way, and so can a target slower than
+  that timeout.
+- Any of them can mean the agent is saturated: raise `agent.http.maxConcurrentClients` (default `1`) so scrapes run in
   parallel, and watch `agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`. See
   [Performance Tuning](advanced.md#performance-tuning).
 
 ## Registration Is Rejected
 
-The proxy logs the reason and returns `valid = false` to the agent:
+The proxy refuses the path, logs the reason, and tells the agent, whose log and
+[dashboard](agent-dashboard.md#the-paths-view) show it too. The proxy's Activity view shows the first refusal as a
+`rejected` row, with the reason in its Detail column; a path waiting to be taken back shows there as `taken over`
+instead.
 
 | Log reason                                                  | Cause / fix                                                                 |
 |:------------------------------------------------------------|:----------------------------------------------------------------------------|
@@ -254,7 +319,8 @@ serves a path, and the agent it displaced stays connected without it. The proxy 
 agentId 1 keeps its connection without paths after agentId 2, of another launch, took over /orders_metrics; ...
 ```
 
-The proxy tells the displaced agent, which logs a WARN naming the agent that took the path, and its
+The proxy's dashboard shows a `taken over` row in its Activity view, naming the agent the path came from. The proxy
+tells the displaced agent, which logs a WARN naming the agent that took the path, and its
 [dashboard](agent-dashboard.md) shows the path `retrying`, taken over by that agent. It takes the path back once no
 agent serves it, within seconds, without reconnecting, and never while the other agent does, even after its own
 connection drops and it reconnects.
@@ -265,9 +331,13 @@ retry, and no discovery then reconnects rather than stay connected to a proxy th
 connect, a proxy that refuses every one of its static paths sends it on to the next in `agent.proxy.endpoints`.
 
 If both agents should serve the paths, set `agent.consolidated = true` on each. If only one should, remove the
-paths from the other's config, or stop it. Earlier versions disconnected the displaced agent, so the two took the
-paths from each other in turn, each reconnecting every few seconds. Agents and proxies predating the notice show a
-taken-over path as registered on the displaced agent, which takes it back only when it reconnects.
+paths from the other's config, or stop it.
+
+??? note "With an agent or proxy from 4.6.0 or earlier"
+
+    The proxy tells the displaced agent only when both are from 4.7.0 or later. Otherwise the displaced agent shows
+    the path as registered, and takes it back only when it reconnects. Through 4.4.2, the proxy disconnected the
+    displaced agent instead, so the two took the paths from each other in turn, each reconnecting every few seconds.
 
 ## TLS Handshake Failures
 
@@ -286,9 +356,12 @@ See [TLS Setup](security/tls.md) and the [example configs](examples.md).
 ## Metrics or Admin Endpoints Don't Answer
 
 The endpoints are **disabled by default**, so their ports refuse connections until you enable them with
-`--admin` / `--metrics` (or `ADMIN_ENABLED=true` / `METRICS_ENABLED=true`). A 404 means the port is up but serves
-no such path: scrape `/metrics` on the metrics port (`8082` proxy, `8083` agent), and `/ping`, `/healthcheck`,
-`/version`, and `/threaddump` on the admin port (`8092` proxy, `8093` agent).
+`--admin` / `--metrics` (or `ADMIN_ENABLED=true` / `METRICS_ENABLED=true`). Enabling one restarts the process, and on
+the proxy, that interrupts every team's scrapes
+([What a Proxy Restart Interrupts](upgrading.md#what-a-proxy-restart-interrupts)).
+
+A 404 means the port is up but serves no such path: scrape `/metrics` on the metrics port (`8082` proxy, `8083`
+agent), and `/ping`, `/healthcheck`, `/version`, and `/threaddump` on the admin port (`8092` proxy, `8093` agent).
 
 An agent's metrics at a proxy path (`agent.metrics.proxyPath`, or an embedded agent's `agentMetricsAt(path)`) open no
 port: scrape them through the proxy, at `http://<proxy-host>:8080/<path>`, which answers only while the agent is

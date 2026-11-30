@@ -85,8 +85,8 @@ When a scrape fails, the proxy's [dashboard](web-dashboard.md) shows why on one 
 agent that serves it, its target URL, and how its recent scrapes went.
 
 <figure class="pp-shot-excerpt" markdown="span">
-  ![Four rows of the proxy's Paths view, each a path with its last scrape's status and its history: catalog_metrics and orders_metrics scraped with a 200 and 100% of their recent scrapes, inventory_metrics' last scrape a 408 and 76%, and payments_metrics' a 500 and 72%](images/demo/outage-rows.webp#only-dark){ loading=lazy }
-  ![Four rows of the proxy's Paths view, each a path with its last scrape's status and its history: catalog_metrics and orders_metrics scraped with a 200 and 100% of their recent scrapes, inventory_metrics' last scrape a 408 and 76%, and payments_metrics' a 500 and 72%](images/demo/outage-rows-light.webp#only-light){ loading=lazy }
+  ![Four rows of the proxy's Paths view, each a path with its last scrape's status and its history: catalog_metrics and orders_metrics scraped with a 200 and 100% of their recent scrapes, inventory_metrics' last scrape a 408 and 76%, and payments_metrics' a 500 and 72%](images/demo/outage-rows.webp#only-dark){ loading=lazy data-src="images/demo/outage.webp#only-dark" data-title="The Paths view in the Basics Demo during an outage" }
+  ![Four rows of the proxy's Paths view, each a path with its last scrape's status and its history: catalog_metrics and orders_metrics scraped with a 200 and 100% of their recent scrapes, inventory_metrics' last scrape a 408 and 76%, and payments_metrics' a 500 and 72%](images/demo/outage-rows-light.webp#only-light){ loading=lazy data-src="images/demo/outage-light.webp#only-light" data-title="The Paths view in the Basics Demo during an outage" }
   <figcaption>The Path, Status, and History columns of four paths in the Basics Demo's Paths view: inventory's scrapes
   timing out with a 408, and payments' failing with a 500</figcaption>
 </figure>

@@ -101,6 +101,7 @@ const KINDS = new Map([
   ["Span|Reported by", "records"],
   ["State|Light", "records"],
   ["Limit|Value", "records"],
+  ["The row shows|What it means", "records"],
 ]);
 
 const headers = (table) => [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim());

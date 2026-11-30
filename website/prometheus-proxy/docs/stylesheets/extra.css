@@ -40,6 +40,7 @@ body {
   --pp-warn-soft: #f9f0da;
   --pp-crit: #c02a20;
   --pp-crit-soft: #fbe6e4;
+  --pp-scroll-shadow: #19222d2e;
 }
 
 /* Dark keeps the theme's code ground, and a callout's is a step lighter. */
@@ -53,6 +54,7 @@ body {
   --pp-warn-soft: #2a2110;
   --pp-crit: #f85149;
   --pp-crit-soft: #2d1512;
+  --pp-scroll-shadow: #000000b3;
 }
 
 [data-md-color-accent="custom"] {
@@ -108,10 +110,15 @@ body {
   text-wrap: balance;
 }
 
+/* A title never breaks inside a word, where the theme's overflow-wrap broke one too long for the room left of the
+   page's edit and view-source buttons, which float at its right: on a phone Troubleshooting broke as Troubleshooti /
+   ng. A word that doesn't fit beside them takes the line below them, the column's whole width, where every title's
+   longest word fits from a 360px screen up. */
 .md-typeset h1 {
   margin: 0 0 0.75em;
   font-size: 2em;
   line-height: 1.25;
+  overflow-wrap: normal;
 }
 
 .md-typeset h2 {
@@ -176,22 +183,17 @@ body {
   border: 1px solid var(--pp-line);
 }
 
-/* A screenshot whose rows fill only its top, as the Proxy Dashboard page's of the Paths view, shows the top on the page,
-   where its empty lower half doubled its height; the lightbox opens it whole. The basics demo's nine paths end 43% of the
-   way down, and the crop shows 46%. */
-.md-typeset .pp-shot-top img {
-  width: 100%;
-  aspect-ratio: 7 / 2;
-  object-fit: cover;
-  object-position: top;
-}
-
-/* A screenshot of a table's chosen columns, as Home's of the Paths view, set side by side to be narrower than the table
-   (excerpt_shot in bin/screenshots-lib.sh), takes the reading text's measure, 27rem, and starts at the text's edge, as
-   a diagram that fills the measure does: at 540px its text is about the reading size, where across the column's width
-   it was larger, and in a phone's column about 10px, where the whole table's Target to History columns made it 4. */
+/* An excerpt of a screenshot, the part of it the text around it reads: a table's chosen columns set side by side, as
+   Home's of the Paths view (excerpt_shot in bin/screenshots-lib.sh), or a part of a view (crop_shot, stack_shot). Its
+   lightbox opens the whole view, which its image names as data-src. The whole view, across the column's width, showed
+   the dashboard's 12.5px text at 5px on a desktop and 2 on a phone. The figure gives the excerpt's width in its pixels
+   as --pp-shot-px, and the excerpt takes 1/48rem for each: a shot is 3 pixels to the CSS pixel, so every excerpt shows
+   the dashboard's text at the same size, 0.78rem, 15.6px on a desktop, about the reading text's. Home's, which gives
+   none, takes 27rem, its 1,294 pixels'. In a phone's column, an excerpt wider than the column shrinks to it, and one of
+   up to 1,230 pixels keeps the text at 10px or more in a 375px screen's. It starts at the text's edge, as a diagram
+   that fills the measure does. */
 .md-typeset .pp-shot-excerpt {
-  width: min(27rem, 100%);
+  width: min(calc(var(--pp-shot-px, 1296) * 1rem / 48), 100%);
   margin-left: 0;
 }
 
@@ -249,6 +251,24 @@ body {
   .md-typeset pre:hover > .md-code__nav {
     opacity: 1;
   }
+}
+
+/* A code block wider than its column, as most of a configuration page's are on a phone, shows a shadow inside each edge
+   it's cut at, so a reader can tell it scrolls sideways, where nothing said so: on a 375px screen, about a third of the
+   Quick Start's blocks and three quarters of Agent Configuration's ran past the edge. Each shadow stays at its edge
+   (scroll), and a strip of the block's ground at each end of its lines, which moves with them (local), covers it while
+   that end is in view. They're the block's background, so they lie under its text and its Copy and Select buttons, and
+   nothing moves but the text the reader scrolls. */
+.md-typeset pre > code {
+  background-image:
+    linear-gradient(to right, var(--md-code-bg-color) 40%, transparent),
+    linear-gradient(to left, var(--md-code-bg-color) 40%, transparent),
+    linear-gradient(to right, var(--pp-scroll-shadow), transparent),
+    linear-gradient(to left, var(--pp-scroll-shadow), transparent);
+  background-repeat: no-repeat;
+  background-attachment: local, local, scroll, scroll;
+  background-position: left, right, left, right;
+  background-size: 1.5rem 100%, 1.5rem 100%, 0.75rem 100%, 0.75rem 100%;
 }
 
 /* Callouts carry the cautions a reader most needs, which the theme set a step under the text around them, at 12.8px;
@@ -328,12 +348,14 @@ body {
   content: "";
 }
 
-/* Nothing in it is copied, so a long line wraps, where it scrolled sideways, as a command's line still does. */
+/* Nothing in it is copied, so a long line wraps, where it scrolled sideways, as a command's line still does, and it
+   needs no shadow to say it scrolls: the strips that cover the shadows are the filled block's ground. */
 .md-typeset .pp-output > pre > code {
   border: 1px solid var(--pp-line);
   border-bottom-right-radius: 0.4rem;
   border-bottom-left-radius: 0.4rem;
   background-color: transparent;
+  background-image: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -394,6 +416,13 @@ html .glightbox-clean .gslide .gslide-title {
   outline-offset: 2px;
 }
 
+/* A screenshot's copy for the other scheme: the theme hides its image, and this its link, an empty Tab stop that a
+   screen reader announced as a link with no name. */
+[data-md-color-scheme="default"] a.glightbox:has(> img[src$="#only-dark"]),
+[data-md-color-scheme="slate"] a.glightbox:has(> img[src$="#only-light"]) {
+  display: none;
+}
+
 /* The header's search button and icons take the site's focus ring, the accent, where the browser drew its own blue, the
    one blue on the page. The theme toggle's icon is the label of a radio button the theme hides, which has the focus,
    and the theme rings the label only through its focus-visible polyfill's class, in the browser's style. */
@@ -402,6 +431,19 @@ html .glightbox-clean .gslide .gslide-title {
 .md-option:focus-visible + label {
   outline: 2px solid var(--md-accent-fg-color);
   outline-offset: 2px;
+}
+
+/* The buttons the theme floats over the text, the page's contents on a screen too narrow to show them beside it, and
+   back to the top while the reader scrolls up, sat on a ground half clear and blurred, which the text scrolling under
+   them showed through, smeared, so a button and the words behind it read as one. Each takes the page's own ground,
+   opaque, and the dashboard's line around it, in either scheme; the theme's accent still fills one that's hovered or
+   focused. The contents' button is the only one in a sidebar, and its selector takes the theme's two classes, so it
+   outranks the theme's own, as this stylesheet loads after it. */
+.md-sidebar .md-sidebar-button,
+.md-top {
+  border: 1px solid var(--pp-line);
+  background-color: var(--md-default-bg-color);
+  backdrop-filter: none;
 }
 
 /* A set of tabs takes the focus ring around its strip of labels while one of its tabs has the focus, which is on a

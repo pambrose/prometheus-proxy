@@ -69,7 +69,10 @@
       a place to break after each dot, underscore, and slash, and nowhere inside a word, and marks the reference
       tables by kind for stylesheets/extra.css's layout. See the script's header. #}
   <script src="{{ 'javascripts/tables.js' | url }}"></script>
-  {#- After the theme's bundle as well: it takes the empty link on each line of a code block out of the Tab order. See
-      the script's header. #}
+  {#- After the theme's bundle as well: it takes the empty link on each line of a code block out of the Tab order and
+      the accessibility tree. See the script's header. #}
   <script src="{{ 'javascripts/code.js' | url }}"></script>
+  {#- After the theme's bundle too: it names the navigation's section toggles, as buttons that say whether their section
+      is open. See the script's header. #}
+  <script src="{{ 'javascripts/nav.js' | url }}"></script>
 {% endblock %}

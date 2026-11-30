@@ -13,27 +13,10 @@ in a roastery app.
 
 ## You Need a Proxy
 
-The agent connects out to a proxy, and Prometheus scrapes the proxy, so start a proxy first. The
-`prometheus-proxy.agent.proxy` property tells the agent where it is. The example below reads it from
-`PROMETHEUS_PROXY`, and leaves the agent off without it.
-
-<div class="pp-ways" markdown>
-
-- [Start a proxy on your machine](getting-started.md#start-the-proxy)
-
-    The Quick Start's step 2, with a JAR, Homebrew, or Docker. It takes agents on port 50051 and Prometheus's scrapes
-    on 8080, so an app on the same machine sets `PROMETHEUS_PROXY` to `localhost:50051`.
-
-- [Run a proxy in a container](docker.md#production-setup)
-
-    The proxy's Docker image, with TLS and an agent token, which the agent then needs too.
-
-- [Run a proxy for an app on a cloud platform](cloud-platforms.md#where-to-run-the-proxy)
-
-    A proxy beside Prometheus on AWS, GCP, Azure, DigitalOcean, or Railway, for an app on ECS, Cloud Run, or Azure
-    Container Apps.
-
-</div>
+The agent connects out to a proxy, which Prometheus scrapes, so start one first. To try it on your machine, run the
+Quick Start's [steps 1 and 2](getting-started.md#installation), then come back here;
+[Embed](embed/index.md#you-need-a-proxy) gives the other ways. The `prometheus-proxy.agent.proxy` property tells the
+agent where the proxy is. The example below reads it from `PROMETHEUS_PROXY`, and leaves the agent off without it.
 
 ## Adding the Dependency
 
@@ -120,6 +103,56 @@ Each property can also come straight from the environment, by Spring Boot's rule
 As with any embedded agent, the agent's own environment variables, such as `AGENT_TOKEN` or `PROXY_HOSTNAME`, take
 precedence over its settings, and `PROXY_HOSTNAME` alone starts the agent. Give the app's own variables other names, as
 the example above does.
+
+## See the First Scrape
+
+Start the app with `PROMETHEUS_PROXY=localhost:50051` in its environment, for a proxy on the same machine. Spring
+Boot's web server listens on 8080 by default, as the proxy's scrape port does, so on one machine, give the app another,
+such as with `SERVER_PORT=8081`. Once the app has started, the agent logs, through the app's
+[logging](embedded-debugging.md#logging), when it has connected and registered the path:
+
+``` { .text .pp-output .pp-output--ok title="The app's log" }
+Connected to proxy at localhost:50051 using plaintext
+Registered in-process as /roastery_metrics with labels {} (static)
+```
+
+Without a proxy, the starter logs
+`No proxy is set (prometheus-proxy.agent.proxy or PROXY_HOSTNAME), so the Prometheus agent stays off` instead. Scrape
+the path through the proxy, as Prometheus will:
+
+```bash
+curl -i http://localhost:8080/roastery_metrics
+```
+
+``` { .text .pp-output .pp-output--ok title="curl's output, in part" }
+HTTP/1.1 200 OK
+Content-Type: text/plain; version=0.0.4; charset=utf-8
+
+# HELP jvm_threads_live_threads The current number of live threads including both daemon and non-daemon threads
+# TYPE jvm_threads_live_threads gauge
+jvm_threads_live_threads 30.0
+```
+
+The body is the app's `PrometheusRegistry` bean, read in-process: Spring Boot's JVM and process metrics, and the app's
+own meters, as `/actuator/prometheus` would serve them. <span class="pp-status pp-status--crit">404 Not Found</span>
+means no agent has registered the path. Check the app's log for the `Registered` line;
+[Debugging an Embedded Agent](embedded-debugging.md) shows where else to look.
+
+Then give Prometheus a job for the path, with the proxy's host in place of `localhost` where Prometheus runs elsewhere,
+and have it read the job:
+
+```yaml
+scrape_configs:
+  - job_name: 'roastery'
+    metrics_path: '/roastery_metrics'
+    static_configs:
+      - targets: ['localhost:8080']
+```
+
+!!! success "You're done when Prometheus shows `roastery` up"
+
+    After Prometheus's next scrape, its target page (Status → Target health) shows `roastery` as up: Prometheus is
+    scraping the app's registry, in-process, through the proxy.
 
 ## Properties
 

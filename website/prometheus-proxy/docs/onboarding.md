@@ -14,7 +14,9 @@ down, no team's paths are scraped. Step 3 checks for that before the restart, an
 [If It Doesn't Come Back](#if-it-doesnt-come-back) puts the proxy back as it was.
 
 Each step that changes the proxy has a tab for each way it runs: JAR, Homebrew, Docker, and Helm, as in the
-[Quick Start](getting-started.md). Choosing one opens the same tab in every step.
+[Quick Start](getting-started.md). Choosing one opens the same tab in every step. The JAR tabs are for a proxy run by
+the systemd unit in [Running as a Service](production.md#running-as-a-service), and each says what changes for one you
+run by hand with `nohup`, as the Quick Start does.
 
 ## 1. Choose a Prefix and Make a Token { #choose-a-prefix-and-make-a-token }
 
@@ -34,10 +36,19 @@ one.
 The identity goes in the proxy's config. Its token goes in an environment variable that the config reads, so the
 config holds no token. Homebrew's service passes the proxy no variables, so there the token goes in the config.
 
+The identity's pattern, `team_b_*`, lets the team's agents register any path that starts with `team_b_`: `*` matches
+any run of characters, `?` exactly one, and any other character only itself, case included. A pattern is one segment,
+as a path is, so it may start with one `/` and has no other; see the Security page's
+[path patterns](security/index.md#path-patterns) for the rest.
+
 === "JAR"
 
     These steps use the systemd unit in [Running as a Service](production.md#running-as-a-service), with the config in
-    `/etc/prometheus-proxy`. First keep a copy of the config the proxy runs with now, to go back to:
+    `/etc/prometheus-proxy`. For a proxy you run by hand with `nohup`, as in the Quick Start, keep `./proxy.conf` and
+    `./tokens.env` in the directory you start it from, and leave out `sudo` and `systemctl edit`: step 4 starts it
+    with the variables in `./tokens.env`.
+
+    First keep a copy of the config the proxy runs with now, to go back to:
 
     ```bash
     sudo cp /etc/prometheus-proxy/proxy.conf /etc/prometheus-proxy/proxy.conf.before-team-b
@@ -72,9 +83,6 @@ config holds no token. Homebrew's service passes the proxy no variables, so ther
     [Service]
     EnvironmentFile=/etc/prometheus-proxy/tokens.env
     ```
-
-    For a proxy you run by hand with `nohup`, as in the Quick Start, keep both files in the directory you start it
-    from, and leave out `sudo`. Step 4 starts it with the file's variables.
 
 === "Homebrew"
 
@@ -175,6 +183,8 @@ Check that the proxy, once restarted, will find a token for the new identity, an
 
 === "JAR"
 
+    With the [systemd unit](production.md#running-as-a-service):
+
     ```bash
     # Names tokens.env:
     systemctl show prometheus-proxy --property=EnvironmentFiles
@@ -230,6 +240,8 @@ within seconds of the proxy being back, trying every `agent.internal.reconnectPa
 registers its paths again.
 
 === "JAR"
+
+    With the [systemd unit](production.md#running-as-a-service):
 
     ```bash
     sudo systemctl restart prometheus-proxy
@@ -320,6 +332,8 @@ step 2:
 
 === "JAR"
 
+    With the [systemd unit](production.md#running-as-a-service):
+
     ```bash
     sudo cp /etc/prometheus-proxy/proxy.conf.before-team-b /etc/prometheus-proxy/proxy.conf
     sudo systemctl restart prometheus-proxy
@@ -355,7 +369,10 @@ step 2:
 
 Send the token the way your organization shares secrets, then delete `team-b-token`. The team's agents present the
 token as `AGENT_TOKEN`, `--agent_token`, or `agent.agentToken`. They name their paths with the prefix, as
-`team_b_orders`, and keep their other settings, such as the proxy's address:
+`team_b_orders`, and keep their other settings, such as the proxy's address.
+
+Unlike the steps before, these tabs are for the team's agents, which needn't run the way the proxy does, so each is a
+place an agent can take its token from:
 
 === "Config file"
 
@@ -379,6 +396,8 @@ token as `AGENT_TOKEN`, `--agent_token`, or `agent.agentToken`. They name their 
     # agent.conf lists the agent's paths, each starting with team_b_
     AGENT_TOKEN="$(cat team-b-token)" java -jar prometheus-agent.jar --config agent.conf
     ```
+
+    An agent's container takes it the same way, from `--env` or an env file.
 
 === "Helm"
 

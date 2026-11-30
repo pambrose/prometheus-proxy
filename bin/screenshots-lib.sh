@@ -443,6 +443,30 @@ excerpt_shot() {
   done
 }
 
+# Sets shots one above another, in every theme, as a shot of its own, for a page that shows parts of a capture that sit
+# apart in it, as a line of an agent's detail over its table's rows, at a size a phone's column can read. Each is cut
+# first, with crop_shot or excerpt_shot, and set at the left; one narrower than the widest is filled out on its right
+# with its own ground, the color of its top right corner, so the widest should be the one with rules across it, which
+# a fill would stop short. stack_shot <new name> <name>...
+stack_shot() {
+  local new="$1" theme name png width widest ground
+  shift
+  for theme in "${THEMES[@]}"; do
+    local pieces=()
+    widest=0
+    for name in "$@"; do
+      width="$(magick identify -format '%w' "$WORK/$(named "$name" "$theme").png")"
+      if ((width > widest)); then widest="$width"; fi
+    done
+    for name in "$@"; do
+      png="$WORK/$(named "$name" "$theme").png"
+      ground="$(magick "$png" -format '%[pixel:p{w-1,0}]' info:)"
+      pieces+=("(" "$png" -background "$ground" -gravity west -extent "${widest}x%[h]" ")")
+    done
+    magick "${pieces[@]}" -append "$WORK/$(named "$new" "$theme").png"
+  done
+}
+
 # Writes a shot, by its file name with no extension, to OUT_DIR as lossless WebP, and lists it with its size in
 # pixels.
 webp() {

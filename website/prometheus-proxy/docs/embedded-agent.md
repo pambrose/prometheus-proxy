@@ -47,27 +47,11 @@ the builder, and [Every Setting, Every Way](#every-setting-every-way) gives each
 
 ## You Need a Proxy
 
-The agent connects out to a proxy, and Prometheus scrapes the proxy, so start a proxy first. The builder's
-`proxy(...)` tells the agent where it is, or `fromEnvironment()` reads it from `PROMETHEUS_PROXY`, as the examples below
-do. Without one, `startIfConfigured()` leaves the agent off.
-
-<div class="pp-ways" markdown>
-
-- [Start a proxy on your machine](getting-started.md#start-the-proxy)
-
-    The Quick Start's step 2, with a JAR, Homebrew, or Docker. It takes agents on port 50051 and Prometheus's scrapes
-    on 8080, so an app on the same machine sets `PROMETHEUS_PROXY` to `localhost:50051`.
-
-- [Run a proxy in a container](docker.md#production-setup)
-
-    The proxy's Docker image, with TLS and an agent token, which the agent then needs too.
-
-- [Run a proxy for an app on a cloud platform](cloud-platforms.md#where-to-run-the-proxy)
-
-    A proxy beside Prometheus on AWS, GCP, Azure, DigitalOcean, or Railway, for an app on ECS, Cloud Run, or Azure
-    Container Apps.
-
-</div>
+The agent connects out to a proxy, which Prometheus scrapes, so start one first. To try it on your machine, run the
+Quick Start's [steps 1 and 2](getting-started.md#installation), then come back here;
+[Embed](embed/index.md#you-need-a-proxy) gives the other ways. The builder's `proxy(...)` tells the agent where the
+proxy is, or `fromEnvironment()` reads it from `PROMETHEUS_PROXY`, as the examples below do. Without one,
+`startIfConfigured()` leaves the agent off.
 
 ## Adding the Dependency
 
@@ -85,56 +69,9 @@ do. Without one, `startIfConfigured()` leaves the agent off.
 
 ## Configuring in Code
 
-An app that holds the agent's settings itself, such as a token, the proxy's certificate, or credentials for its own
-`/metrics`, can build them in code, so no config file holds them on disk.
 [`EmbeddedAgentConfig`](embedded-api.md#embeddedagentconfig) has a typed method for each setting. Build it with
-`embeddedAgent { }` from Kotlin, or `EmbeddedAgentConfig.builder()` from Java, and start it. In this example,
-[`fromEnvironment()`](#settings-from-the-environment) reads the proxy, the token, and the certificate from the app's
-environment. [`startIfConfigured()`](#starting-where-theres-a-proxy) starts the agent only where there's a proxy, and
-keeps the app running if the agent can't start:
-
-=== "Kotlin"
-
-    ```kotlin
-    --8<-- "EmbeddedAgentConfigKotlinExample.kt:embedded-kotlin-config"
-    ```
-
-=== "Java"
-
-    ```java
-    --8<-- "EmbeddedAgentConfigJavaExample.java:embedded-java-config"
-    ```
-
-- **The certificate is PEM text,** or its base64
-  ([`agent.tls.trustCertCollectionPem`](security/tls.md#certificates-as-environment-variables)).
-- **`scrapeSelf` points the agent at the app's own metrics** on `127.0.0.1`. It percent-encodes a username and password
-  into the scrape URL, whatever their characters; the agent sends them as Basic Auth and leaves them out of its logs.
-  An app with a metrics registry needn't serve it at all: the agent reads it
-  [in-process](#metrics-served-in-process).
-- **`stopTimeout` caps how long the agent's stop holds up the app's shutdown.** Set it inside the window the platform
-  gives the app after `SIGTERM`. Once it's up, `shutdown()` returns, and the agent goes on stopping on its own
-  ([`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)).
-- **The settings fall back to the built-in defaults,** as a config file's do. A setting the agent can't use throws
-  `ConfigLoadException` from `start()`, and `startIfConfigured()` logs it and returns `null`.
-- **The agent's variables for single settings still take precedence,** such as `AGENT_TOKEN` or `PROXY_HOSTNAME`, as
-  they do over a config file. Give your application's own settings other names, as the `PROMETHEUS_` ones
-  `fromEnvironment()` reads are, unless you mean the agent to read them. `AGENT_CONFIG` isn't read.
-  [Every Setting, Every Way](#every-setting-every-way) lists each setting's variable.
-
-??? note "Which release added these"
-
-    The builder, `embeddedAgent { }` and `EmbeddedAgentConfig.builder()`, came in 4.6.0; `fromEnvironment()` and
-    `startIfConfigured()` in 4.7.0; and `stopTimeout` in 4.8.0. [Upgrading an Embedded Agent](embedded-upgrading.md)
-    lists what each release changed.
-
-### Metrics Served In-Process
-
-Since 4.7.0, an app with a metrics registry can hand it to the agent instead of serving it at a URL.
-`source(path, registry)` takes the Prometheus Java client's `PrometheusRegistry`, which Micrometer's
-`PrometheusMeterRegistry` gives with `getPrometheusRegistry()`. The agent reads it on each scrape, in-process. The app
-then needs no metrics endpoint, port, or credentials for the agent, and the agent opens no connection to it. A program
-with no HTTP server at all, such as a worker that consumes a queue, is scraped as a web app is, as the
-[Plain Kotlin Demo](plain-kotlin-demo.md)'s ovens are:
+`embeddedAgent { }` from Kotlin, or `EmbeddedAgentConfig.builder()` from Java, and start it. This worker has no HTTP
+server: the agent reads its metrics registry in-process, on each scrape, and serves it at the proxy's `/worker_metrics`:
 
 === "Kotlin"
 
@@ -147,6 +84,77 @@ with no HTTP server at all, such as a worker that consumes a queue, is scraped a
     ```java
     --8<-- "EmbeddedAgentSourceJavaExample.java:embedded-java-source"
     ```
+
+- **[`fromEnvironment()`](#settings-from-the-environment) reads the proxy** from `PROMETHEUS_PROXY`, and a token and
+  the proxy's certificate where they're set.
+- **[`source(path, registry)`](#metrics-served-in-process) serves the registry,** so the app needs no metrics
+  endpoint, port, or credentials for the agent.
+- **[`agentMetricsAt(path)`](#the-agents-own-metrics) serves the agent's own metrics** at a path of their own.
+- **[`startIfConfigured()`](#starting-where-theres-a-proxy) starts the agent only where there's a proxy,** and keeps
+  the app running if the agent can't start. `use` stops the agent once the work is done.
+- **The settings fall back to the built-in defaults,** as a config file's do. A setting the agent can't use throws
+  `ConfigLoadException` from `start()`, and `startIfConfigured()` logs it and returns `null`.
+- **The agent's variables for single settings still take precedence,** such as `AGENT_TOKEN` or `PROXY_HOSTNAME`, as
+  they do over a config file. Give your application's own settings other names, as the `PROMETHEUS_` ones
+  `fromEnvironment()` reads are, unless you mean the agent to read them. `AGENT_CONFIG` isn't read.
+  [Every Setting, Every Way](#every-setting-every-way) lists each setting's variable.
+
+??? note "Which release added these"
+
+    The builder, `embeddedAgent { }` and `EmbeddedAgentConfig.builder()`, came in 4.6.0; `fromEnvironment()`,
+    `startIfConfigured()`, `source()`, and `agentMetricsAt()` in 4.7.0; and `stopTimeout` in 4.8.0.
+    [Upgrading an Embedded Agent](embedded-upgrading.md) lists what each release changed.
+
+### See the First Scrape
+
+Start the app with `PROMETHEUS_PROXY=localhost:50051` in its environment, for a proxy on the same machine. The agent
+logs, through the app's [logging](embedded-debugging.md#logging), when it has connected and registered each path:
+
+``` { .text .pp-output .pp-output--ok title="The app's log" }
+Connected to proxy at localhost:50051 using plaintext
+Registered in-process as /worker_metrics with labels {} (static)
+Registered in-process as /worker_agent_metrics with labels {} (static)
+```
+
+Without `PROMETHEUS_PROXY`, it logs `No proxy is set, so the Prometheus agent stays off` instead, and the worker runs
+without the agent. Scrape the path through the proxy, as Prometheus will:
+
+```bash
+curl -i http://localhost:8080/worker_metrics
+```
+
+<span class="pp-status pp-status--ok">HTTP/1.1 200 OK</span>, followed by the metrics in the worker's registry, means
+every hop works: the proxy answers scrapes, and the agent is connected and reads the registry.
+<span class="pp-status pp-status--crit">404 Not Found</span> means no agent has registered the path. Check the app's
+log for the `Registered` line; [Debugging an Embedded Agent](embedded-debugging.md) shows where else to look.
+
+Then give Prometheus a job for the path, with the proxy's host in place of `localhost` where Prometheus runs elsewhere,
+and have it read the job:
+
+```yaml
+scrape_configs:
+  - job_name: 'worker'
+    metrics_path: '/worker_metrics'
+    static_configs:
+      - targets: ['localhost:8080']
+```
+
+!!! success "You're done when Prometheus shows `worker` up"
+
+    After Prometheus's next scrape, its target page (Status → Target health) shows `worker` as up: Prometheus is
+    scraping the worker's registry, in-process, through the proxy.
+
+The agent's own metrics, at `/worker_agent_metrics`, take a job of their own (see
+[Agent's Metrics](#the-agents-own-metrics)).
+
+### Metrics Served In-Process
+
+Since 4.7.0, an app with a metrics registry can hand it to the agent instead of serving it at a URL, as the worker
+above does. `source(path, registry)` takes the Prometheus Java client's `PrometheusRegistry`, which Micrometer's
+`PrometheusMeterRegistry` gives with `getPrometheusRegistry()`. The agent reads it on each scrape, in-process. The app
+then needs no metrics endpoint, port, or credentials for the agent, and the agent opens no connection to it. A program
+with no HTTP server at all, such as a worker that consumes a queue, is scraped as a web app is, as the
+[Plain Kotlin Demo](plain-kotlin-demo.md)'s ovens are.
 
 - **The agent writes the format Prometheus asks for:** the Prometheus text format or OpenMetrics, as Prometheus's
   `Accept` header allows, without the protobuf it can't carry, and only the metric families Prometheus names with
@@ -175,6 +183,36 @@ one blocked on a socket read, keeps its thread, and the source isn't called agai
 Whatever it throws, an `Error` included, fails only its scrape; only a `VirtualMachineError`, such as
 `OutOfMemoryError`, isn't kept to it.
 `MetricsSource.of(registry)` is the source `source(path, registry)` gives a registry.
+
+### Scraping the App's Own Endpoint
+
+An app whose metrics the agent can't read in-process can have it scrape the app's `/metrics` over HTTP instead, as a
+standalone agent does. Settings the app holds itself, such as a token, the proxy's certificate, or the credentials for
+that endpoint, are built in code, so no config file holds them on disk:
+
+=== "Kotlin"
+
+    ```kotlin
+    --8<-- "EmbeddedAgentConfigKotlinExample.kt:embedded-kotlin-config"
+    ```
+
+=== "Java"
+
+    ```java
+    --8<-- "EmbeddedAgentConfigJavaExample.java:embedded-java-config"
+    ```
+
+- **The certificate is PEM text,** or its base64
+  ([`agent.tls.trustCertCollectionPem`](security/tls.md#certificates-as-environment-variables)).
+- **`scrapeSelf` points the agent at the app's own metrics** on `127.0.0.1`. It percent-encodes a username and password
+  into the scrape URL, whatever their characters; the agent sends them as Basic Auth and leaves them out of its logs.
+- **`stopTimeout` caps how long the agent's stop holds up the app's shutdown.** Set it inside the window the platform
+  gives the app after `SIGTERM`. Once it's up, `shutdown()` returns, and the agent goes on stopping on its own
+  ([`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)).
+
+The agent's `Registered` line then names the app's URL, `http://127.0.0.1:<port>/metrics`, with any credentials shown
+as `***`, where the worker's names `in-process`. The first scrape goes as [above](#see-the-first-scrape), at
+`/my_app_metrics`.
 
 ### Agent's Metrics { #the-agents-own-metrics }
 

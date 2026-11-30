@@ -115,10 +115,10 @@ The [Basics Demo](../basics-demo.md#per-team-tokens-restrict-which-paths-an-agen
 agent refused a path its identity doesn't allow, with the proxy's reason, and in the
 [nginx Demo](../nginx-demo.md#two-agents-reach-the-proxy-through-nginx-over-tls) each agent has a token of its own.
 
-Patterns are single-segment globs, such as `team_a_*`: `*` matches any run of characters and `?` matches exactly
-one. A pattern may start with one `/`, as a path may, and matches the same paths without it:
-`/team_a_*` is `team_a_*`. One with a `/` after that, such as `team_a/*` or `//team_a_*`, can't match any path the
-proxy accepts, so the proxy refuses to start with it, naming the identity and the pattern.
+<span id="path-patterns"></span>Patterns are single-segment globs, such as `team_a_*`: `*` matches any run of
+characters and `?` matches exactly one. A pattern may start with one `/`, as a path may, and matches the same paths
+without it: `/team_a_*` is `team_a_*`. One with a `/` after that, such as `team_a/*` or `//team_a_*`, can't match any
+path the proxy accepts, so the proxy refuses to start with it, naming the identity and the pattern.
 
 A path is checked against the patterns only once its form and size have passed
 (`proxy.internal.maxPathLength` and `maxLabelsSizeBytes`; see
