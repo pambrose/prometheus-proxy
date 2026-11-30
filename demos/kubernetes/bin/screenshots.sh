@@ -36,10 +36,8 @@ cluster_port() {
 }
 DASHBOARD_URL="http://localhost:$(cluster_port "${KUBERNETES_DEMO_DASHBOARD_PORT:-}" 30094 8294)/dashboard"
 PROMETHEUS_URL="http://localhost:$(cluster_port "${KUBERNETES_DEMO_PROMETHEUS_PORT:-}" 30090 9290)"
-# The proxy's screens page, on the dashboard's port, and the port its agent tab reaches the agent's dashboard on, which
-# a port-forward holds while the screens page is taken, as `demo.sh agent-dashboard` does for a reader.
+# The proxy's screens page, on the dashboard's port.
 SCREENS_URL="${DASHBOARD_URL%/dashboard}/screens"
-AGENT_DASHBOARD_PORT="${KUBERNETES_DEMO_AGENT_DASHBOARD_PORT:-8295}"
 TK=(kubectl --context kind-pp-target)
 
 # The setting in the header beside WAIT_SECS, which the shared code reads. SKIP_UPTIME_WAIT takes exactly 1; any other
@@ -50,21 +48,9 @@ SKIP_UPTIME_WAIT="${SKIP_UPTIME_WAIT:-}"
 # registered them.
 SKIP_PATHLESS_ROWS=1
 
-FORWARD_PID=""
-
-# Stops the port-forward to the agent's dashboard, if it runs.
-stop_forward() {
-  if [[ -n "$FORWARD_PID" ]]; then
-    kill "$FORWARD_PID" 2>/dev/null || true
-    wait "$FORWARD_PID" 2>/dev/null || true
-    FORWARD_PID=""
-  fi
-}
-
-# Undoes every scenario, whatever state a failure left the demo in: the port-forward stops, the search service goes,
-# and the agent runs its own config.
+# Undoes every scenario, whatever state a failure left the demo in: the search service goes, and the agent runs its own
+# config.
 restore() {
-  stop_forward
   "$DEMO" remove-service >/dev/null 2>&1 || true
   "$DEMO" restore-config >/dev/null 2>&1 || true
 }
@@ -96,21 +82,6 @@ normal() {
 # details, have the room they need.
 shoot_dashboard() { shoot_screens "$1" "proxy$2" 8000; }
 
-# Forwards AGENT_DASHBOARD_PORT to the agent's dashboard, in the background, as demo.sh agent-dashboard does, so the
-# screens page's agent tab answers, and waits until it does.
-start_forward() {
-  local port
-  port="$("${TK[@]}" -n monitoring get deployment prometheus-agent \
-    -o jsonpath='{.spec.template.spec.containers[0].ports[?(@.name=="dashboard")].containerPort}')"
-  [[ -n "$port" ]] || die "the agent's dashboard is off"
-  "${TK[@]}" -n monitoring port-forward deploy/prometheus-agent "$AGENT_DASHBOARD_PORT:$port" >/dev/null 2>&1 &
-  FORWARD_PID=$!
-  wait_until "the agent's dashboard on localhost:$AGENT_DASHBOARD_PORT" forwarded
-}
-
-# Whether the port-forward reaches the agent's dashboard yet.
-forwarded() { curl -fsS -o /dev/null "http://localhost:$AGENT_DASHBOARD_PORT/dashboard" 2>/dev/null; }
-
 step "Waiting for the demo to be at its start"
 "$DEMO" remove-service >/dev/null
 "$DEMO" restore-config >/dev/null || true
@@ -141,11 +112,9 @@ step "Part 3: Annotate a Service, and Prometheus scrapes it"
 "$DEMO" add-service >/dev/null
 wait_until "search up in Prometheus" prometheus_has 'up{job="search"} == 1'
 shoot_dashboard discovered /paths
-# The proxy's Paths view beside Prometheus's targets, with the agent's tab answering, as the tour has it, with
-# Prometheus's budget.
-start_forward
+# The proxy's Paths view beside Prometheus's targets, as the tour has it, with Prometheus's budget. The agent's tab
+# shows its dashboard through the proxy (agentScreens), so it needs no port-forward.
 shoot_screens screens "proxy/paths+prometheus/targets" 8000
-stop_forward
 "$DEMO" remove-service >/dev/null
 
 step "Part 4: Kubernetes replaces a deleted agent pod"

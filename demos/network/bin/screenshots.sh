@@ -119,8 +119,19 @@ connect_traces() {
     --data-urlencode limit=20 | grep -Eo '"traceId":"[0-9a-f]+"' | cut -d'"' -f4 | awk '!seen[$0]++'
 }
 
-# Whether Zipkin has at least this many of them: one for each reconnect.
-has_connect_traces() { (($(connect_traces | wc -l) >= $1)); }
+# The ids of the connectagent traces Zipkin had as a scene began, on one line, which has_new_connect_traces passes over.
+TRACES_BEFORE=""
+
+# Whether Zipkin has at least this many connectagent traces it didn't have as the scene began: one for each reconnect.
+# A count of them all passed at once, on the traces of part 4's and part 5's reconnects, still in the last 5 minutes;
+# a count above the one as the scene began could fall short as those leave the 5 minutes.
+has_new_connect_traces() {
+  local id count=0
+  while read -r id; do
+    [[ -z "$id" || " $TRACES_BEFORE " == *" $id "* ]] || count=$((count + 1))
+  done <<<"$(connect_traces)"
+  ((count >= $1))
+}
 
 # The screens page on Grafana's dashboard, in each theme, over the last this many seconds. The window is short, so a
 # scene's graphs show it and the minute or so of normal before it, not the scenes before that.
@@ -163,19 +174,20 @@ branch="$(agent_id agent-branch)"
 # Most of a minute, well past the 30 seconds of silence the proxy evicts an agent after: agent-branch's late answers
 # keep arriving, so it stays connected, under the same id, its idle time near zero.
 wait_secs 50
-wait_until "agent-branch's last nine scrapes to be too late for Prometheus" all_too_late "$DASHBOARD_URL/agents/$branch"
+wait_until "agent-branch's last $DETAIL_ROWS scrapes to be too late for Prometheus" \
+  all_too_late "$DASHBOARD_URL/agents/$branch"
 [[ "$(agent_id agent-branch)" == "$branch" ]] || die "agent-branch reconnected on the thin link"
 shoot_dashboard thin "primary/agents/$branch"
-"$DEMO" filter >/dev/null 2>&1
+run_demo filter
 wait_until "agent-branch's filtered inventory scrapes through the thin link" filtered_inventory
 branch="$(agent_id agent-branch)"
 wait_until "agent-branch's scrapes since the restart" has_scrapes "$DASHBOARD_URL/agents/$branch" "$DETAIL_ROWS"
 shoot_dashboard filtered "primary/agents/$branch"
-"$DEMO" unfilter >/dev/null 2>&1
+run_demo unfilter
 back_to_normal
 
 step "Part 4: Failover to the standby"
-"$DEMO" proxy-down >/dev/null 2>&1
+run_demo proxy-down
 wait_until "both agents on the standby" has_both_agents "$STANDBY_DASHBOARD_URL"
 branch="$(agent_id agent-branch "$STANDBY_DASHBOARD_URL")"
 [[ -n "$branch" ]] || die "agent-branch isn't on the standby"
@@ -185,7 +197,7 @@ shoot_dashboard failover "proxy/agents/$branch"
 # The screens page as part 4 of the tour opens it: agent-branch's Connection view beside the standby, which serves the
 # page, while the primary is stopped and its tab is red. Its timing is Grafana's, in case a pane shows Grafana.
 shoot_screens screens "agent-branch/connection+proxy"
-"$DEMO" proxy-up >/dev/null 2>&1
+run_demo proxy-up
 back_to_normal
 
 step "Part 5: A link goes silent"
@@ -198,9 +210,12 @@ wait_until "agent-branch on its standby link" branch_on_standby
 back_to_normal
 
 step "Part 6: A flaky link, traced in Zipkin"
+# The traces Zipkin already has, from part 4's and part 5's reconnects, which the wait passes over. With none from the
+# last 5 minutes, connect_traces finds nothing and fails, which leaves the list empty.
+TRACES_BEFORE="$(connect_traces | tr '\n' ' ' || true)"
 "$DEMO" flaky >/dev/null
 # Each connection through the link lasts about 15 seconds; three reconnects put three connectagent traces in Zipkin.
-wait_until "three reconnects of agent-branch's in Zipkin" has_connect_traces 3
+wait_until "three reconnects of agent-branch's in Zipkin" has_new_connect_traces 3
 # The newest reconnect's connectagent call, as the scene's tour has the reader open one. Zipkin's search page doesn't
 # run a query from its URL in headless Chrome, so the shot is of the trace itself. Zipkin's UI has one theme, but the
 # screens page around it follows the browser's, so it's taken in both.

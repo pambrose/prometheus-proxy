@@ -29,8 +29,8 @@ AGENT_DASHBOARD_URL="http://localhost:${NGINX_DEMO_AGENT_DASHBOARD_PORT:-8595}/d
 PROMETHEUS_URL="http://localhost:${NGINX_DEMO_PROMETHEUS_PORT:-9590}"
 SCREENS_URL="http://localhost:${NGINX_DEMO_DASHBOARD_PORT:-8594}/screens"
 
-# Puts the demo back as `make up` starts it, whatever state a failure left it in.
-restore() { "$DEMO" reset >/dev/null 2>&1 || true; }
+# Puts the demo back as `make up` starts it, whatever state a failure left it in, saying why if it can't.
+restore() { run_demo reset || true; }
 start_shots "$DASHBOARD_URL"
 
 # How many times the proxy has seen an agent's stream end since it started, as Prometheus last scraped it, or nothing.

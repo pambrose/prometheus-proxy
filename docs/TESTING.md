@@ -1422,6 +1422,15 @@ These support helpers also live here (not test classes themselves):
   list item on one line, its headings a level up, and the full changelog's link last. Step 2 of `docs/RELEASE.md` and
   the publishing-release skill name the website pages `RELEASE_VERSION_FILES` lists, no more and no fewer. Every file
   these checks read is an input of `unitTest` (`checkedFiles()` in `build.gradle.kts`), so an edit to one reruns them
+- **ScreenshotsLibTest** — `bin/screenshots-lib.sh`, the code every demo's `bin/screenshots.sh` sources, run in bash
+  in a copy of the repository's layout with stubs on the `PATH`: a `CHROME` that names no program, or names a
+  directory, fails rather than being passed over, and `check_tools` fails a caller with no `set -e`; every `curl` has a
+  time limit; the shots are taken in `build/screenshots`, which the exit trap clears; a capture that writes no shot
+  says so with Chrome's last lines, even over an old shot, leaving no profile behind, one whose Chrome exits nonzero
+  after writing it passes, and one that runs past `CAPTURE_SECS` is stopped and fails; `release_relay` stops
+  `hold_relay`'s Chrome, at once when it takes the TERM and 5 seconds on when it ignores one; `run_demo` keeps a command
+  quiet, and prints what a failed one said; and each demo's `make screenshots` checks the tools, as its recipe runs
+  the check, before `up-local`'s build
 - **ShadowServiceFilesTest** — every class listed in the pinned fat-JAR service files
   (`src/shadow/resources/META-INF/services/`) loads and implements its service, so a stale provider name fails here
   instead of only in the container suite

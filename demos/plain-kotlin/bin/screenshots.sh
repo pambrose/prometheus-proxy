@@ -77,7 +77,7 @@ draining() {
 # Clears any backlog with three ovens, and goes back to one.
 clear_backlog() {
   if ! backlog_cleared; then
-    "$DEMO" scale 3 >/dev/null 2>&1
+    run_demo scale 3
     wait_until "the backlog to clear" backlog_cleared
   fi
   "$DEMO" scale 1 >/dev/null
@@ -116,8 +116,7 @@ fi
 step "A rush, and two more ovens to clear it"
 "$DEMO" rush >/dev/null
 wait_until "the backlog to pass 200" waiting_at_least 200
-# docker compose's lines about the containers it starts go to stderr.
-"$DEMO" scale 3 >/dev/null 2>&1
+run_demo scale 3
 wait_until "the three ovens' rates in Prometheus" baking_ovens 3
 wait_until "the backlog to fall, once the rush is over" draining
 # Long enough for a scrape and Grafana's refresh, so its graphs show the backlog turn.

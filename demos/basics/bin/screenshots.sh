@@ -160,6 +160,10 @@ wait_healthy() {
 shoot_dashboard() { shoot_screens "$1" "$2" 8000; }
 
 step "Waiting for every path to answer 200"
+# Neither of the agents only a scene starts, which restore stops but an interrupted tour can leave running:
+# agent-rogue registers a tenth path, so the wait for nine would never pass, and agent-east-copy holds agent-east's.
+run_demo rogue-agent-stop
+run_demo duplicate-agent-stop
 # Every agent running and unfrozen, whatever the scenarios run before left, so each registers its paths again: a
 # stopped agent's paths stay departed until it does. Thawing or starting an agent that runs changes nothing.
 for agent in agent-east agent-west-1 agent-west-2; do
@@ -223,10 +227,10 @@ step "A duplicate agent, without consolidated mode"
 # id stays the same once the copy has its paths.
 east="$(agent_id agent-east)"
 [[ -n "$east" ]] || die "agent-east isn't connected"
-"$DEMO" duplicate-agent >/dev/null 2>&1
+run_demo duplicate-agent
 wait_until "agent-east-copy to take agent-east's paths" east_has_no_paths
 shoot_dashboard duplicate "proxy/agents/$east"
-"$DEMO" duplicate-agent-stop >/dev/null 2>&1
+run_demo duplicate-agent-stop
 wait_healthy "nine healthy paths" 9
 
 step "Three services discovered at runtime"
@@ -238,7 +242,7 @@ shoot_dashboard discovered proxy/paths
 step "An agent that goes silent, and its eviction"
 west2="$(agent_id agent-west-2)"
 [[ -n "$west2" ]] || die "agent-west-2 isn't connected"
-"$DEMO" agent-freeze >/dev/null 2>&1
+run_demo agent-freeze
 # Its dashboard's port, paused with it, never answers the screens page's check.
 refuse "localhost:${DEMO_AGENT_WEST_2_DASHBOARD_PORT:-8097}"
 wait_until "agent-west-2 to be idle for 16 seconds" page_has "$DASHBOARD_URL/agents/$west2" 'idle (1[6-9]|2[0-9])s'
@@ -247,12 +251,12 @@ wait_until "the proxy to evict agent-west-2" page_has "$DASHBOARD_URL/paths" '<s
 sleep 4
 shoot_dashboard evicted proxy/paths
 # Thawed, as the tour has the reader do before its next part.
-"$DEMO" agent-thaw >/dev/null 2>&1
+run_demo agent-thaw
 refuse
 wait_until "agent-west-2 to reconnect" west2_connected
 
 step "A contractor's agent refused another team's path"
-"$DEMO" rogue-agent >/dev/null 2>&1
+run_demo rogue-agent
 wait_until "the proxy to refuse agent-rogue's payments path" \
   page_has "$DASHBOARD_URL/activity?q=agent-rogue" 'not authorized to register path /payments_metrics'
 shoot_dashboard activity "proxy/activity?q=agent-rogue"
@@ -261,14 +265,14 @@ shoot layout-activity "$DASHBOARD_URL/activity?q=agent-rogue"
 # selected, so the shot shows the proxy's reason.
 wait_until "agent-rogue's dashboard to show its payments path refused" rogue_payments_refused
 shoot_relayed agent-rogue shoot_dashboard agent agent-rogue/paths/payments_metrics
-"$DEMO" rogue-agent-stop >/dev/null 2>&1
+run_demo rogue-agent-stop
 
 # Last, since turning the login on and off restarts the proxy, which starts the dashboard's histories over. The login
 # page needs no session, and loads nothing, so it's captured as any other page is.
 step "The dashboard's login page"
-"$DEMO" login >/dev/null 2>&1
+run_demo login
 shoot login "$DASHBOARD_URL/login"
-"$DEMO" login-off >/dev/null 2>&1
+run_demo login-off
 
 write_webp agents paths layout-agents layout-paths layout-settings outage grafana screens duplicate discovered \
   evicting evicted activity layout-activity agent login
