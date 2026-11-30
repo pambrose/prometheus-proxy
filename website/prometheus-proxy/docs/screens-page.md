@@ -4,10 +4,10 @@ icon: lucide/layout-grid
 
 # The Screens Page { #screens }
 
-An operator works across several screens: the proxy's dashboard, each agent's, Prometheus, Grafana, and tools of their
-own. The screens page holds them all in one browser tab, at `/screens` on the [dashboard](web-dashboard.md)'s port,
-for example `http://proxy-host:8094/screens`. This page is for whoever sets the proxy up for a team: how to list the
-screens, link into the page, and show agents' dashboards through the proxy when the agents are behind a firewall.
+An operator works across several screens: the proxy's dashboard, each agent's dashboard, Prometheus, Grafana, and tools
+of their own. The screens page holds them all in one browser tab, at `/screens` on the [dashboard](web-dashboard.md)'s
+port, for example `http://proxy-host:8094/screens`. This page is for whoever sets the proxy up for a team: how to list
+the screens, link into the page, and show agents' dashboards through the proxy when the agents are behind a firewall.
 
 ## Listing Screens
 
