@@ -559,6 +559,20 @@ All notable changes to this project are documented in this file.
   Ktor demo's part 2, which has a section of its own on the Ktor Demo page; the Spring Boot and Kubernetes dashboard
   parts and the Ktor demo's proxy outage keep what's their own and point to those. The Ktor tour folds its rush and
   broken-machine parts into its Grafana part, which runs one rush and its alert, so it has seven parts, not nine
+- The docs site's fifth critique. The Dashboard page is three pages: Proxy Dashboard (the layouts), The Screens Page,
+  and Exposing the Proxy Dashboard, with pointer sections keeping the old anchors outside links use. The screens page's
+  agents section opens with a warning that every agent showing on a proxy shows its paths, target URLs, scrapes, and
+  activity to whoever can read `/screens`, and the Agent Dashboard, Security, Running in Production, Spring Boot
+  Starter, Ktor Plugin, and Upgrading pages say so too, with how an agent opts out (`showOnProxy = false`). Onboarding a
+  Team is a page of its own, with a check before the restart, the startup errors and rollback, a Helm tab, and checks
+  that don't need the dashboard. The Spring Boot Starter page says it runs on Spring Boot 4.0 and later, where it said
+  4.2. On a phone, reference tables stack each row and output blocks keep the page's margin; the lightbox caption takes
+  the site's colors and font, where GLightbox's and the theme's rules overrode them; HOCON comments are written with
+  `//`, which the Scala highlighting colors as comments. Home shows the dashboard with two failing paths, its diagram
+  and the site's others sit on the reading column, and Architecture's sequence diagram draws the firewall in the accent.
+  The Glossary is grouped and alphabetical, with entries for departed, `gone`, takeover, target URL, the screens page,
+  static and discovered paths, and HOCON; Troubleshooting has a 408 heading; the Ktor, Spring Boot, and plain Kotlin
+  demo pages group their scenarios as the other demos do; and the CLI Reference links each of its tables from its top
 
 ### Dependencies
 

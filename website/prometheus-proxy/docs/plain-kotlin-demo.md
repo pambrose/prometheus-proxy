@@ -86,10 +86,10 @@ make down    # stops it and removes its containers and network
 The first `make up` pulls the images and builds the oven, which takes a few minutes. After that it starts in under a
 minute.
 
-Then open the proxy's [screens page](web-dashboard.md#screens), <http://localhost:8694/>, one browser tab that holds
+Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8694/>, one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, Grafana, Prometheus, and each oven's agent's
 dashboard. The ovens serve no HTTP, so the proxy shows each agent's dashboard through the agent's connection
-([agent screens](web-dashboard.md#agent-screens)), in a tab named after the agent, `oven-<host name>`. `make open` opens
+([agent screens](screens-page.md#agent-screens)), in a tab named after the agent, `oven-<host name>`. `make open` opens
 it, and the tour's links open in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
@@ -143,8 +143,8 @@ builds the oven, adds a shutdown hook, and runs the oven with the agent beside i
   `PROMETHEUS_PROXY` and `PROMETHEUS_AGENT_TOKEN`, which the demo's compose file sets.
 - **[`source(path, registry)`](embedded-agent.md#metrics-served-in-process)** serves the Prometheus Java client's
   default registry, where the oven's `Counter`, `Gauge`, and `Histogram` are, read in-process on each scrape, and
-  **[`agentMetricsAt(path)`](embedded-agent.md#the-agents-own-metrics)** the agent's own metrics, at a path of their own.
-  Both paths are named after the oven's host name, so each oven's are its own: `replicaName()`, below `main`, reads
+  **[`agentMetricsAt(path)`](embedded-agent.md#the-agents-own-metrics)** the agent's own metrics, at a path of their
+  own. Both paths are named after the oven's host name, so each oven's are its own: `replicaName()`, below `main`, reads
   `HOSTNAME`, which Docker sets to the container's ID, or else, as on a developer's machine, whose shell doesn't
   usually export it, takes the machine's host name, with any character but a letter, a digit, `.`, `_`, or `-` made a
   `-`, since a path can't hold whitespace, `?`, or `#`.
@@ -180,7 +180,12 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 | 4. [Scaling in stops ovens cleanly](#scaling-out-and-in) | On SIGTERM, each worker finishes its order, then its agent disconnects and its paths leave discovery | Scaling in loses no work, and Prometheus stops scraping the stopped workers by itself |
 | 5. [No proxy, no outage](#no-proxy-no-outage) | Workers with no proxy set, a bad certificate, or a refused token keep working, and log why | Trouble with metrics never stops the work |
 
-## A Worker with No Port
+## Scenarios
+
+The scenarios are the tour's parts, in order. `./demo.sh scale 1` puts the ovens back to one, and the last scenario's
+ovens stop by themselves.
+
+### A Worker with No Port
 
 `./demo.sh sockets` shows that compose publishes no port for the oven, and reads what the oven's JVM has open from
 `/proc` in its container, the JVM being its process 1:
@@ -193,14 +198,14 @@ What the oven's JVM has open, from /proc in its container
 ```
 
 Prometheus scrapes the oven all the same. Its agent registered two paths with the proxy, `/oven_<id>_metrics` and
-`/oven_<id>_agent_metrics`, and Prometheus's one job reads the proxy's service discovery, so its targets page lists both,
-with the proxy's address, and its config names no oven:
+`/oven_<id>_agent_metrics`, and Prometheus's one job reads the proxy's service discovery, so its targets page lists
+both, with the proxy's address, and its config names no oven:
 
 ```yaml
 --8<-- "demos/plain-kotlin/prometheus/prometheus.yml:discovery"
 ```
 
-## Its Metrics, and Its Agent's
+### Its Metrics, and Its Agent's
 
 `./demo.sh metrics` reads both paths through the proxy. The oven's has its `bakery_` series and no `agent_` series, and
 the agent's has its `agent_` series and no `bakery_` series: the agent keeps its own metrics in the default registry
@@ -209,7 +214,7 @@ two jobs, `oven` and `oven-agent`. Grafana's Bakery dashboard reads the first: t
 against the number of ovens, bake times, and how much of its time each oven spends baking. The project's Prometheus
 Agents dashboard, linked from its top bar, reads the second.
 
-## Scaling Out and In
+### Scaling Out and In
 
 One oven bakes about two orders a second, which keeps up with the counter's one and a half.
 
@@ -250,7 +255,7 @@ next discovery refresh, within 5 seconds. A scrape that comes between the agent'
 path and records `up` 0, as a terminating pod's can on Kubernetes; the Bakery dashboard's **Scrape up, by oven** shows
 it, and the command says whether one did.
 
-## No Proxy, No Outage
+### No Proxy, No Outage
 
 An oven's metrics aren't worth an outage. Three scenarios each start an oven with the agent's settings wrong, show its
 log, and stop it, and each oven bakes:

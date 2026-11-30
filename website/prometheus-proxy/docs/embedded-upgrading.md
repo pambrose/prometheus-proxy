@@ -10,10 +10,18 @@ A release that changed nothing an embedding app sees isn't listed; the
 
 ## Upgrading from 4.7.0
 
+- The agent shows its [dashboard](agent-dashboard.md#showing-it-on-the-proxy) on any proxy with
+  `proxy.dashboard.agentScreens` on, through its connection, whether or not the app turns the dashboard on: its paths,
+  target URLs, scrapes, and activity, to everyone who can sign in to that proxy's dashboard. To keep the app's agent
+  off every proxy, call `setting("dashboard.showOnProxy", false)`, or set the Ktor plugin's or the Spring Boot
+  starter's `settings.dashboard.showOnProxy` to `false`. Unless you do, an agent with its dashboard off now keeps its
+  activity feed in memory, within `dashboard.activityLogSize`, and refuses to start with a
+  `dashboard.refreshIntervalSecs`, `dashboard.pathHistorySize`, or `dashboard.activityLogSize` that isn't positive;
+  4.7.0 checked only the last two, and only with the dashboard on.
 - The agent's [dashboard](agent-dashboard.md), when it's on, allows framing by default, so any page can show it in a
   frame, such as a portal's. 4.7.0 refused framing on every dashboard response. To keep refusing it, call
   `setting("dashboard.framingEnabled", false)`, or set the Ktor plugin's or the Spring Boot starter's
-  `settings.dashboard.framingEnabled` to `false` (see [Exposure](web-dashboard.md#exposure)).
+  `settings.dashboard.framingEnabled` to `false` (see [Exposure](dashboard-exposure.md#exposure)).
 - `shutdown()` and `close()`, and `Agent.stop()`, throw an `IllegalStateException`, with the
   `java.util.concurrent.TimeoutException` as its cause, for an agent without a `stopTimeout` that doesn't stop within
   30 seconds. Through 4.7.0 they threw the `TimeoutException` itself, which they didn't declare, so Java code couldn't

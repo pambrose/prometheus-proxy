@@ -57,7 +57,7 @@ See the [CLI Reference](../cli-reference.md) for the complete list.
 HOCON (Human-Optimized Config Object Notation) is a superset of JSON:
 
 ```hocon
-# Comments start with # or //
+// Comments start with // or #
 agent {
   // Nested keys with dot notation
   proxy.hostname = "proxy-host.example.com"

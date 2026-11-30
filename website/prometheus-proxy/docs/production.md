@@ -60,7 +60,8 @@ explain them.
   patterns, and one can be revoked without touching the others, though adding or revoking one takes a proxy
   restart, which reconnects every agent. See
   [Per-Agent Identities](security/index.md#per-agent-identities-and-path-authorization), including
-  [onboarding a team](security/index.md#onboarding-a-team) and the incremental migration path from a shared token.
+  the incremental migration path from a shared token, and [Onboarding a Team](onboarding.md), which adds an identity
+  with a check before the restart and the way back.
 - **Segment the network** so only trusted agents can reach the gRPC port (`50051`).
 - **Keep the scrape port (`8080`) to Prometheus.** It has no authentication, and whoever reaches it can have
   the agents scrape their targets with their own query string and `Authorization` header. Bind it to a
@@ -76,14 +77,15 @@ explain them.
   browsers that also load untrusted pages can reach it, set
   `proxy.dashboard.allowedHosts` to the names you use, and behind a reverse proxy list its public
   origin in `proxy.dashboard.allowedOrigins` and its address in `proxy.dashboard.trustedProxies`, so each user behind it
-  has a limit on wrong logins of their own ([Client Addresses](web-dashboard.md#client-addresses)). Unless a page of yours embeds the dashboard, set
+  has a limit on wrong logins of their own ([Client Addresses](dashboard-exposure.md#client-addresses)). Unless a page of yours embeds the dashboard, set
   `proxy.dashboard.framingEnabled = false`, so no other site's page can frame it, and a security scan doesn't report
   the dashboard as missing an anti-clickjacking header; with `proxy.dashboard.screens` listed, the proxy's own
-  [screens page](web-dashboard.md#screens) still frames it, from the dashboard's own origin. Each screen that page
+  [screens page](screens-page.md#screens) still frames it, from the dashboard's own origin. Each screen that page
   lists must allow framing, and keeps its own login, which works in a frame only on the same site; for one login across
-  them, put single sign-on in front of them all. See [Exposure](web-dashboard.md#exposure). With
+  them, put single sign-on in front of them all. See [Exposure](dashboard-exposure.md#exposure). With
   `proxy.dashboard.agentScreens` on, the same login guards every connected agent's dashboard, shown through the proxy,
-  so set it first.
+  so set it first; on a proxy several teams share, see
+  [The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy).
 - When forwarding auth headers to targets, **require TLS** so credentials aren't sent in
   plaintext between proxy and agent. See
   [Auth Header Forwarding](security/index.md#auth-header-forwarding).

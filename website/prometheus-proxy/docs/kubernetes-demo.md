@@ -76,9 +76,9 @@ make down    # deletes both clusters
 The first `make up` pulls the kind node image, and each new cluster pulls its images, the proxy's and Prometheus's or
 the agent's and Python's, which takes a few minutes. After that, `make up` on running clusters takes under a minute.
 
-Then open the proxy's [screens page](web-dashboard.md#screens), <http://localhost:8294/>, one browser tab that holds
+Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8294/>, one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, Prometheus, and the agent's dashboard, which
-the proxy shows through the agent's connection ([agent screens](web-dashboard.md#agent-screens)), in a tab named for the
+the proxy shows through the agent's connection ([agent screens](screens-page.md#agent-screens)), in a tab named for the
 agent's pod. `make open` opens it, and the tour's links open in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:

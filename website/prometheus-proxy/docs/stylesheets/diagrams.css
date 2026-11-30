@@ -34,10 +34,15 @@ dialog.diagram-zoom {
   --md-mermaid-sequence-number-bg-color: var(--md-default-fg-color--light);
 }
 
-/* The diagram's box is as wide as the drawing (diagrams.js sets its max-width), centered as the drawing was in the
-   column, so its focus ring traces the drawing. */
+/* The diagram's box is as wide as the drawing (diagrams.js gives its width as --diagram-width), so its focus ring
+   traces the drawing. It's centered on the reading text's measure, 27rem (extra.css), where centered in the column,
+   which is wider, a diagram narrower than the text stood off to the right of the text it illustrates. One wider than
+   the measure starts at the text's edge, as code and tables do, and on a phone, whose column is narrower than the
+   measure, it's centered in the column. */
 .md-typeset div.mermaid[role="button"] {
-  margin-inline: auto;
+  max-width: var(--diagram-width, none);
+  margin-right: auto;
+  margin-left: max(0px, (min(27rem, 100%) - var(--diagram-width, 100%)) / 2);
   cursor: zoom-in;
 }
 

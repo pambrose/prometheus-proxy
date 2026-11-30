@@ -73,10 +73,10 @@ make down    # stops it and removes its containers and network
 The first `make up` pulls the proxy, agent, nginx, Prometheus, and Python images, which takes a few minutes. After that
 it starts in under a minute, and runs without a network connection.
 
-Then open the proxy's [screens page](web-dashboard.md#screens), <http://localhost:8594/>, one browser tab that holds
+Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8594/>, one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, the same dashboard through nginx,
 Prometheus, and agent-current's dashboard, which the proxy shows through the agent's gRPC connection, and so through
-nginx ([agent screens](web-dashboard.md#agent-screens)). `make open` opens it, and the tour's links open in it.
+nginx ([agent screens](screens-page.md#agent-screens)). `make open` opens it, and the tour's links open in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -268,7 +268,7 @@ The same entrance passes the browser's address too, with
 gives nginx a fixed address, `10.85.90.10`, and lists it in `proxy.dashboard.trustedProxies`. A scrape from the Paths
 view shows in the proxy's Activity view from `10.85.90.1`, the address a browser on this machine reaches the containers
 from, not from nginx's, so each user behind nginx has a limit on wrong logins of their own; see
-[Client Addresses](web-dashboard.md#client-addresses).
+[Client Addresses](dashboard-exposure.md#client-addresses).
 
 <figure markdown="span">
   ![The dashboard through nginx beside the one reached directly, both live](images/nginx-demo/dashboard-live.webp#only-dark){ loading=lazy }
@@ -303,7 +303,8 @@ from, not from nginx's, so each user behind nginx has a limit on wrong logins of
 - The demo's [README](https://github.com/pambrose/prometheus-proxy/tree/master/demos/nginx) has these scenarios as
   a guided tour, explaining how each one works, and lists the files that set the demo up, nginx's configs among them.
 - [nginx Reverse Proxy](advanced.md#nginx-reverse-proxy) covers the settings this demo uses, for your own nginx.
-- [Web Dashboard](web-dashboard.md#behind-a-reverse-proxy) covers putting the dashboard behind a reverse proxy.
+- [Exposing the Proxy Dashboard](dashboard-exposure.md#behind-a-reverse-proxy) covers putting the dashboard behind a
+  reverse proxy.
 - The other demos, in the order the [Demos](demos/index.md) page gives them:
     - [Basics Demo](basics-demo.md): the whole system on one machine, the proxy and its dashboard, three agents behind
       a simulated firewall, Prometheus, and Grafana

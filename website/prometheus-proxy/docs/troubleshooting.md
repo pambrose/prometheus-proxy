@@ -4,27 +4,32 @@ icon: lucide/life-buoy
 
 # Troubleshooting
 
-!!! tip "Try the dashboard first"
+A symptom-driven guide to the failures Prometheus Proxy most commonly produces, with how to confirm each cause and how
+to fix it.
 
-    The proxy ships an [operational dashboard](web-dashboard.md) that shows connected agents, the paths each one
-    backs, and their recent scrape results on one screen, and can scrape a path on demand. It is off by default; enable it with
-    `--dashboard` and it will answer most of the questions below without log-diving.
+!!! tip "Try the dashboards first"
 
-A symptom-driven guide to the failures Prometheus Proxy most commonly produces, with how to
-confirm each cause and how to fix it.
+    The proxy's [dashboard](web-dashboard.md) shows the connected agents, the paths each one serves, and their recent
+    scrapes on one screen, and can scrape a path on demand, which answers most of the questions below without reading
+    logs. It's off by default: the proxy's `--dashboard` turns it on. Anyone who can reach its port can read it until
+    you set a login, so read [Exposure](dashboard-exposure.md#exposure) first.
+
+    It shows only what reaches the proxy, so an agent that can't connect never appears there. The agent's own
+    [dashboard](agent-dashboard.md), which the agent's `--dashboard` turns on, shows that side: the last error from
+    each proxy endpoint, and each path the proxy refused, with its reason.
 
 ## First Steps
 
-Before diving into a specific symptom, gather signal:
+Before looking up a specific symptom, gather what the proxy and the agent can tell you:
 
 1. **Enable admin and metrics endpoints** on both proxy and agent (`--admin --metrics`, or
    `ADMIN_ENABLED=true METRICS_ENABLED=true`). See [Monitoring](monitoring.md).
 2. **Check liveness/health**: `curl http://<host>:<admin-port>/ping` (expects `pong`) and
    `curl http://<host>:<admin-port>/healthcheck` (health JSON). Admin ports default to `8092`
    (proxy) and `8093` (agent).
-3. **Scrape the path directly**, bypassing Prometheus:
-   `curl -i http://<proxy-host>:8080/<path>` — the HTTP status code tells you a lot (see
-   below).
+3. **Scrape the path directly**, bypassing Prometheus, with `curl -i http://<proxy-host>:8080/<path>`. The HTTP
+   status narrows down the cause; [Prometheus Scrape Returns an Error](#prometheus-scrape-returns-an-error) covers
+   each one.
 4. **Watch the outcome metric**: `proxy_scrape_requests_total` is labeled by `type`
    (`success`, `timed_out`, `upstream_timed_out`, `agent_disconnected`, `path_not_found`, `upstream_error`,
    `content_too_large`, `payload_too_large`, …). Whichever `type` is incrementing names the failure
@@ -82,17 +87,25 @@ Settings that fail startup since 4.5.0:
   digit, or is longer than 64 characters, two names with the same id, a name whose id is `proxy` or `all`, a `url`
   that's empty, as an unset variable leaves it, that isn't an absolute `http` or `https` URL, or that carries a
   username or password, or a `start` that doesn't begin with `/` or `?`; more than 32 screens; and, with screens
-  listed, a `proxy.dashboard.path` of `/screens` ([The Screens Page](web-dashboard.md#screens)).
+  listed, a `proxy.dashboard.path` of `/screens` ([The Screens Page](screens-page.md#screens)).
 
 ## Agent Can't Connect to the Proxy
 
+An agent that can't connect never appears on the proxy's dashboard. Its own dashboard's
+[Connection view](agent-dashboard.md#the-connection-view) shows each proxy endpoint, in failover order, with the last
+error the agent got connecting to it, so a proxy that's down, a wrong port, a refused token, and a TLS mismatch each
+show there, not only in the agent's log. Turn it on with the agent's `--dashboard` and open it on the agent's port,
+`8095` by default: the proxy's [screens page](screens-page.md#agent-screens) shows an agent's dashboard only through
+the connection that's failing.
+
 ### Connection Refused / Timeouts on the gRPC Port
 
-- Confirm the agent's `PROXY_HOSTNAME` (and port, if not the default `50051`) points at the
-  proxy's reachable address. In Kubernetes this is usually a `LoadBalancer` host — see
-  [Kubernetes](kubernetes.md#exposing-grpc-to-remote-agents).
-- Confirm a firewall/security group allows the agent **egress** to the proxy gRPC port.
-- gRPC is HTTP/2 — if an L7 proxy or ingress sits in front, it must speak HTTP/2/gRPC.
+- Check that the agent's proxy address (`--proxy`, `PROXY_HOSTNAME`, or `agent.proxy.hostname`, with a port when it
+  isn't the default `50051`) reaches the proxy from the agent's host. In Kubernetes, that's usually a `LoadBalancer`
+  Service's host; see [Kubernetes](kubernetes.md#exposing-grpc-to-remote-agents).
+- Check that a firewall or security group lets the agent connect out to the proxy's gRPC port.
+- gRPC runs over HTTP/2, so an L7 reverse proxy, load balancer, or ingress in front of the proxy must speak HTTP/2 and
+  gRPC.
 
 ### `UNAUTHENTICATED: Missing or invalid agent token`
 
@@ -150,6 +163,8 @@ The path is known but cannot be served right now, or the agent couldn't reach th
   or another agent taking over the path. Transient during agent restarts. Consolidated mode keeps a
   path answering while one of its agents is down, when each agent scrapes its own instance of the
   service; see [Consolidated Mode](advanced.md#consolidated-mode).
+- **Agent didn't answer in time** (`timed_out`) — the proxy waited `proxy.internal.scrapeRequestTimeoutSecs` (90s)
+  for the agent; see [408 Request Timeout and Other Timeouts](#scrape-hangs-then-times-out).
 - **Agent or proxy busy** (`agent_backlog_full`, `proxy_in_flight_limit`) — the agent's queue already holds twice
   `proxy.internal.scrapeRequestBacklogUnhealthySize` scrapes, or `proxy.internal.maxInFlightScrapeRequests` scrapes
   are in flight across all agents. See [Performance Tuning](advanced.md#performance-tuning).
@@ -180,21 +195,20 @@ The scrape body exceeded a configured size limit.
 - The two limits are independent and both surface as HTTP 413 — the outcome label tells you which
   one rejected the scrape.
 
-### Scrape Hangs, Then Times Out
+### `408 Request Timeout` and Other Timeouts { #scrape-hangs-then-times-out }
 
-Check which timeout fired: `upstream_timed_out` means the agent answered promptly to report that
-the *target* was slow, while `timed_out` means the agent never answered the proxy at all. Because
-`scrapeTimeoutSecs` (15s) is well below the proxy's `scrapeRequestTimeoutSecs` (90s), a slow target
-normally shows up as `upstream_timed_out`.
+A scrape that hangs ends at one of two timeouts, and its status says which. Because the agent's `scrapeTimeoutSecs`
+(15s) is well below the proxy's `scrapeRequestTimeoutSecs` (90s), a slow target normally ends at the agent's, as a 408.
 
-- **`upstream_timed_out`** — the target endpoint is slow. Raise the agent's `scrapeTimeoutSecs`
-  (default `15`) and/or `clientTimeoutSecs` (default `90`), or fix the target. The agent also stops at
-  Prometheus's own `scrape_timeout`, which the proxy forwards in `X-Prometheus-Scrape-Timeout-Seconds`, so raise
-  that too. The agent passes the timeout it enforces on to the target in the same header, so exporters that
-  size their work by it, such as blackbox_exporter, finish within it.
-- **`timed_out`** — the agent is unresponsive or the link to it is broken. Check the agent is still
-  connected (`proxy_agent_map_size`) and raise `proxy.internal.scrapeRequestTimeoutSecs` only if
-  the agent legitimately needs longer than 90s.
+- **`408 Request Timeout`** (`upstream_timed_out`) — the agent answered in time, to report that its fetch of the
+  *target* ran out of time: the target is slow, or the agent's connection to it never completed. A 408 or 504 the
+  target answers itself passes through, with the same label. Fix the target, or raise the agent's `scrapeTimeoutSecs` (default `15`) and/or
+  `clientTimeoutSecs` (default `90`). The agent also stops at Prometheus's own `scrape_timeout`, which the proxy
+  forwards in `X-Prometheus-Scrape-Timeout-Seconds`, so raise that too. The agent passes the timeout it enforces on to
+  the target in the same header, so exporters that size their work by it, such as blackbox_exporter, finish within it.
+- **`503 Service Unavailable`** (`timed_out`) — the agent never answered the proxy at all: it's unresponsive, or the
+  link to it is broken. Check the agent is still connected (`proxy_agent_map_size`), and raise
+  `proxy.internal.scrapeRequestTimeoutSecs` only if the agent legitimately needs longer than 90s.
 - Either can mean the agent is saturated — raise `agent.http.maxConcurrentClients` (default `1`) so
   scrapes run in parallel; watch `agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`.
 - See [Performance Tuning](advanced.md#performance-tuning).
@@ -348,7 +362,7 @@ the login form says it instead, and the page never loads.
   address with another scheme than the browser's, such as `https://` for a page opened over `http`.
 - **Fix:** pass both headers, over HTTP/1.1, and the browser's `Host`, or list the dashboard's public address, with the
   scheme the browser uses, in `proxy.dashboard.allowedOrigins`; see
-  [Behind a reverse proxy](web-dashboard.md#behind-a-reverse-proxy).
+  [Behind a reverse proxy](dashboard-exposure.md#behind-a-reverse-proxy).
 
 ## Still Stuck?
 

@@ -13,10 +13,12 @@
 //      into the SVG as its title and desc. The closed shadow root hides those from a screen reader, and from
 //      aria-describedby, which can't reach into one, so the button takes the title in its name, and a visually hidden
 //      paragraph after it, which the button names as its description, holds the description. And
-//   4. adds to the styles the theme gives Mermaid the outline of a sequence diagram's boxes, and centers a zone's
-//      title of two lines, and
-//   5. gives each edge's label the ground it sits on, the page or a zone, keeps the diagram's box, and the focus ring
-//      around it, to the diagram's own width, and sets a title-start zone's title at the zone's left edge.
+//   4. adds to the styles the theme gives Mermaid the outline of a sequence diagram's boxes, the firewall's in the
+//      accent, and centers a zone's title of two lines, and
+//   5. gives each edge's label, and each line of a sequence diagram's message, the ground it sits on, the page or a
+//      zone, so the lines under it don't run through its letters, hands diagrams.css the diagram's own width, to which
+//      it keeps the diagram's box, and the focus ring around it, and sets a title-start zone's title at the zone's
+//      left edge.
 // Instant navigation swaps only the page's content, so the wrapper, and the listeners below, last from page to page.
 // The styles are in stylesheets/diagrams.css, which every page lists: a style this added to the head would be gone
 // after one.
@@ -85,6 +87,41 @@
     }
   };
 
+  // A sequence diagram's message label sits across the lines under it, the firewall's among them, which ran through
+  // its letters: each line of a label hides them behind a ground of the page's color, with the boxes' tint over it for
+  // a label on a box, as an edge label in a zone does. Read from the drawn text's own box, which a diagram drawn while
+  // hidden doesn't have, so its labels keep none.
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const PAGE_GROUND = "var(--md-mermaid-label-bg-color)";
+  const BOX_TINT = "var(--md-mermaid-sequence-box-bg-color)";
+
+  // A line's ground reaches 2px above and below it, so a label's lines share one, and 1px to either side.
+  const groundArea = (text) => {
+    const { x, y, width, height } = text.getBBox();
+    return width > 0 ? [x - 1, y - 2, width + 2, height + 4] : null;
+  };
+  const overlapsOn = (a, b, axis) =>
+    a.at(axis) < b.at(axis) + b.at(axis + 2) && b.at(axis) < a.at(axis) + a.at(axis + 2);
+  const overlaps = (a, b) => [0, 1].every((axis) => overlapsOn(a, b, axis));
+
+  const groundRect = (area, fill) => {
+    const rect = document.createElementNS(SVG_NS, "rect");
+    ["x", "y", "width", "height"].forEach((name, index) => rect.setAttribute(name, area.at(index)));
+    rect.style.fill = fill;
+    return rect;
+  };
+
+  const groundMessages = (root) => {
+    const boxes = [...root.querySelectorAll("rect.rect")].map(boxOf);
+    for (const text of root.querySelectorAll("text.messageText")) {
+      const area = groundArea(text);
+      if (area) {
+        const fills = boxes.some((box) => overlaps(area, box)) ? [PAGE_GROUND, BOX_TINT] : [PAGE_GROUND];
+        text.before(...fills.map((fill) => groundRect(area, fill)));
+      }
+    }
+  };
+
   // A zone with the class title-start (`class <zone> title-start` in its diagram) has its title centered in the gap
   // just left of the edge that crosses it nearest the zone's middle, or at the zone's left edge when no edge crosses
   // it. Mermaid centers a zone's title, so an edge up the middle ran through it; trailing em spaces once pushed it
@@ -138,8 +175,9 @@
     const host = root.host;
     const title = svgText(root, "title");
     // The host fills the column, and Mermaid caps the drawing at its own width, centered in it, so the focus ring
-    // traced the column around a narrower diagram: the host takes the drawing's cap, and diagrams.css centers it.
-    host.style.maxWidth = root.querySelector("svg")?.style.maxWidth ?? "";
+    // traced the column around a narrower diagram: diagrams.css caps the host at the drawing's width, given here, and
+    // centers it on the reading text.
+    host.style.setProperty("--diagram-width", root.querySelector("svg")?.style.maxWidth ?? "");
     roots.set(host, root);
     host.dataset.title = title;
     host.tabIndex = 0;
@@ -153,7 +191,9 @@
   // root, where no page style reaches, and it puts the theme's after them, prefixed as its own are, so a rule added
   // there wins. They're in the SVG's own style, so the enlarged copy keeps them:
   //   a sequence diagram's boxes, the two sides of the firewall, outlined as the flowcharts' zones are, where Mermaid
-  //   outlined them in its theme's purple, and
+  //   outlined them in its theme's purple, and the inside's, the firewall, in the accent, as a flowchart's firewall
+  //   zone is. A box can't take a class, so its diagram marks it with the color orange (`box orange Inside Firewall`),
+  //   which Mermaid writes as the box's fill attribute, and the theme's fill, a style, overrides, and
   //   a zone's title of two lines, such as "Inside Firewall" over what runs there, centered, as a box's label is,
   //   where Mermaid set its lines flush left, and
   //   an edge label's ground, one box of the page's color behind the whole label, which matchGrounds tints for a label
@@ -163,6 +203,7 @@
   //   firewall, the zone whose edge is the firewall, where every box is otherwise neutral (diagrams.css).
   const THEME_CSS = [
     "g rect.rect { stroke: var(--md-default-fg-color--lighter); }",
+    "g rect.rect[fill=orange] { stroke: var(--md-primary-fg-color); stroke-width: 2px; }",
     ".cluster-label div { text-align: center; }",
     ".labelBkg { background: var(--md-mermaid-label-bg-color); }",
     ".node.product rect { stroke: var(--md-primary-fg-color); stroke-width: 2px; }",
@@ -192,6 +233,7 @@
       result.bindFunctions = (root) => {
         enlargeable(root);
         matchGrounds(root);
+        groundMessages(root);
         startTitles(root);
         bindFunctions?.(root);
       };

@@ -8,21 +8,16 @@ icon: lucide/layers
 
 ### Proxy
 
-The Proxy runs outside the firewall alongside the Prometheus server. It provides:
-
-- **HTTP Service** (default port 8080) — serves metrics endpoints that Prometheus scrapes
-- **gRPC Service** (default port 50051) — accepts persistent connections from agents
-- **Service Discovery** — optional HTTP SD endpoint for Prometheus auto-discovery
-- **Admin/Metrics** — optional health checks and operational metrics
+The proxy runs outside the firewall, beside the Prometheus server. It serves the paths Prometheus scrapes over HTTP and
+accepts the agents' persistent gRPC connections, on ports 8080 and 50051 by default. It can also serve a
+[service discovery](service-discovery.md) endpoint, so Prometheus finds the paths on its own, and admin and metrics
+endpoints, for health checks and its own operational metrics.
 
 ### Agent
 
-The Agent runs inside the firewall with the monitored services. It provides:
-
-- **gRPC Client** — establishes and maintains an *outbound* connection to the proxy
-- **HTTP Client** — scrapes actual metrics endpoints on behalf of the proxy
-- **Path Registration** — registers configured endpoints with the proxy
-- **Heartbeat** — sends periodic keep-alive messages to maintain the connection
+The agent runs inside the firewall, beside the services it monitors. It opens an *outbound* gRPC connection to the
+proxy and keeps it open, registers its configured paths with the proxy, and scrapes each path's metrics endpoint when
+the proxy asks, on Prometheus's behalf. While the connection is quiet, it sends heartbeats to keep it alive.
 
 ## Request Flow
 
@@ -38,13 +33,14 @@ sequenceDiagram
       response back over the stream, and the proxy returns it to Prometheus.
     }
     %% The firewall runs between the two boxes, as between the flowcharts' zones: every arrow across it travels on
-    %% the connection the agent opened from inside.
+    %% the connection the agent opened from inside. The inside box's color, orange, marks it as the firewall's, which
+    %% javascripts/diagrams.js outlines in the accent, as the flowcharts' firewall class does; it fills no box.
     box Outside Firewall
       participant P as Prometheus
       participant Proxy as Proxy :8080
       participant gRPC as Proxy gRPC :50051
     end
-    box Inside Firewall
+    box orange Inside Firewall
       participant Agent as Agent
       participant App as App :9100/metrics
     end
@@ -67,8 +63,8 @@ sequenceDiagram
 
 ## gRPC Protocol
 
-The communication between Proxy and Agent uses a bidirectional gRPC protocol defined in
-`proxy_service.proto`. Key RPCs:
+The proxy and the agent talk over gRPC, in both directions, with the service `proxy_service.proto` defines. Its main
+calls:
 
 | RPC                            | Type             | Description                                      |
 |:-------------------------------|:-----------------|:-------------------------------------------------|
@@ -84,15 +80,15 @@ The communication between Proxy and Agent uses a bidirectional gRPC protocol def
 
 ## Chunking
 
-Large metric responses are automatically split into chunks to stay within gRPC message size limits.
+The agent splits a large response into chunks, to stay within gRPC's message size limits.
 
-- The agent checks if a gzipped response reaches `chunkContentSizeKbs` (default: 32 KB); one too small to
-  gzip is never chunked
-- If so, the response is split into `ChunkedScrapeResponse` messages containing:
-    - A **header** with metadata (status, content type, URL)
-    - One or more **chunks** with payload bytes and CRC32 checksums
-    - A **summary** with total byte count and final checksum for validation
-- The proxy reassembles chunks and validates integrity before responding to Prometheus
+- It chunks a response once its gzipped size reaches `chunkContentSizeKbs` (32 KB by default). A response too small to
+  gzip is never chunked.
+- It sends a chunked response as `ChunkedScrapeResponse` messages:
+    - A **header** with the response's metadata: its status, content type, and URL.
+    - One or more **chunks** of its bytes, each with a CRC32 checksum.
+    - A **summary** with the total byte count and a final checksum.
+- The proxy puts the chunks back together and checks them against the checksums before it answers Prometheus.
 
 Configure the chunk threshold:
 
@@ -102,8 +98,8 @@ agent.chunkContentSizeKbs = 64   // Larger chunks for big payloads
 
 ## Compression
 
-Responses exceeding `minGzipSizeBytes` (default: 512 bytes) are gzip-compressed before transmission
-over gRPC, reducing bandwidth between agent and proxy.
+The agent gzips a response larger than `minGzipSizeBytes` (512 bytes by default) before it sends it over gRPC, which
+saves bandwidth between the agent and the proxy.
 
 ```hocon
 agent.minGzipSizeBytes = 256     // Compress more aggressively
@@ -111,9 +107,9 @@ agent.minGzipSizeBytes = 256     // Compress more aggressively
 
 ## Metric Filtering
 
-Chunking and compression both manage the *size* of a payload; neither reduces the content itself. An
-optional per-path filter drops whole metric families at the agent, so unwanted series never cross the
-network boundary at all — cutting bandwidth and downstream Prometheus cardinality at the source.
+Chunking and compression both manage the *size* of a payload; neither reduces the content itself. An optional per-path
+filter drops whole metric families at the agent, so unwanted series never cross the network boundary at all, which
+cuts bandwidth, and Prometheus's cardinality, at the source.
 
 Filtering runs between the scrape and the gzip decision, so the three mechanisms compose in pipeline
 order:
@@ -131,8 +127,8 @@ Filtering is off by default and configured per path. See
 
 ## Heartbeat
 
-The agent sends periodic heartbeat messages to maintain the gRPC connection during periods of
-inactivity. This prevents load balancers and firewalls from closing idle connections. A reverse proxy
+While its gRPC connection is quiet, the agent sends heartbeats over it, so load balancers and firewalls don't close it
+as idle. A reverse proxy
 such as nginx can still close a quiet stream on the connection, so each stream also sends a keepalive
 after `proxy.internal.streamKeepAliveSecs` (default: 30s) without a message, once the agent and the
 proxy have both said at registration that they take them.
@@ -147,15 +143,16 @@ agent.internal {
 
 ## Connection Lifecycle
 
-1. **Startup** — Agent reads configuration and initializes services
-2. **Connection** — Agent establishes outbound gRPC connection to proxy
-3. **Registration** — Agent registers its identity and configured paths; a path rejected because a live
-   agent holds it is retried while the agent stays connected, first after `agent.internal.rejectedPathRetrySecs`
-   for a static path, or `agent.discovery.reconcileIntervalSecs` for a discovered one, and then on a backoff that
-   doubles up to `agent.internal.rejectedPathRetryMaxSecs`
-4. **Operation** — Agent processes scrape requests and sends heartbeats
-5. **Reconnection** — On disconnect, agent automatically reconnects with rate limiting
-6. **Shutdown** — Graceful cleanup of connections and resources
+1. **Startup**: the agent reads its configuration and starts its services.
+2. **Connection**: it opens an outbound gRPC connection to the proxy.
+3. **Registration**: it registers itself and its configured paths. A path refused because a live agent holds it is
+   retried while the agent stays connected, first after `agent.internal.rejectedPathRetrySecs` for a static path, or
+   `agent.discovery.reconcileIntervalSecs` for a discovered one, and then on a backoff that doubles up to
+   `agent.internal.rejectedPathRetryMaxSecs`.
+4. **Operation**: it serves the proxy's scrape requests and sends heartbeats.
+5. **Reconnection**: when its connection drops, it reconnects by itself, trying at most once every
+   `agent.internal.reconnectPauseSecs` (3 seconds by default).
+6. **Shutdown**: it closes its connections and releases what it holds.
 
 ## Stale Agent Cleanup
 

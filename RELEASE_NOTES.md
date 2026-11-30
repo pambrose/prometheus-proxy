@@ -350,6 +350,17 @@ the agent's own gRPC connection, so an agent behind a firewall needs no port ope
 - **The demo tours repeat less.** The basics and Ktor demos walk through the agent's dashboard in full, and the other
   demos' tours point to them rather than repeat it. The Ktor tour runs one rush in its Grafana part, in place of two
   parts about the coffee shop, and is down to seven parts.
+- **The docs say who sees an agent on a shared proxy's screens page.** With `proxy.dashboard.agentScreens` on, every
+  agent that allows it, the default, shows its paths, target URLs, scrapes, and activity to whoever can read
+  `/screens`. The Screens Page, Agent Dashboard, Security, Spring Boot Starter, and Ktor Plugin pages now say so, and
+  how an agent opts out with `showOnProxy = false`.
+- **The Dashboard page is three pages.** Proxy Dashboard covers the four layouts, The Screens Page covers `/screens` and
+  agents shown through the proxy, and Exposing the Proxy Dashboard covers the port, reverse proxies, an HA pair, and
+  limits. Links to the old sections still land on the Proxy Dashboard page, which points to their new home.
+- **Onboarding a team is a page of its own**, with a check before the shared proxy's restart, what to do if it doesn't
+  come back, a Helm path, and ways to confirm the team's agents are in without the dashboard.
+- **The docs read better on a phone.** Reference tables, such as the configuration pages' settings and the CLI
+  Reference's options, stack each row instead of scrolling sideways.
 
 ## 4.7.0
 

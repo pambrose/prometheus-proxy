@@ -167,17 +167,17 @@ agent {
 ; --8<-- [end:consolidated-mode]
 
 ; --8<-- [start:log-level-config]
-# Set log level in config file:
+// Set log level in config file:
 proxy.logLevel = "debug"
 agent.logLevel = "debug"
 
-# Or via CLI:
-# java -jar prometheus-proxy.jar --log_level debug
-# java -jar prometheus-agent.jar --log_level debug
+// Or via CLI:
+// java -jar prometheus-proxy.jar --log_level debug
+// java -jar prometheus-agent.jar --log_level debug
 
-# Or via environment variable:
-# PROXY_LOG_LEVEL=debug
-# AGENT_LOG_LEVEL=debug
+// Or via environment variable:
+// PROXY_LOG_LEVEL=debug
+// AGENT_LOG_LEVEL=debug
 
-# Available levels: trace, debug, info, warn, error, off
+// Available levels: trace, debug, info, warn, error, off
 ; --8<-- [end:log-level-config]

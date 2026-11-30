@@ -155,47 +155,8 @@ legacy token and a `proxy.auth` identity cannot take over each other's live path
 
 ### Onboarding a Team
 
-When several teams share one proxy, each team, meaning a group that runs its own agents, gets an identity of its own:
-a name, a token, and the path patterns its agents may register. Adding a team takes a proxy restart, so plan it as a
-change to shared infrastructure.
-
-1. **Choose the team's path prefix and make its token.** Agree on a prefix every path of the team's will start with,
-   such as `team_b_`, and generate a token:
-
-    ```bash
-    openssl rand -hex 32
-    ```
-
-2. **Add the identity to the proxy's config**, with its token read from a variable, and set the variable in the
-   proxy's environment (in Kubernetes, from a Secret):
-
-    ```hocon
-    proxy.auth = [
-      // ...the identities already there
-      {
-        name = team-b
-        token = ${TEAM_B_TOKEN}
-        paths = ["team_b_*"]
-      }
-    ]
-    ```
-
-3. **Restart the proxy.** Identities are read only at startup. Every team's agents lose their connection, reconnect
-   on their own within seconds of the proxy being back (each tries every `agent.internal.reconnectPauseSecs`, 3 seconds
-   by default), and register their paths again; a scrape that lands in between fails. Once it's up, the
-   [dashboard](../web-dashboard.md)'s **Settings** layout lists `team-b` and its patterns under Agent
-   authentication.
-
-4. **Give the team its token.** Its agents present it as `AGENT_TOKEN` (or `--agent_token`, or `agent.agentToken`),
-   and name their paths with the prefix, as `team_b_orders`.
-
-5. **Confirm the team's agents are in.** The dashboard's **Agents** layout shows each with `team-b` as its identity,
-   and the **Paths** layout, searched with `?q=team-b`, shows the paths they registered. A path outside the team's
-   patterns appears in **Activity** as `rejected`, with the reason, and on the team's
-   [agent dashboard](../agent-dashboard.md), where it's on, as refused.
-
-To take a team's access away, remove its identity and restart the proxy: from then on, its agents are refused with
-`UNAUTHENTICATED`.
+Adding a team's identity restarts the shared proxy; [Onboarding a Team](../onboarding.md) walks through it, with a
+check before the restart and the way back if the proxy doesn't start.
 
 ### Migrating from a Shared Token
 
@@ -219,7 +180,8 @@ it still has allow-all access — the per-agent entries constrain only the agent
 !!! note "Current limits"
 
     Identities are read at startup, so adding or revoking one requires a **proxy restart**, which
-    reconnects every agent (see [Onboarding a team](#onboarding-a-team)) — there is no hot reload. Identity derives from the presented token, not from an mTLS client certificate, and
+    reconnects every agent (see [Onboarding a Team](../onboarding.md)) — there is no hot reload. Identity derives
+    from the presented token, not from an mTLS client certificate, and
     tokens come from the proxy's config, written there or substituted from environment variables as
     described above. Compare tokens' operational weight against [mutual TLS](tls.md) when choosing a
     posture; the two can be combined.
@@ -257,6 +219,36 @@ heartbeats, and calls count only as its own, and behind a reverse proxy, one ide
     that includes every agent on the legacy `proxy.agentToken`, which is a single allow-all identity.
     Behind a reverse proxy, give each agent its own `proxy.auth` token. With the transport filter
     enabled, calls are bound by connection and this limit does not apply.
+
+## The Dashboard on a Shared Proxy
+
+Identities keep each team to its own paths, but the proxy's [dashboard](../web-dashboard.md) has one login, which isn't
+scoped to a team. Whoever signs in sees every team's agents, with their identities, addresses, and host names; every
+path, with its target URL (its credentials masked) and its recent scrapes; what the proxy refused; and the proxy's
+settings. With [Scrape now](../web-dashboard.md#scrape-now) on, they can also scrape any path.
+
+With `proxy.dashboard.agentScreens` on (it's off by default), the same login opens each connected agent's own
+[dashboard](../agent-dashboard.md) on the [screens page](../screens-page.md#agent-screens), through the agent's
+connection. It shows what the proxy's dashboard doesn't: every path the agent has, those the proxy refused included,
+with their target URLs; its proxy endpoints; its settings (never a token or password); its activity; and, while both
+the agent's and the proxy's `scrapeNowEnabled` are on, its own Scrape now, which fetches a target from inside the
+agent's network whether or not the proxy has its path. The agent's own dashboard password doesn't guard that page, and
+every agent shows there by default, embedded ones included, whether or not its own dashboard is on.
+
+To keep it to the people who may read every team's agents:
+
+- **Set the dashboard's login**, with `DASHBOARD_PASSWORD` or `proxy.dashboard.password`, before turning
+  `agentScreens` on. The proxy logs a warning at startup when it's on without one.
+- **Keep the port private.** Bind it to an address only operators reach with `proxy.dashboard.host`, and put TLS in
+  front of it ([Exposing the Proxy Dashboard](../dashboard-exposure.md#exposure)).
+- **Leave `agentScreens` off** where more people can sign in than may read every agent. The **Settings** layout shows
+  whether it's on, as Agent screens. `proxy.dashboard.scrapeNowEnabled = false` turns off Scrape now, the proxy's and
+  the agents' through it.
+- **Keep an agent off the proxy** with `agent.dashboard.showOnProxy = false`, in its config file, or as
+  `-Dagent.dashboard.showOnProxy=false` on its command line, since it has no flag or environment variable of its own.
+  An embedded agent calls `setting("dashboard.showOnProxy", false)`, or sets the Ktor plugin's or the Spring Boot
+  starter's `settings.dashboard.showOnProxy` to `false`. The agent's dashboard is then off every proxy's screens page,
+  and its paths and scrapes don't change. The agent's own **Settings** view shows the choice as Show on proxy.
 
 ## Credentials in URLs
 

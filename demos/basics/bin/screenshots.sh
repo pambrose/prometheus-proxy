@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Retakes the screenshots on the website's Basics Demo page (website/prometheus-proxy/docs/basics-demo.md), and the
-# login page's, the screens page's, and the Agents, Paths, Activity, and Settings views' on its Dashboard page
-# (web-dashboard.md), from the running demo: it plays the page's scenarios, captures them in headless Chrome at three
-# times the pixel density in both themes, each a whole window, and writes lossless WebP to
-# website/prometheus-proxy/docs/images/demo/: <name>.webp in the dark theme and <name>-light.webp in the light one,
-# which the page shows by the reader's theme. It puts the demo back to normal when it finishes, or when it fails.
+# login page's and the Agents, Paths, Activity, and Settings views' on its Proxy Dashboard page (web-dashboard.md), and
+# the screens page's on the Screens Page (screens-page.md), from the running demo: it plays the page's scenarios,
+# captures them in headless Chrome at three times the pixel density in both themes, each a whole window, and writes
+# lossless WebP to website/prometheus-proxy/docs/images/demo/: <name>.webp in the dark theme and <name>-light.webp in
+# the light one, which the page shows by the reader's theme. It puts the demo back to normal when it finishes, or when
+# it fails.
 #
 # The demo page's shots are of the proxy's screens page, where the tour has the reader work, each opened on the screen
-# and view its scene shows: the proxy's dashboard, agent-rogue's, or Grafana. The Dashboard page documents the
+# and view its scene shows: the proxy's dashboard, agent-rogue's, or Grafana. The Proxy Dashboard page documents the
 # dashboard itself, for a proxy with no screens too, so its four views are the dashboard alone, as layout-<view>, taken
 # beside the screens page's shot of the same view. The login page is the dashboard's on both, as /screens sends the
 # reader there before it shows anything.
@@ -196,8 +197,8 @@ wait_until "agent-east's scrapes" has_scrapes "$DASHBOARD_URL/agents/$east" 12
 step "The Agents, Paths, and Settings views"
 shoot_dashboard agents "proxy/agents/$east"
 shoot_dashboard paths proxy/paths
-# The Dashboard page's layouts of the same views, the dashboard alone: the Paths table in the wide window, since at
-# WIDTH it scrolls and its right edge is cut off.
+# The Proxy Dashboard page's layouts of the same views, the dashboard alone: the Paths table in the wide window, since
+# at WIDTH it scrolls and its right edge is cut off.
 shoot layout-agents "$DASHBOARD_URL/agents/$east"
 shoot_wide layout-paths "$DASHBOARD_URL/paths"
 shoot layout-settings "$DASHBOARD_URL/settings"

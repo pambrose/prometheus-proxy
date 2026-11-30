@@ -87,10 +87,10 @@ make down    # stops it and removes its containers and network
 The first `make up` pulls the images and builds the roastery, which takes a few minutes. After that it starts in under
 a minute.
 
-Then open the proxy's [screens page](web-dashboard.md#screens), <http://localhost:8494/>, one browser tab that holds
+Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8494/>, one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, the roastery's status page, Prometheus, and
 the agent's dashboard, which the proxy shows through the agent's connection
-([agent screens](web-dashboard.md#agent-screens)). `make open` opens it, and the tour's links open in it.
+([agent screens](screens-page.md#agent-screens)). `make open` opens it, and the tour's links open in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -156,7 +156,12 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 | 4. [The proxy goes away, and the roastery stays healthy](#the-agents-dashboard) | With the proxy gone, Actuator reports the agent UNKNOWN and the app UP | A proxy outage never takes the app out of service |
 | 5. [A graceful shutdown takes the agent down first](#a-graceful-shutdown) | On SIGTERM, the agent stops before Tomcat's graceful shutdown begins | No scrape lands on a half-stopped app during a deploy |
 
-## Spring Boot's Versions of the Agent's Libraries
+## Scenarios
+
+The scenarios are the tour's parts 3 to 5, in order; [Where the Agent Is Configured](#where-the-agent-is-configured),
+above, covers parts 1 and 2. `./demo.sh proxy-start` and `start-app` undo the last two.
+
+### Spring Boot's Versions of the Agent's Libraries
 
 Spring Boot's dependency management, which an app takes from `spring-boot-starter-parent`, sets the version of every
 library it knows, whatever version a dependency asks for. Some of the agent's libraries are among them, and the
@@ -171,10 +176,11 @@ there. Were one to break it, the app's pom sets that library to the agent's vers
 it by, such as `prometheus-client.version`, `grpc-java.version`, or `netty.version`, which Spring Boot's
 [Version Properties](https://docs.spring.io/spring-boot/appendix/dependency-versions/properties.html) lists for every
 library it manages. An app on Spring Boot 4.0 or 4.1 sets two of them, as
-[Adding the Dependency](spring-boot-starter.md#adding-the-dependency) on the starter's page says. netty-tcnative has none, since Netty's BOM sets it: the pom would pin `netty-tcnative-classes` and
-`netty-tcnative-boringssl-static`, with each native's classifier, in its own `dependencyManagement`.
+[Adding the Dependency](spring-boot-starter.md#adding-the-dependency) on the starter's page says. netty-tcnative has
+none, since Netty's BOM sets it: the pom would pin `netty-tcnative-classes` and `netty-tcnative-boringssl-static`, with
+each native's classifier, in its own `dependencyManagement`.
 
-## The Agent's Dashboard
+### The Agent's Dashboard
 
 The agent has a [dashboard](agent-dashboard.md) of its own, from inside the roastery, which the screens page shows
 through the proxy, in a tab named after the agent: <http://localhost:8494/screens#roastery-1-0>
@@ -204,7 +210,7 @@ connecting to the proxy. `./demo.sh health` then shows the agent's component UNK
 health UP, so a platform that checks it keeps the roastery in service. `./demo.sh proxy-start` brings the proxy back:
 the agent connects within a few seconds and registers its path again, and its component is UP again.
 
-## A Graceful Shutdown
+### A Graceful Shutdown
 
 `./demo.sh stop-app` stops the roastery with SIGTERM, as a platform does on a deploy or a scale-down. The agent, in the
 last lifecycle phase, stops first: it disconnects from the proxy, which drops the roastery's path and stops sending

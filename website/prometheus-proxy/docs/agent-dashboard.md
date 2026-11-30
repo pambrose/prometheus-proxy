@@ -23,24 +23,32 @@ The agent's own dashboard shows those. It runs on the agent, on a port of its ow
 - **What happened?** The agent's connection made, lost, and failed over, its paths registered and refused, and its
   discovery file failing, in the order they happened.
 
-!!! warning "Off by default, and open until you set a password"
+!!! warning "Shown on proxies by default, and open until you set a password"
 
-    Like the proxy's, the agent's dashboard has **no TLS**, and **no authentication until you set a password**
-    (`agent.dashboard.password`, or `DASHBOARD_PASSWORD`). It shows the agent's paths, target URLs (their passwords
-    masked), proxy endpoints, and settings (never a token or password), so treat its port as internal.
+    Its own port is off by default, but the dashboard isn't hidden: a proxy with `proxy.dashboard.agentScreens` on
+    shows it on its [screens page](screens-page.md#agent-screens) to everyone who can sign in to that proxy's
+    dashboard, unless `agent.dashboard.showOnProxy` is `false`
+    ([Showing It on the Proxy's Screens Page](#showing-it-on-the-proxy)). There the proxy's login guards it, not the
+    agent's.
 
-    It listens on all interfaces by default, and without a login the agent logs a warning at startup when it does. Set
-    `agent.dashboard.host` (or `--dashboard_host`) to `127.0.0.1` to keep it on the agent's host.
+    On its own port, like the proxy's, the agent's dashboard has **no TLS**, and **no authentication until you set a
+    password** (`agent.dashboard.password`, or `DASHBOARD_PASSWORD`). It listens on all interfaces by default, and
+    without a login the agent logs a warning at startup when it does. Set `agent.dashboard.host` (or
+    `--dashboard_host`) to `127.0.0.1` to keep it on the agent's host.
+
+    Either way, it shows the agent's paths, target URLs (their passwords masked), proxy endpoints, and settings (never a
+    token or password), so treat it as internal.
 
 !!! tip "See it running"
 
-    Five demos turn it on. The
+    Every demo's screens page shows its agents' dashboards through the proxy. The
     [Basics Demo](basics-demo.md#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy) shows a refused path
     and a lost proxy, and Scrape now, and the [Network Demo](network-demo.md#what-this-demo-shows) the proxies an
     agent fails over between. The
-    [Kubernetes Demo](kubernetes-demo.md#the-agents-own-dashboard-reached-with-kubectl-port-forward) reaches it with
-    `kubectl port-forward`, and the [Ktor Demo](ktor-demo.md#the-agents-own-dashboard) and the
-    [Spring Boot Demo](spring-boot-demo.md#the-agents-dashboard) serve it from inside an app.
+    [Kubernetes Demo](kubernetes-demo.md#the-agents-own-dashboard-reached-with-kubectl-port-forward) shows it from a
+    cluster that exposes nothing, through the connection the agent opened, and on the agent's own port through
+    `kubectl port-forward`; the [Ktor Demo](ktor-demo.md#the-agents-own-dashboard) and the
+    [Spring Boot Demo](spring-boot-demo.md#the-agents-dashboard) serve it from inside an app as well.
 
 ## Enabling It
 
@@ -102,16 +110,20 @@ Then open `http://<agent-host>:8095/dashboard`.
 The flags and the environment variables have the same names as the proxy's, and each process reads them for its own
 dashboard, as with the admin and metrics settings. The other settings, `maxSessions`, `allowedOrigins`,
 `allowedHosts`, `trustedProxies`, and `framingEnabled`, work as the proxy's do; see
-[Exposure](web-dashboard.md#exposure).
+[Exposure](dashboard-exposure.md#exposure).
 
-## Showing It on the Proxy
+## Showing It on the Proxy's Screens Page { #showing-it-on-the-proxy }
 
 A proxy with `proxy.dashboard.agentScreens` on can show this dashboard on its
-[screens page](web-dashboard.md#agent-screens) through the agent's connection, with no port opened on the agent.
+[screens page](screens-page.md#agent-screens) through the agent's connection, with no port opened on the agent.
 `agent.dashboard.showOnProxy` allows it, and is `true` by default; it's independent of `agent.dashboard.enabled`, so an
-agent with its own dashboard off still shows on the proxy. Set `showOnProxy = false` to keep it off every proxy: an
+agent with its own dashboard off still shows on the proxy. Set `showOnProxy = false` to keep it off every proxy: in the
+agent's config file, or as `-Dagent.dashboard.showOnProxy=false`, since it has no flag or environment variable; an
 embedded agent's is `setting("dashboard.showOnProxy", false)`, or the Spring Boot starter's or the Ktor plugin's
-`settings.dashboard.showOnProxy`.
+`settings.dashboard.showOnProxy`. The Settings view shows it as Show on proxy.
+
+On the proxy, the page is behind the proxy's dashboard login, not the agent's, and everyone who can sign in there sees
+every agent that shows; see [The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy).
 
 An agent that shows on a proxy keeps its activity feed from startup, within `activityLogSize`, though its own dashboard
 is off, and its per-path scrape history, within `pathHistorySize`, only with the dashboard on or once a proxy asks for
@@ -136,7 +148,15 @@ dots, oldest on the left, green for a success and red for a failure, and the sha
 proxy hasn't scraped says so: Prometheus isn't asking for it.
 
 Select a path to see its URL, its labels, and, while it isn't registered, the proxy's reason, when it was refused, and
-when the agent tries it again. A path another agent took over, without consolidated mode, as a redeploy's new version
+when the agent tries it again.
+
+<figure markdown="span">
+  ![agent-rogue's dashboard on the screens page, its Paths view with two paths: /contractor_metrics, registered and answering 200, and /payments_metrics, refused and selected, under Refused by the proxy the reason "Agent identity 'contractor' is not authorized to register path /payments_metrics" and Next try "not until the agent reconnects"](images/demo/agent.webp#only-dark){ loading=lazy }
+  ![agent-rogue's dashboard on the screens page, its Paths view with two paths: /contractor_metrics, registered and answering 200, and /payments_metrics, refused and selected, under Refused by the proxy the reason "Agent identity 'contractor' is not authorized to register path /payments_metrics" and Next try "not until the agent reconnects"](images/demo/agent-light.webp#only-light){ loading=lazy }
+  <figcaption>The Basics Demo's agent-rogue, shown through the proxy's screens page: a path its identity may not register, refused, with the proxy's reason</figcaption>
+</figure>
+
+A path another agent took over, without consolidated mode, as a redeploy's new version
 or a copy of the agent deployed by mistake does, says so, and names that agent: the agent waits while the other serves
 the path, and takes it back as soon as no agent does, without reconnecting. A path with a [metric filter](configuration/agent.md#metric-filtering) shows the
 filter's rules, how many lines and bytes it has dropped from Prometheus's scrapes, and whether it has ever let a scrape
@@ -148,8 +168,8 @@ sent it, its size after the filter when the filter dropped anything, and whether
 in chunks. A failed scrape shows the agent's reason, such as a refused connection or its own timeout. A scrape the
 proxy's dashboard asked for, with its own Scrape now, is marked `from the proxy's dashboard`.
 
-The agent keeps these only while its dashboard is on, and only for scrapes the proxy asked for; it starts empty when
-the agent does.
+The agent keeps these while its dashboard is on, or from the time a proxy that shows it accepts its connection, and
+only for scrapes the proxy asked for; it starts empty when the agent does.
 
 ## Scrape Now
 
@@ -223,7 +243,7 @@ Every setting the agent resolved from its flags, environment variables, config, 
 | Scraping | the scrape timeout and retries, chunking and gzip thresholds, the largest scrape, HTTP client limits and cache, and how targets' certificates are checked |
 | Paths | how many paths are configured and filtered, how a refused path is retried, the backlog threshold, and discovery |
 | TLS | plaintext, TLS, or mutual TLS, where each certificate and key comes from, and the override authority |
-| Dashboard | where it listens, its login's username, its limits, and what it keeps |
+| Dashboard | where it listens, its login's username, its limits, what it keeps, and whether a proxy may show it |
 | Admin, Metrics, Tracing, Logging | each service's port and paths, the JVM metrics turned on, Zipkin, and the log level |
 
 No secret reaches the page: the agent's token, the trust store's password, the dashboard's password, and TLS material
