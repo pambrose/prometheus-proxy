@@ -11,7 +11,9 @@
 # and view its scene shows: the proxy's dashboard, agent-rogue's, or Grafana. The Proxy Dashboard page documents the
 # dashboard itself, for a proxy with no screens too, so its four views are the dashboard alone, as layout-<view>, taken
 # beside the screens page's shot of the same view. The login page is the dashboard's on both, as /screens sends the
-# reader there before it shows anything.
+# reader there before it shows anything. The Agent Dashboard page's Connection, Activity, and Settings views are
+# agent-east's direct dashboard alone, as agent-<view>, the first two with the proxy stopped, as a reader of the demo
+# page sees them in its lost proxy scenario, since no relayed dashboard shows an agent that can't reach its proxy.
 #
 # Where a page's text reads only some of a shot's rows and columns, the page shows an excerpt of them, cut from the shot
 # (excerpt_shot, crop_shot, and stack_shot in bin/screenshots-lib.sh) narrow enough that a phone's column shows its text
@@ -51,9 +53,11 @@ PROMETHEUS_URL="http://localhost:${DEMO_PROMETHEUS_PORT:-9090}"
 # value leaves the wait in.
 SKIP_UPTIME_WAIT="${SKIP_UPTIME_WAIT:-}"
 
-# Undoes every scenario, whatever state a failure left the demo in. login-off leaves a proxy whose login is already off
-# as it is, since Compose recreates a container only for a changed environment.
+# Undoes every scenario, whatever state a failure left the demo in. proxy-up starts a proxy proxy-down stopped, and
+# leaves a running one as it is. login-off leaves a proxy whose login is already off as it is, since Compose recreates
+# a container only for a changed environment.
 restore() {
+  "$DEMO" proxy-up >/dev/null 2>&1 || true
   "$DEMO" login-off >/dev/null 2>&1 || true
   "$DEMO" agent-thaw >/dev/null 2>&1 || true
   "$DEMO" undiscover >/dev/null 2>&1 || true
@@ -83,6 +87,15 @@ rogue_payments_refused() { [[ "$(rogue_path_state payments_metrics)" == refused 
 
 # Whether agent-west-2 is connected, as once it reconnects after a thaw.
 west2_connected() { [[ -n "$(agent_id agent-west-2)" ]]; }
+
+# Whether agent-east is connected, as once it reconnects after proxy-up.
+east_connected() { [[ -n "$(agent_id agent-east)" ]]; }
+
+# Whether agent-east's direct dashboard shows its connection failing, as once it has tried the stopped proxy, and its
+# Activity view the failed connect, which it lists once, on the first failure: the status bar's state, on every view,
+# and the event's name.
+east_failing() { page_has "$EAST_DASHBOARD_URL/connection" '>failing · '; }
+east_connect_failed() { page_has "$EAST_DASHBOARD_URL/activity" '>connect failed<'; }
 
 # Whether agent-east is listed with no paths, as once its copy has taken them.
 east_has_no_paths() { [[ "$(attr data-path-count "$(agent_row agent-east)")" == 0 ]]; }
@@ -308,6 +321,19 @@ shoot_relayed agent-rogue shoot_dashboard agent agent-rogue/paths/payments_metri
 crop_shot agent agent-paths 783x461+33+620
 run_demo rogue-agent-stop
 
+# After every other scene of the proxy's dashboard, since stopping the proxy starts its histories over, and before the
+# login's, which restarts it anyway. agent-east's Activity view then holds what the scenes before did to it: the
+# proxy recreated, its paths taken over by its copy and taken back, and the services discovered.
+step "agent-east's direct dashboard, with its proxy and without it"
+shoot agent-settings "$EAST_DASHBOARD_URL/settings"
+run_demo proxy-down
+wait_until "agent-east's connection to fail" east_failing
+wait_until "agent-east's Activity view to list the failed connect" east_connect_failed
+shoot agent-connection "$EAST_DASHBOARD_URL/connection"
+shoot agent-activity "$EAST_DASHBOARD_URL/activity"
+run_demo proxy-up
+wait_until "agent-east to reconnect" east_connected
+
 # Last, since turning the login on and off restarts the proxy, which starts the dashboard's histories over. The login
 # page needs no session, and loads nothing, so it's captured as any other page is.
 step "The dashboard's login page"
@@ -317,5 +343,6 @@ run_demo login-off
 
 write_webp agents paths paths-rows layout-agents layout-paths layout-paths-top layout-paths-rows layout-settings \
   outage outage-rows grafana grafana-rows screens duplicate duplicate-agents discovered discovered-rows evicting \
-  evicting-rows evicted evicted-rows activity activity-rows layout-activity agent agent-paths login
+  evicting-rows evicted evicted-rows activity activity-rows layout-activity agent agent-paths agent-settings \
+  agent-connection agent-activity login
 step "Done; the demo is back to normal"
