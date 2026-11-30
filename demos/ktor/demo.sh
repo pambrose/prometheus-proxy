@@ -107,7 +107,7 @@ print_urls() {
   echo
   wrap "" "" "Demo overview: ${PAGE_URL}#what-this-demo-shows"
   echo
-  echo "Start the demo with: $MAKE_NAME tour, or $0 tour"
+  echo "To take the guided tour, run $MAKE_NAME tour, or $0 tour."
 }
 
 # POSTs to the coffee shop's own knobs, on its published port, and prints its answer: shop <path>. When the shop
@@ -314,13 +314,13 @@ cmd_status() {
 # The tour's parts, which cmd_tour shows one at a time with bin/demo-lib.sh's part, instruct, and step: each part's
 # title, after about how many minutes it takes to show.
 TOUR_PARTS=(
-  "2 An app with the agent embedded, and no port open for Prometheus"
-  "3 The agent's own dashboard, served from inside the app"
-  "4 The coffee shop's metrics in Grafana, and an alert"
-  "4 A deploy hands the path to the new version"
-  "2 The agent's admin endpoints, for debugging it"
-  "3 The proxy goes away, and the shop keeps serving"
-  "2 The secrets come from the environment"
+  "2 An app with the agent embedded, and no port open for Prometheus #the-app-and-its-agent"
+  "3 The agent's own dashboard, served from inside the app #the-agents-own-dashboard"
+  "4 The coffee shop's metrics in Grafana, and an alert #the-coffee-shop-in-grafana"
+  "4 A deploy hands the path to the new version #a-deploy"
+  "2 The agent's admin endpoints, for debugging it #debugging-the-agent"
+  "3 The proxy goes away, and the shop keeps serving #the-proxy-goes-away"
+  "2 The secrets come from the environment #secrets-from-the-environment"
 )
 
 cmd_tour() {
@@ -331,7 +331,7 @@ cmd_tour() {
   if part 1 "An app on a platform such as ECS, Cloud Run, or Azure Container Apps can't be scraped by a Prometheus" \
     "outside the platform without opening its metrics to the internet. Here the agent runs inside the app instead," \
     "and connects out to the proxy."; then
-    instruct "What runs in this demo, as the diagram at the top of its page draws it: ${PAGE_URL}" \
+    instruct "Look at the diagram at the top of the demo's page, which draws what runs in this demo: ${PAGE_URL}" \
       "The coffee shop is a Ktor app, with built-in customers who order over HTTP on their own. The" \
       "prometheus-proxy agent runs inside it, started from the app's own code: one container, one JVM. Outside it" \
       "are the proxy," \
@@ -384,7 +384,7 @@ cmd_tour() {
       "It lists what the agent did, newest first: registered, the two paths on one line, above connected, to" \
       "proxy:50051, from when the app started. If the agent tried before the proxy was listening, a connect failed" \
       "sits below them. The search box and Problems only narrow the list."
-    instruct "Serve it on a port of its own too, from the environment or in code." \
+    instruct "Open the same dashboard on a port of its own, which the agent serves too: $AGENT_DASHBOARD_URL" \
       "The screens page's tab needs nothing from the app: the proxy turns agent screens on (agentScreens in" \
       "config/proxy.conf), and an agent shows its dashboard there unless setting(\"dashboard.showOnProxy\", false)," \
       "in the plugin's agent { }, says not to. The coffee shop's environment also sets DASHBOARD_ENABLED=true for" \
@@ -392,7 +392,8 @@ cmd_tour() {
       "itself, so it serves the dashboard on that port, which part 6 reads while the proxy is down; turning it off," \
       "or on again, takes a restart and no new build. In code, dashboard(port = 8395) in the plugin's agent { } does" \
       "the same, though the environment overrides it. It has no login unless DASHBOARD_PASSWORD sets one, so the demo" \
-      "publishes it on 127.0.0.1, and on a platform its port would stay on the internal network."
+      "publishes it on 127.0.0.1, and on a platform its port would stay on the internal network. The Agent Dashboard" \
+      "page shows each way to turn it on: https://prometheus-proxy.com/agent-dashboard/#enabling-it"
   fi
 
   if part 3 "Prometheus scrapes the proxy at the paths the agent registered, and Grafana shows what it" \
@@ -407,7 +408,8 @@ cmd_tour() {
       "These are Ktor's HTTP latency and the JVM's heap, from Micrometer, as any Ktor app has, and how long each" \
       "scrape through the proxy took. Nothing in the app had to change for Prometheus to get them. The 'Prometheus" \
       "Agents' link at the top opens the dashboard the project ships for its agents, which shows the embedded agent" \
-      "like any other, so it needs no tooling of its own."
+      "like any other, so it needs no tooling of its own. Debugging an Embedded Agent shows how to give your own" \
+      "app's agent the same: https://prometheus-proxy.com/embedded-debugging/#on-the-agents-dashboard"
     step "Start a rush, which triples the orders, and watch the queue on the coffee shop's status page and in" \
       "Grafana. Open the two side by side before you press Enter: ${SCREENS_URL}#coffee-shop+grafana" -- rush
     instruct "Once CoffeeQueueBacklog has fired, find the rest of the shop's story in the Scenario Reference:" \
@@ -442,9 +444,11 @@ cmd_tour() {
     instruct "Open the agent's /debug page: ${SCREENS_URL}#debug" \
       "It's there because the coffee shop's environment sets DEBUG_ENABLED=true, beside ADMIN_ENABLED=true. The next" \
       "part comes back to it, with the proxy down, at its own address. As with the dashboard, the environment" \
-      "turns them off once the agent works, or on again later, with a restart and no new build; ADMIN_PORT moves" \
-      "them from 8093. In code, setting(\"admin.enabled\", true) and setting(\"admin.debugEnabled\", true) do the" \
-      "same, though the environment overrides them."
+      "turns the admin endpoints off once the agent works, or on again later, with a restart and no new build;" \
+      "ADMIN_PORT moves them from 8093. In code, setting(\"admin.enabled\", true) and" \
+      "setting(\"admin.debugEnabled\", true) do the same, though the environment overrides them. Debugging an" \
+      "Embedded Agent shows how to turn them on in your own app:" \
+      "https://prometheus-proxy.com/embedded-debugging/#admin-and-debug-endpoints"
   fi
 
   if part 6 "A health check that restarted the app whenever the proxy was down would turn a proxy outage into an" \
@@ -459,11 +463,14 @@ cmd_tour() {
       "keeps the shop in service. On the agent's /debug page, the AgentId is empty: the agent has lost its" \
       "connection, and has no ID until the proxy gives it one again. ProxyHost is the proxy it keeps trying:" \
       "$AGENT_ADMIN_URL/debug"
-    instruct "See how an agent's dashboard reads a lost proxy in the basics demo's part 9." \
-      "The Connection view the output above points to, and the Activity view once the proxy is back, read the" \
-      "outage as any agent's do. The basics demo's part 9 walks through both:" \
+    instruct "Open the agent's dashboard on its own port, at its Connection view: $AGENT_DASHBOARD_URL/connection" \
+      "It reads failing, with the error from the agent's last try to reach proxy:50051, and its Paths view has both" \
+      "paths pending. The agent serves this page itself, so it answers while the proxy is down, where its tab on the" \
+      "screens page, which comes through the proxy, can't. Once the proxy is back, its Activity view tells the outage" \
+      "in order, as any agent's does. The basics demo's part 9 walks through both views:" \
       "https://prometheus-proxy.com/basics-demo/#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy"
-    step "Once CoffeeShopDown has fired, start the proxy again." -- proxy-start
+    step "Once CoffeeShopDown has fired, start the proxy again. Prometheus's alerts page shows the alert:" \
+      "$PROMETHEUS_URL/alerts" -- proxy-start
   fi
 
   if part 7 "The coffee shop and the proxy hold a token and TLS certificates, and neither reads them from a" \
@@ -553,8 +560,8 @@ main() {
     how_it_works "This asks the coffee shop, through POST /admin/baristas?count=$count, to have $count baristas brew" \
       "the queue's orders at once. One sent home finishes the drink in hand first."
     watch_for
-    point "'Baristas' reads $count, and with enough of them the queue drains, and 'Drinks served / sec' rises to meet" \
-      "the orders."
+    point "'Baristas' reads $count, and with enough of them the queue drains, and 'Drinks served / sec, by drink'" \
+      "rises to meet the orders."
     follow_up "To end the rush and send the extra baristas home, run" "$0 calm"
     ;;
   calm)

@@ -63,6 +63,10 @@ graph TB
 On macOS or Linux, the demo needs [Docker](https://docs.docker.com/get-started/get-docker/) with Compose v2, `git`, GNU
 `make`, and `curl`, as the [Demos](demos/index.md) page says.
 
+`make up` runs the latest release's proxy and agent images, from Docker Hub, and agent-legacy's 4.6.0 agent. Until a
+release with everything the demo shows is on Docker Hub, it builds the proxy and agent-current's agent from the checkout
+instead, which needs a JDK 17 or later, as `make up-local` always does.
+
 Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
 its targets:
 
@@ -70,7 +74,7 @@ its targets:
 git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/nginx
 make up      # pulls the images, starts everything, prints the screens page's URL
-make tour    # walks through every scenario below, pausing before each step
+make tour    # walks through the guided tour, pausing before each step
 make down    # stops it and removes its containers and network
 ```
 
@@ -150,8 +154,8 @@ agent has a token of its own.
 ```
 
 An agent connects with three calls, `connectAgentWithTransportFilterDisabled`, `registerAgent`, and `registerPath` for
-each path, and then keeps its streams open, four for an agent of this release and three for one of 4.6.0, which nginx
-logs only when they end.
+each path, and then keeps its streams open, which nginx logs only when they end: six for an agent of this release, two
+of them for its dashboard on the screens page, and three for one of 4.6.0.
 
 nginx counts all an agent sends on a stream as one request body, and stops a body at `client_max_body_size`, 1 MB by
 default. A stream of results stays open while the agent is connected, so behind nginx's default, every agent is cut off
@@ -190,7 +194,7 @@ the proxy's Activity view beside that graph: <http://localhost:8594/screens#prox
 
 agent-legacy is cut off once more, by the worker it's on, which keeps the old timeouts, then reconnects to a new worker
 under the day-long ones and stays connected. For an agent or a proxy from 4.6.0 or earlier, raising both timeouts is
-the fix short of upgrading both.
+the fix short of [upgrading both](upgrading.md#versions-that-work-together).
 
 ### A Shorter Timeout, and a Reload { #a-shorter-stream-timeout-and-a-reload-that-doesnt-reach-connected-agents }
 
@@ -295,7 +299,7 @@ from, not from nginx's, so each user behind nginx has a limit on wrong logins of
 | `demo.sh dashboard-upgrade` | The same, passing the WebSocket handshake's headers | `nginx/dashboard-upgrade.conf`: HTTP/1.1, `Upgrade`, and `Connection` |
 | `demo.sh dashboard-host` | The same, passing the browser's `Host` and address too | `nginx/dashboard-host.conf`: `proxy_set_header Host $http_host`, and `X-Forwarded-For`, which the proxy trusts from nginx |
 | `demo.sh reset` | nginx and the proxy as `make up` starts them | nginx started if it had stopped, the stock configs, no `worker_shutdown_timeout`, a restart of nginx if anything differed, and the default keepalive |
-| `make tour [PART=n]` | Walks through every scenario, from part 1 or the one given, pausing before each step |  |
+| `make tour [PART=n]` | Walks through the guided tour, from part 1 or the one given, pausing before each step | First runs `reset`, so a part starts from the demo as `make up` starts it |
 | `make status` | The containers, nginx's configs in use, its old workers, the proxy's keepalive, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
 | `make open` | Opens the proxy's screens page, which holds the proxy's dashboard, directly and through nginx, agent-current's, and Prometheus, in the browser |  |

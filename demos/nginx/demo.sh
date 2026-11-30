@@ -106,7 +106,7 @@ print_urls() {
   echo
   wrap "" "" "Demo overview: ${PAGE_URL}#what-this-demo-shows"
   echo
-  echo "Start the demo with: $MAKE_NAME tour, or $0 tour"
+  echo "To take the guided tour, run $MAKE_NAME tour, or $0 tour."
 }
 
 # Runs a command inside the nginx container, so nothing of nginx's but the dashboard's entrance is published.
@@ -517,10 +517,10 @@ TOUR_HEALS=1
 # The tour's parts, which cmd_tour shows one at a time with bin/demo-lib.sh's part, instruct, and step: each part's
 # title, after about how many minutes it takes to show.
 TOUR_PARTS=(
-  "4 Two agents through nginx, over TLS"
-  "5 A 4.6.0 agent cut off every minute"
-  "8 A shorter timeout, and a reload"
-  "4 The dashboard behind nginx"
+  "4 Two agents through nginx, over TLS #two-agents-reach-the-proxy-through-nginx-over-tls"
+  "5 A 4.6.0 agent cut off every minute #nginxs-stream-timeouts-cut-off-an-agent-from-460-every-minute"
+  "8 A shorter timeout, and a reload #a-shorter-stream-timeout-and-a-reload-that-doesnt-reach-connected-agents"
+  "4 The dashboard behind nginx #the-dashboard-behind-nginx"
 )
 
 cmd_tour() {
@@ -528,8 +528,12 @@ cmd_tour() {
   curl -fsS -o /dev/null "$DASHBOARD_URL" 2>/dev/null ||
     die "the demo isn't running; start it with '$MAKE_NAME up' in demos/nginx"
   tour_contents "nginx demo"
-  # Each part's text assumes the demo as make up starts it, which a scenario run before the tour may have changed.
+  # Each part's text assumes the demo as make up starts it, which a scenario run before the tour may have changed. Said
+  # first, since recreating the proxy takes a while.
+  wrap "" "" "Putting nginx and the proxy back as $MAKE_NAME up starts them, which each part expects: nginx's stock" \
+    "configs, no worker_shutdown_timeout, and the proxy's default keepalive, ${DEFAULT_KEEPALIVE_SECS} seconds."
   reset_demo
+  echo
 
   if part 1 "This demo puts nginx between the agents and the proxy, as a reverse proxy that ends the agents' TLS," \
     "and in front of the proxy's dashboard. It builds on the basics demo, so start with that one if you haven't" \
@@ -555,7 +559,7 @@ cmd_tour() {
       "certificate against the name it dials: the certificate names *.test.google.fr, and the agent trusts the CA" \
       "that signed it, which its config names. The proxy shows this dashboard through the agent's gRPC connection," \
       "so it comes through nginx too, as the scrapes do. agent-legacy, of 4.6.0, has no tab: the agent dashboard" \
-      "came later."
+      "came later. To end your own agents' TLS at nginx, see https://prometheus-proxy.com/advanced/#tls-at-nginx"
   fi
 
   if part 2 "An agent keeps several gRPC streams open to the proxy, and nginx closes a stream that carries nothing" \
@@ -642,7 +646,9 @@ main() {
       "for one appears only when it ends: when its connection drops, or when nginx closes it."
     point "A stream nginx closed for its timeout ends with 408, from client_body_timeout, on a stream the agent" \
       "sends results on, or 504, from grpc_read_timeout, on one the proxy sends on: scrape requests, or path" \
-      "notices. The agent's other streams then end too, and it connects again a few seconds later."
+      "notices. The agent's other streams then end too, and it connects again a few seconds later. A dashboard" \
+      "stream nginx closes ends only the two dashboard streams: the agent stays connected, and opens them again a" \
+      "few seconds later."
     point "A stream that ends with 413 passed nginx's limit on a request body, client_max_body_size, 1 MB by" \
       "default. nginx counts all an agent sends on a stream as one body, and a stream of results stays open while" \
       "the agent is connected, so every entrance in nginx/ turns the limit off with client_max_body_size 0."
@@ -691,7 +697,9 @@ main() {
     how_it_works "$(copies_sentence agents long-timeouts)" \
       "It raises grpc_read_timeout, for the streams the proxy sends on, scrape requests and path notices, and" \
       "client_body_timeout, for the streams the agent sends results on, to a day. For an agent or a proxy from" \
-      "4.6.0 or earlier, it's the fix short of upgrading both: they send nothing on a stream between results."
+      "4.6.0 or earlier, it's the fix short of upgrading both: they send nothing on a stream between results." \
+      "Upgrading brings the keepalives once the proxy and the agent are both on 4.7.0 or later:" \
+      "https://prometheus-proxy.com/upgrading/#versions-that-work-together"
     watch_for
     reload_point "$shutdown"
     if ((shutdown)); then
@@ -857,10 +865,11 @@ main() {
       "command line (docker/compose.yml), and starts nginx again once the new proxy answers, so nginx looks up the" \
       "new proxy's address. The proxy uses the interval on the streams it sends on, and gives it to each agent as it" \
       "registers, for the streams the agent sends on, so it's set in one place for both directions. Keep it under" \
-      "the shortest idle timeout between the agents and the proxy; 0 turns the keepalives off."
+      "the shortest idle timeout between the agents and the proxy; 0 turns the keepalives off. Setting it behind" \
+      "your own nginx is covered at https://prometheus-proxy.com/advanced/#nginx-reverse-proxy"
     watch_for
     point "Stopping nginx closes every agent's connection, and each agent reconnects once, to the new proxy, when" \
-      "nginx starts again."
+      "nginx starts again. The new proxy's Activity view starts empty, since a proxy keeps its activity in memory."
     if [[ -n "$line" ]]; then
       point "agent-current's log says how often it now sends keepalives: $line"
     else
@@ -942,7 +951,9 @@ main() {
       "\$host drops the port), so the browser's Origin matches it. Listing the address in" \
       "proxy.dashboard.allowedOrigins, as the proxy's log suggested, works too, and suits an nginx that must pass" \
       "another Host. It also appends the address nginx heard the browser from to X-Forwarded-For, which the" \
-      "dashboard reads only from a reverse proxy it trusts, nginx's 10.85.90.10 here (proxy.dashboard.trustedProxies)."
+      "dashboard reads only from a reverse proxy it trusts, nginx's 10.85.90.10 here" \
+      "(proxy.dashboard.trustedProxies). To put your own dashboard behind a reverse proxy, see" \
+      "https://prometheus-proxy.com/dashboard-exposure/#behind-a-reverse-proxy"
     watch_for
     point "Reload the dashboard through nginx: the live indicator stops blinking, and the page updates every" \
       "second, as it does reached directly: ${SCREENS_URL}#through-nginx/"

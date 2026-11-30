@@ -66,6 +66,10 @@ Helm's versions. kind runs each cluster's node as a container, which uses about 
 Desktop about 4 GB (its Resources settings). If kind can't create a cluster, see its [known
 issues](https://kind.sigs.k8s.io/docs/user/known-issues/).
 
+`make up` installs the latest release's proxy and agent images, which each cluster pulls from Docker Hub, so it needs no
+JDK. Until a release with everything the demo shows is on Docker Hub, it builds them from the checkout instead, which
+needs a JDK 17 or later, as `make up-local` always does.
+
 Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
 its targets:
 
@@ -73,7 +77,7 @@ its targets:
 git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/kubernetes
 make up      # creates both clusters, installs everything, prints the screens page's URL
-make tour    # walks through every scenario below, pausing before each step
+make tour    # walks through the guided tour, pausing before each step
 make down    # deletes both clusters
 ```
 
@@ -388,7 +392,7 @@ come from your CA, or from cert-manager; [TLS Setup](security/tls.md#creating-ce
 | `demo.sh change-config` / `restore-config` | Upgrades the agent chart with or without the config change, and reports the replacement the same way | `helm upgrade --set-file config=...`; the config's checksum on the pod template makes the Deployment replace the pod |
 | `demo.sh agent-without-cert` / `agent-without-cert-stop` | Starts a second agent with the token and the CA but no client certificate, and shows the proxy refusing it; or removes it | `kubectl apply` of a Pod that mounts only `ca.pem` from `agent-tls`; the proxy's `tls.caFile` requires a client certificate |
 | `demo.sh agent-dashboard` | Forwards `localhost:8295` to the agent's dashboard, in the foreground, until Ctrl-C or the first request after the agent's pod is replaced | `kubectl port-forward deploy/prometheus-agent 8295:8095`, through the target cluster's API server |
-| `make tour [PART=n]` | Walks through every scenario, from part 1 or the one given, pausing before each step |  |
+| `make tour [PART=n]` | Walks through the guided tour, from part 1 or the one given, pausing before each step |  |
 | `make status` | Both clusters' pods and Services, the Helm releases, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows a workload's logs: `agent`, the default, `proxy`, `prometheus`, `targets-sync`, or a service |  |
 | `make open` | Opens the proxy's screens page, which holds its dashboard, the agent's, and Prometheus's targets, in the browser |  |

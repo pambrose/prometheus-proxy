@@ -43,6 +43,10 @@ Helm's versions. kind runs each cluster's node as a container, which uses about 
 Desktop about 4 GB (its Resources settings). If kind can't create a cluster, see its [known
 issues](https://kind.sigs.k8s.io/docs/user/known-issues/).
 
+`make up` installs the latest release's proxy and agent images, which each cluster pulls from Docker Hub, so it needs no
+JDK. Until a release with everything the demo shows is on Docker Hub, it builds them from the checkout instead, which
+needs a JDK 17 or later, as `make up-local` always does.
+
 Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
 its targets:
 
@@ -59,7 +63,7 @@ the agent's and Python's, which takes a few minutes. After that, `make up` on ru
 `make down` deletes the clusters, and the images inside them, so the next `make up` needs a network connection again.
 To show it without a network connection, run `make up` once beforehand and leave it running.
 
-Then open the proxy's [screens page](https://prometheus-proxy.com/web-dashboard/#screens), one browser tab that holds
+Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, Prometheus, and the agent's dashboard, which
 the proxy shows through the agent's connection, in a tab named for the agent's pod. `make open` opens it, and the
 guided tour's links open in it: <http://localhost:8294/>
@@ -176,9 +180,9 @@ These are the earlier demos' proxy and agent, now deployed with their Helm chart
   certificates `make up` made in `build/tls`, which part 6 comes back to.
 - Prometheus's config names no target in `pp-target`. Its one job asks the proxy's `/discovery` what to scrape.
 - Open the proxy dashboard in the screens page, <http://localhost:8294/screens#proxy>. One agent is connected, named
-  for its pod, `prometheus-agent-<hash>-<id>`, the name `kubectl` shows, with four paths: its own metrics (source
-  **cfg**, from its config) and the three services (source **disc**, from discovery). Prometheus's targets page shows
-  all four up: <http://localhost:8294/screens#prometheus/targets>
+  for its pod, `prometheus-agent-<hash>-<id>`, the name `kubectl` shows, with four paths: its own metrics, from its
+  config, and the three services, from discovery, which the Paths view's **Src** column gives as **cfg** and
+  **disc**. Prometheus's targets page shows all four up: <http://localhost:8294/screens#prometheus/targets>
 
 ### 2. The Agent's Own Dashboard
 

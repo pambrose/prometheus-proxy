@@ -67,7 +67,7 @@ make down    # stops it and removes its containers and network
 The first `make up` pulls the images and builds the oven, which takes a few minutes. After that it starts in under a
 minute.
 
-Then open the proxy's [screens page](https://prometheus-proxy.com/web-dashboard/#screens), one browser tab that holds
+Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, Grafana, Prometheus, and each oven's agent's
 dashboard. The ovens serve no HTTP, so the proxy shows each agent's dashboard through the agent's connection, in a tab
 named after the agent, `oven-<host name>`. `make open` opens it, and the guided tour's links open in it:
@@ -191,11 +191,11 @@ oven's JVM, reads the oven's metrics in-process and sends them out to the proxy.
 ```
 
 Compose publishes no port for the oven, and the oven's JVM, its container's process 1, listens on nothing: its only
-connections are the two it opened, to Redis and to the proxy's agent port. Prometheus lists the oven's path through
-the proxy all the same, `oven_<id>_metrics`, under the `oven` job, and its agent's own, `oven_<id>_agent_metrics`,
-under `oven-agent`. Its config names neither: its one job reads the proxy's service discovery, which lists each path an
-agent registered, and the code above does the rest. Prometheus's targets page shows both:
-<http://localhost:8694/screens#prometheus/targets>
+connections are the two it opened, to Redis and to the proxy's agent port. Prometheus scrapes the oven's path through
+the proxy all the same, `oven_<id>_metrics`, and its agent's own, `oven_<id>_agent_metrics`, which it labels with the
+job `oven-agent`. Its config names neither: its one job, `oven`, reads the proxy's service discovery, which lists each
+path an agent registered, and the code above does the rest. Prometheus's targets page lists both in the `oven` scrape
+pool: <http://localhost:8694/screens#prometheus/targets>
 
 ### 2. The Metrics in Grafana
 
@@ -211,6 +211,12 @@ It reads both paths through the proxy. The oven's has its `bakery_` series and n
 its `agent_` series and no `bakery_` series: the agent keeps its own metrics in the default registry too, and a source
 of the default registry leaves them out, so each series is served once. The **Prometheus Agents** link opens the
 project's agents dashboard, which shows the ovens' embedded agents, the `oven-agent` job, like any other.
+
+The oven serves no HTTP, so its agent's dashboard has no port of its own: the screens page shows it through the agent's
+connection, in a tab named after the agent, `oven-<host name>`. Its Paths view lists the oven's two paths, each with
+the target `in-process`, and Scrape now reads the oven's registry at once. Every agent's dashboard has the same views,
+which the Ktor demo's part 2 walks through, in
+[The Agent's Own Dashboard](https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard).
 
 ### 3. A Rush, and Two More Ovens Clear It
 

@@ -124,6 +124,27 @@ class DemoLibTest : StringSpec() {
       }
     }
 
+    // A TOUR_PARTS entry may end with the section of the demo's page that covers the part, which the part links to, and
+    // which neither its title nor the contents show.
+    "a part should link to the section of the demo's page its entry names, and keep it out of its title" {
+      val script =
+        """
+        PAGE_URL=https://prometheus-proxy.com/basics-demo/
+        TOUR_PARTS=("2 How it works" "3 An outage and a timeout #one-service-fails")
+        tour_contents "basics demo" </dev/null
+        part 1 "The first part." </dev/null
+        part 2 "The second part." </dev/null
+        """.trimIndent()
+      bash(script).apply {
+        withClue(output) { exitCode shouldBe 0 }
+        output shouldContain " 2. An outage and a timeout (3 min)\n"
+        output shouldContain "Part 2 of 2: An outage and a timeout\u001b"
+        val link = "https://prometheus-proxy.com/basics-demo/#one-service-fails"
+        output shouldContain "The demo's page covers this part: $link\n"
+        output.substringBefore("Part 2 of 2") shouldNotContain "covers this part"
+      }
+    }
+
     // bash 3.2, macOS's, gave "${*:3}" a DEL character for an empty argument among two or more.
     "wrap should pass over an empty argument" {
       bash("wrap '' '' one '' two").apply {

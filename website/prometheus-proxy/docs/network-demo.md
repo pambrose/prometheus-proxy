@@ -66,6 +66,10 @@ graph TB
 On macOS or Linux, the demo needs [Docker](https://docs.docker.com/get-started/get-docker/) with Compose v2, `git`, GNU
 `make`, and `curl`, as the [Demos](demos/index.md) page says.
 
+`make up` runs the latest release's proxy and agent images, from Docker Hub. Until a release with everything the demo
+shows is on Docker Hub, it builds them from the checkout instead, which needs a JDK 17 or later, as `make up-local`
+always does.
+
 Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
 its targets:
 
@@ -73,7 +77,7 @@ its targets:
 git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/network
 make up      # pulls the images, starts everything, prints the screens page's URL
-make tour    # walks through every scenario below, pausing before each step
+make tour    # walks through the guided tour, pausing before each step
 make down    # stops it and removes its containers and network
 ```
 
@@ -337,7 +341,8 @@ Both agents leave both proxies' dashboards at once, and retry every 3 seconds, a
 proxy's `/discovery` lists only the paths of the agents connected to it, so within about 15 seconds their targets vanish
 from Prometheus rather than staying red: on **Target health** their rows go red for a scrape or two, then stop.
 Prometheus scrapes the proxies directly, on its own side of the WAN, so it still sees them: at about 20 seconds
-**NetworkNoAgentsConnected**, built on `proxy_agent_map_size`, fires.
+**NetworkNoAgentsConnected**, built on `proxy_agent_map_size`, fires. The [alerting rules](grafana.md#alerting-rules)
+the project ships have one like it for production, `ProxyNoAgentsConnected`, which waits 5 minutes.
 
 The proxies can't show an agent that can't reach them, but its own dashboard can. agent-branch's Connection view reads
 **failing**, and the endpoint it's trying alternates between its two links, each with the error from its last connect.
@@ -363,7 +368,7 @@ the standby to the primary.
 | `demo.sh flaky [agent]` | Closes each connection through the agent's link to the primary after about 15 seconds of its traffic | A `limit_data` toxic, which closes each connection after a set number of bytes |
 | `demo.sh wan-down` / `wan-up` | Takes every link down, or brings every link back | Disables or enables all four Toxiproxy links; a disabled link closes its connections and refuses new ones |
 | `demo.sh heal` | Removes every change to the WAN, brings back every link and proxy, and returns any agent on the standby to the primary | Removes the toxics, enables the links, starts the proxies, and disables an agent's link to the standby for a second, so it reconnects to the primary |
-| `make tour [PART=n]` | Walks through every scenario, from part 1 or the one given, pausing before each step | First runs `heal`, and `unfilter` if agent-branch has the filter, so a part starts from the demo as `make up` starts it |
+| `make tour [PART=n]` | Walks through the guided tour, from part 1 or the one given, pausing before each step | First runs `heal`, and `unfilter` if agent-branch has the filter, so a part starts from the demo as `make up` starts it |
 | `make status` | The containers, each link's state and changes, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
 | `make open` | Opens the standby's screens page, which holds every dashboard, Prometheus, Grafana, and Zipkin, in the browser |  |
