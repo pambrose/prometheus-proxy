@@ -684,6 +684,9 @@ All notable changes to this project are documented in this file.
 - `examples/cloud-proxy` turns on the proxy's dashboard, with relayed agent dashboards, behind a login from
   `DASHBOARD_PASSWORD` in its `.env`, and publishes it on the VM's loopback only, reached with an SSH tunnel; the
   example configs that turn on the dashboard, metrics, or admin name the port each listens on
+- The Agent Dashboard page shows its Connection, Activity, and Settings views, with the Basics Demo's agent-east, the
+  first two with its proxy stopped, where its only screenshot was the Paths view. The demo's `bin/screenshots.sh` takes
+  them with the rest
 
 ### Dependencies
 

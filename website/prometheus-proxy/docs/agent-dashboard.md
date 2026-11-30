@@ -222,6 +222,12 @@ it came from. Turn the button off with `agent.dashboard.scrapeNowEnabled = false
 
 ## The Connection View
 
+<figure markdown="span">
+  ![agent-east's direct dashboard with its proxy stopped, its Connection view failing on proxy:50051: the endpoint tagged trying, beside the agent's last error, StatusException: UNAVAILABLE: io exception, and under Discovery its file, /discovery/targets.json, read every 5s, its last read ok, with no entries skipped](images/demo/agent-connection.webp#only-dark){ loading=lazy }
+  ![agent-east's direct dashboard with its proxy stopped, its Connection view failing on proxy:50051: the endpoint tagged trying, beside the agent's last error, StatusException: UNAVAILABLE: io exception, and under Discovery its file, /discovery/targets.json, read every 5s, its last read ok, with no entries skipped](images/demo/agent-connection-light.webp#only-light){ loading=lazy }
+  <figcaption>The Basics Demo's agent-east, its proxy stopped: the endpoint it keeps trying, with the error from its last try</figcaption>
+</figure>
+
 The connection's state, `connected`, `connecting`, or `failing`, and the endpoint in use or being tried, marked
 `failed over` when it isn't the first. Under it:
 
@@ -236,6 +242,12 @@ The connection's state, `connected`, `connecting`, or `failing`, and the endpoin
 The agent's settings are on the [Settings view](#the-settings-view).
 
 ## The Activity View
+
+<figure markdown="span">
+  ![agent-east's Activity view with its proxy stopped, newest first: connect failed, with the agent's error, and disconnected, from proxy:50051; before them, three discovered paths registered, and its six paths taken over by agent-east-copy, then registered again](images/demo/agent-activity.webp#only-dark){ loading=lazy }
+  ![agent-east's Activity view with its proxy stopped, newest first: connect failed, with the agent's error, and disconnected, from proxy:50051; before them, three discovered paths registered, and its six paths taken over by agent-east-copy, then registered again](images/demo/agent-activity-light.webp#only-light){ loading=lazy }
+  <figcaption>The Basics Demo's agent-east: its proxy lost, listed once, after its paths taken over by a copy of the agent and taken back</figcaption>
+</figure>
 
 What has happened to the agent, newest first: the history the other views can't show, since they show only how
 things stand now. It's where you see that a path was refused just after the agent failed over, or that a connection
@@ -267,6 +279,12 @@ search filters by event, path, with its slash or without, or detail, and **Probl
 view updates as each line is added.
 
 ## The Settings View
+
+<figure markdown="span">
+  ![agent-east's Settings view: About, with its version, name, launch ID, start time, and config file; Proxy connection, with its endpoint, proxy:50051, its token set, and its reconnect pause, deadline, keepalives, and heartbeat; and the start of Scraping](images/demo/agent-settings.webp#only-dark){ loading=lazy }
+  ![agent-east's Settings view: About, with its version, name, launch ID, start time, and config file; Proxy connection, with its endpoint, proxy:50051, its token set, and its reconnect pause, deadline, keepalives, and heartbeat; and the start of Scraping](images/demo/agent-settings-light.webp#only-light){ loading=lazy }
+  <figcaption>The Settings view of the Basics Demo's agent-east</figcaption>
+</figure>
 
 Every setting the agent resolved from its flags, environment variables, config, and defaults, as on the proxy's
 [Settings view](web-dashboard.md#the-settings-layout):
