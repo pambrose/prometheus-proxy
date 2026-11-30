@@ -1327,6 +1327,16 @@ These support helpers also live here (not test classes themselves):
   Docker demos also run a release whose images Docker has without asking Docker Hub, and leave a Docker Hub they can't
   reach to the pull, while the Kubernetes demo, whose clusters pull the images themselves, stops. Each demo's
   `NEEDS_RELEASE_AFTER` is a release no later than the docs'
+- **DemoScenariosTest** — the basics, Ktor, Spring Boot, and plain Kotlin demos' own scenarios, each `demo.sh` sourced
+  in bash with `docker`, `curl`, and `sleep` stubbed on the `PATH`: a basics tour that begins at part 9 starts
+  agent-rogue first and waits until the proxy's discovery lists its path, and `logs` covers the on-demand services; the
+  Ktor demo's knobs work with a `curl` that has no `--fail-with-body`, and say why the shop refused, its `debug` shows
+  an unhealthy check from `/healthcheck`'s 500, and its `secrets` reads version 1.1 after a finished deploy and a proxy
+  stopped; `peek`, and the Spring Boot demo's `settings`, `proxy-stop`, and `stop-app`, say how to start what isn't
+  running; the plain Kotlin demo's scale-in keeps the first ovens by number, whatever gaps the numbers have, and goes on
+  when a stopped oven logged none of the stop's lines; and a
+  misconfigured oven's scenario removes its oven once, even when its wait gives up, showing the oven's last lines, or
+  compose can't start it, whose error it keeps
 - **DemoScreensLinksTest** — for each demo whose tour runs in a proxy's screens page (its `DEMOS`), every link into the
   page in its `demo.sh` (`$SCREENS_URL#…`), README, and docs page (the page's address at the default port, such as
   `http://localhost:8094/screens#…`) parses as the page parses it and names only the proxy's tab, the grid, or a screen
