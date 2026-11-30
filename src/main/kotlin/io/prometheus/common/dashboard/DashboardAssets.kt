@@ -17,7 +17,7 @@
 package io.prometheus.common.dashboard
 
 import java.security.MessageDigest
-import kotlinx.html.FlowContent
+import kotlinx.html.HEAD
 import kotlinx.html.script
 import kotlinx.serialization.json.JsonObject
 
@@ -80,16 +80,24 @@ internal object DashboardAssets {
 }
 
 /**
- * A page's script tags, at the end of the page, under [routeBase], as [DashboardAssets.url] names them: the bar's,
- * `bar.js`, first, which owns the theme button and the live region and which the page's own script calls into, then
- * that script, [file], with the page's [config] as its `data-config` attribute, which the script reads back as JSON.
+ * A page's script tags, in its head, under [routeBase], as [DashboardAssets.url] names them: the bar's, `bar.js`,
+ * first, which owns the theme button and the live region and offers the page's own script what both share, then that
+ * script, [file], with the page's [config] as its `data-config` attribute, which the script reads back as JSON.
  * kotlinx.html escapes the attribute.
+ *
+ * Both are deferred, so they run in order once the page is parsed, before htmx's own start, as at the end of
+ * `<body>`, and in the head, which htmx 4 cuts from the page a back or forward refetches before it runs the scripts of
+ * what it swaps into `<body>`: so each runs once per page load, never again on a history restore, which would add a
+ * second set of its listeners.
  */
-internal fun FlowContent.pageScripts(
+internal fun HEAD.pageScripts(
   routeBase: String,
   file: String,
   config: JsonObject,
 ) {
-  script(src = DashboardAssets.url(routeBase, "bar.js")) {}
-  script(src = DashboardAssets.url(routeBase, file)) { attributes["data-config"] = config.toString() }
+  script(src = DashboardAssets.url(routeBase, "bar.js")) { defer = true }
+  script(src = DashboardAssets.url(routeBase, file)) {
+    defer = true
+    attributes["data-config"] = config.toString()
+  }
 }

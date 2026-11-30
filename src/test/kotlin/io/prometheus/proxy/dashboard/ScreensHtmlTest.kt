@@ -31,6 +31,7 @@ import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.LoginHtml
+import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.inlineScripts
 import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.proxy.dashboard.DashboardFixtures.PROXY_NAME
@@ -438,7 +439,8 @@ class ScreensHtmlTest : StringSpec() {
 
     // The scripts are files (DashboardAssets), at the dashboard's base, which the page sits outside, at the version
     // their bytes name: bar.js first, which owns the theme button, then the page's own, with the one value it reads in
-    // its tag. Only the head's theme script stays inline, which runs before the page draws.
+    // its tag, both in the head, deferred, as the dashboards' are. Only the head's theme script stays inline, which
+    // runs before the page draws.
     "the page should load bar.js, then screens.js with its config, at a base path and at the root" {
       listOf("/dashboard", "").forEach { routeBase ->
         val html = page(routeBase = routeBase)
@@ -447,6 +449,7 @@ class ScreensHtmlTest : StringSpec() {
             "$routeBase/assets/app/${DashboardAssets.VERSION}/bar.js" to null,
             "$routeBase/assets/app/${DashboardAssets.VERSION}/screens.js" to ScreensScript.config(),
           )
+        bodyScripts(html).shouldBeEmpty()
         Regex("""<script\b""").findAll(html).count() shouldBe 3
         inlineScripts(html) shouldBe listOf(DashboardPage.THEME_SCRIPT)
       }

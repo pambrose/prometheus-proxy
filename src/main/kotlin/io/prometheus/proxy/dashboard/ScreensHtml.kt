@@ -21,7 +21,6 @@ import io.prometheus.common.dashboard.DashboardPage.announcer
 import io.prometheus.common.dashboard.DashboardPage.barEnd
 import io.prometheus.common.dashboard.DashboardPage.dashboardHead
 import io.prometheus.common.dashboard.LoginHtml
-import io.prometheus.common.dashboard.pageScripts
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.A
 import kotlinx.html.ButtonType
@@ -167,7 +166,8 @@ internal object ScreensHtml {
     val all = listOf(proxy) + page.screens + agents
     attributes["lang"] = "en"
     head {
-      dashboardHead("$TITLE · ${page.proxyName}", page.routeBase, htmx = false) {
+      // The bar's script, then the page's own, with the one value it reads.
+      dashboardHead("$TITLE · ${page.proxyName}", page.routeBase, "screens.js", ScreensScript.config(), htmx = false) {
         style { unsafe { raw(ScreensCss.CSS) } }
       }
     }
@@ -186,8 +186,6 @@ internal object ScreensHtml {
         if (page.agentScreens) attributes["data-agent-list"] = agentListPath(page.routeBase)
         all.forEach { screen -> pane(screen, all, probeOf(screen, page.routeBase)) }
       }
-      // The bar's script, then the page's own, with the one value it reads.
-      pageScripts(page.routeBase, "screens.js", ScreensScript.config())
     }
   }
 

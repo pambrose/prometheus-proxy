@@ -21,6 +21,7 @@ package io.prometheus.proxy.dashboard
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -43,6 +44,7 @@ import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.ScrapeNowResult
+import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.dashboardUpdate
@@ -231,9 +233,11 @@ class RelayPagesTest : StringSpec() {
         waiting shouldContain "Waiting for the agent's state…"
         waiting shouldContain """hx-ws:connect="$RELAY_BASE/events""""
         waiting shouldContain "<title>agent-1</title>"
-        // The page's script, which says what the page shows, and names the proxy as its socket's end.
+        // The page's script, which says what the page shows, and names the proxy as its socket's end, in the head, as
+        // on a page with the agent's state.
         scriptTags(waiting).map { it.first } shouldBe
           listOf("bar.js", "dashboard.js").map { DashboardAssets.url(BASE, it) }
+        bodyScripts(waiting).shouldBeEmpty()
         subjectOf(waiting) shouldBe "proxy"
         // Every region a frame for the view replaces is there for it to replace.
         val ids = pushedIds(AgentDashboardHtml.agentFrame(relaySnapshot(), view, null, RELAY_BASE, chrome).text)
