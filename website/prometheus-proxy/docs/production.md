@@ -297,5 +297,5 @@ backlog means agents can't keep up. See [Performance Tuning](advanced.md#perform
   the agent goes on stopping on its own. The Ktor plugin and the Spring Boot starter take it as
   their `stop-timeout`, 30 seconds by default.
 - The [Spring Boot Demo](spring-boot-demo.md#a-graceful-shutdown) stops its agent before Tomcat's graceful shutdown
-  begins, and the [Plain Kotlin Demo](plain-kotlin-demo.md#scaling-out-and-in) finishes a worker's order on SIGTERM,
+  begins, and the [Plain Kotlin Demo](plain-kotlin-demo.md#scaling-in) finishes a worker's order on SIGTERM,
   then stops its agent.

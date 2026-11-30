@@ -84,7 +84,7 @@ Scenarios (the agent defaults to agent-branch):
   thin [agent]             Cap both of the agent's links at ${THIN_RATE_KBS} KB/s toward the proxies
   filter                   Restart agent-branch with a filter that drops the inventory's per-item prices
   unfilter                 Restart it without the filter
-  proxy-down [proxy]       Stop a proxy; the agents fail over to the other (default: proxy, the primary)
+  proxy-down [proxy]       Stop a proxy; the agents on it move to the other (default: proxy, the primary)
   proxy-up [proxy]         Start it again
   cut [agent]              Silently stop all traffic on the agent's link to the primary, without closing it
   flaky [agent]            Close each connection through the agent's link to the primary after about 15s of traffic
@@ -106,7 +106,7 @@ print_urls() {
   echo
   wrap "" "" "Demo overview: ${PAGE_URL}#what-this-demo-shows"
   echo
-  echo "Start the demo with: $MAKE_NAME tour, or $0 tour"
+  echo "To take the guided tour, run $MAKE_NAME tour, or $0 tour."
 }
 
 # Runs toxiproxy-cli inside the wan container, so its API needs no published port.
@@ -477,12 +477,12 @@ TOUR_HEALS=1
 # title, after about how many minutes it takes to show.
 TOUR_PARTS=(
   "4 Two agents reach the proxy over a simulated WAN"
-  "2 A high-latency link"
-  "4 A low-bandwidth link and a filter"
-  "4 Failover to the standby"
-  "4 A link goes silent"
-  "3 A flaky link, traced in Zipkin"
-  "3 The whole WAN goes down"
+  "2 A high-latency link #a-high-latency-link-slows-scrapes-but-nothing-fails"
+  "4 A low-bandwidth link and a filter #a-low-bandwidth-link-fails-scrapes-filtering-at-the-agent-fixes-it"
+  "4 Failover to the standby #the-primary-proxy-stops-and-the-agents-fail-over-to-the-standby"
+  "4 A link goes silent #a-link-goes-silent-the-agent-detects-it-and-fails-over"
+  "3 A flaky link, traced in Zipkin #a-link-that-keeps-dropping-the-agent-reconnects-traced-in-zipkin"
+  "3 The whole WAN goes down #the-whole-wan-goes-down-an-alert-fires-and-the-agents-reconnect"
 )
 
 cmd_tour() {
@@ -505,8 +505,11 @@ cmd_tour() {
     instruct "The setup: two agents, two proxies, and a WAN between them." \
       "Two agents run behind the firewall: agent-hq, at headquarters, with two small services, and agent-branch, at" \
       "a branch office, with a large inventory payload and a small shipping service. Each agent has two links" \
-      "through the WAN, one to the primary proxy and one to its standby, and dials the primary first. The" \
-      "scenarios change agent-branch's links and leave agent-hq's alone, so agent-hq is the steady reference."
+      "through the WAN, one to the primary proxy and one to the standby, a second proxy it turns to only when it" \
+      "can't reach the primary. The WAN is Toxiproxy, the wan service, which relays each link's connections and can" \
+      "be told to misbehave: most scenarios add what Toxiproxy calls a toxic to a link, which delays, throttles," \
+      "silences, or closes what passes through it. The scenarios that change one agent's links change" \
+      "agent-branch's and leave agent-hq's alone, so agent-hq is the steady reference."
     instruct "Open the standby proxy's screens page: $SCREENS_URL" \
       "This is the standby proxy's screens page, one browser tab that holds every screen in the demo: the standby's" \
       "own dashboard, the primary's, each agent's, Prometheus, Grafana, and Zipkin. The standby serves it because" \
@@ -524,7 +527,9 @@ cmd_tour() {
       "Paths view lists agent-branch's three paths, each registered with the proxy, with a green light and its last" \
       "scrapes under its URL. Click the Connection tab: agent-branch is connected through branch-to-proxy:50053, and" \
       "under Proxy endpoints its two links are listed in failover order, the one in use tagged 'in use'. The later" \
-      "parts come back to this view and its Activity tab. agent-hq's dashboard is at ${SCREENS_URL}#agent-hq"
+      "parts come back to this view and its Activity tab. agent-hq's dashboard is the page's agent-hq tab. An" \
+      "agent's dashboard is off by default, and the Agent Dashboard page covers turning it on:" \
+      "https://prometheus-proxy.com/agent-dashboard/#enabling-it"
     instruct "Open Grafana: ${SCREENS_URL}#grafana" \
       "Every target is up on 'Target health', and 'Scrape time through the WAN, by agent' shows the two agents side" \
       "by side, each well under a tenth of a second."
@@ -540,8 +545,8 @@ cmd_tour() {
     "${THIN_RATE_KBS} KB/s toward the proxies, watch its scrapes fail, and then fix them by filtering at the" \
     "agent."; then
     step "Limit agent-branch's links to ${THIN_RATE_KBS} KB/s toward the proxies." -- thin
-    step "Once its paths have failed in Grafana, after about 15 seconds, restart agent-branch with a filter that" \
-      "drops the inventory's per-item price list, which no dashboard uses." -- filter
+    step "Once its paths have failed on Grafana's 'Target health', after about 15 seconds, restart agent-branch with" \
+      "a filter that drops the inventory's per-item price list, which no dashboard uses." -- filter
     put_back "remove the bandwidth limit, and restart agent-branch without the filter" heal unfilter
   fi
 
@@ -577,7 +582,8 @@ cmd_tour() {
 
   if part 7 "Here every link goes down at once, as if the WAN failed, and then comes back."; then
     step "Take every link down." -- wan-down
-    step "Once NetworkNoAgentsConnected fires in Grafana, after about 20 seconds, bring every link back." -- wan-up
+    step "Once NetworkNoAgentsConnected shows in Grafana's 'Firing alerts', after about 20 seconds, bring every link" \
+      "back. Grafana is at ${SCREENS_URL}#grafana" -- wan-up
     put_back "return any agent that landed on the standby to the primary" heal
   fi
 
@@ -615,8 +621,10 @@ main() {
       "${FAR_LATENCY_MS} ms, give or take ${FAR_JITTER_MS}, before passing it on."
     watch_for
     point "In Grafana's 'Scrape time through the WAN, by agent' panel, $agent's line steps up from under 0.1" \
-      "seconds to about 0.5: one round trip more. $(other_agent "$agent")'s line stays flat."
-    point "In $agent's 'Recent scrapes' on the proxy's dashboard, every scrape still succeeds."
+      "seconds to about 0.5: one round trip more. $(other_agent "$agent")'s line stays flat. Grafana is at" \
+      "${SCREENS_URL}#grafana"
+    point "Click $agent on the primary's dashboard, and every scrape in its 'Recent scrapes' still succeeds:" \
+      "${SCREENS_URL}#primary"
     point "Nothing fails, because the agent's connection is already open: a scrape needs no new handshake through" \
       "the firewall, so it costs one round trip and nothing more."
     follow_up "To undo it, run" "$0 heal"
@@ -638,15 +646,18 @@ main() {
       point "The inventory payload is about 56 KB gzipped, which takes 7 seconds on this link, and Prometheus" \
         "gives up after 4."
       point "Every path shares the link, so they back up behind the inventory: within about 15 seconds the shipping" \
-        "service and the agent's own metrics fail too, and at about 30 seconds NetworkTargetDown fires for all three."
+        "service and the agent's own metrics fail too, and at about 30 seconds NetworkTargetDown fires for all three." \
+        "Grafana's 'Target health' shows each one turn red: ${SCREENS_URL}#grafana"
       point "agent-branch stays connected the whole time. Its answers keep arriving, too late for Prometheus, and" \
-        "each one tells the proxy the agent is alive, so on the proxy's dashboard its 'idle' time stays near zero" \
-        "and nothing is evicted: a saturated link is slow, not dead."
+        "each one tells the proxy the agent is alive, so its 'idle' time stays near zero and nothing is evicted: a" \
+        "saturated link is slow, not dead. Click agent-branch on the primary's dashboard to see its idle time:" \
+        "${SCREENS_URL}#primary"
       point "agent-branch's own dashboard shows the other side. On its Paths view every path's last scrape is a" \
         "success, fetched from its target in a fraction of a second: the targets are fine, and the time goes on the" \
         "link. Open it at ${SCREENS_URL}#agent-branch"
       point "agent-hq, on its own links, is untouched."
       follow_up "Next, run" "$0 filter"
+      follow_up "To remove the limit, run" "$0 heal"
     else
       point "$agent's payloads are small, so they still fit: its scrapes take a little longer, and none fails."
       follow_up "To undo it, run" "$0 heal"
@@ -658,15 +669,18 @@ main() {
     how_it_works "This recreates agent-branch's container with config/agent-branch-filtered.conf in place of" \
       "config/agent-branch.conf. The new config adds an agent.filters entry for /inventory_metrics that drops the" \
       "inventory_item_price_dollars metric family from every scrape, at the agent, before it compresses and chunks" \
-      "the payload and sends it across the WAN."
+      "the payload and sends it across the WAN. Agent Configuration covers writing a filter:" \
+      "https://prometheus-proxy.com/configuration/agent/#metric-filtering"
     watch_for
-    point "In agent-branch's 'Recent scrapes' on the proxy's dashboard, the inventory falls from about 496,000" \
-      "characters to about 199,000, 21 KB gzipped."
-    point "On the thin link each scrape now takes about 3 seconds, inside Prometheus's 4, so every path is green" \
-      "again within about 5 seconds. Grafana's 'Filter bytes saved at the agent' climbs to about 60 KB/s: what never" \
-      "crosses the WAN costs nothing to send, store, or query."
-    point "The restarted agent connects at once. Its old connection stays on the proxy dashboard's agent list, with" \
-      "no paths, for about 20 seconds more, until what it had queued drains through the thin link."
+    point "The restart makes a new connection, so click agent-branch on the primary's dashboard again, the row with" \
+      "paths, and its 'Recent scrapes' show the inventory at about 199,000 characters, 21 KB gzipped, down from" \
+      "about 496,000: ${SCREENS_URL}#primary"
+    point "With thin's limit on the link, each scrape now takes about 3 seconds, inside Prometheus's 4, so every path" \
+      "is green again within about 5 seconds. Grafana's 'Filter bytes saved at the agent' climbs to about 60 KB/s:" \
+      "what never crosses the WAN costs nothing to send, store, or query."
+    point "The restarted agent connects at once. With thin's limit on, its old connection stays on the proxy" \
+      "dashboard's agent list, with no paths, for about 20 seconds more, until what it had queued drains through" \
+      "the thin link."
     point "agent-branch's own dashboard reconnects to the restarted agent by itself. On the inventory path's page it" \
       "shows the filter's rules and how many lines and bytes it has dropped so far, and its Recent scrapes give each" \
       "body's size before and after the filter: ${SCREENS_URL}#agent-branch/paths/inventory_metrics"
@@ -677,8 +691,8 @@ main() {
     bold "agent-branch restarted without the filter"
     how_it_works "This recreates agent-branch's container with config/agent-branch.conf, which has no filter."
     watch_for
-    point "The inventory payload returns to about 496,000 characters in agent-branch's 'Recent scrapes' on the" \
-      "proxy's dashboard."
+    point "The restart makes a new connection, so click agent-branch on the primary's dashboard again, and its" \
+      "'Recent scrapes' show the inventory back at about 496,000 characters: ${SCREENS_URL}#primary"
     ;;
   proxy-down)
     local proxy agent on_standby=() back=()
@@ -699,7 +713,8 @@ main() {
     bold "$proxy stopped"
     how_it_works "This runs docker compose stop $proxy, which shuts the proxy down. Its connections close as it" \
       "exits. An agent whose connection closed tries the head of its agent.proxy.endpoints list first, the primary," \
-      "and when that connect fails, the next endpoint in the list."
+      "and when that connect fails, the next endpoint in the list. Agent Configuration covers setting up the list:" \
+      "https://prometheus-proxy.com/configuration/agent/#proxy-failover"
     watch_for
     if [[ "$proxy" == proxy ]]; then
       point "The primary's connections close, so both agents know at once, and fail over within about 4 seconds" \
@@ -792,14 +807,17 @@ main() {
     add_toxic "$link" cut-hold-up upstream slow_close "delay=$CUT_HOLD_MS"
     add_toxic "$link" cut-hold-down downstream slow_close "delay=$CUT_HOLD_MS"
     bold "$link now passes nothing either way, and closes nothing"
-    how_it_works "This adds four Toxiproxy toxics to $link, $agent's link to the primary. Two timeout toxics with a" \
-      "timeout of 0 drop all data both ways without closing the connection, and two slow_close toxics hold any close" \
-      "for an hour, the agent's own included. To both ends the connection stays open but silent, as when a firewall" \
-      "drops a connection without telling either side, so only timeouts can find it: the agent's heartbeat and" \
-      "connect deadlines, and the proxy's eviction of an agent it hasn't heard from in 30 seconds."
+    how_it_works "Each agent reaches each proxy only through a link of Toxiproxy, the wan service, which relays the" \
+      "connection and can be told to misbehave. This adds four toxics to $link, $agent's link to the primary. Two" \
+      "timeout toxics with a timeout of 0 drop all data both ways without closing the connection, and two slow_close" \
+      "toxics hold any close for an hour, the agent's own included. To both ends the connection stays open but" \
+      "silent, as when a firewall drops a connection without telling either side, so only timeouts can find it: the" \
+      "agent's heartbeat and connect deadlines, and the proxy's eviction of an agent it hasn't heard from in" \
+      "proxy.internal.maxAgentInactivitySecs, which the demo sets to 30 seconds from its default of 60:" \
+      "https://prometheus-proxy.com/configuration/proxy/#internal-settings"
     watch_for
-    point "Nothing tells the agent. Within about 10 seconds its scrapes start timing out, and on the primary's" \
-      "dashboard its 'idle' time climbs and its 'evicted in' countdown runs."
+    point "Nothing tells the agent. Within about 10 seconds its scrapes start timing out. Click $agent on the" \
+      "primary's dashboard, and its 'idle' time climbs and its 'evicted in' countdown runs."
     point "Prometheus can't scrape $agent's paths through either proxy, so NetworkTargetDown goes pending for" \
       "$(agent_jobs "$agent") at about 10 seconds, and fires at about 25. It clears at about 50 seconds, about when" \
       "the agent reaches the standby."
@@ -829,9 +847,11 @@ main() {
     bytes="$(flaky_bytes "$agent")"
     add_toxic "$link" flaky upstream limit_data "bytes=$bytes"
     bold "$link now closes each connection once it has carried $(kb "$bytes") KB toward the proxy"
-    how_it_works "This adds a Toxiproxy limit_data toxic to $link, $agent's link to the primary, which closes each" \
-      "connection through it once that connection has carried $(kb "$bytes") KB toward the proxy. The count" \
-      "starts over with each new connection, so the link keeps dropping the agent at about the same interval."
+    how_it_works "Each agent reaches each proxy only through a link of Toxiproxy, the wan service, which relays the" \
+      "connection and can be told to misbehave. This adds a limit_data toxic to $link, $agent's link to the" \
+      "primary, which closes each connection through it once that connection has carried $(kb "$bytes") KB toward" \
+      "the proxy. The count starts over with each new connection, so the link keeps dropping the agent at about the" \
+      "same interval."
     watch_for
     point "That's about 15 seconds of $agent's traffic. Each time the link closes, the agent reconnects within" \
       "milliseconds and stays on the primary: a connection that registered and then dropped retries from the head" \
@@ -847,16 +867,19 @@ main() {
       "serviceName = $agent and spanName = proxyservice/connectagent, which this link fills in, and click Run Query:" \
       "${SCREENS_URL}#zipkin/zipkin/?serviceName=$agent&spanName=proxyservice%2Fconnectagent"
     point "Each reconnect is a connectagent trace, followed by registeragent and a registerpath for each path." \
-      "Zipkin joins the agent's side and the proxy's side of each call into one span, so the trace names both."
+      "Zipkin joins the agent's side and the proxy's side of each call into one span, so the trace names both." \
+      "Tracing is off by default, and the zipkin settings under proxy.internal and agent.internal turn it on:" \
+      "https://prometheus-proxy.com/advanced/#zipkin-tracing"
     follow_up "To undo it, run" "$0 heal"
     ;;
   wan-down)
     local link
     for link in "${LINKS[@]}"; do set_link "$link" disabled; done
     bold "Every link is down"
-    how_it_works "This disables all four of Toxiproxy's links. A disabled link closes every connection through it and" \
-      "refuses new ones, so both agents lose both proxies at once, as in a WAN outage. The proxies, Prometheus, and" \
-      "Grafana keep running on their side of the WAN."
+    how_it_works "This disables all four links of Toxiproxy, the wan service that relays each agent's connections to" \
+      "each proxy. A disabled link closes every connection through it and refuses new ones, so both agents lose both" \
+      "proxies at once, as in a WAN outage. The proxies, Prometheus, and Grafana keep running on their side of the" \
+      "WAN."
     watch_for
     point "Both agents leave both proxies' dashboards at once, and retry every 3 seconds, alternating between their" \
       "two links."
@@ -864,7 +887,9 @@ main() {
       "Prometheus rather than staying red: on Grafana's 'Target health' their rows go red for a scrape or two, then" \
       "stop."
     point "Prometheus scrapes the proxies directly, on its own side of the WAN, so it still sees them. The 'Agents'" \
-      "stat reads 0, and at about 20 seconds NetworkNoAgentsConnected fires."
+      "stat reads 0, and at about 20 seconds NetworkNoAgentsConnected fires. The alerting rules the project ships" \
+      "have one like it for production, ProxyNoAgentsConnected, which waits 5 minutes:" \
+      "https://prometheus-proxy.com/grafana/#alerting-rules"
     point "The proxies can't show an agent that can't reach them, but its own dashboard can. On agent-branch's" \
       "Connection view the state reads failing, and the endpoint it's trying alternates between its two links, each" \
       "with the error from its last connect: ${SCREENS_URL}#agent-branch/connection"

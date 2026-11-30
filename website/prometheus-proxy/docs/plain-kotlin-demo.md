@@ -83,7 +83,7 @@ its targets:
 git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/plain-kotlin
 make up      # builds the oven, starts everything, prints the screens page's URL
-make tour    # walks through the scenarios below, pausing before each step
+make tour    # walks through the guided tour, pausing before each step
 make down    # stops it and removes its containers and network
 ```
 
@@ -181,7 +181,7 @@ Each part of the guided tour, `make tour`, makes one point. A part's name links 
 | 1. [A worker with no port at all](#a-worker-with-no-port) | A worker with no HTTP server and nothing listening is scraped anyway, through the agent its `main` starts | Queue consumers, schedulers, and daemons can be monitored with no port |
 | 2. [The metrics in Grafana](#its-metrics-and-its-agents) | The worker's metrics and its agent's at paths of their own, each series served once | No duplicate series, and no metrics port for the agent |
 | 3. [A rush, and two more ovens clear it](#scaling-out-and-in) | A backlog builds, and two more workers register paths of their own and clear it | Scaling out needs no change to Prometheus |
-| 4. [Scaling in stops ovens cleanly](#scaling-out-and-in) | On SIGTERM, each worker finishes its order, then its agent disconnects and its paths leave discovery | Scaling in loses no work, and Prometheus stops scraping the stopped workers by itself |
+| 4. [Scaling in stops ovens cleanly](#scaling-in) | On SIGTERM, each worker finishes its order, then its agent disconnects and its paths leave discovery | Scaling in loses no work, and Prometheus stops scraping the stopped workers by itself |
 | 5. [No proxy, no outage](#no-proxy-no-outage) | Workers with no proxy set, a bad certificate, or a refused token keep working, and log why | Trouble with metrics never stops the work |
 
 ## Scenarios
@@ -218,6 +218,11 @@ two jobs, `oven` and `oven-agent`. Grafana's Bakery dashboard reads the first: t
 against the number of ovens, bake times, and how much of its time each oven spends baking. The project's Prometheus
 Agents dashboard, linked from its top bar, reads the second.
 
+The oven serves no HTTP, so its agent's [dashboard](agent-dashboard.md) has no port of its own: the screens page shows
+it through the agent's connection, in a tab named after the agent, `oven-<host name>`. Its Paths view lists the oven's
+two paths, each with the target `in-process`, and Scrape now reads the oven's registry at once. Every agent's dashboard
+has the same views, which the [Ktor Demo](ktor-demo.md#the-agents-own-dashboard) walks through.
+
 ### Scaling Out and In
 
 One oven bakes about two orders a second, which keeps up with the counter's one and a half.
@@ -241,8 +246,8 @@ join the proxy dashboard's Paths view beside Grafana: <http://localhost:8694/scr
   <figcaption>The proxy's screens page: three ovens' paths beside the Bakery dashboard, as they clear the backlog</figcaption>
 </figure>
 
-`./demo.sh scale 1` stops the other two with SIGTERM, as a scale-in on Kubernetes or ECS does, and shows each one's
-log:
+<span id="scaling-in"></span>`./demo.sh scale 1` stops the other two with SIGTERM, as a scale-in on Kubernetes or ECS
+does, and shows each one's log:
 
 ``` { .text .pp-output title="A stopped oven's log" }
 Stopping: the oven finishes the order it's baking, and takes no more
@@ -303,7 +308,7 @@ log, and stop it, and each oven bakes:
 | `demo.sh no-proxy` | Starts an oven with no proxy set, shows its log, and stops it | Starts the compose service `oven-no-proxy` (profile `misconfigured`), with `PROMETHEUS_PROXY` unset |
 | `demo.sh bad-cert` | Starts an oven whose `PROMETHEUS_PROXY_CERT` isn't a certificate, shows its log, and stops it | Starts the compose service `oven-bad-cert` (profile `misconfigured`) |
 | `demo.sh wrong-token` | Starts an oven whose token the proxy refuses, shows its log, and stops it | Starts the compose service `oven-wrong-token` (profile `misconfigured`), whose `PROMETHEUS_AGENT_TOKEN` the proxy doesn't accept |
-| `make tour [PART=n]` | Walks through every scenario, from part 1 or the one given, pausing before each step |  |
+| `make tour [PART=n]` | Walks through the guided tour, from part 1 or the one given, pausing before each step |  |
 | `make status` | The containers, the ovens and their paths, the queue, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
 | `make open` | Opens the proxy's screens page, which holds its dashboard, Grafana, Prometheus, and the ovens' agents' dashboards, in the browser |  |

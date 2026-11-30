@@ -54,6 +54,9 @@ Each demo's `demo.sh` sources the repository's `bin/demo-lib.sh`, which holds wh
 to run, the output's wrapping, the ports a compose demo saves in `docker/.env`, the release and tool checks, `make
 open`, and the tour's parts and steps), so change a shared step there, not in one demo's script; a demo that needs
 another version of one defines its own after sourcing it, as the Kubernetes demo does `check_tools`.
+A tour part its page covers in a section of its own ends its `TOUR_PARTS` entry with that `#<section>`, the one the
+page's What This Demo Shows table and the Demos page link the part to, and the tour prints the link; every docs-site link
+a `demo.sh` prints must reach a page and section the site has (`DemoTourTablesTest`).
 Each demo's `make screenshots`, which `make help` leaves out, retakes its website page's screenshots with its
 `bin/screenshots.sh`; those scripts source the repository's `bin/screenshots-lib.sh`, which holds what they share
 (finding Chrome, the captures, their window sizes, and the time each may take, the waits, the time limit on every

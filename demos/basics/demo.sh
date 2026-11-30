@@ -100,7 +100,7 @@ print_urls() {
   echo
   wrap "" "" "Demo overview: ${PAGE_URL}#what-this-demo-shows"
   echo
-  echo "Start the demo with: $MAKE_NAME tour, or $0 tour"
+  echo "To take the guided tour, run $MAKE_NAME tour, or $0 tour."
 }
 
 # POSTs to (or, with GET, reads) the simulated services' control API, from inside the demo-app container, so the API
@@ -286,16 +286,16 @@ cmd_status() {
 # title, after about how many minutes it takes to show.
 TOUR_PARTS=(
   "2 How Prometheus scrapes services behind a firewall"
-  "4 Agents, paths, and live scrapes on the proxy dashboard"
+  "4 Agents, paths, and live scrapes on the proxy dashboard #the-dashboard"
   "3 Target health and business metrics in Grafana"
-  "3 An outage and a timeout"
-  "2 Two agents, one path"
-  "2 New services, no restart"
-  "2 A silent agent is evicted"
-  "2 Per-team tokens"
-  "4 A refused path, a lost proxy"
-  "2 A duplicate agent"
-  "2 A login for the dashboard"
+  "3 An outage and a timeout #one-service-fails-another-hangs-and-the-rest-keep-working"
+  "2 Two agents, one path #a-second-agent-keeps-a-path-up-when-one-stops"
+  "2 New services, no restart #new-services-appear-without-a-restart"
+  "2 A silent agent is evicted #the-proxy-evicts-an-agent-that-goes-silent"
+  "2 Per-team tokens #per-team-tokens-restrict-which-paths-an-agent-can-register"
+  "4 A refused path, a lost proxy #an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy"
+  "2 A duplicate agent #a-duplicate-agent-takes-over-the-paths-and-the-proxy-logs-the-fix"
+  "2 A login for the dashboard #a-login-for-the-dashboard"
 )
 
 cmd_tour() {
@@ -323,7 +323,7 @@ cmd_tour() {
       "which the firewall allows because it's outbound. Prometheus scrapes the proxy as if it were each service." \
       "The proxy passes each scrape down the agent's connection, and the agent scrapes the service and sends the" \
       "metrics back the same way."
-    instruct "What runs in this demo, as the diagram at the top of its page draws it: ${PAGE_URL}" \
+    instruct "Look at the diagram at the top of the demo's page, which draws what runs in this demo: ${PAGE_URL}" \
       "Three agents run behind the firewall. agent-east, in the east data center, scrapes the orders, payments," \
       "inventory, and catalog services. agent-west-1 and agent-west-2, in the west data center, are a redundant" \
       "pair that both serve the shipping service. Outside the firewall are the proxy, Prometheus, and Grafana."
@@ -333,14 +333,16 @@ cmd_tour() {
       "dashboard, marked with a signal, which the proxy shows through the agent's connection, so the browser needs" \
       "no way through the firewall. A tab's dot is green while its screen answers, and an agent's tab comes when the" \
       "agent connects, so agent-rogue and agent-east-copy get theirs in the parts that start them. The steps from" \
-      "here link into this page, so keep it open, and each link opens in it."
+      "here link into this page, so keep it open, and each link opens in it. To give your own proxy a screens page" \
+      "with its agents' tabs, see https://prometheus-proxy.com/screens-page/#agent-screens"
   fi
 
   if part 2 "The proxy's dashboard shows every agent connected to it, the paths each one registered, and the" \
     "scrapes passing through them as they happen."; then
     instruct "Open the proxy dashboard: ${SCREENS_URL}#proxy" \
       "It opens on the Agents view, which lists the three connected agents, each with its address and the number" \
-      "of paths it registered."
+      "of paths it registered. To turn the dashboard on for your own proxy, see" \
+      "https://prometheus-proxy.com/web-dashboard/#enabling-it"
     instruct "Click agent-east." \
       "Its details open: its host, how long it has been up, and how long since the proxy last heard from it; the" \
       "paths it registered, with their labels; and its scrapes as they happen, with each one's status, time, and" \
@@ -371,7 +373,9 @@ cmd_tour() {
       "They open the dashboards the project ships for operating the proxy and its agents."
     instruct "Open the proxy's service discovery: $PROXY_URL/discovery" \
       "Prometheus's config lists no targets. Instead it asks the proxy what exists, and this is the answer: every" \
-      "path the agents registered, with its labels. Each path's labels set the job."
+      "path the agents registered, with its labels. Each path's labels set the job. To turn it on for your own" \
+      "proxy, and point Prometheus at it, see" \
+      "https://prometheus-proxy.com/service-discovery/#enabling-service-discovery"
   fi
 
   if part 4 "Here you break two of the services, one at a time, and see that the proxy reports each failure" \
@@ -384,12 +388,16 @@ cmd_tour() {
       "agent-east scrapes the payments service, at /payments_metrics, so that path appears in the filtered Paths" \
       "view, and the proxy's status bar counts it as failing. Unfiltered, its row shows the 500, as do" \
       "agent-east's recent scrapes in the Agents view." -- outage
-    step "Once DemoTargetDown has fired, make the inventory service hang, so it never answers." -- slow
+    step "Once DemoTargetDown has fired, make the inventory service hang past the agent's scrape timeout." -- slow
     step "Put every service back to normal." -- recover
   fi
 
   if part 5 "agent-west-1 and agent-west-2 both serve /shipping_metrics in consolidated mode, so the proxy" \
     "merges their answers. Here you stop one, and see the other keep the path up."; then
+    instruct "Watch the proxy's paths beside Grafana: ${SCREENS_URL}#proxy/paths+grafana" \
+      "Unfiltered, the Paths view lists every path: /shipping_metrics names one of the west agents followed by +1." \
+      "In Grafana, under 'Business metrics from behind the firewall', 'Shipping by replica' draws a line for each" \
+      "agent's replica, west-1 and west-2."
     step "Stop agent-west-2." -- agent-stop
     step "Start agent-west-2 again." -- agent-start
   fi
@@ -543,10 +551,12 @@ main() {
       "and re-reads it every 5 seconds (agent.discovery in config/agent-east.conf). This asks demo-app, through POST" \
       "/discovery/on, to list three more services in that file, each with its path, URL, and labels. agent-east" \
       "registers each new entry with the proxy as a discovered path, and the proxy's /discovery, which Prometheus" \
-      "polls, lists it."
+      "polls, lists it. To give your own agent a discovery file, see" \
+      "https://prometheus-proxy.com/configuration/agent/#dynamic-target-discovery"
     watch_for
     point "Within about 5 seconds, /search_metrics, /recommendations_metrics, and /notifications_metrics appear on" \
-      "the dashboard's Paths view with source 'disc' (discovered), beside the 'cfg' (configured) paths."
+      "the dashboard's Paths view with source 'disc' (discovered), beside the 'cfg' (configured) paths, at" \
+      "${SCREENS_URL}#proxy/paths"
     point "Prometheus finds them through the proxy's service discovery and starts scraping them, and Grafana's" \
       "'Discovered services' panel fills."
     point "Nothing restarted, and Prometheus's config didn't change."
@@ -569,8 +579,11 @@ main() {
     "${COMPOSE[@]}" stop "$agent"
     bold "$agent stopped"
     local consolidated=""
-    [[ -z "$other" ]] || consolidated="$agent and $other both registered /shipping_metrics with agent.consolidated"
-    [[ -z "$other" ]] || consolidated+=" = true, so the proxy keeps serving it while either one is connected."
+    if [[ -n "$other" ]]; then
+      consolidated="$agent and $other both registered /shipping_metrics with agent.consolidated = true, so the proxy"
+      consolidated+=" keeps serving it while either one is connected. To run your own agents this way, see"
+      consolidated+=" https://prometheus-proxy.com/configuration/agent/#consolidated-mode"
+    fi
     how_it_works "This runs docker compose stop $agent, which stops its container. The agent's gRPC connection to" \
       "the proxy closes as it exits, so the proxy removes the agent and its paths at once." "$consolidated"
     watch_for
@@ -605,9 +618,11 @@ main() {
     how_it_works "This runs docker compose pause $agent, which freezes every process in its container without" \
       "stopping them. The kernel keeps the agent's TCP connection open, so the proxy sees no close, but nothing" \
       "arrives on it: no scrape results and no heartbeats, as from a hung JVM. The proxy's only clue is the silence," \
-      "and it evicts an agent it hasn't heard from in proxy.internal.maxAgentInactivitySecs, 30 seconds in this demo."
+      "and it evicts an agent it hasn't heard from in proxy.internal.maxAgentInactivitySecs, 30 seconds in this demo." \
+      "To change it on your own proxy, see https://prometheus-proxy.com/configuration/proxy/#internal-settings"
     watch_for
-    point "On the dashboard, click $agent. Its 'idle' time climbs, and its 'evicted in' countdown runs."
+    point "On the proxy dashboard's Agents view, click $agent: its 'idle' time climbs, and its 'evicted in' countdown" \
+      "runs. The view is at ${SCREENS_URL}#proxy"
     [[ -z "$other" ]] || point "/shipping_metrics stalls while $agent is frozen, because the proxy waits for every" \
       "agent of a consolidated path."
     if [[ -n "$other" ]]; then
@@ -647,7 +662,8 @@ main() {
       "so make up leaves it out. Its config, config/agent-rogue.conf, presents the contractor identity's token, and" \
       "proxy.auth in config/proxy.conf lets that identity register only paths matching contractor_*. The proxy" \
       "checks each path an agent registers against its identity's globs, so it accepts /contractor_metrics and" \
-      "refuses /payments_metrics."
+      "refuses /payments_metrics. To give your own agents identities, see" \
+      "https://prometheus-proxy.com/security/#per-agent-identities-and-path-authorization"
     watch_for
     point "agent-rogue appears on the dashboard with the one path its identity allows, /contractor_metrics."
     point "The proxy refuses its /payments_metrics, and logs the refusal; the log line is printed below."
@@ -710,7 +726,8 @@ main() {
       "A path that isn't consolidated has one agent, so the proxy gives each one to the newer registration."
     watch_for
     point "The copy registers the same paths with the same identity, and the newer registration takes each one: the" \
-      "dashboard shows agent-east-copy with agent-east's paths, and agent-east with 0."
+      "proxy dashboard's Agents view lists agent-east-copy with agent-east's six paths, and agent-east with 0, at" \
+      "${SCREENS_URL}#proxy"
     point "The two settle. agent-east stays connected without paths and waits, rather than the two taking the paths" \
       "from each other every few seconds."
     point "The proxy told agent-east. Its own dashboard lists its six paths as retrying, each taken over by" \
@@ -739,7 +756,8 @@ main() {
       "in docker/compose.yml, which turns on the dashboard's login; the username is admin unless DASHBOARD_USERNAME" \
       "sets another. The password comes from the environment rather than config/proxy.conf, so it never sits in a" \
       "file. A restart clears what the proxy holds in memory: the agents reconnect within a few seconds and" \
-      "register their paths again, and the dashboard's histories start over."
+      "register their paths again, and the dashboard's histories start over. To set up the login on your own proxy," \
+      "see https://prometheus-proxy.com/web-dashboard/#login"
     watch_for
     point "Reloading the dashboard shows its login page. Signing in opens the page you asked for, and Log out, the" \
       "exit icon at the right end of the top bar, signs you out."

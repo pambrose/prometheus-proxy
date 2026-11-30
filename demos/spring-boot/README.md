@@ -66,7 +66,7 @@ make down    # stops it and removes its containers and network
 
 The first build downloads Maven's dependencies, which takes a few minutes.
 
-Then open the proxy's [screens page](https://prometheus-proxy.com/web-dashboard/#screens), one browser tab that holds
+Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, the roastery's status page, Prometheus, and
 the agent's dashboard, which the proxy shows through the agent's connection. `make open` opens it, and the guided
 tour's links open in it: <http://localhost:8494/>
@@ -173,8 +173,9 @@ Connection view: <http://localhost:8495/dashboard/connection>
 
 `./demo.sh proxy-stop` stops the proxy, and its dashboard and screens page with it, the agent's tab included, since it
 comes through the proxy. The agent's own dashboard still answers, at <http://localhost:8495/dashboard/connection>, and
-its Connection view turns failing, with the error the agent got connecting to the proxy. `./demo.sh health` then shows the agent's
-component UNKNOWN and the roastery's own health UP, so a platform that checks it keeps the roastery in service.
+its Connection view turns failing, with the error the agent got connecting to the proxy. `./demo.sh health` then shows
+the agent's component UNKNOWN and the roastery's own health UP, so a platform that checks it keeps the roastery in
+service.
 `./demo.sh proxy-start` brings the proxy back: the agent connects within a few seconds and registers its path again,
 and its component is UP again.
 

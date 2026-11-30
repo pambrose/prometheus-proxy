@@ -60,6 +60,10 @@ graph TB
 On macOS or Linux, the demo needs [Docker](https://docs.docker.com/get-started/get-docker/) with Compose v2, `git`, GNU
 `make`, and `curl`, as the [Demos](demos/index.md) page says.
 
+`make up` runs the latest release's proxy and agent images, from Docker Hub. Until a release with everything the demo
+shows is on Docker Hub, it builds them from the checkout instead, which needs a JDK 17 or later, as `make up-local`
+always does.
+
 Clone the repository at the latest release, then run the demo's commands from its own directory, where `make help` lists
 its targets:
 
@@ -67,7 +71,7 @@ its targets:
 git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/basics
 make up      # pulls the images, starts everything, prints the screens page's URL
-make tour    # walks through every scenario below, pausing before each step
+make tour    # walks through the guided tour, pausing before each step
 make down    # stops it and removes its containers, network, and volume
 ```
 
@@ -216,6 +220,9 @@ the **Alerts** stat counts them, and so does Prometheus's `/alerts` page.
 
 ### Two Agents, One Path { #a-second-agent-keeps-a-path-up-when-one-stops }
 
+agent-west-1 and agent-west-2 both serve `/shipping_metrics` in
+[consolidated mode](configuration/agent.md#consolidated-mode), so the proxy merges their answers.
+
 ```bash
 ./demo.sh agent-stop      # stops agent-west-2
 ./demo.sh agent-start     # it reconnects and rejoins in seconds
@@ -254,7 +261,8 @@ its config, and Grafana's **Discovered services** panel fills. `./demo.sh undisc
 </figure>
 
 The frozen agent's idle time climbs and its eviction countdown runs; the demo evicts an agent after 30 seconds of
-silence. A consolidated path waits for every agent that serves it, so `/shipping_metrics` stalls too, and Prometheus's
+silence ([`proxy.internal.maxAgentInactivitySecs`](configuration/proxy.md#internal-settings), 60 by default). A
+consolidated path waits for every agent that serves it, so `/shipping_metrics` stalls too, and Prometheus's
 scrapes of both paths give up at its 4-second timeout, recorded as 499 (`client_cancelled`).
 
 <figure class="pp-shot-excerpt" style="--pp-shot-px: 1187" markdown="span">
@@ -386,7 +394,7 @@ over. `./demo.sh login-off` restarts the proxy without the password.
 | `demo.sh proxy-down` / `proxy-up` | Stops or starts the proxy | `docker compose stop` / `start proxy`: each agent's connection closes, and the agent tries again every 3 seconds (`agent.internal.reconnectPauseSecs`) until the proxy is back |
 | `demo.sh login` / `login-off` | Turns the dashboard's login on (`admin`, password `admin`) or off | Restarts the proxy with or without `DASHBOARD_PASSWORD`, from `DEMO_DASHBOARD_PASSWORD` in `docker/compose.yml` |
 | `demo.sh duplicate-agent` / `duplicate-agent-stop` | Starts a second copy of agent-east, or removes it, and agent-east takes its paths back | Starts or removes `agent-east-copy` (profile `duplicate`): agent-east's config under another name, not consolidated |
-| `make tour [PART=n]` | Walks through every scenario, from part 1 or the one given, pausing before each step |  |
+| `make tour [PART=n]` | Walks through the guided tour, from part 1 or the one given, pausing before each step |  |
 | `make status` | The containers, the services' modes, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
 | `make open` | Opens the proxy's screens page, which holds every screen, in the browser |  |

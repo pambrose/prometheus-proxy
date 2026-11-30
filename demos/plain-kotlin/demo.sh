@@ -60,7 +60,7 @@ Lifecycle:
                      later)
   down               Stop the demo and remove its containers and network
   status             Show the containers, the ovens and their paths, the queue, and the URLs
-  open               Open the proxy's screens page, which holds its dashboard, Grafana, and Prometheus
+  open               Open the proxy's screens page, which holds every dashboard, Grafana, and Prometheus
   logs [service]     Follow the logs (oven, redis, counter, proxy, prometheus, grafana)
   tour [part]        Walk through the demo's guided tour, pausing before each step (from part 1, or the one given)
 
@@ -83,7 +83,7 @@ print_urls() {
   echo
   wrap "" "" "Demo overview: ${PAGE_URL}#what-this-demo-shows"
   echo
-  echo "Start the demo with: $MAKE_NAME tour, or $0 tour"
+  echo "To take the guided tour, run $MAKE_NAME tour, or $0 tour."
 }
 
 # Runs a command every second until it succeeds, for up to the given seconds; fails if it never does:
@@ -339,8 +339,8 @@ cmd_sockets() {
     "config names no oven: it finds both paths in the proxy's service discovery, at $PROXY_URL/discovery"
   watch_for
   point "Nothing listens: the oven's only connections are the ones it opened, to the proxy and to Redis."
-  point "Prometheus's targets page lists the oven's path under the oven job, and its agent's under oven-agent," \
-    "each with the proxy's address, proxy:8080, as the host: ${SCREENS_URL}#prometheus/targets"
+  point "Prometheus's targets page lists both paths in its oven scrape pool, the agent's with the job label" \
+    "oven-agent, and each scraped at the proxy's address, proxy:8080: ${SCREENS_URL}#prometheus/targets"
 }
 
 # Shows what the proxy serves at a path: a few of its lines, an extended regex, and how many samples it has with each
@@ -366,7 +366,8 @@ cmd_metrics() {
   how_it_works "The oven's Counter, Gauge, and Histogram are the Prometheus Java client's, in its default registry," \
     "which the agent serves with source(path, registry). The agent keeps its own metrics in that registry too, and" \
     "agentMetricsAt(path) serves them at a path of their own, so a source of the default registry leaves them out:" \
-    "each series is served once, at one path, and the agent opens no metrics port for them."
+    "each series is served once, at one path, and the agent opens no metrics port for them. Agent's Metrics, on the" \
+    "Embedded Agent page, shows how to set this up: https://prometheus-proxy.com/embedded-agent/#the-agents-own-metrics"
   watch_for
   point "The oven's path has no agent_ series, and the agent's no bakery_ series."
   point "Prometheus scrapes them as two jobs, oven and oven-agent. Grafana's Bakery dashboard reads the first, and" \
@@ -403,8 +404,8 @@ scale_up() {
     "is its new container's ID: its agent registers oven_<id>_metrics and oven_<id>_agent_metrics with the proxy," \
     "whose service discovery lists them at once. Prometheus reads it every 5 seconds, at $PROXY_URL/discovery"
   watch_for
-  point "Prometheus's targets page lists each oven under the oven job, with no change to its config:" \
-    "${SCREENS_URL}#prometheus/targets"
+  point "Prometheus's targets page lists each new oven's two paths in the oven scrape pool, with no change to its" \
+    "config: ${SCREENS_URL}#prometheus/targets"
   point "In Grafana, 'Orders baked / sec, by oven' gains a series for each new oven, and the backlog in 'Waiting" \
     "orders, and ovens' drains: three ovens bake about six orders a second, against the counter's one and a half."
   point "The proxy dashboard's Agents view lists an oven-<id> agent for each: ${SCREENS_URL}#proxy"
@@ -550,7 +551,9 @@ cmd_no_proxy() {
   remove_oven oven-no-proxy
   how_it_works "This starts oven-no-proxy, the same image with PROMETHEUS_PROXY unset, as on a developer's machine," \
     "then stops it. fromEnvironment() leaves the proxy unset, so startIfConfigured() doesn't start the agent: it logs" \
-    "one INFO line, returns null, and use { } runs the oven all the same."
+    "one INFO line, returns null, and use { } runs the oven all the same. Starting Where There's a Proxy, on the" \
+    "Embedded Agent page, shows how to set this up:" \
+    "https://prometheus-proxy.com/embedded-agent/#starting-where-theres-a-proxy"
   watch_for
   point "The oven bakes from the shared queue as any other does; its metrics just go nowhere."
 }
@@ -598,11 +601,11 @@ cmd_wrong_token() {
 # The tour's parts, which cmd_tour shows one at a time with bin/demo-lib.sh's part, instruct, and step: each part's
 # title, after about how many minutes it takes to show.
 TOUR_PARTS=(
-  "2 A worker with no port at all"
-  "2 The metrics in Grafana"
-  "4 A rush, and two more ovens clear it"
-  "2 Scaling in stops ovens cleanly"
-  "2 No proxy, no outage"
+  "2 A worker with no port at all #a-worker-with-no-port"
+  "2 The metrics in Grafana #its-metrics-and-its-agents"
+  "4 A rush, and two more ovens clear it #scaling-out-and-in"
+  "2 Scaling in stops ovens cleanly #scaling-in"
+  "2 No proxy, no outage #no-proxy-no-outage"
 )
 
 cmd_tour() {
@@ -613,7 +616,7 @@ cmd_tour() {
   if part 1 "A worker, such as a queue consumer, a scheduler, or a daemon, often has no HTTP server at all, so" \
     "there's nothing for Prometheus to scrape. Here each oven is a plain Kotlin program, with the agent embedded" \
     "in it, which reads the oven's metrics in-process and sends them out to the proxy."; then
-    instruct "What runs in this demo, as the diagram at the top of its page draws it: ${PAGE_URL}" \
+    instruct "Look at the diagram at the top of the demo's page, which draws what runs in this demo: ${PAGE_URL}" \
       "A bakery's oven, a plain Kotlin program with no framework and no HTTP server, bakes the orders a counter" \
       "pushes onto a Redis queue, about one and a half a second. The prometheus-proxy agent runs inside the oven's" \
       "JVM. Beside the proxy are Prometheus and Grafana, as on a proxy host."
@@ -657,12 +660,18 @@ cmd_tour() {
       "while the backlog drains in Grafana. Open the two side by side before you press Enter:" \
       "${SCREENS_URL}#proxy/paths+grafana" -- scale 3
     instruct "Open Prometheus's targets: ${SCREENS_URL}#prometheus/targets" \
-      "The oven job lists three ovens now, each a target of its own, found through the proxy's service discovery," \
-      "with no change to Prometheus's config. In about two minutes, the backlog in Grafana is gone."
+      "The oven scrape pool lists three ovens now, with two targets each, the oven's path and its agent's. In about" \
+      "two minutes, the backlog in Grafana is gone. Prometheus found the new ovens through the proxy's service" \
+      "discovery, with no change to its config, and Service Discovery shows how to turn it on and point Prometheus at" \
+      "it: https://prometheus-proxy.com/service-discovery/#enabling-service-discovery"
   fi
 
   if part 4 "A scale-in sends each oven it stops a SIGTERM, as Kubernetes or ECS does. The oven finishes the order" \
     "it's baking and takes no more, then its agent stops and disconnects from the proxy, which drops its paths."; then
+    # A tour started at this part, with no ovens of part 3's to stop
+    if (($(ovens | grep -c . || true) < 2)); then
+      step "Only one oven is running, so first run three, as part 3 does, to have two to stop." -- scale 3
+    fi
     step "Once the backlog has cleared, go back to one oven." -- scale 1
     instruct "Open the proxy's service discovery: $PROXY_URL/discovery" \
       "It lists only the remaining oven's two paths, so Prometheus, which follows it, scrapes that oven alone now."
