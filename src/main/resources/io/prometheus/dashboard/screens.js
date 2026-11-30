@@ -308,7 +308,18 @@
     more.setAttribute('aria-label', 'More ' + out.length + (down ? ', ' + down + ' down' : ''));
     more.title = down ? title + ', ' + down + ' not answering' : title;
     more.hidden = out.length === 0;
-    if (menuOpen()) placeMenu();
+    if (menuOpen()) placeMenuSoon();
+  }
+  // Places the open menu once the frame's changes are in, so a burst of dots changing, as the agent list brings,
+  // lays the page out once rather than once for each.
+  var placing = false;
+  function placeMenuSoon() {
+    if (placing) return;
+    placing = true;
+    requestAnimationFrame(function () {
+      placing = false;
+      if (menuOpen()) placeMenu();
+    });
   }
   // A link's pane, on the screen its id names (screenOf), or the proxy's tab, with no path, for an id that names none.
   function paneOf(pane) {

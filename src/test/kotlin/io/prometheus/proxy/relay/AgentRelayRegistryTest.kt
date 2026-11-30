@@ -66,12 +66,6 @@ class AgentRelayRegistryTest : StringSpec() {
   private fun fullState(name: String = "a") =
     RelayDiffer("1").full(relaySnapshot(listOf(relayView("p")), agentName = name))
 
-  private fun AgentRelayRegistry.feed(
-    agentId: String,
-    generation: Long,
-    updates: List<DashboardUpdate>,
-  ) = updates.forEach { apply(agentId, generation, it).shouldBeTrue() }
-
   private fun ReceiveChannel<DashboardRequest>.next(): DashboardRequest = tryReceive().getOrThrow()
 
   // A registry as the proxy builds one, of its proxy.internal settings: the defaults, but for any [overrides] sets.
@@ -83,11 +77,7 @@ class AgentRelayRegistryTest : StringSpec() {
     snapshot: AgentSnapshot,
     updates: List<DashboardUpdate> = RelayDiffer("1").full(snapshot),
   ): AgentSnapshot {
-    register("1", "L1", snapshot.agentName, "").shouldBeTrue()
-    openRequests("1")
-    val generation = openUpdates("1")
-    viewers(mapOf("L1" to 1))
-    feed("1", generation, updates)
+    OpenPages(this).connect("1", "L1", snapshot, updates)
     return page("L1").shouldNotBeNull().snapshot.shouldNotBeNull()
   }
 

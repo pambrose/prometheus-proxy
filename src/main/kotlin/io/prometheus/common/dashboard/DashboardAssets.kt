@@ -86,12 +86,8 @@ internal object DashboardAssets {
  * A page's script tags, in its head, under [routeBase], as [DashboardAssets.url] names them: the bar's, `bar.js`,
  * first, which owns the theme button and the live region and offers the page's own script what both share, then that
  * script, [file], with the page's [config] as its `data-config` attribute, which the script reads back as JSON.
- * kotlinx.html escapes the attribute.
- *
- * Both are deferred, so they run in order once the page is parsed, before htmx's own start, as at the end of
- * `<body>`, and in the head, which htmx 4 cuts from the page a back or forward refetches before it runs the scripts of
- * what it swaps into `<body>`: so each runs once per page load, never again on a history restore, which would add a
- * second set of its listeners.
+ * kotlinx.html escapes the attribute. Both are deferred, so they run in order once the page is parsed, before htmx's
+ * own start, and once per page load, for the reason [DashboardPage.dashboardHead] gives.
  */
 internal fun HEAD.pageScripts(
   routeBase: String,

@@ -17,9 +17,8 @@
 // The dashboards' script, which the proxy's dashboard, the agent's, and a relayed agent's page on the proxy each load
 // after bar.js, the bar's script. Apart from the pages' renderers, so each stays a size a reader can hold. A handler
 // for an element a page doesn't have does nothing there, so every dashboard runs the same script. Loaded from the
-// page's head, deferred (DashboardPage.dashboardHead), so it runs once per page load: htmx 4 runs the scripts of what
-// it swaps in, and a back or forward swaps the refetched page into <body>, but with its head cut, so this keeps one set
-// of listeners on the body, the document, and the window, all of which outlive that swap, as the socket does.
+// page's head, deferred, so it runs once per page load, never again on a back or forward (DashboardPage.dashboardHead
+// says why), and keeps one set of listeners on the body, the document, and the window, all of which outlive a swap.
 //
 // It reads the selection back out of the URL that hx-push-url already set, and tells the server, so the push loop
 // knows whether this session wants a detail pane. It also runs the connection indicator and the session check, the

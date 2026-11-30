@@ -47,7 +47,6 @@ import io.prometheus.grpc.relayChange
 import io.prometheus.grpc.relayPaths
 import io.prometheus.grpc.relayStart
 import io.prometheus.grpc.RelayPath
-import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.relayFilter
 import io.prometheus.grpc.relayPath
 import io.prometheus.grpc.relayScrape
@@ -57,6 +56,9 @@ import kotlin.time.TimeMark
 
 class RelayCopyTest : StringSpec() {
   private fun views(vararg names: String) = names.map { relayView(it) }
+
+  // What a copy holds of one of [relayActivity]'s entries, which are all of one size.
+  private val entryBytes = RelayFootprint.entry(RelayCodec.activity(relayActivity(1)).single())
 
   // A change of the agent's feed alone: [head] over its feed from [tailFrom], with no header, which keeps the last.
   private fun feedChange(
@@ -234,27 +236,26 @@ class RelayCopyTest : StringSpec() {
       // As long as a message allows, which a hostile agent sends uncut.
       val long = "h".repeat(RelayCodec.MAX_MESSAGE_BYTES - 1_024)
 
-      // A paths update of row "a" as [block] changes it.
-      fun row(block: RelayPath.Builder.() -> Unit): DashboardUpdate {
-        val row = RelayCodec.path(relayView("a")).toBuilder().apply(block).build()
-        return dashboardUpdate { paths = relayPaths { paths.add(row) } }
-      }
+      // Row "a" as [block] changes it.
+      fun row(block: RelayPath.Builder.() -> Unit): RelayPath =
+        RelayCodec.path(relayView("a")).toBuilder().apply(block).build()
 
       val header = RelayCodec.header(relaySnapshot()).toBuilder().setAgentName(long).build()
       val updates =
-        listOf(
-          dashboardUpdate { start = relayStart { this.header = header } },
-          row { url = "http://host/$long" },
-          row {
-            path = "b"
-            labels = long
-          },
-          row {
-            path = "c"
-            name = long
-          },
-          row { path = long },
-          dashboardUpdate { end = Empty.getDefaultInstance() },
+        fullStateUpdates(
+          header,
+          listOf(
+            row { url = "http://host/$long" },
+            row {
+              path = "b"
+              labels = long
+            },
+            row {
+              path = "c"
+              name = long
+            },
+            row { path = long },
+          ),
         )
       updates.forAll { it.serializedSize shouldBeLessThan RelayCodec.MAX_MESSAGE_BYTES }
       val copy = RelayCopy(relayCut(0), maxPaths = 0)
@@ -353,7 +354,6 @@ class RelayCopyTest : StringSpec() {
 
     "a full state's feed past what the budget leaves should hold its newest entries, and say it shows part" {
       val snapshot = relaySnapshot(activity = relayActivity(5))
-      val entryBytes = RelayFootprint.entry(RelayCodec.activity(relayActivity(1)).single())
       val copy = RelayCopy(relayCut(1_000), 100, maxBytes = relayBaseBytes() + entryBytes * 2 + entryBytes / 2)
       copy.feed(RelayDiffer("a1").full(snapshot))
       copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e5", "e4")
@@ -363,7 +363,6 @@ class RelayCopyTest : StringSpec() {
 
     "a feed that grows after the rows are held should keep its newest entries within the budget, and take each change" {
       val rows = views("p1", "p2", "p3")
-      val entryBytes = RelayFootprint.entry(RelayCodec.activity(relayActivity(1)).single())
       val maxBytes = relayBaseBytes() + rows.sumOf { RelayFootprint.row(it) } + entryBytes * 3 + entryBytes / 2
       val differ = RelayDiffer("a1")
       val copy = RelayCopy(relayCut(1_000), 100, maxBytes = maxBytes)
@@ -406,7 +405,6 @@ class RelayCopyTest : StringSpec() {
 
     "a header that grows past what's left should let go of the feed's oldest entries, then of the last rows" {
       val rows = views("p1", "p2", "p3", "p4")
-      val entryBytes = RelayFootprint.entry(RelayCodec.activity(relayActivity(1)).single())
       val maxBytes = relayBaseBytes() + rows.sumOf { RelayFootprint.row(it) } + entryBytes * 3
       val copy = RelayCopy(relayCut(1_000), 100, maxBytes = maxBytes)
       copy.feed(RelayDiffer("a1").full(relaySnapshot(rows, activity = relayActivity(3))))
@@ -540,9 +538,7 @@ class RelayCopyTest : StringSpec() {
       val copy = RelayCopy(relayCut(1_000), 10)
       val header = RelayCodec.header(relaySnapshot()).toBuilder().setSentAtMillis(Long.MIN_VALUE + 5).build()
       val row = RelayCodec.path(relayView("a").copy(history = listOf(relayScrape())))
-      copy.apply(dashboardUpdate { start = relayStart { this.header = header } }).shouldBeTrue()
-      copy.apply(dashboardUpdate { paths = relayPaths { paths.add(row) } }).shouldBeTrue()
-      copy.apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeTrue()
+      copy.feed(fullStateUpdates(header, listOf(row)))
       copy.snapshot.shouldNotBeNull().paths.single().history.single().at shouldBeGreaterThan Clock.System.now()
     }
 
@@ -567,8 +563,7 @@ class RelayCopyTest : StringSpec() {
         RelayCodec.header(relaySnapshot()).toBuilder().apply {
           connectionBuilder.clearEndpoints().addAllEndpoints(List(5_000) { relayEndpoint { spec = "e$it" } })
         }.build()
-      copy.apply(dashboardUpdate { start = relayStart { this.header = header } }).shouldBeTrue()
-      copy.apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeTrue()
+      copy.feed(fullStateUpdates(header, emptyList()))
       copy.snapshot.shouldNotBeNull().connection.endpoints.size shouldBe RelayLimits.LIST
     }
 

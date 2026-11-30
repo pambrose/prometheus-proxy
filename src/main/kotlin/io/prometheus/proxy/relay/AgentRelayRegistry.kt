@@ -65,8 +65,9 @@ import kotlin.time.Instant
  * copies, those nobody watches first, the longest idle first, then those still watched, the longest idle first, whose
  * pages then say the proxy let go of the agent's state ([Page.released]); and past that the growing copy is held in
  * part ([RelayCopy.truncated]), as one past its own budget is. A connected agent's copy that a page shows is never let
- * go of for another's, and no stream ends for it. What each copy holds is counted under the lock, after each update it
- * applies ([heldBytes]), and let go of with it, whenever it is dropped.
+ * go of for another's, and no stream ends for it. What the other copies hold is read from them, under the lock, as
+ * each update is applied ([heldBytes]), so a copy's bytes leave the total whenever the copy is dropped, with no count
+ * to keep.
  *
  * @param limits the longest each kind of agent-supplied string is kept
  * @param maxPaths the most paths a copy holds, where 0 is unlimited
@@ -120,9 +121,6 @@ internal class AgentRelayRegistry(
     var requests: Channel<DashboardRequest>? = null
     var copy: RelayCopy? = null
 
-    // What [copy] holds, as the total last counted it.
-    var copyBytes = 0L
-
     // Whether the registry let go of the copy of this disconnected launch for another's room.
     var released = false
     var version = 0L
@@ -157,9 +155,6 @@ internal class AgentRelayRegistry(
   // The open sockets of each launch's page as last told, those of a launch not yet registered included, so an agent
   // that registers while its page is open, as after a proxy restart, is told to watch.
   private var sockets: Map<String, Int> = emptyMap()
-
-  // What the copies hold together, as each was last counted.
-  private var held = 0L
   private var lastGeneration = 0L
   private var lastRequestId = 0L
   private val cut = RelayCut(limits)
@@ -176,7 +171,7 @@ internal class AgentRelayRegistry(
    * What the copies hold together, as [RelayFootprint] estimates it: at most [maxTotalBytes], but for a copy's header
    * and settings past what the total leaves it alone, a message's worth each at most, as a copy's own budget allows.
    */
-  val heldBytes: Long get() = synchronized(lock) { held }
+  val heldBytes: Long get() = synchronized(lock) { byLaunch.values.sumOf { it.copy?.bytes ?: 0L } }
 
   /**
    * Registers [agentId] as the agent serving [launch]; false when the launch ID isn't one, or an entry (or the
@@ -236,7 +231,7 @@ internal class AgentRelayRegistry(
         tombstones.remove(launch)
       }
     // The old connection's state isn't shown as the new one's when nobody was watching it.
-    if (socketsOf(entry) == 0) dropCopy(entry)
+    if (socketsOf(entry) == 0) entry.copy = null
     entry.released = false
     entry.takeIf { it.agentId != agentId }?.also { disconnect(it, fx) }
     entry.name = cut.field(name)
@@ -476,23 +471,8 @@ internal class AgentRelayRegistry(
     entry.requests = null
     entry.idleSince = clock.now()
     entry.copy?.dropUnfinished()
-    recount(entry)
     failPending(agentId, fx)
     bump(entry, fx)
-  }
-
-  // Lets go of the entry's copy, and of what it held in the total.
-  private fun dropCopy(entry: Entry) {
-    held -= entry.copyBytes
-    entry.copyBytes = 0L
-    entry.copy = null
-  }
-
-  // Counts in the total what the entry's copy holds now.
-  private fun recount(entry: Entry) {
-    val bytes = entry.copy?.bytes ?: 0L
-    held += bytes - entry.copyBytes
-    entry.copyBytes = bytes
   }
 
   // The copies the registry lets go of for another's room, in order: disconnected launches' that nobody watches, the
@@ -507,7 +487,7 @@ internal class AgentRelayRegistry(
     entry: Entry,
     fx: Effects,
   ) {
-    dropCopy(entry)
+    entry.copy = null
     entry.released = true
     bump(entry, fx)
   }
@@ -542,7 +522,7 @@ internal class AgentRelayRegistry(
         entry.idleSince = clock.now()
         entry.requests?.trySend(UNWATCH)
         if (entry.connected) {
-          dropCopy(entry)
+          entry.copy = null
           bump(entry, fx)
         }
       }
@@ -558,29 +538,29 @@ internal class AgentRelayRegistry(
     val copy = entry.copy ?: RelayCopy(cut, maxPaths, clock, maxCopyBytes).also { entry.copy = it }
     val before = copy.snapshot
     val accepted = copy.apply(update, Allowance(entry, fx))
-    recount(entry)
     // Each change the copy shows is a new snapshot.
     if (accepted && copy.snapshot !== before) bump(entry, fx)
     return accepted
   }
 
-  // What the total leaves [entry]'s copy as it applies an update: what the other copies don't hold, counting the copy's
-  // own as it was before the update, with room made by letting go of the copies the registry can spare.
+  // What the total leaves [entry]'s copy as it applies an update: what the other copies don't hold, read once, as no
+  // other copy changes while it applies but by the registry letting go of the copies it can spare, in their order,
+  // which are looked through once for the update, however many rows the copy refuses.
   private inner class Allowance(
-    private val entry: Entry,
+    entry: Entry,
     private val fx: Effects,
   ) : RelayAllowance {
-    // Whether a call let go of every copy the registry could spare, so none is left for the rest of the update: a copy
-    // past the total asks for each row it refuses, and the copies aren't looked through again for each.
-    private var spent = false
+    private var others = byLaunch.values.sumOf { if (it === entry) 0L else it.copy?.bytes ?: 0L }
+    private val spare by lazy { spareCopies().iterator() }
 
-    override fun room(): Long = maxTotalBytes - (held - entry.copyBytes)
+    override fun room(): Long = maxTotalBytes - others
 
     override fun makeRoom(wanted: Long) {
-      if (spent) return
-      val spare = spareCopies().iterator()
-      while (room() < wanted && spare.hasNext()) release(spare.next(), fx)
-      spent = room() < wanted
+      while (room() < wanted && spare.hasNext()) {
+        val next = spare.next()
+        others -= next.copy?.bytes ?: 0L
+        release(next, fx)
+      }
     }
   }
 
@@ -671,7 +651,6 @@ internal class AgentRelayRegistry(
     val excess = kept.size - MAX_DISCONNECTED
     if (excess > 0) gone += kept.filter { socketsOf(it) == 0 }.sortedBy { it.idleSince }.take(excess)
     gone.forEach {
-      dropCopy(it)
       byLaunch.remove(it.launch)
       if (it.identity.isNotEmpty()) tombstone(it, now)
       fx.changed += it.launch

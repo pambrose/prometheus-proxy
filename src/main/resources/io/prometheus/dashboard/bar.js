@@ -21,9 +21,8 @@
 // typed in; and `request` and `sessionEnded`, a request of a page's script to its dashboard and the 401 that sends the
 // page to the login page.
 //
-// The page loads it from its head, deferred, before its own script (DashboardPage.dashboardHead), so it runs once per
-// page load: htmx 4 runs the scripts of what it swaps in, but a back or forward swaps the refetched page into <body>
-// with its head cut.
+// The page loads it from its head, deferred, before its own script, so it runs once per page load, never again on a
+// back or forward (DashboardPage.dashboardHead says why).
 (function () {
   // The theme: light, dark, or auto, which follows the system's, from the bar's button, and kept in this browser. The
   // head applies a stored one before the page draws, so the theme in force is the page's own, whose icon the

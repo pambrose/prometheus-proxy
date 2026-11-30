@@ -30,7 +30,6 @@ import io.kotest.matchers.longs.shouldBeLessThanOrEqual
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.common.proxyOptions
 import io.prometheus.grpc.dashboardUpdate
@@ -52,39 +51,8 @@ class AgentRelayRegistryTotalTest : StringSpec() {
 
   private fun registry(totalBytes: Long) = AgentRelayRegistry(relayLimits(1_000), 0, clock, maxTotalBytes = totalBytes)
 
-  // The launches of [registry] a page is open on, as the dashboard tells it.
-  private class Pages(
-    val registry: AgentRelayRegistry,
-  ) {
-    private val open = mutableMapOf<String, Int>()
-
-    fun open(launch: String) {
-      open[launch] = 1
-      registry.viewers(open)
-    }
-
-    fun close(launch: String) {
-      open.remove(launch)
-      registry.viewers(open)
-    }
-
-    // Agent [agentId] serving [launch], its relay up and a page of it open, sends the whole of [snapshot]; its
-    // update stream's generation.
-    fun connect(
-      agentId: String,
-      launch: String,
-      snapshot: AgentSnapshot,
-    ): Long {
-      registry.register(agentId, launch, snapshot.agentName, "").shouldBeTrue()
-      registry.openRequests(agentId)
-      val generation = registry.openUpdates(agentId)
-      open(launch)
-      RelayDiffer(agentId).full(snapshot).forEach { registry.apply(agentId, generation, it).shouldBeTrue() }
-      return generation
-    }
-  }
-
-  private fun Pages.connect(
+  // Agent [agentId] serving [launch], its relay up and a page of it open, sends the whole of [state].
+  private fun OpenPages.connect(
     agentId: String,
     launch: String,
   ) = connect(agentId, launch, state())
@@ -104,7 +72,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       clock.at = relayAt
       val total = copyBytes * 3 + copyBytes / 2
       val r = registry(total)
-      val pages = Pages(r)
+      val pages = OpenPages(r)
       // Thirty agents, each shown as it sends its state and gone after, its page left open on its last state.
       (1..30).forEach {
         pages.connect("a$it", "L$it")
@@ -126,7 +94,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
     "a connected agent's copy that would pass the total should be held in part, and no shown copy let go of for it" {
       val total = copyBytes * 3 + copyBytes / 2
       val r = registry(total)
-      val pages = Pages(r)
+      val pages = OpenPages(r)
       (1..4).forEach { pages.connect("a$it", "L$it") }
       r.heldBytes shouldBeLessThanOrEqual total
       (1..3).forEach { r.page("L$it", rows = 20) }
@@ -140,8 +108,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       }
 
       // Its next full state, too, takes no room of the others'.
-      val again = RelayDiffer("a4").full(state())
-      r.openUpdates("a4").also { g -> again.forEach { r.apply("a4", g, it).shouldBeTrue() } }
+      r.feed("a4", r.openUpdates("a4"), RelayDiffer("a4").full(state()))
       r.heldBytes shouldBeLessThanOrEqual total
       (1..3).forEach { r.page("L$it", rows = 20) }
       r.page("L4").shouldNotBeNull().truncated.shouldBeTrue()
@@ -150,7 +117,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
     "disconnected launches' copies should go for room, those nobody watches first, then the watched, oldest first" {
       clock.at = relayAt
       val r = registry(copyBytes * 4 + copyBytes / 2)
-      val pages = Pages(r)
+      val pages = OpenPages(r)
       listOf("A", "B", "C", "D").forEach { pages.connect("a$it", "L$it") }
       // All four go, A first; then A's page closes, then C's, while B's and D's stay open on their last states. So
       // B and D have been idle longest, but are watched.
@@ -193,7 +160,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
     "what a copy held should leave the total on every path the copy goes by" {
       clock.at = relayAt
       val r = registry(Long.MAX_VALUE)
-      val pages = Pages(r)
+      val pages = OpenPages(r)
 
       // The last page of a connected agent closing.
       pages.connect("a1", "L1")
@@ -220,21 +187,21 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       r.removed("a3-next")
 
       // A full state its agent didn't end before going: the copy keeps only the state its page shows.
-      val g4 = pages.connect("a4", "L4")
-      RelayDiffer("a4").full(state()).dropLast(1).forEach { r.apply("a4", g4, it).shouldBeTrue() }
+      val g4 = pages.connect("a4", "L4").generation
+      r.feed("a4", g4, RelayDiffer("a4").full(state()).dropLast(1))
       r.heldBytes shouldBe copyBytes * 2
       r.removed("a4")
       r.heldBytes shouldBe copyBytes
 
       // An agent registering under a new launch: its old launch lets go of an unfinished state too.
-      val g5 = pages.connect("a5", "L5")
-      RelayDiffer("a5").full(state()).dropLast(1).forEach { r.apply("a5", g5, it).shouldBeTrue() }
+      val g5 = pages.connect("a5", "L5").generation
+      r.feed("a5", g5, RelayDiffer("a5").full(state()).dropLast(1))
       r.heldBytes shouldBe copyBytes * 3
       r.register("a5", "L6", "agent-1", "").shouldBeTrue()
       r.heldBytes shouldBe copyBytes * 2
 
       // A copy whose stream ends on an update it refuses is still counted as it is.
-      val g7 = pages.connect("a7", "L7")
+      val g7 = pages.connect("a7", "L7").generation
       r.apply("a7", g7, RelayDiffer("a7").full(state()).first()).shouldBeTrue()
       r.apply("a7", g7, dashboardUpdate { change = relayChange { } }).shouldBeFalse()
       r.heldBytes shouldBe copyBytes * 3 + relayBaseBytes(state())
@@ -250,7 +217,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
     "a disconnected launch past the cap of 100 should take what its copy held with it" {
       clock.at = relayAt
       val r = registry(Long.MAX_VALUE)
-      val pages = Pages(r)
+      val pages = OpenPages(r)
       (0..100).forEach {
         pages.connect("a$it", "L$it", state(count = 1))
         r.removed("a$it")
@@ -267,7 +234,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
 
     "a copy's header past a full total should be held, as past its own budget, and none of its rows" {
       val r = registry(copyBytes * 2)
-      val pages = Pages(r)
+      val pages = OpenPages(r)
       (1..3).forEach { pages.connect("a$it", "L$it") }
       (1..2).forEach { r.page("L$it", rows = 20) }
       r.page("L3", rows = 0, truncated = true)
@@ -283,7 +250,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
 
       fun held(vararg settings: String): AgentRelayRegistry =
         AgentRelayRegistry.of(proxyOptions(settings.toList()).configVals.proxy, clock).apply {
-          Pages(this).connect("1", "L1", large)
+          OpenPages(this).connect("1", "L1", large)
         }
 
       held().apply {

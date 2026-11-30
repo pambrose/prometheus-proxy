@@ -47,16 +47,20 @@ internal fun scriptBytes(file: String): ByteArray = checkNotNull(DashboardAssets
 /** A dashboard script's text, as [DashboardAssets] serves it. */
 internal fun scriptText(file: String): String = String(scriptBytes(file), Charsets.UTF_8)
 
+/** A classpath resource's bytes, as an asset route reads them. */
+internal fun resourceBytes(path: String): ByteArray =
+  checkNotNull(DashboardServer::class.java.classLoader.getResourceAsStream(path)) { "No $path on the classpath" }
+    .use { it.readBytes() }
+
 /**
  * A file of htmx's WebJar, at the version the dashboards serve, as its text: [path] is under its `dist/`, as
  * `htmx.js` or `ext/hx-ws.js`, the sources of the minified files the dashboards serve.
  */
 internal fun htmxText(path: String): String =
-  checkNotNull(
-    DashboardServer::class.java.classLoader.getResourceAsStream(
-      "META-INF/resources/webjars/htmx.org/${DashboardServer.HTMX_VERSION}/dist/$path",
-    ),
-  ) { "No $path in htmx ${DashboardServer.HTMX_VERSION}'s WebJar" }.use { String(it.readBytes(), Charsets.UTF_8) }
+  String(
+    resourceBytes("META-INF/resources/webjars/htmx.org/${DashboardServer.HTMX_VERSION}/dist/$path"),
+    Charsets.UTF_8,
+  )
 
 /** [bytes] gunzipped. */
 internal fun gunzip(bytes: ByteArray): ByteArray = GZIPInputStream(bytes.inputStream()).use { it.readBytes() }

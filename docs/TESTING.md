@@ -949,8 +949,7 @@ Three support helpers also live here (not test classes themselves):
   their characters and an allowance for each object it holds, its failure, filter, patterns, and scrapes; an empty
   string counting nothing, and a string with a character past Latin-1 two bytes a character; a row counted as held,
   its history only as kept and a URL a redaction lengthened at its held length; a feed entry's strings and its paths'
-  slots; settings' groups and rows; a header's encoded size and its lists' elements; and an honest agent at the
-  defaults within four fifths of a copy's budget
+  slots; settings' groups and rows; and a header's encoded size and its lists' elements
 - **AgentRelayRegistryTest** (`relay/`) — the proxy's registry of relaying agents: tabs for connected agents and titles
   told apart, launch IDs outside the pattern and launches of another identity refused (a disconnected entry's included),
   `watch` and `unwatch` following the open sockets and again on a reopened stream, and an agent that registers while its
@@ -996,6 +995,8 @@ Three support helpers also live here (not test classes themselves):
   `honestSnapshot()` (an honest agent at the defaults), `relayBaseBytes()` (what a copy holds but its rows),
   `relayCopyBytes()` (what a copy with no budget holds of a state),
   `hostileCopy()` (rows a hostile agent sends in messages as full as the relay allows, with limits at 0),
+  `fullStateUpdates()` (a full state's start, paths, and end), `OpenPages` (the pages open in a registry, whose
+  `connect` registers a watched agent, opens its streams, and feeds it a state, `AgentStreams`), the registry's `feed`,
   `withoutRetryMarks()`, and `UpdateClock`, a clock that reads the next update's send time (plus a set skew)
 
 ### Unit Tests — Common (`common/`)
@@ -1232,8 +1233,9 @@ These support helpers also live here (not test classes themselves):
 - **SettingsTestSupport** (`dashboard/`) — lookups into a Settings view's groups (`group`, `value`) and all of its text
   (`text`), to search for a secret, shared by `CommonSettingsTest`, `ProxySettingsTest`, and `AgentSettingsTest`
 - **ScriptTestSupport** (`dashboard/`) — a dashboard script's bytes and text (`scriptBytes`, `scriptText`) and a
-  function's body in it (`functionBody`), a file of the htmx WebJar the dashboards serve (`htmxText`), and the script
-  tags a page renders, read back from its markup: each deferred file's URL in its head and its `data-config`, parsed
+  function's body in it (`functionBody`), a classpath resource's bytes (`resourceBytes`), a file of the htmx WebJar
+  the dashboards serve (`htmxText`), and the script tags a page renders, read back from its markup: each deferred
+  file's URL in its head and its `data-config`, parsed
   (`scriptTags`, `scriptSrcs`), the inline scripts (`inlineScripts`), and any script in its body (`bodyScripts`); and
   the checks of what a dashboard serves at a versioned URL: `shouldServeAsset`, an asset's bytes as its type, kept for
   good (`YEAR_CACHED`, `max-age=31536000, public, immutable`), plain to a request that takes no gzip and gzipped to one

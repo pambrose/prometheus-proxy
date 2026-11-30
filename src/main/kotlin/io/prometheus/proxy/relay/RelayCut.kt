@@ -28,8 +28,8 @@ import kotlin.time.Instant
  * value, as it keeps the values an agent registers, but never more than [RelayLimits.TEXT], the 4,096 characters an
  * agent cuts every string it relays to. Made by [of], which reads a setting's 0 (or less), unlimited for what an agent
  * registers, as [RelayLimits.TEXT] too. A hostile agent doesn't cut its strings, and the relay's 1 MiB message limit
- * alone would let each one run to a mebibyte: the activity feed, which a copy holds whole, would hold a thousand of
- * them. An honest agent loses nothing to the cap, as it never sends more.
+ * alone would let each one run to a mebibyte, a thousand of them in the activity feed alone. An honest agent loses
+ * nothing to the cap, as it never sends more.
  *
  * @param field an agent's name and IDs, and every other name or word: `proxy.internal.maxAgentFieldLength`
  * @param path a path: `maxPathLength`

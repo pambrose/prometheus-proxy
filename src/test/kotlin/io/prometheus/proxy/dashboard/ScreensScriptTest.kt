@@ -465,9 +465,15 @@ class ScreensScriptTest : StringSpec() {
     // While the menu is open, a screen going down or up changes More's label, "More 9" to "More 10" or "· 2 down"
     // appearing, which moves its right edge, and the menu, placed only as it opened, was left where the edge had been.
     "an open menu should follow More's right edge as its label changes" {
-      body("updateMore") shouldContain "if (menuOpen()) placeMenu();"
-      body("updateMore").indexOf("labelMore(") shouldBeLessThan body("updateMore").indexOf("placeMenu();")
-      body("updateMore").indexOf("more.hidden =") shouldBeLessThan body("updateMore").indexOf("placeMenu();")
+      body("updateMore") shouldContain "if (menuOpen()) placeMenuSoon();"
+      body("updateMore").indexOf("labelMore(") shouldBeLessThan body("updateMore").indexOf("placeMenuSoon();")
+      body("updateMore").indexOf("more.hidden =") shouldBeLessThan body("updateMore").indexOf("placeMenuSoon();")
+      // Once a frame, so a burst of changes lays the page out once, and only if the menu is still open by then.
+      body("placeMenuSoon").apply {
+        this shouldContain "if (placing) return;"
+        this shouldContain "requestAnimationFrame("
+        this shouldContain "if (menuOpen()) placeMenu();"
+      }
     }
 
     // The kept tabs and More can be wider than the row, as two long names in Split at half a laptop's width are; the

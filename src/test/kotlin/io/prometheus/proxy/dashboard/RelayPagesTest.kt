@@ -50,8 +50,10 @@ import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.scrapeNowReply
 import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.OpenPages
 import io.prometheus.proxy.relay.RelayFootprint
 import io.prometheus.proxy.relay.RelayLimits
+import io.prometheus.proxy.relay.feed
 import io.prometheus.proxy.relay.relayBaseBytes
 import io.prometheus.proxy.relay.relayCopyBytes
 import io.prometheus.proxy.relay.relayLimits
@@ -80,25 +82,31 @@ class RelayPagesTest : StringSpec() {
   ) {
     val registry =
       AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS, maxCopyBytes = maxCopyBytes, maxTotalBytes = maxTotalBytes)
-    val requests: ReceiveChannel<DashboardRequest>
-    val generation: Long
+
+    // The launches a page is open on, L1's first.
+    val openPages = OpenPages(registry)
+
+    // Agent 1's streams: with no [snapshot], it registers under the default name and sends nothing.
+    private val streams =
+      openPages.connect(
+        AGENT_ID,
+        LAUNCH,
+        snapshot ?: relaySnapshot(),
+        snapshot?.let { RelayDiffer(AGENT_ID).full(it) }.orEmpty(),
+      )
+    val requests: ReceiveChannel<DashboardRequest> = streams.requests
+    val generation: Long = streams.generation
 
     init {
-      registry.register(AGENT_ID, LAUNCH, snapshot?.agentName ?: "agent-1", "").shouldBeTrue()
-      requests = registry.openRequests(AGENT_ID).shouldNotBeNull()
-      generation = registry.openUpdates(AGENT_ID)
-      registry.viewers(mapOf(LAUNCH to 1))
       // The watch the open page sent.
       requests.tryReceive().getOrThrow().hasWatch().shouldBeTrue()
-      snapshot?.also { feed(it) }
     }
 
     // The relayed pages, with Scrape now on.
     val pages = RelayPages(registry, scrapeNowEnabled = true)
 
     // Sends the agent's full state of [snapshot], as a new watch would.
-    fun feed(snapshot: AgentSnapshot) =
-      RelayDiffer(AGENT_ID).full(snapshot).forEach { registry.apply(AGENT_ID, generation, it).shouldBeTrue() }
+    fun feed(snapshot: AgentSnapshot) = registry.feed(AGENT_ID, generation, RelayDiffer(AGENT_ID).full(snapshot))
 
     // L1's page showing [view], as [relayPages] renders it.
     fun page(
@@ -200,13 +208,7 @@ class RelayPagesTest : StringSpec() {
       relayed.page() shouldContain "/orders"
 
       // Another agent shown takes the room of the gone one's state, whose page is still open.
-      registry.register("2", "L2", "agent-2", "").shouldBeTrue()
-      registry.openRequests("2")
-      val generation = registry.openUpdates("2")
-      registry.viewers(mapOf(LAUNCH to 1, "L2" to 1))
-      RelayDiffer("2").full(sent.copy(agentName = "agent-2")).forEach {
-        registry.apply("2", generation, it).shouldBeTrue()
-      }
+      relayed.openPages.connect("2", "L2", sent.copy(agentName = "agent-2"))
       registry.page(LAUNCH).shouldNotBeNull().released.shouldBeTrue()
       relayed.page().apply {
         this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}">${RelayPageHtml.RELEASED}</div>"""

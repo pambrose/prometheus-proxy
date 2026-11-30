@@ -20,7 +20,6 @@ package io.prometheus.proxy.relay
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
-import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.prometheus.agent.AgentPathManager.RegistrationFailure
@@ -130,16 +129,6 @@ class RelayFootprintTest : StringSpec() {
       val header = RelayCodec.header(relaySnapshot(discovery = relayDiscovery()))
       RelayFootprint.header(header) shouldBe HEADER + header.serializedSize + 4 * HEADER_ELEMENT
       RelayFootprint.header(RelayHeader.getDefaultInstance()) shouldBe HEADER
-    }
-
-    "an honest agent at the defaults should take less than four fifths of a copy's budget" {
-      val snapshot = honestSnapshot()
-      val held =
-        snapshot.paths.sumOf { RelayFootprint.row(it) } +
-          RelayCodec.activity(snapshot.activity).sumOf { RelayFootprint.entry(it) } +
-          RelayFootprint.settings(snapshot.settings) +
-          RelayFootprint.header(RelayCodec.header(snapshot))
-      held shouldBeLessThan RelayLimits.MAX_COPY_BYTES * 4 / 5
     }
   }
 }

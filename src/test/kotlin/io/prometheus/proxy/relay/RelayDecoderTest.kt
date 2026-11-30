@@ -43,7 +43,6 @@ import io.prometheus.grpc.RelayPathKt
 import com.google.protobuf.UnknownFieldSet
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.prometheus.agent.AgentActivityLog
-import io.prometheus.common.proxyOptions
 
 class RelayDecoderTest : StringSpec() {
   private val cut = relayCut(1_000)
@@ -117,9 +116,7 @@ class RelayDecoderTest : StringSpec() {
     }
 
     "a hostile feed entry's 1 MiB path should be cut to 4,096 characters with the proxy's limits at 0" {
-      val settings = listOf("maxAgentFieldLength", "maxPathLength", "maxTargetUrlLength", "maxLabelsSizeBytes")
-      val internal = proxyOptions(settings.map { "-Dproxy.internal.$it=0" }).configVals.proxy.internal
-      val atZero = RelayCut(RelayFieldLimits.of(internal))
+      val atZero = relayCut(0)
       // As long as a relay message can be, which a hostile agent sends uncut.
       val mebibyte = "p".repeat(RelayCodec.MAX_MESSAGE_BYTES)
       val entry =

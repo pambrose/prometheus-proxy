@@ -18,7 +18,6 @@
 
 package io.prometheus.proxy.relay
 
-import com.google.protobuf.Empty
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -38,8 +37,6 @@ import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayChange
-import io.prometheus.grpc.relayPaths
-import io.prometheus.grpc.relayStart
 
 // A full state sent while the copy shows another: the two share the copy's budget and what the proxy's total leaves it,
 // and the new one takes the shown one's room when it needs it, showing in part until its end.
@@ -53,16 +50,11 @@ class RelayCopyResendTest : StringSpec() {
   private fun fullState(
     rows: List<AgentPathView>,
     name: String = "agent-1",
-  ): List<DashboardUpdate> {
-    val header = RelayCodec.header(relaySnapshot(rows, agentName = name))
-    return listOf(dashboardUpdate { start = relayStart { this.header = header } }) +
-      rows.map { row -> dashboardUpdate { paths = relayPaths { paths.add(RelayCodec.path(row)) } } } +
-      dashboardUpdate { end = Empty.getDefaultInstance() }
-  }
+  ): List<DashboardUpdate> =
+    fullStateUpdates(RelayCodec.header(relaySnapshot(rows, agentName = name)), rows.map { RelayCodec.path(it) })
 
   // What a copy holds of a full state but its rows: its header.
-  private val baseBytes =
-    RelayCopy(relayCut(1_000), 100, maxBytes = Long.MAX_VALUE).apply { feed(fullState(rows(0))) }.bytes
+  private val baseBytes = relayBaseBytes()
 
   // Applies each of [updates], within [maxBytes] after each.
   private fun RelayCopy.feedWithin(

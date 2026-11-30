@@ -37,18 +37,21 @@ import io.prometheus.common.dashboard.SettingsGroup
 import com.google.protobuf.Empty
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
+import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.RelayHeader
 import io.prometheus.grpc.RelayPath
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayPaths
 import io.prometheus.grpc.relayStart
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TimeSource
 import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.nulls.shouldNotBeNull
 
 internal val relayAt: Instant = Instant.fromEpochMilliseconds(1_700_000_000_000L)
 
@@ -184,13 +187,19 @@ internal fun hostileCopy(
   // Each row with its tag and length.
   val perMessage = (RelayCodec.MAX_MESSAGE_BYTES - 1_024) / (rows.maxOf { it.serializedSize } + 8)
   val copy = RelayCopy(relayCut(0), maxPaths = 0, maxBytes = maxBytes)
-  copy.feed(
-    listOf(dashboardUpdate { start = relayStart { this.header = header } }) +
-      rows.chunked(perMessage).map { batch -> dashboardUpdate { paths = relayPaths { paths.addAll(batch) } } } +
-      dashboardUpdate { end = Empty.getDefaultInstance() },
-  )
+  copy.feed(fullStateUpdates(header, rows, perMessage))
   return copy
 }
+
+/** A full state of [rows] after [header], [rowsPerMessage] rows a message, as an honest or a hostile agent sends it. */
+internal fun fullStateUpdates(
+  header: RelayHeader,
+  rows: List<RelayPath>,
+  rowsPerMessage: Int = 1,
+): List<DashboardUpdate> =
+  listOf(dashboardUpdate { start = relayStart { this.header = header } }) +
+    rows.chunked(rowsPerMessage).map { batch -> dashboardUpdate { paths = relayPaths { paths.addAll(batch) } } } +
+    dashboardUpdate { end = Empty.getDefaultInstance() }
 
 /** A snapshot without its retry marks, which are a clock's and so never equal. */
 internal fun AgentSnapshot.withoutRetryMarks(): AgentSnapshot =
@@ -221,6 +230,57 @@ internal fun RelayCopy.feed(
 ) = updates.forAll {
   clock?.see(it)
   apply(it).shouldBeTrue()
+}
+
+/** Applies each of [updates], each accepted, as they come on agent [agentId]'s update stream of [generation]. */
+internal fun AgentRelayRegistry.feed(
+  agentId: String,
+  generation: Long,
+  updates: List<DashboardUpdate>,
+) = updates.forEach { apply(agentId, generation, it).shouldBeTrue() }
+
+/** The streams an agent opened to relay its dashboard: the requests the registry sends, and its updates' generation. */
+internal class AgentStreams(
+  val requests: ReceiveChannel<DashboardRequest>,
+  val generation: Long,
+)
+
+/**
+ * The launches of [registry] a page is open on, as the dashboard tells it. [AgentRelayRegistry.viewers] takes every
+ * launch's open pages at once, so a spec keeps one of these for all the pages it opens.
+ */
+internal class OpenPages(
+  val registry: AgentRelayRegistry,
+) {
+  private val open = mutableMapOf<String, Int>()
+
+  fun open(launch: String) {
+    open[launch] = 1
+    registry.viewers(open)
+  }
+
+  fun close(launch: String) {
+    open.remove(launch)
+    registry.viewers(open)
+  }
+
+  /**
+   * Agent [agentId] registering to serve [launch] under [snapshot]'s name, its relay up and a page of [launch] open,
+   * sends [updates], the whole of [snapshot] unless given; the streams it opened.
+   */
+  fun connect(
+    agentId: String,
+    launch: String,
+    snapshot: AgentSnapshot,
+    updates: List<DashboardUpdate> = RelayDiffer(agentId).full(snapshot),
+  ): AgentStreams {
+    registry.register(agentId, launch, snapshot.agentName, "").shouldBeTrue()
+    val requests = registry.openRequests(agentId).shouldNotBeNull()
+    val generation = registry.openUpdates(agentId)
+    open(launch)
+    registry.feed(agentId, generation, updates)
+    return AgentStreams(requests, generation)
+  }
 }
 
 /** A clock that reads the send time of the next update, so the copy sees no skew, unless [skewMillis] is set. */

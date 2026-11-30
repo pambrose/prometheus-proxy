@@ -275,14 +275,11 @@ class DashboardResponsesTest : StringSpec() {
       }
     }
 
-    // The dashboards' own scripts, at their version: in UTF-8, the file's bytes, gzipped to a client that allows it,
-    // and only those at the current version (their framing headers are the tables' below); with a login set, behind the
-    // page's session as htmx is.
-    "the dashboards' scripts should be served at their version, and nothing else under it" {
+    // The dashboards' own scripts are served at their version as every versioned asset is (below), and only those at
+    // the current version (their framing headers are the tables' below); with a login set, behind the page's session as
+    // htmx is.
+    "a script at an old version, or a file that isn't a script, should not be served under the scripts' version" {
       withServer(TestPorts.DASHBOARD_RESPONSES_CACHING_PORT) {
-        DashboardAssets.FILES.forEach { file ->
-          client.shouldServeAsset("$base/dashboard/${DashboardAssets.DIR}/$file", scriptBytes(file), SCRIPT_TYPE)
-        }
         get("/dashboard/assets/app/000000000000/bar.js").status shouldBe HttpStatusCode.NotFound
         get("/dashboard/${DashboardAssets.DIR}/nope.js").status shouldBe HttpStatusCode.NotFound
       }
@@ -303,15 +300,15 @@ class DashboardResponsesTest : StringSpec() {
       withServer(TestPorts.DASHBOARD_RESPONSES_CACHING_PORT) {
         val assets =
           listOf(
-            Triple("$ASSET_DIR/htmx.min.js", resource(ASSETS.getValue("htmx.min.js")), JS_TYPE),
-            Triple("$ASSET_DIR/hx-ws.min.js", resource(ASSETS.getValue("hx-ws.min.js")), JS_TYPE),
-            Triple("$ICON_DIR/${ICON.fileName}", resource(ICON.resource), SVG_TYPE),
+            Triple("$ASSET_DIR/htmx.min.js", resourceBytes(ASSETS.getValue("htmx.min.js")), JS_TYPE),
+            Triple("$ASSET_DIR/hx-ws.min.js", resourceBytes(ASSETS.getValue("hx-ws.min.js")), JS_TYPE),
+            Triple("$ICON_DIR/${ICON.fileName}", resourceBytes(ICON.resource), SVG_TYPE),
           ) + DashboardAssets.FILES.map { Triple("${DashboardAssets.DIR}/$it", scriptBytes(it), SCRIPT_TYPE) }
 
         assets.forEach { (path, bytes, type) -> client.shouldServeAsset("$base/dashboard/$path", bytes, type) }
 
         // A client that takes deflate alone, or refuses gzip, gets the bytes as they are, compressed by no one.
-        val htmx = resource(ASSETS.getValue("htmx.min.js"))
+        val htmx = resourceBytes(ASSETS.getValue("htmx.min.js"))
         listOf("deflate", "gzip;q=0, deflate", "identity").forEach { encoding ->
           get("/dashboard/$ASSET_DIR/htmx.min.js") { header(HttpHeaders.AcceptEncoding, encoding) }.apply {
             headers[HttpHeaders.ContentEncoding] shouldBe null
@@ -725,11 +722,6 @@ class DashboardResponsesTest : StringSpec() {
 
     // A redirect's status and where it sends the browser.
     private fun HttpResponse.seenOther() = status to headers[HttpHeaders.Location]
-
-    // A classpath resource's bytes, as an asset route reads them.
-    private fun resource(path: String): ByteArray =
-      checkNotNull(DashboardResponsesTest::class.java.classLoader.getResourceAsStream(path)) { path }
-        .use { it.readBytes() }
 
     private fun String.value() = substringAfter('=').substringBefore(';')
 
