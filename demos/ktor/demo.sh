@@ -111,16 +111,19 @@ print_urls() {
 }
 
 # POSTs to the coffee shop's own knobs, on its published port, and prints its answer: shop <path>. When the shop
-# refuses, its answer says why, and that's the error; with no answer, the shop isn't there.
+# refuses, its answer says why, and that's the error; with no answer, the shop isn't there. The status code comes from
+# -w, as order reads it, not from --fail-with-body, which curl has only from 7.76, later than RHEL 8's or Ubuntu
+# 20.04's.
 shop() {
-  local answer
-  if answer="$(curl -s --fail-with-body -X POST "$APP_URL$1")"; then
-    echo "$answer"
-  elif [[ -n "$answer" ]]; then
-    die "the coffee shop refused $1: $answer"
-  else
+  local answer code
+  answer="$(curl -s -w '%{http_code}' -X POST "$APP_URL$1")" ||
     die "the coffee shop didn't answer $1; is the demo running? See '$0 status'"
-  fi
+  # The status code is the last three characters, after the answer's own newline.
+  code="${answer: -3}"
+  answer="${answer%???}"
+  answer="${answer%$'\n'}"
+  ((code < 400)) || die "the coffee shop refused $1: ${answer:-it answered $code}"
+  echo "$answer"
 }
 
 # Runs a command every second until it succeeds, for up to the given seconds; fails if it never does:
@@ -135,6 +138,11 @@ wait_until() {
 }
 
 answers() { curl -fsS -o /dev/null "$1" 2>/dev/null; }
+
+# Fails unless the demo is running, naming how to start it. The coffee shop's address answers while either version runs.
+require_demo() {
+  answers "$APP_URL/healthz" || die "the demo isn't running; start it with '$MAKE_NAME up' in demos/ktor"
+}
 
 wait_for() { wait_until 120 answers "$1" || die "$2 did not answer within 120s; see '$0 logs'. It was asked at $1"; }
 
@@ -317,8 +325,7 @@ TOUR_PARTS=(
 
 cmd_tour() {
   check_tour_from "${1:-}"
-  answers "$APP_URL/healthz" ||
-    die "the demo isn't running; start it with '$MAKE_NAME up' in demos/ktor"
+  require_demo
   tour_contents "Ktor demo" "Leave about a minute between parts, so the graphs catch up."
 
   if part 1 "An app on a platform such as ECS, Cloud Run, or Azure Container Apps can't be scraped by a Prometheus" \
@@ -485,6 +492,7 @@ main() {
   tour) cmd_tour "$@" ;;
   peek)
     local code
+    require_demo
     code="$(curl -s -o /dev/null -w '%{http_code}' "$APP_URL/metrics")"
     bold "The coffee shop has no /metrics: it answers $code"
     echo
@@ -728,11 +736,15 @@ main() {
       "${SCREENS_URL}#coffee-shop-1-0/activity"
     ;;
   debug)
-    local health threads
+    local checks health threads
     answers "$AGENT_ADMIN_URL/ping" ||
       die "the coffee shop's agent didn't answer on its admin port; is version 1.0 running? See '$0 status'"
+    # Without -f, which would drop the JSON an unhealthy agent's /healthcheck answers with its 500, the case this is
+    # for; curl still fails when nothing answers.
+    checks="$(curl -sS "$AGENT_ADMIN_URL/healthcheck")" ||
+      die "the coffee shop's agent didn't answer /healthcheck on its admin port; see '$0 status'"
     # Each health check's name and result, from the JSON, which also holds a timestamp and a duration for each.
-    health="$(curl -fsS "$AGENT_ADMIN_URL/healthcheck" | grep -oE '"[a-z_]+":\{"healthy":(true|false)' |
+    health="$(grep -oE '"[a-z_]+":\{"healthy":(true|false)' <<<"$checks" |
       sed -E -e 's/^"([a-z_]+)":\{"healthy":/\1: /' -e 's/: true$/: healthy/' -e 's/: false$/: unhealthy/' || true)"
     # Each thread in the dump starts with its name in quotes.
     threads="$(curl -fsS "$AGENT_ADMIN_URL/threaddump" | grep -c '^"' || true)"
@@ -763,13 +775,17 @@ main() {
       "has no authentication, and /threaddump shows every thread in the app."
     ;;
   secrets)
-    local proxy_id
+    local proxy_id shop=coffee-shop
+    require_demo
+    # The version that serves the shop: 1.0, or 1.1 once finish-deploy has stopped 1.0.
+    running coffee-shop || shop=coffee-shop-next
     bold "The coffee shop's settings for its agent, by name (their values stay in the container):"
-    "${COMPOSE[@]}" exec -T coffee-shop printenv | cut -d= -f1 | { grep -E '^PROMETHEUS_' || true; } |
+    "${COMPOSE[@]}" "${ON_DEMAND[@]}" exec -T "$shop" printenv | cut -d= -f1 | { grep -E '^PROMETHEUS_' || true; } |
       sort | sed 's/^/  /'
     bold "What the coffee shop's container holds, besides the JRE: the app, and no config file"
-    "${COMPOSE[@]}" exec -T coffee-shop ls /app | sed 's/^/  /'
-    proxy_id="$("${COMPOSE[@]}" ps --quiet proxy)"
+    "${COMPOSE[@]}" "${ON_DEMAND[@]}" exec -T "$shop" ls /app | sed 's/^/  /'
+    # The proxy's container, stopped too, as proxy-stop leaves it, whose settings docker inspect reads all the same.
+    proxy_id="$("${COMPOSE[@]}" ps --all --quiet proxy)"
     bold "The proxy's secrets, by name:"
     docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$proxy_id" | cut -d= -f1 |
       { grep -E '^(AGENT_TOKEN|CERT_CHAIN_PEM|PRIVATE_KEY_PEM)$' || true; } | sed 's/^/  /'

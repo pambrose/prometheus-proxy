@@ -105,6 +105,20 @@ wait_until() {
 
 answers() { curl -fsS -o /dev/null "$1" 2>/dev/null; }
 
+# Fails unless the demo is running, naming how to start it. The roastery or the proxy answering will do, since
+# stop-app and proxy-stop each leave the other running.
+require_demo() {
+  answers "$APP_URL/actuator/health" || answers "$SCREENS_URL" ||
+    die "the demo isn't running; start it with '$MAKE_NAME up' in demos/spring-boot"
+}
+
+# Fails unless the roastery answers, naming how to start it: the demo, or the roastery alone after stop-app.
+require_roastery() {
+  answers "$APP_URL/actuator/health" && return 0
+  require_demo
+  die "the roastery isn't running; start it with '$0 start-app'"
+}
+
 wait_for() { wait_until 120 answers "$1" || die "$2 did not answer within 120s; see '$0 logs'. It was asked at $1"; }
 
 # A service's log lines that match an extended regex, one a line, or nothing: log_lines <service> <regex>
@@ -325,8 +339,7 @@ TOUR_PARTS=(
 
 cmd_tour() {
   check_tour_from "${1:-}"
-  answers "$APP_URL/actuator/health" ||
-    die "the demo isn't running; start it with '$MAKE_NAME up' in demos/spring-boot"
+  require_roastery
   tour_contents "Spring Boot demo"
 
   if part 1 "The roastery is a Spring Boot app, written in Java, that roasts the coffee shop's beans. The" \
@@ -413,6 +426,7 @@ main() {
   logs) "${COMPOSE[@]}" logs --follow --tail 50 "$@" ;;
   tour) cmd_tour "$@" ;;
   settings)
+    require_demo
     bold "The roastery logged its agent starting, with the settings Spring Boot bound:"
     # The latest start's three lines, as the log keeps every start's, and the agent registers its path again on each
     # reconnect (proxy-start)
@@ -430,6 +444,7 @@ main() {
     ;;
   peek)
     local code
+    require_roastery
     code="$(curl -s -o /dev/null -w '%{http_code}' "$APP_URL/actuator/prometheus")"
     bold "The roastery's /actuator/prometheus answers $code"
     echo
@@ -472,6 +487,7 @@ main() {
     ;;
   versions) cmd_versions ;;
   proxy-stop)
+    require_demo
     "${COMPOSE[@]}" stop proxy
     bold "The proxy has stopped"
     how_it_works "This runs docker compose stop proxy. The roastery's agent loses its connection and retries every" \
@@ -509,6 +525,7 @@ main() {
     ;;
   stop-app)
     local stops
+    require_roastery
     stops="$(log_count proxy "Removed path /roastery_metrics")"
     "${COMPOSE[@]}" stop roastery
     bold "The roastery has stopped"

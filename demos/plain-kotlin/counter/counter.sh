@@ -10,6 +10,17 @@ REDIS_HOST="${REDIS_HOST:-redis}"
 # The items the ovens bake (app/src/main/kotlin/bakery/Oven.kt's MenuItem)
 MENU="cookie muffin croissant baguette sourdough"
 
+# Ends at once on a SIGTERM, as docker stop sends, or a Ctrl-C. The container's process 1 gets no signal it has no
+# handler for, so without the trap each stop of the counter waited out Docker's grace period, then killed it.
+trap 'exit 0' TERM INT
+
+# Waits the given seconds. sh runs a trap only once the command in the foreground ends, so the sleep runs in the
+# background, and the wait for it, which a signal ends, in the foreground.
+pause() {
+  sleep "$1" &
+  wait $!
+}
+
 # A menu item, at random
 item() {
   # shellcheck disable=SC2086 # one positional parameter per item
@@ -35,8 +46,8 @@ case "${1:-trickle}" in
 trickle)
   # A failed push, while Redis starts, is retried on the next order
   while :; do
-    push 1 || sleep 1
-    sleep 0.65
+    push 1 || pause 1
+    pause 0.65
   done
   ;;
 rush)
@@ -45,7 +56,7 @@ rush)
     batch=$((left < 10 ? left : 10))
     push "$batch" || true
     left=$((left - batch))
-    sleep 1
+    pause 1
   done
   ;;
 *)

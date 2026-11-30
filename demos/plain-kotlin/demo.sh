@@ -411,24 +411,33 @@ scale_up() {
   point "The screens page gains a tab for each new oven's agent, its dashboard shown through the proxy."
 }
 
-# Stops the ovens past the count given, one SIGTERM each, as a scale-in does, and shows how they went:
-# scale_down <count>
+# Stops every oven but the first <count>, by number, one SIGTERM each, as a scale-in does, and shows how they went:
+# scale_down <count>. It keeps the first ones rather than those numbered up to the count, since the numbers can have
+# gaps: with ovens 3 and 4 left, scale 1 keeps oven 3, where stopping each oven numbered above 1 would stop both.
 scale_down() {
-  local count="$1" number host up remaining="the remaining ovens' paths"
+  local count="$1" host lines up remaining="the remaining ovens' paths"
+  local stop_lines='Stopping|oven is off|Disconnected from proxy|Terminated Agent'
+  local kept="the first $count ovens"
   local -a hosts=()
-  ((count > 1)) || remaining="the remaining oven's two paths"
-  while read -r number host; do
-    ((number > count)) || continue
+  if ((count == 1)); then
+    kept="the first oven"
+    remaining="the remaining oven's two paths"
+  fi
+  while read -r _ host; do
     hosts+=("$host")
-  done < <(ovens)
+  done < <(ovens | tail -n "+$((count + 1))")
   # As a platform's scale-in does: SIGTERM, and up to 30 seconds to stop
   docker stop --time 30 "${hosts[@]}" >/dev/null
   for host in "${hosts[@]}"; do
     bold "oven-$host stopped. Its log, from the SIGTERM:"
-    # The oven's lines, then its agent's, the agent without its full description in braces
-    docker logs "$host" 2>&1 |
-      grep -E 'Stopping|oven is off|Disconnected from proxy|Terminated Agent' |
-      sed -E -e 's/Agent\{[^}]*\}/Agent{...}/' -e 's/^/  /'
+    # The oven's lines, then its agent's, the agent without its full description in braces. Read whole first, and none
+    # isn't a failure: under pipefail, grep finding no line, or docker logs failing, would end the script unexplained.
+    lines="$(docker logs "$host" 2>&1 | grep -E "$stop_lines" || true)"
+    if [[ -n "$lines" ]]; then
+      sed -E -e 's/Agent\{[^}]*\}/Agent{...}/' -e 's/^/  /' <<<"$lines"
+    else
+      echo "  It logged none of the lines a stop prints."
+    fi
   done
   echo
   if has_count "$count" discovered_ovens; then
@@ -446,12 +455,13 @@ scale_down() {
     fi
   done
   docker rm "${hosts[@]}" >/dev/null
-  how_it_works "This stops each oven numbered above $count with docker stop, which sends it a SIGTERM, as" \
-    "Kubernetes or ECS does on a scale-in, and the JVM runs its shutdown hooks. The oven's, in main, tells the oven" \
-    "to stop, and waits for main to return: the oven finishes the order it's baking, takes no more, and returns," \
-    "and use { } then stops the agent. It disconnects from the proxy, which drops its paths at once. Prometheus's" \
-    "next discovery refresh, within 5 seconds, drops the oven's targets. A scrape that comes between the agent's" \
-    "disconnect and that refresh finds no path and records up 0, as a terminating pod's can on Kubernetes."
+  how_it_works "This keeps $kept, by number, and stops each of the others with docker stop, which sends it a" \
+    "SIGTERM, as Kubernetes or ECS does on a scale-in, and the JVM runs its shutdown hooks. The oven's, in main," \
+    "tells the oven to stop, and waits for main to return: the oven finishes the order it's baking, takes no more," \
+    "and returns, and use { } then stops the agent. It disconnects from the proxy, which drops its paths at once." \
+    "Prometheus's next discovery refresh, within 5 seconds, drops the oven's targets. A scrape that comes between" \
+    "the agent's disconnect and that refresh finds no path and records up 0, as a terminating pod's can on" \
+    "Kubernetes."
   watch_for
   point "Each stopped oven's log, above, shows the oven finishing the order it was baking, then its agent" \
     "disconnecting and stopping. No order taken from the queue is lost."
@@ -493,12 +503,28 @@ oven_logged() {
   grep -qE "$2" <<<"$log" && grep -q "Baked the first order" <<<"$log"
 }
 
+# The misconfigured oven a scenario has started and not yet removed, which leftover_oven removes.
+SCENARIO_OVEN=""
+
+# Removes the scenario's oven, should the script end before the scenario removes it, on a Ctrl-C or a wait that gave
+# up: otherwise it would keep running, a wrong-token oven's agent retrying with its refused token, and scale 1
+# wouldn't remove it, as it isn't one of the ovens.
+leftover_oven() { [[ -z "$SCENARIO_OVEN" ]] || remove_oven "$SCENARIO_OVEN" || true; }
+
 # The no-proxy, bad-certificate, and wrong-token ovens: starts one of them and waits for its agent's line, an extended
-# regex, and its first order. misconfigured_oven <service> <regex>
+# regex, and its first order. misconfigured_oven <service> <regex>. A Ctrl-C removes the oven, then ends the script
+# as the signal would have, so a tour that runs the scenario ends too.
 misconfigured_oven() {
   require_demo
-  "${COMPOSE[@]}" "${ON_DEMAND[@]}" up --detach --no-deps --force-recreate "$1" 2>/dev/null
-  wait_until 60 oven_logged "$1" "$2" || die "$1 didn't log what was expected within 60s; see '$0 logs $1'"
+  SCENARIO_OVEN="$1"
+  trap leftover_oven EXIT
+  trap 'leftover_oven; trap - INT; kill -INT $$' INT
+  "${COMPOSE[@]}" "${ON_DEMAND[@]}" up --detach --no-deps --force-recreate "$1"
+  if ! wait_until 60 oven_logged "$1" "$2"; then
+    # Its log, before the oven goes with it
+    oven_log "$1" | tail -20 >&2
+    die "$1 didn't log what was expected within 60s; its last lines are above"
+  fi
 }
 
 # Prints a misconfigured oven's lines: its agent's, an extended regex, and its first order.
@@ -513,6 +539,7 @@ show_oven_lines() {
 # Stops and removes a misconfigured oven: remove_oven <service>
 remove_oven() {
   "${COMPOSE[@]}" "${ON_DEMAND[@]}" rm --stop --force "$1" >/dev/null 2>&1
+  SCENARIO_OVEN=""
 }
 
 cmd_no_proxy() {
