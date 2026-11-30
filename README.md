@@ -102,10 +102,10 @@ Version 4.8.0 adds:
   platform gives it, such as Cloud Run's 10 seconds after `SIGTERM`
 - **Screens page** - list your screens, the agents' direct dashboards, Prometheus, Grafana, or any page that allows
   framing, in `proxy.dashboard.screens`, and the proxy serves
-  [one page that holds them all](https://prometheus-proxy.com/web-dashboard/#screens), `/screens` on its dashboard's
+  [one page that holds them all](https://prometheus-proxy.com/screens-page/), `/screens` on its dashboard's
   port, in One, Split, or All layouts
 - **Agent screens** - with `proxy.dashboard.agentScreens = true`, the screens page gets a tab for each connected agent,
-  showing its [relayed agent dashboard](https://prometheus-proxy.com/web-dashboard/#agent-screens), which the proxy
+  showing its [relayed agent dashboard](https://prometheus-proxy.com/screens-page/#agent-screens), which the proxy
   shows over the agent's gRPC connection, so the agent opens no port for it; an agent opts out with
   `agent.dashboard.showOnProxy = false`
 - **Framing again** - any page, such as a portal, can show the proxy's dashboard and the agents' direct dashboards in a
@@ -574,9 +574,10 @@ In code, `setting("admin.enabled", true)` and `setting("admin.debugEnabled", tru
 overrides them. `/debug` shows the agent's name, the proxy it's connected to or trying, and each path with the URL it
 scrapes; `/healthcheck` stays healthy while the agent can't reach a proxy, which `EmbeddedAgentInfo.isConnected`
 reports. Turn them off once the agent works, and keep the admin port on an internal network while they're on, since it
-has no authentication. The docs site's [Debugging](https://prometheus-proxy.com/embedded-agent/#debugging) section lists
-every endpoint, and puts the agent on the project's Grafana Agents dashboard (`METRICS_ENABLED=true`), and the
-[Ktor demo](demos/ktor)'s tour shows both.
+has no authentication. The docs site's
+[Debugging an Embedded Agent](https://prometheus-proxy.com/embedded-debugging/) page lists every endpoint, and puts
+the agent on the project's Grafana Agents dashboard (`METRICS_ENABLED=true`), and the [Ktor demo](demos/ktor)'s tour
+shows both.
 
 ### Service Discovery
 
@@ -735,7 +736,7 @@ Two things to know before deploying a pair:
   `overrideAuthority` must be a name every proxy's certificate carries; otherwise the handshake fails
   with an opaque error rather than a clear configuration error.
 
-> 📖 **Docs site:** [High availability](https://prometheus-proxy.com/production/#high-availability) for the full Prometheus-side setup, and [Running an HA pair](https://prometheus-proxy.com/web-dashboard/#running-an-ha-pair) for how the dashboard shows failed-over agents.
+> 📖 **Docs site:** [High availability](https://prometheus-proxy.com/production/#high-availability) for the full Prometheus-side setup, and [Running an HA pair](https://prometheus-proxy.com/dashboard-exposure/#running-an-ha-pair) for how the dashboard shows failed-over agents.
 
 ### Prometheus Federation
 
@@ -822,7 +823,7 @@ Then open `http://proxy-host:8094/dashboard`. Four layouts share the page:
 List your other screens, such as each agent's direct dashboard, Prometheus, and Grafana, in `proxy.dashboard.screens`,
 in a config file, and the proxy serves one page that holds them all beside its dashboard, `/screens` on the same
 port, in One, Split, or All layouts; the port's root, `http://proxy-host:8094/`, then leads to it. See
-[The Screens Page](https://prometheus-proxy.com/web-dashboard/#screens).
+[The Screens Page](https://prometheus-proxy.com/screens-page/).
 
 Every layout names agents the same way, so they can be read against each other, and with agent authentication on,
 the identity each agent connected as. It runs on a separate port — not the admin port — so it can be firewalled without
@@ -843,7 +844,7 @@ dashboard's address); list the names you reach it by in `proxy.dashboard.allowed
 show it in a frame by default, so a portal can embed it, and so can another site's page, to steer a viewer's clicks;
 set `proxy.dashboard.framingEnabled = false` and every response forbids framing, or, with screens listed, allows it
 only from the dashboard's origin (`frame-ancestors 'self'`), so its `/screens` page can still show it. See
-[Dashboard exposure](https://prometheus-proxy.com/web-dashboard/#exposure).
+[Dashboard exposure](https://prometheus-proxy.com/dashboard-exposure/#exposure).
 
 Accessibility: text clears the WCAG AA contrast threshold of 4.5:1 with a measured floor of 4.59:1,
 and non-text indicators clear 3:1; the path table carries proper header semantics, and connection

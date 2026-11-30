@@ -4,7 +4,7 @@
 
 ## 4.8.0
 
-_Not yet released_
+_Released 2026-11-30_
 
 4.8.0 is for apps that embed the agent, by hand, with the Ktor plugin, or with the Spring Boot starter: an app can now
 be told why its agent couldn't start, to report it wherever someone will see it, and can cap how long the agent's stop

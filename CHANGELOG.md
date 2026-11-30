@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 ---
 
-## [4.8.0]
+## [4.8.0] - 2026-11-30
 
 ### New Features
 
@@ -687,6 +687,8 @@ All notable changes to this project are documented in this file.
 - The Agent Dashboard page shows its Connection, Activity, and Settings views, with the Basics Demo's agent-east, the
   first two with its proxy stopped, where its only screenshot was the Paths view. The demo's `bin/screenshots.sh` takes
   them with the rest
+- The README links the Screens Page, Exposing the Proxy Dashboard, and Debugging an Embedded Agent pages, where it
+  linked the sections the Dashboard and Embedded Agent pages held before they were split
 
 ### Dependencies
 
