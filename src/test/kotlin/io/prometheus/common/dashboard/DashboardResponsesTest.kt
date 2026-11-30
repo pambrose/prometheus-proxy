@@ -56,6 +56,7 @@ import io.ktor.server.routing.route
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
+import io.prometheus.common.dashboard.DashboardServer.Companion.ASSETS
 import io.prometheus.common.dashboard.DashboardServer.Companion.ASSET_DIR
 import io.prometheus.common.dashboard.DashboardServer.Companion.HX_REQUEST_HEADER
 import io.prometheus.common.dashboard.DashboardServer.Companion.ICON_DIR
@@ -74,9 +75,9 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * What [DashboardServer] answers, against a site the spec stands in for, with no proxy or agent: the headers every
  * response carries, the refusals and error pages included, so no other site's page can frame the dashboard unless
- * framing is enabled, and, with a login set, none but the versioned assets kept by a browser's cache; and the line a
- * refused Origin or Host is logged with, which needs no login, so it shows the client's header cut and escaped, at INFO
- * once a minute for each address.
+ * framing is enabled, and, with a login set, none but the versioned assets kept by a browser's cache; the versioned
+ * assets kept for good, and gzipped, once, for a client that allows it; and the line a refused Origin or Host is logged
+ * with, which needs no login, so it shows the client's header cut and escaped, at INFO once a minute for each address.
  *
  * The pages served by a real proxy and agent are `ProxyWebDashboardTest`'s, `ProxyWebDashboardLoginTest`'s, and
  * `AgentWebDashboardTest`'s.
@@ -266,24 +267,21 @@ class DashboardResponsesTest : StringSpec() {
         // A brand mark keeps its own policy, which runs it sandboxed when opened directly, beside the framing one.
         responses.getValue("icon").headers.getAll(CSP).orEmpty() shouldContain "sandbox"
 
-        // Without a login the pages say nothing of caching, and the versioned assets keep their year.
+        // Without a login the pages say nothing of caching, and the versioned assets keep their year, immutable.
         responses.getValue("page").headers[HttpHeaders.CacheControl] shouldBe null
-        listOf("asset", "script").forEach {
-          responses.getValue(it).headers[HttpHeaders.CacheControl].orEmpty() shouldContain "max-age=31536000"
+        listOf("asset", "script", "icon").forEach {
+          responses.getValue(it).headers.getAll(HttpHeaders.CacheControl) shouldBe listOf(YEAR_CACHED)
         }
       }
     }
 
-    // The dashboards' own scripts, at their version: in UTF-8, the file's bytes, and only those at the current version
-    // (their year's cache and framing headers are the tables' above and below); with a login set, behind the page's
-    // session as htmx is.
+    // The dashboards' own scripts, at their version: in UTF-8, the file's bytes, gzipped to a client that allows it,
+    // and only those at the current version (their framing headers are the tables' below); with a login set, behind the
+    // page's session as htmx is.
     "the dashboards' scripts should be served at their version, and nothing else under it" {
       withServer(TestPorts.DASHBOARD_RESPONSES_CACHING_PORT) {
         DashboardAssets.FILES.forEach { file ->
-          val response = get("/dashboard/${DashboardAssets.DIR}/$file")
-          response.status shouldBe HttpStatusCode.OK
-          response.headers[HttpHeaders.ContentType] shouldBe "application/javascript; charset=UTF-8"
-          response.readRawBytes().toList() shouldBe DashboardAssets.bytes(file)!!.toList()
+          client.shouldServeAsset("$base/dashboard/${DashboardAssets.DIR}/$file", scriptBytes(file), SCRIPT_TYPE)
         }
         get("/dashboard/assets/app/000000000000/bar.js").status shouldBe HttpStatusCode.NotFound
         get("/dashboard/${DashboardAssets.DIR}/nope.js").status shouldBe HttpStatusCode.NotFound
@@ -294,7 +292,33 @@ class DashboardResponsesTest : StringSpec() {
       withServer(TestPorts.DASHBOARD_RESPONSES_CACHING_PORT, login = true) {
         val path = "/dashboard/${DashboardAssets.DIR}/bar.js"
         get(path).status shouldBe HttpStatusCode.Unauthorized
-        get(path) { basicAuth(USERNAME, PASSWORD) }.status shouldBe HttpStatusCode.OK
+        client.shouldServeAsset("$base$path", scriptBytes("bar.js"), SCRIPT_TYPE) { basicAuth(USERNAME, PASSWORD) }
+      }
+    }
+
+    // A versioned URL's content never changes, so it's immutable: without it, Firefox revalidated each on a reload,
+    // which, with no ETag to answer with a 304, fetched it whole. And each is gzipped once, at load, for a client that
+    // allows it: the server's Compression plugin, which compressed htmx on every request, is kept off them all.
+    "every versioned asset should be kept for good, and gzipped to a client that allows gzip alone" {
+      withServer(TestPorts.DASHBOARD_RESPONSES_CACHING_PORT) {
+        val assets =
+          listOf(
+            Triple("$ASSET_DIR/htmx.min.js", resource(ASSETS.getValue("htmx.min.js")), JS_TYPE),
+            Triple("$ASSET_DIR/hx-ws.min.js", resource(ASSETS.getValue("hx-ws.min.js")), JS_TYPE),
+            Triple("$ICON_DIR/${ICON.fileName}", resource(ICON.resource), SVG_TYPE),
+          ) + DashboardAssets.FILES.map { Triple("${DashboardAssets.DIR}/$it", scriptBytes(it), SCRIPT_TYPE) }
+
+        assets.forEach { (path, bytes, type) -> client.shouldServeAsset("$base/dashboard/$path", bytes, type) }
+
+        // A client that takes deflate alone, or refuses gzip, gets the bytes as they are, compressed by no one.
+        val htmx = resource(ASSETS.getValue("htmx.min.js"))
+        listOf("deflate", "gzip;q=0, deflate", "identity").forEach { encoding ->
+          get("/dashboard/$ASSET_DIR/htmx.min.js") { header(HttpHeaders.AcceptEncoding, encoding) }.apply {
+            headers[HttpHeaders.ContentEncoding] shouldBe null
+            headers[HttpHeaders.Vary] shouldBe HttpHeaders.AcceptEncoding
+            readRawBytes().toList() shouldBe htmx.toList()
+          }
+        }
       }
     }
 
@@ -320,6 +344,7 @@ class DashboardResponsesTest : StringSpec() {
           listOf(
             get("/dashboard/$ASSET_DIR/htmx.min.js", signedIn),
             get("/dashboard/${DashboardAssets.DIR}/bar.js", signedIn),
+            get("/dashboard/$ICON_DIR/${ICON.fileName}", signedIn),
           )
 
         responses.mapValues { it.value.status.value } shouldBe
@@ -337,7 +362,7 @@ class DashboardResponsesTest : StringSpec() {
 
         assets.forEach { asset ->
           asset.status shouldBe HttpStatusCode.OK
-          asset.headers.getAll(HttpHeaders.CacheControl) shouldBe listOf("max-age=31536000, public")
+          asset.headers.getAll(HttpHeaders.CacheControl) shouldBe listOf(YEAR_CACHED)
           asset.refusesFraming() shouldBe true
         }
       }
@@ -661,6 +686,8 @@ class DashboardResponsesTest : StringSpec() {
     private const val CSP = "Content-Security-Policy"
     private const val X_FRAME_OPTIONS = "X-Frame-Options"
     private val NO_STORE = listOf("no-store")
+    private const val JS_TYPE = "application/javascript"
+    private const val SVG_TYPE = "image/svg+xml"
 
     // What a browser's navigation accepts.
     private const val BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
@@ -698,6 +725,11 @@ class DashboardResponsesTest : StringSpec() {
 
     // A redirect's status and where it sends the browser.
     private fun HttpResponse.seenOther() = status to headers[HttpHeaders.Location]
+
+    // A classpath resource's bytes, as an asset route reads them.
+    private fun resource(path: String): ByteArray =
+      checkNotNull(DashboardResponsesTest::class.java.classLoader.getResourceAsStream(path)) { path }
+        .use { it.readBytes() }
 
     private fun String.value() = substringAfter('=').substringBefore(';')
 
