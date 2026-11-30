@@ -613,7 +613,10 @@ internal class AgentRelayRegistry(
   }
 
   companion object {
-    /** A registry of the proxy's [internal] settings, each 0 (unlimited) as unlimited, as the proxy reads it. */
+    /**
+     * A registry of the proxy's [internal] settings: each kind of relayed string's limit as [RelayFieldLimits.of] reads
+     * it, at most [RelayLimits.TEXT] characters, and `maxPathsPerAgent`, whose 0 is unlimited.
+     */
     fun of(
       internal: ConfigVals.Proxy2.Internal2,
       clock: Clock = Clock.System,

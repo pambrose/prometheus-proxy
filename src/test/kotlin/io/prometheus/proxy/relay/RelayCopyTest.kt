@@ -42,6 +42,8 @@ import io.prometheus.grpc.relayActivityEntry
 import io.prometheus.grpc.relayChange
 import io.prometheus.grpc.relayPaths
 import io.prometheus.grpc.relayStart
+import io.prometheus.grpc.RelayPath
+import io.prometheus.grpc.DashboardUpdate
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -174,13 +176,93 @@ class RelayCopyTest : StringSpec() {
       }
     }
 
-    "a copy of limits at 0, unlimited, should keep every row and string" {
+    "a copy of limits at 0 should keep every row, and an agent's longest strings whole" {
+      val longest = RelayLimits.TEXT
+      val path = "p".repeat(longest)
+      val url = "http://host/" + "u".repeat(longest - 12)
+      val labels = """{"k":"${"v".repeat(longest - 8)}"}"""
+      listOf(url, labels).forAll { it.length shouldBe longest }
       val copy = RelayCopy(relayCut(0), maxPaths = 0)
-      copy.feed(RelayDiffer("a1").full(relaySnapshot(views("a", "b", "c"), agentName = "agent-a")))
+      val rows = views("a", "b", "c") + relayView(path, url).copy(name = "n".repeat(longest), labels = labels)
+      copy.feed(RelayDiffer("a1").full(relaySnapshot(rows, agentName = "agent-a")))
       copy.snapshot.shouldNotBeNull().apply {
         agentName shouldBe "agent-a"
-        paths.map { it.path } shouldContainExactly listOf("a", "b", "c")
+        paths.map { it.path } shouldContainExactly listOf("a", "b", "c", path)
         paths.first().url shouldBe "http://localhost:9100/metrics"
+        paths.last().url shouldBe url
+        paths.last().name.length shouldBe longest
+        paths.last().labels shouldBe labels
+      }
+    }
+
+    "a hostile agent's strings should be cut to 4,096 characters with limits at 0, and a longer path's row dropped" {
+      // As long as a message allows, which a hostile agent sends uncut.
+      val long = "h".repeat(RelayCodec.MAX_MESSAGE_BYTES - 1_024)
+
+      // A paths update of row "a" as [block] changes it.
+      fun row(block: RelayPath.Builder.() -> Unit): DashboardUpdate {
+        val row = RelayCodec.path(relayView("a")).toBuilder().apply(block).build()
+        return dashboardUpdate { paths = relayPaths { paths.add(row) } }
+      }
+
+      val header = RelayCodec.header(relaySnapshot()).toBuilder().setAgentName(long).build()
+      val updates =
+        listOf(
+          dashboardUpdate { start = relayStart { this.header = header } },
+          row { url = "http://host/$long" },
+          row {
+            path = "b"
+            labels = long
+          },
+          row {
+            path = "c"
+            name = long
+          },
+          row { path = long },
+          dashboardUpdate { end = Empty.getDefaultInstance() },
+        )
+      updates.forAll { it.serializedSize shouldBeLessThan RelayCodec.MAX_MESSAGE_BYTES }
+      val copy = RelayCopy(relayCut(0), maxPaths = 0)
+      copy.feed(updates)
+      copy.snapshot.shouldNotBeNull().apply {
+        agentName.length shouldBe RelayLimits.TEXT
+        paths.map { it.path } shouldContainExactly listOf("a", "b", "c")
+        paths[0].url.length shouldBe RelayLimits.TEXT
+        paths[1].labels.length shouldBe RelayLimits.TEXT
+        paths[2].name.length shouldBe RelayLimits.TEXT
+      }
+    }
+
+    "a hostile feed grown a change at a time should hold at most 4,096 characters of each string, with limits at 0" {
+      val copy = RelayCopy(relayCut(0), maxPaths = 0)
+      copy.feed(RelayDiffer("a1").full(relaySnapshot()))
+      // An entry whose path and group are as long as a message allows, the head of a change over the whole feed.
+      val long = "h".repeat(RelayCodec.MAX_MESSAGE_BYTES / 2 - 1_024)
+      val change =
+        dashboardUpdate {
+          change =
+            relayChange {
+              activity =
+                relayActivityChange {
+                  head.add(
+                    relayActivityEntry {
+                      kind = AgentActivityKind.CONNECTED.name
+                      paths.add(long)
+                      group = long
+                    },
+                  )
+                  tailFrom = 0
+                }
+            }
+        }
+      change.serializedSize shouldBeLessThan RelayCodec.MAX_MESSAGE_BYTES
+      repeat(RelayLimits.FEED + 10) { copy.apply(change).shouldBeTrue() }
+      copy.snapshot.shouldNotBeNull().activity.apply {
+        size shouldBe RelayLimits.FEED
+        forAll {
+          it.paths.single().length shouldBe RelayLimits.TEXT
+          it.group.length shouldBe RelayLimits.TEXT
+        }
       }
     }
 

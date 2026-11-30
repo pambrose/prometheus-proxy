@@ -44,7 +44,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 
 internal val relayAt: Instant = Instant.fromEpochMilliseconds(1_700_000_000_000L)
 
-/** Every kind of relayed value's limit at [max], or unlimited at 0. */
+/** Every kind of relayed value's limit at [max], at most [RelayLimits.TEXT], which 0 gives too. */
 internal fun relayLimits(max: Int): RelayFieldLimits = RelayFieldLimits.of(max, max, max, max)
 
 /** A cut of every kind of relayed value at [max], shifting times by [skewMillis]. */
