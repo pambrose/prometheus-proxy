@@ -409,6 +409,8 @@ All notable changes to this project are documented in this file.
 - The network demo's `heal`, `make up`, and `make tour` recreate a WAN link an interrupted heal deleted, from
   `config/toxiproxy.json`, where each failed on it, and its `proxy-down` and `proxy-up` say when the proxy is already
   stopped or running
+- `.gitignore` ignores the Impeccable skill's subagents, `.claude/agents/impeccable-*` and
+  `.github/agents/impeccable-*`, as it does the skill itself; an agent written for the project there is still tracked
 
 ### Documentation
 

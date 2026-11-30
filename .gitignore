@@ -92,16 +92,20 @@ website/**/site/
 website/**/.cache/
 
 ### Agent tooling ###
-# Vendored third-party skills and their hooks. Project-authored skills under .claude/skills/
+# Vendored third-party skills, their subagents, and their hooks. Project-authored skills under .claude/skills/
 # (docs-site, publishing-release) ARE tracked -- they describe how to build this project.
 # Installed general-purpose tooling is not: it is upstream code that would land as a 100+ file
 # diff on every release, it is installed twice for two agent harnesses, and its hook executes
 # on every edit for anyone who clones. The durable output it produces -- docs/DESIGN.md, docs/PRODUCT.md,
 # .impeccable/design.json -- is tracked instead, and is what a compatible harness actually reads.
+# Its subagents are matched by name, so an agent written for this project under .claude/agents/ or
+# .github/agents/ is still tracked.
 .claude/skills/impeccable/
+.claude/agents/impeccable-*
 .claude/settings.local.json
 .github/skills/
 .github/hooks/
+.github/agents/impeccable-*
 
 # Per-machine state under .impeccable/, which is otherwise a tracked output directory:
 # config.local.json records one developer's hook consent, live/sessions/ is an append-only
