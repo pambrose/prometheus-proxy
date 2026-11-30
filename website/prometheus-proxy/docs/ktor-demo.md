@@ -76,9 +76,9 @@ under a minute.
 
 Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8394/>, one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, the coffee shop, the agent's `/debug` page,
-Prometheus, Grafana, and each version's agent dashboard, which the proxy shows through the agent's connection
-([agent screens](screens-page.md#agent-screens)), 1.1's after a deploy. `make open` opens it, and the tour's links open
-in it.
+Prometheus, Grafana, and each version's agent dashboard, marked with a signal, which the proxy shows through the agent's
+connection ([agent screens](screens-page.md#agent-screens)), 1.1's after a deploy. `make open` opens it, and the tour's
+links open in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 

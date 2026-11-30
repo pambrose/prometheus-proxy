@@ -67,11 +67,11 @@ make down    # stops it and removes its containers and network
 The first `make up` pulls the images and builds the oven, which takes a few minutes. After that it starts in under a
 minute.
 
-Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, Grafana, Prometheus, and each oven's agent's
+Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds every
+screen in the demo, each in a tab of its own: the proxy's dashboard, Grafana, Prometheus, and each oven's agent's
 dashboard. The ovens serve no HTTP, so the proxy shows each agent's dashboard through the agent's connection, in a tab
-named after the agent, `oven-<host name>`. `make open` opens it, and the guided tour's links open in it:
-<http://localhost:8694/>
+named after the agent, `oven-<host name>`, marked with a signal. `make open` opens it, and the guided tour's links open
+in it: <http://localhost:8694/>
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 

@@ -66,10 +66,10 @@ make down    # stops it and removes its containers and network
 
 The first build downloads Maven's dependencies, which takes a few minutes.
 
-Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, the roastery's status page, Prometheus, and
-the agent's dashboard, which the proxy shows through the agent's connection. `make open` opens it, and the guided
-tour's links open in it: <http://localhost:8494/>
+Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds every
+screen in the demo, each in a tab of its own: the proxy's dashboard, the roastery's status page, Prometheus, and the
+agent's dashboard, marked with a signal, which the proxy shows through the agent's connection. `make open` opens it, and
+the guided tour's links open in it: <http://localhost:8494/>
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 

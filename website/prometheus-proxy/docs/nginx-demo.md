@@ -82,9 +82,9 @@ The first `make up` pulls the proxy, agent, nginx, Prometheus, and Python images
 it starts in under a minute, and runs without a network connection.
 
 Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8594/>, one browser tab that holds
-every screen in the demo, each in a tab of its own: the proxy's dashboard, the same dashboard through nginx,
-Prometheus, and agent-current's dashboard, which the proxy shows through the agent's gRPC connection, and so through
-nginx ([agent screens](screens-page.md#agent-screens)). `make open` opens it, and the tour's links open in it.
+every screen in the demo, each in a tab of its own: the proxy's dashboard, the same dashboard through nginx, Prometheus,
+and agent-current's dashboard, marked with a signal, which the proxy shows through the agent's gRPC connection, and so
+through nginx ([agent screens](screens-page.md#agent-screens)). `make open` opens it, and the tour's links open in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
