@@ -551,11 +551,16 @@ class ScreensScriptTest : StringSpec() {
     }
 
     // A frame of this origin, the proxy's dashboard or an agent's on it, closes its socket while its pane is hidden
-    // (dashboard.js), and a frame of another origin never receives the message.
-    "tellShown should post only to the page's own origin" {
+    // (dashboard.js), and a frame of another origin never receives the message. Every frame is told, its src set or
+    // not: a Back the back/forward cache doesn't serve has the browser put back each frame's last page from its
+    // history, a hidden pane's too, with no src, and that page kept its socket open when only a frame the page had
+    // loaded was told.
+    "tellShown should post only to the page's own origin, to every frame, whether or not the page set its src" {
       js shouldContain "postMessage({ screensShown:"
       js shouldContain "location.origin"
       body("tellShown").apply {
+        this shouldContain "if (!frame.contentWindow) return;"
+        this shouldNotContain "getAttribute('src')"
         this shouldContain
           "var shown = panes[id].classList.contains('shown') && (layout !== 'all' || near[id] === true);"
         this shouldContain "frame.contentWindow.postMessage({ screensShown: shown }, location.origin);"

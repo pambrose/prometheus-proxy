@@ -847,7 +847,8 @@ Three support helpers also live here (not test classes themselves):
   Left and Right and shift-click; the All grid's scale, at the `frameWidth` it reads from its tag's config
   (`ScreensScript.config()`, the only key it reads); the agent list polled with the probes, reloading on a 401, and
   an agent's screen added at the end (`addScreen`), moving no frame; probes skipping agents' panes, which get no down
-  cover or reload; `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load; the
+  cover or reload; `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load, to
+  every frame, its `src` set or not, so a page the browser restores from its history into a hidden pane hears it; the
   row's fit and the More button, whose name holds the words it shows, in order, and whose open menu follows its right
   edge as its label changes; the More menu's entries, search, keys, and placement, a search that leaves no screen
   showing the no-match line in the list's place and saying it once through `bar.js`'s live region; and the theme

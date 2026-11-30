@@ -35,7 +35,8 @@
 //   gets a screen at the end, which moves no frame, and each agent's dot follows whether it's connected with its
 //   relay up; an agent's screen is never removed, never covered while down, and never reloaded when it's back.
 // - Shown or hidden. Each frame of the page's own origin is told whether its pane is shown, and in All, near the
-//   grid's view, so a hidden dashboard closes its socket (dashboard.js).
+//   grid's view, so a hidden dashboard closes its socket (dashboard.js), one the browser put back from its history
+//   on a Back included.
 // - Left and Right through the tabs. The theme button is bar.js's.
 //
 // The page hands it one value, frameWidth, as JSON in its tag's data-config (ScreensScript.config). The ids and names
@@ -166,7 +167,9 @@
     loaded[id] = path;
   }
   // Shows a screen's frame: its start the first time, and again if the screen came back while it was hidden;
-  // otherwise as it was, so a screen keeps the reader's place.
+  // otherwise as it was, so a screen keeps the reader's place. The first time is the first since this page loaded,
+  // read from the src only it sets: a page the browser put back in a frame from its history (tellShown), which no
+  // src names, gives way to the screen's start, as a blank frame does.
   function show(id) {
     var frame = frameOf(id);
     if (!frame.getAttribute('src')) load(id, null);
@@ -226,10 +229,13 @@
   // its frame loads: a page of this origin, the proxy's dashboard or an agent's on it, closes its socket while
   // hidden, freeing its session and, for an agent's, stopping the agent's updates, and opens it again when shown
   // (dashboard.js). Posted to this page's own origin only, which a frame of another origin never receives; and
-  // again as each frame loads (watch), since a page that loads after its pane changed would miss it.
+  // again as each frame loads (watch), since a page that loads after its pane changed would miss it. Posted whether
+  // or not the page set the frame's src: a Back the back/forward cache doesn't serve loads this page afresh, and the
+  // browser puts back in each frame the page it last showed, from its history, a hidden pane's too, with no src, so
+  // that page must hear it's hidden as well; a frame still on its first blank page has no listener for the message.
   function tellShown(id) {
     var frame = frameOf(id);
-    if (!frame.getAttribute('src') || !frame.contentWindow) return;
+    if (!frame.contentWindow) return;
     var shown = panes[id].classList.contains('shown') && (layout !== 'all' || near[id] === true);
     frame.contentWindow.postMessage({ screensShown: shown }, location.origin);
   }

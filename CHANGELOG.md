@@ -217,6 +217,10 @@ All notable changes to this project are documented in this file.
 - A dashboard page the browser showed again from its back/forward cache, on a Back or Forward, could stay
   `reconnecting` for good: htmx's WebSocket extension took the close it made as the page was hidden, delivered only
   once the page was shown, for a deliberate one, and never reconnected. Such a page now connects again at once
+- After a Back to `/screens` that the browser didn't serve from its back/forward cache, a hidden screen shown before
+  kept its dashboard connected, holding one of `proxy.dashboard.maxSessions` and, for an agent's screen, the agent's
+  updates: the browser restored the frame's last page, and the page told only frames it had loaded itself that they
+  were hidden. Every frame is now told
 - The agents' Grafana dashboard showed Not on Primary red while every agent was on its primary endpoint and green once
   one failed over, and Since Last Discovery red right after a successful read and green once discovery had been failing
   for a while, as both had the Connected stat's thresholds. Not on Primary is now green at zero and yellow from one
