@@ -427,6 +427,22 @@ crop_shot() {
   done
 }
 
+# Cuts regions out of a shot, in every theme, and sets them side by side as a shot of its own, for a page that shows a
+# table's chosen columns, narrower than the table, at a size a phone's column can read. Each region is in the capture's
+# pixels, WxH+X+Y, all of one height and Y, each with the column's own margins, so the rows' rules join across.
+# excerpt_shot <name> <new name> <region>...
+excerpt_shot() {
+  local name="$1" new="$2" theme region
+  shift 2
+  for theme in "${THEMES[@]}"; do
+    local pieces=()
+    for region in "$@"; do
+      pieces+=("(" "$WORK/$(named "$name" "$theme").png" -crop "$region" +repage ")")
+    done
+    magick "${pieces[@]}" +append "$WORK/$(named "$new" "$theme").png"
+  done
+}
+
 # Writes a shot, by its file name with no extension, to OUT_DIR as lossless WebP, and lists it with its size in
 # pixels.
 webp() {

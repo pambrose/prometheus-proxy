@@ -214,9 +214,11 @@ step "A failing service and a hung one"
 "$DEMO" slow >/dev/null
 wait_until "DemoTargetDown to fire for payments and inventory" alerts_firing 2
 shoot_dashboard outage proxy/paths
-# The home page's: four targets' Target to History columns, inventory's 408 and payments' 500 among them, the most of
-# the table whose text the page's column shows at a readable size. Its region follows the rows this scene shows.
-crop_shot outage outage-rows 3060x426+1707+942
+# The home page's: four targets' Path, Status, and History columns side by side, inventory's 408 and payments' 500
+# among them, narrow enough that a phone's column shows its text at about 10px, where the Target to History columns
+# showed it at 4. Its regions follow the rows and columns this scene shows: Path takes its copy and refresh buttons,
+# which follow each path's text.
+excerpt_shot outage outage-rows 616x426+56+942 154x426+3728+942 524x426+4218+942
 shoot_screens grafana "grafana/d/prometheus-proxy-demo?orgId=1&kiosk&from=now-15m&to=now&theme={theme}"
 # The screens page as part 4 of the tour opens it: the proxy's failing paths beside Grafana. In Split each pane gets
 # half the window, and at WIDTH the proxy's Paths table would show little more than its paths.

@@ -186,6 +186,19 @@ body {
   object-position: top;
 }
 
+/* A screenshot of a table's chosen columns, as Home's of the Paths view, set side by side to be narrower than the table
+   (excerpt_shot in bin/screenshots-lib.sh), takes the reading text's measure, 27rem, and starts at the text's edge, as
+   a diagram that fills the measure does: at 540px its text is about the reading size, where across the column's width
+   it was larger, and in a phone's column about 10px, where the whole table's Target to History columns made it 4. */
+.md-typeset .pp-shot-excerpt {
+  width: min(27rem, 100%);
+  margin-left: 0;
+}
+
+.md-typeset .pp-shot-excerpt img {
+  width: 100%;
+}
+
 /* Reading text at 16px, the theme's 15px a step up, so a long page's measure comes nearer the comfortable range. */
 .md-typeset {
   font-size: 0.8rem;
