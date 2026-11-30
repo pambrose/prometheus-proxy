@@ -26,6 +26,10 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeLessThan
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.longs.shouldBeGreaterThan
+import io.kotest.matchers.longs.shouldBeLessThan
+import io.kotest.matchers.longs.shouldBeLessThanOrEqual
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -42,12 +46,46 @@ import io.prometheus.grpc.relayActivityEntry
 import io.prometheus.grpc.relayChange
 import io.prometheus.grpc.relayPaths
 import io.prometheus.grpc.relayStart
+import io.prometheus.grpc.RelayPath
+import io.prometheus.grpc.relayFilter
+import io.prometheus.grpc.relayPath
+import io.prometheus.grpc.relayScrape
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 
 class RelayCopyTest : StringSpec() {
   private fun views(vararg names: String) = names.map { relayView(it) }
+
+  // What a copy holds of one of [relayActivity]'s entries, which are all of one size.
+  private val entryBytes = RelayFootprint.entry(RelayCodec.activity(relayActivity(1)).single())
+
+  // A change of the agent's feed alone: [head] over its feed from [tailFrom], with no header, which keeps the last.
+  private fun feedChange(
+    tailFrom: Int,
+    vararg head: Int,
+  ) = dashboardUpdate {
+    change =
+      relayChange {
+        activity =
+          relayActivityChange {
+            this.head.addAll(RelayCodec.activity(head.flatMap { relayActivity(it).take(1) }))
+            this.tailFrom = tailFrom
+          }
+      }
+  }
+
+  // The copy holds part of [rows], all within its budget on the wire, as the proxy once counted them, and as much of
+  // them as the budget allows, as the proxy now counts them.
+  private fun RelayCopy.shouldHoldPartOf(rows: List<RelayPath>) {
+    rows.sumOf { it.serializedSize.toLong() } shouldBeLessThan RelayLimits.MAX_COPY_BYTES
+    truncated.shouldBeTrue()
+    bytes shouldBeLessThanOrEqual RelayLimits.MAX_COPY_BYTES
+    val held = snapshot.shouldNotBeNull().paths
+    held.size shouldBeLessThan rows.size
+    // Full: the next row, of about the same size as the last, didn't fit.
+    bytes shouldBeGreaterThan RelayLimits.MAX_COPY_BYTES - 2 * RelayFootprint.row(held.last())
+  }
 
   init {
     "the copy should show nothing until a full state ends, then the whole of it" {
@@ -116,13 +154,14 @@ class RelayCopyTest : StringSpec() {
     "a full state past the copy's budget should keep the rows that fit, go on, and say it shows part of the state" {
       RelayLimits.MAX_COPY_BYTES shouldBe 64L * 1024 * 1024
       val rows = views("p1", "p2", "p3", "p4", "p5", "p6")
-      val rowBytes = RelayCodec.path(rows.first()).serializedSize.toLong()
+      val rowBytes = RelayFootprint.row(rows.first())
       val differ = RelayDiffer("a1")
-      val copy = RelayCopy(relayCut(1_000), maxPaths = 100, maxBytes = rowBytes * 4 + rowBytes / 2)
+      val copy = RelayCopy(relayCut(1_000), maxPaths = 100, maxBytes = relayBaseBytes() + rowBytes * 4 + rowBytes / 2)
       // Every update is taken: the stream never ends over the budget, which would have the agent send it all again.
       copy.feed(differ.full(relaySnapshot(rows)))
       copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly listOf("p1", "p2", "p3", "p4")
       copy.truncated.shouldBeTrue()
+      copy.bytes shouldBe relayBaseBytes() + rowBytes * 4
 
       // A path removed makes room for a row that changes, and the copy still shows part of the state.
       val moved = rows.drop(1).map { if (it.path == "p5") it.copy(url = "http://other/m") else it }
@@ -140,7 +179,7 @@ class RelayCopyTest : StringSpec() {
 
     "the feed and the settings should count against the budget beside the rows" {
       val rows = views("p1", "p2", "p3", "p4", "p5", "p6")
-      val budget = RelayCodec.path(rows.first()).serializedSize.toLong() * rows.size
+      val budget = relayBaseBytes() + rows.sumOf { RelayFootprint.row(it) }
 
       fun held(snapshot: AgentSnapshot) =
         RelayCopy(relayCut(1_000), 100, maxBytes = budget).apply { feed(RelayDiffer("a1").full(snapshot)) }
@@ -174,20 +213,235 @@ class RelayCopyTest : StringSpec() {
       }
     }
 
-    "a copy of limits at 0, unlimited, should keep every row and string" {
+    "a copy of limits at 0 should keep every row, and an agent's longest strings whole" {
+      val longest = RelayLimits.TEXT
+      val path = "p".repeat(longest)
+      val url = "http://host/" + "u".repeat(longest - 12)
+      val labels = """{"k":"${"v".repeat(longest - 8)}"}"""
+      listOf(url, labels).forAll { it.length shouldBe longest }
       val copy = RelayCopy(relayCut(0), maxPaths = 0)
-      copy.feed(RelayDiffer("a1").full(relaySnapshot(views("a", "b", "c"), agentName = "agent-a")))
+      val rows = views("a", "b", "c") + relayView(path, url).copy(name = "n".repeat(longest), labels = labels)
+      copy.feed(RelayDiffer("a1").full(relaySnapshot(rows, agentName = "agent-a")))
       copy.snapshot.shouldNotBeNull().apply {
         agentName shouldBe "agent-a"
-        paths.map { it.path } shouldContainExactly listOf("a", "b", "c")
+        paths.map { it.path } shouldContainExactly listOf("a", "b", "c", path)
         paths.first().url shouldBe "http://localhost:9100/metrics"
+        paths.last().url shouldBe url
+        paths.last().name.length shouldBe longest
+        paths.last().labels shouldBe labels
       }
     }
 
-    "an agent's 20,000 paths should all be held" {
-      val copy = RelayCopy(relayCut(1_000), maxPaths = 20_000)
-      copy.feed(RelayDiffer("a1").full(relaySnapshot((1..20_000).map { relayView("p$it", history = 5) })))
-      copy.snapshot.shouldNotBeNull().paths.size shouldBe 20_000
+    "a hostile agent's strings should be cut to 4,096 characters with limits at 0, and a longer path's row dropped" {
+      // As long as a message allows, which a hostile agent sends uncut.
+      val long = "h".repeat(RelayCodec.MAX_MESSAGE_BYTES - 1_024)
+
+      // Row "a" as [block] changes it.
+      fun row(block: RelayPath.Builder.() -> Unit): RelayPath =
+        RelayCodec.path(relayView("a")).toBuilder().apply(block).build()
+
+      val header = RelayCodec.header(relaySnapshot()).toBuilder().setAgentName(long).build()
+      val updates =
+        fullStateUpdates(
+          header,
+          listOf(
+            row { url = "http://host/$long" },
+            row {
+              path = "b"
+              labels = long
+            },
+            row {
+              path = "c"
+              name = long
+            },
+            row { path = long },
+          ),
+        )
+      updates.forAll { it.serializedSize shouldBeLessThan RelayCodec.MAX_MESSAGE_BYTES }
+      val copy = RelayCopy(relayCut(0), maxPaths = 0)
+      copy.feed(updates)
+      copy.snapshot.shouldNotBeNull().apply {
+        agentName.length shouldBe RelayLimits.TEXT
+        paths.map { it.path } shouldContainExactly listOf("a", "b", "c")
+        paths[0].url.length shouldBe RelayLimits.TEXT
+        paths[1].labels.length shouldBe RelayLimits.TEXT
+        paths[2].name.length shouldBe RelayLimits.TEXT
+      }
+    }
+
+    "a hostile feed grown a change at a time should hold at most 4,096 characters of each string, with limits at 0" {
+      val copy = RelayCopy(relayCut(0), maxPaths = 0)
+      copy.feed(RelayDiffer("a1").full(relaySnapshot()))
+      // An entry whose path and group are as long as a message allows, the head of a change over the whole feed.
+      val long = "h".repeat(RelayCodec.MAX_MESSAGE_BYTES / 2 - 1_024)
+      val change =
+        dashboardUpdate {
+          change =
+            relayChange {
+              activity =
+                relayActivityChange {
+                  head.add(
+                    relayActivityEntry {
+                      kind = AgentActivityKind.CONNECTED.name
+                      paths.add(long)
+                      group = long
+                    },
+                  )
+                  tailFrom = 0
+                }
+            }
+        }
+      change.serializedSize shouldBeLessThan RelayCodec.MAX_MESSAGE_BYTES
+      repeat(RelayLimits.FEED + 10) { copy.apply(change).shouldBeTrue() }
+      copy.snapshot.shouldNotBeNull().activity.apply {
+        size shouldBe RelayLimits.FEED
+        forAll {
+          it.paths.single().length shouldBe RelayLimits.TEXT
+          it.group.length shouldBe RelayLimits.TEXT
+        }
+      }
+    }
+
+    "an honest agent at the defaults, 20,000 paths of 20 scrapes and a full feed, should be held whole, with room" {
+      val copy = RelayCopy(relayCut(0), maxPaths = 20_000)
+      copy.feed(RelayDiffer("a1").full(honestSnapshot()))
+      copy.truncated.shouldBeFalse()
+      copy.snapshot.shouldNotBeNull().apply {
+        paths.size shouldBe 20_000
+        paths.forAll { it.history.size shouldBe 20 }
+        activity.size shouldBe RelayLimits.FEED
+      }
+      // About 50 MiB of the 64.
+      copy.bytes shouldBeLessThan RelayLimits.MAX_COPY_BYTES * 4 / 5
+    }
+
+    "a hostile agent's rows of bare paths should end truncated, within the budget, with limits at 0" {
+      // Far fewer than the 11 million the wire's count of 64 MiB let through, which held about 2.7 GiB.
+      val rows = (0 until 600_000).map { relayPath { path = Integer.toString(it, 36) } }
+      rows.sumOf { it.serializedSize.toLong() } shouldBeLessThan RelayLimits.MAX_COPY_BYTES / 10
+      hostileCopy(rows).shouldHoldPartOf(rows)
+    }
+
+    "a hostile agent's rows of 100 tiny scrapes, each its own run of the strip, should end truncated, within budget" {
+      val rows =
+        (0 until 12_000).map {
+          relayPath {
+            path = "p$it"
+            history.addAll(List(RelayLimits.HISTORY) { i -> relayScrape { if (i % 2 == 0) statusCode = 200 } })
+          }
+        }
+      val copy = hostileCopy(rows)
+      copy.shouldHoldPartOf(rows)
+      copy.snapshot.shouldNotBeNull().paths.forAll { it.history.size shouldBe RelayLimits.HISTORY }
+    }
+
+    "a hostile agent's rows of 200 tiny filter patterns should end truncated, within the budget" {
+      val rows =
+        (0 until 12_000).map {
+          relayPath {
+            path = "p$it"
+            filter =
+              relayFilter {
+                allow.addAll(List(RelayLimits.FILTER_PATTERNS) { "a" })
+                deny.addAll(List(RelayLimits.FILTER_PATTERNS) { "d" })
+              }
+          }
+        }
+      val copy = hostileCopy(rows)
+      copy.shouldHoldPartOf(rows)
+      copy.snapshot.shouldNotBeNull().paths.forAll { it.filter.shouldNotBeNull().deny.size shouldBe 100 }
+    }
+
+    "a full state's feed past what the budget leaves should hold its newest entries, and say it shows part" {
+      val snapshot = relaySnapshot(activity = relayActivity(5))
+      val copy = RelayCopy(relayCut(1_000), 100, maxBytes = relayBaseBytes() + entryBytes * 2 + entryBytes / 2)
+      copy.feed(RelayDiffer("a1").full(snapshot))
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e5", "e4")
+      copy.truncated.shouldBeTrue()
+      copy.bytes shouldBe relayBaseBytes() + entryBytes * 2
+    }
+
+    "a feed that grows after the rows are held should keep its newest entries within the budget, and take each change" {
+      val rows = views("p1", "p2", "p3")
+      val maxBytes = relayBaseBytes() + rows.sumOf { RelayFootprint.row(it) } + entryBytes * 3 + entryBytes / 2
+      val differ = RelayDiffer("a1")
+      val copy = RelayCopy(relayCut(1_000), 100, maxBytes = maxBytes)
+      copy.feed(differ.full(relaySnapshot(rows, activity = relayActivity(2))))
+      copy.truncated.shouldBeFalse()
+
+      // The feed grows past the room the rows leave: its oldest entries go, never a row, and the copy says so.
+      copy.feed(differ.changes(relaySnapshot(rows, activity = relayActivity(5))))
+      copy.bytes shouldBeLessThanOrEqual maxBytes
+      copy.truncated.shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().apply {
+        paths.size shouldBe 3
+        activity.map { it.detail } shouldContainExactly listOf("e5", "e4", "e3")
+      }
+      copy.feed(differ.changes(relaySnapshot(rows, activity = relayActivity(6))))
+      copy.bytes shouldBeLessThanOrEqual maxBytes
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e6", "e5", "e4")
+
+      // The agent's feed has six entries, of which the copy holds three: a change keeping its fifth on is taken, and
+      // its held part shown, and then one keeping more than the three the agent's feed has left refused.
+      copy.apply(feedChange(4, 7)).shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e7")
+      copy.truncated.shouldBeTrue()
+      copy.apply(feedChange(4, 8)).shouldBeFalse()
+
+      // With the rows gone, a feed that fits is held whole, and the copy shows all of the state again.
+      val removing =
+        dashboardUpdate {
+          change =
+            relayChange {
+              removedPaths.addAll(listOf("p1", "p2", "p3"))
+              activity = relayActivityChange { tailFrom = -1 }
+            }
+        }
+      copy.apply(removing).shouldBeTrue()
+      copy.apply(feedChange(-1, 3, 2, 1)).shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e3", "e2", "e1")
+      copy.truncated.shouldBeFalse()
+    }
+
+    "a header that grows past what's left should let go of the feed's oldest entries, then of the last rows" {
+      val rows = views("p1", "p2", "p3", "p4")
+      val maxBytes = relayBaseBytes() + rows.sumOf { RelayFootprint.row(it) } + entryBytes * 3
+      val copy = RelayCopy(relayCut(1_000), 100, maxBytes = maxBytes)
+      copy.feed(RelayDiffer("a1").full(relaySnapshot(rows, activity = relayActivity(3))))
+      copy.truncated.shouldBeFalse()
+
+      // A header of [endpoints] more endpoints than the one it had.
+      fun grown(endpoints: Int) =
+        dashboardUpdate {
+          change =
+            relayChange {
+              header =
+                RelayCodec.header(relaySnapshot()).toBuilder().apply {
+                  connectionBuilder.addAllEndpoints(List(endpoints) { relayEndpoint { spec = "e$it" } })
+                }.build()
+            }
+        }
+
+      // An endpoint more takes less than the feed holds, so only its oldest entries go.
+      RelayFootprint.HEADER_ELEMENT shouldBeLessThan entryBytes * 3
+      copy.apply(grown(1)).shouldBeTrue()
+      copy.bytes shouldBeLessThanOrEqual maxBytes
+      copy.truncated.shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().apply {
+        paths.size shouldBe 4
+        activity.size shouldBeLessThan 3
+        activity.map { it.detail } shouldContainExactly listOf("e3", "e2", "e1").take(activity.size)
+      }
+
+      // Five more take the rest of the feed, and then the last rows.
+      copy.apply(grown(6)).shouldBeTrue()
+      copy.bytes shouldBeLessThanOrEqual maxBytes
+      copy.snapshot.shouldNotBeNull().apply {
+        connection.endpoints.size shouldBe 7
+        activity.shouldBeEmpty()
+        paths.size shouldBeLessThan 4
+        paths.map { it.path } shouldContainExactly listOf("p1", "p2", "p3").take(paths.size)
+      }
     }
 
     "a feed change past the held feed should be refused" {
@@ -284,9 +538,7 @@ class RelayCopyTest : StringSpec() {
       val copy = RelayCopy(relayCut(1_000), 10)
       val header = RelayCodec.header(relaySnapshot()).toBuilder().setSentAtMillis(Long.MIN_VALUE + 5).build()
       val row = RelayCodec.path(relayView("a").copy(history = listOf(relayScrape())))
-      copy.apply(dashboardUpdate { start = relayStart { this.header = header } }).shouldBeTrue()
-      copy.apply(dashboardUpdate { paths = relayPaths { paths.add(row) } }).shouldBeTrue()
-      copy.apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeTrue()
+      copy.feed(fullStateUpdates(header, listOf(row)))
       copy.snapshot.shouldNotBeNull().paths.single().history.single().at shouldBeGreaterThan Clock.System.now()
     }
 
@@ -311,8 +563,7 @@ class RelayCopyTest : StringSpec() {
         RelayCodec.header(relaySnapshot()).toBuilder().apply {
           connectionBuilder.clearEndpoints().addAllEndpoints(List(5_000) { relayEndpoint { spec = "e$it" } })
         }.build()
-      copy.apply(dashboardUpdate { start = relayStart { this.header = header } }).shouldBeTrue()
-      copy.apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeTrue()
+      copy.feed(fullStateUpdates(header, emptyList()))
       copy.snapshot.shouldNotBeNull().connection.endpoints.size shouldBe RelayLimits.LIST
     }
 

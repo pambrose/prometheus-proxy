@@ -19,6 +19,7 @@
 package io.prometheus.proxy.dashboard
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -38,6 +39,7 @@ import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.common.dashboard.SettingsHtml
 import io.prometheus.common.dashboard.TabIcon
+import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.inlineScripts
 import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.common.dashboard.scriptText
@@ -573,8 +575,9 @@ class ProxyDashboardHtmlTest : StringSpec() {
     }
 
     // The scripts are files (DashboardAssets), at the dashboard's base, at the version their bytes name: bar.js first,
-    // which owns the theme button and the live region, then dashboard.js, with the proxy's values in its tag. Only the
-    // head's theme script stays inline, which runs before the page draws.
+    // which owns the theme button and the live region, then dashboard.js, with the proxy's values in its tag, both in
+    // the head, deferred, which a back or forward's swap leaves out, so neither runs again (DashboardScriptTest). Only
+    // the head's theme script stays inline, which runs before the page draws.
     "each view's page should load bar.js, then dashboard.js with the proxy's values, at a base path and at the root" {
       val config =
         buildJsonObject {
@@ -595,6 +598,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
               "$routeBase/assets/app/${DashboardAssets.VERSION}/bar.js" to null,
               "$routeBase/assets/app/${DashboardAssets.VERSION}/dashboard.js" to config,
             )
+          bodyScripts(page).shouldBeEmpty()
           inlineScripts(page) shouldBe listOf(DashboardPage.THEME_SCRIPT)
         }
       }
@@ -710,6 +714,15 @@ class ProxyDashboardHtmlTest : StringSpec() {
           this shouldContain """.nav a.${icon.cssClass} { --icon:url("data:image/svg+xml,<svg """
         }
       }
+    }
+
+    // The tabs keep their own paint under forced colours, so a hover rule that left the colour to the token kept the
+    // hover's ink, which a page set to light drew near-black on a dark theme's black Canvas (seen in headless Chrome).
+    // Hovered, a tab stays a link, underlined, and the current tab's CanvasText, after it, still wins.
+    "a hovered tab should keep its link's colour under forced colours" {
+      val forced = DashboardCss.CSS.substringAfter("@media (forced-colors: active) {").substringBefore("\n}")
+      forced shouldContain ".nav a:hover { color:LinkText; background-color:Canvas; text-decoration:underline; }"
+      forced.indexOf(".nav a:hover {") shouldBeLessThan forced.indexOf(".nav a.on { color:CanvasText; }")
     }
 
     "the Settings page should show each group's settings, and no other layout's regions" {

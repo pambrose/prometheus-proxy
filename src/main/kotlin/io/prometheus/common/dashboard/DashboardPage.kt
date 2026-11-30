@@ -50,6 +50,7 @@ import kotlinx.html.section
 import kotlinx.html.dl
 import kotlinx.html.dt
 import kotlinx.html.dd
+import kotlinx.serialization.json.JsonObject
 
 /**
  * One of a dashboard's views, as its tabs, its routes, and its page's script know it: an enum entry's [name], the route
@@ -209,13 +210,20 @@ internal object DashboardPage {
     """{"noSwap":[204,304,"4xx","5xx"],"ws":{"reconnectDelay":500,"reconnectMaxDelay":2000,"reconnectJitter":0.125}}"""
 
   /**
-   * The page's head: its [title], its icon, the stylesheet, any [extra] style after it, and, when [htmx], htmx with its
-   * WebSocket extension, from the versioned asset route under [routeBase]. The proxy's screens page, which nothing
-   * pushes to and no htmx attribute drives, leaves htmx out.
+   * The page's head: its [title], its icon, the stylesheet, any [extra] style after it, when [htmx], htmx with its
+   * WebSocket extension, and last the bar's script and the page's own, [pageScript] with its [config] ([pageScripts]),
+   * deferred, all from the versioned asset routes under [routeBase]. The proxy's screens page, which nothing pushes to
+   * and no htmx attribute drives, leaves htmx out.
+   *
+   * The page's scripts are here rather than at the end of `<body>`: htmx 4 runs the scripts of what it swaps in, and a
+   * back or forward refetches the page and swaps its `<body>` in, its head cut, so a script in the body would run again
+   * on each one, adding a second set of its listeners.
    */
   fun HEAD.dashboardHead(
     title: String,
     routeBase: String,
+    pageScript: String,
+    config: JsonObject,
     htmx: Boolean = true,
     extra: HEAD.() -> Unit = {},
   ) {
@@ -231,6 +239,7 @@ internal object DashboardPage {
       script(src = "$routeBase/${DashboardServer.ASSET_DIR}/htmx.min.js") {}
       script(src = "$routeBase/${DashboardServer.ASSET_DIR}/hx-ws.min.js") {}
     }
+    pageScripts(routeBase, pageScript, config)
   }
 
   /**

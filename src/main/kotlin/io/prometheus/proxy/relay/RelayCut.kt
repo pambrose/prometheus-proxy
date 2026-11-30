@@ -24,10 +24,12 @@ import io.prometheus.common.dashboard.ScrapeSummary
 import kotlin.time.Instant
 
 /**
- * The most characters the proxy keeps of each kind of string an agent relays, each the proxy's own setting for that
- * kind of value, as it keeps the values an agent registers. Made by [of], which reads a setting's 0, unlimited, as
- * [Int.MAX_VALUE]: the agent's own cut, at [RelayLimits.TEXT] characters, and the relay's 1 MiB message limit still
- * bound every string.
+ * The most characters the proxy keeps of each kind of string an agent relays: the proxy's own setting for that kind of
+ * value, as it keeps the values an agent registers, but never more than [RelayLimits.TEXT], the 4,096 characters an
+ * agent cuts every string it relays to. Made by [of], which reads a setting's 0 (or less), unlimited for what an agent
+ * registers, as [RelayLimits.TEXT] too. A hostile agent doesn't cut its strings, and the relay's 1 MiB message limit
+ * alone would let each one run to a mebibyte, a thousand of them in the activity feed alone. An honest agent loses
+ * nothing to the cap, as it never sends more.
  *
  * @param field an agent's name and IDs, and every other name or word: `proxy.internal.maxAgentFieldLength`
  * @param path a path: `maxPathLength`
@@ -41,23 +43,23 @@ internal class RelayFieldLimits private constructor(
   val labels: Int,
 ) {
   companion object {
-    /** The limits of these settings, each 0 (unlimited) as [Int.MAX_VALUE]. */
+    /** The limits of these settings, each at most [RelayLimits.TEXT], which a setting of 0 (or less) is. */
     fun of(
       field: Int,
       path: Int,
       url: Int,
       labels: Int,
-    ): RelayFieldLimits =
-      RelayFieldLimits(unlimitedAtZero(field), unlimitedAtZero(path), unlimitedAtZero(url), unlimitedAtZero(labels))
+    ): RelayFieldLimits = RelayFieldLimits(relayed(field), relayed(path), relayed(url), relayed(labels))
 
     /** The limits of the proxy's [internal] settings. */
     fun of(internal: ConfigVals.Proxy2.Internal2): RelayFieldLimits =
       of(internal.maxAgentFieldLength, internal.maxPathLength, internal.maxTargetUrlLength, internal.maxLabelsSizeBytes)
+
+    // [setting], one of the proxy's limits, as a relayed string's: [RelayLimits.TEXT] for one above it, and for its 0,
+    // unlimited, or less.
+    private fun relayed(setting: Int): Int = if (setting in 1..RelayLimits.TEXT) setting else RelayLimits.TEXT
   }
 }
-
-/** [limit], one of the proxy's settings, or [Int.MAX_VALUE] for its 0, unlimited, or less. */
-internal fun unlimitedAtZero(limit: Int): Int = if (limit <= 0) Int.MAX_VALUE else limit
 
 /**
  * Cuts the strings the proxy keeps of an agent's, each kind to its limit in [limits], and shifts the agent's wall-clock

@@ -321,8 +321,7 @@ class ScreensScriptTest : StringSpec() {
     // Review Focus 5: the row is fitted with the More button's widest label, so its count can change alone.
     "a screen going down or up should change the More button's count, never the row" {
       body("updateMore").apply {
-        this shouldContain "'More screens: ' + out.length + ' hidden'"
-        this shouldContain "', ' + down + ' not answering'"
+        this shouldContain "labelMore(out.length, down);"
         this shouldContain "more.hidden = out.length === 0;"
         this shouldNotContain "fitTabs"
       }
@@ -330,6 +329,23 @@ class ScreensScriptTest : StringSpec() {
       listOf("mark", "markLinks", "coverPane").forEach { name ->
         body(name) shouldNotContain "fitTabs"
         body(name) shouldNotContain "measureTabs"
+      }
+    }
+
+    // WCAG 2.5.3, Label in Name: the button shows "More 28 · 3 down", so its name holds those words in that order, a
+    // comma for the dot, and a reader who speaks what they see names it. It once read "More screens: 28 hidden, 3 not
+    // answering", which a speech user saying "More 28" couldn't match; what the numbers count is its tooltip now, which
+    // a screen reader reads after the name.
+    "the More button's name should hold the words it shows, in order" {
+      body("labelMore").apply {
+        this shouldContain "moreCount.textContent = String(out);"
+        this shouldContain "moreDown.textContent = down ? ' · ' + down + ' down' : '';"
+      }
+      body("updateMore").apply {
+        this shouldContain
+          "more.setAttribute('aria-label', 'More ' + out.length + (down ? ', ' + down + ' down' : ''));"
+        this shouldContain "var title = out.length === 1 ? '1 more screen' : out.length + ' more screens';"
+        this shouldContain "more.title = down ? title + ', ' + down + ' not answering' : title;"
       }
     }
 
@@ -346,7 +362,9 @@ class ScreensScriptTest : StringSpec() {
       js shouldContain "nav.addEventListener('click', onScreenClick);"
       js shouldContain "menu.addEventListener('click', onScreenClick);"
       body("onScreenClick") shouldContain "closeMenu();"
-      body("closeMenu") shouldContain "if (menu.hidePopover && menu.matches(':popover-open')) menu.hidePopover();"
+      body("closeMenu") shouldContain "if (menuOpen()) menu.hidePopover();"
+      // Where the browser has no popovers, the selector would throw.
+      body("menuOpen") shouldContain "return !!menu.hidePopover && menu.matches(':popover-open');"
     }
 
     "each entry should mark the current screen, the right pane's, and its screen's state" {
@@ -371,10 +389,34 @@ class ScreensScriptTest : StringSpec() {
     "the search should filter the entries by name, case-insensitively, as a substring" {
       body("filterMenu").apply {
         this shouldContain "var query = search.value.trim().toLowerCase();"
-        this shouldContain "entry.querySelector('.name').textContent.toLowerCase().indexOf(query) < 0"
-        this shouldContain "entry.parentNode.hidden ="
+        this shouldContain "var miss = entry.querySelector('.name').textContent.toLowerCase().indexOf(query) < 0;"
+        this shouldContain "entry.parentNode.hidden = miss;"
       }
-      js shouldContain "search.addEventListener('input', filterMenu);"
+      js shouldContain "search.addEventListener('input', onSearch);"
+      body("onSearch") shouldContain "filterMenu()"
+    }
+
+    // The line takes the list's place, which goes, so a screen reader meets no empty list. It's said through the
+    // page's one live region (bar.js's say), outside the menu, as the dashboards' search says its count: once, as the
+    // search comes to leave none, and not again for each key typed while none is left, nor when the menu opens or the
+    // agent list adds a screen, which filter the menu too but say nothing.
+    "a search that leaves no screen should say so in the menu, and once aloud" {
+      js shouldContain "var entryList = menu.querySelector('.entries');"
+      body("filterMenu").apply {
+        this shouldContain "none = none && miss;"
+        this shouldContain "var noneBefore = !noMatch.hidden;"
+        this shouldContain "noMatch.hidden = !none;"
+        this shouldContain "entryList.hidden = none;"
+        this shouldContain "return none && !noneBefore;"
+        this shouldNotContain "say("
+      }
+      body("onSearch") shouldContain "if (filterMenu()) window.dashboardBar.say(noMatch.textContent + '.');"
+      // The words are the page's (ScreensHtml.NO_MATCH), read from the line, not spelled here too.
+      js shouldNotContain ScreensHtml.NO_MATCH
+      js shouldNotContain "aria-live"
+      body("screensAdded") shouldContain "filterMenu();"
+      js.substringAfter("menu.addEventListener('beforetoggle', function (evt) {").substringBefore("});") shouldContain
+        "filterMenu();"
     }
 
     // A search that matches nothing leaves no entry: Enter and Down then do nothing (Review Focus 3).
@@ -417,6 +459,20 @@ class ScreensScriptTest : StringSpec() {
         this shouldContain "var menuWidth = Math.min(320, width - 32);"
         this shouldContain "menu.style.width = menuWidth + 'px';"
         this shouldContain "Math.max(8, Math.min(width - rect.right, width - menuWidth - 8))"
+      }
+    }
+
+    // While the menu is open, a screen going down or up changes More's label, "More 9" to "More 10" or "· 2 down"
+    // appearing, which moves its right edge, and the menu, placed only as it opened, was left where the edge had been.
+    "an open menu should follow More's right edge as its label changes" {
+      body("updateMore") shouldContain "if (menuOpen()) placeMenuSoon();"
+      body("updateMore").indexOf("labelMore(") shouldBeLessThan body("updateMore").indexOf("placeMenuSoon();")
+      body("updateMore").indexOf("more.hidden =") shouldBeLessThan body("updateMore").indexOf("placeMenuSoon();")
+      // Once a frame, so a burst of changes lays the page out once, and only if the menu is still open by then.
+      body("placeMenuSoon").apply {
+        this shouldContain "if (placing) return;"
+        this shouldContain "requestAnimationFrame("
+        this shouldContain "if (menuOpen()) placeMenu();"
       }
     }
 
@@ -501,11 +557,16 @@ class ScreensScriptTest : StringSpec() {
     }
 
     // A frame of this origin, the proxy's dashboard or an agent's on it, closes its socket while its pane is hidden
-    // (dashboard.js), and a frame of another origin never receives the message.
-    "tellShown should post only to the page's own origin" {
+    // (dashboard.js), and a frame of another origin never receives the message. Every frame is told, its src set or
+    // not: a Back the back/forward cache doesn't serve has the browser put back each frame's last page from its
+    // history, a hidden pane's too, with no src, and that page kept its socket open when only a frame the page had
+    // loaded was told.
+    "tellShown should post only to the page's own origin, to every frame, whether or not the page set its src" {
       js shouldContain "postMessage({ screensShown:"
       js shouldContain "location.origin"
       body("tellShown").apply {
+        this shouldContain "if (!frame.contentWindow) return;"
+        this shouldNotContain "getAttribute('src')"
         this shouldContain
           "var shown = panes[id].classList.contains('shown') && (layout !== 'all' || near[id] === true);"
         this shouldContain "frame.contentWindow.postMessage({ screensShown: shown }, location.origin);"

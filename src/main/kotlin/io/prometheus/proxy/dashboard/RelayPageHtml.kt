@@ -54,6 +54,12 @@ internal object RelayPageHtml {
   /** The notice of a page whose agent's connection to the proxy has ended. */
   const val DISCONNECTED = "The agent is disconnected."
 
+  /**
+   * The notice of a page whose agent's connection has ended, and whose state the proxy let go of to make room for other
+   * agents' within `proxy.dashboard.agentScreensMaxMBytes`.
+   */
+  const val RELEASED = "The agent is disconnected, and the proxy let go of its state to make room for other agents'."
+
   /** The notice of a page whose agent is connected, but its dashboard relay down. */
   const val UNAVAILABLE = "The agent's dashboard is unavailable."
 

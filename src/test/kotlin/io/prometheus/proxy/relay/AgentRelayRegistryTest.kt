@@ -24,6 +24,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -33,6 +34,7 @@ import io.ktor.http.HttpStatusCode
 import io.prometheus.agent.AgentActivityEntry
 import io.prometheus.agent.AgentActivityKind
 import io.prometheus.agent.dashboard.AgentSnapshot
+import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.common.dashboard.ScrapeSummary
 import io.prometheus.common.dashboard.Setting
@@ -42,6 +44,7 @@ import io.prometheus.common.dashboard.ScrapeNowResult
 import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.dashboardUpdate
+import io.prometheus.grpc.relayActivityEntry
 import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.scrapeNowReply
 import kotlinx.coroutines.CompletableDeferred
@@ -63,27 +66,18 @@ class AgentRelayRegistryTest : StringSpec() {
   private fun fullState(name: String = "a") =
     RelayDiffer("1").full(relaySnapshot(listOf(relayView("p")), agentName = name))
 
-  private fun AgentRelayRegistry.feed(
-    agentId: String,
-    generation: Long,
-    updates: List<DashboardUpdate>,
-  ) = updates.forEach { apply(agentId, generation, it).shouldBeTrue() }
-
   private fun ReceiveChannel<DashboardRequest>.next(): DashboardRequest = tryReceive().getOrThrow()
 
   // A registry as the proxy builds one, of its proxy.internal settings: the defaults, but for any [overrides] sets.
-  private fun settingsRegistry(vararg overrides: String): AgentRelayRegistry {
-    val internal = proxyOptions(overrides.map { "-Dproxy.internal.$it" }).configVals.proxy.internal
-    return AgentRelayRegistry.of(internal, clock)
-  }
+  private fun settingsRegistry(vararg overrides: String): AgentRelayRegistry =
+    AgentRelayRegistry.of(proxyOptions(overrides.map { "-Dproxy.internal.$it" }).configVals.proxy, clock)
 
-  // What the registry shows of [snapshot], sent whole by agent 1 for launch L1 while a page of it is open.
-  private fun AgentRelayRegistry.watched(snapshot: AgentSnapshot): AgentSnapshot {
-    register("1", "L1", snapshot.agentName, "").shouldBeTrue()
-    openRequests("1")
-    val generation = openUpdates("1")
-    viewers(mapOf("L1" to 1))
-    feed("1", generation, RelayDiffer("1").full(snapshot))
+  // What the registry shows of [snapshot], sent whole by agent 1 for launch L1 while a page of it is open, as [updates].
+  private fun AgentRelayRegistry.watched(
+    snapshot: AgentSnapshot,
+    updates: List<DashboardUpdate> = RelayDiffer("1").full(snapshot),
+  ): AgentSnapshot {
+    OpenPages(this).connect("1", "L1", snapshot, updates)
     return page("L1").shouldNotBeNull().snapshot.shouldNotBeNull()
   }
 
@@ -588,7 +582,7 @@ class AgentRelayRegistryTest : StringSpec() {
       r.register("y", "B0", "n", "team-c").shouldBeTrue()
     }
 
-    "a registry of the proxy's settings at 0, unlimited, should keep names, paths, URLs, and every row" {
+    "a registry of the proxy's settings at 0 should keep names, paths, URLs, and every row" {
       val r =
         settingsRegistry(
           "maxAgentFieldLength=0",
@@ -607,6 +601,50 @@ class AgentRelayRegistryTest : StringSpec() {
         paths.first().labels shouldBe labels
       }
       r.tabs().single().title shouldBe "agent-a"
+    }
+
+    "a registry of the proxy's settings at 0 should cut a hostile agent's feed entry to 4,096 characters a string" {
+      val r = settingsRegistry("maxAgentFieldLength=0", "maxPathLength=0")
+      val sent = relaySnapshot()
+      // A path and group as long as a message allows, which a hostile agent sends uncut.
+      val long = "h".repeat(RelayCodec.MAX_MESSAGE_BYTES / 2 - 1_024)
+      val entry =
+        relayActivityEntry {
+          kind = AgentActivityKind.CONNECTED.name
+          paths.add(long)
+          group = long
+        }
+      val full = RelayDiffer("1").full(sent)
+      val start = full.first().toBuilder().apply { startBuilder.addActivity(entry) }.build()
+      start.serializedSize shouldBeLessThan RelayCodec.MAX_MESSAGE_BYTES
+      r.watched(sent, listOf(start) + full.drop(1)).activity.single().apply {
+        paths.single().length shouldBe RelayLimits.TEXT
+        group.length shouldBe RelayLimits.TEXT
+      }
+    }
+
+    "a registry of the proxy's settings past 4,096 should keep an agent's longest strings whole, and no more" {
+      val r =
+        settingsRegistry(
+          "maxAgentFieldLength=10000",
+          "maxPathLength=10000",
+          "maxTargetUrlLength=10000",
+          "maxLabelsSizeBytes=10000",
+        )
+      val longest = RelayLimits.TEXT
+      val path = "p".repeat(longest)
+      val url = "http://host/" + "u".repeat(longest - 12)
+      val labels = """{"k":"${"v".repeat(longest - 8)}"}"""
+      listOf(url, labels).forEach { it.length shouldBe longest }
+      // A name past what the agent sends of it, but within what it registers.
+      val sent = relaySnapshot(listOf(relayView(path, url).copy(labels = labels)), agentName = "n".repeat(5_000))
+      r.watched(sent).apply {
+        agentName.length shouldBe longest
+        paths.single().path shouldBe path
+        paths.single().url shouldBe url
+        paths.single().labels shouldBe labels
+      }
+      r.tabs().single().name.length shouldBe longest
     }
 
     "at the proxy's default settings, each relayed field should be kept to its own limit" {

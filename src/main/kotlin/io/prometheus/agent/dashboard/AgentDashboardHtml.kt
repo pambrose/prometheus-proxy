@@ -48,7 +48,6 @@ import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.SettingsHtml.settingsInner
 import io.prometheus.common.dashboard.SettingsShown
 import io.prometheus.common.dashboard.TabIcon
-import io.prometheus.common.dashboard.pageScripts
 import io.prometheus.common.dashboard.kv
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -234,7 +233,9 @@ internal object AgentDashboardHtml {
   ) {
     // Declared so assistive tech pronounces paths and status text as English.
     attributes["lang"] = "en"
-    head { dashboardHead(title, homeBase) }
+    // The bar's script, then the page's own, with its values. At [homeBase], the proxy's for a relayed page, since no
+    // asset is served under the agent's pages.
+    head { dashboardHead(title, homeBase, "dashboard.js", if (relay == null) SCRIPT_CONFIG else RELAY_SCRIPT_CONFIG) }
     body {
       // Loading hx-ws.min.js is what enables the extension; htmx 4 has no hx-ext.
       attributes["hx-ws:connect"] = "$routeBase/events"
@@ -251,9 +252,6 @@ internal object AgentDashboardHtml {
         div { relayNoticeInner(relay, oob = false) }
       }
       regions()
-      // The bar's script, then the page's own, with its values. At [homeBase], the proxy's for a relayed page, since no
-      // asset is served under the agent's pages.
-      pageScripts(homeBase, "dashboard.js", if (relay == null) SCRIPT_CONFIG else RELAY_SCRIPT_CONFIG)
     }
   }
 

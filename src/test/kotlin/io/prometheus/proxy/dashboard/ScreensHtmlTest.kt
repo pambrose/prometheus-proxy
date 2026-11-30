@@ -31,6 +31,7 @@ import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.LoginHtml
+import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.inlineScripts
 import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.proxy.dashboard.DashboardFixtures.PROXY_NAME
@@ -322,20 +323,28 @@ class ScreensHtmlTest : StringSpec() {
 
     // The button travels with the tabs, inside the nav; the menu, a popover, draws in the top layer wherever it sits,
     // so it's outside the nav, whose `.nav a` rules would style its entries as tabs.
+    // Its text names it until the script gives it a name of the words it shows (updateMore, ScreensScriptTest): a name
+    // of other words, as "More screens" was, is one a speech user reading the button can't say (WCAG 2.5.3).
     "the tabs should end in a More button, hidden until a tab doesn't fit, that opens the menu" {
       page().apply {
         this shouldContain
           """<button type="button" class="more" id="${ScreensHtml.MORE_ID}" """ +
-          """popovertarget="${ScreensHtml.MENU_ID}" aria-label="More screens" hidden="hidden">""" +
+          """popovertarget="${ScreensHtml.MENU_ID}" hidden="hidden">""" +
           """More <span class="count"></span><span class="crit"></span></button>"""
+        Regex("""<button[^>]*id="${ScreensHtml.MORE_ID}"[^>]*>""").find(this)!!.value shouldNotContain "aria-label"
         indexOf("</nav>") shouldBeGreaterThan indexOf("id=\"${ScreensHtml.MORE_ID}\"")
         indexOf("id=\"${ScreensHtml.MENU_ID}\"") shouldBeGreaterThan indexOf("</nav>")
       }
     }
 
-    "the menu should be a popover with a labelled search and an entry per screen, in order" {
+    // A dialog, which takes a name, rather than a menu, whose items would have to be menu items: it holds a search and
+    // links. The line for a search that leaves no screen follows the entries, hidden until the script shows it in
+    // their place, and is no live region itself: the script says it through the page's one, outside the menu.
+    "the menu should be a named popover with a labelled search, an entry per screen in order, and a no-match line" {
       page().apply {
-        this shouldContain """<div class="menu" id="${ScreensHtml.MENU_ID}" popover="auto">"""
+        this shouldContain
+          """<div class="menu" id="${ScreensHtml.MENU_ID}" popover="auto" role="dialog" """ +
+          """aria-label="${ScreensHtml.MENU_LABEL}">"""
         this shouldContain
           """<input type="search" id="${ScreensHtml.SEARCH_ID}" aria-label="Find a screen" """ +
           """placeholder="Find a screen…" autocomplete="off" autofocus="autofocus">"""
@@ -345,7 +354,37 @@ class ScreensHtmlTest : StringSpec() {
           """<a href="#proxy" class="entry on" data-screen="proxy" aria-current="true">""" +
           """<span class="name">$PROXY_NAME</span> <span class="sr-only state">checking</span></a>"""
         Regex("""aria-current="page"""").findAll(this).count() shouldBe 1
+        this shouldContain
+          """<p class="no-match" id="${ScreensHtml.NO_MATCH_ID}" hidden="hidden">${ScreensHtml.NO_MATCH}</p>"""
+        // The menu holds no div of its own, so its first closing tag is its own.
+        val menu = substringAfter("""<div class="menu" id="${ScreensHtml.MENU_ID}"""").substringBefore("</div>")
+        menu.indexOf("""<p class="no-match"""") shouldBeGreaterThan menu.indexOf("</ul>")
+        menu shouldNotContain "aria-live"
+        menu shouldNotContain "role=\"status\""
+        indexOf("""id="${DashboardPage.ANNOUNCER_ID}"""") shouldBeGreaterThan
+          indexOf("""id="${ScreensHtml.NO_MATCH_ID}"""")
       }
+    }
+
+    // Open, the menu is a column: the search, then the list, which alone scrolls, so a long list never takes the
+    // search out of view, as it did while the whole menu scrolled. Its display is set only while it's open, since a
+    // display of its own would show the closed popover. Clipped, not hidden, so even a focused entry brought into view
+    // can't scroll the menu itself.
+    "the menu's list should scroll alone, so its search stays in view" {
+      ScreensCss.CSS.apply {
+        val menu = substringAfter("\n.menu {").substringBefore("}")
+        menu shouldContain "overflow:clip;"
+        menu shouldContain "max-height:min(60vh, 480px);"
+        menu shouldNotContain "display:"
+        this shouldContain ".menu:popover-open { display:flex; flex-direction:column; }"
+        this shouldContain ".menu input { flex:none; width:100%;"
+        this shouldContain ".menu .entries { list-style:none; margin-top:6px; min-height:0; overflow:auto; }"
+      }
+    }
+
+    // As the dashboards' empty states read: a plain sentence in ink-3, here at an entry's inset where the entries were.
+    "the no-match line should be a quiet sentence where the entries were" {
+      ScreensCss.CSS shouldContain ".menu .no-match { flex:none; margin-top:6px; padding:4px 8px; color:var(--ink-3); }"
     }
 
     "the More button and the menu should use the dashboards' tokens, dots, and touch sizes" {
@@ -377,6 +416,38 @@ class ScreensHtmlTest : StringSpec() {
     "the More button's hover should keep its count readable" {
       ScreensCss.CSS shouldContain
         ".layouts button:hover, .more:hover { color:var(--ink); background-color:var(--surface-2); }"
+    }
+
+    // Checked in headless Chrome with forced-colors emulated, dark and light, and with the page set to light under a
+    // dark theme. The entries and tabs keep their own paint (forced-color-adjust:none), so whatever a rule leaves to a
+    // token stays the token: a dot still being checked kept ink-3, a hovered or focused entry kept the hover's ink,
+    // which a page set to light drew near-black on a black Canvas, and the entry's ring kept the accent, the forced
+    // block's Highlight being overridden by the ring's outline shorthand after it. More, its counts, the menu, its
+    // search, and the no-match line take the system's colours by themselves.
+    "the More menu's entries and the tabs' dots should take system colours under forced colours" {
+      val css = ScreensCss.CSS
+      val forcedBlock = css.substringAfter("@media (forced-colors: active) {").substringBefore("\n}")
+      forcedBlock.replace(Regex("\\s+"), " ").apply {
+        // A dot still being checked, apart from up's LinkText and down's ring, which outrank it.
+        this shouldContain ".nav a.screen::before, .menu a.entry::before { background:GrayText; }"
+        this shouldContain ".nav a.screen.up::before, .menu a.entry.up::before { background:LinkText; }"
+        this shouldContain
+          ".nav a.screen.down::before, .menu a.entry.down::before { " +
+          "background:Canvas; box-shadow:inset 0 0 0 1.5px LinkText; }"
+        // Hovered or focused, an entry stays its link's colour; the current one's CanvasText comes after, so it wins.
+        this shouldContain
+          ".menu a.entry:hover, .menu a.entry:focus-visible { color:LinkText; background-color:Canvas; }"
+        indexOf(".menu a.entry.on { color:CanvasText; }") shouldBeGreaterThan
+          indexOf(".menu a.entry:hover, .menu a.entry:focus-visible {")
+        this shouldNotContain "outline-color"
+      }
+      // The ring's colour after the ring's own rule, in the forced block that follows it.
+      val ring =
+        ".layouts button:focus-visible, .menu a.entry:focus-visible { " +
+          "outline:2px solid var(--accent); outline-offset:-2px; }"
+      css shouldContain ring
+      css.substringAfter(ring).substringAfter("@media (forced-colors: active) {").substringBefore("\n}") shouldContain
+        ".menu a.entry:focus-visible { outline-color:Highlight; }"
     }
 
     // Shown by the script only when a link went to the copy already open and the browser won't let it close this one.
@@ -438,7 +509,8 @@ class ScreensHtmlTest : StringSpec() {
 
     // The scripts are files (DashboardAssets), at the dashboard's base, which the page sits outside, at the version
     // their bytes name: bar.js first, which owns the theme button, then the page's own, with the one value it reads in
-    // its tag. Only the head's theme script stays inline, which runs before the page draws.
+    // its tag, both in the head, deferred, as the dashboards' are. Only the head's theme script stays inline, which
+    // runs before the page draws.
     "the page should load bar.js, then screens.js with its config, at a base path and at the root" {
       listOf("/dashboard", "").forEach { routeBase ->
         val html = page(routeBase = routeBase)
@@ -447,6 +519,7 @@ class ScreensHtmlTest : StringSpec() {
             "$routeBase/assets/app/${DashboardAssets.VERSION}/bar.js" to null,
             "$routeBase/assets/app/${DashboardAssets.VERSION}/screens.js" to ScreensScript.config(),
           )
+        bodyScripts(html).shouldBeEmpty()
         Regex("""<script\b""").findAll(html).count() shouldBe 3
         inlineScripts(html) shouldBe listOf(DashboardPage.THEME_SCRIPT)
       }

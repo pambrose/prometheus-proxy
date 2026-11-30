@@ -52,6 +52,7 @@ import io.prometheus.proxy.dashboard.ScreensHtml.HANDOFF_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.MENU_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.MORE_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.NAV_ID
+import io.prometheus.proxy.dashboard.ScreensHtml.NO_MATCH_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.SEARCH_ID
 import io.prometheus.proxy.dashboard.ScreensHtml.STAGE_ID
 
@@ -72,6 +73,7 @@ class DashboardScriptContractTest : StringSpec() {
           "'#$THEME_BUTTON_ID'",
           "getElementById('$ANNOUNCER_ID')",
           "var THEME_KEY = '$THEME_KEY';",
+          "{ '$HX_REQUEST_HEADER': 'true' }",
         ),
       "screens.js" to
         listOf(
@@ -84,6 +86,7 @@ class DashboardScriptContractTest : StringSpec() {
           "getElementById('$MENU_ID')",
           "'#$MENU_ID'",
           "getElementById('$SEARCH_ID')",
+          "getElementById('$NO_MATCH_ID')",
           "var PROXY_ID = '$PROXY_ID';",
           "text === '$ALL_ID'",
           "? '$ALL_ID' :",
@@ -91,7 +94,6 @@ class DashboardScriptContractTest : StringSpec() {
           "var RELAYED_WORDS = '${ScreensHtml.THROUGH_PROXY}';",
           "var RELAYED_GROUP = '${ScreensHtml.THROUGH_PROXY_GROUP}';",
           "element('span', '${ScreensHtml.RELAY_GLYPH_CLASS}')",
-          "{ '$HX_REQUEST_HEADER': 'true' }",
           "$SCREENS_SHOWN:",
         ),
       "dashboard.js" to
@@ -102,7 +104,6 @@ class DashboardScriptContractTest : StringSpec() {
           "getAttribute('$VIEW_ATTR')",
           "getAttribute('$TITLE_ATTR')",
           "getElementById('$LOGOUT_ID')",
-          "{ '$HX_REQUEST_HEADER': 'true' }",
           "e.data.$SCREENS_SHOWN",
           "getElementById('$FILTER_QUERY_ID')",
           "evt.target.id !== '$FILTER_QUERY_ID'",

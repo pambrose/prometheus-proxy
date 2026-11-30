@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-// The screens page's script (ScreensHtml), which the page loads after bar.js, the bar's script. It reads the page's
-// markup, a tab and a pane per screen, and runs what the page does in the browser:
+// The screens page's script (ScreensHtml), which the page loads from its head, deferred, after bar.js, the bar's
+// script. It reads the page's markup, a tab and a pane per screen, and runs what the page does in the browser:
 //
 // - Layouts. One, Split, and All show, hide, and size panes, and never move one in the page, which would reload its
 //   frame. A frame loads the first time its pane shows, in All once its tile nears the grid's view, and keeps its
@@ -35,7 +35,8 @@
 //   gets a screen at the end, which moves no frame, and each agent's dot follows whether it's connected with its
 //   relay up; an agent's screen is never removed, never covered while down, and never reloaded when it's back.
 // - Shown or hidden. Each frame of the page's own origin is told whether its pane is shown, and in All, near the
-//   grid's view, so a hidden dashboard closes its socket (dashboard.js).
+//   grid's view, so a hidden dashboard closes its socket (dashboard.js), one the browser put back from its history
+//   on a Back included.
 // - Left and Right through the tabs. The theme button is bar.js's.
 //
 // The page hands it one value, frameWidth, as JSON in its tag's data-config (ScreensScript.config). The ids and names
@@ -69,6 +70,9 @@
   var more = document.getElementById('screens-more');
   var menu = document.getElementById('screens-menu');
   var search = document.getElementById('screens-search');
+  // The menu's list of entries, and the line shown in its place while the search leaves none.
+  var entryList = menu.querySelector('.entries');
+  var noMatch = document.getElementById('screens-no-match');
   // Each screen's pane, tab, and More menu entry by its id, and the ids in the page's order, the proxy's first.
   // Objects without a prototype, so an id such as "constructor" names only a screen.
   var ids = [];
@@ -163,7 +167,9 @@
     loaded[id] = path;
   }
   // Shows a screen's frame: its start the first time, and again if the screen came back while it was hidden;
-  // otherwise as it was, so a screen keeps the reader's place.
+  // otherwise as it was, so a screen keeps the reader's place. The first time is the first since this page loaded,
+  // read from the src only it sets: a page the browser put back in a frame from its history (tellShown), which no
+  // src names, gives way to the screen's start, as a blank frame does.
   function show(id) {
     var frame = frameOf(id);
     if (!frame.getAttribute('src')) load(id, null);
@@ -223,10 +229,13 @@
   // its frame loads: a page of this origin, the proxy's dashboard or an agent's on it, closes its socket while
   // hidden, freeing its session and, for an agent's, stopping the agent's updates, and opens it again when shown
   // (dashboard.js). Posted to this page's own origin only, which a frame of another origin never receives; and
-  // again as each frame loads (watch), since a page that loads after its pane changed would miss it.
+  // again as each frame loads (watch), since a page that loads after its pane changed would miss it. Posted whether
+  // or not the page set the frame's src: a Back the back/forward cache doesn't serve loads this page afresh, and the
+  // browser puts back in each frame the page it last showed, from its history, a hidden pane's too, with no src, so
+  // that page must hear it's hidden as well; a frame still on its first blank page has no listener for the message.
   function tellShown(id) {
     var frame = frameOf(id);
-    if (!frame.getAttribute('src') || !frame.contentWindow) return;
+    if (!frame.contentWindow) return;
     var shown = panes[id].classList.contains('shown') && (layout !== 'all' || near[id] === true);
     frame.contentWindow.postMessage({ screensShown: shown }, location.origin);
   }
@@ -286,15 +295,31 @@
     nav.classList.toggle('tight', tight);
     updateMore();
   }
-  // The More button: how many screens the row leaves out, and how many of those aren't answering, in words too;
-  // hidden while every tab fits. It never refits the row, which keeps room for its widest label.
+  // The More button: how many screens the row leaves out, and how many of those aren't answering; hidden while every
+  // tab fits. Its name is its label's words, in order, with a comma for the dot, so a reader who speaks the words
+  // they see names it (Label in Name), and its tooltip, which a screen reader reads after the name, says what the
+  // numbers count. It never refits the row, which keeps room for its widest label, and an open menu follows its
+  // right edge, which a longer label moves.
   function updateMore() {
     var out = ids.filter(function (id) { return tabs[id].classList.contains('out'); });
     var down = out.filter(function (id) { return tabs[id].classList.contains('down'); }).length;
-    var label = 'More screens: ' + out.length + ' hidden';
+    var title = out.length === 1 ? '1 more screen' : out.length + ' more screens';
     labelMore(out.length, down);
-    more.setAttribute('aria-label', down ? label + ', ' + down + ' not answering' : label);
+    more.setAttribute('aria-label', 'More ' + out.length + (down ? ', ' + down + ' down' : ''));
+    more.title = down ? title + ', ' + down + ' not answering' : title;
     more.hidden = out.length === 0;
+    if (menuOpen()) placeMenuSoon();
+  }
+  // Places the open menu once the frame's changes are in, so a burst of dots changing, as the agent list brings,
+  // lays the page out once rather than once for each.
+  var placing = false;
+  function placeMenuSoon() {
+    if (placing) return;
+    placing = true;
+    requestAnimationFrame(function () {
+      placing = false;
+      if (menuOpen()) placeMenu();
+    });
   }
   // A link's pane, on the screen its id names (screenOf), or the proxy's tab, with no path, for an id that names none.
   function paneOf(pane) {
@@ -369,13 +394,13 @@
   function lacksSecond() {
     return !second || second === first;
   }
-  function typingIn(el) {
-    var tag = el.tagName;
-    return el.isContentEditable || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'INPUT';
-  }
   // Closes the More menu if it's open; nothing where the browser has no popovers, whose selector would throw.
   function closeMenu() {
-    if (menu.hidePopover && menu.matches(':popover-open')) menu.hidePopover();
+    if (menuOpen()) menu.hidePopover();
+  }
+  // Whether the More menu is open; never where the browser has no popovers (closeMenu).
+  function menuOpen() {
+    return !!menu.hidePopover && menu.matches(':popover-open');
   }
   // Sizes the menu, 320px or the window's width less 32px, and places it under the More button, their
   // right edges aligned, at least 8px in from the window's on both sides: at a phone's width More can sit nearer
@@ -388,13 +413,27 @@
     menu.style.top = Math.round(rect.bottom + 4) + 'px';
     menu.style.right = Math.round(Math.max(8, Math.min(width - rect.right, width - menuWidth - 8))) + 'px';
   }
-  // Narrows the menu to the screens whose name holds the search's text, in any case; empty, it shows them all.
+  // Narrows the menu to the screens whose name holds the search's text, in any case; empty, it shows them all. With
+  // none left, the line that says so takes the list's place. True when it leaves none where it last left some, which
+  // the search's input says aloud (onSearch).
   function filterMenu() {
     var query = search.value.trim().toLowerCase();
+    var none = true;
     ids.forEach(function (id) {
       var entry = menuItems[id];
-      entry.parentNode.hidden = entry.querySelector('.name').textContent.toLowerCase().indexOf(query) < 0;
+      var miss = entry.querySelector('.name').textContent.toLowerCase().indexOf(query) < 0;
+      entry.parentNode.hidden = miss;
+      none = none && miss;
     });
+    var noneBefore = !noMatch.hidden;
+    noMatch.hidden = !none;
+    entryList.hidden = none;
+    return none && !noneBefore;
+  }
+  // The search's input: the menu narrowed, and a search that comes to leave no screen said through the page's live
+  // region (bar.js), as the dashboards' search says its count, once, not again for each key typed while none is left.
+  function onSearch() {
+    if (filterMenu()) window.dashboardBar.say(noMatch.textContent + '.');
   }
   // The entries the search leaves, in the menu's order.
   function visibleEntries() {
@@ -422,7 +461,7 @@
   // A click into a screen goes to its frame's document, which the menu's light dismiss never sees, and takes focus
   // out of this window, so the menu closes then.
   window.addEventListener('blur', closeMenu);
-  search.addEventListener('input', filterMenu);
+  search.addEventListener('input', onSearch);
   // Opening the menu places it and starts a fresh search, before it shows, so it never draws a frame out of place.
   menu.addEventListener('beforetoggle', function (evt) {
     if (evt.newState !== 'open') return;
@@ -480,14 +519,15 @@
     }
   });
   // Left and Right step through the tabs, from a focused tab or the current one, wrapping, as the dashboards' do.
-  // Not while typing, nor with a modifier, nor a held key, which would load every screen on the way, not from
-  // inside a frame, whose keys are its own, nor from the More menu, which would change the screen behind it.
+  // Not while typing (bar.js's typingIn, as the dashboards'), nor with a modifier, nor a held key, which would load
+  // every screen on the way, not from inside a frame, whose keys are its own, nor from the More menu, which would
+  // change the screen behind it.
   document.body.addEventListener('keydown', function (evt) {
     if (!isThePage) return;
     if (evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight') return;
     if (evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.repeat || !evt.target.closest) return;
     if (evt.target.closest('#screens-menu')) return;
-    if (typingIn(evt.target)) return;
+    if (window.dashboardBar.typingIn(evt.target)) return;
     var focusedTab = evt.target.closest('#screen-nav a');
     var from = focusedTab ? focusedTab.getAttribute('data-screen') : first;
     var next = ids[(ids.indexOf(from) + (evt.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length];
@@ -607,20 +647,19 @@
   // The agents' screens, with agent screens on (proxy.dashboard.agentScreens): the agent list (ScreensHtml.agentList),
   // the page's route for the agents connected to the proxy, asked for with the probes, a screen added at the end for
   // each agent that connects (addScreen), which moves no frame, and each agent's dot set from the list. An agent's
-  // screen is never removed: one the list no longer names is marked down. The request carries the session cookie,
-  // behind the login, which doesn't count it as the reader's (the site's quiet paths), and the header the page's
-  // script sends with each request. A 401 means the login ended: the reload leads to the login page. One at a time,
-  // given up before the next round, and freed before the list is applied, as a probe is.
+  // screen is never removed: one the list no longer names is marked down. The request is bar.js's, with the header the
+  // page's script sends with each request, and carries the session cookie, behind the login, which doesn't count it as
+  // the reader's (the site's quiet paths); never a cached answer. A 401 means the login ended: the reload leads to the
+  // login page (bar.js's sessionEnded). One at a time, given up before the next round, and freed before the list is
+  // applied, as a probe is.
   var agentList = stage.getAttribute('data-agent-list');
   var refreshing = false;
   function refreshAgents() {
     if (!agentList || refreshing) return;
     refreshing = true;
-    fetch(agentList, {
-      cache: 'no-store', credentials: 'same-origin', headers: { 'HX-Request': 'true' }, signal: probeSignal()
-    })
+    window.dashboardBar.request(agentList, { cache: 'no-store', credentials: 'same-origin', signal: probeSignal() })
       .then(function (response) {
-        if (response.status === 401) location.reload();
+        if (window.dashboardBar.sessionEnded(response)) return null;
         return response.ok ? response.json() : null;
       })
       .then(function (list) {

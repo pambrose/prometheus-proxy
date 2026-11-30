@@ -159,6 +159,28 @@ class ProxyDashboardOptionsTest : StringSpec() {
         }
     }
 
+    // What the proxy keeps of every agent's state together for agent screens, in MiB as RelayFootprint estimates it.
+    "agentScreensMaxMBytes should default to 96, be read from the config, and be logged while the dashboard is on" {
+      proxyOptions(emptyList()).configVals.proxy.dashboard.agentScreensMaxMBytes shouldBe 96
+      var options: ProxyOptions? = null
+      captureLogs<ProxyOptions>(Level.INFO) {
+        options = proxyOptions(["--dashboard", "-Dproxy.dashboard.agentScreensMaxMBytes=200"])
+      }.map { it.formattedMessage } shouldContainElement "dashboard.agentScreensMaxMBytes: 200"
+      options.shouldNotBeNull().configVals.proxy.dashboard.agentScreensMaxMBytes shouldBe 200
+      proxyOptionsFromConfig("proxy.dashboard.agentScreensMaxMBytes = 32", extraArgs = ["--dashboard"])
+        .configVals.proxy.dashboard.agentScreensMaxMBytes shouldBe 32
+    }
+
+    // Like the dashboard's other sizes, it has no unlimited: at 0 no agent's state could be kept.
+    "a non-positive agentScreensMaxMBytes should be refused while the dashboard is on, 0 included" {
+      for (value in [0, -1]) {
+        shouldThrow<IllegalArgumentException> {
+          proxyOptions(["--dashboard", "-Dproxy.dashboard.agentScreensMaxMBytes=$value"])
+        }.message shouldContain "dashboard.agentScreensMaxMBytes must be > 0: $value"
+      }
+      proxyOptions(["-Dproxy.dashboard.agentScreensMaxMBytes=0"]).dashboardEnabled.shouldBeFalse()
+    }
+
     // ==================== Dashboard links ====================
 
     // A list, so only a config file sets it. Parsed once, here, so ProxyOptions must keep what it parsed: a property

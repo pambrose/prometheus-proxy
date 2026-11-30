@@ -33,7 +33,6 @@ import io.prometheus.common.dashboard.DashboardPage.timeOfDay
 import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.DashboardView
 import io.prometheus.common.dashboard.TabIcon
-import io.prometheus.common.dashboard.pageScripts
 import kotlinx.html.DIV
 import kotlinx.html.FlowContent
 import io.prometheus.proxy.ScrapeRecord
@@ -143,7 +142,11 @@ internal object ProxyDashboardHtml {
     // falling back to the listener's system locale.
     attributes["lang"] = "en"
     head {
-      dashboardHead(pageTitle(snapshot), routeBase) {
+      // The bar's script, then the page's own, with the proxy's values (dashboard.js, DashboardScript): what htmx
+      // does not model, above all telling the server which agent THIS session is viewing, so the push loop knows
+      // whether to send a detail pane. hx-push-url already puts the selection in the URL, so it reads it back rather
+      // than tracking state of its own.
+      dashboardHead(pageTitle(snapshot), routeBase, "dashboard.js", SCRIPT_CONFIG) {
         linkIconStyle(snapshot.links, routeBase)
         if (snapshot.screensPage) style { unsafe { raw(ProxyDashboardCss.SCREENS_LINK_CSS) } }
       }
@@ -190,11 +193,6 @@ internal object ProxyDashboardHtml {
           main { div { settingsInner(snapshot.settings, oob = false) } }
         }
       }
-      // What htmx does not model (dashboard.js, DashboardScript): above all, telling the server which agent THIS
-      // session is viewing, so the push loop knows whether to send a detail pane. hx-push-url already puts the
-      // selection in the URL, so it reads it back rather than tracking state of its own. The bar's script, then the
-      // page's own, with the proxy's values.
-      pageScripts(routeBase, "dashboard.js", SCRIPT_CONFIG)
     }
   }
 

@@ -34,7 +34,9 @@ import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.ScrapeNowHtml
 import io.prometheus.common.dashboard.ScrapeNowResult
+import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.functionBody
+import io.prometheus.common.dashboard.htmxText
 import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.common.dashboard.scriptText
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
@@ -47,9 +49,11 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * The dashboards' script, `dashboard.js` ([DashboardAssets]), read from its file, and the htmx it runs on: the frames
  * it drops, the arrow keys between views, the column guide's button, close button, and Escape, the scrape-now request,
- * the connection indicator (both its labels, the WebSocket lifecycle and its reconnect backoff, and the stylesheet that
- * switches them), the copy buttons, scrape times in the viewer's zone, the four values the page hands it, and htmx's
- * config and assets. The page's tags for it are `ProxyDashboardHtmlTest`'s and `AgentDashboardHtmlTest`'s.
+ * the connection indicator (both its labels, the WebSocket lifecycle, its reconnect backoff, the reconnect of a page
+ * shown again from the back/forward cache and the extension's behavior it answers, and the stylesheet that switches
+ * them), the copy buttons, scrape times in the viewer's zone, the four values the page hands it, its tags in
+ * the head, deferred, which htmx's swaps leave out, and htmx's config and assets. The page's tags for it are also
+ * `ProxyDashboardHtmlTest`'s and `AgentDashboardHtmlTest`'s.
  */
 class DashboardScriptTest : StringSpec() {
   private val js = scriptText("dashboard.js")
@@ -84,7 +88,8 @@ class DashboardScriptTest : StringSpec() {
 
       js shouldContain "evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight'"
       js shouldContain "evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.repeat"
-      js shouldContain "if (typingIn(evt.target)) return;"
+      // bar.js's, which the screens page's script shares (DashboardAssetsTest).
+      js shouldContain "if (window.dashboardBar.typingIn(evt.target)) return;"
       js shouldContain "var from = focusedTab || document.querySelector(TABS + '[aria-current=\"page\"]');"
       js shouldContain "(tabs.indexOf(from) + step + tabs.length) % tabs.length"
       // The gate that left the arrows working only from a focused tab.
@@ -102,14 +107,15 @@ class DashboardScriptTest : StringSpec() {
       js shouldContain "else if (evt.target.closest('#' + GUIDE_TOGGLE_ID)) showGuide(!guideOpen());"
       js shouldContain "toggle.setAttribute('aria-expanded', open ? 'true' : 'false');"
       js shouldContain "else if (guide && evt.target.closest('button.close')) closeGuide();"
-      js shouldContain "if (guideOpen() && !typingIn(evt.target)) closeGuide();"
+      js shouldContain "if (guideOpen() && !window.dashboardBar.typingIn(evt.target)) closeGuide();"
       js.substringAfter("function closeGuide() {").substringBefore("}") shouldContain "toggle.focus();"
     }
 
-    // A request of the script's own, carrying the header the route requires, so another site's page can't send it.
+    // A request of the script's own, through bar.js's request, which adds the header the route requires
+    // (DashboardAssetsTest), so another site's page can't send it.
     "the page script should post a scrape-now with htmx's header and put the result in the panel" {
       js shouldContain "closest('button.scrape-now')"
-      js shouldContain "method: 'POST', headers: { '${DashboardServer.HX_REQUEST_HEADER}': 'true' }"
+      body("scrapeNow") shouldContain "window.dashboardBar.request(url, { method: 'POST' })"
       js shouldContain "panel.replaceChildren(result);"
       // Closing the panel hands focus back to the button that filled it.
       js shouldContain "function closeScrapeResult(panel)"
@@ -124,6 +130,7 @@ class DashboardScriptTest : StringSpec() {
         this shouldContain "scrapeSeq += 1;\n    var mine = scrapeSeq;"
         // On the response, before a 401's reload, and again once its body is in, or it fails.
         this shouldContain "if (mine !== scrapeSeq) return null;"
+        indexOf("if (mine !== scrapeSeq) return null;") shouldBeLessThan indexOf("window.dashboardBar.sessionEnded(")
         this shouldContain
           "if (answer && mine === scrapeSeq) showScrapeAnswer(panel, path, answer.response, answer.body);"
         this shouldContain "if (mine === scrapeSeq) refuseScrape(panel, path, 'no answer from the ' + cfg.subject);"
@@ -293,11 +300,11 @@ class DashboardScriptTest : StringSpec() {
       js shouldNotContain "RegExp("
     }
 
-    // htmx and the bar's script (its say and showTheme too) are globals of other scripts on the page, named through
+    // htmx and the bar's script (each of its functions too) are globals of other scripts on the page, named through
     // window, so a linter needs no globals list.
     "the script should name htmx and the bar's script through window" {
       // A global's member or call, unqualified; an event's name, such as 'htmx:ws:close', is neither.
-      Regex("""(?<![\w.$])((htmx|dashboardBar)\s*[.(\[]|(say|showTheme)\s*\()""")
+      Regex("""(?<![\w.$])((htmx|dashboardBar)\s*[.(\[]|(say|showTheme|typingIn|request|sessionEnded)\s*\()""")
         .findAll(code)
         .map { it.value }
         .toList()
@@ -357,24 +364,70 @@ class DashboardScriptTest : StringSpec() {
         this shouldContain "paused = false;"
         this shouldContain "window.htmx.process(document.body, true);"
       }
-      // A close while paused is the pause's own, which says nothing and asks about no session.
-      js.substringAfter("addEventListener('htmx:ws:close', function () {").substringBefore("});") shouldContain
-        "if (paused) return;\n    if (!document.hidden) { connected(false); checkSession(); }"
+      // A close while paused is the pause's own, as is the close of the socket hidden with a page the browser keeps in
+      // its back/forward cache (below), which says nothing and asks about no session.
+      js.substringAfter("addEventListener('htmx:ws:close', function (evt) {").substringBefore("});") shouldContain
+        "if (paused || (hiddenSocket && evt.detail.connection.socket === hiddenSocket)) return;\n" +
+        "    if (!document.hidden) { connected(false); checkSession(); }"
+    }
+
+    // The browser can keep a page in its back/forward cache and show it again on a Back or Forward without loading it.
+    // The extension closes the socket as the page is hidden, and opens it again as the page is shown only if it has
+    // closed by then; a close the browser delivers once the page is shown it takes for a close the page meant, and
+    // drops the connection, which left the page down for good. Shown again from the cache, a page whose socket is
+    // closing or closed connects at once, through htmx's teardown and wiring of the page, as resume does; not one the
+    // screens page has paused. The close of the socket the extension closed as the page was hidden, and the teardown's
+    // of it, are a pause's: they say nothing and ask about no session (the close listener, above).
+    "a page shown again from the back/forward cache should connect again if its socket is closing or closed" {
+      val pageShow =
+        js.substringAfter("window.addEventListener('pageshow', function (evt) {").substringBefore("\n  });")
+      pageShow shouldContain "var s = conn && conn.socket;"
+      pageShow shouldContain "evt.persisted && !paused && s && "
+      pageShow shouldContain "(s.readyState === WebSocket.CLOSING || s.readyState === WebSocket.CLOSED)"
+      pageShow shouldContain "window.htmx.process(document.body, true);"
+      pageShow shouldNotContain "connected("
+      pageShow shouldNotContain "say("
+      // The socket the extension's own pagehide listener, which runs first, has just closed.
+      js.substringAfter("window.addEventListener('pagehide', function () {").substringBefore("});").trim() shouldBe
+        "hiddenSocket = conn && conn.socket;"
+    }
+
+    // What the back/forward cache handler answers, in the extension the dashboards serve (hx-ws.min.js, built from
+    // this file): it closes each socket as the page is hidden with 1000, which isn't one of its reconnect codes, its
+    // visibility handler opens again only a socket that has closed, and its teardown drops a socket's listeners, so a
+    // close that comes after it is never heard. An htmx that changes any of these fails here, so the handler is looked
+    // at again rather than left to run beside it.
+    "the WebSocket extension should leave a page shown again from the cache down if its socket was still closing" {
+      val ext = htmxText("ext/hx-ws.js")
+      ext.substringAfter("window.addEventListener('pagehide', () => {").substringBefore("});") shouldContain
+        "connection.socket.close(1000, "
+      Regex("""\b\d{4}\b""")
+        .findAll(ext.substringAfter("reconnectCodes: [").substringBefore("]"))
+        .map { it.value.toInt() }
+        .toList() shouldBe listOf(1001, 1005, 1006, 1011, 1012, 1013, 1014)
+      ext shouldContain "if (config.reconnect && config.reconnectCodes.includes(event.code) && element.isConnected) {"
+      ext shouldContain "} else if (!connection.socket || connection.socket.readyState === WebSocket.CLOSED) {"
+      ext.substringAfter("function cleanupConnection(element, connection) {").substringBefore("\n    }\n") shouldContain
+        "connection.abortController.abort();"
     }
 
     // A session that ends while the page is open, by expiring, a Log out elsewhere, or a proxy restart: the socket
     // closes, the page asks whether it may still use the dashboard, and on a 401 reloads, which the server answers with
-    // the login page. A scrape refused with a 401 does the same, rather than showing the refusal in the panel.
+    // the login page. A scrape refused with a 401 does the same, rather than showing the refusal in the panel. The
+    // request and the 401's reload are bar.js's, which the screens page's script shares (DashboardAssetsTest).
     "the page script should send an expired session to the login page" {
-      js shouldContain "function checkSession()"
-      js shouldContain "fetch(base + '/session'"
-      js shouldContain "if (response.status === 401) location.reload();"
+      body("checkSession").apply {
+        this shouldContain "window.dashboardBar.request(base + '/session')"
+        this shouldContain ".then(window.dashboardBar.sessionEnded, function () {"
+        // Freed whatever the answer, or none.
+        this shouldContain ".then(function () { checkingSession = false; });"
+      }
       // Only on a page with a login, which has Log out, and one check at a time: every failed reconnect closes the
       // socket again.
       js shouldContain "if (checkingSession || !document.getElementById('${DashboardPage.LOGOUT_ID}')) return;"
-      Regex("""addEventListener\('htmx:ws:close', function \(\) \{[^}]*checkSession\(\)""")
+      Regex("""addEventListener\('htmx:ws:close', function \(evt\) \{[^}]*checkSession\(\)""")
         .containsMatchIn(js) shouldBe true
-      js shouldContain "if (response.status === 401) { location.reload(); return null; }"
+      body("scrapeNow") shouldContain "if (window.dashboardBar.sessionEnded(response)) return null;"
     }
 
     // htmx 4 renamed every WebSocket event and attribute. A listener left on an htmx 2 name never fires,
@@ -470,14 +523,32 @@ class DashboardScriptTest : StringSpec() {
       js shouldContain "window.dashboardBar.say('Could not copy the ' + what.toLowerCase() + '.')"
     }
 
-    // htmx 4 refetches the page on every back or forward and runs the scripts of what it swaps in, a script tag with
-    // a src included. Without the guard each navigation would stack another set of listeners. The swap brings a new
-    // theme button, served with a bare name, which bar.js's own second run names, so a second run of this one does
-    // nothing. Kept per dashboard, by the subject the page hands the script, and read first, before the guard.
-    "the page script should run only once per document, a second run doing nothing" {
-      js shouldContain "if (window['__' + cfg.subject + 'UiInit']) return;"
-      js shouldContain "window['__' + cfg.subject + 'UiInit'] = true;"
-      js.indexOf("var cfg = ") shouldBeLessThan js.indexOf("if (window['__' + cfg.subject + 'UiInit'])")
+    // htmx 4 refetches the page on every back or forward and runs the scripts of what it swaps into <body>, a script
+    // tag with a src included, so a script there ran again on each one and needed a guard, or it stacked another set
+    // of listeners. The page loads its scripts from its head instead, deferred, which the swap leaves out, so each
+    // runs once per page load, with no guard; bar.js names the theme button the swap brings (DashboardAssetsTest).
+    "the page's scripts should load from its head, deferred, with none in its body" {
+      DashboardLayout.entries.forEach { layout ->
+        val page = renderFullPage(snapshot(), layout)
+        scriptTags(page).map { it.first.substringAfterLast('/') } shouldBe listOf("bar.js", "dashboard.js")
+        bodyScripts(page).shouldBeEmpty()
+      }
+      js shouldNotContain "UiInit"
+    }
+
+    // What the placement relies on: htmx cuts a page's <head> from the response it swaps in before it runs the
+    // response's scripts. Read from the htmx the dashboards serve, so an htmx that ran a restored page's head scripts
+    // fails here, not in a browser.
+    "htmx should cut a swapped page's head before it runs the scripts of what it swaps in" {
+      val htmx = htmxText("htmx.js")
+      val makeFragment = htmx.substringAfter("#makeFragment(text) {").substringBefore("\n        }\n")
+      val cutHead = """response = response.replace(/<head(\s[^>]*)?>[\s\S]*?<\/head>/i"""
+      makeFragment shouldContain cutHead
+      makeFragment shouldContain "this.#processScripts(fragment);"
+      makeFragment.indexOf(cutHead) shouldBeLessThan makeFragment.indexOf("this.#processScripts(fragment);")
+      // A history restore swaps the refetched page with this, into <body>.
+      htmx.substringAfter("async #restoreHistory(").substringBefore("#resolveHistoryAction(") shouldContain
+        "swap: 'outerSync',"
     }
 
     // The extension's default backoff doubles up to a minute and only resets on a successful open, so a

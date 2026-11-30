@@ -59,15 +59,28 @@ import kotlin.time.Instant
  * The relay is up while the agent has a current request channel ([openRequests]) and a current update generation
  * ([openUpdates]), and neither has ended. A generation is never 0, which marks none.
  *
+ * The copies share one total, [maxTotalBytes], as [RelayFootprint] estimates what each holds, so what the proxy holds
+ * is bounded in all, not only for each agent: every copy counts, connected or not, the state it shows and one being
+ * built beside it. A copy that would grow past what the total leaves has the registry let go of disconnected launches'
+ * copies, those nobody watches first, the longest idle first, then those still watched, the longest idle first, whose
+ * pages then say the proxy let go of the agent's state ([Page.released]); and past that the growing copy is held in
+ * part ([RelayCopy.truncated]), as one past its own budget is. A connected agent's copy that a page shows is never let
+ * go of for another's, and no stream ends for it. What the other copies hold is read from them, under the lock, as
+ * each update is applied ([heldBytes]), so a copy's bytes leave the total whenever the copy is dropped, with no count
+ * to keep.
+ *
  * @param limits the longest each kind of agent-supplied string is kept
  * @param maxPaths the most paths a copy holds, where 0 is unlimited
- * @param maxCopyBytes the most bytes a copy holds (see [RelayCopy])
+ * @param maxCopyBytes the most a copy holds, as [RelayFootprint] estimates it (see [RelayCopy])
+ * @param maxTotalBytes the most every copy holds together, as [RelayFootprint] estimates it,
+ *   `proxy.dashboard.agentScreensMaxMBytes`
  */
 internal class AgentRelayRegistry(
   limits: RelayFieldLimits,
   private val maxPaths: Int,
   private val clock: Clock = Clock.System,
   private val maxCopyBytes: Long = RelayLimits.MAX_COPY_BYTES,
+  private val maxTotalBytes: Long = Long.MAX_VALUE,
 ) {
   /**
    * A connected launch's tab on the screens page: its [title], which adds the start of the launch ID to the agent's
@@ -81,8 +94,9 @@ internal class AgentRelayRegistry(
   )
 
   /**
-   * A launch's page: what its copy shows, whether the agent is there to update it, and whether the copy holds only part
-   * of the agent's state ([RelayCopy.truncated]).
+   * A launch's page: what its copy shows, whether the agent is there to update it, whether the copy holds only part
+   * of the agent's state ([RelayCopy.truncated]), and whether the registry let go of a disconnected agent's copy to
+   * make room for another's ([released]).
    */
   data class Page(
     val title: String,
@@ -92,6 +106,7 @@ internal class AgentRelayRegistry(
     val stateAt: Instant?,
     val version: Long,
     val truncated: Boolean = false,
+    val released: Boolean = false,
   )
 
   private class Entry(
@@ -105,6 +120,9 @@ internal class AgentRelayRegistry(
     var generation = 0L
     var requests: Channel<DashboardRequest>? = null
     var copy: RelayCopy? = null
+
+    // Whether the registry let go of the copy of this disconnected launch for another's room.
+    var released = false
     var version = 0L
 
     val connected: Boolean get() = agentId != null
@@ -148,6 +166,12 @@ internal class AgentRelayRegistry(
 
   /** A launch whose page changed. */
   val changes: Flow<String> = changeFlow.asSharedFlow()
+
+  /**
+   * What the copies hold together, as [RelayFootprint] estimates it: at most [maxTotalBytes], but for a copy's header
+   * and settings past what the total leaves it alone, a message's worth each at most, as a copy's own budget allows.
+   */
+  val heldBytes: Long get() = synchronized(lock) { byLaunch.values.sumOf { it.copy?.bytes ?: 0L } }
 
   /**
    * Registers [agentId] as the agent serving [launch]; false when the launch ID isn't one, or an entry (or the
@@ -208,6 +232,7 @@ internal class AgentRelayRegistry(
       }
     // The old connection's state isn't shown as the new one's when nobody was watching it.
     if (socketsOf(entry) == 0) entry.copy = null
+    entry.released = false
     entry.takeIf { it.agentId != agentId }?.also { disconnect(it, fx) }
     entry.name = cut.field(name)
     entry.agentId = agentId
@@ -396,6 +421,7 @@ internal class AgentRelayRegistry(
             stateAt = it.copy?.stateAt,
             version = it.version,
             truncated = it.copy?.truncated == true,
+            released = it.released,
           )
         }
       }
@@ -431,7 +457,8 @@ internal class AgentRelayRegistry(
     fx.changed += entry.launch
   }
 
-  // Makes the entry's agent let go of it: its requests and waiting Scrape nows end.
+  // Makes the entry's agent let go of it: its requests and waiting Scrape nows end, and its copy lets go of a full
+  // state no stream will end now.
   private fun disconnect(
     entry: Entry,
     fx: Effects,
@@ -443,7 +470,25 @@ internal class AgentRelayRegistry(
     entry.requests?.close()
     entry.requests = null
     entry.idleSince = clock.now()
+    entry.copy?.dropUnfinished()
     failPending(agentId, fx)
+    bump(entry, fx)
+  }
+
+  // The copies the registry lets go of for another's room, in order: disconnected launches' that nobody watches, the
+  // longest idle first, then those still watched, the longest idle first. A connected agent's is never one.
+  private fun spareCopies(): List<Entry> =
+    byLaunch.values
+      .filter { !it.connected && it.copy != null }
+      .sortedWith(compareBy({ socketsOf(it) > 0 }, { it.idleSince }))
+
+  // Lets go of a disconnected launch's copy for another's room; its page says so.
+  private fun release(
+    entry: Entry,
+    fx: Effects,
+  ) {
+    entry.copy = null
+    entry.released = true
     bump(entry, fx)
   }
 
@@ -492,8 +537,31 @@ internal class AgentRelayRegistry(
     if (isStale(entry, update)) return true
     val copy = entry.copy ?: RelayCopy(cut, maxPaths, clock, maxCopyBytes).also { entry.copy = it }
     val before = copy.snapshot
+    val accepted = copy.apply(update, Allowance(entry, fx))
     // Each change the copy shows is a new snapshot.
-    return copy.apply(update).also { if (it && copy.snapshot !== before) bump(entry, fx) }
+    if (accepted && copy.snapshot !== before) bump(entry, fx)
+    return accepted
+  }
+
+  // What the total leaves [entry]'s copy as it applies an update: what the other copies don't hold, read once, as no
+  // other copy changes while it applies but by the registry letting go of the copies it can spare, in their order,
+  // which are looked through once for the update, however many rows the copy refuses.
+  private inner class Allowance(
+    entry: Entry,
+    private val fx: Effects,
+  ) : RelayAllowance {
+    private var others = byLaunch.values.sumOf { if (it === entry) 0L else it.copy?.bytes ?: 0L }
+    private val spare by lazy { spareCopies().iterator() }
+
+    override fun room(): Long = maxTotalBytes - others
+
+    override fun makeRoom(wanted: Long) {
+      while (room() < wanted && spare.hasNext()) {
+        val next = spare.next()
+        others -= next.copy?.bytes ?: 0L
+        release(next, fx)
+      }
+    }
   }
 
   // A state still in flight when the last viewer left isn't held; and with no copy, only the start of a full state
@@ -613,11 +681,21 @@ internal class AgentRelayRegistry(
   }
 
   companion object {
-    /** A registry of the proxy's [internal] settings, each 0 (unlimited) as unlimited, as the proxy reads it. */
+    /**
+     * A registry of the [proxy]'s settings: each kind of relayed string's limit as [RelayFieldLimits.of] reads it from
+     * `proxy.internal`, at most [RelayLimits.TEXT] characters, its `maxPathsPerAgent`, whose 0 is unlimited, and the
+     * copies' total, `proxy.dashboard.agentScreensMaxMBytes`.
+     */
     fun of(
-      internal: ConfigVals.Proxy2.Internal2,
+      proxy: ConfigVals.Proxy2,
       clock: Clock = Clock.System,
-    ): AgentRelayRegistry = AgentRelayRegistry(RelayFieldLimits.of(internal), internal.maxPathsPerAgent, clock)
+    ): AgentRelayRegistry =
+      AgentRelayRegistry(
+        RelayFieldLimits.of(proxy.internal),
+        proxy.internal.maxPathsPerAgent,
+        clock,
+        maxTotalBytes = proxy.dashboard.agentScreensMaxMBytes * BYTES_PER_MBYTE,
+      )
 
     /** The most disconnected launches kept. */
     const val MAX_DISCONNECTED = 100
@@ -630,6 +708,7 @@ internal class AgentRelayRegistry(
     private const val SHORT_LAUNCH = 6
     private const val MIN_REFUSED = 400
     private const val MAX_REFUSED = 599
+    private const val BYTES_PER_MBYTE = 1024L * 1024L
   }
 }
 

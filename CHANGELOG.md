@@ -40,11 +40,12 @@ All notable changes to this project are documented in this file.
   `/screens` on the dashboard's port: a tab per screen after the proxy's own dashboard, each with a dot that's green
   while the screen answers, in One, Split, or All layouts, with links into it (`#<id>`, `#<id>/<path>`, `#<a>+<b>`,
   `#all`), a link opened while the page is open handed to that page, and an Open in a tab on each pane. Tabs that
-  don't fit one row go into a More menu with a search, and All scrolls, loading each screen as it comes into view. The
-  dashboard's bar links to it, and the port's root leads to it, before any login, where it led to the dashboard; its
-  Settings view lists the screens, a login from a link into it returns there, with the
-  session cookie set at `/screens` as well as the dashboard's path, and startup refuses a list the page can't use,
-  naming the screen
+  don't fit one row go into a More menu with a search, which stays in view as the list scrolls and says when it matches
+  no screen, and whose button's accessible name holds the words it shows, such as "More 28, 3 down"; All scrolls,
+  loading each screen as it comes into view. The dashboard's bar links to it, and the port's root leads to it, before
+  any login, where it led to the dashboard; its Settings view lists the screens, a login from a link into it returns
+  there, with the session cookie set at `/screens` as well as the dashboard's path, and startup refuses a list the
+  page can't use, naming the screen
 - `proxy.dashboard.agentScreens`, `false` by default, and `agent.dashboard.showOnProxy`, `true`: with the proxy's
   dashboard on, `/screens` gets a tab for each connected agent that allows it, showing the agent's dashboard through the
   agent's own gRPC connection, so the agent needs no port of its own, or its dashboard on. The proxy serves each at
@@ -59,7 +60,14 @@ All notable changes to this project are documented in this file.
   agent's connected launch, or none while two connected agents give the name, so neither can stand in for the other,
   and the page's address keeps the name, so a link copied from it outlives a restart; the agent list and each agent's
   pane carry the name's id (`alias`, `data-alias`). A restarted agent, a new launch, takes over its gone tab where it
-  is, green again, its frame reloaded on the new launch's page, rather than getting a second tab beside it
+  is, green again, its frame reloaded on the new launch's page, rather than getting a second tab beside it. The proxy
+  keeps at most 4,096 characters of each string an agent sends, the most an agent sends, whatever its own limits, and
+  at most 64 MiB of an agent's state, counted as the memory it takes (`RelayFootprint`), not its size on the wire, the
+  activity feed included whenever it changes: a larger copy keeps the newest of its feed and shows the part that fits,
+  and says so. A full state the agent sends again shares those 64 MiB with the one shown, which it replaces, in part,
+  once it needs the room. `proxy.dashboard.agentScreensMaxMBytes`, 96 by default, bounds every agent's state together:
+  past it, the proxy lets go of disconnected agents' states, those with no page open first, and a connected agent's
+  page shows the part that fits
 - `proxy.dashboard.trustedProxies` and `agent.dashboard.trustedProxies`: the reverse proxies, IP addresses or CIDR
   ranges, whose `X-Forwarded-For` gives a dashboard client's address. A request from one takes the header's rightmost
   address that isn't a listed proxy, and any other keeps its peer's, its header ignored; one helper
@@ -206,6 +214,9 @@ All notable changes to this project are documented in this file.
   Every open page on the dashboard's origin now follows a change at once, said aloud only where it was made
 - Ticking Problems only within a quarter second of typing in the search applied the filter twice, sending the server
   the same filter again and saying the row count twice
+- A dashboard page the browser showed again from its back/forward cache, on a Back or Forward, could stay
+  `reconnecting` for good: htmx's WebSocket extension took the close it made as the page was hidden, delivered only
+  once the page was shown, for a deliberate one, and never reconnected. Such a page now connects again at once
 - The agents' Grafana dashboard showed Not on Primary red while every agent was on its primary endpoint and green once
   one failed over, and Since Last Discovery red right after a successful read and green once discovery had been failing
   for a while, as both had the Connected stat's thresholds. Not on Primary is now green at zero and yellow from one
@@ -338,7 +349,9 @@ All notable changes to this project are documented in this file.
 
 ### Build & Tooling
 
-- The dashboards' scripts are files, served as cached, versioned assets, and `make js-check` checks their syntax in CI
+- The dashboards' scripts are files, loaded deferred from each page's `<head>`, so htmx's back and forward don't run
+  them again, and served as versioned assets, cached as `immutable` and gzipped once at startup, as htmx and the brand
+  icons now are, rather than on every request; `make js-check` checks their syntax in CI
 - `make check-rules`, which CI's `rules` job runs, unit-tests `grafana/alerts.yml`'s `ProxyScrapeSuccessRateLow` with
   promtool (`etc/promtool/alerts-test.yml`), a proxy none of whose scrapes succeeded included
 - `make release` ends by printing the GitHub release's link and the one step left, the Homebrew tap, where it asked

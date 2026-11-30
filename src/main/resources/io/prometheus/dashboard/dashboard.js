@@ -16,13 +16,16 @@
 
 // The dashboards' script, which the proxy's dashboard, the agent's, and a relayed agent's page on the proxy each load
 // after bar.js, the bar's script. Apart from the pages' renderers, so each stays a size a reader can hold. A handler
-// for an element a page doesn't have does nothing there, so every dashboard runs the same script.
+// for an element a page doesn't have does nothing there, so every dashboard runs the same script. Loaded from the
+// page's head, deferred, so it runs once per page load, never again on a back or forward (DashboardPage.dashboardHead
+// says why), and keeps one set of listeners on the body, the document, and the window, all of which outlive a swap.
 //
 // It reads the selection back out of the URL that hx-push-url already set, and tells the server, so the push loop
 // knows whether this session wants a detail pane. It also runs the connection indicator and the session check, the
-// socket's pause while the proxy's screens page hides the page's pane, the table search, the copy and scrape-now
-// buttons, the column guide, the tabs' arrow keys, the tab's title, and the scrape times' conversion to the viewer's
-// zone, the only things on the page that htmx does not model; everything else is htmx. The theme button is bar.js's.
+// socket's pause while the proxy's screens page hides the page's pane, its reconnect on a page the browser shows again
+// from its back/forward cache, the table search, the copy and scrape-now buttons, the column guide, the tabs' arrow
+// keys, the tab's title, and the scrape times' conversion to the viewer's zone, the only things on the page that htmx
+// does not model; everything else is htmx. The theme button is bar.js's.
 //
 // The page hands it four values, as JSON in its tag's data-config (DashboardScript.config): subject, the process the
 // page reports on, proxy or agent, as the connection's announcements name it; layouts, each view with a route of its
@@ -30,8 +33,7 @@
 // selected; and selectionSegment, the route segment a selected row's id follows, as in <base>/agents/<id>. The ids
 // and names it spells that Kotlin spells too are held to Kotlin's by DashboardScriptContractTest.
 (function () {
-  // The page's values, as JSON in this script's tag (DashboardScript.config). Read first, since the guard below is
-  // kept by the subject.
+  // The page's values, as JSON in this script's tag (DashboardScript.config).
   var cfg = JSON.parse(document.currentScript.dataset.config);
   // How long the table search waits after a keystroke before applying the filter: long enough not to push a new table
   // per letter, short enough to read as typing into a live view.
@@ -42,13 +44,6 @@
   // How much of a plain-text refusal of a scrape-now the panel shows: the guard's are a few words, and a reverse
   // proxy's can run on.
   var REFUSAL_CHARS = 200;
-  // htmx 4 runs the scripts of content it swaps in, a script tag with a src included, and every back or forward
-  // navigation refetches the page and swaps it into <body>, so this script runs again on each one. The body, its
-  // listeners, and the socket all survive that swap, so a second run would only stack another set of
-  // listeners, and one announce per navigation would become two, then three. A second run does nothing: bar.js, which
-  // runs again too, names the theme button the swap brought.
-  if (window['__' + cfg.subject + 'UiInit']) return;
-  window['__' + cfg.subject + 'UiInit'] = true;
   // The dashboard's base, from the socket's URL. The page's route is what follows it: matched there, rather than by
   // the URL's last segment, a base or a selected row's id named like a view can't be taken for that view.
   var base = (document.body.getAttribute('hx-ws:connect') || '').replace(/\/events$/, '');
@@ -133,22 +128,20 @@
   });
   // Whether this page may still use the dashboard, asked when its socket closes: a session that has ended, by
   // expiring, a Log out elsewhere, or a restart, gets a 401, and a reload, which the server answers with the
-  // login page. Only on a page with a login, which has Log out, and one check at a time, since every failed
-  // reconnect closes the socket again; with the server down, nothing happens.
+  // login page (bar.js's sessionEnded). Only on a page with a login, which has Log out, and one check at a time, since
+  // every failed reconnect closes the socket again; with the server down, nothing happens.
   var checkingSession = false;
   function checkSession() {
     if (checkingSession || !document.getElementById('logout')) return;
     checkingSession = true;
-    fetch(base + '/session', { headers: { 'HX-Request': 'true' } })
-      .then(function (response) {
-        if (response.status === 401) location.reload();
-      }, function () {
+    window.dashboardBar.request(base + '/session')
+      .then(window.dashboardBar.sessionEnded, function () {
         // No answer, the server being down: nothing to do.
       })
       .then(function () { checkingSession = false; });
   }
-  document.body.addEventListener('htmx:ws:close', function () {
-    if (paused) return;
+  document.body.addEventListener('htmx:ws:close', function (evt) {
+    if (paused || (hiddenSocket && evt.detail.connection.socket === hiddenSocket)) return;
     if (!document.hidden) { connected(false); checkSession(); }
   });
   // The proxy's screens page holds this page in a frame it never unloads, and tells it whether its pane is shown,
@@ -185,6 +178,30 @@
   });
   document.body.addEventListener('htmx:ws:before:connection', function (evt) {
     if (paused) evt.preventDefault();
+  });
+  // A page the browser shows again from its back/forward cache, on a Back or Forward, without loading it again. The
+  // extension closes the socket as the page is hidden (its pagehide listener, with code 1000), so the browser can keep
+  // the page, and as the page is shown again opens it again only if it has closed by then (its visibilitychange
+  // listener). A socket still closing, whose close the browser delivers only once the page is shown, it takes for one
+  // the page meant, as 1000 is no code it reconnects on, and drops the connection, which left the page down for good.
+  // So a page shown again from the cache whose socket is closing or closed connects at once, through htmx's teardown
+  // and wiring of the page, as resume does, which drops the old socket's listeners first, so its close is never heard;
+  // a socket the extension has opened again is left to it. Not a page the screens page has paused, whose socket stays
+  // closed until its pane is shown.
+  //
+  // A pause, as a hidden tab's: the close of the socket the extension closed as the page was hidden, whenever it
+  // comes, and the teardown's of it, mark nothing down, say nothing, and ask about no session. A close of any other
+  // socket is news: a page that was down when it was hidden still says it's restored once it connects, and one whose
+  // session ended meanwhile goes to the login page when its new socket is refused.
+  var hiddenSocket = null;
+  window.addEventListener('pagehide', function () {
+    hiddenSocket = conn && conn.socket;
+  });
+  window.addEventListener('pageshow', function (evt) {
+    var s = conn && conn.socket;
+    if (evt.persisted && !paused && s && (s.readyState === WebSocket.CLOSING || s.readyState === WebSocket.CLOSED)) {
+      window.htmx.process(document.body, true);
+    }
   });
   // htmx 4 dispatches its history events on document, which a listener on <body> never hears.
   document.addEventListener('htmx:after:history:push', announce);
@@ -319,8 +336,8 @@
   // Scrape now: a path's Scrape button has the server scrape it at once, and the result shows in the panel above the
   // Paths view's table or list. A request of the script's own, not hx-post: the push loop replaces the button's
   // region every frame, which would drop a request its button made. The panel is outside every pushed region, so a
-  // push never clears a result. The header is the one htmx sends, which the route requires, so no page on another
-  // site can make the server scrape. Closing the panel hands focus back to the button that filled it.
+  // push never clears a result. The request is bar.js's, with the header htmx sends, which the route requires, so no
+  // page on another site can make the server scrape. Closing the panel hands focus back to the button that filled it.
   //
   // Each request is numbered, and closing the panel counts as one, so only the latest request's answer shows: a
   // slow scrape's, after a later click's or a close, is dropped, never written over the later result, or into the
@@ -339,11 +356,11 @@
     panel.hidden = false;
     showScrapeNotice(panel, path, false, 'scraping…');
     var url = panel.getAttribute('data-scrape-url') + '?path=' + encodeURIComponent(path);
-    fetch(url, { method: 'POST', headers: { 'HX-Request': 'true' } })
+    window.dashboardBar.request(url, { method: 'POST' })
       .then(function (response) {
         if (mine !== scrapeSeq) return null;
         // A session that has ended: the reload brings the login page.
-        if (response.status === 401) { location.reload(); return null; }
+        if (window.dashboardBar.sessionEnded(response)) return null;
         return response.text().then(function (body) { return { response: response, body: body }; });
       })
       .then(function (answer) {
@@ -455,27 +472,23 @@
   });
   // The tabs. Left and Right open the view before or after the current one, wrapping at the ends, from anywhere on
   // the page: not only from a focused tab, since a click on a tab loads a page whose focus is on <body>, and Safari
-  // never focuses a link on a click or a Tab. Not while typing, so the arrows still move the caret in the search.
-  // A bare key only: Alt+Left is the browser's Back, and a held key would start a page load per repeat. On <body>,
-  // as the other listeners are: a back or forward swaps a new nav in.
+  // never focuses a link on a click or a Tab. Not while typing (bar.js's typingIn), so the arrows still move the caret
+  // in the search, though from the Problems only checkbox they open a view. A bare key only: Alt+Left is the browser's
+  // Back, and a held key would start a page load per repeat. On <body>, as the other listeners are: a back or forward
+  // swaps a new nav in.
   var TAB_FOCUS_KEY = cfg.subject + '-dashboard-tab-focus';
   var TABS = '#layout-nav a';
-  function typingIn(el) {
-    if (el.isContentEditable) return true;
-    var tag = el.tagName;
-    return tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && el.type !== 'checkbox');
-  }
   document.body.addEventListener('keydown', function (evt) {
     // Escape closes an open column guide from anywhere but a field being typed in, where it still clears the search.
     // Not only from inside the guide or its button: Safari doesn't focus a button it clicks, so after opening the
     // guide with the mouse, focus is on <body>.
     if (evt.key === 'Escape') {
-      if (guideOpen() && !typingIn(evt.target)) closeGuide();
+      if (guideOpen() && !window.dashboardBar.typingIn(evt.target)) closeGuide();
       return;
     }
     if (evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight') return;
     if (evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.repeat || !evt.target.closest) return;
-    if (typingIn(evt.target)) return;
+    if (window.dashboardBar.typingIn(evt.target)) return;
     // From the focused tab when one is, else from the current view's.
     var focusedTab = evt.target.closest(TABS);
     var from = focusedTab || document.querySelector(TABS + '[aria-current="page"]');

@@ -115,6 +115,27 @@ class RelayDecoderTest : StringSpec() {
       held.pathCount shouldBe 300
     }
 
+    "a hostile feed entry's 1 MiB path should be cut to 4,096 characters with the proxy's limits at 0" {
+      val atZero = relayCut(0)
+      // As long as a relay message can be, which a hostile agent sends uncut.
+      val mebibyte = "p".repeat(RelayCodec.MAX_MESSAGE_BYTES)
+      val entry =
+        relayActivityEntry {
+          kind = AgentActivityKind.CONNECTED.name
+          paths.addAll(List(AgentActivityLog.MAX_SAMPLE_PATHS) { mebibyte })
+          group = mebibyte
+          detail = mebibyte
+          pathCount = AgentActivityLog.MAX_SAMPLE_PATHS
+        }
+      val held = RelayDecoder.heldActivityOf(listOf(entry), atZero).single()
+      held.pathsList.size shouldBe AgentActivityLog.MAX_SAMPLE_PATHS
+      held.pathsList.forAll { it shouldBe mebibyte.take(RelayLimits.TEXT) }
+      held.group.length shouldBe RelayLimits.TEXT
+      held.detail.length shouldBe RelayLimits.TEXT
+      // As its page shows it, too.
+      RelayDecoder.activityOf(listOf(held), atZero).single().paths.forAll { it.length shouldBe RelayLimits.TEXT }
+    }
+
     "a header should be held without any field the proxy doesn't know" {
       val header = RelayCodec.header(relaySnapshot(discovery = relayDiscovery()))
       val dirty =

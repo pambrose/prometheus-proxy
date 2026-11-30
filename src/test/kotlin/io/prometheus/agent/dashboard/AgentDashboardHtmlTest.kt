@@ -19,6 +19,7 @@
 package io.prometheus.agent.dashboard
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -40,6 +41,7 @@ import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.common.dashboard.SettingsHtml
+import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.inlineScripts
 import io.prometheus.common.dashboard.scriptTags
 import kotlinx.html.html
@@ -571,8 +573,9 @@ class AgentDashboardHtmlTest : StringSpec() {
     }
 
     // The scripts are files (DashboardAssets), at the dashboard's base, at the version their bytes name: bar.js first,
-    // which owns the theme button and the live region, then dashboard.js, with the agent's values in its tag. Only the
-    // head's theme script stays inline, which runs before the page draws.
+    // which owns the theme button and the live region, then dashboard.js, with the agent's values in its tag, both in
+    // the head, deferred, which a back or forward's swap leaves out, so neither runs again. Only the head's theme
+    // script stays inline, which runs before the page draws.
     "each view's page should load bar.js, then dashboard.js with the agent's values, and no other script of its own" {
       AgentLayout.entries.forEach { layout ->
         val html = page(snapshot(), layout = layout)
@@ -581,6 +584,7 @@ class AgentDashboardHtmlTest : StringSpec() {
             DashboardAssets.url("/dashboard", "bar.js") to null,
             DashboardAssets.url("/dashboard", "dashboard.js") to agentConfig("agent"),
           )
+        bodyScripts(html).shouldBeEmpty()
         inlineScripts(html) shouldBe listOf(DashboardPage.THEME_SCRIPT)
       }
     }
@@ -605,6 +609,7 @@ class AgentDashboardHtmlTest : StringSpec() {
         this shouldContain """<span class="brand-name">Shop agent</span>"""
         // The agent's views, with the proxy as its socket's end, which a lost connection names.
         scriptTags(this).last().second shouldBe agentConfig("proxy")
+        bodyScripts(this).shouldBeEmpty()
         inlineScripts(this) shouldBe listOf(DashboardPage.THEME_SCRIPT)
       }
     }

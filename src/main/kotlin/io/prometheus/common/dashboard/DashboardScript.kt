@@ -36,7 +36,7 @@ internal object DashboardScript {
    * The page's values the script reads, as JSON in its tag's `data-config`:
    *
    * @param subject the process the page reports on, `proxy` or `agent`, as the connection's announcements name it,
-   *   which also keeps the script's guard and its tab-focus key apart by dashboard; `subject`
+   *   which also keeps the script's tab-focus key apart by dashboard; `subject`
    * @param views the dashboard's views: the one served at its base, also shown with a row selected, its
    *   `defaultLayout`, and the others, each at its own route, by that route's segment, its `layouts`
    *   (`{"paths":"PATH",...}`)

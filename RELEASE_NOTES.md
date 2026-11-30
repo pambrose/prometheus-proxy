@@ -99,6 +99,10 @@ the agent's own gRPC connection, so an agent behind a firewall needs no port ope
   an agent shows only on the proxy it's connected to. A signal glyph beside such an agent's name tells its tab from a
   screen you listed yourself. A link names the tab by the agent's name, such as `/screens#agent-east/connection`, and
   still opens the agent after it restarts, when the agent takes its tab back. Every demo now shows its agents this way.
+  The proxy keeps at most 64 MiB of each agent's dashboard, and `proxy.dashboard.agentScreensMaxMBytes`, 96 MiB by
+  default, of all of them together; an agent with 20,000 paths takes about 50. Past either, a page shows the part that
+  fits and says so, and the proxy lets go of disconnected agents' dashboards first. Raise the setting, and the proxy's
+  heap with it, to show several very large agents whole at once.
 - **Behind a reverse proxy, each dashboard user gets a login limit of their own.** List the reverse proxy's address in
   `proxy.dashboard.trustedProxies` (and `agent.dashboard.trustedProxies`), such as `["10.0.0.5"]`, and the dashboard
   takes each client's address from the `X-Forwarded-For` it sends, so one user's wrong passwords no longer lock out
@@ -209,6 +213,8 @@ the agent's own gRPC connection, so an agent behind a firewall needs no port ope
   it.
 - **A screen reader hears a search's count once.** Ticking Problems only just after typing in the search said the count
   of matching rows twice.
+- **A dashboard you go Back or Forward to stays live.** A dashboard page the browser brought back on a Back or Forward,
+  without reloading it, could show `reconnecting` and stop updating until reloaded. It now reconnects at once.
 - **The agents dashboard's failover and discovery stats show the right colors.** Not on Primary was red while every
   agent was on its primary proxy and green once one failed over, and Since Last Discovery was red right after a
   successful read and green once discovery had been failing for hours. Not on Primary is now green at zero and yellow

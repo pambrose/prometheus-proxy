@@ -289,11 +289,30 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   state while a page of it is open and the agent sends it whole in batches, then only changes (`RelayDiffer`,
   `RelayCodec`, bounded by `RelayCodec.MAX_MESSAGE_BYTES`), which `AgentRelayRegistry` keeps as a `RelayCopy` per launch
   beside its tab, agent, and Scrape nows. The proxy cuts each relayed string to the `proxy.internal` limit for its kind
-  (`RelayCut`, 0 being unlimited), and a copy's rows, feed, and settings, as received, count against
-  `RelayLimits.MAX_COPY_BYTES` (64 MiB): a row past it is dropped and the copy marked `truncated`, which its page says,
-  never the stream ended, which would have the agent send its whole state again, and again. The feed, which the agent's
-  changes index, is held whole, bounded by its own caps (`RelayLimits.FEED` entries of at most
-  `RelayLimits.ENTRY_PATHS`, the agent's `AgentActivityLog.MAX_SAMPLE_PATHS`, paths each). Pages are at
+  (`RelayCut`), never past `RelayLimits.TEXT`, the 4,096 characters the agent cuts every string to, which a setting
+  of 0 gives too (`RelayFieldLimits.of`), since a hostile agent doesn't cut, and with no limit the held feed alone
+  could reach a gibibyte, a thousand entries of a 1 MiB string each. What a copy holds, its header, settings, feed,
+  and rows, counts against `RelayLimits.MAX_COPY_BYTES` (64 MiB) as `RelayFootprint` estimates its memory: each held
+  string at its characters, two bytes each past Latin-1, and an allowance for each object the proxy makes to hold it,
+  about two thirds of its measured heap, so the heap held stays under 1.6 times the estimate whatever the agent sends;
+  counted at its wire size, as it once was, a hostile agent's tiny rows held 40 times the budget. Re-measure the
+  allowances when a held view gains an object (`RelayFootprint`'s KDoc says how), and count what's held, never what
+  was sent. A row past the budget is dropped, as are the feed's oldest entries, checked whenever the feed changes, and
+  the copy marked `truncated`, which its page says, never the stream ended, which would have the agent send its whole
+  state again, and again. The feed, which the agent's changes index from the newest, is held as the start of the
+  agent's, whose whole length the copy counts, so a change keeping entries it dropped still applies, bounded by its own
+  caps too (`RelayLimits.FEED` entries of at most `RelayLimits.ENTRY_PATHS`, the agent's
+  `AgentActivityLog.MAX_SAMPLE_PATHS`, paths each). An honest agent at the defaults, 20,000 paths of 20 scrapes and a
+  full feed, takes about 50 MiB of the 64. A full state is built beside the one shown and shares the copy's budget: it
+  takes only what the shown state leaves, and when it needs more, the copy lets go of the shown state and shows the new
+  one in part until its `end` (`RelayCopy.letGoOfShown`), so an agent that never ends a full state can't hold two, and
+  an honest re-send shows in part only until it ends. Every copy, connected or not, also counts against one total,
+  `proxy.dashboard.agentScreensMaxMBytes` (96 MiB, positive, about 1.6 times it in heap), which `AgentRelayRegistry`
+  counts under its lock after each update a copy applies (`recount`) and lets go of whenever a copy goes (`dropCopy`, the
+  only way to drop one, or the total drifts). A copy past what it leaves has the registry let go of disconnected
+  launches' copies (`spareCopies`: those nobody watches, then the watched, each the longest idle first), whose pages
+  say so (`Page.released`, `RelayPageHtml.RELEASED`), never a connected, watched one's, and is then held `truncated`;
+  only a copy's header and settings, a message's worth each, are held past it, as past a copy's own budget. Pages are at
   `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the screens page lists them
   through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). A link names an agent's tab by the id its agent's
   name gives (`Screen.aliasOf`, carried as `alias` / `data-alias`), as a listed screen's by its own, since the tab's
@@ -312,17 +331,25 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   `DashboardCss` are the page and stylesheet both render with, `dashboard.js` their script (`DashboardScript` is its
   Kotlin side: the per-page config and the message key), and `RowFilter` and `TableText` the filtered
   tables of both Activity views and the proxy's Paths view.
-  The scripts are files, `bar.js` (the theme button and live region, `window.dashboardBar`, which guards against htmx
-  re-running it when a swap brings it back), `screens.js` (the screens page's, reading `cfg.frameWidth`), and
-  `dashboard.js` (the proxy's, the agent's, and a relayed agent's pages, reading `cfg.subject`, `cfg.layouts`,
-  `cfg.defaultLayout`, and `cfg.selectionSegment`); every page with the bar loads `bar.js`, then its own script. They
+  The scripts are files, `bar.js` (the theme button and live region, and, as `window.dashboardBar`, what the page
+  scripts share: `say`, `showTheme`, `typingIn`, to which a checkbox isn't typing, and `request` and `sessionEnded`, a
+  request with htmx's header and the 401 that reloads to the login page), `screens.js` (the screens page's, reading
+  `cfg.frameWidth`), and `dashboard.js` (the proxy's, the agent's, and a relayed agent's pages, reading `cfg.subject`,
+  `cfg.layouts`, `cfg.defaultLayout`, and `cfg.selectionSegment`); every page with the bar loads `bar.js`, then its own
+  script, both deferred from its head (`DashboardPage.dashboardHead`), which htmx 4 cuts from a back or forward's
+  refetched page before it runs the scripts it swaps into `<body>`, so each runs once per page load, with no guard
+  against a second run (`bar.js` names the theme button a restore brings on `htmx:after:swap`). Never move them into
+  `<body>`, where each back or forward would run them again and stack their listeners. They
   sit in `src/main/resources/io/prometheus/dashboard/`, which `DashboardAssets` serves from `assets/app/<version>/`
   (`DashboardServer.assetRoutes`): `VERSION` is the first 12 hex digits of a SHA-256 over each file's name, length, and
-  bytes, so an edit changes the URL and the year-long cache never holds a stale script, and `pageScripts` renders a
-  page's tags, `bar.js`'s and then its own with the page's `data-config`. A constant a script relies on (an id, a size) stays in Kotlin, and
-  `DashboardScriptContractTest` pins each to the snippet its file spells it in. `make js-check` (CI's `build` job, and
-  `ci-build`) runs `node --check` on each file, since nothing else parses them before a browser does; a new script goes
-  in `DashboardAssets.FILES`.
+  bytes, so an edit changes the URL and the year-long cache, `immutable` so a reload doesn't revalidate it, never holds
+  a stale script, and `pageScripts` renders a page's tags, `bar.js`'s and then its own with the page's `data-config`.
+  Every versioned asset, these, htmx's, and the brand icons, is a `StaticAsset`, read and gzipped once, never per
+  request, since the port may have no login: `respondAsset` sends the gzip to a client whose `Accept-Encoding` allows
+  it, with `Vary: Accept-Encoding`, and keeps off the server's `Compression` plugin, which compresses the pages.
+  A constant a script relies on (an id, a size) stays in Kotlin, and `DashboardScriptContractTest` pins each to the
+  snippet its file spells it in. `make js-check` (CI's `build` job, and `ci-build`) runs `node --check` on each file,
+  since nothing else parses them before a browser does; a new script goes in `DashboardAssets.FILES`.
   With `proxy.dashboard.agentScreens` on, the proxy's site also serves each relayed agent's dashboard at
   `<base>/agent-dashboard/<launch>` (`RelayPages`), drawn from `AgentRelayRegistry` with the agent's renderers
   (`AgentDashboardHtml`, given the proxy's base as `homeBase`, which the assets and Log out are at), behind the proxy's

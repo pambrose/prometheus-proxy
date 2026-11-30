@@ -584,7 +584,17 @@ proxy.dashboard {
 - **It's the agent's view, not a second one.** The page shows the agent's Paths, Connection, Activity, and Settings
   views, and its Scrape now while both the agent's and the proxy's `scrapeNowEnabled` are on. It takes only the agent's
   state, which the agent sends over the connection in batches when a page opens and as changes after. The proxy keeps at
-  most 64 MiB of an agent's state; a page of a larger one shows the part that fits, and says so.
+  most 64 MiB of an agent's state, as it estimates the memory the state takes: an agent at the defaults, 20,000 paths
+  of 20 scrapes each, takes about 50. A page of a larger one shows the part that fits, with the newest of its activity,
+  and says so. An agent that sends its whole state again, as when its relay reconnects, keeps its page showing the old
+  state while the new one fits beside it within those 64 MiB, and once it doesn't, shows the new one in part until the
+  agent has sent all of it.
+- **The proxy keeps only so much of them all.** `proxy.dashboard.agentScreensMaxMBytes`, 96 by default, is the most it
+  keeps of every agent's state together, in MiB as it estimates them, a gone agent's whose page is open included, and
+  the memory they take stays under 1.6 times it. To make room, it lets go of gone agents' states, those whose pages are
+  closed first, the longest gone first, and a page still open on one says so. It never lets go of a connected agent's
+  state that a page shows: past the total, a growing state shows the part that fits instead. Lower it for a small heap,
+  or raise it, with the heap, for many large agents shown at once, as in **All**.
 - **The agent decides.** `agent.dashboard.showOnProxy`, true by default, lets a proxy that has `agentScreens` on show
   the agent; set it to `false` to keep the agent's dashboard off every proxy. It's independent of
   `agent.dashboard.enabled`: an agent with its own dashboard off still shows on the proxy. An embedded agent, built in

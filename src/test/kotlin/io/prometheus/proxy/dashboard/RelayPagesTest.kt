@@ -21,6 +21,7 @@ package io.prometheus.proxy.dashboard
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -36,20 +37,25 @@ import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.agent.dashboard.AgentLayout
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.RelayChrome
-import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.ScrapeNowResult
+import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.scrapeNowReply
 import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.OpenPages
+import io.prometheus.proxy.relay.RelayFootprint
 import io.prometheus.proxy.relay.RelayLimits
+import io.prometheus.proxy.relay.feed
+import io.prometheus.proxy.relay.relayBaseBytes
+import io.prometheus.proxy.relay.relayCopyBytes
 import io.prometheus.proxy.relay.relayLimits
 import io.prometheus.proxy.relay.relaySnapshot
 import io.prometheus.proxy.relay.relayView
@@ -72,27 +78,35 @@ class RelayPagesTest : StringSpec() {
   private class Relayed(
     snapshot: AgentSnapshot? = relaySnapshot(listOf(relayView("orders"))),
     maxCopyBytes: Long = RelayLimits.MAX_COPY_BYTES,
+    maxTotalBytes: Long = Long.MAX_VALUE,
   ) {
-    val registry = AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS, maxCopyBytes = maxCopyBytes)
-    val requests: ReceiveChannel<DashboardRequest>
-    val generation: Long
+    val registry =
+      AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS, maxCopyBytes = maxCopyBytes, maxTotalBytes = maxTotalBytes)
+
+    // The launches a page is open on, L1's first.
+    val openPages = OpenPages(registry)
+
+    // Agent 1's streams: with no [snapshot], it registers under the default name and sends nothing.
+    private val streams =
+      openPages.connect(
+        AGENT_ID,
+        LAUNCH,
+        snapshot ?: relaySnapshot(),
+        snapshot?.let { RelayDiffer(AGENT_ID).full(it) }.orEmpty(),
+      )
+    val requests: ReceiveChannel<DashboardRequest> = streams.requests
+    val generation: Long = streams.generation
 
     init {
-      registry.register(AGENT_ID, LAUNCH, snapshot?.agentName ?: "agent-1", "").shouldBeTrue()
-      requests = registry.openRequests(AGENT_ID).shouldNotBeNull()
-      generation = registry.openUpdates(AGENT_ID)
-      registry.viewers(mapOf(LAUNCH to 1))
       // The watch the open page sent.
       requests.tryReceive().getOrThrow().hasWatch().shouldBeTrue()
-      snapshot?.also { feed(it) }
     }
 
     // The relayed pages, with Scrape now on.
     val pages = RelayPages(registry, scrapeNowEnabled = true)
 
     // Sends the agent's full state of [snapshot], as a new watch would.
-    fun feed(snapshot: AgentSnapshot) =
-      RelayDiffer(AGENT_ID).full(snapshot).forEach { registry.apply(AGENT_ID, generation, it).shouldBeTrue() }
+    fun feed(snapshot: AgentSnapshot) = registry.feed(AGENT_ID, generation, RelayDiffer(AGENT_ID).full(snapshot))
 
     // L1's page showing [view], as [relayPages] renders it.
     fun page(
@@ -162,8 +176,8 @@ class RelayPagesTest : StringSpec() {
 
     "a page of an agent whose state is larger than the proxy keeps should say it shows part of it while connected" {
       val views = (1..5).map { relayView("p$it") }
-      val rowBytes = RelayCodec.path(views.first()).serializedSize.toLong()
-      val relayed = Relayed(relaySnapshot(views), maxCopyBytes = rowBytes * 2 + rowBytes / 2)
+      val rowBytes = RelayFootprint.row(views.first())
+      val relayed = Relayed(relaySnapshot(views), maxCopyBytes = relayBaseBytes() + rowBytes * 2 + rowBytes / 2)
       val pages = relayed.pages
       relayed.registry.page(LAUNCH).shouldNotBeNull().truncated.shouldBeTrue()
       relayed.page().apply {
@@ -184,6 +198,25 @@ class RelayPagesTest : StringSpec() {
         this shouldContain RelayPageHtml.DISCONNECTED
         this shouldNotContain RelayPageHtml.TRUNCATED
       }
+    }
+
+    "a page of a gone agent whose state the proxy let go of for another's room should say so" {
+      val sent = relaySnapshot(listOf(relayView("orders")))
+      val relayed = Relayed(sent, maxTotalBytes = relayCopyBytes(sent) + relayCopyBytes(sent) / 2)
+      val registry = relayed.registry
+      registry.removed(AGENT_ID)
+      relayed.page() shouldContain "/orders"
+
+      // Another agent shown takes the room of the gone one's state, whose page is still open.
+      relayed.openPages.connect("2", "L2", sent.copy(agentName = "agent-2"))
+      registry.page(LAUNCH).shouldNotBeNull().released.shouldBeTrue()
+      relayed.page().apply {
+        this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}">${RelayPageHtml.RELEASED}</div>"""
+        this shouldNotContain RelayPageHtml.DISCONNECTED
+        this shouldNotContain "/orders"
+      }
+      relayed.pages.frame(RelayView(LAUNCH, AgentPageView(seq = 1)), null, BASE).text shouldContain
+        RelayPageHtml.RELEASED
     }
 
     "an unchanged state and view should push nothing" {
@@ -231,9 +264,11 @@ class RelayPagesTest : StringSpec() {
         waiting shouldContain "Waiting for the agent's state…"
         waiting shouldContain """hx-ws:connect="$RELAY_BASE/events""""
         waiting shouldContain "<title>agent-1</title>"
-        // The page's script, which says what the page shows, and names the proxy as its socket's end.
+        // The page's script, which says what the page shows, and names the proxy as its socket's end, in the head, as
+        // on a page with the agent's state.
         scriptTags(waiting).map { it.first } shouldBe
           listOf("bar.js", "dashboard.js").map { DashboardAssets.url(BASE, it) }
+        bodyScripts(waiting).shouldBeEmpty()
         subjectOf(waiting) shouldBe "proxy"
         // Every region a frame for the view replaces is there for it to replace.
         val ids = pushedIds(AgentDashboardHtml.agentFrame(relaySnapshot(), view, null, RELAY_BASE, chrome).text)

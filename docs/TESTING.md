@@ -477,9 +477,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   carrying them out of band, or not when told; the polite live region on every view's page and in no push; each tab
   carrying its view's icon, a different one for each view; the stored theme applied in the page's head, with the
   theme button in the bar and in no push; and each view's scripts, `bar.js` then `dashboard.js` with a `data-config`
-  that parses to the agent's values (`agent`, its views, Paths by default, `paths`), at the current version, and no
-  inline script but the head's theme one, and a page drawn for the proxy loading both at the proxy's base, its config
-  naming the proxy
+  that parses to the agent's values (`agent`, its views, Paths by default, `paths`), at the current version, both
+  deferred in the head, no script in the body, and no inline script but the head's theme one, and a page drawn for the
+  proxy loading both at the proxy's base, its config naming the proxy
 - **AgentSettingsTest** (`dashboard/`) — the agent's Settings view (`AgentSettings`), from an agent built but never
   started: its groups in order; what it resolved, its endpoints, the client timeout the deprecated `cioTimeoutSecs` set,
   its trust store and TLS files, and its login's username; the defaults with nothing configured; discovery's file and
@@ -661,7 +661,8 @@ Three support helpers also live here (not test classes themselves):
 - **ProxyDashboardOptionsTest** — the dashboard's options, split from ProxyOptionsTest: off by default, on a port
   apart from the admin port, set by its flags; its port refused out of range, and its path, host, session cap,
   refresh interval, path history, and activity log size refused when unusable while the dashboard is on, and logged
-  at startup; only a wildcard address counted as listening on all interfaces; `proxy.dashboard.links` parsed from a
+  at startup; `agentScreensMaxMBytes` 96 unless set, read from `-D` or a config file, logged, and refused at 0 or less
+  while the dashboard is on; only a wildcard address counted as listening on all interfaces; `proxy.dashboard.links` parsed from a
   config file in order and logged by name, with a link's `icon` read and logged too, and a link the dashboard can't
   render, or one with an icon it doesn't have, failing startup with an `Invalid configuration:` message, naming the
   link, while the dashboard is on; `proxy.dashboard.screens` parsed in order and logged with where each opens, a
@@ -746,34 +747,39 @@ Three support helpers also live here (not test classes themselves):
   agent row's id, name, and path count, the name escaped and through `agentLabel`, and the detail's scrape count) and
   the one width of a scrape time the basics demo's orders as text, links at a root mount, the nav (every layout
   linked, the current one marked, each tab with its layout's icon, a different one for each, and the tabs borderless,
-  a rounded ground on hover, and the current one over the accent line), the Settings view (its groups, escaped, on no
+  a rounded ground on hover, and the current one over the accent line; under forced colours, a hovered tab in
+  `LinkText`, never a token), the Settings view (its groups, escaped, on no
   other layout,
   and its push carrying them out of band, or the status bar alone when told), accessibility (the connection live
   region, outside every push, and the page's language and main region), the link icons' stylesheet (in the head
   only while a link shows an icon, with each mark's URL under the route base, at a root mount too, and each colour per
   theme, and in no push), and each view's scripts, `bar.js` then `dashboard.js` with a `data-config` that parses to the
   proxy's values (`proxy`, its layouts by route, Agents by default, `agents`), at the current version, under a base
-  path and at the root, and no inline script but the head's theme one
+  path and at the root, both deferred in the head, no script in the body, and no inline script but the head's theme one
 - **DashboardScriptTest** (`dashboard/`) — the dashboards' script, `dashboard.js`, read through `DashboardAssets`, and
   the htmx it runs on: frames stamped below its message count dropped, the arrow keys switching views from anywhere but
   a text field, the column guide opened and closed from its button, its close button, and Escape from anywhere but a
-  text field, the scrape-now request with htmx's header, each layout named by its route, an ended session sent to the
-  login page (a session check on the socket's close, and a reload on a refused scrape), the WebSocket connection
+  text field (`bar.js`'s `typingIn`), the scrape-now request through `bar.js`'s `request`, each layout named by its
+  route, an ended session sent to the login page (a session check on the socket's close, and a reload on a refused
+  scrape, after a stale one's answer is dropped, both through `bar.js`'s `sessionEnded`), the WebSocket connection
   indicator (both labels in the status region, the lifecycle events it flips on and the ones it must not, a close while
   the tab is hidden ignored, a lost connection announced once per outage, the capped reconnect backoff, and the
   stylesheet's disconnected treatment), the socket closed while the screens page hides the page's pane, told only by a
   message from the page's own origin, through htmx's own teardown, its connects cancelled meanwhile, never marked down,
-  and connected again when shown, no htmx 2 WebSocket names, history pushes heard on the document, copy clicks from one
-  listener on the body (the clipboard fallback outside a secure context, a proxy URL from the page's own host and the
-  scrape port, and the result announced and put back after each push), scrape times in the viewer's zone before each
-  swap, one run per document, kept by the page's subject, a second doing nothing (`bar.js`'s names the theme button
-  swapped in), error responses
-  kept from being swapped in, and the htmx config ahead of the versioned htmx script; the four values it reads from its
-  tag's config (`DashboardScript.config()`: `subject`, `layouts`, `defaultLayout`, `selectionSegment`), a selected row's
-  id matched by prefix and never by a `RegExp`, and htmx and the bar's script named through `window`; and the stored
-  theme applied in the head and each press of the theme button setting the next (light, dark, auto), its name and
-  tooltip naming the theme in force and the next, outside every push, all `bar.js`'s, the page's own script naming
-  neither the button nor the live region
+  and connected again when shown, a page shown again from the back/forward cache connected again at once while its
+  socket is closing or closed, never one the screens page has paused, nothing said of the close of the socket hidden
+  with the page, and the WebSocket extension's closing and reopening that needs it (read from the served extension's
+  source), no htmx 2 WebSocket names, history pushes heard on the document, copy clicks from one listener on the body
+  (the clipboard fallback outside a secure context, a proxy URL from the page's own host and the scrape port, and the
+  result announced and put back after each push), scrape times in the viewer's zone before each swap, its tags deferred
+  in every view's head with no script in the body and no re-run guard, htmx's history swap cutting a page's head before
+  it runs the scripts it swaps in (read from the served htmx's source), error responses kept from being swapped in, and
+  the htmx config ahead of the versioned htmx script; the four values it reads from its tag's config
+  (`DashboardScript.config()`: `subject`, `layouts`, `defaultLayout`, `selectionSegment`), a selected row's id matched
+  by prefix and never by a `RegExp`, and htmx and the bar's script named through `window`; and the stored theme applied
+  in the head and each press of the theme button setting the next (light, dark, auto), its name and tooltip naming the
+  theme in force and the next, outside every push, all `bar.js`'s, the page's own script naming neither the button nor
+  the live region
 - **PathColumnsHtmlTest** (`dashboard/`) — the Paths view's long-standing columns: a row per path with its target,
   source, and last scrape, and dashes for what a path lacks (no time for one never scraped); its agent named as the
   agent list names it, never by internal id, with the same placeholder before it registers and a consolidated path's
@@ -818,13 +824,19 @@ Three support helpers also live here (not test classes themselves):
   theme button; no bare dark rule; the tab's 7px dot coloured by its
   state; the down notice styled only inside its view, apart from a tab's `down` class; its scripts, `bar.js` then
   `screens.js` with a `data-config` that parses to `ScreensScript.config()`, at the current version, under a base path
-  and at the root, and no inline script but the head's theme one; and with agent screens on, the
+  and at the root, both deferred in the head, no script in the body, and no inline script but the head's theme one;
+  and with agent screens on, the
   connected agents' screens after the listed ones, `agent.<launch>` ids, panes with `data-agent` and no probe or down
   notice, the stage naming the agent list, and the agent list's JSON; and each agent's screen marked as shown through
   the proxy: the relay glyph on its tab, entry, and pane bar, the words after its name, outside the name, and in its
   tooltip and frame title, a hostile agent name escaped with them, every picker's agents in one "Through the proxy"
   group after the listed screens', none of it on a listed screen, and the glyph's mask, its hover, and its
-  forced-colours paint
+  forced-colours paint; the More button, inside the nav, hidden, named by its text alone until the script names it;
+  the More menu after the nav, a popover and a dialog named "All screens", with its labelled search, an entry per
+  screen in order, and its no-match line after the entries, hidden, with no live region inside the menu; the menu a
+  clipped column whose list alone scrolls, the no-match line's quiet style, and, under forced colours, the entries'
+  system colours hovered and focused, the checking dot's `GrayText`, and the entries' `Highlight` ring after the
+  ring's own rule
 - **ScreensScriptTest** (`dashboard/`) — the screens page's script, `screens.js`, read through `DashboardAssets`,
   checked as DashboardScriptTest checks the dashboards': links parsed as `all`, `<id>`, `<id>/<path>`, and
   `<a>+<b>`, an unknown id falling back to the proxy's tab; the hash read and kept in step with
@@ -835,11 +847,16 @@ Three support helpers also live here (not test classes themselves):
   Left and Right and shift-click; the All grid's scale, at the `frameWidth` it reads from its tag's config
   (`ScreensScript.config()`, the only key it reads); the agent list polled with the probes, reloading on a 401, and
   an agent's screen added at the end (`addScreen`), moving no frame; probes skipping agents' panes, which get no down
-  cover or reload; `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load; and
-  the theme button left to `bar.js`, the script naming neither `cycleTheme` nor the button
+  cover or reload; `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load, to
+  every frame, its `src` set or not, so a page the browser restores from its history into a hidden pane hears it; the
+  row's fit and the More button, whose name holds the words it shows, in order, and whose open menu follows its right
+  edge as its label changes; the More menu's entries, search, keys, and placement, a search that leaves no screen
+  showing the no-match line in the list's place and saying it once through `bar.js`'s live region; and the theme
+  button left to `bar.js`, the script naming neither `cycleTheme` nor the button
 - **AgentScreensScriptTest** (`dashboard/`) — the agents' part of the screens page's script, in `screens.js` after the
-  probes: the agent list asked for at the stage's `data-agent-list`, with the session cookie, the
-  `HX-Request` header, `no-store`, and a timeout; a 401 reloading the page and any other refusal changing nothing;
+  probes: the agent list asked for at the stage's `data-agent-list`, through `bar.js`'s `request`, which adds the
+  `HX-Request` header, with the session cookie, `no-store`, and a timeout; a 401 reloading the page (`bar.js`'s
+  `sessionEnded`) and any other refusal changing nothing;
   only an entry with an `agent.` id applied, each new agent added once, each listed agent's dot set by its relay and
   an unlisted one marked down, never removed, and the tabs measured only when one is added; a new agent's screen
   built from text, never markup, matching the page's own markup, with the relay glyph (`relayGlyph`), the words, and
@@ -867,9 +884,11 @@ Three support helpers also live here (not test classes themselves):
   relay registry fed the full state an agent's differ sends: the agent's renderers under the proxy, with the tab's
   title, the links and socket at the agent's relay base and the assets, the scripts (`bar.js` and `dashboard.js`, naming
   the proxy as its socket's end), and Log out at the proxy's; the notice for an agent disconnected or whose relay is
-  down, with the time of the state it shows, and, below those, for a state larger than the proxy keeps; no frame for an
+  down, with the time of the state it shows, or whose state the proxy let go of for another's room, and, below those,
+  for a state larger than the proxy keeps; no frame for an
   unchanged state and view, and one for a new message or state; before the first state, a page that waits, with the
-  same scripts, holding every region each view's frames fill and the search, its live region empty and outside them,
+  same scripts, in its head, none in its body, holding every region each view's frames fill and the search, its live
+  region empty and outside them,
   filled by the first frame; a socket for a launch the registry doesn't hold told so once, keeping the
   page's title; the Scrape now button only while both the agent and the proxy allow it; Scrape now through the registry,
   a launch ID that can't be one refused as unknown and an agent that can't be asked refused without spending a cooldown,
@@ -905,14 +924,32 @@ Three support helpers also live here (not test classes themselves):
 - **RelayDecoderTest** (`relay/`) — the proxy's decoding of an agent's relayed state: a snapshot coming back as sent
   but for its retry marks, a path row with an empty, long, or refused character dropped, unknown states and kinds given
   neutral values, URLs redacted again, history, feed, settings, and lists capped, a scrape summary's optional filtered
-  size, and an agent's times shifted without wrapping
+  size, an agent's times shifted without wrapping, and a hostile feed entry's 1 MiB paths, group, and detail cut to
+  4,096 characters with the proxy's limits at 0
+- **RelayCutTest** (`relay/`) — the limits and cuts of the strings an agent relays (`RelayFieldLimits`, `RelayCut`):
+  each kind (field, path, URL, labels) kept to a setting below 4,096 characters, and to 4,096, the agent's own cut, for
+  a setting of 0, a negative one, or one past it; each kind reading its own setting, and the proxy's settings at their
+  defaults, at 0, and past 4,096; free text kept to 4,096 whatever the settings; a path row kept only within the limit;
+  and an agent's longest string kept whole
 - **RelayCopyTest** (`relay/`) — the proxy's copy of an agent's state: nothing shown until a full state ends, changes
   replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit, or with
-  a feed tail past the held feed, paths past `maxPaths` dropped (20,000 held), strings cut, every row and string kept
-  with limits of 0, which are unlimited, and times shifted by the clock skew; a state past the copy's byte budget
-  keeping the rows that fit, its feed and settings counted beside them, with every update taken and the copy marked
-  truncated, as it is past `maxPaths`, and one within it not; and a row's history capped at the header's history size,
-  itself at most 100, and each filter list at 100 patterns
+  a feed tail past the agent's feed, paths past `maxPaths` dropped, strings cut, every row and an agent's longest
+  strings kept with limits of 0, which cut a hostile agent's strings to 4,096 characters, its feed's grown a change at a
+  time included, and drop a longer path's row, and times shifted by the clock skew; a state past the copy's budget, as
+  `RelayFootprint` estimates it, keeping the rows that fit, its header, feed, and settings counted beside them, with
+  every update taken and the copy marked truncated, as it is past `maxPaths`, and one within it not; an honest agent at
+  the defaults (20,000 paths of 20 scrapes and a full feed) held whole, within four fifths of the budget; a hostile
+  agent's rows of bare paths, of 100 tiny scrapes, and of 200 tiny filter patterns, within the budget on the wire,
+  ending truncated within it with limits at 0; a full state's feed past what's left keeping its newest entries; a feed
+  that grows after the rows are held losing its oldest entries, never a row, within the budget, a change keeping
+  entries of the agent's feed the copy dropped still taken, and the copy whole again once the feed fits; a header that
+  grows past what's left taking the feed's oldest entries, then the last rows; and a row's history capped at the
+  header's history size, itself at most 100, and each filter list at 100 patterns
+- **RelayFootprintTest** (`relay/`) — the estimate of what a relay copy holds (`RelayFootprint`): a row's strings at
+  their characters and an allowance for each object it holds, its failure, filter, patterns, and scrapes; an empty
+  string counting nothing, and a string with a character past Latin-1 two bytes a character; a row counted as held,
+  its history only as kept and a URL a redaction lengthened at its held length; a feed entry's strings and its paths'
+  slots; settings' groups and rows; and a header's encoded size and its lists' elements
 - **AgentRelayRegistryTest** (`relay/`) — the proxy's registry of relaying agents: tabs for connected agents and titles
   told apart, launch IDs outside the pattern and launches of another identity refused (a disconnected entry's included),
   `watch` and `unwatch` following the open sockets and again on a reopened stream, and an agent that registers while its
@@ -921,9 +958,27 @@ Three support helpers also live here (not test classes themselves):
   stream's end leaving its successor up, a pinned launch's tombstone outliving its eviction and another identity's
   churn, the relay up only with both streams, stale updates after a re-watch ignored, and Scrape now answered, refused,
   timed out, cancelled, or failed when its agent goes or replies from another agent; and a registry of the proxy's
-  `proxy.internal` settings (`AgentRelayRegistry.of`) keeping names, paths, URLs, and every row with each at 0,
-  unlimited, and at the defaults each kind of field to its own limit, and a Scrape now's excerpt whole within the
-  panel's limit, one it cuts no longer called whole
+  `proxy.internal` settings (`AgentRelayRegistry.of`) keeping names, paths, URLs, and every row with each at 0, which
+  cuts a hostile agent's feed entry to 4,096 characters a string, an agent's longest strings whole with each past
+  4,096, and no more, and at the defaults each kind of field to its own limit, and a Scrape now's excerpt whole within
+  the panel's limit, one it cuts no longer called whole
+- **RelayCopyResendTest** (`relay/`) — a full state sent while the copy shows another, the two sharing the copy's
+  budget and what the proxy's total leaves it: a full state never ended, and restarted again and again, holding with
+  the state shown at most the copy's budget, the newest shown in part; an honest agent's state sent again showing the
+  old state while the new one fits beside it, then the new one in part, a change refused meanwhile, and the whole once
+  it ends, at the defaults' 20,000 paths of 20 scrapes too; one built within what the shown one leaves never shown in
+  part; an unfinished state let go of when its stream can't end it, but one the copy shows kept; a copy held to what
+  the total leaves, asking for room only for a row its own budget holds; and the new state taking the shown one's room
+  when the total, not the copy's budget, is full
+- **AgentRelayRegistryTotalTest** (`relay/`) — the total every copy shares, `proxy.dashboard.agentScreensMaxMBytes`:
+  thirty agents coming and going held within it, the newest three whole and the rest let go of, the oldest first; a
+  connected agent's copy past it held in part, its next full state too, and no shown copy let go of for it;
+  disconnected launches' copies let go of for room in order, those nobody watches first, then the watched, each the
+  longest idle first, their pages saying so until the agent returns, and with none left, the growing copy held in part;
+  what a copy held leaving the total on every path it goes by (the last page closing, the sweep, the cap of 100, a
+  reconnect with no page open, a full state unfinished as its agent goes or registers under a new launch) and counted
+  after an update the copy refuses; a header held past a full total, and none of its rows; and a registry of the
+  proxy's settings (`AgentRelayRegistry.of`) sharing the setting's total among its copies
 
 Three support helpers also live here (not test classes themselves):
 
@@ -937,6 +992,11 @@ Three support helpers also live here (not test classes themselves):
   by every spec in `dashboard/` but `ProxySettingsTest`, and by `PathHistoryTest` and `ProxyWebDashboardTest`, so a
   test names only the field it is about
 - **RelayTestSupport** (`relay/`) — snapshot, path, discovery, settings, and activity builders for the relay specs,
+  `honestSnapshot()` (an honest agent at the defaults), `relayBaseBytes()` (what a copy holds but its rows),
+  `relayCopyBytes()` (what a copy with no budget holds of a state),
+  `hostileCopy()` (rows a hostile agent sends in messages as full as the relay allows, with limits at 0),
+  `fullStateUpdates()` (a full state's start, paths, and end), `OpenPages` (the pages open in a registry, whose
+  `connect` registers a watched agent, opens its streams, and feeds it a state, `AgentStreams`), the registry's `feed`,
   `withoutRetryMarks()`, and `UpdateClock`, a clock that reads the next update's send time (plus a set skew)
 
 ### Unit Tests — Common (`common/`)
@@ -990,8 +1050,12 @@ Three support helpers also live here (not test classes themselves):
   stands in for, with no proxy or agent: with framing refused (`framingEnabled = false`), every response refusing it
   once (`frame-ancestors 'none'` and `X-Frame-Options: DENY`), a page, a fragment, an action, an asset, a brand mark
   beside its own `sandbox` policy, the root's redirect, `/session`, a foreign Origin's and a foreign Host's 403, a 404,
-  and a 500 included; without a login, no `Cache-Control` on a page, and the assets' year-long one; with a login,
-  `no-store` once on every response but the assets, the login page, a 303 to it, a 401, a 404, and a 500 included; and
+  and a 500 included; without a login, no `Cache-Control` on a page, and the assets' year-long one, `immutable`; with a
+  login, `no-store` once on every response but the assets, the login page, a 303 to it, a 401, a 404, and a 500
+  included, and the assets' year, the scripts' served gzipped to the session too; every versioned asset, htmx, its
+  WebSocket extension, each script, and a brand mark, kept for good, its bytes to a client that takes no gzip, and
+  gzipped, gunzipping to them exactly, to one that does, each with `Vary: Accept-Encoding`, and htmx's bytes, compressed
+  by no one, to a client that takes deflate alone, refuses gzip, or asks for `identity`; and
   an `Origin`, then a `Host`, of `ESC[2J` and 5,000 characters more, sent twice from one address over a raw socket,
   since the HTTP client refuses a control character, refused with 403 and logged at INFO and then DEBUG, the escape
   written out and the line under 400 characters; framed by its own origin only (`Framing.SAME_ORIGIN`, framing off with
@@ -1028,20 +1092,25 @@ Three support helpers also live here (not test classes themselves):
   which a request restarts, and a check that isn't a request doesn't; 7 days after it began however recently used;
   ended by removal, which says whether there was one; the least recently used dropped past the cap, a check that isn't
   a request leaving a session's place in line; and an expired one forgotten
-- **DashboardAssetsTest** (`dashboard/`) — the dashboards' scripts: each of `FILES` loads from the classpath, the
-  version is a 12-character hash prefix that changes with any script's bytes, moved across a file boundary too, an
-  unknown script has no bytes and no url, a missing one fails the load naming it, a url sits under the base or at the
-  root, `bar.js` guards a second run and owns the theme button's click, and a page's tags (`pageScripts`) are
-  `bar.js`'s, with no config, then its own, with its config as JSON that parses back exactly
+- **DashboardAssetsTest** (`dashboard/`) — the dashboards' scripts: each of `FILES` loads from the classpath, gzipped
+  as it loads, smaller and gunzipping to its bytes, as `load` gzips any script, the version is a 12-character hash
+  prefix that changes with any script's bytes, moved across a file boundary too, an unknown script has no bytes and no
+  url, a missing one fails the load naming it, a url sits under the base or at the root; `bar.js` runs with no guard
+  against a second run, names the theme button after each htmx swap, writing only a change, owns the button's click,
+  and shares `typingIn` (editable text, a text area, a select, or an input but a checkbox), which the page scripts call
+  and no longer define, `request`, which adds the `HX-Request` header to a caller's options, and `sessionEnded`, which
+  reloads on a 401, the page scripts making no request of their own but the screens page's probes; and a page's tags
+  (`pageScripts`) are `bar.js`'s, with no config, then its own, with its config as JSON that parses back exactly, both
+  deferred
 - **DashboardScriptContractTest** (`dashboard/`) — the Kotlin constants each dashboard script spells as a literal, a
   table per file of `DashboardAssets.FILES`, each constant as the snippet its file spells it in, built from the
   constant, so a constant renamed in Kotlin alone fails the build: for `bar.js`, the theme button's id, the live
-  region's, and the theme's storage key; for `screens.js`, the page's element ids, the proxy's, the grid's, and the
-  agents' screen ids, the `HX-Request` header, the message key that tells a frame whether its pane is shown, and the
+  region's, the theme's storage key, and the `HX-Request` header; for `screens.js`, the page's element ids, the
+  proxy's, the grid's, and the agents' screen ids, the message key that tells a frame whether its pane is shown, and the
   relay glyph's class, the words an agent's screen is shown through, and its picker group's label; for
   `dashboard.js`, the dashboards' element ids and attributes (the status bar, the tabs, the search, the column guide,
-  the scrape-now panel and buttons, the copy buttons, Log out), the search's parameters, the `HX-Request` header, the
-  screens page's message key, and the scrape-now result's close button's name
+  the scrape-now panel and buttons, the copy buttons, Log out), the search's parameters, the screens page's message
+  key, and the scrape-now result's close button's name
 - **DashboardThemeTest** (`dashboard/`) — the dashboards' theme: a dark rule written for the system's dark preference
   unless the page is set to light and for a page set to dark, with a selector or at `:root`; the tokens' dark colours
   under both, and the browser's own widgets following the choice; every text colour (`--ink`, `--ink-2`, `--ink-3`,
@@ -1108,6 +1177,11 @@ Three support helpers also live here (not test classes themselves):
 - **SnapshotCacheTest** (`dashboard/`) — the snapshot cache a dashboard's pages and sessions render from: one collect
   per refresh interval however many reads, a fresh collect for the push loop's tick that the reads after it share,
   shared by concurrent reads, and none reused across a change, even one landing mid-collect
+- **StaticAssetTest** (`dashboard/`) — a versioned asset (`StaticAsset`): its bytes kept, and their gzip made once, as
+  it's made, smaller and gunzipping to them, an empty one's too; and which `Accept-Encoding` headers allow gzip, as
+  Ktor's Compression plugin reads them: gzip's own quality, in any case, or else the wildcard's, above zero, none for
+  no header, `identity`, deflate alone, or `x-gzip`, gzip named outright overriding the wildcard both ways, and a
+  quality outside 0 to 1 read as 1
 - **TeardownTest** — the steps the proxy and the agent release what they hold with, as they stop and when their
   startup fails (`Teardown.kt`): `runEachOrThrow` runs every step, even after one that throws, and throws the first
   failure with the rest suppressed; `startOrRelease` runs every release step only when the start fails, and throws the
@@ -1158,10 +1232,16 @@ These support helpers also live here (not test classes themselves):
   `IllegalArgumentException` that rejected it as its cause
 - **SettingsTestSupport** (`dashboard/`) — lookups into a Settings view's groups (`group`, `value`) and all of its text
   (`text`), to search for a secret, shared by `CommonSettingsTest`, `ProxySettingsTest`, and `AgentSettingsTest`
-- **ScriptTestSupport** (`dashboard/`) — a dashboard script's text (`scriptText`) and a function's body in it
-  (`functionBody`), and the script tags a page renders, read back from its markup: each file's URL and its
-  `data-config`, parsed (`scriptTags`, `scriptSrcs`), and the inline scripts (`inlineScripts`); shared by the script
-  specs, the page specs, and the harness specs that fetch the scripts
+- **ScriptTestSupport** (`dashboard/`) — a dashboard script's bytes and text (`scriptBytes`, `scriptText`) and a
+  function's body in it (`functionBody`), a classpath resource's bytes (`resourceBytes`), a file of the htmx WebJar
+  the dashboards serve (`htmxText`), and the script tags a page renders, read back from its markup: each deferred
+  file's URL in its head and its `data-config`, parsed
+  (`scriptTags`, `scriptSrcs`), the inline scripts (`inlineScripts`), and any script in its body (`bodyScripts`); and
+  the checks of what a dashboard serves at a versioned URL: `shouldServeAsset`, an asset's bytes as its type, kept for
+  good (`YEAR_CACHED`, `max-age=31536000, public, immutable`), plain to a request that takes no gzip and gzipped to one
+  that does (`gunzip`), each with `Vary: Accept-Encoding`, and `shouldServePageScripts`, which checks a page's scripts
+  are the files it should load, in order, each served so, to the session when the page has one, and a 401 without it;
+  shared by the script specs, the page specs, `DashboardResponsesTest`, and the harness specs that fetch the scripts
 - **EmbeddedTestServer** — `EmbeddedServer.startAndAwaitReady()`, which starts a Ktor server with `wait = false`
   and polls with real HTTP probes until it serves several consecutive clean replies before returning the port
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted,
@@ -1373,7 +1453,8 @@ mechanism that the standard suite cannot reach:
   every path pending, the target's password kept off the page, and its WebSocket pushing the status bar at once and then
   the regions each view asks for; connected, one path registered and one refused, with the proxy's reason, the detail
   pane as a page and as htmx's fragment, the page's scripts, `bar.js` then `dashboard.js`, each its file as JavaScript
-  from the URL the page names, the connection's endpoint, connects, and token, and the root's redirect; a
+  from the URL the page names, kept for good and gzipped to a client that allows it (`shouldServePageScripts`), the
+  connection's endpoint, connects, and token, and the root's redirect; a
   scrape through the proxy in the path's strip and Recent scrapes, and Scrape now fetching the target from the agent
   through the path's filter, recorded nowhere, framing allowed (the default), refused without the page's header or for a
   path the agent doesn't know, saying why, and working with the proxy down, logged with the client's address from
@@ -1471,9 +1552,10 @@ mechanism that the standard suite cannot reach:
   `WWW-Authenticate`; the login page, not cached or framed; a wrong login answered with the alert, and one WARN for two,
   never naming the username; a right one setting the session cookie (`HttpOnly`, `SameSite=Lax`, the base's `Path`, 7
   days, `Secure` from an https origin) and returning to `next`, never off-site; the dashboard, not cached or framed, its
-  scripts, `bar.js` then `dashboard.js` from the URLs the page names (each its file as JavaScript, kept for a year, and
-  a 401 without the session), its WebSocket, and `/session` working with the cookie; Log out ending the session; a
-  foreign origin refused on the login and Log out forms; an oversized or chunked login body refused; Basic Auth for
+  scripts, `bar.js` then `dashboard.js` from the URLs the page names (each its file as JavaScript, kept for good,
+  gzipped to a client that allows it, and a 401 without the session, as `shouldServePageScripts` checks), its
+  WebSocket, and `/session` working with the cookie; Log out ending the session; a foreign origin refused on the login
+  and Log out forms; an oversized or chunked login body refused; Basic Auth for
   scripts; past 10 wrong logins from one address, every login from it refused with a 429 and `Retry-After`, the right
   one included, from the form or as Basic Auth; behind a trusted reverse proxy (`trustedProxies`), a limit and a WARN
   for each client X-Forwarded-For names, its rightmost entry, and a refused Origin noticed at INFO once for each client;
@@ -1484,8 +1566,9 @@ mechanism that the standard suite cannot reach:
   `proxy_dashboard_logins_total` by outcome, a script's right Basic Auth not counted as a sign-in
 - **ProxyRelayPagesTest** — a relayed agent's dashboard on a real proxy, with a real agent connected in-process
   (`proxy.dashboard.agentScreens` on): its Paths page at its launch, waiting for the agent's state while no page of it
-  is open, its scripts served from the proxy's dashboard at the URLs it names, its other views and a selected path's
-  page, and a 404 for a launch the proxy doesn't hold or one outside the launch ID's pattern; a row click's detail pane,
+  is open, its scripts served from the proxy's dashboard at the URLs it names (`shouldServePageScripts`), its other
+  views and a selected path's page, and a 404 for a launch the proxy doesn't hold or one outside the launch ID's
+  pattern; a row click's detail pane,
   a 204 before any state; its page's socket getting the agent's frames once it says what it shows, its opening having
   the agent send its state and its closing letting the proxy drop it, and a socket for an unknown launch told the agent
   is gone; a socket open before its agent registers, as after the proxy restarts, getting the agent's state without a
@@ -1498,7 +1581,8 @@ mechanism that the standard suite cannot reach:
   with screens listed and a login, the root a 302 to `/screens` before any login; with screens, a page of its own with
   the proxy's tab first and no socket, and the dashboard's bar linking to it; behind the login, a 303 to the login page
   with `/screens` as `next`, and signing in returning there with the session cookie at `/dashboard` and `/screens`,
-  the page's two scripts, `bar.js` and `screens.js`, a 200 with the JS type for the session and a 401 without it;
+  the page's two scripts, `bar.js` and `screens.js`, served to the session as `shouldServePageScripts` checks and a 401
+  without it;
   with `framingEnabled = false`, the dashboard and the page framed only by their own origin, and with no screens, by none;
   with `agentScreens` alone, the page served, the root a 302 to it, its framing same-origin, and its agent list empty
   and `no-store` (a 404 with agent screens off); a connected agent named in the list and on the page, the list a 401

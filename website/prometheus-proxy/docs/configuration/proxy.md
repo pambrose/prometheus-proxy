@@ -184,6 +184,7 @@ proxy {
 | `proxy.dashboard.links`                                                                                          | []          | Links from each path into other tools, each `{ name = "...", url = "...", icon = "..." }`          |
 | `proxy.dashboard.screens`                                                                                        | []          | Screens `/screens` shows beside the dashboard, each `{ name = "...", url = "...", start = "..." }` |
 | `proxy.dashboard.agentScreens`                                                                                   | false       | A tab on `/screens` for each connected agent that allows it, its dashboard shown through the proxy |
+| `proxy.dashboard.agentScreensMaxMBytes`                                                                          | 96          | MiB the proxy keeps of every agent's dashboard state together, as it estimates their memory        |
 
 `password` turns on a login, from the dashboard's login page or, for a script, as HTTP Basic Auth, with `username`
 (`admin` unless set). Both are settable as `DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD`, but have no command-line flags,
