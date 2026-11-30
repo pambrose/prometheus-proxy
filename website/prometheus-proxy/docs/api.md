@@ -1,8 +1,8 @@
 ---
-icon: material/book-open-page-variant
+icon: lucide/book-open-text
 ---
 
-# API Documentation (KDocs)
+# KDocs
 
 <!-- replace(), not href: it takes this page out of the history, so Back from the KDocs returns to the page before,
      where with href it came back here and was sent on to the KDocs again. -->

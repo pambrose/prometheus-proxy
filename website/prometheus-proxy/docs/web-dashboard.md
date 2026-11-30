@@ -41,6 +41,10 @@ what the proxy is running with.
 This dashboard shows agents once they connect. For an agent that can't, or a path the proxy refused, turn on the
 agent's own [dashboard](agent-dashboard.md), which shows its connection and each path from the agent's side.
 
+<span id="screens"></span><span id="agent-screens"></span>The [screens page](screens-page.md) holds this dashboard, the
+agents' dashboards, Prometheus, and Grafana in one browser tab, and can show
+[agents' dashboards through the proxy](screens-page.md#agent-screens) when the agents are behind a firewall.
+
 Every view shows times in your browser's time zone, as Grafana does, whatever zone the proxy runs in, so a failed
 scrape here and the spike it caused in a Grafana panel read the same clock. Hover over a time for its date and zone.
 
@@ -54,9 +58,14 @@ scrape here and the spike it caused in a Grafana panel read the same clock. Hove
     read the start of what it returns. Treat its port as internal, and don't expose it publicly, with a login or
     without one.
 
-    It listens on all interfaces by default, and without a login the proxy logs a warning at startup when it does. Set
-    `proxy.dashboard.host` (or `--dashboard_host`) to `127.0.0.1` to keep it on the proxy host. Before anyone else
-    reaches it, read [Exposing the Proxy Dashboard](dashboard-exposure.md).
+    <span id="exposure"></span><span id="behind-a-reverse-proxy"></span><span id="client-addresses"></span>
+    <span id="why-it-is-on-its-own-port"></span><span id="offline-and-airgapped-deployments"></span>
+    <span id="running-an-ha-pair"></span><span id="cost"></span><span id="limits"></span>It listens on all interfaces by
+    default, and without a login the proxy logs a warning at startup when it does. Set `proxy.dashboard.host` (or
+    `--dashboard_host`) to `127.0.0.1` to keep it on the proxy host. Before anyone else reaches it, read
+    [Exposing the Proxy Dashboard](dashboard-exposure.md): who can reach it, putting it
+    [behind a reverse proxy](dashboard-exposure.md#behind-a-reverse-proxy), running it on an
+    [HA pair](dashboard-exposure.md#running-an-ha-pair), and its [limits](dashboard-exposure.md#limits).
 
 === "Config file"
 
@@ -489,18 +498,3 @@ sent without TLS.
 
 The settings don't change while the proxy runs, so the page is sent them once when it opens, and a value you select
 stays selected. If the proxy restarts, the page reconnects and shows the new process's settings.
-
-## The Screens Page { #screens }
-
-<span id="agent-screens"></span>The screens page, which holds the dashboard, the agents' dashboards, Prometheus, and
-Grafana in one browser tab, has a page of its own: [The Screens Page](screens-page.md). It also covers
-[agents' dashboards shown through the proxy](screens-page.md#agent-screens).
-
-## Exposing the Proxy Dashboard { #exposure }
-
-<span id="behind-a-reverse-proxy"></span><span id="client-addresses"></span><span id="why-it-is-on-its-own-port"></span>
-<span id="offline-and-airgapped-deployments"></span><span id="running-an-ha-pair"></span><span id="cost"></span>
-<span id="limits"></span>[Exposing the Proxy Dashboard](dashboard-exposure.md) covers who can reach the dashboard and
-what it guards against on its own, putting it [behind a reverse proxy](dashboard-exposure.md#behind-a-reverse-proxy),
-its ports, [running it on an HA pair](dashboard-exposure.md#running-an-ha-pair), what it costs, and its
-[limits](dashboard-exposure.md#limits).

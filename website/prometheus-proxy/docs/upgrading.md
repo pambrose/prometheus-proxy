@@ -2,25 +2,26 @@
 icon: lucide/circle-fading-arrow-up
 ---
 
-# Upgrading the Proxy and Agents
+# Upgrading
 
-Every team's scrapes go through the shared proxy, so upgrading it changes all of them at once: while it restarts, no
-path is scraped, and every agent reconnects. The agents don't have to move with it. A proxy and agents of different
-releases work together, so you upgrade the proxy once, in a window you announce, and each team upgrades its own agents
-afterward, when it suits the team. Step 1 checks what the new release changes before the restart, and
-[Going Back](#going-back) puts the previous release back. For an app that embeds the agent, see
-[Upgrading an Embedded Agent](embedded-upgrading.md), which covers what its code sees.
+Every team's scrapes go through the shared proxy, so upgrading it changes all of them at once. While it restarts, no
+path is scraped, and every agent reconnects.
+
+The agents don't have to move with it: a proxy and agents of different releases work together. So you upgrade the
+proxy once, in a window you announce, and each team upgrades its own agents later, when it suits the team. Step 1
+checks what the new release changes before the restart, and [Going Back](#going-back) puts the previous release back.
+For an app that embeds the agent, [Upgrading an Embedded Agent](embedded-upgrading.md) covers what its code sees.
 
 ## Versions That Work Together
 
-When an agent registers, it and the proxy each say which newer features they support, and each uses a feature only
-when the other supports it too. Otherwise each behaves as its release did before. So a proxy and agents of different
-releases connect, register their paths, and scrape, and a mixed pair goes without what its older side lacks. Each of
-these needs both the proxy and the agent on the release named, or later:
+When an agent registers, it and the proxy each say which newer features they support. Each uses a feature only when
+the other supports it too, and otherwise behaves as its release did before. So a proxy and agents of different
+releases still connect, register their paths, and scrape. A mixed pair goes without only the features its older side
+lacks. Each of these needs both the proxy and the agent on the release named, or later:
 
 - **Stream keepalives, 4.7.0**, which keep a reverse proxy's idle timeout from closing an agent's streams. Without
-  them, an agent behind nginx or another reverse proxy is cut off, and reconnects, each time a stream is quiet for the
-  idle timeout. Until both are upgraded, raise the timeouts ([nginx Reverse Proxy](advanced.md#nginx-reverse-proxy)).
+  them, an agent behind nginx or another reverse proxy is cut off whenever a stream stays quiet for the idle timeout,
+  and reconnects. Until both are upgraded, raise the timeouts ([nginx Reverse Proxy](advanced.md#nginx-reverse-proxy)).
 - **Takeover notices, 4.7.0**, which tell an agent that another agent took its path. Without them, the displaced agent
   shows the path as registered, and takes it back only when it reconnects
   ([An Agent Is Connected but Serves No Paths](troubleshooting.md#an-agent-is-connected-but-serves-no-paths)).
@@ -28,8 +29,8 @@ these needs both the proxy and the agent on the release named, or later:
   gets no tab there.
 
 The project names no range of releases that work together, and its tests run a proxy and agents of the same release.
-What it does run is the [nginx demo](nginx-demo.md#nginxs-stream-timeouts-cut-off-an-agent-from-460-every-minute),
-whose proxy is the current release and one of whose agents is 4.6.0's, on purpose.
+The [nginx demo](nginx-demo.md#nginxs-stream-timeouts-cut-off-an-agent-from-460-every-minute) does mix them: its proxy
+is the current release, and one of its agents runs 4.6.0 on purpose.
 
 An agent newer than its proxy says, as it connects, which of these the proxy lacks:
 
@@ -40,19 +41,19 @@ Proxy proxy-host.example.com predates path notices; a path another agent takes o
 
 ## Which to Upgrade First
 
-Upgrade the proxy first, then the agents. A newer proxy with older agents is the pairing the nginx demo runs, the
-shared proxy restarts only once, and each team's agents gain the features that both sides need as the team upgrades
-them.
+Upgrade the proxy first, then the agents. That way the shared proxy restarts only once, and a newer proxy with older
+agents is the pairing the nginx demo runs. Each team's agents gain the features that need both sides as the team
+upgrades them.
 
 With `proxy.dashboard.agentScreens` on, every agent upgraded to 4.8.0 or later shows its dashboard on the proxy's
-screens page, with its paths, target URLs, scrapes, and activity, to everyone who can sign in to the proxy's dashboard,
-other teams included, unless the agent sets `agent.dashboard.showOnProxy = false`. Tell each team before it upgrades
-(see [The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy)).
+screens page, with its paths, target URLs, scrapes, and activity. Everyone who can sign in to the proxy's dashboard
+sees it, other teams included, unless the agent sets `agent.dashboard.showOnProxy = false`. Tell each team before it
+upgrades (see [The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy)).
 
 With a [primary and a standby](production.md#high-availability), upgrade the primary first. Its agents fail over to
 the standby within seconds, and stay there. Once the primary is back, give it a few seconds, then upgrade the standby:
-its restart sends each agent back to the first endpoint in its list, the upgraded primary. The other order leaves the
-agents on the standby after the primary's upgrade until their connection to it drops, and `AgentNotOnPrimary`, in
+its restart sends each agent back to the first endpoint in its list, the upgraded primary. In the other order, the
+agents stay on the standby after the primary's upgrade, until their connection to it drops. `AgentNotOnPrimary`, in
 `grafana/alerts.yml`, fires for each agent left on a backup endpoint for 30 minutes.
 
 ## What a Proxy Restart Interrupts
@@ -61,57 +62,63 @@ agents on the standby after the primary's upgrade until their connection to it d
   again, so Prometheus records those scrapes as failed, `up` 0.
 - **Every agent's connection.** Each agent tries to reconnect every `agent.internal.reconnectPauseSecs`, 3 seconds by
   default, so it's back within seconds of the proxy. An agent from 4.6.0 or earlier with one proxy endpoint waits out
-  gRPC's own backoff instead, which grows the longer the proxy is down, up to 2 minutes, so it can return that much
-  later.
+  gRPC's own backoff instead. That backoff grows the longer the proxy is down, up to 2 minutes, so such an agent can
+  return that much later.
 - **Failover.** An agent with more than one endpoint in `agent.proxy.endpoints` moves to the next, and returns to the
   first at its next reconnect.
-- **The pod, in Kubernetes.** The chart replaces the proxy's pod with the `Recreate` strategy, stopping the old pod
-  before it starts the new one, so the gap includes pulling the new image, if the node doesn't have it, and the JVM's
-  start.
+- **The pod, in Kubernetes.** The chart replaces the proxy's pod with the `Recreate` strategy: it stops the old pod
+  before it starts the new one. So the gap includes the JVM's start, and pulling the new image if the node doesn't
+  have it.
 - **The dashboard.** The proxy keeps its Activity view, each path's History, and its sign-ins in memory, so they start
   empty, and everyone signs in again.
 
 ## 1. Check Before You Upgrade { #check-before-you-upgrade }
 
 Read the "Before you upgrade" section of each release between yours and the new one, in the
-[release notes](https://github.com/pambrose/prometheus-proxy/blob/master/RELEASE_NOTES.md): it lists the changes that
-need you to act first. [What Each Release Changes](#what-each-release-changes) gives the standalone proxy's and agents'
-part of the last two. Look hardest for what the new release refuses at startup: a proxy that refuses its config
-doesn't start, and while it's down no team's paths are scraped.
+[release notes](https://github.com/pambrose/prometheus-proxy/blob/master/RELEASE_NOTES.md). It lists the changes you
+have to act on first. [What Each Release Changes](#what-each-release-changes) gives the part of the last two that the
+standalone proxy and agents see. Look hardest for what the new release refuses at startup. A proxy that refuses its
+config doesn't start, and while it's down, no team's paths are scraped.
 
 Then find out which releases you run. The proxy and the agent each log their version as they start, as `--version`
-prints it. With their metrics scraped, `proxy_build_info` and `agent_build_info` give it in a `version` label, from
-4.7.0 on; an agent whose metrics are scraped without `agent_build_info` is older:
+prints it. From 4.7.0 on, their metrics give it too, in the `version` label of `proxy_build_info` and
+`agent_build_info`. An agent whose metrics are scraped without `agent_build_info` is older:
 
 ```promql
 count by (version) (agent_build_info)
 ```
 
-Note how many agents are connected and how many paths are registered, `proxy_agent_map_size` and
-`proxy_path_map_size`, or the dashboard's Agents and Paths views, to compare after the upgrade. And tell the teams when
-the proxy will restart.
+Note how many agents are connected and how many paths are registered, to compare after the upgrade.
+`proxy_agent_map_size` and `proxy_path_map_size` give them, and so do the dashboard's Agents and Paths views. Then tell
+the teams when the proxy will restart.
 
 ## 2. Upgrade the Proxy { #upgrade-the-proxy }
 
-Set `NEW` to the release you're upgrading to, as its
-[release page](https://github.com/pambrose/prometheus-proxy/releases) names it.
+In the JAR, Docker, and Helm tabs, the first command sets `NEW` to `x.y.z`. Change it to the release you're upgrading
+to, as its [release page](https://github.com/pambrose/prometheus-proxy/releases) names it.
 
 === "JAR"
 
-    For a proxy run by the systemd unit in [Running as a Service](production.md#running-as-a-service). Download the new
-    JAR beside the running one, keep the running one to go back to, then move the new one into place, so the running
-    proxy's JAR isn't written over:
+    These commands are for a proxy run by the systemd unit in
+    [Running as a Service](production.md#running-as-a-service). Download the new JAR beside the running one, and check
+    its version:
 
     ```bash
-    NEW=<the new release>
+    NEW=x.y.z   # the release you're upgrading to
     BASE=https://github.com/pambrose/prometheus-proxy/releases/download/$NEW
     cd /opt/prometheus-proxy
     sudo curl -fLo prometheus-proxy.jar.new "$BASE/prometheus-proxy.jar"
-    # Prints Version: and the new release
+    # Prints Version: and the new release:
     java -jar prometheus-proxy.jar.new --version
+    ```
+
+    Once it prints the new release, keep the running JAR to go back to. Then move the new one into place, so the
+    running proxy's JAR isn't written over, and restart the proxy:
+
+    ```bash
+    cd /opt/prometheus-proxy
     sudo cp prometheus-proxy.jar prometheus-proxy.jar.previous
-    sudo mv prometheus-proxy.jar.new prometheus-proxy.jar
-    sudo systemctl restart prometheus-proxy
+    sudo mv prometheus-proxy.jar.new prometheus-proxy.jar && sudo systemctl restart prometheus-proxy
     journalctl -u prometheus-proxy -f   # follow its log
     ```
 
@@ -134,26 +141,33 @@ Set `NEW` to the release you're upgrading to, as its
 
 === "Docker"
 
+    Pull the new image before you stop the container, so the gap is only the start:
+
     ```bash
-    NEW=<the new release>
-    # Pull it before the stop, so the gap is only the start:
-    docker pull pambrose/prometheus-proxy:$NEW
+    NEW=x.y.z   # the release you're upgrading to
+    docker pull "pambrose/prometheus-proxy:$NEW"
     # Its IMAGE column has the tag to go back to:
     docker ps --filter name=prometheus-proxy
+    ```
+
+    Once the pull succeeds, stop and remove the container:
+
+    ```bash
     docker stop prometheus-proxy && docker rm prometheus-proxy
     ```
 
-    Then start it with the `docker run` command you started it with, such as
-    [Production Setup](docker.md#production-setup)'s, with the new tag. With Compose, change the image's tag in the
-    compose file and run `docker compose up --detach`, which recreates each container whose image changed.
+    Then start it with the `docker run` you started it with, such as
+    [Production Setup](docker.md#production-setup)'s, with `pambrose/prometheus-proxy:$NEW` as its image. With Compose,
+    change the image's tag in the compose file, and run `docker compose up --detach`. It recreates each container whose
+    image changed.
 
 === "Helm"
 
-    Clone the repository at the new release, whose charts run its images, and upgrade the release with the values file
+    Clone the repository at the new release, whose charts run its images. Then upgrade the release with the values file
     it was installed with:
 
     ```bash
-    NEW=<the new release>
+    NEW=x.y.z   # the release you're upgrading to
     git clone -c advice.detachedHead=false --depth 1 --branch "$NEW" \
       https://github.com/pambrose/prometheus-proxy.git "prometheus-proxy-$NEW"
     # The revision to go back to:
@@ -170,7 +184,7 @@ Set `NEW` to the release you're upgrading to, as its
     values the release has. If it sets `image.tag`, change it to the new release, or remove it: unset, the chart runs
     its own release's image.
 
-The log gives the new release's version, then says the proxy is up, and logs each agent's paths as the agent
+The log gives the new release's version and says the proxy is up. Then it logs each agent's paths as the agent
 reconnects and registers them again:
 
 ``` { .text .pp-output .pp-output--ok title="The proxy's log" }
@@ -179,14 +193,14 @@ Added path /team_b_orders for agentId 12
 ```
 
 Once the agents are back, `proxy_agent_map_size` and `proxy_path_map_size`, or the dashboard's Agents and Paths views,
-give what you noted, and `proxy_build_info` gives the new version.
+match what you noted. `proxy_build_info` gives the new version.
 
 ### Going Back { #going-back }
 
 If the new release refuses the proxy's config, it logs why, after `Invalid configuration:`, and exits with status 1
 (see [The Proxy or Agent Exits at Startup](troubleshooting.md#the-proxy-or-agent-exits-at-startup)). Its supervisor
-starts it again with the same config, and it fails the same way. Correct the setting, as the release notes say, or
-put the previous release back, as for any problem the upgrade brings, and every team's agents reconnect to it:
+starts it again, and it fails the same way. Correct the setting, as the release notes say. Or put the previous release
+back, as for any other problem the upgrade brings, and every team's agents reconnect to it:
 
 === "JAR"
 
@@ -199,16 +213,26 @@ put the previous release back, as for any problem the upgrade brings, and every 
 === "Homebrew"
 
     Homebrew can't install the previous release, since the tap has only its current one. Until a release fixes what
-    sent you back, run the previous release's JAR with the service's config, on the Java the formula installed:
+    sent you back, run the previous release's JAR with the service's config. Set `OLD` to the release you upgraded
+    from, as `brew list --versions` showed it, and download its JAR:
 
     ```bash
-    OLD=<the release you upgraded from>
+    OLD=x.y.z   # the release you upgraded from
     BASE=https://github.com/pambrose/prometheus-proxy/releases/download/$OLD
-    brew services stop prometheus-proxy
     curl -fLO "$BASE/prometheus-proxy.jar"
+    ```
+
+    Once it's downloaded, stop the service, and run the JAR on the Java the formula installed. It runs in your terminal
+    until you stop it with Ctrl+C:
+
+    ```bash
+    brew services stop prometheus-proxy
     "$(brew --prefix openjdk@25)/bin/java" -jar prometheus-proxy.jar \
       --config "$(brew --prefix)/etc/prometheus-proxy.conf"
     ```
+
+    To keep it running after you close the terminal, start it with `nohup`, as in the Quick Start's
+    [Keep it running](getting-started.md#start-the-proxy).
 
 === "Docker"
 
@@ -235,11 +259,10 @@ Going back from 4.8.0 to 4.7.0, the config loads as it is, since 4.7.0 ignores t
 
 ## 3. Upgrade the Agents { #upgrade-the-agents }
 
-Each team upgrades its own agents in the same way, with `prometheus-agent` in place of `prometheus-proxy`: its JAR,
-unit, formula, image, container, and chart, with the agent's own values file and namespace. An agent's restart takes
-only its own paths off the proxy, and their
-scrapes fail until it registers them again, seconds after it starts, unless another agent serves the same path in
-[consolidated mode](advanced.md#consolidated-mode). It logs:
+Each team upgrades its own agents the same way, with `prometheus-agent` in place of `prometheus-proxy`. That covers its
+JAR, unit, formula, image, container, and chart, with the agent's own values file and namespace. An agent's restart
+takes only its own paths off the proxy. Their scrapes fail until it registers them again, seconds after it starts,
+unless another agent serves the same path in [consolidated mode](advanced.md#consolidated-mode). It logs:
 
 ``` { .text .pp-output .pp-output--ok title="The agent's log" }
 Connected to proxy at proxy-host.example.com:50051 using plaintext
@@ -249,41 +272,41 @@ Registered http://localhost:9100/metrics as /my_app_metrics with labels {} (stat
 
 With `proxy.dashboard.agentScreens` on, an agent from 4.8.0 on also logs
 `Proxy proxy-host.example.com shows this agent's dashboard on its screens page`, and gets a tab there. An agent whose
-config the new release refuses logs why, after `Invalid configuration:`, and exits; the list below names what each
+config the new release refuses logs why, after `Invalid configuration:`, and exits. The list below names what each
 release refuses. Going back is as for the proxy.
 
 ## What Each Release Changes
 
-What the standalone proxy and agents do differently after each recent release, from its "Before you upgrade" section
-in the [release notes](https://github.com/pambrose/prometheus-proxy/blob/master/RELEASE_NOTES.md), which also list
-the earlier releases'. The changes an app that embeds the agent sees are in
-[Upgrading an Embedded Agent](embedded-upgrading.md).
+This section lists what the standalone proxy and agents do differently after each recent release. It comes from each
+release's "Before you upgrade" section in the
+[release notes](https://github.com/pambrose/prometheus-proxy/blob/master/RELEASE_NOTES.md), which also cover earlier
+releases. For the changes an app that embeds the agent sees, see [Upgrading an Embedded Agent](embedded-upgrading.md).
 
 ### Upgrading from 4.7.0
 
 The proxy:
 
-- Refuses to start with a `proxy.auth` pattern that has a `/` after its leading one, such as `team_a/*`, and, with
-  service discovery on, with a `proxy.service.discovery.path` of whitespace, `/` alone, or two leading slashes. A
+- Refuses to start with a `proxy.auth` pattern that has a `/` after its leading one, such as `team_a/*`. With service
+  discovery on, it also refuses a `proxy.service.discovery.path` of whitespace, `/` alone, or two leading slashes. A
   pattern with one leading slash, such as `/team_a_*`, now matches, where it matched no path.
 - Lets any page frame its dashboard, and so do the agents, where 4.7.0 refused framing on both. To keep refusing it,
   set `proxy.dashboard.framingEnabled = false`, and `agent.dashboard.framingEnabled = false` on an agent whose
   dashboard is on.
 - Pins each origin in `proxy.dashboard.allowedOrigins` to its scheme: if viewers open the dashboard over both `http`
   and `https`, list both origins.
-- Gives a script that sends the dashboard's login as Basic Auth along with a browser's headers, `Accept: text/html`,
-  `Upgrade-Insecure-Requests`, `Origin`, or `Referer`, the login page or a 401, as a browser gets. Drop the header from
-  the script.
+- Answers a script that sends the dashboard's login as Basic Auth with a browser's headers as it answers a browser,
+  with the login page or a 401. Those headers are `Accept: text/html`, `Upgrade-Insecure-Requests`, `Origin`, and
+  `Referer`; drop them from the script.
 - In the Helm charts, runs its pods, and the agents', without a Kubernetes API token. If something added to the pod
   needs one, such as a sidecar, set the chart's `automountServiceAccountToken` to `true`.
 
 The agents:
 
 - Refuse to start with a configured path of more than one segment, such as `app/metrics` or `//metrics`, or with a
-  proxy endpoint they can't dial, such as `:50051` or `[::1]50051`; a discovered path of more than one segment is
+  proxy endpoint they can't dial, such as `:50051` or `[::1]50051`. A discovered path of more than one segment is
   skipped.
 - Keep their activity feed in memory from startup, within `agent.dashboard.activityLogSize`, even with their dashboard
-  off, and refuse to start with an `agent.dashboard.refreshIntervalSecs`, `pathHistorySize`, or `activityLogSize` that
+  off. They refuse to start with an `agent.dashboard.refreshIntervalSecs`, `pathHistorySize`, or `activityLogSize` that
   isn't positive. An agent with its dashboard off and `agent.dashboard.showOnProxy = false` does neither, and shows on
   no proxy's screens page.
 
@@ -305,5 +328,5 @@ The agents:
 - Read `DASHBOARD_ENABLED`, `DASHBOARD_PORT`, `DASHBOARD_PATH`, `DASHBOARD_HOST`, `DASHBOARD_USERNAME`,
   `DASHBOARD_PASSWORD`, and `METRICS_PROXY_PATH`, which only the proxy read, or nothing did. An agent whose environment
   sets them, such as one that shares the proxy's env file, opens its own dashboard, on port 8095 unless `DASHBOARD_PORT`
-  names another, or serves its metrics at that path, and refuses to start on a value it can't parse or a dashboard port
-  that's taken. Check each agent's environment before you upgrade it.
+  names another, or serves its metrics at that path. It refuses to start on a value it can't parse, or on a dashboard
+  port that's taken. Check each agent's environment before you upgrade it.

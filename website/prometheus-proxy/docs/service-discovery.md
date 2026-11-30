@@ -1,14 +1,15 @@
 ---
-icon: lucide/radar
+icon: lucide/telescope
 ---
 
-# Service Discovery
+# Prometheus Service Discovery
 
-Prometheus Proxy supports [Prometheus HTTP service discovery](https://prometheus.io/docs/prometheus/latest/http_sd/),
-allowing Prometheus to automatically discover scrape targets as agents register paths. In the
-[Basics Demo](basics-demo.md#what-this-demo-shows), Prometheus finds every service this way, and in the
-[Plain Kotlin Demo](plain-kotlin-demo.md#scaling-out-and-in), new workers' paths reach Prometheus with no change to its
-config.
+The proxy serves [Prometheus HTTP service discovery](https://prometheus.io/docs/prometheus/latest/http_sd/), so
+Prometheus finds each path as an agent registers it, with no change to its config. This is the proxy's side of
+discovery; on the agent's side, [Dynamic Target Discovery](configuration/agent.md#dynamic-target-discovery) picks up
+the targets an agent scrapes from a file it watches. In the [Basics Demo](basics-demo.md#what-this-demo-shows),
+Prometheus finds every service this way, and in the [Plain Kotlin Demo](plain-kotlin-demo.md#scaling-out-and-in), it
+finds new workers' paths as the demo scales out.
 
 ## Enabling Service Discovery
 

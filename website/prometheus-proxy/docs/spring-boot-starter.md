@@ -4,12 +4,36 @@ icon: lucide/sprout
 
 # Spring Boot Starter
 
-A Spring Boot app can run the [embedded agent](embedded-agent.md) with a dependency and a few properties:
-`com.pambrose:prometheus-proxy-spring-boot-starter` starts the agent with the app, serves the app's metrics to
+A Spring Boot app can run the [embedded agent](embedded-agent.md) with a dependency and a few properties. The starter,
+`com.pambrose:prometheus-proxy-spring-boot-starter`, starts the agent with the app, serves the app's metrics to
 Prometheus through the proxy, and reports the agent's connection in Actuator's health. The agent reads the app's
-metrics registry in-process, so the app needs no `/actuator/prometheus` endpoint, no credentials for one, and no web
-server at all: a worker that consumes a queue is scraped as a web app is. The [Spring Boot Demo](spring-boot-demo.md)
-runs it in a roastery app.
+metrics registry in-process. The app needs no `/actuator/prometheus` endpoint, no credentials for one, and no web server
+at all: a worker that consumes a queue is scraped as a web app is. The [Spring Boot Demo](spring-boot-demo.md) runs it
+in a roastery app.
+
+## You Need a Proxy
+
+The agent connects out to a proxy, and Prometheus scrapes the proxy, so start a proxy first. The
+`prometheus-proxy.agent.proxy` property tells the agent where it is. The example below reads it from
+`PROMETHEUS_PROXY`, and leaves the agent off without it.
+
+<div class="pp-ways" markdown>
+
+- [Start a proxy on your machine](getting-started.md#start-the-proxy)
+
+    The Quick Start's step 2, with a JAR, Homebrew, or Docker. It takes agents on port 50051 and Prometheus's scrapes
+    on 8080, so an app on the same machine sets `PROMETHEUS_PROXY` to `localhost:50051`.
+
+- [Run a proxy in a container](docker.md#production-setup)
+
+    The proxy's Docker image, with TLS and an agent token, which the agent then needs too.
+
+- [Run a proxy for an app on a cloud platform](cloud-platforms.md#where-to-run-the-proxy)
+
+    A proxy beside Prometheus on AWS, GCP, Azure, DigitalOcean, or Railway, for an app on ECS, Cloud Run, or Azure
+    Container Apps.
+
+</div>
 
 ## Adding the Dependency
 
@@ -25,16 +49,16 @@ runs it in a roastery app.
     --8<-- "EmbeddedAgentExamples.txt:starter-maven-dependency"
     ```
 
-The starter runs on Spring Boot 4.0 or later and Java 17 or later, and is released with the agent, at the agent's
-version; on Spring Boot 4.0 or 4.1, it also needs the two versions below. It brings Micrometer's Prometheus registry,
-so with Actuator, or `spring-boot-starter-micrometer-metrics` in an app without it, Spring Boot puts the app's meters in
-a `PrometheusRegistry` bean, which the agent serves. Spring Boot's dependency management sets that registry's version,
-as it does the app's own dependencies'.
+The starter runs on Spring Boot 4.0 or later and Java 17 or later. It's released with the agent, at the agent's
+version. On Spring Boot 4.0 or 4.1, it also needs the two versions below.
 
-On Spring Boot 4.0 or 4.1, whose dependency management sets kotlinx-coroutines and the Prometheus Java client below the
-versions the agent runs on, set those two to the agent's: `kotlin-coroutines.version` to `1.11.0`, and
-`prometheus-client.version` to `1.10.0`. Without them the agent doesn't start, and the reason it gives names each
-property to set:
+The starter brings Micrometer's Prometheus registry. With Actuator, or with `spring-boot-starter-micrometer-metrics` in
+an app without it, Spring Boot puts the app's meters in a `PrometheusRegistry` bean, which the agent serves. Spring
+Boot's dependency management sets that registry's version, as it does the app's own dependencies'.
+
+On Spring Boot 4.0 or 4.1, set `kotlin-coroutines.version` to `1.11.0` and `prometheus-client.version` to `1.10.0`.
+Their dependency management sets kotlinx-coroutines and the Prometheus Java client below the versions the agent runs
+on. Without the two properties, the agent doesn't start, and the reason it gives names each one:
 
 === "Gradle (Kotlin DSL)"
 
@@ -66,33 +90,36 @@ on a developer's machine:
 
 With that, the app gets:
 
-- **An agent that starts and stops with the app.** It starts once the app is up, in the last lifecycle phase, and stops
+- **An agent that starts and stops with the app.** It starts once the app is up, in the last lifecycle phase. It stops
   first on shutdown, before a graceful shutdown drains the web server: the agent disconnects, the proxy drops its
   paths, and no scrape reaches an app that's going away. The shutdown waits for that up to `stop-timeout`, 30 seconds
-  by default: Spring's own phase timeout doesn't cut it short, since the stop runs in the agent bean's `stop()`. Its
-  thread doesn't keep the JVM running, so an app with no
-  web server or other thread to hold it, such as a batch job, exits once `main` returns, and the context's shutdown
-  stops the agent; one that should keep running sets `spring.main.keep-alive: true`.
-- **Its metrics at the proxy's `/roastery_metrics`,** the app's name followed by `_metrics`, read from the app's
-  registry for each scrape, in the format Prometheus asks for, and with the agent's limits and the path's filter, as
-  [Metrics Served In-Process](embedded-agent.md#metrics-served-in-process) describes. A name with characters the proxy
-  refuses in a path, such as `Order Service`, gives `Order_Service_metrics`: each run of whitespace, control
-  characters, `?`, `#`, or `/` is one `_`, and those at its ends are left out.
-- **An agent named for the app,** `roastery`, followed by the build's version when the app has build info
-  (`spring-boot-maven-plugin`'s `build-info` goal, or `springBoot { buildInfo() }` in Gradle), such as
-  `roastery-1.4.2`, so the proxy's dashboard tells an old deployment from a new one.
-- **A `prometheusAgent` health component,** with Actuator: UP, with the agent's name and the proxy it reached, while
-  it's connected, and UNKNOWN while it's off or reconnecting. Never DOWN, so a proxy that's away doesn't take the app
-  out of a load balancer or have it restarted. `management.health.prometheusagent.enabled: false` leaves it out.
+  by default. Spring's own phase timeout doesn't cut it short, since the stop runs in the agent bean's `stop()`.
+- **An app that exits when its work is done.** The agent's thread doesn't keep the JVM running. An app with no web
+  server or other thread to hold it, such as a batch job, exits once `main` returns, and the context's shutdown stops
+  the agent. To keep such an app running, set `spring.main.keep-alive: true`.
+- **Its metrics at the proxy's `/roastery_metrics`,** the app's name followed by `_metrics`. The agent reads them from
+  the app's registry for each scrape, and writes the format Prometheus asks for, within its limits and through the
+  path's filter, as [Metrics Served In-Process](embedded-agent.md#metrics-served-in-process) describes. A name with
+  characters the proxy refuses in a path, such as `Order Service`, gives `Order_Service_metrics`. Each run of
+  whitespace, control characters, `?`, `#`, or `/` becomes one `_`, and those at the name's ends are left out.
+- **An agent named for the app,** `roastery`. With build info, the build's version follows, as in `roastery-1.4.2`, so
+  the proxy's dashboard tells an old deployment from a new one. `spring-boot-maven-plugin`'s `build-info` goal, or
+  `springBoot { buildInfo() }` in Gradle, makes the build info.
+- **A `prometheusAgent` health component,** with Actuator. It's UP while the agent is connected, with the agent's name
+  and the proxy it reached, and UNKNOWN while it's off or reconnecting. It's never DOWN, so a proxy that's away doesn't
+  take the app out of a load balancer or have it restarted. `management.health.prometheusagent.enabled: false` leaves
+  it out.
 - **An app that runs without an agent that can't start.** The agent logs why and stays off: a setting it rejects,
-  such as an unreadable certificate, doesn't stop the app. Set `required: true` to have the app fail to start instead,
-  then without a proxy too, or have a customizer add an `onFailure` handler, which is told why
+  such as an unreadable certificate, doesn't stop the app. To have the app fail to start instead, also when there's no
+  proxy, set `required: true`. To be told why, have a customizer add an `onFailure` handler
   ([below](#customizing-in-code)).
 
 Each property can also come straight from the environment, by Spring Boot's rules: `PROMETHEUSPROXY_AGENT_PROXY` sets
-`prometheus-proxy.agent.proxy`. As with any embedded agent, the agent's own environment variables, such as
-`AGENT_TOKEN` or `PROXY_HOSTNAME`, take precedence over its settings, and `PROXY_HOSTNAME` alone starts it, so give
-the app's other names, as above.
+`prometheus-proxy.agent.proxy`.
+
+As with any embedded agent, the agent's own environment variables, such as `AGENT_TOKEN` or `PROXY_HOSTNAME`, take
+precedence over its settings, and `PROXY_HOSTNAME` alone starts the agent. Give the app's own variables other names, as
+the example above does.
 
 ## Properties
 
@@ -125,8 +152,8 @@ Each is under `prometheus-proxy.agent`, and an IDE completes and describes them 
 A `settings` key keeps its case only in a properties or YAML file: Spring Boot lowercases one read from an environment
 variable, which then names no setting.
 
-A proxy with agent screens on shows the agent's dashboard on its screens page, through the agent's connection, to
-everyone who can sign in to the proxy's dashboard, whether or not `dashboard.port` is set
+A proxy with agent screens on shows the agent's dashboard on its screens page, whether or not `dashboard.port` is set.
+The proxy reaches it through the agent's connection, and shows it to everyone who can sign in to the proxy's dashboard
 ([Showing It on the Proxy's Screens Page](agent-dashboard.md#showing-it-on-the-proxy)). To keep the app's agent off
 every proxy's screens page, set `prometheus-proxy.agent.settings.dashboard.showOnProxy` to `false` in a properties or
 YAML file.
@@ -134,40 +161,66 @@ YAML file.
 ## Customizing in Code
 
 For what properties can't hold, such as a certificate the app reads from a secret store, or a registry that isn't a
-bean, a `PrometheusProxyAgentCustomizer` bean is given the agent's
-[`EmbeddedAgentConfig.Builder`](embedded-api.md#embeddedagentconfig) once the properties are applied, just before
-the agent starts. Several run in their `@Order`, each after the one before. A builder method a customizer calls
-replaces what a property set, but not a `settings.<key>` property, which takes precedence over the builder's methods,
-as anything `setting()` sets does: change one of those with `setting()` and its key. The starter decides whether to
-start the agent once they've run, so a customizer can give it its proxy, as `fromEnvironment()` does. Since 4.8.0, a
-customizer can also add an `onFailure` handler, such as `builder.onFailure((reason, e) -> alerts.send(reason))`, which
-is told why an agent that isn't `required` couldn't start, as the log gives it, to report it somewhere else too. That
-includes a property the builder can't take, such as a `stop-timeout` of zero, and a customizer that throws: the starter
-runs every customizer whatever failed, so each one's handler is added, then tells them.
+bean, add a `PrometheusProxyAgentCustomizer` bean. It's given the agent's
+[`EmbeddedAgentConfig.Builder`](embedded-api.md#embeddedagentconfig) once the properties are applied, just before the
+agent starts. Several customizers run in their `@Order`, each after the one before.
+
+A builder method a customizer calls replaces what a property set. A `settings.<key>` property is the exception: it
+takes precedence over the builder's methods, as anything `setting()` sets does, so change one with `setting()` and its
+key. The starter decides whether to start the agent once the customizers have run, so a customizer can give it its
+proxy, as `fromEnvironment()` does.
+
+Since 4.8.0, a customizer can also add an `onFailure` handler, such as
+`builder.onFailure((reason, e) -> alerts.send(reason))`. It's told why an agent that isn't `required` couldn't start,
+as the log gives it, so the app can report it somewhere else too. That includes a property the builder can't take,
+such as a `stop-timeout` of zero, and a customizer that throws. The starter runs every customizer whatever failed, so
+each one's handler is added before they're told.
 
 ```java
 --8<-- "spring-boot-starter/src/test/java/website/AgentCustomizations.java:starter-customizer"
 ```
 
-The agent is the `PrometheusProxyAgent` bean, whose `agent()` gives the running agent's
-[`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo), or nothing while it's off. An app's own
-`PrometheusProxyAgent` bean takes the place of the starter's, and has the health component; an app with more than one
-has none, since it couldn't choose between them.
+The agent is the `PrometheusProxyAgent` bean. Its `agent()` gives the running agent's
+[`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo), or nothing while it's off. An app's own `PrometheusProxyAgent`
+bean takes the place of the starter's, and has the health component. An app with more than one has no health
+component, since it couldn't choose between them.
 
 ## Spring Boot's Versions of the Agent's Libraries
 
 Spring Boot's dependency management sets the versions of the libraries it knows, some of the agent's among them, and
-some of those run older than the agent's own. The agent runs with Spring Boot 4.2's, and with 4.0's and 4.1's once the
+some of those are older than the agent's own. The agent runs with Spring Boot 4.2's, and with 4.0's and 4.1's once the
 two [above](#adding-the-dependency) are set. The starter's tests run it at 4.2's, and at 4.0's last release's with those
-two set, and the [Spring Boot Demo](spring-boot-demo.md#spring-boots-versions-of-the-agents-libraries) runs it at
-4.2's, whose `./demo.sh versions` shows which are older. Were a Spring Boot release to break it, the app's pom sets that
-library to the agent's version with the property Spring Boot names it by, such as `kotlin-coroutines.version`,
-`prometheus-client.version`, `grpc-java.version`, or `netty.version`, which Spring Boot's
-[Version Properties](https://docs.spring.io/spring-boot/appendix/dependency-versions/properties.html) lists for every
-library it manages. netty-tcnative has none, since Netty's BOM sets it: pin `netty-tcnative-classes` and
+two set. The [Spring Boot Demo](spring-boot-demo.md#spring-boots-versions-of-the-agents-libraries) runs it at 4.2's,
+and its `./demo.sh versions` shows which are older.
+
+Were a Spring Boot release to break the agent, set that library to the agent's version in the app's pom. Use the
+property Spring Boot names it by, such as `kotlin-coroutines.version`, `prometheus-client.version`,
+`grpc-java.version`, or `netty.version`; Spring Boot's
+[Version Properties](https://docs.spring.io/spring-boot/appendix/dependency-versions/properties.html) lists one for
+every library it manages. netty-tcnative has none, since Netty's BOM sets it: pin `netty-tcnative-classes` and
 `netty-tcnative-boringssl-static`, with each native's classifier, in the pom's own `dependencyManagement`.
 
 ## Without the Starter
 
-[In Spring Boot](embedded-agent.md#in-spring-boot) on the Embedded Agent page shows what the starter does in a few beans
-of the app's own, for an app that wants to wire the agent itself.
+An app can wire the agent itself, with the builder from [Configuring in Code](embedded-agent.md#configuring-in-code)
+and a few beans of its own. Each of these does part of what the starter does:
+
+- **Start and stop it from a `SmartLifecycle` bean** in the last phase, the default. The agent then starts once the web
+  server is serving, so its first scrape finds the app's metrics. It stops first on shutdown, before the web server
+  drains: the agent disconnects, the proxy drops its paths, and no scrape reaches a server that's going away.
+- **Read the app's metrics in-process,** with `source` and the app's `PrometheusRegistry` bean
+  ([Metrics Served In-Process](embedded-agent.md#metrics-served-in-process)). `/actuator/prometheus` then needn't be
+  exposed at all.
+- **Or scrape Actuator's endpoint.** With `micrometer-registry-prometheus` on the classpath, add `prometheus` to
+  `management.endpoints.web.exposure.include`, which exposes only `health` by default. Actuator then serves the metrics
+  at `/actuator/prometheus`: give `scrapeSelf` `"actuator/prometheus"` as its `metricsPath`, with the credentials the
+  app's Spring Security asks for.
+- **Hold the settings in a `@ConfigurationProperties` record,** with `application.yml` reading each from the
+  environment, as `${PROMETHEUS_AGENT_TOKEN:}` does. Give it a `toString` that leaves the secrets out, so the app can
+  log it.
+- **Set the library versions** the agent needs on Spring Boot 4.0 or 4.1, as [above](#adding-the-dependency), and
+  read [Spring Boot's Versions of the Agent's Libraries](#spring-boots-versions-of-the-agents-libraries).
+- **Report the agent in `/actuator/health`** with a health indicator, from `EmbeddedAgentInfo.isConnected` and
+  `proxyEndpoint`. Report UP while it's connected, and UNKNOWN, not DOWN, while it's off or reconnecting, so a lost
+  proxy leaves the app's health UP.
+- **Configure its logging** in the app's, as [Logging](embedded-debugging.md#logging) describes.

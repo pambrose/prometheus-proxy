@@ -1,8 +1,31 @@
 # Embed
 
-For developers whose app runs on the JVM: the agent can run inside the app instead of as a process of its own, and can
-read the app's metrics registry in-process, so the app needs no `/metrics` endpoint and no port for the agent to
-scrape. Set it up in code, or let the Ktor plugin or the Spring Boot starter start it with the app.
+For developers whose app runs on the JVM: the agent can run inside the app instead of as a process of its own. It reads
+the app's metrics registry in-process, so the app needs no `/metrics` endpoint and no port for the agent to scrape. Set
+it up in code, or let the Ktor plugin or the Spring Boot starter start it with the app.
+
+## You Need a Proxy
+
+The agent connects out to a proxy, and Prometheus scrapes the proxy, so start a proxy first. Each guide below tells the
+agent where it is with a `proxy` setting, which its examples read from `PROMETHEUS_PROXY`.
+
+<div class="pp-ways" markdown>
+
+- [Start a proxy on your machine](../getting-started.md#start-the-proxy)
+
+    The Quick Start's step 2, with a JAR, Homebrew, or Docker. It takes agents on port 50051 and Prometheus's scrapes
+    on 8080, so an app on the same machine sets `PROMETHEUS_PROXY` to `localhost:50051`.
+
+- [Run a proxy in a container](../docker.md#production-setup)
+
+    The proxy's Docker image, with TLS and an agent token, which the agent then needs too.
+
+- [Run a proxy for an app on a cloud platform](../cloud-platforms.md#where-to-run-the-proxy)
+
+    A proxy beside Prometheus on AWS, GCP, Azure, DigitalOcean, or Railway, for an app on ECS, Cloud Run, or Azure
+    Container Apps.
+
+</div>
 
 ## Guides
 

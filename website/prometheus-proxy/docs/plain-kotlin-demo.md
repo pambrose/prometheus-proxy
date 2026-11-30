@@ -52,7 +52,9 @@ graph TB
   end
 
   %% The ovens' zone sits inside the firewall's, beside the Redis queue and the counter. Its title takes two lines, as
-  %% the firewall's zone doesn't grow to fit an inner zone's title, and one line ran the ovens' zone past its edge.
+  %% the firewall's zone doesn't grow to fit an inner zone's title, and one line ran the ovens' zone past its edge. The
+  %% firewall class draws the firewall's zone's edge in the accent, and product the proxy's and the agent's boxes, as
+  %% on the home page (javascripts/diagrams.js).
   subgraph inside ["<br>Inside Firewall"]
     subgraph ovens ["<br>ovens, 1 to 5,<br>one container and JVM each"]
       Agent
@@ -61,6 +63,8 @@ graph TB
     Redis
     Counter
   end
+  class inside firewall
+  class Proxy,Agent product
 ```
 
 ## Running It
@@ -304,7 +308,7 @@ log, and stop it, and each oven bakes:
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
 | `make open` | Opens the proxy's screens page, which holds its dashboard, Grafana, Prometheus, and the ovens' agents' dashboards, in the browser |  |
 
-## Going Further
+## Next Steps { #going-further }
 
 - The demo's [README](https://github.com/pambrose/prometheus-proxy/tree/master/demos/plain-kotlin) has its guided tour
   and lists the files that set it up. The oven's code is in `demos/plain-kotlin/app`.

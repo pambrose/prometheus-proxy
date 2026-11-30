@@ -370,6 +370,13 @@ the agent's own gRPC connection, so an agent behind a firewall needs no port ope
   Environment, and Helm, with Gradle before Maven, so picking one carries across the site.
 - **Every section of the navigation opens an overview page,** the Demos section lists all seven demos, and the dashboard
   pages are grouped under Operate.
+- **Onboarding a team works however you run the proxy.** Its steps have JAR, Homebrew, Docker, and Helm tabs, each with
+  its own restart, checks, and rollback, and your Quick Start choice carries to them.
+- **The upgrade commands paste cleanly,** and none stops the proxy before the new release has downloaded.
+- **The pages for embedding the agent say where to get a proxy,** with a row for running one locally, in a container, or
+  for an app on a cloud platform.
+- **The proxy's service discovery is called Prometheus Service Discovery,** so it isn't confused with the agent's
+  dynamic target discovery.
 
 ## 4.7.0
 

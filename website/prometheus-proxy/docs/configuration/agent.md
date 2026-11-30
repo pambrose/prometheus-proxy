@@ -82,6 +82,10 @@ Each path config entry has these fields:
 
 ## Dynamic Target Discovery
 
+Dynamic target discovery is the agent's side of discovery: the *agent* picks up changes to the targets it scrapes,
+behind the firewall. The proxy's side is [Prometheus Service Discovery](../service-discovery.md), an endpoint where
+*Prometheus* finds the paths the agents register.
+
 By default `pathConfigs` is read once at startup, so adding or removing a target means editing the
 config and restarting the agent. Enable dynamic discovery to have the agent reconcile its registered
 paths against a **watched file** at runtime, with no restart, while paths that didn't change keep scraping:
@@ -143,10 +147,6 @@ defaults, the single-segment `path` rule, HOCON substitutions, and how an empty 
     `discovery.file.path` points at a list, so, like `pathConfigs`, it has no command-line option or
     environment variable. The scalar `enabled`, `file.path`, and `reconcileIntervalSecs` can also be set
     with `-D` overrides.
-
-Dynamic target discovery is distinct from [Prometheus service discovery](../service-discovery.md),
-which exposes an endpoint so *Prometheus* can find proxied targets; discovery instead lets the *agent*
-pick up target changes behind the firewall without a restart.
 
 On the proxy's [dashboard](../web-dashboard.md#the-paths-layout), each path is tagged `cfg` (static)
 or `disc` (discovered), so when a target is unexpectedly present or absent you can tell at a glance

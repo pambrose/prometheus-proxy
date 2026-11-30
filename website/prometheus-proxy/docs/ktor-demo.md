@@ -38,6 +38,8 @@ graph TB
     Proxy
   end
 
+  %% The firewall class draws this zone's edge, the firewall, in the accent, and product the proxy's and the agent's
+  %% boxes, as on the home page (javascripts/diagrams.js).
   subgraph platform ["<br>Inside Firewall<br>The app's platform"]
     LB
     Agent
@@ -45,6 +47,8 @@ graph TB
   end
 
   linkStyle 2 marker-end:none
+  class platform firewall
+  class Proxy,Agent product
 ```
 
 ## Running It
@@ -358,7 +362,7 @@ no shell to write a variable to a file, takes its certificate and key as base64 
 
 `calm`, `fix-machine`, `rollback`, and `proxy-start` undo every scenario. For a clean slate, `make down && make up`.
 
-## Going Further
+## Next Steps { #going-further }
 
 - The demo's [README](https://github.com/pambrose/prometheus-proxy/tree/master/demos/ktor) has these scenarios as a
   guided tour, explaining how each one works, and lists the files that set the demo up. The coffee shop's code is in

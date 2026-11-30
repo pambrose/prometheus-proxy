@@ -13,9 +13,10 @@ hide:
 Prometheus Proxy lets Prometheus scrape metrics endpoints behind a firewall.
 { .pp-lede .pp-home }
 
-[Prometheus](https://prometheus.io) uses a pull model for collecting metrics. This is problematic when a firewall
-separates the Prometheus server from its metrics endpoints. **Prometheus Proxy** solves this by using a persistent
-gRPC connection initiated from inside the firewall, preserving Prometheus's native pull-based architecture.
+[Prometheus](https://prometheus.io) pulls metrics, so it has to reach every endpoint it scrapes. Prometheus Proxy
+starts the connection from inside the firewall instead. An agent there connects out to a proxy beside Prometheus and
+holds that gRPC connection open. Prometheus scrapes the proxy, which sends each scrape down the connection for the
+agent to fetch.
 
 ## How It Works
 
@@ -76,12 +77,12 @@ Prometheus Proxy has two parts:
 
 - **The proxy** runs outside the firewall, beside Prometheus. Prometheus scrapes it over HTTP, on port 8080, and
   agents connect to it over gRPC, on port 50051.
-- **The agent** runs inside the firewall, beside your services. It connects out to the proxy, and gives each service
-  it serves a path on the proxy, such as `/app1_metrics`: Prometheus scrapes `proxy:8080/app1_metrics`, and the agent
-  fetches the service's metrics behind it.
+- **The agent** runs inside the firewall, beside your services, and connects out to the proxy. It gives each service
+  a path on the proxy, such as `/app1_metrics`. When Prometheus scrapes `proxy:8080/app1_metrics`, the agent fetches
+  that service's metrics.
 
-When a scrape fails, the proxy's [dashboard](web-dashboard.md) shows why on one page: each path beside the agent that
-serves it, its target URL, and how its recent scrapes went.
+When a scrape fails, the proxy's [dashboard](web-dashboard.md) shows why on one page. It lists each path beside the
+agent that serves it, its target URL, and how its recent scrapes went.
 
 <figure class="pp-shot-excerpt" markdown="span">
   ![Four rows of the proxy's Paths view, each a path with its last scrape's status and its history: catalog_metrics and orders_metrics scraped with a 200 and 100% of their recent scrapes, inventory_metrics' last scrape a 408 and 76%, and payments_metrics' a 500 and 72%](images/demo/outage-rows.webp#only-dark){ loading=lazy }
@@ -99,7 +100,7 @@ serves it, its target URL, and how its recent scrapes went.
   the same way.
 - **One proxy for every team.** One proxy serves many agents, each with many paths.
   [Per-agent identities](security/index.md#per-agent-identities-and-path-authorization) limit each team to its own
-  paths, with optional TLS and mutual auth, and a [live dashboard](web-dashboard.md) shows whose agent serves what.
+  paths, with optional TLS and mutual auth. A [live dashboard](web-dashboard.md) shows whose agent serves what.
 - **Targets change without restarts.** Agents reread a
   [watched file](configuration/agent.md#dynamic-target-discovery), so a generated target list for a changing fleet
   takes effect at runtime.
@@ -107,8 +108,8 @@ serves it, its target URL, and how its recent scrapes went.
   they cross it. They also [fail over](production.md#high-availability) across an ordered list of proxies, and go back
   to a recovered primary when they next reconnect.
 - **Inside your app, if you want.** The agent can [run inside a JVM app](embedded-agent.md), by hand or through the
-  [Ktor plugin](ktor-plugin.md) or the [Spring Boot starter](spring-boot-starter.md), with its settings in code, so an
-  app on a [cloud platform](cloud-platforms.md) needs no secret files.
+  [Ktor plugin](ktor-plugin.md) or the [Spring Boot starter](spring-boot-starter.md). Its settings are then in code, so
+  an app on a [cloud platform](cloud-platforms.md) needs no secret files.
 
 ## Next Steps
 
@@ -132,7 +133,7 @@ serves it, its target URL, and how its recent scrapes went.
 
 - [Fix a failing scrape](troubleshooting.md)
 
-    When Prometheus gets a 404, 408, or 503 from the proxy, or an agent won't connect or register, start from the
-    symptom and find what to check.
+    Find what to check from what you see: a 404, 408, or 503 from the proxy, or an agent that won't connect or
+    register.
 
 </div>

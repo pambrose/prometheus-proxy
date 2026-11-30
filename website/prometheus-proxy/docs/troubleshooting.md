@@ -66,7 +66,7 @@ Settings that fail startup since 4.5.0:
 
 - `proxy.http.idleTimeoutSecs` of `0`, or a negative value other than `-1`. `0` never turned the timeout off; `-1`
   gives the default, 45 seconds ([Proxy Configuration](configuration/proxy.md)).
-- A service discovery `targetPrefix` with a query or fragment ([Service Discovery](service-discovery.md)).
+- A service discovery `targetPrefix` with a query or fragment ([Prometheus Service Discovery](service-discovery.md)).
 - A `proxy.auth` identity named `legacy-agent-token`, the name the legacy shared token has
   ([Security](security/index.md)).
 - An agent `pathConfigs` path with whitespace, a control character, `?`, or `#`, which no scrape can reach.
@@ -77,7 +77,7 @@ Settings that fail startup since 4.5.0:
 - Since 4.8.0, a `proxy.auth` path pattern with a `/` after its leading one, such as `team_a/*`, which no path can
   match ([Security](security/index.md#per-agent-identities-and-path-authorization)), and, with service discovery on, a
   `proxy.service.discovery.path` of whitespace, `/` alone, or more than one leading slash
-  ([Service Discovery](service-discovery.md)).
+  ([Prometheus Service Discovery](service-discovery.md)).
 - Since 4.8.0, an agent proxy endpoint with no host, such as `:50051` or `[]`, or with anything but `:port` after a
   bracketed IPv6 address, such as `[::1]50051`, and a TLS certificate, key, or trust collection file the proxy or
   agent can't read, which ended in a stack trace before.
@@ -87,7 +87,7 @@ Settings that fail startup since 4.5.0:
   digit, or is longer than 64 characters, two names with the same id, a name whose id is `proxy` or `all`, a `url`
   that's empty, as an unset variable leaves it, that isn't an absolute `http` or `https` URL, or that carries a
   username or password, or a `start` that doesn't begin with `/` or `?`; more than 32 screens; and, with screens
-  listed, a `proxy.dashboard.path` of `/screens` ([The Screens Page](screens-page.md#screens)).
+  listed, a `proxy.dashboard.path` of `/screens` ([Screens Page](screens-page.md#screens)).
 
 ## Agent Can't Connect to the Proxy
 
@@ -200,16 +200,17 @@ The scrape body exceeded a configured size limit.
 A scrape that hangs ends at one of two timeouts, and its status says which. Because the agent's `scrapeTimeoutSecs`
 (15s) is well below the proxy's `scrapeRequestTimeoutSecs` (90s), a slow target normally ends at the agent's, as a 408.
 
-- **`408 Request Timeout`** (`upstream_timed_out`): the agent answered in time, to report that its fetch of the
-  *target* ran out of time: the target is slow, or the agent's connection to it never completed. A 408 or 504 the
-  target answers itself passes through, with the same label. Fix the target, or raise the agent's
-  `scrapeTimeoutSecs` (default `15`), its `clientTimeoutSecs` (default `90`), or both. The agent also stops at
-  Prometheus's own `scrape_timeout`, which the proxy forwards in `X-Prometheus-Scrape-Timeout-Seconds`, so raise that
-  too. The agent passes the timeout it enforces on to the target in the same header, so exporters that size their work
-  by it, such as blackbox_exporter, finish within it.
-- **`503 Service Unavailable`** (`timed_out`): the agent never answered the proxy at all, because it's unresponsive or
-  the link to it is broken. Check the agent is still connected (`proxy_agent_map_size`), and raise
-  `proxy.internal.scrapeRequestTimeoutSecs` only if the agent legitimately needs longer than 90s.
+- <span class="pp-status pp-status--crit">408 Request Timeout</span> (`upstream_timed_out`): the agent answered in
+  time, to report that its fetch of the *target* ran out of time: the target is slow, or the agent's connection to it
+  never completed. A 408 or 504 the target answers itself passes through, with the same label. Fix the target, or
+  raise the agent's `scrapeTimeoutSecs` (default `15`), its `clientTimeoutSecs` (default `90`), or both. The agent
+  also stops at Prometheus's own `scrape_timeout`, which the proxy forwards in `X-Prometheus-Scrape-Timeout-Seconds`,
+  so raise that too. The agent passes the timeout it enforces on to the target in the same header, so exporters that
+  size their work by it, such as blackbox_exporter, finish within it.
+- <span class="pp-status pp-status--crit">503 Service Unavailable</span> (`timed_out`): the agent never answered the
+  proxy at all, because it's unresponsive or the link to it is broken. Check the agent is still connected
+  (`proxy_agent_map_size`), and raise `proxy.internal.scrapeRequestTimeoutSecs` only if the agent legitimately needs
+  longer than 90s.
 - Either can mean the agent is saturated: raise `agent.http.maxConcurrentClients` (default `1`) so scrapes run in
   parallel, and watch `agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`. See
   [Performance Tuning](advanced.md#performance-tuning).
@@ -249,7 +250,7 @@ own side of the same conflict, so its log shows whether it is still retrying.
 Another agent registered the same paths without consolidated mode and took them over: the later registration
 serves a path, and the agent it displaced stays connected without it. The proxy logs it at INFO:
 
-```
+``` { .text .pp-output title="The proxy's log" }
 agentId 1 keeps its connection without paths after agentId 2, of another launch, took over /orders_metrics; ...
 ```
 
