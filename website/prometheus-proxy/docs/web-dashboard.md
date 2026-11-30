@@ -537,7 +537,7 @@ opened while the page is already open in another tab goes to that tab, and the n
 browser won't let it, says where the link went.
 
 Every screen has to allow framing, and the page can't tell a screen that refused it from a blank one, so it looks
-empty; use **Open in a tab** for such a screen. Agents' dashboards allow it from 4.7.1 unless their
+empty; use **Open in a tab** for such a screen. Agents' dashboards allow it from 4.8.0 unless their
 `agent.dashboard.framingEnabled` is `false`, and Prometheus always does. Grafana refuses it until `allow_embedding` is
 on, `GF_SECURITY_ALLOW_EMBEDDING=true` in its environment.
 

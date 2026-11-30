@@ -72,7 +72,7 @@ and keeps the app running if it can't:
   into the scrape URL, whatever their characters; the agent sends them as Basic Auth and leaves them out of its logs.
   An app with a metrics registry needn't serve it at all: the agent reads it
   [in-process](#metrics-served-in-process).
-- **`stopTimeout`, since 4.7.1, caps how long the agent's stop holds up the app's shutdown,** inside the window the
+- **`stopTimeout`, since 4.8.0, caps how long the agent's stop holds up the app's shutdown,** inside the window the
   platform gives the app after `SIGTERM`; once it's up, `shutdown()` returns, and the agent goes on stopping on its own
   ([`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo)).
 - **The settings fall back to the built-in defaults,** as a config file's do, and a setting the agent can't use throws
@@ -216,7 +216,7 @@ the agent's own, which the [Ktor Demo](ktor-demo.md), the [Spring Boot Demo](spr
   [Spring Boot Starter](spring-boot-starter.md) do.
 - **A start that fails,** for a setting the agent rejects or for anything else, such as its admin port being in use or
   its start taking over 30 seconds, is logged at ERROR, `The Prometheus agent could not start, so it stays off:` and
-  why, which holds no token, password, or PEM, and it returns `null`, so the app runs on. Since 4.7.1, to report the
+  why, which holds no token, password, or PEM, and it returns `null`, so the app runs on. Since 4.8.0, to report the
   failure elsewhere, as to a chat channel, add a handler with the builder's `onFailure`, which is given why, as the log
   line has it, and what was thrown. Each handler added runs, in turn, and one that throws is logged, without failing the
   start, so a [Ktor](ktor-plugin.md) `agent { }` block or a [Spring Boot](spring-boot-starter.md) customizer can add one

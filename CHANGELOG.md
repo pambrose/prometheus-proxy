@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 ---
 
-## [4.7.1]
+## [4.8.0]
 
 ### New Features
 
@@ -448,7 +448,7 @@ All notable changes to this project are documented in this file.
   Cloud Run's 10 seconds, and point to `onFailure` for reporting a failed start. The example the Embedded Agent and
   Cloud Platforms pages open with, and the Spring Boot Starter page's YAML, set a stop timeout, and its customizer
   example adds an `onFailure` handler. The Embedded Agent page's Every Setting, Every Way table gives `stopTimeout`'s
-  names, and the Upgrading an Embedded Agent page has an Upgrading from 4.7.0 section, with each 4.7.1 change an
+  names, and the Upgrading an Embedded Agent page has an Upgrading from 4.7.0 section, with each 4.8.0 change an
   embedding app sees and what to do about it
 
 - The web dashboard page has a Screens Page section, and its Exposure, Login, and Behind a Reverse Proxy sections
@@ -457,35 +457,35 @@ All notable changes to this project are documented in this file.
 - The basics demo lists Prometheus and Grafana as its screens, and shows each agent's dashboard through the proxy
   (`agentScreens`), its agents' listed screens left commented out in `config/proxy.conf`; its tour, README, and page
   link into `/screens`, which `make open` opens, part 9 reading agent-east's own dashboard while the proxy is down; its
-  Grafana allows embedding, and `make up` builds the proxy and agent from the checkout until 4.7.1 is on Docker Hub
+  Grafana allows embedding, and `make up` builds the proxy and agent from the checkout until 4.8.0 is on Docker Hub
 - The network demo's standby proxy lists its screens, each agent's own dashboard among them, since part 4 stops the
   primary, and both proxies show the agents connected to them through the proxy, so an agent that fails over gets a
   second tab on the standby's page; its tour, scenarios, README, and page link into the standby's `/screens`, which
-  `make open` opens; its Grafana allows embedding, and `make up` builds from the checkout until 4.7.1 is on Docker Hub
+  `make open` opens; its Grafana allows embedding, and `make up` builds from the checkout until 4.8.0 is on Docker Hub
 - The Ktor demo's proxy lists its screens, the coffee shop's status page and the agent's `/debug` among them, and shows
   each version's agent dashboard through the proxy, which its links name `#coffee-shop-1-0` and `#coffee-shop-1-1`; its
   tour, scenarios, README, and page link into `/screens`, which `make open` opens, but for part 6, which stops the
   proxy and gives each screen's own address; its Grafana allows embedding, and `make up` builds from the checkout until
-  4.7.1 is on Docker Hub
+  4.8.0 is on Docker Hub
 - The nginx demo's proxy lists its screens, the proxy's own dashboard through nginx among them, and shows
   agent-current's dashboard through the proxy, over the agent's connection through nginx; its tour, scenarios, README,
   and page link into `/screens`, which `make open` opens, and count agent-current's six streams; `make up` builds from
-  the checkout until 4.7.1 is on Docker Hub
+  the checkout until 4.8.0 is on Docker Hub
 - The plain Kotlin demo's proxy lists Grafana and Prometheus as its screens, and shows each oven's agent's dashboard
   through the proxy, though an oven serves no HTTP; its tour, scenarios, README, and page link into `/screens`, which
   `make open` opens; its Grafana allows embedding, a new `make screenshots` takes the
-  page's shot for the website, and `make up` builds from the checkout until 4.7.1 is on Docker Hub
+  page's shot for the website, and `make up` builds from the checkout until 4.8.0 is on Docker Hub
 - The Spring Boot demo's proxy lists the roastery's status page and Prometheus as its screens, and shows the agent's
   dashboard through the proxy, which its links name `#roastery-1-0`; its tour, scenarios, README, and page link into
   `/screens`, which `make open` opens, but while part 4 has the proxy stopped, when they give the agent dashboard's own
   address; a new `make screenshots` takes the page's shot for
-  the website, and `make up` builds from the checkout until 4.7.1 is on Docker Hub. Its README's Quick Start no longer
+  the website, and `make up` builds from the checkout until 4.8.0 is on Docker Hub. Its README's Quick Start no longer
   says twice what `make up` runs, the second time without that
 - The Kubernetes demo's proxy lists Prometheus's targets as its screen, whose address `demo.sh` gives it through the
   proxy chart's `env`, and shows the agent's dashboard through the proxy, named for its pod, so it needs no
   port-forward, which `./demo.sh agent-dashboard` still gives the agent's own port; its tour, scenarios, README, and
   page link into `/screens`, which `make open` opens; `make screenshots` adds a shot of the
-  page, and `make up` builds from the checkout until 4.7.1 is on Docker Hub
+  page, and `make up` builds from the checkout until 4.8.0 is on Docker Hub
 - `examples/simple.conf` and the basics, network, and Kubernetes demos' agents serve their own metrics through the
   proxy with `agent.metrics.proxyPath`, in-process, where each scraped its own port, `localhost:8083`, as a path; all
   but the Kubernetes demo's, whose chart opens the port for its Service, leave the metrics port off

@@ -29,7 +29,7 @@ PROXY_IMAGE=prometheus-proxy-demo/proxy:local
 AGENT_IMAGE=prometheus-proxy-demo/agent:local
 RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # The newest release that lacks something the demo shows (the proxy's screens page, an agent dashboard that lets the
-# page frame it, and agent screens, which 4.7.1 brings). up runs the release the docs give (make site-version) once it's
+# page frame it, and agent screens, which 4.8.0 brings). up runs the release the docs give (make site-version) once it's
 # later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this checkout, as
 # up-local does, so nothing here changes with a release. When the demo comes to use something no release has yet, set
 # this to the latest release on Docker Hub.

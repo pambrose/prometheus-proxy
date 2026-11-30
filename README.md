@@ -72,7 +72,7 @@ from the checkout) starts every demo, one after another, and `make demos-down` s
 of memory and CPU.
 
 ```bash
-git clone -c advice.detachedHead=false --depth 1 --branch 4.7.1 https://github.com/pambrose/prometheus-proxy.git
+git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/basics
 make up      # pulls the images, starts everything, and prints the screens page's URL
 make tour    # the guided tour
@@ -92,7 +92,7 @@ scenarios.
 
 ## ✨ New Features
 
-Version 4.7.1 adds:
+Version 4.8.0 adds:
 
 - **Failure alerts** - for apps that embed the agent, the builder's `onFailure` handler, added in a Ktor `agent { }`
   block or a Spring Boot customizer too, is told why the agent couldn't start, to send it wherever someone will see
@@ -104,6 +104,9 @@ Version 4.7.1 adds:
   in `proxy.dashboard.screens`, and the proxy serves
   [one page that holds them all](https://prometheus-proxy.com/web-dashboard/#screens), `/screens` on its dashboard's
   port, in One, Split, or All layouts
+- **Agent screens** - with `proxy.dashboard.agentScreens = true`, the screens page gets a tab for each connected agent,
+  showing [the agent's dashboard through the proxy](https://prometheus-proxy.com/web-dashboard/#agent-screens), over
+  its gRPC connection, so the agent opens no port for it; an agent opts out with `agent.dashboard.showOnProxy = false`
 - **Framing again** - any page, such as a portal, can show the proxy's and the agents' dashboards in a frame;
   `framingEnabled = false` refuses framing, as every dashboard did in 4.7.0
 
@@ -186,12 +189,12 @@ proxy) and register the paths for which they will provide data. One proxy can wo
    ```bash
    java -jar prometheus-agent.jar \
      -Dagent.proxy.hostname=mymachine.local \
-     --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.7.1/examples/myapps.conf
+     --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/myapps.conf
 
    # or use --proxy option
    java -jar prometheus-agent.jar \
      --proxy mymachine.local \
-     --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.7.1/examples/myapps.conf
+     --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/myapps.conf
    ```
 
 4. Configure Prometheus to scrape from the proxy at `http://mymachine.local:8080`
@@ -213,7 +216,7 @@ proxy) and register the paths for which they will provide data. One proxy can wo
 
    # On the agent's machine
    nohup java -jar prometheus-agent.jar --proxy mymachine.local \
-     --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.7.1/examples/myapps.conf > agent.log 2>&1 &
+     --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/myapps.conf > agent.log 2>&1 &
    echo $! > agent.pid
 
    # Later, to follow a log or stop a process
@@ -236,7 +239,7 @@ prometheus-proxy
 # On the agent's machine, inside the firewall
 brew install pambrose/tap/prometheus-agent
 prometheus-agent --proxy mymachine.local \
-  --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.7.1/examples/myapps.conf
+  --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/myapps.conf
 ```
 
 To keep either one running in the background, edit its config in `$(brew --prefix)/etc/` and start it with
@@ -283,13 +286,13 @@ docker network create prometheus-proxy-net
 docker run --rm --name prometheus-proxy --network prometheus-proxy-net \
   -p 127.0.0.1:8080:8080 \
   --env METRICS_ENABLED=true \
-  pambrose/prometheus-proxy:4.7.1
+  pambrose/prometheus-proxy:4.8.0
 
 # Start agent, in another terminal
 docker run --rm --network prometheus-proxy-net \
   --env PROXY_HOSTNAME=prometheus-proxy \
-  --env AGENT_CONFIG='https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.7.1/examples/simple.conf' \
-  pambrose/prometheus-agent:4.7.1
+  --env AGENT_CONFIG='https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/simple.conf' \
+  pambrose/prometheus-agent:4.8.0
 
 # Scrape the proxy's and the agent's own metrics through the proxy
 curl http://localhost:8080/proxy_metrics
@@ -310,7 +313,7 @@ too (Docker doesn't allow `--rm` with `--restart`):
 
 ```bash
 docker run --detach --name prometheus-proxy --restart unless-stopped --network prometheus-proxy-net \
-  -p 127.0.0.1:8080:8080 --env METRICS_ENABLED=true pambrose/prometheus-proxy:4.7.1
+  -p 127.0.0.1:8080:8080 --env METRICS_ENABLED=true pambrose/prometheus-proxy:4.8.0
 
 docker logs --follow prometheus-proxy   # follow its log
 docker stop prometheus-proxy            # stop it, and no longer restart it
@@ -324,7 +327,7 @@ docker rm prometheus-proxy              # remove the stopped container
 ### Agent Configuration
 
 If the prometheus-proxy were running on a machine named *mymachine.local* and the `agent.pathConfigs` value in the
-[myapps.conf](https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.7.1/examples/myapps.conf) config file had
+[myapps.conf](https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/myapps.conf) config file had
 the contents:
 
 ```hocon
@@ -412,8 +415,8 @@ scrape_configs:
 The docker images support multiple architectures (amd64, arm64, s390x, ppc64le):
 
 ```bash
-docker pull pambrose/prometheus-proxy:4.7.1
-docker pull pambrose/prometheus-agent:4.7.1
+docker pull pambrose/prometheus-proxy:4.8.0
+docker pull pambrose/prometheus-agent:4.8.0
 ```
 
 ### Production Docker Setup
@@ -434,7 +437,7 @@ docker run --detach --name prometheus-proxy --restart unless-stopped \
         -p 127.0.0.1:8082:8082 -p 127.0.0.1:8092:8092 -p 127.0.0.1:8080:8080 \
         --env ADMIN_ENABLED=true \
         --env METRICS_ENABLED=true \
-        pambrose/prometheus-proxy:4.7.1
+        pambrose/prometheus-proxy:4.8.0
 ```
 
 Start an agent container with:
@@ -445,15 +448,15 @@ docker run --detach --name prometheus-agent --restart unless-stopped \
         --network prometheus-proxy-net \
         -p 127.0.0.1:8093:8093 \
         --env PROXY_HOSTNAME=prometheus-proxy \
-        --env AGENT_CONFIG='https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.7.1/examples/simple.conf' \
-        pambrose/prometheus-agent:4.7.1
+        --env AGENT_CONFIG='https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/simple.conf' \
+        pambrose/prometheus-agent:4.8.0
 ```
 
 Or use Docker Compose: [`etc/compose/proxy.yml`](etc/compose/proxy.yml) runs a proxy, an agent, and a Prometheus server
 that scrapes through them (`docker compose -f etc/compose/proxy.yml up`), the agent serving its own metrics at
 `/agent_metrics` in-process, with no port.
 
-Using the config file [simple.conf](https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.7.1/examples/simple.conf),
+Using the config file [simple.conf](https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/simple.conf),
 the proxy and the agent metrics would be available from the proxy's scrape port on *localhost* at:
 
 * http://localhost:8080/proxy_metrics
@@ -475,7 +478,7 @@ docker run --rm -p 127.0.0.1:8083:8083 -p 127.0.0.1:8093:8093 \
     --env PROXY_HOSTNAME=prometheus-proxy \
     --env ADMIN_ENABLED=true \
     --env METRICS_ENABLED=true \
-    pambrose/prometheus-agent:4.7.1
+    pambrose/prometheus-agent:4.8.0
 ```
 
 **Note:** The `WORKDIR` of the proxy and agent images is `/app`, so make sure to use `/app` as the base directory in the
@@ -989,7 +992,7 @@ docker run --rm -p 127.0.0.1:8082:8082 -p 127.0.0.1:8092:8092 -p 50440:50440 -p 
     --env PROXY_CONFIG=tls-no-mutual-auth.conf \
     --env ADMIN_ENABLED=true \
     --env METRICS_ENABLED=true \
-    pambrose/prometheus-proxy:4.7.1
+    pambrose/prometheus-proxy:4.8.0
 
 docker run --rm \
     --mount type=bind,source="$(pwd)"/testing/certs,target=/app/testing/certs \
@@ -997,7 +1000,7 @@ docker run --rm \
     --env AGENT_CONFIG=tls-no-mutual-auth.conf \
     --env PROXY_HOSTNAME=mymachine.local:50440 \
     --name docker-agent \
-    pambrose/prometheus-agent:4.7.1
+    pambrose/prometheus-agent:4.8.0
 ```
 
 **Note:** The `WORKDIR` of the proxy and agent images is `/app`, so make sure to use `/app` as the base directory in the
@@ -1229,7 +1232,7 @@ repositories {
 }
 
 dependencies {
-  implementation("com.pambrose:prometheus-proxy:4.7.1")
+  implementation("com.pambrose:prometheus-proxy:4.8.0")
 }
 ```
 

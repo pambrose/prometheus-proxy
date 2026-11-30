@@ -40,10 +40,10 @@ and choosing one opens the same tab in every step.
 === "JAR"
 
     Needs Java 17 or newer. Download the proxy's and the agent's JARs from the
-    [4.7.1 release](https://github.com/pambrose/prometheus-proxy/releases/tag/4.7.1):
+    [4.8.0 release](https://github.com/pambrose/prometheus-proxy/releases/tag/4.8.0):
 
     ```bash
-    BASE=https://github.com/pambrose/prometheus-proxy/releases/download/4.7.1
+    BASE=https://github.com/pambrose/prometheus-proxy/releases/download/4.8.0
     curl -fLO "$BASE/prometheus-proxy.jar"
     curl -fLO "$BASE/prometheus-agent.jar"
     ```
@@ -70,8 +70,8 @@ and choosing one opens the same tab in every step.
     Multi-platform images (amd64, arm64, s390x, ppc64le) are on Docker Hub:
 
     ```bash
-    docker pull pambrose/prometheus-proxy:4.7.1
-    docker pull pambrose/prometheus-agent:4.7.1
+    docker pull pambrose/prometheus-proxy:4.8.0
+    docker pull pambrose/prometheus-agent:4.8.0
     ```
 
 === "Helm"
@@ -81,7 +81,7 @@ and choosing one opens the same tab in every step.
     Docker Hub images; clone the repository at the release whose images they run to use them:
 
     ```bash
-    git clone -c advice.detachedHead=false --depth 1 --branch 4.7.1 \
+    git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 \
       https://github.com/pambrose/prometheus-proxy.git
     cd prometheus-proxy
     ```
@@ -152,7 +152,7 @@ is open to one you don't.
 
     ```bash
     docker run --rm -p 8080:8080 -p 50051:50051 \
-      pambrose/prometheus-proxy:4.7.1
+      pambrose/prometheus-proxy:4.8.0
     ```
 
     To keep the scrape port to Prometheus, as for production, see the Docker page's
@@ -167,7 +167,7 @@ is open to one you don't.
         ```bash
         docker run --detach --name prometheus-proxy --restart unless-stopped \
           -p 8080:8080 -p 50051:50051 \
-          pambrose/prometheus-proxy:4.7.1
+          pambrose/prometheus-proxy:4.8.0
         # Check that it started:
         docker logs prometheus-proxy
         ```
@@ -359,7 +359,7 @@ Prometheus scrapes, to a `url`, the metrics endpoint the agent fetches:
       --add-host=host.docker.internal:host-gateway \
       --mount type=bind,source="$(pwd)"/agent.conf,target=/app/agent.conf \
       --env AGENT_CONFIG=agent.conf \
-      pambrose/prometheus-agent:4.7.1
+      pambrose/prometheus-agent:4.8.0
     ```
 
     ??? info "Keep it running"
@@ -373,7 +373,7 @@ Prometheus scrapes, to a `url`, the metrics endpoint the agent fetches:
           --add-host=host.docker.internal:host-gateway \
           --mount type=bind,source="$(pwd)"/agent.conf,target=/app/agent.conf \
           --env AGENT_CONFIG=agent.conf \
-          pambrose/prometheus-agent:4.7.1
+          pambrose/prometheus-agent:4.8.0
         # Check that it connected:
         docker logs prometheus-agent
         ```
