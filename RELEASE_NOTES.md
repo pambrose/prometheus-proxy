@@ -355,8 +355,8 @@ the agent's own gRPC connection, so an agent behind a firewall needs no port ope
   `/screens`. The Screens Page, Agent Dashboard, Security, Spring Boot Starter, and Ktor Plugin pages now say so, and
   how an agent opts out with `showOnProxy = false`.
 - **The Dashboard page is three pages.** Proxy Dashboard covers the four layouts, The Screens Page covers `/screens` and
-  agents shown through the proxy, and Exposing the Dashboard covers the port, reverse proxies, an HA pair, and limits.
-  Links to the old sections still land on the Proxy Dashboard page, which points to their new home.
+  agents shown through the proxy, and Exposing the Proxy Dashboard covers the port, reverse proxies, an HA pair, and
+  limits. Links to the old sections still land on the Proxy Dashboard page, which points to their new home.
 - **Onboarding a team is a page of its own**, with a check before the shared proxy's restart, what to do if it doesn't
   come back, a Helm path, and ways to confirm the team's agents are in without the dashboard.
 - **The docs read better on a phone.** Reference tables, such as the configuration pages' settings and the CLI

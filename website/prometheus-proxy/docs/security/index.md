@@ -240,7 +240,7 @@ To keep it to the people who may read every team's agents:
 - **Set the dashboard's login**, with `DASHBOARD_PASSWORD` or `proxy.dashboard.password`, before turning
   `agentScreens` on. The proxy logs a warning at startup when it's on without one.
 - **Keep the port private.** Bind it to an address only operators reach with `proxy.dashboard.host`, and put TLS in
-  front of it ([Exposing the Dashboard](../dashboard-exposure.md#exposure)).
+  front of it ([Exposing the Proxy Dashboard](../dashboard-exposure.md#exposure)).
 - **Leave `agentScreens` off** where more people can sign in than may read every agent. The **Settings** layout shows
   whether it's on, as Agent screens. `proxy.dashboard.scrapeNowEnabled = false` turns off Scrape now, the proxy's and
   the agents' through it.

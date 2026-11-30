@@ -20,7 +20,7 @@ and how recent scrapes actually went.
 
     It listens on all interfaces by default, and without a login the proxy logs a warning at startup when it does. Set
     `proxy.dashboard.host` (or `--dashboard_host`) to `127.0.0.1` to keep it on the proxy host. Before anyone else
-    reaches it, read [Exposing the Dashboard](dashboard-exposure.md).
+    reaches it, read [Exposing the Proxy Dashboard](dashboard-exposure.md).
 
 !!! tip "The agent's side"
 
@@ -495,11 +495,11 @@ stays selected. If the proxy restarts, the page reconnects and shows the new pro
 Grafana in one browser tab, has a page of its own: [The Screens Page](screens-page.md). It also covers
 [agents' dashboards shown through the proxy](screens-page.md#agent-screens).
 
-## Exposing the Dashboard { #exposure }
+## Exposing the Proxy Dashboard { #exposure }
 
 <span id="behind-a-reverse-proxy"></span><span id="client-addresses"></span><span id="why-it-is-on-its-own-port"></span>
 <span id="offline-and-airgapped-deployments"></span><span id="running-an-ha-pair"></span><span id="cost"></span>
-<span id="limits"></span>[Exposing the Dashboard](dashboard-exposure.md) covers who can reach the dashboard and what
-it guards against on its own, putting it [behind a reverse proxy](dashboard-exposure.md#behind-a-reverse-proxy), its
-ports, [running it on an HA pair](dashboard-exposure.md#running-an-ha-pair), what it costs, and its
+<span id="limits"></span>[Exposing the Proxy Dashboard](dashboard-exposure.md) covers who can reach the dashboard and
+what it guards against on its own, putting it [behind a reverse proxy](dashboard-exposure.md#behind-a-reverse-proxy),
+its ports, [running it on an HA pair](dashboard-exposure.md#running-an-ha-pair), what it costs, and its
 [limits](dashboard-exposure.md#limits).

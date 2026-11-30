@@ -2,7 +2,7 @@
 icon: lucide/globe-lock
 ---
 
-# Exposing the Dashboard
+# Exposing the Proxy Dashboard
 
 The [dashboard](web-dashboard.md) is off by default, and once on, anyone who can reach its port can read it until you
 set a [login](web-dashboard.md#login). Read this page before anyone but the proxy host reaches it: what the dashboard

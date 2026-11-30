@@ -303,7 +303,7 @@ from, not from nginx's, so each user behind nginx has a limit on wrong logins of
 - The demo's [README](https://github.com/pambrose/prometheus-proxy/tree/master/demos/nginx) has these scenarios as
   a guided tour, explaining how each one works, and lists the files that set the demo up, nginx's configs among them.
 - [nginx Reverse Proxy](advanced.md#nginx-reverse-proxy) covers the settings this demo uses, for your own nginx.
-- [Exposing the Dashboard](dashboard-exposure.md#behind-a-reverse-proxy) covers putting the dashboard behind a
+- [Exposing the Proxy Dashboard](dashboard-exposure.md#behind-a-reverse-proxy) covers putting the dashboard behind a
   reverse proxy.
 - The other demos, in the order the [Demos](demos/index.md) page gives them:
     - [Basics Demo](basics-demo.md): the whole system on one machine, the proxy and its dashboard, three agents behind
