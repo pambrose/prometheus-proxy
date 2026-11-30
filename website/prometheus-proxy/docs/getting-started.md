@@ -234,33 +234,25 @@ Create a file called `./agent.conf`. Each entry in its `pathConfigs` serves one 
 === "JAR"
 
     ```hocon
-    agent {
-      proxy.hostname = "proxy-host.example.com"
+    --8<-- "examples/agent.conf:agent"
+    ```
 
-      pathConfigs: [
-        {
-          name: "My App metrics"
-          path: my_app_metrics
-          url: "http://localhost:9100/metrics"
-        }
-      ]
-    }
+    Or download it, ready to edit:
+
+    ```bash
+    curl -fL -o agent.conf https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/agent.conf
     ```
 
 === "Homebrew"
 
     ```hocon
-    agent {
-      proxy.hostname = "proxy-host.example.com"
+    --8<-- "examples/agent.conf:agent"
+    ```
 
-      pathConfigs: [
-        {
-          name: "My App metrics"
-          path: my_app_metrics
-          url: "http://localhost:9100/metrics"
-        }
-      ]
-    }
+    Or download it, ready to edit:
+
+    ```bash
+    curl -fL -o agent.conf https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/agent.conf
     ```
 
 === "Docker"

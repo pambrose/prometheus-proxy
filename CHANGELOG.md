@@ -667,6 +667,17 @@ All notable changes to this project are documented in this file.
 - The docs, the demo tours, and the READMEs call an agent's dashboard direct, on the agent's own port, or relayed, on a
   proxy's screens page through the agent's connection. Agent Dashboard compares the two, what each needs, whose login
   guards it, and what each shows while the agent isn't connected or is failing over, and the Glossary defines both
+- `examples/agent.conf`, the agent config the Quick Start starts from, which its JAR and Homebrew tabs show and offer
+  to download with `curl`, pinned to the release's tag; the Example Configs page shows it too
+- `examples/simple.conf` and `examples/prom-agent.conf` turn on the proxy's dashboard, on `127.0.0.1`, with relayed
+  agent dashboards, so a first run opens the screens page at `http://localhost:8094/`
+- `examples/proxy.conf`, a starting point for a production proxy: the settings Running in Production's Pre-Flight
+  Checklist asks for, its dashboard with relayed agent dashboards included, with agent identities, TLS, and service
+  discovery left to fill in, and its secrets read from the environment; the Example Configs page shows it, and the
+  checklist links it
+- `examples/cloud-proxy` turns on the proxy's dashboard, with relayed agent dashboards, behind a login from
+  `DASHBOARD_PASSWORD` in its `.env`, and publishes it on the VM's loopback only, reached with an SSH tunnel; the
+  example configs that turn on the dashboard, metrics, or admin name the port each listens on
 
 ### Dependencies
 

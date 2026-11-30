@@ -10,7 +10,8 @@ settings documented elsewhere: first as a checklist, then section by section.
 ## Pre-Flight Checklist
 
 What to have in place before the proxy and its agents carry production scrapes, grouped as the sections below
-explain them.
+explain them. [`examples/proxy.conf`](examples.md#production-proxy-proxyconf) sets the proxy's side of it, to start
+from.
 
 **Security**
 
