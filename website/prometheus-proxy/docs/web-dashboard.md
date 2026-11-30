@@ -2,7 +2,7 @@
 icon: lucide/layout-dashboard
 ---
 
-# Dashboard
+# Proxy Dashboard
 
 A dashboard for answering the question this system raises most often: **why isn't this target scraping?**
 

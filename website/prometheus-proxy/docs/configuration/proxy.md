@@ -231,7 +231,7 @@ that cannot host WebSockets, and partly so the dashboard can be firewalled witho
 `/ping` and `/healthcheck` endpoints Kubernetes probes target.
 
 It serves plain HTTP, with **no TLS**, and without a `password` it has **no authentication**, like the admin and
-metrics endpoints — treat the port as internal. See [Dashboard](../web-dashboard.md) for what it shows.
+metrics endpoints — treat the port as internal. See [Proxy Dashboard](../web-dashboard.md) for what it shows.
 
 ## Metrics
 

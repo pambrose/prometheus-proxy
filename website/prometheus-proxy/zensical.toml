@@ -61,7 +61,7 @@ nav = [
     { "Advanced Topics" = "advanced.md" },
   ]},
   { "Operate" = [
-    { "Dashboard" = "web-dashboard.md" },
+    { "Proxy Dashboard" = "web-dashboard.md" },
     { "Screens Page" = "screens-page.md" },
     { "Exposing the Dashboard" = "dashboard-exposure.md" },
     { "Agent Dashboard" = "agent-dashboard.md" },

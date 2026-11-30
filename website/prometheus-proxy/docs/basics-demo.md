@@ -394,7 +394,7 @@ over. `./demo.sh login-off` restarts the proxy without the password.
 
 - The demo's [README](https://github.com/pambrose/prometheus-proxy/tree/master/demos/basics) has these scenarios
   as a guided tour, explaining how each one works, and lists the files that set the demo up.
-- [Dashboard](web-dashboard.md) covers every part of the dashboard, and how to turn it on for your own proxy.
+- [Proxy Dashboard](web-dashboard.md) covers every part of the dashboard, and how to turn it on for your own proxy.
 - [Agent Dashboard](agent-dashboard.md) covers the agent's own dashboard, and how to turn it on for your agents.
 - [Grafana & Alerting](grafana.md) covers the dashboards and alerting rules the project ships.
 - The other demos, in the order the [Demos](demos/index.md) page gives them:

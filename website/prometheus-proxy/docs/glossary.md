@@ -182,7 +182,7 @@ unauthenticated until a password is set; a proxy can also show it on its [screen
 
 The proxy's live-updating web page (`proxy.dashboard`, default port `8094`) showing connected agents, registered
 paths, [departed](#departed) ones included, and recent scrape results. Off by default, and unauthenticated until a
-password is set. See [Dashboard](web-dashboard.md).
+password is set. See [Proxy Dashboard](web-dashboard.md).
 
 ### `gone`
 
