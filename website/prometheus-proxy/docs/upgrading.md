@@ -65,8 +65,8 @@ and its agents. From 4.7.0, read the first; from 4.6.x, open the second too.
       skipped.
     - Keep their activity feed in memory from startup, within `agent.dashboard.activityLogSize`, even with their
       dashboard off. They refuse to start with an `agent.dashboard.refreshIntervalSecs`, `pathHistorySize`, or
-      `activityLogSize` that isn't positive. An agent with its dashboard off and `agent.dashboard.showOnProxy = false`
-      does neither, and shows on no proxy's screens page.
+      `activityLogSize` that isn't positive. An agent with its direct dashboard off and
+      `agent.dashboard.showOnProxy = false` does neither, and shows on no proxy's screens page.
 
 ??? warning "Upgrading from 4.6.x"
 
@@ -86,8 +86,8 @@ and its agents. From 4.7.0, read the first; from 4.6.x, open the second too.
 
     - Read `DASHBOARD_ENABLED`, `DASHBOARD_PORT`, `DASHBOARD_PATH`, `DASHBOARD_HOST`, `DASHBOARD_USERNAME`,
       `DASHBOARD_PASSWORD`, and `METRICS_PROXY_PATH`, which only the proxy read, or nothing did. An agent whose
-      environment sets them, such as one that shares the proxy's env file, opens its own dashboard, on port 8095 unless
-      `DASHBOARD_PORT` names another, or serves its metrics at that path. It refuses to start on a value it can't
+      environment sets them, such as one that shares the proxy's env file, opens its direct dashboard, on port 8095
+      unless `DASHBOARD_PORT` names another, or serves its metrics at that path. It refuses to start on a value it can't
       parse, or on a dashboard port that's taken. Check each agent's environment before you upgrade it.
 
 Note how many agents are connected and how many paths are registered, to compare after the upgrade.
@@ -276,7 +276,7 @@ Going back from 4.8.0 to 4.7.0, the config loads as it is, since 4.7.0 ignores t
 
 - A `proxy.auth` pattern with a leading slash, such as `/team_a_*`, matches no path on 4.7.0, so that identity's agents
   can register none of their paths. Write it as `team_a_*` before you go back.
-- The screens page, `/screens`, is gone, and with it the agents' dashboards shown through the proxy.
+- The screens page, `/screens`, is gone, and with it the relayed agent dashboards.
 - Every dashboard refuses to be framed again, whatever `framingEnabled` says, so a page of yours that frames one shows
   nothing there.
 - `proxy.dashboard.trustedProxies` does nothing, so behind a reverse proxy, every viewer shares one limit on wrong
@@ -298,8 +298,8 @@ Registered http://localhost:9100/metrics as /my_app_metrics with labels {} (stat
 ```
 
 With `proxy.dashboard.agentScreens` on, an agent from 4.8.0 on also logs
-`Proxy proxy-host.example.com shows this agent's dashboard on its screens page`, and gets a tab there. An agent whose
-config the new release refuses logs why, after `Invalid configuration:`, and exits. Step 1's
+`Proxy proxy-host.example.com shows this agent's dashboard on its screens page`, and gets a tab there for its relayed
+dashboard. An agent whose config the new release refuses logs why, after `Invalid configuration:`, and exits. Step 1's
 [release changes](#what-each-release-changes) name what each release refuses. Going back is as for the proxy.
 
 ## What a Proxy Restart Interrupts
@@ -324,10 +324,10 @@ Upgrade the proxy first, then the agents. That way the shared proxy restarts onl
 agents is the pairing the nginx demo runs. Each team's agents gain the features that need both sides as the team
 upgrades them.
 
-With `proxy.dashboard.agentScreens` on, every agent upgraded to 4.8.0 or later shows its dashboard on the proxy's
-screens page, with its paths, target URLs, scrapes, and activity. Everyone who can sign in to the proxy's dashboard
-sees it, other teams included, unless the agent sets `agent.dashboard.showOnProxy = false`. Tell each team before it
-upgrades (see [The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy)).
+With `proxy.dashboard.agentScreens` on, every agent upgraded to 4.8.0 or later shows its relayed dashboard on the
+proxy's screens page, with its paths, target URLs, scrapes, and activity. Everyone who can sign in to the proxy's
+dashboard sees it, other teams included, unless the agent sets `agent.dashboard.showOnProxy = false`. Tell each team
+before it upgrades (see [The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy)).
 
 With a [primary and a standby](production.md#high-availability), upgrade the primary first. Its agents fail over to
 the standby within seconds, and stay there. Once the primary is back, give it a few seconds, then upgrade the standby:

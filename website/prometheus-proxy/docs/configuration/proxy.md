@@ -200,8 +200,8 @@ proxy {
 | `proxy.dashboard.framingEnabled`                                                                                 | true        | Lets any web page show the dashboard in a frame; false refuses framing                             |
 | `proxy.dashboard.links`                                                                                          | []          | Links from each path into other tools, each `{ name = "...", url = "...", icon = "..." }`          |
 | `proxy.dashboard.screens`                                                                                        | []          | Screens `/screens` shows beside the dashboard, each `{ name = "...", url = "...", start = "..." }` |
-| `proxy.dashboard.agentScreens`                                                                                   | false       | A tab on `/screens` for each connected agent that allows it, its dashboard shown through the proxy |
-| `proxy.dashboard.agentScreensMaxMBytes`                                                                          | 96          | MiB the proxy keeps of every agent's dashboard state together, as it estimates their memory        |
+| `proxy.dashboard.agentScreens`                                                                                   | false       | A tab on `/screens` for each connected agent that allows it, its relayed agent dashboard           |
+| `proxy.dashboard.agentScreensMaxMBytes`                                                                          | 96          | MiB the proxy keeps of every relayed agent dashboard's state together, as it estimates their memory |
 
 `password` turns on a login, from the dashboard's login page or, for a script, as HTTP Basic Auth, with `username`
 (`admin` unless set). Both are settable as `DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD`, but have no command-line flags,
@@ -235,13 +235,13 @@ placeholders (`{path}`, `{agent}`, `{identity}`, and `{label.<name>}`) every row
 `{ name = "Grafana", url = "http://grafana:3000/d/proxy-targets?var-job={label.job}" }`. It too must be set in a config
 file, and a link the dashboard can't use stops the proxy at startup. See [Links](../web-dashboard.md#links).
 
-`screens` lists the screens the proxy's screens page, `/screens` on the dashboard's port, shows beside its own dashboard,
-each in a tab: agents' dashboards, Prometheus, Grafana, or any page that allows framing. Each has a `name`, the tab's
-title, whose lowercase form is its id in links into the page; a `url`, an absolute `http` or `https` URL, which a value
-from the environment can set with `${?NAME}`; and optionally a `start`, the path it opens on, appended to `url`, such as
-`/alerts`. While it lists any, the dashboard port's root leads to the page; with none, it leads to the dashboard, and
-`/screens` answers 404. It too must be set in a config file, and a list the page can't use stops
-the proxy at startup, naming the screen. See [Screens Page](../screens-page.md#screens).
+`screens` lists the screens the proxy's screens page, `/screens` on the dashboard's port, shows beside its own
+dashboard, each in a tab: direct agent dashboards, Prometheus, Grafana, or any page that allows framing. Each has a
+`name`, the tab's title, whose lowercase form is its id in links into the page; a `url`, an absolute `http` or `https`
+URL, which a value from the environment can set with `${?NAME}`; and optionally a `start`, the path it opens on,
+appended to `url`, such as `/alerts`. While it lists any, the dashboard port's root leads to the page; with none, it
+leads to the dashboard, and `/screens` answers 404. It too must be set in a config file, and a list the page can't use
+stops the proxy at startup, naming the screen. See [Screens Page](../screens-page.md#screens).
 
 It runs on its own port rather than the admin port, partly because the admin port is a servlet container
 that cannot host WebSockets, and partly so the dashboard can be firewalled without also cutting off the

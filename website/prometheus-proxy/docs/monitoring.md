@@ -290,7 +290,7 @@ script's right Basic Auth logs in on every request, so it isn't counted.
 | `agent_filter_bytes_saved_total`   | `launch_id`, `path` | Bytes saved before gzip by the metric filter                                                  |
 | `agent_filter_fail_open_total`     | `launch_id`, `path`, `reason` | Scrapes the filter passed through unfiltered (`non_text`, `invalid_utf8`)           |
 | `agent_dashboard_scrapes_total`    | `launch_id`         | Scrapes the proxy's dashboard asked for, which the `agent_scrape_*` metrics leave out         |
-| `agent_dashboard_logins_total`     | `launch_id`, `outcome` | The agent dashboard's logins (`success`, `failure`, `blocked`)                             |
+| `agent_dashboard_logins_total`     | `launch_id`, `outcome` | The direct agent dashboard's logins (`success`, `failure`, `blocked`)                      |
 
 The `launch_id` label identifies each agent instance: an agent gets a new one each time it starts, and each of several
 agents embedded in one JVM has its own. `unsuccessful` means the target answered with a non-2xx status or a response
@@ -344,7 +344,7 @@ histogram does.
 | `agent_proxy_endpoint_index`                     | `launch_id`                        | The endpoint in use, by its place in `agent.proxy.endpoints`: 0 is the primary |
 | `agent_paths`                                    | `launch_id`, `source`              | Paths registered with the proxy (`static`, `discovered`)   |
 | `agent_discovery_last_success_timestamp_seconds` | `launch_id`                        | Path discovery's last successful reconcile (Unix epoch)    |
-| `agent_dashboard_sessions`                       | `launch_id`                        | The agent dashboard's open pages, with the dashboard on    |
+| `agent_dashboard_sessions`                       | `launch_id`                        | The direct agent dashboard's open pages, with it on        |
 | `agent_scrape_backlog_size`                      | `launch_id`                        | Pending scrape requests queued                             |
 | `agent_client_cache_size`                        | `launch_id`                        | Number of cached HTTP clients                              |
 
@@ -460,7 +460,7 @@ Key panels to monitor:
 | **Paths & Discovery** | A path the proxy keeps refusing, by cause; a discovery file that fails to read                        |
 | **Latency**           | Per-agent latency outliers point to slow targets; queue wait climbing means too few `agent.http.maxConcurrentClients` |
 | **Agent Internals**   | Growing backlog means the agent is falling behind                                                     |
-| **Dashboard**         | Wrong or blocked logins to an agent's dashboard                                                       |
+| **Dashboard**         | Wrong or blocked logins to a direct agent dashboard                                                   |
 
 Every agent panel keys on `job`, so scrape each agent in its own job, as in
 [Scraping Internal Metrics](#scraping-internal-metrics).

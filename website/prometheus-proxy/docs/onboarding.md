@@ -430,10 +430,11 @@ place an agent can take its token from:
       }
     ```
 
-Tell the team, too, whether the proxy shows agents' dashboards on its screens page. With `proxy.dashboard.agentScreens`
-on, each agent's dashboard appears there, with its paths, target URLs, scrapes, and activity. Everyone who can sign in
-to the proxy's dashboard sees it, other teams included, unless the agent sets `agent.dashboard.showOnProxy = false`
-(see [The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy)).
+Tell the team, too, whether the proxy shows relayed agent dashboards on its screens page. With
+`proxy.dashboard.agentScreens` on, each agent's relayed dashboard appears there, with its paths, target URLs, scrapes,
+and activity. Everyone who can sign in to the proxy's dashboard sees it, other teams included, unless the agent sets
+`agent.dashboard.showOnProxy = false` (see
+[The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy)).
 
 ## 6. Confirm the Team's Agents Are In { #confirm-the-teams-agents-are-in }
 

@@ -9,7 +9,9 @@ can't show what happens on the agent's side of the firewall, and that's where th
 reach its proxy never appears there. A path the proxy refused never registers. A target the agent scrapes is behind the
 firewall too.
 
-The agent's own dashboard shows those. It runs on the agent, on a port of its own, and answers five questions:
+The agent's own dashboard shows those. You open it as a direct agent dashboard, on a port of the agent's own, or as a
+relayed agent dashboard, which a proxy shows on its screens page through the agent's connection
+([Direct and Relayed Agent Dashboards](#direct-and-relayed-agent-dashboards)). Either way, it answers five questions:
 
 - **Is the agent connected?** If not, why not: each proxy endpoint, in failover order, with the last error the agent
   got connecting to it.
@@ -25,14 +27,14 @@ The agent's own dashboard shows those. It runs on the agent, on a port of its ow
 
 !!! warning "Shown on proxies by default, and open until you set a password"
 
-    Its own port is off by default, but the dashboard isn't hidden: a proxy with `proxy.dashboard.agentScreens` on
-    shows it on its [screens page](screens-page.md#agent-screens) to everyone who can sign in to that proxy's
-    dashboard, unless `agent.dashboard.showOnProxy` is `false`
-    ([Showing It on the Proxy's Screens Page](#showing-it-on-the-proxy)). There the proxy's login guards it, not the
-    agent's.
+    The direct agent dashboard is off by default, but the dashboard isn't hidden: a proxy with
+    `proxy.dashboard.agentScreens` on shows it as a relayed agent dashboard on its
+    [screens page](screens-page.md#agent-screens) to everyone who can sign in to that proxy's dashboard, unless
+    `agent.dashboard.showOnProxy` is `false` ([Showing It as a Relayed Agent Dashboard](#showing-it-on-the-proxy)).
+    There the proxy's login guards it, not the agent's.
 
-    On its own port, like the proxy's, the agent's dashboard has **no TLS**, and **no authentication until you set a
-    password** (`agent.dashboard.password`, or `DASHBOARD_PASSWORD`). It listens on all interfaces by default, and
+    A direct agent dashboard, like the proxy's, has **no TLS**, and **no authentication until you set a password**
+    (`agent.dashboard.password`, or `DASHBOARD_PASSWORD`). It listens on all interfaces by default, and
     without a login the agent logs a warning at startup when it does. Set `agent.dashboard.host` (or
     `--dashboard_host`) to `127.0.0.1` to keep it on the agent's host.
 
@@ -41,16 +43,16 @@ The agent's own dashboard shows those. It runs on the agent, on a port of its ow
 
 !!! tip "See it running"
 
-    Every demo's screens page shows its agents' dashboards through the proxy. The
+    Every demo's screens page shows its agents' relayed dashboards. The
     [Basics Demo](basics-demo.md#an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy) shows a refused path
     and a lost proxy, and Scrape now, and the [Network Demo](network-demo.md#what-this-demo-shows) the proxies an
     agent fails over between. The
     [Kubernetes Demo](kubernetes-demo.md#the-agents-own-dashboard-reached-with-kubectl-port-forward) shows it from a
-    cluster that exposes nothing, through the connection the agent opened, and on the agent's own port through
-    `kubectl port-forward`; the [Ktor Demo](ktor-demo.md#the-agents-own-dashboard) and the
+    cluster that exposes nothing, as a relayed agent dashboard, and as a direct one through `kubectl port-forward`;
+    the [Ktor Demo](ktor-demo.md#the-agents-own-dashboard) and the
     [Spring Boot Demo](spring-boot-demo.md#the-agents-dashboard) serve it from inside an app as well.
 
-## Enabling It
+## Enabling the Direct Agent Dashboard { #enabling-it }
 
 === "Config file"
 
@@ -107,32 +109,57 @@ The agent's own dashboard shows those. It runs on the agent, on a port of its ow
 
 Then open `http://<agent-host>:8095/dashboard`.
 
-Turning it on restarts the agent, which interrupts the scrapes of the paths it serves. A proxy with agent screens on
-shows a connected agent's dashboard without that restart
-([Showing It on the Proxy's Screens Page](#showing-it-on-the-proxy)).
+Turning it on restarts the agent, which interrupts the scrapes of the paths it serves. A proxy with `agentScreens` on
+shows a connected agent's relayed dashboard without that restart
+([Showing It as a Relayed Agent Dashboard](#showing-it-on-the-proxy)).
 
 The flags and the environment variables have the same names as the proxy's, and each process reads them for its own
 dashboard, as with the admin and metrics settings. The other settings, `maxSessions`, `allowedOrigins`,
 `allowedHosts`, `trustedProxies`, and `framingEnabled`, work as the proxy's do; see
 [Exposure](dashboard-exposure.md#exposure).
 
-## Showing It on the Proxy's Screens Page { #showing-it-on-the-proxy }
+## Showing It as a Relayed Agent Dashboard { #showing-it-on-the-proxy }
 
 A proxy with `proxy.dashboard.agentScreens` on can show this dashboard on its
-[screens page](screens-page.md#agent-screens) through the agent's connection, with no port opened on the agent.
-`agent.dashboard.showOnProxy` allows it, and is `true` by default; it's independent of `agent.dashboard.enabled`, so an
-agent with its own dashboard off still shows on the proxy. Set `showOnProxy = false` to keep it off every proxy: in the
-agent's config file, or as `-Dagent.dashboard.showOnProxy=false`, since it has no flag or environment variable; an
-embedded agent's is `setting("dashboard.showOnProxy", false)`, or the Spring Boot starter's or the Ktor plugin's
-`settings.dashboard.showOnProxy`. The Settings view shows it as Show on proxy.
+[screens page](screens-page.md#agent-screens) as a relayed agent dashboard, through the agent's connection, with no port
+opened on the agent. `agent.dashboard.showOnProxy` allows it, and is `true` by default; it's independent of
+`agent.dashboard.enabled`, so an agent with its direct dashboard off still shows on the proxy. Set `showOnProxy = false`
+to keep it off every proxy: in the agent's config file, or as `-Dagent.dashboard.showOnProxy=false`, since it has no
+flag or environment variable; an embedded agent's is `setting("dashboard.showOnProxy", false)`, or the Spring Boot
+starter's or the Ktor plugin's `settings.dashboard.showOnProxy`. The Settings view shows it as Show on proxy.
 
 On the proxy, the page is behind the proxy's dashboard login, not the agent's, and everyone who can sign in there sees
 every agent that shows; see [The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy).
 
-An agent that shows on a proxy keeps its activity feed from startup, within `activityLogSize`, though its own dashboard
-is off, and its per-path scrape history, within `pathHistorySize`, only with the dashboard on or once a proxy asks for
-its dashboard. Because of that, `refreshIntervalSecs`, `pathHistorySize`, and `activityLogSize` must be positive unless
-both the dashboard and `showOnProxy` are off, or the agent refuses to start.
+An agent that shows on a proxy keeps its activity feed from startup, within `activityLogSize`, though its direct
+dashboard is off, and its per-path scrape history, within `pathHistorySize`, only with its direct dashboard on or once a
+proxy asks for its relayed one. Because of that, `refreshIntervalSecs`, `pathHistorySize`, and `activityLogSize` must be
+positive unless both the direct dashboard and `showOnProxy` are off, or the agent refuses to start.
+
+## Direct and Relayed Agent Dashboards
+
+The same dashboard reaches you two ways, and each shows what the other can't. A direct agent dashboard, on the agent's
+own port, answers whether or not the agent is connected, so it can show why an agent can't reach its proxy, the first
+question above, which no proxy can show for an agent it never heard from. A relayed agent dashboard comes over the
+connection the agent already opened, so the agent opens no port, and one page shows every connected agent.
+
+| | Direct | Relayed |
+|---|---|---|
+| Turned on by | `agent.dashboard.enabled`: a restart of each agent | `proxy.dashboard.agentScreens`, with the proxy's dashboard on: one proxy restart for every agent |
+| Through the firewall | A port the viewer can reach: from inside the firewall, with `kubectl port-forward`, or over a VPN | Nothing opened on the agent |
+| Guarded by | The agent's own login, `agent.dashboard.password` | The proxy's dashboard login |
+| While the agent isn't connected | Answers, with why it can't connect | No tab; a page already open keeps its last state, shown down |
+| Through a failover | Answers throughout | Shown down on the old proxy's page, and on the new proxy's once the agent connects to it |
+| Scrape now | While the agent's `scrapeNowEnabled` is on | While both the agent's and the proxy's `scrapeNowEnabled` are on |
+
+Day to day, relayed agent dashboards are the ones to use: the proxy's screens page shows every connected agent's, with
+no port to open on any of them. Keep an agent's direct dashboard, reachable from inside the firewall, for when the
+agent won't connect or is failing over, and for an agent that no proxy shows (`showOnProxy = false`).
+
+To have both on one page, list the agent's direct dashboard as a screen too
+([Listing Screens](screens-page.md#listing-screens)), at an address the browser can reach. Its tab answers wherever the
+agent is connected, beside the relayed one, marked with a signal, while the agent is connected to that proxy. The
+[Network Demo](network-demo.md)'s standby does this, since its agents connect to it only when they fail over.
 
 ## The Paths View
 
@@ -156,9 +183,9 @@ when the agent tries it again. [Registration Is Rejected](troubleshooting.md#reg
 reason means, and how to fix it.
 
 <figure markdown="span">
-  ![agent-rogue's dashboard on the screens page, its Paths view with two paths: /contractor_metrics, registered and answering 200, and /payments_metrics, refused and selected, under Refused by the proxy the reason "Agent identity 'contractor' is not authorized to register path /payments_metrics" and Next try "not until the agent reconnects"](images/demo/agent.webp#only-dark){ loading=lazy }
-  ![agent-rogue's dashboard on the screens page, its Paths view with two paths: /contractor_metrics, registered and answering 200, and /payments_metrics, refused and selected, under Refused by the proxy the reason "Agent identity 'contractor' is not authorized to register path /payments_metrics" and Next try "not until the agent reconnects"](images/demo/agent-light.webp#only-light){ loading=lazy }
-  <figcaption>The Basics Demo's agent-rogue, shown through the proxy's screens page: a path its identity may not register, refused, with the proxy's reason</figcaption>
+  ![agent-rogue's relayed dashboard on the screens page, its Paths view with two paths: /contractor_metrics, registered and answering 200, and /payments_metrics, refused and selected, under Refused by the proxy the reason "Agent identity 'contractor' is not authorized to register path /payments_metrics" and Next try "not until the agent reconnects"](images/demo/agent.webp#only-dark){ loading=lazy }
+  ![agent-rogue's relayed dashboard on the screens page, its Paths view with two paths: /contractor_metrics, registered and answering 200, and /payments_metrics, refused and selected, under Refused by the proxy the reason "Agent identity 'contractor' is not authorized to register path /payments_metrics" and Next try "not until the agent reconnects"](images/demo/agent-light.webp#only-light){ loading=lazy }
+  <figcaption>The Basics Demo's agent-rogue, its relayed dashboard on the proxy's screens page: a path its identity may not register, refused, with the proxy's reason</figcaption>
 </figure>
 
 A path another agent took over, without consolidated mode, as a redeploy's new version

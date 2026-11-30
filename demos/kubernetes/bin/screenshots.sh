@@ -112,8 +112,8 @@ step "Part 3: Annotate a Service, and Prometheus scrapes it"
 "$DEMO" add-service >/dev/null
 wait_until "search up in Prometheus" prometheus_has 'up{job="search"} == 1'
 shoot_dashboard discovered /paths
-# The proxy's Paths view beside Prometheus's targets, as the tour has it, with Prometheus's budget. The agent's tab
-# shows its dashboard through the proxy (agentScreens), so it needs no port-forward.
+# The proxy's Paths view beside Prometheus's targets, as the tour has it, with Prometheus's budget. The agent's tab is
+# its relayed agent dashboard, shown through the proxy (agentScreens), so it needs no port-forward.
 shoot_screens screens "proxy/paths+prometheus/targets" 8000
 "$DEMO" remove-service >/dev/null
 

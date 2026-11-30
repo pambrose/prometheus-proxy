@@ -17,8 +17,8 @@ Dashboard before anyone but the proxy host reaches it.
 
 - [Screens Page](../screens-page.md)
 
-    The proxy's dashboard, each agent's dashboard, Prometheus, and Grafana in one browser tab: one at a time, two side
-    by side, or all in a grid.
+    The proxy's dashboard, direct and relayed agent dashboards, Prometheus, and Grafana in one browser tab: one at a
+    time, two side by side, or all in a grid.
 
 - [Exposing the Proxy Dashboard](../dashboard-exposure.md)
 

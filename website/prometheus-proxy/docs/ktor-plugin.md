@@ -187,8 +187,8 @@ environment variable gives, counts as unset:
 | `metrics-port`             |                            | The port of the agent's own metrics, which are off without one, for a scraper on the app's own network ([Port or Proxy Path](monitoring.md#port-or-proxy-path)) |
 | `metrics-proxy-path`       |                            | The proxy's path the [agent's own metrics](embedded-agent.md#the-agents-own-metrics) are served at, read in-process, with no port; off without one. They stay apart from the app's path, whose JVM metrics they'd repeat |
 | `metrics-proxy-path-labels.<name>` |                   | The labels of `metrics-proxy-path`, in the proxy's [service discovery](service-discovery.md)                                                                                   |
-| `dashboard.port`, `.host`  |                            | The [agent's dashboard](agent-dashboard.md), off without a port, listening on every interface unless `host` names one, such as `127.0.0.1`                                    |
-| `dashboard.password`       |                            | Requires a login to the dashboard, as `dashboard.username` (`admin` by default)                                                                                               |
+| `dashboard.port`, `.host`  |                            | The agent's direct [dashboard](agent-dashboard.md), off without a port, listening on every interface unless `host` names one, such as `127.0.0.1`                             |
+| `dashboard.password`       |                            | Requires a login to the direct dashboard, as `dashboard.username` (`admin` by default)                                                                                        |
 | `required`                 | `false`                    | Whether the app fails to start when the agent can't, or has no proxy                                                                                                          |
 | `stop-timeout`             | `30s`                      | Since 4.8.0, the agent's `stopTimeout`: how long the app's shutdown waits for its stop, more than zero, as a number of seconds or a duration such as `10s` or `PT10S`                      |
 | `settings.<key>`           |                            | Any other [agent setting](configuration/agent.md), by its key under `agent`, such as `settings.scrapeTimeoutSecs = 20`. It takes precedence over the keys above              |
@@ -196,11 +196,13 @@ environment variable gives, counts as unset:
 
 `enabled`, `required`, `path`, and `labels` are the install block's properties too; the rest are the builder's.
 
-A proxy with agent screens on shows the agent's dashboard on its screens page, whether or not `dashboard.port` is set.
-The proxy reaches it through the agent's connection, and shows it to everyone who can sign in to the proxy's dashboard
-([Showing It on the Proxy's Screens Page](agent-dashboard.md#showing-it-on-the-proxy)). To keep the app's agent off
-every proxy's screens page, set `settings.dashboard.showOnProxy = false` in the file's `prometheus-proxy.agent`
-section, or call `setting("dashboard.showOnProxy", false)` in an `agent { }` block.
+A proxy with agent screens on shows the agent's relayed dashboard on its screens page, whether or not `dashboard.port`
+turns its direct dashboard on. The proxy reaches it through the agent's connection, and shows it to everyone who can
+sign in to the proxy's dashboard ([Showing It as a Relayed Agent
+Dashboard](agent-dashboard.md#showing-it-on-the-proxy)); [Direct and Relayed Agent
+Dashboards](agent-dashboard.md#direct-and-relayed-agent-dashboards) compares the two. To keep the app's agent off every
+proxy's screens page, set `settings.dashboard.showOnProxy = false` in the file's `prometheus-proxy.agent` section, or
+call `setting("dashboard.showOnProxy", false)` in an `agent { }` block.
 
 ## The Agent's Connection
 

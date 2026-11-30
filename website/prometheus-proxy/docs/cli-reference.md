@@ -149,7 +149,7 @@ or variable (see [Monitoring](monitoring.md#port-or-proxy-path)).
 
 | CLI Option / Env Var                                                           | Setting                    | Default     | Description                      |
 |:-------------------------------------------------------------------------------|:---------------------------|:------------|:---------------------------------|
-| <span id="agent.dashboard.enabled"></span>`--dashboard`<br>`DASHBOARD_ENABLED` | `agent.dashboard.enabled`  | false       | Enable the agent's dashboard     |
+| <span id="agent.dashboard.enabled"></span>`--dashboard`<br>`DASHBOARD_ENABLED` | `agent.dashboard.enabled`  | false       | Enable the agent's direct dashboard |
 | <span id="agent.dashboard.port"></span>`--dashboard_port`<br>`DASHBOARD_PORT`  | `agent.dashboard.port`     | 8095        | Agent dashboard listen port      |
 | <span id="agent.dashboard.path"></span>`--dashboard_path`<br>`DASHBOARD_PATH`  | `agent.dashboard.path`     | "dashboard" | Agent dashboard base path        |
 | <span id="agent.dashboard.host"></span>`--dashboard_host`<br>`DASHBOARD_HOST`  | `agent.dashboard.host`     | "0.0.0.0"   | Agent dashboard listen address   |

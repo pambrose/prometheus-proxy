@@ -25,7 +25,7 @@ and environment variable, where it has them, and links the key to its row in the
 | [Consolidated Mode](#consolidated-mode)                          | `agent.consolidated`: several agents serving one path     |
 | [Agent Naming](#agent-naming)                                    | `agent.name`, as logs and metrics show the agent          |
 | [Admin Endpoints](#admin-endpoints)                              | `agent.admin`: ping, health check, and debug endpoints    |
-| [Dashboard](#dashboard)                                          | `agent.dashboard`: the agent's own dashboard              |
+| [Dashboard](#dashboard)                                          | `agent.dashboard`: its direct and relayed dashboards      |
 | [Metrics](#metrics)                                              | `agent.metrics`: the agent's own metrics                  |
 | [Internal Settings](#internal-settings)                          | `agent.internal`: reconnects, retries, and heartbeats     |
 | [Log Level](#log-level)                                          | `agent.logLevel`                                          |
@@ -566,9 +566,10 @@ endpoint shows, and the [Ktor Demo](../ktor-demo.md#debugging-the-agent) calls e
 
 ## Dashboard
 
-The agent can serve a dashboard of its own, on its own port, off unless turned on: its connection to the proxy, each
+The agent can serve a direct agent dashboard, on its own port, off unless turned on: its connection to the proxy, each
 path and why the proxy refused one, each path's recent scrapes and a Scrape now button, its filters, discovery,
-settings, and what has happened to it. See [Agent Dashboard](../agent-dashboard.md).
+settings, and what has happened to it. A proxy can also show it as a relayed agent dashboard, through the agent's
+connection, unless `showOnProxy` is `false`. See [Agent Dashboard](../agent-dashboard.md).
 
 ```hocon
 agent {
@@ -583,7 +584,7 @@ agent {
 
 | Setting / CLI Option / Env Var                                                                                   | Default     | Description                                                                       |
 |:-----------------------------------------------------------------------------------------------------------------|:------------|:----------------------------------------------------------------------------------|
-| [`agent.dashboard.enabled`](../cli-reference.md#agent.dashboard.enabled)<br>`--dashboard`<br>`DASHBOARD_ENABLED` | false       | Serve the agent's dashboard                                                       |
+| [`agent.dashboard.enabled`](../cli-reference.md#agent.dashboard.enabled)<br>`--dashboard`<br>`DASHBOARD_ENABLED` | false       | Serve the agent's direct dashboard                                                |
 | [`agent.dashboard.port`](../cli-reference.md#agent.dashboard.port)<br>`--dashboard_port`<br>`DASHBOARD_PORT`     | 8095        | Its port                                                                          |
 | [`agent.dashboard.path`](../cli-reference.md#agent.dashboard.path)<br>`--dashboard_path`<br>`DASHBOARD_PATH`     | "dashboard" | Its base path                                                                     |
 | [`agent.dashboard.host`](../cli-reference.md#agent.dashboard.host)<br>`--dashboard_host`<br>`DASHBOARD_HOST`     | "0.0.0.0"   | The address it listens on; `"127.0.0.1"` keeps it on the agent's host             |
@@ -598,7 +599,7 @@ agent {
 | `agent.dashboard.allowedHosts`                                                                                   | []          | Host names the dashboard answers to; empty turns the check off                    |
 | `agent.dashboard.trustedProxies`                                                                                 | []          | Reverse proxies whose `X-Forwarded-For` gives the client's address                |
 | `agent.dashboard.framingEnabled`                                                                                 | true        | Lets any web page show the dashboard in a frame; false refuses framing            |
-| `agent.dashboard.showOnProxy`                                                                                    | true        | Lets a proxy with `proxy.dashboard.agentScreens` on show this agent's dashboard, on or off its own port |
+| `agent.dashboard.showOnProxy`                                                                                    | true        | Lets a proxy with `proxy.dashboard.agentScreens` on show this agent's relayed dashboard, whether or not its direct one is on |
 
 ## Metrics
 

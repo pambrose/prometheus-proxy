@@ -22,9 +22,9 @@ load_saved_ports
 # built either way, against the latest release (up) or this checkout (up-local).
 IMAGES=(prometheus-proxy-demo/proxy:local prometheus-proxy-demo/plain-kotlin-app:local)
 RELEASED_PROXY_IMAGE=pambrose/prometheus-proxy
-# The newest release that lacks something the demo shows (the proxy's screens page and agent screens, which 4.8.0
-# brings). up runs the release the docs give (make site-version) once it's later than this and its proxy image is on
-# Docker Hub, and otherwise builds everything from this checkout, as up-local does, so nothing here changes with a
+# The newest release that lacks something the demo shows (the proxy's screens page and relayed agent dashboards, which
+# 4.8.0 brings). up runs the release the docs give (make site-version) once it's later than this and its proxy image is
+# on Docker Hub, and otherwise builds everything from this checkout, as up-local does, so nothing here changes with a
 # release. When the demo comes to use something no release has yet, set this to the latest release on Docker Hub.
 NEEDS_RELEASE_AFTER=4.7.0
 # The services only a scenario starts, so down and status cover them too.
@@ -40,7 +40,7 @@ GRAFANA_URL="http://localhost:${PLAIN_KOTLIN_DEMO_GRAFANA_PORT:-3600}"
 PROMETHEUS_URL="http://localhost:${PLAIN_KOTLIN_DEMO_PROMETHEUS_PORT:-9690}"
 PROXY_URL="http://localhost:${PLAIN_KOTLIN_DEMO_PROXY_PORT:-8680}"
 # The proxy's screens page, which holds the proxy's dashboard, Grafana, and Prometheus in one browser tab (proxy.conf's
-# screens), and each oven's agent's dashboard, shown through the proxy (its agentScreens). The tour links into it:
+# screens), and each oven agent's relayed dashboard (its agentScreens). The tour links into it:
 # ${SCREENS_URL}#<screen>, #<screen>/<view>, or #<screen>+<screen> for two side by side, an agent's screen named by the
 # agent's name (oven_screen). No part of the tour stops the proxy.
 SCREENS_URL="http://localhost:${PLAIN_KOTLIN_DEMO_DASHBOARD_PORT:-8694}/screens"
@@ -119,9 +119,9 @@ ovens() {
     "${ids[@]}" | sort -n
 }
 
-# The first oven's agent's dashboard, as a link into the screens page, which names an agent's screen by the agent's
-# name, oven-<host name>. DemoScreensLinksTest reads only links written out as ${SCREENS_URL}#<screen>, so it checks
-# neither this line, which printf keeps from reading as a link, nor the links built from it.
+# The first oven agent's relayed dashboard, as a link into the screens page, which names an agent's screen by the
+# agent's name, oven-<host name>. DemoScreensLinksTest reads only links written out as ${SCREENS_URL}#<screen>, so it
+# checks neither this line, which printf keeps from reading as a link, nor the links built from it.
 oven_screen() { printf '%s#oven-%s' "$SCREENS_URL" "$(first_oven)"; }
 
 # The first oven's host name, which names its agent, oven-<host name>, and its paths.
@@ -409,7 +409,7 @@ scale_up() {
   point "In Grafana, 'Orders baked / sec, by oven' gains a series for each new oven, and the backlog in 'Waiting" \
     "orders, and ovens' drains: three ovens bake about six orders a second, against the counter's one and a half."
   point "The proxy dashboard's Agents view lists an oven-<id> agent for each: ${SCREENS_URL}#proxy"
-  point "The screens page gains a tab for each new oven's agent, its dashboard shown through the proxy."
+  point "The screens page gains a tab for each new oven's agent, its relayed agent dashboard."
 }
 
 # Stops every oven but the first <count>, by number, one SIGTERM each, as a scale-in does, and shows how they went:
@@ -470,8 +470,8 @@ scale_down() {
   point "The proxy dashboard's Paths view lists the stopped ovens' paths as 'gone', and keeps them for an hour" \
     "(proxy.dashboard.departedPathRetentionSecs), so it's clear what left: ${SCREENS_URL}#proxy/paths"
   point "In Grafana, 'Scrape up, by oven' can show that one 0 for a stopped oven, then its series ends."
-  point "Each stopped oven's agent's tab on the screens page turns red, and keeps the last state its dashboard showed" \
-    "until you reload the page."
+  point "Each stopped oven agent's relayed dashboard turns red on the screens page, and keeps the last state it" \
+    "showed until you reload the page."
 }
 
 cmd_scale() {
@@ -635,7 +635,8 @@ cmd_tour() {
     "collected."; then
     instruct "Open the proxy's screens page, on Grafana: ${SCREENS_URL}#grafana" \
       "This is the proxy's screens page, one browser tab that holds every screen in the demo: the proxy's dashboard," \
-      "Grafana, Prometheus, and the oven's agent's dashboard. The steps from here link into this page, so keep it" \
+      "Grafana, Prometheus, and a relayed agent dashboard for each oven's agent, which the proxy shows through the" \
+      "agent's connection, its tab marked with a signal. The steps from here link into this page, so keep it" \
       "open, and each link opens in it. Grafana opens on the Bakery dashboard, with no sign-in needed. Its top row is" \
       "the bakery now: ovens scraped, agents connected, waiting orders, orders baked a minute, and the bake time." \
       "Below it are each oven's orders, the backlog against the number of ovens, bake times, and how much of its time" \
@@ -643,9 +644,9 @@ cmd_tour() {
       "agents, which shows the ovens' embedded agents, the oven-agent job, like any other, so they need no tooling of" \
       "their own."
     step "Read the oven's metrics and its agent's through the proxy, each at its own path." -- metrics
-    instruct "Open the oven's agent's dashboard: $(oven_screen)" \
-      "The oven serves no HTTP, so its agent's dashboard has no port of its own: the proxy shows it through the" \
-      "agent's connection, in a tab named after the agent, oven-<host name>, marked with a signal. Its Paths view" \
+    instruct "Open the oven agent's relayed dashboard: $(oven_screen)" \
+      "The oven serves no HTTP, so its agent serves no direct agent dashboard, on a port of its own, either: the" \
+      "relayed one, in a tab named after the agent, oven-<host name>, is its only one. Its Paths view" \
       "lists the oven's two paths, each with a green light, read in-process, with no URL; select one and press" \
       "Scrape now, and the agent reads the oven's registry at once. Every agent's dashboard has the same views, which" \
       "the Ktor demo's part 2 walks through: https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard"

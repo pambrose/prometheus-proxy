@@ -661,6 +661,9 @@ All notable changes to this project are documented in this file.
   not of scaling out. The demo READMEs link the Screens Page, not the Dashboard page's old anchor for it
 - Every demo's page, and the nginx, Spring Boot, and plain Kotlin demos' READMEs, say an agent's tab on the screens
   page is marked with a signal, as the tours and the other READMEs do
+- The docs, the demo tours, and the READMEs call an agent's dashboard direct, on the agent's own port, or relayed, on a
+  proxy's screens page through the agent's connection. Agent Dashboard compares the two, what each needs, whose login
+  guards it, and what each shows while the agent isn't connected or is failing over, and the Glossary defines both
 
 ### Dependencies
 

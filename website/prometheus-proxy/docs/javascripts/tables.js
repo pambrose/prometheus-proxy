@@ -103,6 +103,7 @@ const KINDS = new Map([
   ["State|Light", "records"],
   ["Limit|Value", "records"],
   ["The row shows|What it means", "records"],
+  ["|Direct", "records"],
 ]);
 
 const headers = (table) => [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim());

@@ -89,8 +89,8 @@ explain them.
   Each screen that page lists must allow framing, and keeps its own login, which works in a frame only on the same
   site; for one login across them, put single sign-on in front of them all. See
   [Exposure](dashboard-exposure.md#exposure).
-- **Set the login before turning on agents' screens.** With `proxy.dashboard.agentScreens` on, the same login guards
-  every connected agent's dashboard, shown through the proxy. On a proxy several teams share, see
+- **Set the login before turning on relayed agent dashboards.** With `proxy.dashboard.agentScreens` on, the same
+  login guards every connected agent's relayed dashboard. On a proxy several teams share, see
   [The Dashboard on a Shared Proxy](security/index.md#the-dashboard-on-a-shared-proxy).
 - When forwarding auth headers to targets, **require TLS** so credentials aren't sent in
   plaintext between proxy and agent. See

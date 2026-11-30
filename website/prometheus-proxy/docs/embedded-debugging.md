@@ -64,13 +64,16 @@ standalone agent (see [Production](production.md)). Pick a port your application
 `start()` throw `IllegalStateException`. The [Ktor Demo](ktor-demo.md#debugging-the-agent)'s coffee shop turns
 them on, and its tour shows each one.
 
-## The Agent's Dashboard
+## The Agent's Direct Dashboard { #the-agents-dashboard }
 
-The agent's own [dashboard](agent-dashboard.md) shows what the admin endpoints and the proxy's dashboard can't: whether
-the agent is connected, and if not, the last error from each proxy endpoint, and each path, with the proxy's reason for
-refusing one. To turn it on, set `DASHBOARD_ENABLED=true` in the app's environment, for port 8095 (`DASHBOARD_PORT`
-for another). In code, `dashboard(port = 8095, host = "127.0.0.1")` does it. Like the admin port, it has no login
-unless one is set, so keep it on an internal network or on `127.0.0.1`.
+The agent's direct [dashboard](agent-dashboard.md), which it serves on a port of its own, shows what the admin endpoints
+and the proxy's dashboard can't: whether the agent is connected, and if not, the last error from each proxy endpoint,
+and each path, with the proxy's reason for refusing one. A relayed agent dashboard, which a proxy with
+`proxy.dashboard.agentScreens` on shows through the agent's connection, has the same views, but only while the agent is
+connected ([Direct and Relayed Agent Dashboards](agent-dashboard.md#direct-and-relayed-agent-dashboards)). To turn the
+direct one on, set `DASHBOARD_ENABLED=true` in the app's environment, for port 8095 (`DASHBOARD_PORT` for another). In
+code, `dashboard(port = 8095, host = "127.0.0.1")` does it. Like the admin port, it has no login unless one is set, so
+keep it on an internal network or on `127.0.0.1`.
 
 ## Logs
 

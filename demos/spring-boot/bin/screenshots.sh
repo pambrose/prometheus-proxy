@@ -48,7 +48,7 @@ step "Starting the proxy and the roastery, where a scenario left either stopped"
 "$DEMO" proxy-start >/dev/null
 "$DEMO" start-app >/dev/null
 wait_until "roastery-1.0 to serve its path" serves_paths roastery-1.0 1
-wait_until "the agent's dashboard" page_has "$AGENT_DASHBOARD_URL" 'roastery_metrics'
+wait_until "the direct agent dashboard" page_has "$AGENT_DASHBOARD_URL" 'roastery_metrics'
 # make screenshots starts the demo just before this, so the agent's uptime would read a few seconds. Waiting until it
 # has been up a minute makes the shot look like a demo that has been running, and gives its Paths view a minute of
 # scrapes. Say why, since the script otherwise looks stuck, or that SKIP_UPTIME_WAIT skipped it.
@@ -62,13 +62,12 @@ if ! agent_up_a_minute; then
   fi
 fi
 
-step "The proxy's dashboard beside the agent's"
+step "The proxy's dashboard beside the agent's relayed dashboard"
 agent="$(agent_id roastery-1.0)"
 [[ -n "$agent" ]] || die "roastery-1.0 isn't connected"
 # The screens page as part 5 of the tour opens it, before the roastery stops: roastery-1.0 selected in the proxy
-# dashboard's Agents view, beside the agent's own dashboard, shown through the proxy, with its path selected, so each
-# shows its recent scrapes rather than a prompt to select one. Its panes are dashboards, so it takes less virtual time
-# than Grafana's.
+# dashboard's Agents view, beside the relayed agent dashboard, with its path selected, so each shows its recent scrapes
+# rather than a prompt to select one. Its panes are dashboards, so it takes less virtual time than Grafana's.
 shoot_relayed roastery-1-0 shoot_screens screens "proxy/agents/$agent+roastery-1-0/paths/roastery_metrics" 8000
 
 write_webp screens

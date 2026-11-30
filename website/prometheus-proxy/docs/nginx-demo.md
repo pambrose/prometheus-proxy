@@ -83,8 +83,9 @@ it starts in under a minute, and runs without a network connection.
 
 Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8594/>, one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, the same dashboard through nginx, Prometheus,
-and agent-current's dashboard, marked with a signal, which the proxy shows through the agent's gRPC connection, and so
-through nginx ([agent screens](screens-page.md#agent-screens)). `make open` opens it, and the tour's links open in it.
+and agent-current's relayed agent dashboard, marked with a signal, which the proxy shows through the agent's gRPC
+connection, and so through nginx ([relayed agent dashboards](screens-page.md#agent-screens)). `make open` opens it, and
+the tour's links open in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -93,7 +94,7 @@ Each screen also has an address of its own, which the table gives with the varia
 | The screens page, every screen in one tab | <http://localhost:8594/> | `NGINX_DEMO_DASHBOARD_PORT` |
 | Proxy dashboard | <http://localhost:8594/dashboard> (its history at `/activity`) | `NGINX_DEMO_DASHBOARD_PORT` |
 | The proxy dashboard, through nginx | <http://localhost:8590/dashboard> | `NGINX_DEMO_NGINX_PORT` |
-| agent-current's dashboard | <http://localhost:8595/dashboard> (its connection at `/connection`, its history at `/activity`) | `NGINX_DEMO_AGENT_DASHBOARD_PORT` |
+| agent-current's direct dashboard | <http://localhost:8595/dashboard> (its connection at `/connection`, its history at `/activity`) | `NGINX_DEMO_AGENT_DASHBOARD_PORT` |
 | Prometheus | <http://localhost:9590> | `NGINX_DEMO_PROMETHEUS_PORT` |
 | The proxy's service discovery | <http://localhost:8580/discovery> | `NGINX_DEMO_PROXY_PORT` |
 
@@ -111,7 +112,7 @@ anything shared.
 |---|---|
 | `proxy` | The proxy, outside the firewall, with its [transport filter](configuration/proxy.md#transport-filter) off, as it must be behind a reverse proxy, its dashboard and [service discovery](service-discovery.md) on, and an identity for each agent. |
 | `nginx` | The agents' entrance, TLS on port 443 with the repository's test certificate, which passes their gRPC calls to the proxy's agent port, and the dashboard's entrance, on port 8590. The scenarios swap each entrance's config and reload nginx. |
-| `agent-current` | An agent of this release, beside a web storefront. It and the proxy send a keepalive on each stream between them after 30 seconds of quiet. Its [dashboard](agent-dashboard.md) is on, on port 8595. |
+| `agent-current` | An agent of this release, beside a web storefront. It and the proxy send a keepalive on each stream between them after 30 seconds of quiet. Its [direct dashboard](agent-dashboard.md) is on, on port 8595. |
 | `agent-legacy` | An agent of release 4.6.0, beside a warehouse, from before the stream keepalives, to show what an agent without them goes through behind nginx. It has no dashboard, which came later. |
 | `nginx-app` | The simulated services, with small metrics. |
 | `prometheus` | Scrapes both agents' paths through the proxy every 5 seconds, and the proxy's own metrics directly. |
@@ -155,7 +156,7 @@ agent has a token of its own.
 
 An agent connects with three calls, `connectAgentWithTransportFilterDisabled`, `registerAgent`, and `registerPath` for
 each path, and then keeps its streams open, which nginx logs only when they end: six for an agent of this release, two
-of them for its dashboard on the screens page, and three for one of 4.6.0.
+of them for its relayed dashboard, and three for one of 4.6.0.
 
 nginx counts all an agent sends on a stream as one request body, and stops a body at `client_max_body_size`, 1 MB by
 default. A stream of results stays open while the agent is connected, so behind nginx's default, every agent is cut off

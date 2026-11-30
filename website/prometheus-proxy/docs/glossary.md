@@ -174,8 +174,9 @@ strings, nested keys written with dots, such as `agent.proxy.hostname`, and valu
 The agent's own live-updating web page (`agent.dashboard`, default port `8095`) showing its connection to the proxy,
 each proxy endpoint's last connect error, every path with the proxy's reason for refusing one and its recent scrapes as
 the agent saw them, its filters, discovery, and settings, and an activity feed of what happened to them: what the
-proxy's dashboard can't see. A Scrape now button fetches a path's target from the agent. Off by default, and
-unauthenticated until a password is set; a proxy can also show it on its [screens page](#screens-page). See
+proxy's dashboard can't see. A Scrape now button fetches a path's target from the agent. It's reached two ways: as a
+[direct agent dashboard](#direct-agent-dashboard), off by default and unauthenticated until a password is set, or as a
+[relayed agent dashboard](#relayed-agent-dashboard) on a proxy's [screens page](#screens-page). See
 [Agent Dashboard](agent-dashboard.md).
 
 ### Dashboard
@@ -184,19 +185,33 @@ The proxy's live-updating web page (`proxy.dashboard`, default port `8094`) show
 paths, [departed](#departed) ones included, and recent scrape results. Off by default, and unauthenticated until a
 password is set. See [Proxy Dashboard](web-dashboard.md).
 
+### Direct Agent Dashboard
+
+The [agent dashboard](#agent-dashboard) as the agent serves it, on its own port (`agent.dashboard.enabled`), which a
+browser reaches directly, through `kubectl port-forward`, or as a screen the [screens page](#screens-page) lists by its
+URL. It answers whether or not the agent is connected, so it shows why an agent can't reach its proxy. See
+[Direct and Relayed Agent Dashboards](agent-dashboard.md#direct-and-relayed-agent-dashboards).
+
 ### `gone`
 
 The tag the proxy dashboard's Paths view puts beside the agent of a [departed](#departed) path: the last agent that
 served it, which has left. The status bar counts such paths as `departed`.
 
+### Relayed Agent Dashboard
+
+The [agent dashboard](#agent-dashboard) as a proxy shows it on its [screens page](#screens-page), through the agent's
+gRPC connection (`proxy.dashboard.agentScreens`, and the agent's `agent.dashboard.showOnProxy`), so the agent opens no
+port. Its tab is marked with a signal, and it's there only while the agent is connected to that proxy. See
+[Direct and Relayed Agent Dashboards](agent-dashboard.md#direct-and-relayed-agent-dashboards).
+
 ### Screens Page
 
 A page the proxy serves at `/screens` on its dashboard's port while `proxy.dashboard.screens` lists any screens or
-`proxy.dashboard.agentScreens` is on. It shows the proxy's dashboard and each other screen, such as an agent's
-dashboard, Grafana, or Prometheus, in a tab of its own, in one of three layouts: one at a time (One), two side by side
-(Split), or all in a grid (All). With agent screens on, each connected agent that allows it gets a tab of its
-dashboard, shown through the agent's own connection, so the agent opens no port. See
-[Screens Page](screens-page.md).
+`proxy.dashboard.agentScreens` is on. It shows the proxy's dashboard and each other screen, such as a
+[direct agent dashboard](#direct-agent-dashboard), Grafana, or Prometheus, in a tab of its own, in one of three
+layouts: one at a time (One), two side by side (Split), or all in a grid (All). With `agentScreens` on, each connected
+agent that allows it gets a tab of its [relayed agent dashboard](#relayed-agent-dashboard), so the agent opens no port.
+See [Screens Page](screens-page.md).
 
 ### View
 

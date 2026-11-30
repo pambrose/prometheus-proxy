@@ -90,7 +90,7 @@ cookie is set at those two paths, so leave its paths alone too, rather than have
 
 Every request reaches the dashboard from nginx's address. Until you list that address in
 `proxy.dashboard.trustedProxies`, the per-address limit on wrong logins is everyone's; see
-[Client Addresses](#client-addresses). The agent's dashboard takes the same settings under `agent.dashboard`. The
+[Client Addresses](#client-addresses). A direct agent dashboard takes the same settings under `agent.dashboard`. The
 [nginx Demo](nginx-demo.md) shows each step.
 
 ### Client Addresses { #client-addresses }
@@ -143,8 +143,8 @@ dashboard reads `agent.dashboard.trustedProxies` the same way.
 
 Without a [login](web-dashboard.md#login), anyone who can reach the dashboard's port can read it. Keep the port on an
 internal network, or bind it to a private address with `proxy.dashboard.host`. Without a login, the proxy warns at
-startup when the dashboard listens on all interfaces. With [agent screens](screens-page.md#agent-screens) on, the same
-reach shows every connected agent's dashboard too.
+startup when the dashboard listens on all interfaces. With [relayed agent dashboards](screens-page.md#agent-screens) on,
+the same reach shows every connected agent's dashboard too.
 
 A browser inside that network can still be used to reach it. A web page can do that in three ways. The dashboard
 guards against the first on its own, and against the other two with a setting each:
@@ -181,9 +181,9 @@ guards against the first on its own, and against the other two with a setting ea
     - Set `proxy.dashboard.framingEnabled = false`, and every response forbids framing
       (`Content-Security-Policy: frame-ancestors 'none'`, and `X-Frame-Options: DENY` for older browsers), so no
       page, on any site, can frame it.
-    - While the proxy serves the [screens page](screens-page.md#screens), with screens listed or agent screens on,
-      `false` still lets the page show the dashboard. Every response then says `frame-ancestors 'self'` and
-      `X-Frame-Options: SAMEORIGIN` instead, so only a page of the dashboard's own origin can frame it.
+    - While the proxy serves the [screens page](screens-page.md#screens), with screens listed or relayed agent
+      dashboards on, `false` still lets the page show the dashboard. Every response then says `frame-ancestors 'self'`
+      and `X-Frame-Options: SAMEORIGIN` instead, so only a page of the dashboard's own origin can frame it.
 
 `allowedOrigins` and `allowedHosts` stop a browser, not someone who can reach the port directly; a login does.
 
@@ -261,8 +261,8 @@ fail when someone opens the page during an incident, not at deploy time.
 
 Each proxy's dashboard shows **only the agents connected to that proxy**. With
 [proxy failover](production.md#high-availability) configured, an agent holds one connection at a time, so it appears
-on exactly one dashboard. With [agent screens](screens-page.md#agent-screens) on, the same holds for agents' tabs: the
-standby's screens page lists an agent only once it fails over to it.
+on exactly one dashboard. The same holds for [relayed agent dashboards](screens-page.md#agent-screens): the standby's
+screens page shows an agent's only once it fails over to it.
 
 An agent that reached this proxy by failing over says so. Its detail panel shows the endpoint it connected through and
 its position in the configured list:

@@ -231,13 +231,13 @@ scoped to a team. Whoever signs in sees every team's agents, with their identiti
 path, with its target URL (its credentials masked) and its recent scrapes; what the proxy refused; and the proxy's
 settings. With [Scrape now](../web-dashboard.md#scrape-now) on, they can also scrape any path.
 
-With `proxy.dashboard.agentScreens` on (it's off by default), the same login opens each connected agent's own
-[dashboard](../agent-dashboard.md) on the [screens page](../screens-page.md#agent-screens), through the agent's
-connection. It shows what the proxy's dashboard doesn't: every path the agent has, those the proxy refused included,
-with their target URLs; its proxy endpoints; its settings (never a token or password); its activity; and, while both
-the agent's and the proxy's `scrapeNowEnabled` are on, its own Scrape now, which fetches a target from inside the
-agent's network whether or not the proxy has its path. The agent's own dashboard password doesn't guard that page, and
-every agent shows there by default, embedded ones included, whether or not its own dashboard is on.
+With `proxy.dashboard.agentScreens` on (it's off by default), the same login opens each connected agent's
+[dashboard](../agent-dashboard.md) on the [screens page](../screens-page.md#agent-screens) as a relayed agent dashboard,
+through the agent's connection. It shows what the proxy's dashboard doesn't: every path the agent has, those the proxy
+refused included, with their target URLs; its proxy endpoints; its settings (never a token or password); its activity;
+and, while both the agent's and the proxy's `scrapeNowEnabled` are on, its own Scrape now, which fetches a target from
+inside the agent's network whether or not the proxy has its path. A direct agent dashboard's password doesn't guard that
+page, and every agent shows there by default, embedded ones included, whether or not its direct dashboard is on.
 
 To keep it to the people who may read every team's agents:
 
@@ -249,10 +249,10 @@ To keep it to the people who may read every team's agents:
   whether it's on, as Agent screens. `proxy.dashboard.scrapeNowEnabled = false` turns off Scrape now, the proxy's and
   the agents' through it.
 - **Keep an agent off the proxy** with `agent.dashboard.showOnProxy = false`, in its config file, or as
-  `-Dagent.dashboard.showOnProxy=false` on its command line, since it has no flag or environment variable of its own.
-  An embedded agent calls `setting("dashboard.showOnProxy", false)`, or sets the Ktor plugin's or the Spring Boot
-  starter's `settings.dashboard.showOnProxy` to `false`. The agent's dashboard is then off every proxy's screens page,
-  and its paths and scrapes don't change. The agent's own **Settings** view shows the choice as Show on proxy.
+  `-Dagent.dashboard.showOnProxy=false` on its command line, since it has no flag or environment variable of its own. An
+  embedded agent calls `setting("dashboard.showOnProxy", false)`, or sets the Ktor plugin's or the Spring Boot starter's
+  `settings.dashboard.showOnProxy` to `false`. The agent's relayed dashboard is then off every proxy's screens page, and
+  its paths and scrapes don't change. The agent's own **Settings** view shows the choice as Show on proxy.
 
 ## Credentials in URLs
 

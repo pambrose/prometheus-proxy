@@ -41,9 +41,10 @@ what the proxy is running with.
 This dashboard shows agents once they connect. For an agent that can't, or a path the proxy refused, turn on the
 agent's own [dashboard](agent-dashboard.md), which shows its connection and each path from the agent's side.
 
-<span id="screens"></span><span id="agent-screens"></span>The [screens page](screens-page.md) holds this dashboard, the
-agents' dashboards, Prometheus, and Grafana in one browser tab, and can show
-[agents' dashboards through the proxy](screens-page.md#agent-screens) when the agents are behind a firewall.
+<span id="screens"></span><span id="agent-screens"></span>The [screens page](screens-page.md) holds this dashboard,
+direct agent dashboards, Prometheus, and Grafana in one browser tab, and can show
+[relayed agent dashboards](screens-page.md#agent-screens), which come through the agents' connections, when the agents
+are behind a firewall.
 
 Every view shows times in your browser's time zone, as Grafana does, whatever zone the proxy runs in, so a failed
 scrape here and the spike it caused in a Grafana panel read the same clock. Hover over a time for its date and zone.

@@ -140,13 +140,12 @@ Either refuses to start with a TLS certificate, key, or trust collection file it
 
 ## Agent Can't Connect to the Proxy
 
-An agent that can't connect never appears on the proxy's dashboard. Its own dashboard's
+An agent that can't connect never appears on the proxy's dashboard. Its direct agent dashboard's
 [Connection view](agent-dashboard.md#the-connection-view) shows each proxy endpoint, in failover order, with the last
 error the agent got connecting to it, so a proxy that's down, a wrong port, a refused token, and a TLS mismatch each
 show there, not only in the agent's log. Turn it on with the agent's `--dashboard` and open it on the agent's port,
-`8095` by default: the proxy's [screens page](screens-page.md#agent-screens) shows an agent's dashboard only through
-the connection that's failing. Turning it on restarts the agent, but an agent that can't connect serves no path to
-interrupt.
+`8095` by default: a [relayed agent dashboard](screens-page.md#agent-screens) comes only through the connection that's
+failing. Turning it on restarts the agent, but an agent that can't connect serves no path to interrupt.
 
 ### Connection Refused / Timeouts on the gRPC Port
 

@@ -17,7 +17,7 @@ It shows:
 - one Prometheus target for each oven, found through the proxy's service discovery as ovens are added and stopped;
 - an oven that starts with no proxy, or with a setting the agent rejects, and bakes all the same.
 
-The [Ktor Demo](ktor-demo.md) runs the agent in a Ktor app, with its own dashboard, TLS, and secrets from the
+The [Ktor Demo](ktor-demo.md) runs the agent in a Ktor app, with a direct agent dashboard, TLS, and secrets from the
 environment, and the [Spring Boot Demo](spring-boot-demo.md) in a Spring Boot app.
 
 ``` mermaid
@@ -92,8 +92,8 @@ minute.
 
 Then open the proxy's [screens page](screens-page.md#screens), <http://localhost:8694/>, one browser tab that holds
 every screen in the demo, each in a tab of its own: the proxy's dashboard, Grafana, Prometheus, and each oven's agent's
-dashboard. The ovens serve no HTTP, so the proxy shows each agent's dashboard through the agent's connection ([agent
-screens](screens-page.md#agent-screens)), in a tab named after the agent, `oven-<host name>`, marked with a signal.
+dashboard. The ovens serve no HTTP, so each is a [relayed agent dashboard](screens-page.md#agent-screens), which the
+proxy shows through the agent's connection, in a tab named after the agent, `oven-<host name>`, marked with a signal.
 `make open` opens it, and the tour's links open in it.
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
@@ -218,10 +218,11 @@ two jobs, `oven` and `oven-agent`. Grafana's Bakery dashboard reads the first: t
 against the number of ovens, bake times, and how much of its time each oven spends baking. The project's Prometheus
 Agents dashboard, linked from its top bar, reads the second.
 
-The oven serves no HTTP, so its agent's [dashboard](agent-dashboard.md) has no port of its own: the screens page shows
-it through the agent's connection, in a tab named after the agent, `oven-<host name>`. Its Paths view lists the oven's
-two paths, each with the target `in-process`, and Scrape now reads the oven's registry at once. Every agent's dashboard
-has the same views, which the [Ktor Demo](ktor-demo.md#the-agents-own-dashboard) walks through.
+The oven serves no HTTP, so its agent's [dashboard](agent-dashboard.md) has no port of its own: there's no direct agent
+dashboard, only the relayed one the screens page shows, in a tab named after the agent, `oven-<host name>`
+([Direct and Relayed Agent Dashboards](agent-dashboard.md#direct-and-relayed-agent-dashboards)). Its Paths view lists
+the oven's two paths, each with the target `in-process`, and Scrape now reads the oven's registry at once. Every agent's
+dashboard has the same views, which the [Ktor Demo](ktor-demo.md#the-agents-own-dashboard) walks through.
 
 ### Scaling Out and In
 
@@ -311,7 +312,7 @@ log, and stop it, and each oven bakes:
 | `make tour [PART=n]` | Walks through the guided tour, from part 1 or the one given, pausing before each step |  |
 | `make status` | The containers, the ovens and their paths, the queue, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
-| `make open` | Opens the proxy's screens page, which holds its dashboard, Grafana, Prometheus, and the ovens' agents' dashboards, in the browser |  |
+| `make open` | Opens the proxy's screens page, which holds its dashboard, Grafana, Prometheus, and the ovens' relayed agent dashboards, in the browser |  |
 
 ## Next Steps { #going-further }
 

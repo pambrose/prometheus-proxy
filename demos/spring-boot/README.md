@@ -67,9 +67,9 @@ make down    # stops it and removes its containers and network
 The first build downloads Maven's dependencies, which takes a few minutes.
 
 Then open the proxy's [screens page](https://prometheus-proxy.com/screens-page/), one browser tab that holds every
-screen in the demo, each in a tab of its own: the proxy's dashboard, the roastery's status page, Prometheus, and the
-agent's dashboard, marked with a signal, which the proxy shows through the agent's connection. `make open` opens it, and
-the guided tour's links open in it: <http://localhost:8494/>
+screen in the demo, each in a tab of its own: the proxy's dashboard, the roastery's status page, Prometheus, and a
+relayed agent dashboard, the roastery agent's, which the proxy shows through the agent's connection, its tab marked with
+a signal. `make open` opens it, and the guided tour's links open in it: <http://localhost:8494/>
 
 Each screen also has an address of its own, which the table gives with the variable that moves its port:
 
@@ -78,7 +78,7 @@ Each screen also has an address of its own, which the table gives with the varia
 | The screens page, every screen in one tab | <http://localhost:8494/> | `SPRING_BOOT_DEMO_DASHBOARD_PORT` |
 | The roastery's status page | <http://localhost:8490> | `SPRING_BOOT_DEMO_APP_PORT` |
 | Proxy dashboard | <http://localhost:8494/dashboard> | `SPRING_BOOT_DEMO_DASHBOARD_PORT` |
-| The roastery agent's dashboard | <http://localhost:8495/dashboard> | `SPRING_BOOT_DEMO_AGENT_DASHBOARD_PORT` |
+| The roastery agent's direct dashboard | <http://localhost:8495/dashboard> | `SPRING_BOOT_DEMO_AGENT_DASHBOARD_PORT` |
 | Prometheus | <http://localhost:9490> | `SPRING_BOOT_DEMO_PROMETHEUS_PORT` |
 | The roastery's metrics, through the proxy | <http://localhost:8480/roastery_metrics> | `SPRING_BOOT_DEMO_PROXY_PORT` |
 
@@ -86,7 +86,7 @@ Each port is the basics demo's plus 400, so the demos can run side by side. If a
 from the table for `make up`, for example `SPRING_BOOT_DEMO_APP_PORT=8491 make up`. `make up` saves it in `docker/.env`,
 which every later command and docker compose read, so you set it once; delete its line there to go back to the default.
 
-Every port binds to `127.0.0.1` only. The agent's dashboard has no password, so the agent warns at startup, in the
+Every port binds to `127.0.0.1` only. The direct agent dashboard has no password, so the agent warns at startup, in the
 roastery's log, that it listens on all interfaces without a login: the container's, which only `127.0.0.1` reaches.
 
 The demo's TLS certificates are the repository's test ones (`testing/certs`), which are public, so it suits a laptop
@@ -163,19 +163,20 @@ with each native's classifier, in its own `dependencyManagement`.
 A platform takes an app out of service, or restarts it, when its health check fails. The starter's health indicator
 reports the agent UNKNOWN, not DOWN, when it loses the proxy, so a proxy outage never fails the roastery's health.
 
-The agent has a dashboard of its own, from inside the roastery, which the screens page shows through the proxy, in a
-tab named after the agent: <http://localhost:8494/screens#roastery-1-0/connection>. Its views are every agent's, which
-the Ktor demo's part 2 walks through, in
-[The Agent's Own Dashboard](https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard). The agent serves it on a
-port of its own too, which Compose turns on with `PROMETHEUSPROXY_AGENT_DASHBOARD_PORT`, bound by Spring Boot to the
-starter's `prometheus-proxy.agent.dashboard.port`, so `application.yml` needn't change. Keep that one open on its
-Connection view: <http://localhost:8495/dashboard/connection>
+The agent has a dashboard of its own, from inside the roastery, which the screens page shows as a relayed agent
+dashboard, in a tab named after the agent: <http://localhost:8494/screens#roastery-1-0/connection>. Its views are every
+agent's, which the Ktor demo's part 2 walks through, in [Relayed and Direct Agent
+Dashboards](https://prometheus-proxy.com/ktor-demo/#the-agents-own-dashboard). The agent also serves it as a direct
+agent dashboard, on a port of its own, which Compose turns on with `PROMETHEUSPROXY_AGENT_DASHBOARD_PORT`, bound by
+Spring Boot to the starter's `prometheus-proxy.agent.dashboard.port`, so `application.yml` needn't change; [Direct and
+Relayed Agent Dashboards](https://prometheus-proxy.com/agent-dashboard/#direct-and-relayed-agent-dashboards) compares
+the two. Keep the direct one open on its Connection view: <http://localhost:8495/dashboard/connection>
 
-`./demo.sh proxy-stop` stops the proxy, and its dashboard and screens page with it, the agent's tab included, since it
-comes through the proxy. The agent's own dashboard still answers, at <http://localhost:8495/dashboard/connection>, and
-its Connection view turns failing, with the error the agent got connecting to the proxy. `./demo.sh health` then shows
-the agent's component UNKNOWN and the roastery's own health UP, so a platform that checks it keeps the roastery in
-service.
+`./demo.sh proxy-stop` stops the proxy, and its dashboard and screens page with it, the relayed agent dashboard
+included, since it comes through the proxy. The direct agent dashboard still answers, at
+<http://localhost:8495/dashboard/connection>, and its Connection view turns failing, with the error the agent got
+connecting to the proxy. `./demo.sh health` then shows the agent's component UNKNOWN and the roastery's own health UP,
+so a platform that checks it keeps the roastery in service.
 `./demo.sh proxy-start` brings the proxy back: the agent connects within a few seconds and registers its path again,
 and its component is UP again.
 
@@ -196,12 +197,12 @@ tab turns red: <http://localhost:8494/screens#proxy+roastery-1-0>
 | `demo.sh peek` | Tries `/actuator/prometheus`, which the roastery doesn't expose, then reads its metrics through the proxy | `curl` of the app's `/actuator/prometheus`, then of the proxy's `/roastery_metrics` |
 | `demo.sh health` | Shows the agent's component of `/actuator/health` and the app's health | `curl` of the app's `/actuator/health`, whose `prometheusAgent` component the starter reports from `EmbeddedAgentInfo.isConnected` |
 | `demo.sh versions` | Compares the agent's libraries' versions in the roastery with the agent's own | The jar names in the image's `/app/lib`, against `gradle/libs.versions.toml` |
-| `demo.sh proxy-stop` / `proxy-start` | Stops the proxy, or starts it again, which the agent's dashboard shows | `docker compose stop` / `start proxy`: the agent retries every few seconds, its dashboard's Connection view shows the error, and its Activity view the disconnect and the reconnect |
+| `demo.sh proxy-stop` / `proxy-start` | Stops the proxy, or starts it again, which the direct agent dashboard shows | `docker compose stop` / `start proxy`: the agent retries every few seconds, its dashboard's Connection view shows the error, and its Activity view the disconnect and the reconnect |
 | `demo.sh stop-app` / `start-app` | Stops the roastery with SIGTERM, or starts it again | `docker compose stop` / `start roastery`: Spring Boot stops the agent first, then shuts down the web server |
 | `make tour [PART=n]` | Walks through the guided tour above, from part 1 or the one given, pausing before each step |  |
 | `make status` | The containers, the roastery's state, and the URLs |  |
 | `make logs [SERVICE=name]` | Follows the logs, of every service or the one given |  |
-| `make open` | Opens the proxy's screens page, which holds the roastery, the proxy's and the agent's dashboards, and Prometheus's graph of the batches roasted, in the browser |  |
+| `make open` | Opens the proxy's screens page, which holds the roastery, the proxy's dashboard, the relayed agent dashboard, and Prometheus's graph of the batches roasted, in the browser |  |
 
 ## Files
 
@@ -212,7 +213,7 @@ tab turns red: <http://localhost:8494/screens#proxy+roastery-1-0>
 | `app/src/main/resources/application.yml` | The starter's `prometheus-proxy.agent` properties, read from the environment, and the details Actuator's health shows. |
 | `app/src/test/java/roastery/RoasteryAgentTest.java` | Starts the roastery and a proxy in one JVM, and scrapes through the proxy: the agent at the versions Spring Boot picks, which `make spring-boot-demo-check` runs on every pull request. |
 | `config/proxy.conf` | The proxy's settings: its metrics, its dashboard, and the screens its screens page holds. Its TLS material and token come from the environment. |
-| `docker/compose.yml` | The services above, with the agent's dashboard turned on in the roastery's environment, and each screen's address in the proxy's. |
+| `docker/compose.yml` | The services above, with the direct agent dashboard turned on in the roastery's environment, and each screen's address in the proxy's. |
 | `prometheus/prometheus.yml` | Prometheus's scrape config. |
 | `demo.sh` | Starts and stops the demo, runs its scenarios, and the tour. |
 | `Makefile` | `make up`, `up-local`, `down`, `status`, `open`, `logs`, and `tour`, which run `demo.sh`, and `screenshots`, which runs `bin/screenshots.sh`. |
