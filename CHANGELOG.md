@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Bug Fixes
+
+- The proxy dashboard's Uptime and Version stats show only the proxies running now. They asked Prometheus for the
+  dashboard's whole range, and `proxy_start_time_seconds` and `proxy_build_info` carry a `launch_id` each start of a
+  proxy gives anew, so every proxy that ran in the range showed beside the current one: three after two restarts in an
+  hour. Both now ask for an instant, as the agents dashboard's Agent Uptime and Versions tables do.
+  `DashboardMetricNamesTest` fails a panel in the dashboards or the demos' that shows one value per series (a stat,
+  gauge, bar gauge, table or pie chart) and asks for a range of a per-launch series without adding the launches up.
+
 ## [4.8.0] - 2026-11-30
 
 ### New Features
