@@ -97,7 +97,7 @@ internal class PathLink private constructor(
     // parse, so PromQL's own braces must be percent-encoded, as a URL needs them to be anyway.
     private val PLACEHOLDER = Regex("""\{([^{}]*)\}""")
 
-    private val SCHEMES = setOf("http", "https")
+    private val SCHEMES: Set<String> = ["http", "https"]
 
     // How a path fills each placeholder but a label. The legacy proxy.agentToken is an identity in name only, one token
     // every agent shares, so it fills no {identity}.
@@ -118,7 +118,7 @@ internal class PathLink private constructor(
      */
     fun parseAll(
       entries: List<Entry>,
-      screens: List<Screen> = emptyList(),
+      screens: List<Screen> = [],
     ): List<PathLink> =
       entries.mapIndexed { index, entry ->
         require(entry.name.isNotBlank()) { "proxy.dashboard.links entry ${index + 1} has a blank name" }

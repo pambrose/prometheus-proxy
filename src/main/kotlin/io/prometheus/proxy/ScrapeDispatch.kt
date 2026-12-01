@@ -84,7 +84,7 @@ internal object ScrapeDispatch {
   // The parameters an exposition content type keeps: those the text, OpenMetrics, and protobuf formats define. Any
   // other is dropped, as is one whose value isn't a token (RFC 9110) of at most MAX_PARAMETER_VALUE_LENGTH characters.
   // The longest real value, the protobuf format's io.prometheus.client.MetricFamily, is 33.
-  private val EXPOSITION_PARAMETERS = setOf("version", "charset", "escaping", "proto", "encoding")
+  private val EXPOSITION_PARAMETERS: Set<String> = ["version", "charset", "escaping", "proto", "encoding"]
   private const val MAX_PARAMETER_VALUE_LENGTH = 64
   private val TOKEN_REGEX = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 
@@ -93,7 +93,7 @@ internal object ScrapeDispatch {
 
   // The statuses whose response has no content (RFC 9110). The proxy always answers with a body, if an empty one, so
   // it can't serve them.
-  private val NO_CONTENT_STATUSES = setOf(204, 205, 304)
+  private val NO_CONTENT_STATUSES: Set<Int> = [204, 205, 304]
 
   // Each agent's queue is capped at this multiple of scrapeRequestBacklogUnhealthySize, matching how the agent
   // sizes its own request channel.
@@ -179,7 +179,7 @@ internal object ScrapeDispatch {
     scrape: ScrapeSpec,
   ): ScrapeRequestResponse {
     val span = forwardSpan(agentContext, proxy, scrape)
-    return span.traced(ended = { endedAs(listOf(it.updateMsg), it.statusCode.value) }) {
+    return span.traced(ended = { endedAs([it.updateMsg], it.statusCode.value) }) {
       awaitScrapeResponse(agentContext, proxy, scrape, span)
     }
   }

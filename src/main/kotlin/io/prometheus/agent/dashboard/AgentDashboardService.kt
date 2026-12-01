@@ -84,7 +84,7 @@ internal class AgentDashboardService(
       override val changes: Flow<Any?> = agent.activityLog?.changes?.drop(1) ?: emptyFlow()
 
       // The agent has no screens page, nor any other page outside its base.
-      override val outsidePages = emptySet<String>()
+      override val outsidePages: Set<String> = []
 
       // So the root leads to the dashboard.
       override val home: String? = null
@@ -92,10 +92,10 @@ internal class AgentDashboardService(
       override suspend fun collect(): AgentSnapshot = AgentSnapshot.collect(agent, settings)
 
       // The page's one socket is the base's.
-      override val eventPaths = emptyList<String>()
+      override val eventPaths: List<String> = []
 
       // Every request that checks a login counts as one.
-      override val quietPaths = emptySet<String>()
+      override val quietPaths: Set<String> = []
 
       // A page shows nothing until its first message says what.
       override fun initialView(parameters: Parameters): AgentView? = null

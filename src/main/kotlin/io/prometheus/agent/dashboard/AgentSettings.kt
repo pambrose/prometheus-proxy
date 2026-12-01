@@ -46,12 +46,12 @@ internal object AgentSettings {
   fun of(agent: Agent): List<SettingsGroup> {
     val options = agent.options
     val config = agent.agentConfigVals
-    return listOf(
+    return [
       CommonSettings.about(
         options,
         agent.launchId,
         agent.upTime,
-        leading = listOf(Setting("Agent name", agent.agentName)),
+        leading = [Setting("Agent name", agent.agentName)],
       ),
       proxyConnection(agent),
       scraping(agent),
@@ -59,7 +59,7 @@ internal object AgentSettings {
       CommonSettings.tls(
         options,
         agent.grpcService.tlsDescription,
-        listOf(Setting("Override authority", options.overrideAuthority.ifEmpty { DASH })),
+        [Setting("Override authority", options.overrideAuthority.ifEmpty { DASH })],
       ),
       dashboard(options, config.dashboard),
       CommonSettings.admin(newAdminConfig(options.adminEnabled, options.adminPort, config.admin), options.debugEnabled),
@@ -69,7 +69,7 @@ internal object AgentSettings {
       ),
       CommonSettings.tracing(newZipkinConfig(config.internal.zipkin), config.internal.zipkin.sampleRate),
       CommonSettings.logging(options.logLevel),
-    )
+    ]
   }
 
   // How the agent reaches its proxies and keeps the connection: the endpoints it tries, in order, its token, never the
@@ -79,14 +79,14 @@ internal object AgentSettings {
     val internal = agent.agentConfigVals.internal
     return SettingsGroup(
       "Proxy connection",
-      listOf(
+      [
         Setting("Proxy endpoints", names(agent.grpcService.endpointSpecs, empty = DASH)),
         Setting("Token", secret(options.agentToken)),
         Setting("Consolidated", yesNo(options.consolidated)),
         CommonSettings.transportFilter(options),
         Setting("Reconnect pause", secs(internal.reconnectPauseSecs)),
         Setting("Unary deadline", secs(options.unaryDeadlineSecs)),
-      ) + CommonSettings.keepalive(options) + listOf(
+      ] + CommonSettings.keepalive(options) + listOf(
         Setting("Keepalive without calls", yesNo(options.keepAliveWithoutCalls)),
         Setting(
           "Heartbeat",
@@ -107,7 +107,7 @@ internal object AgentSettings {
         AgentHttpService.resolveTimeoutSecs(agent.agentConfigVals.internal.cioTimeoutSecs, httpClientTimeoutSecs)
       SettingsGroup(
         "Scraping",
-        listOf(
+        [
           Setting("Scrape timeout", secs(scrapeTimeoutSecs)),
           Setting("Scrape retries", "$scrapeMaxRetries"),
           Setting("Chunked above", "$chunkContentSizeKbs KB"),
@@ -122,7 +122,7 @@ internal object AgentSettings {
           Setting("Target certificates", if (trustAllX509Certificates) "not verified" else "verified"),
           Setting("Trust store", httpsTrustStorePath.ifEmpty { "JDK default" }),
           Setting("Trust store password", secret(httpsTrustStorePassword)),
-        ),
+        ],
       )
     }
 
@@ -134,7 +134,7 @@ internal object AgentSettings {
     val discovery = config.discovery
     return SettingsGroup(
       "Paths",
-      listOf(
+      [
         Setting("Configured paths", "${agent.pathManager.pathConfigs.size}"),
         Setting("Metric filters", "${config.filters.size}"),
         Setting(
@@ -148,7 +148,7 @@ internal object AgentSettings {
             "file ${discovery.file.path}, read every ${secs(discovery.reconcileIntervalSecs)}"
           },
         ),
-      ),
+      ],
     )
   }
 
@@ -171,7 +171,7 @@ internal object AgentSettings {
             allowedHosts = allowedHosts,
             framing = Framing.of(framingEnabled),
           ),
-        extra = listOf(Setting("Show on proxy", onOff(showOnProxy))),
+        extra = [Setting("Show on proxy", onOff(showOnProxy))],
       )
     }
 }

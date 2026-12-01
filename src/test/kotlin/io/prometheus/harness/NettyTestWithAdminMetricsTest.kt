@@ -124,7 +124,7 @@ class NettyTestWithAdminMetricsTest :
     // both components' families. Under the 1.x client a name collision between them fails every scrape with a 500
     // rather than serving duplicates, so both endpoints are scraped.
     "metrics endpoints should serve both components' series in the text format" {
-      listOf(HARNESS_PROXY_METRICS_PORT, HARNESS_AGENT_METRICS_PORT).forEach { port ->
+      [HARNESS_PROXY_METRICS_PORT, HARNESS_AGENT_METRICS_PORT].forEach { port ->
         withHttpClient {
           get("$port/metrics".withPrefix()) { response ->
             val body = response.bodyAsText()
@@ -147,7 +147,7 @@ class NettyTestWithAdminMetricsTest :
     // memory exports nothing unless the JVM runs with -XX:NativeMemoryTracking, which the test JVM doesn't. This
     // relies on setupProxyAndAgent having SystemMetrics forget the default registry it clears.
     "metrics endpoints should serve the JVM buffer pool and compilation metrics harness.conf turns on" {
-      listOf(HARNESS_PROXY_METRICS_PORT, HARNESS_AGENT_METRICS_PORT).forEach { port ->
+      [HARNESS_PROXY_METRICS_PORT, HARNESS_AGENT_METRICS_PORT].forEach { port ->
         withHttpClient {
           get("$port/metrics".withPrefix()) { response ->
             val body = response.bodyAsText()

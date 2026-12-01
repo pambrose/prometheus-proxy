@@ -43,7 +43,7 @@ import io.kotest.matchers.collections.shouldContain as shouldContainElement
  * is logged at startup, naming the agent's settings.
  */
 class AgentDashboardOptionsTest : StringSpec() {
-  private fun options(args: List<String> = emptyList()) = agentOptions(args, exitOnMissingConfig = false)
+  private fun options(args: List<String> = []) = agentOptions(args, exitOnMissingConfig = false)
 
   init {
     // Off unless asked for, as the proxy's is: an agent embedded in another app must not open a port of its own.
@@ -97,7 +97,7 @@ class AgentDashboardOptionsTest : StringSpec() {
     }
 
     "a non-positive maxSessions or refreshIntervalSecs should be refused while the dashboard is on, naming it" {
-      listOf("maxSessions", "refreshIntervalSecs").forEach { name ->
+      ["maxSessions", "refreshIntervalSecs"].forEach { name ->
         shouldBeRejected {
           agentOptionsFromConfig("""agent.dashboard { enabled = true, $name = 0 }""")
         }.message.shouldNotBeNull() shouldContain "dashboard.$name"
@@ -111,7 +111,7 @@ class AgentDashboardOptionsTest : StringSpec() {
     // At 0 no path would keep a scrape, so every path's history strip and Recent scrapes would stay empty, and the
     // activity feed would keep no line.
     "a non-positive pathHistorySize or activityLogSize should be refused while the dashboard is on, and logged" {
-      listOf("pathHistorySize", "activityLogSize").forEach { name ->
+      ["pathHistorySize", "activityLogSize"].forEach { name ->
         shouldBeRejected {
           agentOptionsFromConfig("""agent.dashboard { enabled = true, $name = 0 }""")
         }.message.shouldNotBeNull() shouldContain "dashboard.$name"
@@ -130,8 +130,8 @@ class AgentDashboardOptionsTest : StringSpec() {
     // A proxy's view of the dashboard is sent at its refresh interval, from the feed and the history, with the
     // dashboard off: at 0 the relay would send in a tight loop. The dashboard's own sessions it doesn't use.
     "a non-positive refresh interval or feed or history size should be refused while the agent shows on the proxy" {
-      listOf("refreshIntervalSecs", "pathHistorySize", "activityLogSize").forEach { name ->
-        listOf(0, -1).forEach { value ->
+      ["refreshIntervalSecs", "pathHistorySize", "activityLogSize"].forEach { name ->
+        [0, -1].forEach { value ->
           shouldBeRejected {
             agentOptionsFromConfig("""agent.dashboard { $name = $value }""")
           }.message.shouldNotBeNull() shouldContain "dashboard.$name must be > 0: $value"
@@ -193,7 +193,7 @@ class AgentDashboardOptionsTest : StringSpec() {
       captureLogs<AgentOptions>(Level.INFO) {
         options = agentOptionsFromConfig("""agent.dashboard { enabled = true, trustedProxies = ["10.0.0.5", "::1"] }""")
       }.map { it.formattedMessage } shouldContainElement "dashboard.trustedProxies: 10.0.0.5, ::1"
-      options.shouldNotBeNull().dashboardTrustedProxies.entries shouldBe listOf("10.0.0.5", "::1")
+      options.shouldNotBeNull().dashboardTrustedProxies.entries shouldBe ["10.0.0.5", "::1"]
       shouldBeRejected {
         agentOptionsFromConfig("""agent.dashboard { enabled = true, trustedProxies = ["nginx"] }""")
       }.message.shouldNotBeNull() shouldContain "agent.dashboard.trustedProxies entry 'nginx' isn't an IP address"
@@ -207,7 +207,7 @@ class AgentDashboardOptionsTest : StringSpec() {
           .map { it.formattedMessage }
           .filter { it.startsWith("dashboard framing") }
 
-      framingLines("enabled = true") shouldBe listOf(AGENT_FRAMING_LINE)
+      framingLines("enabled = true") shouldBe [AGENT_FRAMING_LINE]
       framingLines("enabled = true, framingEnabled = false").shouldBeEmpty()
       framingLines("enabled = false").shouldBeEmpty()
     }

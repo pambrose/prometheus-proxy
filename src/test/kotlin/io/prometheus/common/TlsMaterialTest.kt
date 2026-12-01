@@ -85,7 +85,7 @@ class TlsMaterialTest : StringSpec() {
 
     // The value may be a private key, so the message names the setting and never the value.
     "a value that is neither PEM nor base64 of PEM is refused without the value in the message" {
-      listOf("not a certificate at all", encoded("not PEM either"), "%%%").forEach { value ->
+      ["not a certificate at all", encoded("not PEM either"), "%%%"].forEach { value ->
         val e = shouldThrow<IllegalArgumentException> { TlsMaterial.pemText("privateKeyPem", value) }
         e.message shouldBe "privateKeyPem is neither PEM text nor the base64 of PEM text"
         e.message.orEmpty() shouldNotContain value

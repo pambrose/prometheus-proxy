@@ -50,8 +50,8 @@ class DemoScreensLinksTest : StringSpec() {
     val page: String,
     val pageUrl: String,
     val proxyService: String?,
-    val proxyDown: List<ProxyDown> = emptyList(),
-    val agents: List<AgentName> = emptyList(),
+    val proxyDown: List<ProxyDown> = [],
+    val agents: List<AgentName> = [],
   ) {
     // A link in the README or docs page, which give the page's address at the default port.
     val docsLink = Regex(Regex.escape(pageUrl) + LINK_TAIL)
@@ -112,10 +112,10 @@ class DemoScreensLinksTest : StringSpec() {
     var at = link.indexOf('+')
     while (at >= 0) {
       val rest = link.substring(at + 1)
-      if (isScreen(rest.substringBefore('/'))) return listOf(link.substring(0, at), rest)
+      if (isScreen(rest.substringBefore('/'))) return [link.substring(0, at), rest]
       at = link.indexOf('+', at + 1)
     }
-    return listOf(link)
+    return [link]
   }
 
   // Each of a demo's files that link into the page, by name: its text, and the pattern its links match. demo.sh names
@@ -353,7 +353,7 @@ class DemoScreensLinksTest : StringSpec() {
               }
               .substringBefore(down.before)
           stretch.shouldNotBeEmpty()
-          listOf("SCREENS_URL" in stretch, "/screens#" in stretch) shouldBe listOf(false, false)
+          ["SCREENS_URL" in stretch, "/screens#" in stretch] shouldBe [false, false]
           down.directUrl?.let { stretch shouldContain it }
         }
       }
@@ -364,11 +364,11 @@ class DemoScreensLinksTest : StringSpec() {
       DEMOS.forEach { demo ->
         withClue(demo.dir) {
           val all = demo.links().values.flatten()
-          listOf(
+          [
             all.any { '/' !in it && '+' !in it && it != Screen.ALL_ID },
             all.any { '/' in it && '+' !in it },
             all.any { '+' in it },
-          ) shouldBe listOf(true, true, true)
+          ] shouldBe [true, true, true]
         }
       }
     }
@@ -476,22 +476,22 @@ class DemoScreensLinksTest : StringSpec() {
         pageUrl = "http://localhost:8094/screens",
         proxyService = "proxy",
         proxyDown =
-          listOf(
+          [
             ProxyDown(
               file = "demos/basics/demo.sh",
-              after = listOf("\n  proxy-down)"),
+              after = ["\n  proxy-down)"],
               before = "\n    ;;",
               directUrl = $$"$EAST_DASHBOARD_URL/connection",
             ),
             ProxyDown(
               file = "website/prometheus-proxy/docs/basics-demo.md",
-              after = listOf("With the proxy stopped"),
+              after = ["With the proxy stopped"],
               before = "\n\n",
               directUrl = "http://localhost:8095/dashboard/connection",
             ),
-          ),
+          ],
         agents =
-          listOf("agent-east", "agent-west-1", "agent-west-2", "agent-rogue").map { configAgent(it) } +
+          ["agent-east", "agent-west-1", "agent-west-2", "agent-rogue"].map { configAgent(it) } +
             configAgent("agent-east-copy", file = "config/agent-duplicate.conf"),
       )
 
@@ -505,14 +505,14 @@ class DemoScreensLinksTest : StringSpec() {
         pageUrl = "http://localhost:8195/screens",
         proxyService = "proxy-standby",
         proxyDown =
-          listOf(
+          [
             ProxyDown(
               file = "demos/network/demo.sh",
-              after = listOf("\n  proxy-down)", "\n    else\n"),
+              after = ["\n  proxy-down)", "\n    else\n"],
               before = "\n    ;;",
               directUrl = $$"$DASHBOARD_URL",
             ),
-          ),
+          ],
       )
 
     // The Ktor demo's page is the proxy's, which part 6 of its tour stops.
@@ -524,36 +524,36 @@ class DemoScreensLinksTest : StringSpec() {
         pageUrl = "http://localhost:8394/screens",
         proxyService = "proxy",
         proxyDown =
-          listOf(
+          [
             ProxyDown(
               file = "demos/ktor/demo.sh",
-              after = listOf("\n  proxy-stop)"),
+              after = ["\n  proxy-stop)"],
               before = "\n    ;;",
               directUrl = $$"$AGENT_DASHBOARD_URL/connection",
             ),
             // Part 6 of the tour, from its proxy-stop to its proxy-start.
             ProxyDown(
               file = "demos/ktor/demo.sh",
-              after = listOf("\n  if part 6 ", "-- proxy-stop"),
+              after = ["\n  if part 6 ", "-- proxy-stop"],
               before = "-- proxy-start",
               directUrl = $$"$AGENT_ADMIN_URL/debug",
             ),
             ProxyDown(
               file = "demos/ktor/README.md",
-              after = listOf("### 6. The Proxy Goes Away"),
+              after = ["### 6. The Proxy Goes Away"],
               before = "Once the proxy is back, the agent reconnects",
               directUrl = "http://localhost:8393/debug",
             ),
             ProxyDown(
               file = "website/prometheus-proxy/docs/ktor-demo.md",
-              after = listOf("## The Proxy Goes Away"),
+              after = ["## The Proxy Goes Away"],
               before = "`./demo.sh proxy-start`",
               directUrl = "http://localhost:8395/dashboard/connection",
             ),
-          ),
+          ],
         // Each version's agent is named after the app's version, which compose gives each container.
         agents =
-          listOf("1.0", "1.1").map { version ->
+          ["1.0", "1.1"].map { version ->
             AgentName(
               "coffee-shop-$version",
               mapOf(
@@ -596,33 +596,33 @@ class DemoScreensLinksTest : StringSpec() {
         pageUrl = "http://localhost:8494/screens",
         proxyService = "proxy",
         proxyDown =
-          listOf(
+          [
             ProxyDown(
               file = "demos/spring-boot/demo.sh",
-              after = listOf("\n  proxy-stop)"),
+              after = ["\n  proxy-stop)"],
               before = "\n    ;;",
               directUrl = $$"$AGENT_DASHBOARD_URL/connection",
             ),
             // Part 4 of the tour, from its proxy-stop to its proxy-start.
             ProxyDown(
               file = "demos/spring-boot/demo.sh",
-              after = listOf("\n  if part 4 ", "-- proxy-stop"),
+              after = ["\n  if part 4 ", "-- proxy-stop"],
               before = "-- proxy-start",
               directUrl = null,
             ),
             ProxyDown(
               file = "demos/spring-boot/README.md",
-              after = listOf("### 4. The Proxy Goes Away", "`./demo.sh proxy-stop` stops the proxy"),
+              after = ["### 4. The Proxy Goes Away", "`./demo.sh proxy-stop` stops the proxy"],
               before = "`./demo.sh proxy-start`",
               directUrl = "http://localhost:8495/dashboard/connection",
             ),
             ProxyDown(
               file = "website/prometheus-proxy/docs/spring-boot-demo.md",
-              after = listOf("## The Agent's Dashboard", "`./demo.sh proxy-stop` stops the proxy"),
+              after = ["## The Agent's Dashboard", "`./demo.sh proxy-stop` stops the proxy"],
               before = "`./demo.sh proxy-start`",
               directUrl = "http://localhost:8495/dashboard/connection",
             ),
-          ),
+          ],
         // The starter names the agent after the app, its spring.application.name, and the build's version.
         agents =
           [
@@ -647,6 +647,6 @@ class DemoScreensLinksTest : StringSpec() {
         proxyService = null,
       )
 
-    val DEMOS = listOf(BASICS, NETWORK, KTOR, NGINX, PLAIN_KOTLIN, SPRING_BOOT, KUBERNETES)
+    val DEMOS = [BASICS, NETWORK, KTOR, NGINX, PLAIN_KOTLIN, SPRING_BOOT, KUBERNETES]
   }
 }

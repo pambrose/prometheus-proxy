@@ -231,7 +231,7 @@ class EmbeddedAgentApiTest : StringSpec() {
     // of these escaped as an IllegalArgumentException or a Typesafe ConfigException, and the Typesafe messages began
     // with the config URL, credentials and all. The first four are the review's inputs. The trust store and the four
     // after it fail as the Agent is built, rather than as its options are resolved.
-    listOf(
+    [
       InvalidConfig("an out-of-range value", "scrapeTimeoutSecs = 0", "scrapeTimeoutSecs"),
       InvalidConfig("a wrong-typed value", "scrapeTimeoutSecs = \"abc\"", "scrapeTimeoutSecs"),
       InvalidConfig("an unresolved substitution", $$"name = ${missing.value}", "missing.value"),
@@ -257,7 +257,7 @@ class EmbeddedAgentApiTest : StringSpec() {
         """filters = [{ path = m, metricNameAllow = ["("], metricNameDeny = [] }]""",
         "regex",
       ),
-    ).forEach { (description, setting, named) ->
+    ].forEach { (description, setting, named) ->
       "startAsyncAgent should throw ConfigLoadException for $description, without the config URL's credentials" {
         val failure = startFromCredentialedUrl("agent {\n  $setting\n}")
 
@@ -304,7 +304,7 @@ class EmbeddedAgentApiTest : StringSpec() {
         }
       val logs =
         events.flatMap { event ->
-          listOf(event.formattedMessage) +
+          [event.formattedMessage] +
             generateSequence(event.throwableProxy) { it.cause }.map { it.message.orEmpty() }
         }
       return StartFailure(exception, logs)

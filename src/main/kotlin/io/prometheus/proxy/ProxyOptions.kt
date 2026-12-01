@@ -147,13 +147,13 @@ class ProxyOptions internal constructor(
   // The Paths table's links into other tools, proxy.dashboard.links, parsed here so a template the dashboard can't use
   // fails startup. A list, so it can only be set in a config file. Declared above the init block that assigns it, or
   // its initializer would run after and empty it again.
-  internal var dashboardLinks: List<PathLink> = emptyList()
+  internal var dashboardLinks: List<PathLink> = []
     private set
 
   // The screens /screens shows beside the dashboard, proxy.dashboard.screens, parsed here so a list the page can't use
   // fails startup, naming the entry. A list, so config-file only, and declared above the init block, as dashboardLinks
   // is.
-  internal var dashboardScreens: List<Screen> = emptyList()
+  internal var dashboardScreens: List<Screen> = []
     private set
 
   // Whether agents' dashboards get a /screens tab each, through their connections: proxy.dashboard.agentScreens, which
@@ -506,7 +506,7 @@ class ProxyOptions internal constructor(
     // Path- and agent-registration limits, and the per-identity agent limit (November #17): 0 turns one off, and only a
     // negative value is meaningless.
     with(internal) {
-      listOf(
+      [
         "maxPathsPerAgent" to maxPathsPerAgent,
         "maxPathsPerIdentity" to maxPathsPerIdentity,
         "maxPathLength" to maxPathLength,
@@ -516,7 +516,7 @@ class ProxyOptions internal constructor(
         "maxAgentProxyEndpoints" to maxAgentProxyEndpoints,
         "maxTargetUrlLength" to maxTargetUrlLength,
         "maxAgentsPerIdentity" to maxAgentsPerIdentity,
-      ).forEach { (name, value) ->
+      ].forEach { (name, value) ->
         require(value >= 0) { "internal.$name must be >= 0 (0 = unlimited): $value" }
         logger.info { "internal.$name: ${if (value == 0) "unlimited" else value}" }
       }

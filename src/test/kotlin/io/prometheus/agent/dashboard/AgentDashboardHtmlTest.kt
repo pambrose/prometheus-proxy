@@ -64,10 +64,10 @@ class AgentDashboardHtmlTest : StringSpec() {
   private val at = Instant.parse("2026-11-21T12:00:00Z")
 
   private fun snapshot(
-    paths: List<AgentPathView> = emptyList(),
+    paths: List<AgentPathView> = [],
     connection: ConnectionView = ConnectionView(ConnectionState.CONNECTED, [EndpointView("proxy:50051", true)]),
     scrapeNow: Boolean = true,
-    activity: List<AgentActivityEntry> = emptyList(),
+    activity: List<AgentActivityEntry> = [],
   ) = AgentSnapshot(
     agentName = "agent-7",
     agentId = "12",
@@ -92,7 +92,7 @@ class AgentDashboardHtmlTest : StringSpec() {
   ) = AgentActivityEntry(
     at,
     kind,
-    if (path.isEmpty()) emptyList() else [path],
+    if (path.isEmpty()) [] else [path],
     count,
     detail,
     pathCount = if (path.isEmpty()) 0 else count,
@@ -192,7 +192,7 @@ class AgentDashboardHtmlTest : StringSpec() {
             ),
           ],
         )
-      listOf(page(snapshot), page(snapshot, selected = hostile)).forEach { html ->
+      [page(snapshot), page(snapshot, selected = hostile)].forEach { html ->
         html shouldNotContain hostile
         html shouldContain "&lt;script&gt;"
       }
@@ -397,7 +397,7 @@ class AgentDashboardHtmlTest : StringSpec() {
         this shouldContain """/orders<span class="dim"> and 6 more</span>"""
         this shouldContain "&lt;script&gt;x&lt;/script&gt;"
         this shouldNotContain "<script>x</script>"
-        listOf("Time", "Event", "Path", "Detail").forEach { this shouldContain "<dt>$it</dt>" }
+        ["Time", "Event", "Path", "Detail"].forEach { this shouldContain "<dt>$it</dt>" }
         this.indexOf("connect failed") shouldBeLessThan this.indexOf(">registered<")
       }
     }
@@ -488,7 +488,7 @@ class AgentDashboardHtmlTest : StringSpec() {
         this shouldNotContain """<span>Settings</span>"""
         this shouldContain """<a href="/dashboard/settings" class="tab-settings">Settings</a>"""
       }
-      page(snapshot().copy(settings = emptyList()), layout = AgentLayout.SETTINGS) shouldContain "No settings to show"
+      page(snapshot().copy(settings = []), layout = AgentLayout.SETTINGS) shouldContain "No settings to show"
     }
 
     // Each tab's icon comes from its class, so its name is its title alone, and each view's is its own.
@@ -580,12 +580,12 @@ class AgentDashboardHtmlTest : StringSpec() {
       AgentLayout.entries.forEach { layout ->
         val html = page(snapshot(), layout = layout)
         scriptTags(html) shouldBe
-          listOf(
+          [
             DashboardAssets.url("/dashboard", "bar.js") to null,
             DashboardAssets.url("/dashboard", "dashboard.js") to agentConfig("agent"),
-          )
+          ]
         bodyScripts(html).shouldBeEmpty()
-        inlineScripts(html) shouldBe listOf(DashboardPage.THEME_SCRIPT)
+        inlineScripts(html) shouldBe [DashboardPage.THEME_SCRIPT]
       }
     }
 
@@ -599,7 +599,7 @@ class AgentDashboardHtmlTest : StringSpec() {
         this shouldNotContain """src="/dashboard/agent-dashboard/L1/assets"""
         // The scripts too, which no route under the agent's pages serves.
         scriptTags(this).map { it.first } shouldBe
-          listOf("bar.js", "dashboard.js").map { "/dashboard/assets/app/${DashboardAssets.VERSION}/$it" }
+          ["bar.js", "dashboard.js"].map { "/dashboard/assets/app/${DashboardAssets.VERSION}/$it" }
       }
     }
 
@@ -610,7 +610,7 @@ class AgentDashboardHtmlTest : StringSpec() {
         // The agent's views, with the proxy as its socket's end, which a lost connection names.
         scriptTags(this).last().second shouldBe agentConfig("proxy")
         bodyScripts(this).shouldBeEmpty()
-        inlineScripts(this) shouldBe listOf(DashboardPage.THEME_SCRIPT)
+        inlineScripts(this) shouldBe [DashboardPage.THEME_SCRIPT]
       }
     }
 

@@ -72,7 +72,7 @@ class ConfigFileKeysTest : StringSpec() {
   ): List<String> =
     when {
       schema == null -> {
-        listOf(path)
+        [path]
       }
 
       value is ConfigObject && schema is ConfigObject -> {
@@ -84,11 +84,11 @@ class ConfigFileKeysTest : StringSpec() {
       }
 
       value is ConfigObject || value is ConfigList || schema is ConfigObject || schema is ConfigList -> {
-        listOf(path)
+        [path]
       }
 
       else -> {
-        emptyList()
+        []
       }
     }
 
@@ -253,15 +253,15 @@ class ConfigFileKeysTest : StringSpec() {
     // the schema has an object must each be found, and well-formed entries of a list of objects or strings must not.
     "the check should find a setting the schema doesn't declare, in an object or in a list's entries" {
       undeclaredIn("proxy.zipkin.enabled = false\nagent.internal.zipkin.enabled = false") shouldBe
-        listOf("proxy.zipkin")
+        ["proxy.zipkin"]
       undeclaredIn("""proxy.auth = [{ name = a, token = t, paths = ["a_*"], path = "b_*" }]""") shouldBe
-        listOf("proxy.auth[0].path")
+        ["proxy.auth[0].path"]
       undeclaredIn("""agent.pathConfigs = [{ name = a, path = a, url = "http://a", label = "{}" }]""") shouldBe
-        listOf("agent.pathConfigs[0].label")
-      undeclaredIn("proxy.metrics = true") shouldBe listOf("proxy.metrics")
-      undeclaredIn("""agent.proxy.endpoints = ["a:1", "b"]""") shouldBe emptyList()
+        ["agent.pathConfigs[0].label"]
+      undeclaredIn("proxy.metrics = true") shouldBe ["proxy.metrics"]
+      undeclaredIn("""agent.proxy.endpoints = ["a:1", "b"]""") shouldBe []
       undeclaredIn("""agent.filters = [{ path = a, metricNameAllow = [], metricNameDeny = ["go_.*"] }]""") shouldBe
-        emptyList()
+        []
     }
 
     // A -D setting is merged into the config as a file's is, so a misnamed key does nothing just the same, and the
@@ -281,23 +281,23 @@ class ConfigFileKeysTest : StringSpec() {
 
     "the -D scan should find a key spelled out in a string literal, and skip one built at run time or in a comment" {
       val source =
-        listOf(
+        [
           $$"add(\"-Dagent.chunkContentSizeBytes=$size\")",
           $$"proxyOptions([\"-Dproxy.internal.$key=-1\"])",
           $$"add(\"-D$side.internal.zipkin.enabled=true\")",
           "// passes -Dagent.admin.port=1",
-        ).joinToString("\n")
+        ].joinToString("\n")
 
-      dSettingKeys(source) shouldBe setOf("agent.chunkContentSizeBytes")
-      undeclaredIn("agent.chunkContentSizeBytes = x") shouldBe listOf("agent.chunkContentSizeBytes")
-      undeclaredIn("agent.chunkContentSizeKbs = x") shouldBe emptyList()
+      dSettingKeys(source) shouldBe ["agent.chunkContentSizeBytes"]
+      undeclaredIn("agent.chunkContentSizeBytes = x") shouldBe ["agent.chunkContentSizeBytes"]
+      undeclaredIn("agent.chunkContentSizeKbs = x") shouldBe []
     }
 
     // EmbeddedAgentConfig.setting() takes a key relative to agent and doesn't check it, so a misnamed one does nothing,
     // as a misnamed key in a config file does. The starter's and the plugin's settings.<key> call it too.
     "every key a setting() call in the tests, the code, or the docs gives should be declared in config/config.conf" {
       val keysByFile = settingSources.associate { it.invariantSeparatorsPath to settingKeys(it.readText()) }
-      keysByFile.values.flatten().toSet() shouldContainAll listOf("scrapeTimeoutSecs", "http.clientTimeoutSecs")
+      keysByFile.values.flatten().toSet() shouldContainAll ["scrapeTimeoutSecs", "http.clientTimeoutSecs"]
 
       keysByFile
         .mapValues { (file, keys) ->
@@ -316,15 +316,15 @@ class ConfigFileKeysTest : StringSpec() {
 
       blocks
         .mapNotNull { (file, block) ->
-          val problems = runCatching { undeclaredInBlock(block) }.getOrElse { listOf("doesn't parse: ${it.message}") }
+          val problems = runCatching { undeclaredInBlock(block) }.getOrElse { ["doesn't parse: ${it.message}"] }
           if (problems.isEmpty()) null else "$file: $problems in\n$block"
-        } shouldBe emptyList()
+        } shouldBe []
     }
 
     "the setting() and docs block checks should find a misnamed key, and the snippet a block includes" {
       settingKeys("""setting("http.clientTimeout", 9)\n.setting(key = "scrapeTimeoutSecs", value = 1)""") shouldBe
-        setOf("http.clientTimeout", "scrapeTimeoutSecs")
-      settingKeys($$"setting(\"internal.$key\", 1)") shouldBe emptySet()
+        ["http.clientTimeout", "scrapeTimeoutSecs"]
+      settingKeys($$"setting(\"internal.$key\", 1)") shouldBe []
 
       settingDeclared("http.clientTimeoutSecs") shouldBe true
       settingDeclared("proxy.endpoints") shouldBe true
@@ -332,17 +332,17 @@ class ConfigFileKeysTest : StringSpec() {
       settingDeclared("http") shouldBe false
 
       undeclaredInBlock("agent { scrapeTimeoutSecs = 5, http.clientTimeout = 9 }") shouldBe
-        listOf("agent.http.clientTimeout")
+        ["agent.http.clientTimeout"]
       undeclaredInBlock("""paths = [{ name = a, path = a, url = "http://a", label = "{}" }]""") shouldBe
-        listOf("paths[0].label")
+        ["paths[0].label"]
       undeclaredInBlock("""{ path: a, metricNameAllow: [], metricNameDenied: [] }""") shouldBe
-        listOf("agent.filters.metricNameDenied")
+        ["agent.filters.metricNameDenied"]
       listEntrySchemas.keys shouldContainAll
-        listOf("proxy.auth", "agent.pathConfigs", "agent.filters", "proxy.dashboard.links", "proxy.dashboard.screens")
-      undeclaredInBlock("""{ name: Alerts, url: "http://localhost:9090", start: /alerts }""") shouldBe emptyList()
+        ["proxy.auth", "agent.pathConfigs", "agent.filters", "proxy.dashboard.links", "proxy.dashboard.screens"]
+      undeclaredInBlock("""{ name: Alerts, url: "http://localhost:9090", start: /alerts }""") shouldBe []
       undeclaredInBlock("""{ name: Alerts, url: "http://localhost:9090", start: /alerts, icn: x }""") shouldBe
-        listOf("proxy.dashboard.screens.icn")
-      undeclaredInBlock("proxyMetricsHost = localhost\nproxy.http.port = 8080") shouldBe emptyList()
+        ["proxy.dashboard.screens.icn"]
+      undeclaredInBlock("proxyMetricsHost = localhost\nproxy.http.port = 8080") shouldBe []
 
       val included = hoconBlocks("```hocon\n--8<-- \"ConfigExamples.txt:proxy-grpc-config\"\n```").single()
       included shouldContain "proxy"
@@ -365,16 +365,16 @@ class ConfigFileKeysTest : StringSpec() {
         .sorted()
 
     private val CONFIG_DIRS =
-      listOf(
+      [
         "config/test-configs",
         "examples",
         "examples/cloud-proxy",
         "testing",
         "etc/compose",
         "src/test/resources/containers",
-      ) + DEMO_CONFIG_DIRS
+      ] + DEMO_CONFIG_DIRS
 
-    private val SHIPPED_CONFIG_DIRS = listOf("examples", "examples/cloud-proxy", "etc/compose") + DEMO_CONFIG_DIRS
+    private val SHIPPED_CONFIG_DIRS = ["examples", "examples/cloud-proxy", "etc/compose"] + DEMO_CONFIG_DIRS
 
     private const val TEST_SOURCES = "src/test/kotlin"
     private const val TEST_UTILS = "src/test/kotlin/io/prometheus/harness/support/TestUtils.kt"
@@ -387,18 +387,18 @@ class ConfigFileKeysTest : StringSpec() {
     // Top-level keys that hold no setting: simple.conf's and prom-agent.conf's proxyMetricsHost only feeds a
     // substitution in a pathConfigs url, and neither the proxy nor the agent reads it.
     private val NOT_SETTINGS =
-      listOf("examples/simple.conf", "examples/prom-agent.conf").associateWith { setOf("proxyMetricsHost") }
+      ["examples/simple.conf", "examples/prom-agent.conf"].associateWith { setOf("proxyMetricsHost") }
 
     // A setting() call with its key spelled out: the call, then the key's string literal, named or not.
     private val SETTING_CALL = Regex("""\bsetting\(\s*(?:key\s*=\s*)?"([^"$]+)"""")
 
     private val SETTING_SOURCE_DIRS =
-      listOf(
+      [
         "src/test",
         "src/main/kotlin",
         "ktor-plugin/src",
         "spring-boot-starter/src",
-      ) + File("demos").listFiles().orEmpty().map { "demos/${it.name}/app/src" }
+      ] + File("demos").listFiles().orEmpty().map { "demos/${it.name}/app/src" }
 
     // Keys that are wrong on purpose: toString() must leave out a secret whose key is in another case, as Spring Boot
     // gives a settings.<key> read from an environment variable.
@@ -414,7 +414,7 @@ class ConfigFileKeysTest : StringSpec() {
     private val HOCON_BLOCK =
       Regex(
         """^([ \t]*)```[ \t]*hocon\b[^\n]*\n(.*?)^[ \t]*```""",
-        setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL),
+        [RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL],
       )
 
     // A line the docs site replaces with a snippet file, or a section of one:
@@ -423,11 +423,11 @@ class ConfigFileKeysTest : StringSpec() {
     private val SNIPPET_MARKER = Regex("""--8<-- \[(start|end):""")
 
     // zensical.toml's pymdownx.snippets base_path, from the repository's root
-    private val SNIPPET_BASE_PATHS = listOf("src/test/kotlin/website", "src/test/java/website", ".")
+    private val SNIPPET_BASE_PATHS = ["src/test/kotlin/website", "src/test/java/website", "."]
 
     // Top-level keys of a docs block that hold no setting of the proxy or agent: simple.conf's proxyMetricsHost
     // (above), and the Ktor plugin's prometheus-proxy section, which takes the Spring Boot starter's property names
     // (PrometheusProxyAgentConfigTest checks the plugin reads them).
-    private val NOT_SETTING_ROOTS = setOf("proxyMetricsHost", "prometheus-proxy")
+    private val NOT_SETTING_ROOTS: Set<String> = ["proxyMetricsHost", "prometheus-proxy"]
   }
 }

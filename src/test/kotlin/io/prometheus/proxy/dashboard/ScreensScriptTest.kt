@@ -133,12 +133,12 @@ class ScreensScriptTest : StringSpec() {
     "no frame should be moved in the page, and every src set by the load rule" {
       Regex("""\.src\s*=""").findAll(js).count() shouldBe 1
       body("setSrc") shouldContain "frame.src = url;"
-      listOf(".append(", ".prepend(", "replaceChild", ".before(", ".after(", "removeChild", ".remove()")
-        .filter { it in js } shouldBe emptyList()
-      val outsideAdding = listOf("addScreen", "newPane", "newLink", "addOption").fold(js) { rest, name ->
+      [".append(", ".prepend(", "replaceChild", ".before(", ".after(", "removeChild", ".remove()"]
+        .filter { it in js } shouldBe []
+      val outsideAdding = ["addScreen", "newPane", "newLink", "addOption"].fold(js) { rest, name ->
         rest.replace(body(name), "")
       }
-      listOf("appendChild", "insertBefore").filter { it in outsideAdding } shouldBe emptyList()
+      ["appendChild", "insertBefore"].filter { it in outsideAdding } shouldBe []
     }
 
     // At 720px and under, Split stacks its panes, where auto-placement put them in the page's order, the proxy's first,
@@ -262,14 +262,14 @@ class ScreensScriptTest : StringSpec() {
     "a copy that isn't the page should show no screens until it becomes the page" {
       body("render") shouldContain "if (!isThePage) return;"
       // Nor change what it would show, or move focus, so Stay here finds it as the link left it.
-      listOf("select", "fillRight", "setLayout").filterNot { "if (!isThePage) return;" in body(it) } shouldBe
-        emptyList()
+      ["select", "fillRight", "setLayout"].filterNot { "if (!isThePage) return;" in body(it) } shouldBe
+        []
       // Every one of the page's own: the tabs' Left and Right, the More menu's keys, and the panes' pickers. The
       // theme's listeners are bar.js's, and change nothing a copy shows.
-      listOf("addEventListener('keydown', function", "addEventListener('change', function").forEach { listener ->
+      ["addEventListener('keydown', function", "addEventListener('change', function"].forEach { listener ->
         val handlers = js.split(listener).drop(1).map { it.substringBefore("});") }
         handlers.size shouldBeGreaterThan 0
-        handlers.filterNot { "if (!isThePage) return;" in it } shouldBe emptyList()
+        handlers.filterNot { "if (!isThePage) return;" in it } shouldBe []
       }
     }
 
@@ -327,7 +327,7 @@ class ScreensScriptTest : StringSpec() {
         this shouldNotContain "fitTabs"
       }
       body("mark") shouldContain "updateMore();"
-      listOf("mark", "markLinks", "coverPane").forEach { name ->
+      ["mark", "markLinks", "coverPane"].forEach { name ->
         body(name) shouldNotContain "fitTabs"
         body(name) shouldNotContain "measureTabs"
       }
@@ -507,7 +507,7 @@ class ScreensScriptTest : StringSpec() {
     // tag (ScreensHtml), the one value the script reads from Kotlin.
     "the All layout should scale each frame to its tile, laid out at 1280 by 800" {
       js shouldContain "var cfg = JSON.parse(document.currentScript.dataset.config);"
-      Regex("""cfg\.(\w+)""").findAll(js).map { it.groupValues[1] }.toSet() shouldBe setOf("frameWidth")
+      Regex("""cfg\.(\w+)""").findAll(js).map { it.groupValues[1] }.toSet() shouldBe ["frameWidth"]
       js shouldContain "new ResizeObserver("
       js shouldContain "var s = String(Math.min(1, entry.contentRect.width / cfg.frameWidth));"
       js shouldContain "if (view.style.getPropertyValue('--s') !== s) view.style.setProperty('--s', s);"
@@ -542,7 +542,7 @@ class ScreensScriptTest : StringSpec() {
     "a link to an agent the page lacks should be followed when the list adds it, unless the reader moved on" {
       body("paneOf") shouldContain "if (!wanted && agentList) wanted = { id: pane.id, path: pane.path };"
       body("parseLink") shouldContain "wanted = null;"
-      for (name in listOf("select", "fillRight", "setLayout")) body(name) shouldContain "wanted = null;"
+      for (name in ["select", "fillRight", "setLayout"]) body(name) shouldContain "wanted = null;"
       body("screensAdded").apply {
         this shouldContain "var id = wanted ? screenOf(wanted.id) : null;"
         this shouldContain "wanted = null;"

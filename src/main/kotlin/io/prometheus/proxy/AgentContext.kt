@@ -162,7 +162,7 @@ internal class AgentContext(
    * appearing here on its secondary endpoint has, by definition, just failed over to this proxy. Empty
    * for an agent predating the fields, and a single entry for one with no failover configured.
    */
-  var proxyEndpoints: List<String> by nonNullableReference(emptyList())
+  var proxyEndpoints: List<String> by nonNullableReference([])
     private set
 
   var currentEndpointIndex: Int by nonNullableReference(0)
@@ -312,7 +312,7 @@ internal class AgentContext(
    */
   suspend fun awaitPathNotices(timeout: Duration = Duration.INFINITE): List<PathNotice>? {
     while (true) {
-      val signal = pathNoticeSignal.receiveCatchingWithin(timeout) ?: return emptyList()
+      val signal = pathNoticeSignal.receiveCatchingWithin(timeout) ?: return []
       if (signal.isClosed)
         return null
       val notices =

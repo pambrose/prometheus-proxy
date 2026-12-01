@@ -31,7 +31,7 @@ import kotlinx.serialization.json.JsonObject
  */
 internal object DashboardAssets {
   /** The scripts, by file name, in the order [VERSION] hashes them. */
-  val FILES: List<String> = listOf("bar.js", "screens.js", "dashboard.js")
+  val FILES: List<String> = ["bar.js", "screens.js", "dashboard.js"]
 
   private val loaded: Map<String, StaticAsset> =
     load(FILES) { file ->

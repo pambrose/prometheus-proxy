@@ -82,11 +82,11 @@ internal suspend fun HttpClient.shouldServeAsset(
       request()
       header(HttpHeaders.AcceptEncoding, "gzip, deflate, br")
     }
-  listOf(plain, gzipped).forEach { response ->
+  [plain, gzipped].forEach { response ->
     response.status shouldBe HttpStatusCode.OK
     response.headers[HttpHeaders.ContentType] shouldBe type
-    response.headers.getAll(HttpHeaders.CacheControl) shouldBe listOf(YEAR_CACHED)
-    response.headers.getAll(HttpHeaders.Vary) shouldBe listOf(HttpHeaders.AcceptEncoding)
+    response.headers.getAll(HttpHeaders.CacheControl) shouldBe [YEAR_CACHED]
+    response.headers.getAll(HttpHeaders.Vary) shouldBe [HttpHeaders.AcceptEncoding]
   }
   plain.headers[HttpHeaders.ContentEncoding] shouldBe null
   plain.readRawBytes().toList() shouldBe bytes.toList()

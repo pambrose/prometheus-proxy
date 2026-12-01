@@ -193,7 +193,7 @@ class ProxyTest : StringSpec() {
       val entry = proxy.buildServiceDiscoveryJson().single().jsonObject
       val labels = entry["labels"]!!.jsonObject
 
-      entry["targets"]!!.jsonArray.map { it.jsonPrimitive.content } shouldBe listOf("proxy.example.com:8443")
+      entry["targets"]!!.jsonArray.map { it.jsonPrimitive.content } shouldBe ["proxy.example.com:8443"]
       labels["__scheme__"]!!.jsonPrimitive.content shouldBe "https"
       labels["__metrics_path__"]!!.jsonPrimitive.content shouldBe "/prom/app1_metrics"
     }
@@ -221,7 +221,7 @@ class ProxyTest : StringSpec() {
 
       json.size shouldBe 2
       val paths = json.map { it.jsonObject["labels"]!!.jsonObject["__metrics_path__"]!!.jsonPrimitive.content }
-      paths.toSet() shouldBe setOf("/metrics1", "/metrics2")
+      paths.toSet() shouldBe ["/metrics1", "/metrics2"]
     }
 
     "buildServiceDiscoveryJson should include custom labels from agent" {
@@ -267,7 +267,7 @@ class ProxyTest : StringSpec() {
 
       val served = proxy.buildServiceDiscoveryJson().single().jsonObject["labels"]!!.jsonObject
 
-      served.keys shouldBe setOf("__metrics_path__", "agentName", "hostName", "team")
+      served.keys shouldBe ["__metrics_path__", "agentName", "hostName", "team"]
       served.values.all { it is JsonPrimitive && it.isString } shouldBe true
     }
 
@@ -309,7 +309,7 @@ class ProxyTest : StringSpec() {
 
       val labels = proxy.buildServiceDiscoveryJson()[0].jsonObject["labels"]!!.jsonObject
 
-      labels.keys.filter { it.startsWith("__") } shouldBe listOf("__metrics_path__")
+      labels.keys.filter { it.startsWith("__") } shouldBe ["__metrics_path__"]
       labels["env"]!!.jsonPrimitive.content shouldBe "prod"
       labels["job"]!!.jsonPrimitive.content shouldBe "team-a"
     }
@@ -355,7 +355,7 @@ class ProxyTest : StringSpec() {
 
       registrationWarnings.single() shouldContain "__scheme__"
       registrationWarnings.single() shouldContain "hostName"
-      buildWarnings shouldBe emptyList()
+      buildWarnings shouldBe []
     }
 
     // November #15: service discovery re-parsed every path's labels on every request, and logged each value that isn't
@@ -395,7 +395,7 @@ class ProxyTest : StringSpec() {
       proxy.pathManager.addPath("metrics", labels, agentContext).shouldBeNull()
 
       val info = proxy.pathManager.getAgentContextInfo("metrics").shouldNotBeNull()
-      info.labels.keys shouldBe setOf("count", "__scheme__", "hostName", "job", "a-b", "team")
+      info.labels.keys shouldBe ["count", "__scheme__", "hostName", "job", "a-b", "team"]
       info.sdLabels shouldBe JsonObject(mapOf("team" to JsonPrimitive("web")))
       proxy.pathManager.addPath("blank", "", agentContext).shouldBeNull()
       proxy.pathManager.getAgentContextInfo("blank").shouldNotBeNull().labels shouldBe JsonObject(emptyMap())
@@ -408,7 +408,7 @@ class ProxyTest : StringSpec() {
 
       captureLogs<ProxyPathManager>(Level.WARN) {
         proxy.pathManager.addPath("metrics", """{"env":"prod","job":"team-a"}""", agentContext)
-      } shouldBe emptyList()
+      } shouldBe []
     }
 
     // Bug #10: __metrics_path__ must include a leading slash per Prometheus SD convention
@@ -695,7 +695,7 @@ class ProxyTest : StringSpec() {
           collected.await()
         }
 
-      seen shouldBe listOf(marker)
+      seen shouldBe [marker]
     }
 
     // ==================== Bug #20: shutDown ordering Tests ====================
@@ -924,7 +924,7 @@ class ProxyTest : StringSpec() {
 
         shouldThrow<IllegalStateException> { proxy.startSync() }
 
-        listOf(agentPort, httpPort, adminPort)
+        [agentPort, httpPort, adminPort]
           .filterNot { port -> runCatching { ServerSocket(port).close() }.isSuccess }
           .shouldBeEmpty()
       }
@@ -955,7 +955,7 @@ class ProxyTest : StringSpec() {
           assertSoftly {
             startFailure.causes().any { it is BindException }.shouldBeTrue()
             // The HTTP service that failed to start is FAILED, which can't be stopped, and isn't.
-            rollbackFailures shouldBe emptyList()
+            rollbackFailures shouldBe []
             contextValid.shouldBeFalse()
             tracingClosed.shouldBeTrue()
             reporterRunning.shouldBeFalse()

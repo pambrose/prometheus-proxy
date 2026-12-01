@@ -129,7 +129,7 @@ class AgentAuthServerInterceptorTest : StringSpec() {
       interceptor.interceptCall(refusedCall(), headersWithToken(null), mockk(relaxed = true))
       interceptor.interceptCall(refusedCall(), headersWithToken("s3cret"), mockk(relaxed = true))
 
-      refused shouldBe listOf(false, false, true)
+      refused shouldBe [false, false, true]
     }
 
     // A wrong token is the usual reason a new agent never appears, and nothing else on the dashboard shows it.

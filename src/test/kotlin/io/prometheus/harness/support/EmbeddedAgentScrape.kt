@@ -56,7 +56,7 @@ internal suspend fun withEmbeddedAgentScraped(
   agentName: String = "embedded-agent",
   path: String = "embedded_metrics",
   targetMetrics: String = "embedded_target_metric 1.0",
-  proxyArgs: List<String> = emptyList(),
+  proxyArgs: List<String> = [],
   targetCredentials: Pair<String, String>? = null,
   configure: EmbeddedAgentConfig.Builder.() -> Unit = {},
   block: suspend (proxy: Proxy, agent: EmbeddedAgentInfo) -> Unit = { _, _ -> },

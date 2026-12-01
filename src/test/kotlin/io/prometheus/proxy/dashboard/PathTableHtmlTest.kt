@@ -48,7 +48,7 @@ class PathTableHtmlTest : StringSpec() {
     paths: List<PathView> = [path("app_metrics")],
     authEnabled: Boolean = false,
     scrapeNowEnabled: Boolean = false,
-    links: List<PathLink> = emptyList(),
+    links: List<PathLink> = [],
   ) = DashboardFixtures.snapshot(
     paths = paths,
     authEnabled = authEnabled,
@@ -62,7 +62,7 @@ class PathTableHtmlTest : StringSpec() {
     filter: RowFilter = RowFilter.NONE,
     authEnabled: Boolean = false,
     scrapeNowEnabled: Boolean = false,
-    links: List<PathLink> = emptyList(),
+    links: List<PathLink> = [],
   ): String {
     val snapshot = snapshot(paths, authEnabled, scrapeNowEnabled, links)
     return ProxyDashboardHtml.pushFragment(snapshot, null, "/dashboard", DashboardLayout.PATH, 0, filter)
@@ -180,7 +180,7 @@ class PathTableHtmlTest : StringSpec() {
     }
 
     "an empty proxy should say so in the path layout too" {
-      pathPush(paths = emptyList()) shouldContain "No paths registered"
+      pathPush(paths = []) shouldContain "No paths registered"
     }
 
     // ==================== Identities ====================
@@ -499,7 +499,7 @@ class PathTableHtmlTest : StringSpec() {
     // A plain button, so it changes nothing the form sends, and a disclosure: it says whether the guide is open and
     // which element it opens. The form's last item, so it sits at the search's right end. Both tables' pages share it.
     "the column guide's button should be a plain button at the search's end that names the closed guide it opens" {
-      listOf(DashboardLayout.PATH, DashboardLayout.ACTIVITY).forEach { layout ->
+      [DashboardLayout.PATH, DashboardLayout.ACTIVITY].forEach { layout ->
         val form = renderFullPage(snapshot(), layout).substringAfter("""class="filters"""").substringBefore("</form>")
 
         form.trimEnd() shouldEndWith
@@ -510,7 +510,7 @@ class PathTableHtmlTest : StringSpec() {
 
     // Closed on each page load, as the page renders it; the page's script opens it. The Agents view has no table.
     "the column guide should start hidden, with a close button, and the Agents page should have none" {
-      listOf(DashboardLayout.PATH, DashboardLayout.ACTIVITY).forEach { layout ->
+      [DashboardLayout.PATH, DashboardLayout.ACTIVITY].forEach { layout ->
         renderFullPage(snapshot(), layout).apply {
           this shouldContain
             """<section class="column-guide" id="${DashboardPage.COLUMN_GUIDE_ID}" aria-label="Column guide" """ +

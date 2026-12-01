@@ -118,10 +118,10 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       clock.at = relayAt
       val r = registry(copyBytes * 4 + copyBytes / 2)
       val pages = OpenPages(r)
-      listOf("A", "B", "C", "D").forEach { pages.connect("a$it", "L$it") }
+      ["A", "B", "C", "D"].forEach { pages.connect("a$it", "L$it") }
       // All four go, A first; then A's page closes, then C's, while B's and D's stay open on their last states. So
       // B and D have been idle longest, but are watched.
-      listOf("A", "B", "C", "D").forEach {
+      ["A", "B", "C", "D"].forEach {
         r.removed("a$it")
         clock.at += 1.seconds
       }
@@ -130,16 +130,16 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       pages.close("LC")
       clock.at += 1.seconds
 
-      fun released() = listOf("LA", "LB", "LC", "LD").filter { r.page(it).shouldNotBeNull().released }
+      fun released() = ["LA", "LB", "LC", "LD"].filter { r.page(it).shouldNotBeNull().released }
 
       pages.connect("aE", "LE")
-      released() shouldBe listOf("LA")
+      released() shouldBe ["LA"]
       pages.connect("aF", "LF")
-      released() shouldBe listOf("LA", "LC")
+      released() shouldBe ["LA", "LC"]
       pages.connect("aG", "LG")
-      released() shouldBe listOf("LA", "LB", "LC")
+      released() shouldBe ["LA", "LB", "LC"]
       pages.connect("aH", "LH")
-      released() shouldBe listOf("LA", "LB", "LC", "LD")
+      released() shouldBe ["LA", "LB", "LC", "LD"]
       r.page("LB").shouldNotBeNull().apply {
         connected.shouldBeFalse()
         snapshot.shouldBeNull()
@@ -148,7 +148,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
 
       // None left to spare: a fifth connected agent's copy is held in part, and the four shown are kept whole.
       pages.connect("aI", "LI")
-      listOf("LE", "LF", "LG", "LH").forAll { r.page(it, rows = 20) }
+      ["LE", "LF", "LG", "LH"].forAll { r.page(it, rows = 20) }
       r.page("LI").shouldNotBeNull().truncated.shouldBeTrue()
       r.heldBytes shouldBeLessThanOrEqual copyBytes * 4 + copyBytes / 2
 
@@ -207,8 +207,8 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       r.heldBytes shouldBe copyBytes * 3 + relayBaseBytes(state())
 
       // The rest, as their agents go, their pages close, and the sweep drops them.
-      listOf("a1", "a5", "a7").forEach { r.removed(it) }
-      listOf("L4", "L5", "L7").forEach { pages.close(it) }
+      ["a1", "a5", "a7"].forEach { r.removed(it) }
+      ["L4", "L5", "L7"].forEach { pages.close(it) }
       clock.at += 10.minutes
       r.tabs().shouldBeEmpty()
       r.heldBytes shouldBe 0L

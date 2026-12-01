@@ -66,7 +66,7 @@ class ScreensHtmlTest : StringSpec() {
     screens: List<Screen> = this.screens,
     routeBase: String = "/dashboard",
     loginEnabled: Boolean = false,
-    agents: List<AgentRelayRegistry.Tab> = emptyList(),
+    agents: List<AgentRelayRegistry.Tab> = [],
     agentScreens: Boolean = false,
   ) = createHTML().html {
     renderScreens(ScreensHtml.Page(PROXY_NAME, routeBase, screens, loginEnabled, agents, agentScreens))
@@ -209,7 +209,7 @@ class ScreensHtmlTest : StringSpec() {
       page(agents = agents, agentScreens = true).apply {
         attributeValues("iframe", "frame", "title").drop(3) shouldBe
           ["alpha, through the proxy", "beta, through the proxy"]
-        attributeValues("iframe", "frame", "title").take(3).filter { "through the proxy" in it } shouldBe emptyList()
+        attributeValues("iframe", "frame", "title").take(3).filter { "through the proxy" in it } shouldBe []
         Regex("""<span class="via" aria-hidden="true"></span>""").findAll(this).count() shouldBe 6
         Regex("""<span class="sr-only">through the proxy</span>""").findAll(this).count() shouldBe 4
         this shouldContain """<span class="name">alpha</span> <span class="sr-only">through the proxy</span>"""
@@ -299,7 +299,7 @@ class ScreensHtmlTest : StringSpec() {
         """[{"id":"agent.LaunchA","name":"alpha","alias":"alpha","url":"/dashboard/agent-dashboard/LaunchA",""" +
         """"up":true},{"id":"agent.LaunchB","name":"beta","alias":"beta",""" +
         """"url":"/dashboard/agent-dashboard/LaunchB","up":false}]"""
-      ScreensHtml.agentList(emptyList(), "/dashboard") shouldBe "[]"
+      ScreensHtml.agentList([], "/dashboard") shouldBe "[]"
       val quoted = AgentRelayRegistry.Tab(launch = "L1", title = "a \"b\" <c>", relayUp = true, name = "a \"b\" <c>")
       ScreensHtml.agentList([quoted], "") shouldBe
         """[{"id":"agent.L1","name":"a \"b\" <c>","alias":"a-b-c","url":"/agent-dashboard/L1","up":true}]"""
@@ -512,16 +512,16 @@ class ScreensHtmlTest : StringSpec() {
     // its tag, both in the head, deferred, as the dashboards' are. Only the head's theme script stays inline, which
     // runs before the page draws.
     "the page should load bar.js, then screens.js with its config, at a base path and at the root" {
-      listOf("/dashboard", "").forEach { routeBase ->
+      ["/dashboard", ""].forEach { routeBase ->
         val html = page(routeBase = routeBase)
         scriptTags(html) shouldBe
-          listOf(
+          [
             "$routeBase/assets/app/${DashboardAssets.VERSION}/bar.js" to null,
             "$routeBase/assets/app/${DashboardAssets.VERSION}/screens.js" to ScreensScript.config(),
-          )
+          ]
         bodyScripts(html).shouldBeEmpty()
         Regex("""<script\b""").findAll(html).count() shouldBe 3
-        inlineScripts(html) shouldBe listOf(DashboardPage.THEME_SCRIPT)
+        inlineScripts(html) shouldBe [DashboardPage.THEME_SCRIPT]
       }
     }
 

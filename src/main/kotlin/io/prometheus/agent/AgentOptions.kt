@@ -102,7 +102,7 @@ class AgentOptions internal constructor(
   }
 
   // The paths the agent's host serves in-process, which AgentPathManager registers after the config's pathConfigs.
-  internal var metricsSources: List<AgentPathManager.PathConfig> = emptyList()
+  internal var metricsSources: List<AgentPathManager.PathConfig> = []
     private set
 
   // The labels of metricsProxyPath, as JSON (agent.metrics.proxyPathLabels), which no CLI option or env var sets.

@@ -47,7 +47,7 @@ class RemovalReasonTest : StringSpec() {
           STREAM_TERMINATED to ActivityKind.AGENT_DISCONNECTED,
           REPLACED to ActivityKind.AGENT_DISCONNECTED,
         )
-      RemovalReason.entries.filter { it.activityKind.isProblem } shouldBe listOf(EVICTION)
+      RemovalReason.entries.filter { it.activityKind.isProblem } shouldBe [EVICTION]
     }
 
     "each reason should give the activity feed its cause, an eviction naming the inactivity limit" {

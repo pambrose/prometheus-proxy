@@ -87,7 +87,7 @@ class DashboardPushTest : StringSpec() {
     val changeFlow = MutableSharedFlow<Unit>()
     override val changes: Flow<Any?> = changeFlow
 
-    override val outsidePages = emptySet<String>()
+    override val outsidePages: Set<String> = []
 
     override val home: String? = null
 
@@ -126,9 +126,9 @@ class DashboardPushTest : StringSpec() {
 
     override fun Route.pages(server: DashboardServer<String, Int>) = Unit
 
-    override val eventPaths = emptyList<String>()
+    override val eventPaths: List<String> = []
 
-    override val quietPaths = emptySet<String>()
+    override val quietPaths: Set<String> = []
 
     override val targetedChanges: Flow<(String) -> Boolean> = emptyFlow()
 
@@ -268,8 +268,8 @@ class DashboardPushTest : StringSpec() {
         path = "dashboard",
         refreshInterval = refresh,
         maxSessions = maxSessions,
-        allowedOrigins = emptyList(),
-        allowedHosts = emptyList(),
+        allowedOrigins = [],
+        allowedHosts = [],
         framing = Framing.NONE,
         login = if (login) DashboardLogin("admin", "not used: the spec makes its sessions itself") else null,
         loginHeading = "Push test",
@@ -482,7 +482,7 @@ class DashboardPushTest : StringSpec() {
     private val STARTUP_PATIENCE = 30.seconds
 
     // What /dashboard/session answers once the routes are in, without a login and with one.
-    private val SERVING = setOf(HttpStatusCode.NoContent, HttpStatusCode.Unauthorized)
+    private val SERVING: Set<HttpStatusCode> = [HttpStatusCode.NoContent, HttpStatusCode.Unauthorized]
 
     // Larger than a socket's send and receive buffers and Ktor's own together, which come to a few MB at most.
     private val BIG_FRAME by lazy { "x".repeat(16 * 1024 * 1024) }

@@ -147,7 +147,7 @@ abstract class PathManagerOps(
   }
 
   private val agents =
-    listOf(
+    [
       newAgent(TEAM_A, LAUNCH_A1),
       newAgent(TEAM_A, LAUNCH_A2),
       newAgent(TEAM_A, LAUNCH_A1),
@@ -155,7 +155,7 @@ abstract class PathManagerOps(
       newAgent(TEAM_B, LAUNCH_B),
       newAgent(TEAM_A, LAUNCH_CA, consolidated = true),
       newAgent(TEAM_B, LAUNCH_CB, consolidated = true),
-    ).onEach { contextManager.addAgentContext(it) }
+    ].onEach { contextManager.addAgentContext(it) }
 
   private fun newAgent(
     identity: String,
@@ -346,7 +346,7 @@ abstract class PathManagerOps(
     private const val LAUNCH_B = "launch-b"
     private const val LAUNCH_CA = "launch-ca"
     private const val LAUNCH_CB = "launch-cb"
-    private val PATHS = listOf("p0", "p1", "p2")
+    private val PATHS = ["p0", "p1", "p2"]
 
     private val PROXY by lazy {
       Proxy(

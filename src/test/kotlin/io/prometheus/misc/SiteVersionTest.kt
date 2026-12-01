@@ -74,7 +74,7 @@ class SiteVersionTest : StringSpec() {
 
         // The Gradle coordinates of the Spring Boot starter and the Ktor plugin, released at the agent's version, are
         // ones a bump can miss too
-        listOf("prometheus-proxy-spring-boot-starter", "prometheus-proxy-ktor").forEach { artifact ->
+        ["prometheus-proxy-spring-boot-starter", "prometheus-proxy-ktor"].forEach { artifact ->
           File(dir, "$artifact.txt").writeText("""implementation("com.pambrose:$artifact:1.2.4")""")
           siteVersion("SITE_VERSION_SOURCES=${dir.path}").apply {
             exitCode.shouldNotBeZero()
@@ -182,7 +182,7 @@ class SiteVersionTest : StringSpec() {
     val process =
       ProcessBuilder("bash", script)
         .apply {
-          environment().keys.removeAll(listOf("MAKEFLAGS", "MAKELEVEL", "MFLAGS"))
+          environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
           environment()["PATH"] = "${dir.path}${File.pathSeparator}${System.getenv("PATH")}"
           environment()["STUB_HUB"] = hub
         }.start()
@@ -196,7 +196,7 @@ class SiteVersionTest : StringSpec() {
   private fun makeVariable(name: String): String {
     val process =
       ProcessBuilder("make", "-s", "--no-print-directory", "-p", "-n", "_require-version")
-        .apply { environment().keys.removeAll(listOf("MAKEFLAGS", "MAKELEVEL", "MFLAGS")) }
+        .apply { environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"]) }
         .start()
     val output = process.inputStream.bufferedReader().use { it.readText() }
     process.waitFor(MAKE_TIMEOUT_SECS, TimeUnit.SECONDS).shouldBeTrue()
@@ -209,8 +209,8 @@ class SiteVersionTest : StringSpec() {
   // under one (make ci-build).
   private fun siteVersion(vararg args: String): MakeResult {
     val process =
-      ProcessBuilder(listOf("make", "-s", "--no-print-directory", "site-version") + args)
-        .apply { environment().keys.removeAll(listOf("MAKEFLAGS", "MAKELEVEL", "MFLAGS")) }
+      ProcessBuilder(["make", "-s", "--no-print-directory", "site-version"] + args)
+        .apply { environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"]) }
         .start()
     val output = process.inputStream.bufferedReader().use { it.readText() }
     val errors = process.errorStream.bufferedReader().use { it.readText() }
@@ -222,7 +222,7 @@ class SiteVersionTest : StringSpec() {
     private const val DOCKER_EXAMPLES = "src/test/kotlin/website/DockerExamples.txt"
     private const val SNAPSHOT = "0.0.0-SNAPSHOT"
     private const val MAKE_TIMEOUT_SECS = 60L
-    private val DOCKER_SCRIPTS = listOf("bin/docker-agent.sh", "bin/docker-proxy.sh")
+    private val DOCKER_SCRIPTS = ["bin/docker-agent.sh", "bin/docker-proxy.sh"]
     private val DOCKER_TAG = Regex("""pambrose/prometheus-proxy:(\S+)""")
     private val RELEASE_VERSION = Regex("""[0-9]+\.[0-9]+\.[0-9]+""")
     private const val SITE_DIR = "website/prometheus-proxy"

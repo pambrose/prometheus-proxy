@@ -76,7 +76,7 @@ class RelayPagesTest : StringSpec() {
   // A registry whose launch L1 is served by agent 1, its relay up and a page open on it, holding the full state of
   // [snapshot] when given, as the agent's differ sends it, and its requests to the agent.
   private class Relayed(
-    snapshot: AgentSnapshot? = relaySnapshot(listOf(relayView("orders"))),
+    snapshot: AgentSnapshot? = relaySnapshot([relayView("orders")]),
     maxCopyBytes: Long = RelayLimits.MAX_COPY_BYTES,
     maxTotalBytes: Long = Long.MAX_VALUE,
   ) {
@@ -146,7 +146,7 @@ class RelayPagesTest : StringSpec() {
         // The page's scripts at the proxy's base, under which they're served, and the agent's under the proxy, its
         // socket's end.
         scriptTags(this).map { it.first } shouldBe
-          listOf("bar.js", "dashboard.js").map { "$BASE/assets/app/${DashboardAssets.VERSION}/$it" }
+          ["bar.js", "dashboard.js"].map { "$BASE/assets/app/${DashboardAssets.VERSION}/$it" }
         subjectOf(this) shouldBe "proxy"
         this shouldContain """data-scrape-url="$RELAY_BASE/scrape""""
         this shouldContain "/orders"
@@ -201,7 +201,7 @@ class RelayPagesTest : StringSpec() {
     }
 
     "a page of a gone agent whose state the proxy let go of for another's room should say so" {
-      val sent = relaySnapshot(listOf(relayView("orders")))
+      val sent = relaySnapshot([relayView("orders")])
       val relayed = Relayed(sent, maxTotalBytes = relayCopyBytes(sent) + relayCopyBytes(sent) / 2)
       val registry = relayed.registry
       registry.removed(AGENT_ID)
@@ -233,7 +233,7 @@ class RelayPagesTest : StringSpec() {
       // A new message from the page, or a new state from the agent, pushes again.
       val next = RelayView(LAUNCH, AgentPageView(seq = 2))
       pages.frame(next, first.sent, BASE).text shouldContain """${DashboardPage.VIEW_ATTR}="2""""
-      relayed.feed(relaySnapshot(listOf(relayView("orders"), relayView("payments"))))
+      relayed.feed(relaySnapshot([relayView("orders"), relayView("payments")]))
       pages.frame(view, first.sent, BASE).text shouldContain "/payments"
     }
 
@@ -267,7 +267,7 @@ class RelayPagesTest : StringSpec() {
         // The page's script, which says what the page shows, and names the proxy as its socket's end, in the head, as
         // on a page with the agent's state.
         scriptTags(waiting).map { it.first } shouldBe
-          listOf("bar.js", "dashboard.js").map { DashboardAssets.url(BASE, it) }
+          ["bar.js", "dashboard.js"].map { DashboardAssets.url(BASE, it) }
         bodyScripts(waiting).shouldBeEmpty()
         subjectOf(waiting) shouldBe "proxy"
         // Every region a frame for the view replaces is there for it to replace.
@@ -291,7 +291,7 @@ class RelayPagesTest : StringSpec() {
       frame shouldNotContain DashboardPage.ANNOUNCER_ID
 
       // The first state fills the page.
-      relayed.feed(relaySnapshot(listOf(relayView("orders"))))
+      relayed.feed(relaySnapshot([relayView("orders")]))
       pages.frame(RelayView(LAUNCH, AgentPageView(seq = 3)), null, BASE).text.apply {
         this shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}" hx-swap-oob="true""""
         this shouldContain "/orders"
@@ -329,7 +329,7 @@ class RelayPagesTest : StringSpec() {
         .frame(RelayView(LAUNCH, selected), null, BASE)
         .text shouldNotContain button
 
-      val agentOff = Relayed(relaySnapshot(listOf(relayView("orders"))).copy(scrapeNowEnabled = false))
+      val agentOff = Relayed(relaySnapshot([relayView("orders")]).copy(scrapeNowEnabled = false))
       agentOff.page(selected) shouldNotContain button
     }
 
@@ -378,7 +378,7 @@ class RelayPagesTest : StringSpec() {
       val pages = relayed.pages
       // Subscribed before the change, which a shared flow keeps for no one who comes later.
       val change = async(start = CoroutineStart.UNDISPATCHED) { pages.targetedChanges.first() }
-      relayed.feed(relaySnapshot(listOf(relayView("payments"))))
+      relayed.feed(relaySnapshot([relayView("payments")]))
       val matches = change.await()
       matches(RelayView(LAUNCH, null)).shouldBeTrue()
       matches(RelayView("L2", null)).shouldBeFalse()
@@ -388,10 +388,10 @@ class RelayPagesTest : StringSpec() {
     "the open pages of an agent should be its viewers, and none of the proxy's own" {
       val relayed = Relayed()
       val pages = relayed.pages
-      pages.viewsChanged(listOf(RelayView(LAUNCH, null), RelayView(LAUNCH, AgentPageView()), null))
+      pages.viewsChanged([RelayView(LAUNCH, null), RelayView(LAUNCH, AgentPageView()), null])
       relayed.registry.page(LAUNCH).shouldNotBeNull().snapshot.shouldNotBeNull()
       // A connected agent's copy goes once no page of it is open; the proxy's pages don't count.
-      pages.viewsChanged(listOf(ProxyView(DashboardLayout.AGENT, null, 0L, RowFilter.NONE), null))
+      pages.viewsChanged([ProxyView(DashboardLayout.AGENT, null, 0L, RowFilter.NONE), null])
       relayed.requests.tryReceive().getOrThrow().hasUnwatch().shouldBeTrue()
       relayed.registry.page(LAUNCH).shouldNotBeNull().snapshot.shouldBeNull()
     }

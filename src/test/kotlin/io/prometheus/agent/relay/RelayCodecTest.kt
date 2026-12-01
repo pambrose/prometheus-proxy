@@ -62,13 +62,13 @@ class RelayCodecTest : StringSpec() {
       connection =
         ConnectionView(
           state = ConnectionState.CONNECTED,
-          endpoints = listOf(EndpointView("proxy:50051", true, ShownFailure("boom", at))),
+          endpoints = [EndpointView("proxy:50051", true, ShownFailure("boom", at))],
           since = at,
           connects = 3,
           transport = "TLS",
           tokenSet = true,
         ),
-      paths = emptyList(),
+      paths = [],
       discovery = discovery,
       pathHistorySize = 5,
       scrapeNowEnabled = true,
@@ -95,8 +95,8 @@ class RelayCodecTest : StringSpec() {
     name = "App",
     labels = "{}",
     failure = failure,
-    filter = FilterView(listOf("a"), listOf("b"), 4L, 5L, "why"),
-    history = listOf(AgentScrapeRecord(200, "success", 12L, 100L, 90L, true, false, "", true, at)),
+    filter = FilterView(["a"], ["b"], 4L, 5L, "why"),
+    history = [AgentScrapeRecord(200, "success", 12L, 100L, 90L, true, false, "", true, at)],
   )
 
   init {
@@ -118,14 +118,14 @@ class RelayCodecTest : StringSpec() {
 
     "header should carry the discovery when the agent has one" {
       val discovery =
-        DiscoveryView("d.conf", 30, ShownFailure("bad", at), 2, listOf("x" to "http://u"), listOf("c"), listOf("d"))
+        DiscoveryView("d.conf", 30, ShownFailure("bad", at), 2, ["x" to "http://u"], ["c"], ["d"])
       RelayCodec.header(snapshot(discovery)).discovery.run {
         file shouldBe "d.conf"
         intervalSecs shouldBe 30
         failure.message shouldBe "bad"
         skippedList.single().url shouldBe "http://u"
-        collisionsList shouldBe listOf("c")
-        duplicatesList shouldBe listOf("d")
+        collisionsList shouldBe ["c"]
+        duplicatesList shouldBe ["d"]
       }
     }
 
@@ -139,7 +139,7 @@ class RelayCodecTest : StringSpec() {
     "path should carry its filter and history, and no failure when it has none" {
       RelayCodec.path(pathView()).run {
         hasFailure().shouldBeFalse()
-        filter.allowList shouldBe listOf("a")
+        filter.allowList shouldBe ["a"]
         filter.failedOpen shouldBe "why"
         historyList shouldHaveSize 1
         historyList.single().fromProxyDashboard.shouldBeTrue()
@@ -155,16 +155,16 @@ class RelayCodecTest : StringSpec() {
     }
 
     "settings and activity should keep their fields, an unset time as 0" {
-      RelayCodec.settings(listOf(SettingsGroup("G", listOf(Setting("n", "v"), Setting("m", "w", at))))).single().run {
+      RelayCodec.settings([SettingsGroup("G", [Setting("n", "v"), Setting("m", "w", at)])]).single().run {
         title shouldBe "G"
         rowsList[0].atMillis shouldBe 0L
         rowsList[1].atMillis shouldBe at.toEpochMilliseconds()
       }
       RelayCodec.activity(
-        listOf(AgentActivityEntry(at, AgentActivityKind.PATH_REFUSED, listOf("p"), 2, "d", "g", 7)),
+        [AgentActivityEntry(at, AgentActivityKind.PATH_REFUSED, ["p"], 2, "d", "g", 7)],
       ).single().run {
         kind shouldBe "PATH_REFUSED"
-        pathsList shouldBe listOf("p")
+        pathsList shouldBe ["p"]
         count shouldBe 2
         pathCount shouldBe 7
         group shouldBe "g"
@@ -187,13 +187,13 @@ class RelayCodecTest : StringSpec() {
         historyList.first().durationMillis shouldBe 0L
         historyList.last().durationMillis shouldBe 99L
       }
-      RelayCodec.activity(listOf(AgentActivityEntry(at, AgentActivityKind.PATH_REFUSED, listOf(long), 1, long)))
+      RelayCodec.activity([AgentActivityEntry(at, AgentActivityKind.PATH_REFUSED, [long], 1, long)])
         .single()
         .run {
           detail.length shouldBe 4_096
           pathsList.single().length shouldBe 4_096
         }
-      RelayCodec.settings(listOf(SettingsGroup("G", listOf(Setting("n", long))))).single().rowsList.single()
+      RelayCodec.settings([SettingsGroup("G", [Setting("n", long)])]).single().rowsList.single()
         .value.length shouldBe 4_096
     }
 

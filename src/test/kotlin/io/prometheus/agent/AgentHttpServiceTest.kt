@@ -423,7 +423,7 @@ class AgentHttpServiceTest : StringSpec() {
             path = requested
           }
 
-        listOf("metrics", "/metrics", "//metrics").forEach { requested ->
+        ["metrics", "/metrics", "//metrics"].forEach { requested ->
           service.fetchScrapeUrl(request(requested)).apply {
             srStatusCode shouldBe 200
             srContentAsText shouldBe "# TYPE allowed_metric counter\nallowed_metric 1\n"
@@ -948,7 +948,7 @@ class AgentHttpServiceTest : StringSpec() {
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         // The agent's own timeout is 10s (createMockAgentWithPaths); 0 means the proxy forwarded none.
-        for (forwardedMillis in listOf(2_500L, 0L, 30_000L)) {
+        for (forwardedMillis in [2_500L, 0L, 30_000L]) {
           val results = service.fetchScrapeUrl(
             scrapeRequest {
               agentId = "agent-1"
@@ -960,7 +960,7 @@ class AgentHttpServiceTest : StringSpec() {
           results.srValidResponse.shouldBeTrue()
         }
 
-        timeoutsSeen shouldBe listOf("2.5", "10", "10")
+        timeoutsSeen shouldBe ["2.5", "10", "10"]
         service.close()
       } finally {
         server.stop(0, 0)
@@ -1037,7 +1037,7 @@ class AgentHttpServiceTest : StringSpec() {
         )
 
         results.srValidResponse.shouldBeTrue()
-        authorizationsSeen shouldBe listOf("Bearer prometheus-token")
+        authorizationsSeen shouldBe ["Bearer prometheus-token"]
         service.close()
       } finally {
         server.stop(0, 0)
@@ -1105,7 +1105,7 @@ class AgentHttpServiceTest : StringSpec() {
       mockAgent.pathManager.registerPath("metrics", "http://localhost:$AGENT_HTTP_REFUSED_PORT/metrics")
 
       val dashboardScrapes =
-        listOf("unknown", "metrics").map { pathVal ->
+        ["unknown", "metrics"].map { pathVal ->
           service.fetchScrapeUrl(
             scrapeRequest {
               path = pathVal
@@ -1115,7 +1115,7 @@ class AgentHttpServiceTest : StringSpec() {
         }
 
       dashboardScrapes.map { it.scrapeCounterMsg to it.dashboardScrape } shouldBe
-        listOf("invalid_path" to true, "failure" to true)
+        ["invalid_path" to true, "failure" to true]
       verify(exactly = 2) { mockAgent.updateDashboardScrapeCounter() }
       verify(exactly = 0) { mockAgent.updateScrapeCounter(any()) }
       verify(exactly = 0) { mockAgent.startTimer() }
@@ -1487,11 +1487,11 @@ class AgentHttpServiceTest : StringSpec() {
         mockAgent.pathManager.registerPath("filtered", "http://localhost:$port/metrics")
         mockAgent.pathManager.registerPath("unfiltered", "http://localhost:$port/metrics")
 
-        listOf("failing", "filtered", "unfiltered").forEach { service.fetchScrapeUrl(scrapeRequest { path = it }) }
+        ["failing", "filtered", "unfiltered"].forEach { service.fetchScrapeUrl(scrapeRequest { path = it }) }
         service.close()
 
         val (failing, filtered, unfiltered) =
-          listOf("failing", "filtered", "unfiltered").map { path -> spans.single { it.tag(TAG_PATH) == path } }
+          ["failing", "filtered", "unfiltered"].map { path -> spans.single { it.tag(TAG_PATH) == path } }
         failing.tag(TAG_RETRIES) shouldBe "1"
         // The denied family's TYPE line and its sample.
         filtered.tag(TAG_LINES_DROPPED) shouldBe "2"
@@ -1507,7 +1507,7 @@ class AgentHttpServiceTest : StringSpec() {
     "a scrape a path's filter lets through unfiltered should be counted by why" {
       val (mockAgent, metrics) =
         createMockAgentWithFilterAndMetrics("""{ path = "metrics", metricNameAllow = [], metricNameDeny = ["x"] }""")
-      val responses = ArrayDeque(listOf(ContentType.Application.OctetStream, ContentType.Text.Plain))
+      val responses = ArrayDeque([ContentType.Application.OctetStream, ContentType.Text.Plain])
       val server =
         embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
           routing {

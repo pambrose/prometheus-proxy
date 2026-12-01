@@ -118,7 +118,7 @@ class ScreenshotsLibTest : StringSpec() {
     // release_relay sent a TERM and waited for Chrome with no limit, which a Chrome that lost the TERM, as one still
     // starting can, held for ever. A Chrome that takes the TERM goes at once; one that doesn't, 5 seconds on.
     "release_relay should stop hold_relay's Chrome, even one that ignores a TERM" {
-      listOf("hang" to 2, "deaf" to 7).forEach { (mode, limit) ->
+      ["hang" to 2, "deaf" to 7].forEach { (mode, limit) ->
         withClue(mode) {
           val script =
             """
@@ -237,7 +237,7 @@ class ScreenshotsLibTest : StringSpec() {
         .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
         .apply {
           val environment = environment()
-          environment.keys.removeAll(listOf("CHROME", "CHROME_MODE", "WAIT_SECS", "MAKEFLAGS", "MAKELEVEL", "MFLAGS"))
+          environment.keys.removeAll(["CHROME", "CHROME_MODE", "WAIT_SECS", "MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
           environment["PATH"] = stubs.path + File.pathSeparator + environment["PATH"].orEmpty()
           environment.putAll(env)
         }.start()

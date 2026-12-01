@@ -89,7 +89,7 @@ class ScrapeDispatchTest : StringSpec() {
 
   private fun createSpyProxyForSubmit(
     timeoutSecs: Int = 1,
-    args: List<String> = emptyList(),
+    args: List<String> = [],
   ): Proxy {
     val proxy = spyk(
       Proxy(
@@ -113,7 +113,7 @@ class ScrapeDispatchTest : StringSpec() {
     statusCode: Int = 200,
     contentType: String = "text/plain; charset=utf-8",
     body: String = "metric_value 1.0",
-    args: List<String> = emptyList(),
+    args: List<String> = [],
   ): ScrapeRequestResponse =
     coroutineScope {
       val proxy = createSpyProxyForSubmit(timeoutSecs = 30, args = args)
@@ -830,7 +830,7 @@ class ScrapeDispatchTest : StringSpec() {
     }
 
     "scrapeTimeoutFromHeader should ignore a missing, malformed, or non-positive value" {
-      listOf(null, "", " ", "abc", "0", "-1", "NaN", "Infinity").forEach { value ->
+      [null, "", " ", "abc", "0", "-1", "NaN", "Infinity"].forEach { value ->
         ScrapeHeaders.scrapeTimeoutFromHeader(value) shouldBe null
       }
     }
@@ -1494,7 +1494,7 @@ class ScrapeDispatchTest : StringSpec() {
         val gone = AgentContext("gone-remote").apply { invalidate() }
         val trace = tracing.newTrace(SCRAPE_SPAN).context()
 
-        listOf(silent, gone).forEach { agent ->
+        [silent, gone].forEach { agent ->
           ScrapeDispatch.submitScrapeRequest(
             agent,
             proxy,
@@ -1503,7 +1503,7 @@ class ScrapeDispatchTest : StringSpec() {
         }
 
         spans.map { it.tags().filterKeys { key -> key != "agentId" && key != "agentName" } } shouldBe
-          listOf(ScrapeDispatch.PROXY_TIMEOUT_LABEL, ProxyFailure.AGENT_DISCONNECTED.label).map { label ->
+          [ScrapeDispatch.PROXY_TIMEOUT_LABEL, ProxyFailure.AGENT_DISCONNECTED.label].map { label ->
             mapOf("outcome" to label, "http.status_code" to "503", "error" to label)
           }
       }

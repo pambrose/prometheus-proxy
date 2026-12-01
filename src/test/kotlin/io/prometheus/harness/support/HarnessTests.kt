@@ -221,7 +221,7 @@ internal object HarnessTests {
           .map { it.formattedMessage }
           .filter { it.startsWith(SUMMARY_PREFIX) }
           .map { it.substringBefore(" for scrapeId") } shouldBe
-          listOf("${SUMMARY_PREFIX}chunkCount: $chunkCount byteCount: $zippedSize")
+          ["${SUMMARY_PREFIX}chunkCount: $chunkCount byteCount: $zippedSize"]
       }
       // The agent counts the result as its stream hands the summary to gRPC, before the proxy has it; eventually is
       // only a margin.

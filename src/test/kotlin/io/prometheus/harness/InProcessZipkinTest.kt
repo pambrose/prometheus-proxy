@@ -114,9 +114,9 @@ class InProcessZipkinTest : StringSpec() {
           val scrape = spans.single { it.name == ScrapeTracing.SCRAPE_SPAN }
           val forward = spans.single { it.name == ScrapeTracing.FORWARD_SPAN }
           val fetch = spans.single { it.name == ScrapeTracing.FETCH_SPAN }
-          listOf(scrape.serviceName, forward.serviceName, fetch.serviceName) shouldBe
+          [scrape.serviceName, forward.serviceName, fetch.serviceName] shouldBe
             [PROXY_SERVICE_NAME, PROXY_SERVICE_NAME, AGENT_SERVICE_NAME]
-          listOf(forward.traceId, fetch.traceId) shouldBe [scrape.traceId, scrape.traceId]
+          [forward.traceId, fetch.traceId] shouldBe [scrape.traceId, scrape.traceId]
           forward.parentId shouldBe scrape.id
           fetch.parentId shouldBe forward.id
           scrape.tags.getValue("path") shouldBe PATH
@@ -158,8 +158,8 @@ class InProcessZipkinTest : StringSpec() {
   // checking that each started and then stopped cleanly.
   private suspend fun scrapeRoundTrip(
     httpPort: Int,
-    proxyArgs: List<String> = emptyList(),
-    agentArgs: List<String> = emptyList(),
+    proxyArgs: List<String> = [],
+    agentArgs: List<String> = [],
     idleBeforeStop: Duration = Duration.ZERO,
   ) {
     PrometheusRegistry.defaultRegistry.clear()

@@ -59,7 +59,7 @@ class CliReferenceTest : StringSpec() {
     optionsClass: Class<out BaseOptions>,
     val build: (Array<String>) -> BaseOptions,
   ) {
-    val classes = listOf(optionsClass, BaseOptions::class.java)
+    val classes = [optionsClass, BaseOptions::class.java]
 
     val parameters: List<Field> =
       classes.flatMap { it.declaredFields.toList() }.filter { optionNames(it).isNotEmpty() }
@@ -76,11 +76,11 @@ class CliReferenceTest : StringSpec() {
   }
 
   private val roles =
-    listOf(
+    [
       // exitOnMissingConfig = false builds an embedded agent's options, so a value it rejects throws rather than exits.
       Role("proxy", ProxyOptions::class.java) { args -> ProxyOptions(args) },
       Role("agent", AgentOptions::class.java) { args -> AgentOptions(args, false) },
-    )
+    ]
 
   private fun role(name: String) = roles.single { it.name == name }
 
@@ -107,7 +107,7 @@ class CliReferenceTest : StringSpec() {
   init {
     "the CLI Reference should have a row for each option and variable of the proxy and the agent" {
       roles.forEach { role -> cliRows.count { it.role == role.name } shouldBeGreaterThan 30 }
-      cliRows.map { it.toString() } shouldContainAll listOf("proxy: [--port, -p]", "agent: [--chunk]")
+      cliRows.map { it.toString() } shouldContainAll ["proxy: [--port, -p]", "agent: [--chunk]"]
     }
 
     // JCommander takes an option by any of its @Parameter names, so a row's names must be one field's, all of them.
@@ -116,8 +116,8 @@ class CliReferenceTest : StringSpec() {
         val rows = cliRows.filter { it.role == role.name && it.options.isNotEmpty() }
         val parameters = role.parameters.map(::optionNames)
 
-        rows.filter { role.parameterFor(it.options) == null }.map { it.toString() } shouldBe emptyList()
-        parameters.filterNot { names -> rows.any { it.options == names } } shouldBe emptyList()
+        rows.filter { role.parameterFor(it.options) == null }.map { it.toString() } shouldBe []
+        parameters.filterNot { names -> rows.any { it.options == names } } shouldBe []
       }
     }
 
@@ -126,16 +126,16 @@ class CliReferenceTest : StringSpec() {
       roles.forEach { role ->
         val variables = cliRows.filter { it.role == role.name }.mapNotNull { it.variable }
 
-        variables.filterNot { it in role.variables }.map { "${role.name}: $it" } shouldBe emptyList()
-        role.variables.filterNot { it in variables }.map { "${role.name}: $it" } shouldBe emptyList()
+        variables.filterNot { it in role.variables }.map { "${role.name}: $it" } shouldBe []
+        role.variables.filterNot { it in variables }.map { "${role.name}: $it" } shouldBe []
       }
 
-      EnvVars.entries.map { it.name }.filterNot { name -> roles.any { name in it.variables } } shouldBe emptyList()
+      EnvVars.entries.map { it.name }.filterNot { name -> roles.any { name in it.variables } } shouldBe []
     }
 
     // The configuration pages link to a row by its key (../cli-reference.md#agent.scrapeTimeoutSecs).
     "each CLI Reference row's anchor should be its key" {
-      cliRows.filter { it.anchor != it.key }.map { "$it: #${it.anchor} for ${it.key}" } shouldBe emptyList()
+      cliRows.filter { it.anchor != it.key }.map { "$it: #${it.anchor} for ${it.key}" } shouldBe []
     }
 
     // The row pairs its option with its key: given on the command line, the option sets what -D sets for the key. A
@@ -158,7 +158,7 @@ class CliReferenceTest : StringSpec() {
           val given = outcome(role, viaOption)
           val set = outcome(role, viaKey)
           "$row (${row.key}): ${viaOption.toList()} gives\n$given\nbut ${viaKey.toList()}\n$set".takeIf { given != set }
-        } shouldBe emptyList()
+        } shouldBe []
     }
 
     // A variable can't be set in-process (EnvVars reads System.getenv), so its pairing is read from the options'
@@ -175,7 +175,7 @@ class CliReferenceTest : StringSpec() {
         val partner =
           role.parameterFor(row.options)?.name ?: requireNotNull(row.key).substringAfterLast('.')
         role.sources.any { source -> callsReading(source, variable).any { word(partner).containsMatchIn(it) } }
-      }.map { it.toString() } shouldBe emptyList()
+      }.map { it.toString() } shouldBe []
     }
 
     // The CLI Reference is the one place a pairing is stated; a configuration page's row repeats it.
@@ -205,7 +205,7 @@ class CliReferenceTest : StringSpec() {
               null
             }
           }
-        } shouldBe emptyList()
+        } shouldBe []
     }
 
     // A row for a key the CLI Reference gives an option or a variable must say so, as the linked rows do.
@@ -222,7 +222,7 @@ class CliReferenceTest : StringSpec() {
         .filter { (_, key) ->
           val row = cliRowsByKey["${key.substringBefore('.')}:$key"]
           row != null && (row.options.isNotEmpty() || row.variable != null)
-        }.map { it.first } shouldBe emptyList()
+        }.map { it.first } shouldBe []
     }
 
     // A link to a row, or to a section, that has gone lands at the page's top; the site's build doesn't check them.
@@ -239,7 +239,7 @@ class CliReferenceTest : StringSpec() {
       links.size shouldBeGreaterThan 50
       anchors shouldContain "proxy-grpc-options"
 
-      links.filterNot { (_, anchor) -> anchor in anchors }.map { it.first } shouldBe emptyList()
+      links.filterNot { (_, anchor) -> anchor in anchors }.map { it.first } shouldBe []
     }
 
     "the checks should find an option on the wrong row, and the call that reads a variable" {
@@ -255,9 +255,9 @@ class CliReferenceTest : StringSpec() {
         proxyHostname = spec(proxyHostname, System.getenv(PROXY_HOSTNAME.name), proxy)
         username = DASHBOARD_USERNAME.getEnv(dashboard.username)
         """.trimIndent()
-      callsReading(withoutComments(source), "CACHE_SIZE") shouldBe listOf("maxCacheSize, CACHE_SIZE, http.maxSize")
+      callsReading(withoutComments(source), "CACHE_SIZE") shouldBe ["maxCacheSize, CACHE_SIZE, http.maxSize"]
       callsReading(source, "PROXY_HOSTNAME").any { "proxyHostname" in it } shouldBe true
-      callsReading(source, "DASHBOARD_USERNAME") shouldBe listOf("dashboard.username")
+      callsReading(source, "DASHBOARD_USERNAME") shouldBe ["dashboard.username"]
     }
   }
 
@@ -379,7 +379,7 @@ class CliReferenceTest : StringSpec() {
     private fun optionNames(field: Field): Set<String> =
       field.getAnnotation(Parameter::class.java)?.names?.toSet()
         ?: field.getAnnotation(DynamicParameter::class.java)?.names?.toSet()
-        ?: emptySet()
+        ?: []
 
     private fun word(name: String) = Regex("""\b${Regex.escape(name)}\b""")
 

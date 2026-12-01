@@ -93,14 +93,14 @@ class TestingGuideTest : StringSpec() {
           val relative = spec.relativeTo(File(PACKAGE_ROOT)).invariantSeparatorsPath
           val section = if (relative.startsWith("..")) guide else sections[relative.substringBefore('/')].orEmpty()
           "**${spec.nameWithoutExtension}**" in section
-        }.map { it.invariantSeparatorsPath } shouldBe emptyList()
+        }.map { it.invariantSeparatorsPath } shouldBe []
     }
 
     // The Spring Boot starter's specs are JUnit 5 classes in Java and the Ktor plugin's Kotest specs, each named in its
     // subproject's section, "### Ktor Plugin Tests (`ktor-plugin/`)". A subproject with no section fails every spec in
     // it.
     "every spec of a subproject should be named in its section of docs/TESTING.md" {
-      subprojects shouldContainAll listOf("ktor-plugin", "spring-boot-starter")
+      subprojects shouldContainAll ["ktor-plugin", "spring-boot-starter"]
       val specs = subprojects.flatMap { sub -> sourceFiles("$sub/$TEST_SOURCE_ROOT").filter { it.name.isSpec() } }
       specs.size shouldBeGreaterThan 5
 
@@ -108,27 +108,27 @@ class TestingGuideTest : StringSpec() {
         .filterNot { spec ->
           val sub = spec.invariantSeparatorsPath.substringBefore('/')
           "**${spec.nameWithoutExtension}**" in sections[sub].orEmpty()
-        }.map { it.invariantSeparatorsPath } shouldBe emptyList()
+        }.map { it.invariantSeparatorsPath } shouldBe []
     }
 
     // A helper is named either as an entry or by its file name in the prose that describes it.
     "every support file under src/test, the subprojects' included, should be named in docs/TESTING.md" {
       val support =
-        (listOf(TEST_SOURCE_ROOT) + subprojects.map { "$it/$TEST_SOURCE_ROOT" })
+        ([TEST_SOURCE_ROOT] + subprojects.map { "$it/$TEST_SOURCE_ROOT" })
           .flatMap(::sourceFiles)
           .filter { it.extension in setOf("kt", "java") && !it.name.isSpec() }
       support.size shouldBeGreaterThan 10
 
       support
         .filterNot { "**${it.nameWithoutExtension}**" in guide || it.name in guide }
-        .map { it.invariantSeparatorsPath } shouldBe emptyList()
+        .map { it.invariantSeparatorsPath } shouldBe []
     }
 
     // A target the Makefile no longer has sends a reader to a command that fails.
     "every make target docs/TESTING.md names should be in the Makefile, or in every demo's for a demo's own" {
       guideMakeTargets.size shouldBeGreaterThan 20
       val known = targets(makefile) + demoTargets
-      guideMakeTargets.filterNot { it in known } shouldBe emptyList()
+      guideMakeTargets.filterNot { it in known } shouldBe []
     }
 
     // make ci runs CI's jobs, CI_JOBS, and the guide says what each one checks; a job added to CI without a word here
@@ -136,7 +136,7 @@ class TestingGuideTest : StringSpec() {
     "every job make ci runs should be named in docs/TESTING.md" {
       val jobs = makeVariable("CI_JOBS")
       jobs.size shouldBeGreaterThan 5
-      jobs.filterNot { it in guideMakeTargets } shouldBe emptyList()
+      jobs.filterNot { it in guideMakeTargets } shouldBe []
     }
 
     // make all-tests is the whole suite, so its entry names every target it runs; it left out the full TLA+ checks.
@@ -145,13 +145,13 @@ class TestingGuideTest : StringSpec() {
       val runs = rule.groupValues[1].trim().split(WHITESPACE)
       runs.size shouldBeGreaterThan 2
       val entry = requireNotNull(ALL_TESTS_ENTRY.find(File(TESTING_GUIDE).readText())) { "no make all-tests entry" }
-      runs.filterNot { "`make $it`" in entry.value } shouldBe emptyList()
+      runs.filterNot { "`make $it`" in entry.value } shouldBe []
     }
 
     // The checks above are only as good as the sections they find: a heading that names a subproject, with its hyphens,
     // must be found as one, and a section must stop at the next heading of its level.
     "the guide's sections should be found by their directories, a subproject's among them" {
-      sections.keys shouldContainAll listOf("agent", "proxy", "misc", "harness", "ktor-plugin", "spring-boot-starter")
+      sections.keys shouldContainAll ["agent", "proxy", "misc", "harness", "ktor-plugin", "spring-boot-starter"]
       sections.getValue("ktor-plugin") shouldContain "**AgentLifecycleTest**"
       sections.getValue("ktor-plugin") shouldNotContain "**PrometheusProxyAgentAutoConfigurationTest**"
     }
@@ -177,11 +177,11 @@ class TestingGuideTest : StringSpec() {
     private val ALL_TESTS_ENTRY = Regex("""^make all-tests[^\n]*(?:\n[ \t]+#[^\n]*)*""", RegexOption.MULTILINE)
     private val INCLUDE = Regex("""^include\("([^"]+)"\)""", RegexOption.MULTILINE)
     private val FENCED_BLOCK =
-      Regex("""^[ \t]*```.*?^[ \t]*```""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL))
+      Regex("""^[ \t]*```.*?^[ \t]*```""", [RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL])
     private val SECTION =
       Regex(
         """^### [^\n]*\(`([a-z-]+)/`\)\n(.*?)(?=^#{2,3} |\z)""",
-        setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL),
+        [RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL],
       )
   }
 }

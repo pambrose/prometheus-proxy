@@ -102,7 +102,7 @@ class ActivityLogTest : StringSpec() {
       val log = log()
       val east = agent("agent-east")
 
-      listOf("p1", "p1", "p2", "p3", "p4", "p5", "p4", "p1").forEach {
+      ["p1", "p1", "p2", "p3", "p4", "p5", "p4", "p1"].forEach {
         log.record(ActivityKind.SCRAPED_NOW, east, it)
         now += 0.5.seconds
       }

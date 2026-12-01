@@ -73,9 +73,9 @@ class DashboardMetricNamesTest : StringSpec() {
   private fun exposedNames(snapshot: MetricSnapshot): List<String> {
     val name = snapshot.metadata.name
     return when (snapshot) {
-      is CounterSnapshot -> listOf("${name}_total")
-      is HistogramSnapshot -> listOf("${name}_bucket", "${name}_count", "${name}_sum")
-      else -> listOf(name)
+      is CounterSnapshot -> ["${name}_total"]
+      is HistogramSnapshot -> ["${name}_bucket", "${name}_count", "${name}_sum"]
+      else -> [name]
     }
   }
 
@@ -112,7 +112,7 @@ class DashboardMetricNamesTest : StringSpec() {
     ((element as? JsonObject)?.get("panels") as? JsonArray)
       .orEmpty()
       .filterIsInstance<JsonObject>()
-      .flatMap { listOf(it) + panels(it) }
+      .flatMap { [it] + panels(it) }
 
   // Whether a query adds its series up across launches: it aggregates them with no by clause naming launch_id, which
   // would keep each launch apart, or with a without clause naming it.
@@ -139,7 +139,7 @@ class DashboardMetricNamesTest : StringSpec() {
     when (element) {
       is JsonObject -> {
         element.flatMap { (key, value) ->
-          if (key == "expr" && value is JsonPrimitive) listOf(value.content) else exprs(value)
+          if (key == "expr" && value is JsonPrimitive) [value.content] else exprs(value)
         }
       }
 
@@ -148,7 +148,7 @@ class DashboardMetricNamesTest : StringSpec() {
       }
 
       else -> {
-        emptyList()
+        []
       }
     }
 
@@ -304,10 +304,10 @@ class DashboardMetricNamesTest : StringSpec() {
     // that shows one value per series shows each launch that ran during the dashboard's range when it asks for that
     // range: the proxy dashboard's Uptime and Version stats showed three proxies after two restarts in the hour. Asked
     // for an instant, or for the launches added up, it shows only what runs now.
-    (listOf(PROXY_DASHBOARD, AGENTS_DASHBOARD) + demoSources.keys.filter { it.endsWith(".json") }).forEach { file ->
+    ([PROXY_DASHBOARD, AGENTS_DASHBOARD] + demoSources.keys.filter { it.endsWith(".json") }).forEach { file ->
       "every panel in $file that shows one value per series should query per-launch series for an instant" {
         perLaunch shouldContainAll
-          listOf("proxy_start_time_seconds", "proxy_build_info", "agent_start_time_seconds", "agent_build_info")
+          ["proxy_start_time_seconds", "proxy_build_info", "agent_start_time_seconds", "agent_build_info"]
         reducingTargets(File(file).readText())
           .filter { (_, target) -> metricNames(target.expr).any { it in perLaunch } }
           .filterNot { (_, target) -> target.isInstant || aggregatesLaunches(target.expr) }
@@ -337,11 +337,11 @@ class DashboardMetricNamesTest : StringSpec() {
       ranges.keys shouldBe latencyHistograms.toSet()
       ranges.values
         .map { range -> range.split("–").map(::seconds) }
-        .distinct() shouldBe listOf(listOf(SCRAPE_LATENCY_BUCKETS.first(), SCRAPE_LATENCY_BUCKETS.last()))
+        .distinct() shouldBe [[SCRAPE_LATENCY_BUCKETS.first(), SCRAPE_LATENCY_BUCKETS.last()]]
     }
 
     "the latency bucket bounds $METRICS_DOC and the website's Monitoring page list should be SCRAPE_LATENCY_BUCKETS" {
-      listOf(File(METRICS_DOC).readText(), WebsitePages.prose.getValue(MONITORING_PAGE))
+      [File(METRICS_DOC).readText(), WebsitePages.prose.getValue(MONITORING_PAGE)]
         .map(::latencyBounds) shouldBe List(2) { SCRAPE_LATENCY_BUCKETS.toList() }
     }
   }
@@ -364,7 +364,7 @@ class DashboardMetricNamesTest : StringSpec() {
     private val SELECTOR = Regex("""\b(?:proxy|agent)_[a-z_]+(?:\{[^}]*})?""")
 
     // The panel types that show one value per series, which a range query gives one for every series in the range.
-    private val REDUCING_PANELS = setOf("stat", "gauge", "bargauge", "table", "piechart")
+    private val REDUCING_PANELS: Set<String> = ["stat", "gauge", "bargauge", "table", "piechart"]
 
     // An aggregation operator, with its by or without clause and that clause's labels, when it has one.
     private val AGGREGATION =
@@ -388,7 +388,7 @@ class DashboardMetricNamesTest : StringSpec() {
         add(ScrapeDispatch.IN_FLIGHT_LIMIT_LABEL)
         add(ScrapeDispatch.BACKLOG_FULL_LABEL)
         add("agent_name")
-        addAll(listOf("proxy_pass", "proxy_set_header"))
+        addAll(["proxy_pass", "proxy_set_header"])
       }
 
     private val SNIPPET =

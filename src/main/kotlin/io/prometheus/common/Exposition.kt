@@ -30,7 +30,7 @@ internal object Exposition {
   const val EOF_MARKER = "# EOF"
 
   // Keywords whose comment line opens a metric family.
-  private val FAMILY_KEYWORDS = listOf("HELP", "TYPE", "UNIT")
+  private val FAMILY_KEYWORDS = ["HELP", "TYPE", "UNIT"]
 
   /**
    * Whether a body of [contentType] is in one of the text formats, and so can be read line by line. Blank,

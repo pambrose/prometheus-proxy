@@ -195,7 +195,7 @@ class WebsiteConfigKeysTest : StringSpec() {
 
     // Spans shaped like a key that aren't one, on any page: agent.conf is the file the pages have you write the agent's
     // config in.
-    private val NOT_KEYS = setOf("agent.conf")
+    private val NOT_KEYS: Set<String> = ["agent.conf"]
 
     // Spans shaped like a key that aren't one, on the page named. Getting Started's Helm tab and the Kubernetes Demo's
     // Helm installs set the prometheus-agent chart's proxy.hostname value (charts/prometheus-agent/values.yaml), which

@@ -54,12 +54,12 @@ class ProxyDashboardOptionsTest : StringSpec() {
     // names, hostnames, target URLs and recent activity in one place on a port with no TLS, and no auth until a
     // password is set.
     "dashboardEnabled should default to false" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.dashboardEnabled.shouldBeFalse()
     }
 
     "default dashboardPort should be $PROXY_DASHBOARD_PORT and be distinct from the admin port" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.dashboardPort shouldBe PROXY_DASHBOARD_PORT
       // Separate from admin on purpose: k8s probes hit /ping and /healthcheck there, and the dashboard should
       // be firewallable without taking the probe endpoints with it.
@@ -91,7 +91,7 @@ class ProxyDashboardOptionsTest : StringSpec() {
     }
 
     "dashboardHost should default to all interfaces and be settable from the command line" {
-      proxyOptions(emptyList()).dashboardHost shouldBe "0.0.0.0"
+      proxyOptions([]).dashboardHost shouldBe "0.0.0.0"
       proxyOptions(["--dashboard_host", "127.0.0.1"]).dashboardHost shouldBe "127.0.0.1"
     }
 
@@ -162,7 +162,7 @@ class ProxyDashboardOptionsTest : StringSpec() {
 
     // What the proxy keeps of every agent's state together for agent screens, in MiB as RelayFootprint estimates it.
     "agentScreensMaxMBytes should default to 96, be read from the config, and be logged while the dashboard is on" {
-      proxyOptions(emptyList()).configVals.proxy.dashboard.agentScreensMaxMBytes shouldBe 96
+      proxyOptions([]).configVals.proxy.dashboard.agentScreensMaxMBytes shouldBe 96
       var options: ProxyOptions? = null
       captureLogs<ProxyOptions>(Level.INFO) {
         options = proxyOptions(["--dashboard", "-Dproxy.dashboard.agentScreensMaxMBytes=200"])
@@ -304,7 +304,7 @@ class ProxyDashboardOptionsTest : StringSpec() {
       val refusal =
         "Invalid configuration: proxy.dashboard.path /screens is where the screens page is served; give the " +
           "dashboard another path, or list no screens and leave agentScreens off"
-      listOf("screens", "/screens", "/screens/").forEach { path ->
+      ["screens", "/screens", "/screens/"].forEach { path ->
         shouldThrow<ConfigLoadException> {
           failOnInvalidConfig(embedded = true) {
             proxyOptionsFromConfig(screens, extraArgs = ["--dashboard", "--dashboard_path", path])
@@ -416,7 +416,7 @@ class ProxyDashboardOptionsTest : StringSpec() {
           .map { it.formattedMessage }
           .filter { it.startsWith("dashboard framing") }
 
-      framingLines(["--dashboard"]) shouldBe listOf(PROXY_FRAMING_LINE)
+      framingLines(["--dashboard"]) shouldBe [PROXY_FRAMING_LINE]
       framingLines(["--dashboard", "-Dproxy.dashboard.framingEnabled=false"]).shouldBeEmpty()
       framingLines([]).shouldBeEmpty()
     }
@@ -432,11 +432,11 @@ class ProxyDashboardOptionsTest : StringSpec() {
           .filter { it.startsWith("dashboard framing") }
 
       framingLines(["--dashboard", "-Dproxy.dashboard.framingEnabled=false"]) shouldBe
-        listOf(
+        [
           "dashboard framing: refused, but for /screens, which shows the dashboard from its own origin " +
             "(proxy.dashboard.framingEnabled = false)",
-        )
-      framingLines(["--dashboard"]) shouldBe listOf(PROXY_FRAMING_LINE)
+        ]
+      framingLines(["--dashboard"]) shouldBe [PROXY_FRAMING_LINE]
       framingLines(["-Dproxy.dashboard.framingEnabled=false"]).shouldBeEmpty()
     }
   }

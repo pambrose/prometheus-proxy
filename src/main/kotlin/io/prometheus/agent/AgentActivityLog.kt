@@ -69,7 +69,7 @@ internal enum class AgentActivityKind(
 internal data class AgentActivityEntry(
   val at: Instant,
   val kind: AgentActivityKind,
-  val paths: List<String> = emptyList(),
+  val paths: List<String> = [],
   val count: Int = 1,
   val detail: String = "",
   val group: String = "",
@@ -142,7 +142,7 @@ internal class AgentActivityLog(
    */
   data class Snapshot(
     val changeCount: Long = 0L,
-    val entries: List<AgentActivityEntry> = emptyList(),
+    val entries: List<AgentActivityEntry> = [],
   )
 
   /**
@@ -208,7 +208,7 @@ internal class AgentActivityLog(
       AgentActivityEntry(
         at = clock.now(),
         kind = kind,
-        paths = if (path.isEmpty()) emptyList() else listOf(AgentValues.shownValue(path, MAX_FIELD_CHARS)),
+        paths = if (path.isEmpty()) [] else [AgentValues.shownValue(path, MAX_FIELD_CHARS)],
         detail = AgentValues.shownValue(detail, MAX_DETAIL_CHARS),
         group = AgentValues.truncate(group, MAX_FIELD_CHARS),
       )
@@ -343,7 +343,7 @@ internal class AgentActivityLog(
     // What a connect attempt records before it knows whether it's news (see holdAttempt): its connect, and its static
     // paths' registrations and refusals.
     private val ATTEMPT_KINDS: Set<AgentActivityKind> =
-      setOf(AgentActivityKind.CONNECTED, AgentActivityKind.PATH_REGISTERED, AgentActivityKind.PATH_REFUSED)
+      [AgentActivityKind.CONNECTED, AgentActivityKind.PATH_REGISTERED, AgentActivityKind.PATH_REFUSED]
 
     // What a line keeps of each value.
     private const val MAX_FIELD_CHARS = 256

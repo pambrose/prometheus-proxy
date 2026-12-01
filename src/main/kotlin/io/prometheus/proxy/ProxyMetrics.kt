@@ -184,7 +184,7 @@ internal class ProxyMetrics(
       }
 
     private val CHUNK_VALIDATION_FAILURES =
-      counter(startingAtZero = listOf(STAGE_CHUNK, STAGE_SUMMARY)) {
+      counter(startingAtZero = [STAGE_CHUNK, STAGE_SUMMARY]) {
         name("proxy_chunk_validation_failures_total")
         help("Proxy chunk validation failures")
         labelNames("stage")
@@ -211,14 +211,14 @@ internal class ProxyMetrics(
       }
 
     private val AGENT_AUTH_FAILURE_COUNT =
-      counter(startingAtZero = listOf(AUTH_MISSING_TOKEN, AUTH_UNKNOWN_TOKEN)) {
+      counter(startingAtZero = [AUTH_MISSING_TOKEN, AUTH_UNKNOWN_TOKEN]) {
         name("proxy_agent_auth_failures_total")
         help("Proxy agent calls refused for a missing or unknown agent token")
         labelNames("reason")
       }
 
     private val AGENT_CONNECT_REFUSAL_COUNT =
-      counter(startingAtZero = listOf(REFUSAL_IDENTITY_LIMIT, REFUSAL_TRANSPORT_FILTER_MISMATCH)) {
+      counter(startingAtZero = [REFUSAL_IDENTITY_LIMIT, REFUSAL_TRANSPORT_FILTER_MISMATCH]) {
         name("proxy_agent_connect_refusals_total")
         help("Proxy agent connects refused")
         labelNames("reason")
@@ -315,7 +315,7 @@ internal class ProxyMetrics(
       SharedCollectors(
         sentinelName = START_TIME_NAME,
         collectors =
-          listOf(
+          [
             SCRAPE_REQUEST_COUNT,
             CONNECT_COUNT,
             AGENT_EVICTION_COUNT,
@@ -341,7 +341,7 @@ internal class ProxyMetrics(
             SCRAPE_MAP_SIZE,
             CUMULATIVE_AGENT_BACKLOG_SIZE,
             DASHBOARD_SESSIONS,
-          ),
+          ],
       )
   }
 }

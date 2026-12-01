@@ -133,7 +133,7 @@ internal object Utils {
   internal const val PROJECT_LOGGER_NAME = "io.prometheus"
 
   // The levels setLogLevel takes. "all" is intentionally unsupported: Logback's Level.ALL is deprecated. Use "trace".
-  private val LOG_LEVELS = setOf("trace", "debug", "info", "warn", "error", "off")
+  private val LOG_LEVELS: Set<String> = ["trace", "debug", "info", "warn", "error", "off"]
 
   // Whether Logback is on the classpath: the standalone proxy and agent run with it, and an app that embeds the agent
   // has it only when it logs with Logback itself, since the library doesn't bring it

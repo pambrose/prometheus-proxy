@@ -72,7 +72,7 @@ internal data class ActivityEntry(
   val agentId: String = "",
   val agentName: String = "",
   val identity: String = "",
-  val paths: List<String> = emptyList(),
+  val paths: List<String> = [],
   val count: Int = 1,
   val detail: String = "",
   val group: String = "",
@@ -144,7 +144,7 @@ internal class ActivityLog(
    */
   data class Snapshot(
     val changeCount: Long = 0L,
-    val entries: List<ActivityEntry> = emptyList(),
+    val entries: List<ActivityEntry> = [],
   )
 
   // A line, with every path it has counted while a burst can still join it: within COALESCE_WINDOW of its start (see
@@ -246,7 +246,7 @@ internal class ActivityLog(
     agentId = agent?.agentId.orEmpty(),
     agentName = truncate(agent?.agentName.orEmpty(), MAX_FIELD_CHARS),
     identity = truncate(identity, MAX_FIELD_CHARS),
-    paths = if (path.isEmpty()) emptyList() else listOf(truncate(path, MAX_FIELD_CHARS)),
+    paths = if (path.isEmpty()) [] else [truncate(path, MAX_FIELD_CHARS)],
     detail = truncate(detail, MAX_DETAIL_CHARS),
     group = truncate(group, MAX_FIELD_CHARS),
   )

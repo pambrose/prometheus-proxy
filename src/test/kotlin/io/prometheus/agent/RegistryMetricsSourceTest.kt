@@ -47,7 +47,7 @@ class RegistryMetricsSourceTest : StringSpec() {
   // What a source writes for a scrape: its content type and its body
   private fun MetricsSource.written(
     accept: String = TEXT,
-    names: Set<String> = emptySet(),
+    names: Set<String> = [],
   ): Pair<String, String> {
     val out = ByteArrayOutputStream()
     val contentType = write(accept = accept, names = names, out = out)
@@ -87,7 +87,7 @@ class RegistryMetricsSourceTest : StringSpec() {
 
     // Prometheus's name[] parameter, which the agent passes on as the names
     "writes only the families the scrape names" {
-      source.written(names = setOf("queue_depth")).second.also {
+      source.written(names = ["queue_depth"]).second.also {
         it shouldContain "queue_depth 7.0"
         it shouldNotContain "orders"
       }
@@ -109,7 +109,7 @@ class RegistryMetricsSourceTest : StringSpec() {
           it shouldNotContain "agent_"
         }
         // Named, by either of a counter's names, they're left out too
-        appSource.written(names = setOf("agent_disconnects_total", "agent_connected", "app_jobs")).second.also {
+        appSource.written(names = ["agent_disconnects_total", "agent_connected", "app_jobs"]).second.also {
           it shouldContain "app_jobs_total 1.0"
           it shouldNotContain "agent_"
         }
@@ -163,11 +163,11 @@ class RegistryMetricsSourceTest : StringSpec() {
       agentMetrics("first-launch")
       val source = AgentMetricsSource { "first-launch" }
 
-      source.written(names = setOf("agent_connected")).second.also {
+      source.written(names = ["agent_connected"]).second.also {
         it shouldContain """agent_connected{launch_id="first-launch"} 0.0"""
         it shouldNotContain "agent_disconnects"
       }
-      source.written(names = setOf("agent_disconnects_total")).second.also {
+      source.written(names = ["agent_disconnects_total"]).second.also {
         it shouldContain """agent_disconnects_total{launch_id="first-launch"} 0.0"""
         it shouldNotContain "agent_connected"
       }
@@ -186,7 +186,7 @@ class RegistryMetricsSourceTest : StringSpec() {
           it shouldContain """agent_connected{launch_id="first-launch"} 0.0"""
           it shouldNotContain "second-launch"
         }
-        source.written(names = setOf("test_standalone_jvm_threads")).second.also {
+        source.written(names = ["test_standalone_jvm_threads"]).second.also {
           it shouldContain "test_standalone_jvm_threads 12.0"
           it shouldNotContain "agent_"
         }
