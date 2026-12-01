@@ -1269,6 +1269,15 @@ These support helpers also live here (not test classes themselves):
 
 ### Unit Tests — Misc (`misc/`)
 
+- **AgentSkillTest** — the plugin users' coding assistants install (`plugins/prometheus-proxy`): every fenced code
+  block of its skill is the snippet section the `<!-- snippet: file:section -->` comment above it names, found from the
+  docs site's snippet base paths, so it shows what the build compiles or tests; every link the skill makes to the docs
+  site reaches a page and the section it names, and every link to a file of its own reaches the file and section; its
+  `SKILL.md`'s front matter names it as its directory is named, in lowercase words of at most 64 characters, with a
+  description of at most 1,024, and the file runs to at most 500 lines; and `.claude-plugin/marketplace.json` lists the
+  plugin, at its directory, whose manifest names it as the skill is named, at the version the docs' Maven coordinate
+  gives. `WebsitePages` adds the skill's files to the pages whose config keys, defaults, and metric names
+  `WebsiteConfigKeysTest` and `DashboardMetricNamesTest` check, and `ConfigFileKeysTest` checks its HOCON blocks
 - **CiHygieneTest** — every job in `.github/workflows` sets `timeout-minutes`, every tool image the `Makefile` runs
   (`*_IMAGE`) and every third-party image `ContainerTestSupport` gives the container suite is pinned by digest, in a
   form Testcontainers pulls by digest, the suite's Prometheus is the `Makefile`'s, every image each demo's compose file
@@ -1298,10 +1307,10 @@ These support helpers also live here (not test classes themselves):
   The same goes for every `proxy.` or `agent.` key a test source under `src/test/kotlin` passes as a `-D` setting in a
   string literal, which HOCON ignores just the same; a key built at run time isn't seen. So does every key an
   `EmbeddedAgentConfig.setting()` call spells out, which the builder doesn't check, in the tests, the main sources, both
-  subprojects, the demos' apps, the docs site's pages, the READMEs, `docs`, and `llms.txt`, but for the wrong-case keys
-  `EmbeddedAgentConfigTest` gives on purpose; and every setting in a fenced HOCON block of those docs, with the
-  snippet-file sections the docs site includes in it, checked as a proxy or agent config, a discovery targets file, or a
-  lone entry of any list of objects the schema declares, found in it, such as an `agent.filters` or
+  subprojects, the demos' apps, the docs site's pages, the READMEs, `docs`, `llms.txt`, and the plugin's skill, but for
+  the wrong-case keys `EmbeddedAgentConfigTest` gives on purpose; and every setting in a fenced HOCON block of those
+  docs, with the snippet-file sections the docs site includes in it, checked as a proxy or agent config, a discovery
+  targets file, or a lone entry of any list of objects the schema declares, found in it, such as an `agent.filters` or
   `proxy.dashboard.screens` entry; a block that doesn't parse fails too
 - **ConfigValsTest** — ConfigVals auto-generated from HOCON schema (validates default values, including the empty
   `proxy.dashboard.links`); a config that still sets the retired `proxy.dashboard.recentScrapesQueueSize` loads
@@ -1469,9 +1478,10 @@ These support helpers also live here (not test classes themselves):
 
 One support helper also lives here (not a test class itself):
 
-- **WebsitePages** — the docs site's pages with their fenced code blocks removed, and the inline code in them, for
-  `DashboardMetricNamesTest` and `WebsiteConfigKeysTest`; and the page a link to the site reaches and the sections the
-  page has, for `DemoTourTablesTest` and `LlmsTxtTest`
+- **WebsitePages** — the docs site's pages and the plugin's skill files with their fenced code blocks removed, and the
+  inline code in them, for `DashboardMetricNamesTest` and `WebsiteConfigKeysTest`; the skill's files, for
+  `AgentSkillTest` and `ConfigFileKeysTest`; and the page a link to the site reaches and the sections the page has, for
+  `AgentSkillTest`, `DemoTourTablesTest`, and `LlmsTxtTest`
 
 ### Integration Tests (`harness/`)
 

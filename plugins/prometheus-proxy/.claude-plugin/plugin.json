@@ -1,0 +1,13 @@
+{
+  "name": "prometheus-proxy",
+  "version": "4.8.0",
+  "description": "Builds apps and deployments with Prometheus Proxy: embedding its agent in a JVM, Ktor, or Spring Boot app, configuring the proxy and standalone agents, and Prometheus's scrape config",
+  "author": {
+    "name": "Paul Ambrose",
+    "url": "https://github.com/pambrose"
+  },
+  "homepage": "https://prometheus-proxy.com/",
+  "repository": "https://github.com/pambrose/prometheus-proxy",
+  "license": "Apache-2.0",
+  "keywords": ["prometheus", "metrics", "firewall", "proxy", "kotlin", "ktor", "spring-boot"]
+}

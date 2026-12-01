@@ -61,6 +61,9 @@ RELEASE_VERSION_FILES := README.md llms.txt etc/compose/proxy.yml examples/cloud
 	src/test/kotlin/website/ConfigExamples.txt \
 	src/test/kotlin/website/EmbeddedAgentExamples.txt src/test/kotlin/website/KubernetesExamples.txt \
 	docs/RELEASE.md .claude/skills/publishing-release/SKILL.md \
+	plugins/prometheus-proxy/.claude-plugin/plugin.json plugins/prometheus-proxy/skills/prometheus-proxy/SKILL.md \
+	plugins/prometheus-proxy/skills/prometheus-proxy/references/embedding.md \
+	plugins/prometheus-proxy/skills/prometheus-proxy/references/standalone.md \
 	demos/basics/README.md demos/network/README.md demos/nginx/README.md demos/kubernetes/README.md \
 	demos/ktor/README.md demos/spring-boot/README.md demos/spring-boot/app/pom.xml demos/plain-kotlin/README.md \
 	website/prometheus-proxy/docs/basics-demo.md website/prometheus-proxy/docs/network-demo.md \
@@ -944,7 +947,8 @@ _check-changelogs: _require-version
 
 # The files step 2 of docs/RELEASE.md bumps (RELEASE_VERSION_FILES): each must name VERSION, and none may still have the
 # previous release, PREVIOUS_RELEASE, where step 2 bumps it: an image tag or a Maven coordinate, a Maven <version> or
-# the Spring Boot demo's <prometheus-proxy.version>, a chart's version or appVersion, a git clone's --branch, the
+# the Spring Boot demo's <prometheus-proxy.version>, a chart's version or appVersion, the plugin manifest's "version",
+# a git clone's --branch, the
 # backticked examples in docker.md, docs/RELEASE.md, and the skill, the tag in a raw.githubusercontent.com link, or a
 # GitHub release's page or download link, as the Quick Start's JAR tab has. Historical mentions, such as "Version 4.3.0
 # (released ...)", don't match. PREVIOUS_RELEASE is the release section below VERSION's in CHANGELOG.md unless it's
@@ -956,7 +960,7 @@ _check-version-files: _require-version
 	[ -n "$$prev" ] || prev=$$(awk -v h='## [$(VERSION)]' 'f && /^## \[/ { sub(/^## \[/, ""); sub(/\].*/, ""); print; exit } index($$0, h) == 1 { f = 1 }' CHANGELOG.md); \
 	[ -n "$$prev" ] || { echo "ERROR: CHANGELOG.md has no release section below [$(VERSION)]" >&2; exit 1; }; \
 	p=$$(printf '%s' "$$prev" | sed 's/\./\\./g'); \
-	stale=$$(grep -nE "(prometheus-(proxy|agent)|$(MAVEN_ARTIFACTS_PATTERN)):$$p([^0-9.]|\$$)|version>$$p</|^(version: $$p|appVersion: \"$$p\")\$$|e\.g\., \`$$p\`|\`$$p\` literal|--branch $$p( |\$$)|/prometheus-proxy/$$p/|/releases/(tag|download)/$$p([/)]|\$$)" \
+	stale=$$(grep -nE "(prometheus-(proxy|agent)|$(MAVEN_ARTIFACTS_PATTERN)):$$p([^0-9.]|\$$)|version>$$p</|^(version: $$p|appVersion: \"$$p\")\$$|\"version\": \"$$p\"|e\.g\., \`$$p\`|\`$$p\` literal|--branch $$p( |\$$)|/prometheus-proxy/$$p/|/releases/(tag|download)/$$p([/)]|\$$)" \
 		$(RELEASE_VERSION_FILES) | sed 's/^/  /'); \
 	[ -z "$$stale" ] || { printf 'ERROR: still at the previous version, %s (step 2 of docs/RELEASE.md):\n%s\n' "$$prev" "$$stale" >&2; exit 1; }
 

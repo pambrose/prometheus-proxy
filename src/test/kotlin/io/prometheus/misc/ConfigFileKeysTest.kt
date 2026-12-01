@@ -131,13 +131,14 @@ class ConfigFileKeysTest : StringSpec() {
       .sortedBy { it.invariantSeparatorsPath }
   }
 
-  // The Markdown readers copy configs from: the docs site's pages, the maintainer docs, and the demos' READMEs. Not the
-  // code reviews, which quote what they find.
+  // The Markdown readers copy configs from: the docs site's pages, the maintainer docs, the demos' READMEs, and the
+  // plugin's skill, which a user's coding assistant copies from. Not the code reviews, which quote what they find.
   private val markdownDocs by lazy {
     (
       File(SITE_DOCS).walkTopDown().toList() +
         File("docs").listFiles().orEmpty() +
-        File("demos").listFiles().orEmpty().map { File(it, "README.md") }
+        File("demos").listFiles().orEmpty().map { File(it, "README.md") } +
+        WebsitePages.skillFiles
     ).filter { it.isFile && it.extension == "md" && !it.name.startsWith("CODE_REVIEW_") }
   }
 

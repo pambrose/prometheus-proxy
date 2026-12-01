@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### New Features
+
+- **A skill for your coding assistant.** Claude Code installs it with
+  `/plugin install prometheus-proxy --marketplace pambrose/prometheus-proxy`. It helps the assistant choose between a
+  standalone and an embedded agent, embed the agent in a JVM, Ktor, or Spring Boot app, configure the proxy and its
+  agents, write Prometheus's scrape config, and find why a scrape fails. Its examples are the documentation's, which
+  the project's build compiles and tests. Another assistant that reads Agent Skills can use its directory,
+  `plugins/prometheus-proxy/skills/prometheus-proxy`, as it is.
+
 ### Documentation
 
 - **The documentation is served as Markdown for LLMs and coding assistants.** Add `index.md` to a page's URL for its

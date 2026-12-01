@@ -1,0 +1,16 @@
+{
+  "name": "prometheus-proxy",
+  "owner": {
+    "name": "Paul Ambrose",
+    "url": "https://github.com/pambrose"
+  },
+  "description": "A skill for coding assistants that build apps and deployments with Prometheus Proxy",
+  "plugins": [
+    {
+      "name": "prometheus-proxy",
+      "source": "./plugins/prometheus-proxy",
+      "description": "Builds apps and deployments with Prometheus Proxy: embedding its agent in a JVM, Ktor, or Spring Boot app, configuring the proxy and standalone agents, and Prometheus's scrape config",
+      "category": "development"
+    }
+  ]
+}

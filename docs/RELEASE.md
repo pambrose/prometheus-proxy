@@ -73,6 +73,10 @@ is, unreleased pages included.
      `plain-kotlin-demo.md`, and `getting-started.md`.
    - `demos/spring-boot/app/pom.xml` — `prometheus-proxy.version`, the release of the Spring Boot starter the Spring
      Boot demo's roastery builds against with `make up`.
+   - The plugin users' coding assistants install: `plugins/prometheus-proxy/.claude-plugin/plugin.json`'s `version`,
+     the release its skill describes, and the coordinates and image tags in `skills/prometheus-proxy/SKILL.md` and its
+     `references/embedding.md` and `references/standalone.md`. Their code blocks are snippet sections, so bump the
+     snippet files first and copy each block from its section, which `AgentSkillTest` checks.
    - This step, and the matching line in `.claude/skills/publishing-release/SKILL.md`.
 
    `RELEASE_VERSION_FILES` in the `Makefile` lists these files for `make release-check`; keep it in step with this
