@@ -1,5 +1,8 @@
 ---
 icon: lucide/lock
+description: >-
+  Encrypt the agents' connections to the proxy with TLS, with or without mutual authentication: creating certificates,
+  setting them from files or environment variables, and confirming it's on.
 ---
 
 # TLS Setup

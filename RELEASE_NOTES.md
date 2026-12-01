@@ -4,6 +4,14 @@
 
 ## Unreleased
 
+### Documentation
+
+- **The documentation is served as Markdown for LLMs and coding assistants.** Add `index.md` to a page's URL for its
+  Markdown, with its code examples in place, as in `https://prometheus-proxy.com/embedded-agent/index.md`;
+  `https://prometheus-proxy.com/llms.txt` links to every page's, and `https://prometheus-proxy.com/llms-full.txt` holds
+  every page but the demos' in one file. `llms.txt` now gives an assistant what it needs to write working code and
+  config: which way to run the agent, the dependency versions an embedded agent needs, and the mistakes to avoid.
+
 ### Bug Fixes
 
 - **The proxy dashboard's Uptime and Version stats show one value per proxy.** After a restart they showed the proxy

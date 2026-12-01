@@ -4,91 +4,96 @@
 
 The system has two components: a **proxy** that runs alongside Prometheus (outside the firewall) and an **agent** that runs alongside monitored services (inside the firewall). Prometheus scrapes the proxy as if it were the real endpoint; the proxy forwards the request to the agent over gRPC; the agent scrapes the actual metrics endpoint and returns the response.
 
+Every page of the documentation is also served as Markdown, with its code examples in place: add `index.md` to a page's URL, as in https://prometheus-proxy.com/embedded-agent/index.md. https://prometheus-proxy.com/llms.txt is this file with a link to each page's Markdown, and https://prometheus-proxy.com/llms-full.txt is every page but the demos' in one file.
+
 ## Links
 
 - [Documentation](https://prometheus-proxy.com/)
 - [GitHub Repository](https://github.com/pambrose/prometheus-proxy)
-- [README](https://github.com/pambrose/prometheus-proxy/blob/master/README.md)
-- [Changelog](https://github.com/pambrose/prometheus-proxy/blob/master/CHANGELOG.md)
 - [Release Notes](https://github.com/pambrose/prometheus-proxy/blob/master/RELEASE_NOTES.md)
+- [Upgrading](https://prometheus-proxy.com/upgrading/index.md): what each release changed for a standalone proxy and
+  agent
+- [Upgrading an Embedded Agent](https://prometheus-proxy.com/embedded-upgrading/index.md): what each release changed
+  for code that embeds the agent
 - [Security Policy (reporting vulnerabilities)](https://github.com/pambrose/prometheus-proxy/blob/master/SECURITY.md)
 - [KDoc API Reference](https://prometheus-proxy.com/kdocs/)
-- [CLI Reference](https://prometheus-proxy.com/cli-reference/)
+- [CLI Reference](https://prometheus-proxy.com/cli-reference/index.md): every option, its environment variable, its
+  config key, and its default
 - [Maven Central](https://central.sonatype.com/artifact/com.pambrose/prometheus-proxy)
 - [Docker Images: pambrose/prometheus-proxy](https://hub.docker.com/r/pambrose/prometheus-proxy)
 - [Docker Images: pambrose/prometheus-agent](https://hub.docker.com/r/pambrose/prometheus-agent)
 
-## Architecture
+## How It Works
 
 ```
-Prometheus --> Proxy HTTP (:8080) --> AgentContext lookup --> ScrapeRequest via gRPC stream
-    --> Agent scrapes actual endpoint --> ScrapeResponse via gRPC stream --> Proxy --> Prometheus
+Prometheus --> proxy's scrape port (:8080) /<path> --> the agent serving <path>, over its gRPC connection to the
+    proxy's agent port (:50051) --> the agent scrapes the path's target --> back the same way to Prometheus
 ```
 
-### Proxy (runs outside firewall)
+- **The proxy** runs outside the firewall, beside Prometheus. Prometheus scrapes it on port 8080 at one path per
+  target; agents connect to it on port 50051 (gRPC). Its dashboard, off by default, is on port 8094.
+- **The agent** runs inside the firewall, beside the services it scrapes, and needs only outbound access to the proxy.
+  It registers a path for each target it's given, scrapes the target when the proxy asks, and sends back the result.
+  It runs on its own (a JAR, Docker, Homebrew, or a Helm chart) or embedded in a JVM app. Its own dashboard, off by
+  default, is on port 8095.
 
-- HTTP server on port 8080: serves proxied metrics to Prometheus
-- gRPC server on port 50051: accepts persistent agent connections
-- `ProxyGrpcService` accepts agent connections
-- `ProxyHttpService` / `ProxyHttpRoutes` handle HTTP scrape requests from Prometheus
-- `ProxyPathManager` maps URL paths to agent contexts
-- `AgentContextManager` tracks connected agents
-- `ScrapeRequestManager` manages scrape request lifecycle with timeouts
-- `ProxyServiceImpl` implements the gRPC `ProxyService`
+## Choosing How to Run the Agent
 
-### Agent (runs inside firewall)
+| The app or service                     | Run                                                                                       | Its settings                                                        |
+|----------------------------------------|-------------------------------------------------------------------------------------------|---------------------------------------------------------------------|
+| Any service, in any language           | A standalone agent: `prometheus-agent.jar`, `pambrose/prometheus-agent:4.8.0`, Homebrew, or the `charts/prometheus-agent` Helm chart | A HOCON config file of `agent.pathConfigs`, options, and environment variables |
+| A JVM app you build                    | The embedded agent, `com.pambrose:prometheus-proxy:4.8.0`, with `embeddedAgent { }` (Kotlin) or `EmbeddedAgentConfig.builder()` (Java) | The builder's typed methods and `fromEnvironment()`                 |
+| A Ktor app                             | The Ktor plugin, `com.pambrose:prometheus-proxy-ktor:4.8.0`, `install(PrometheusProxyAgent)` | `prometheus-proxy.agent` in the app's config file, and the install block |
+| A Spring Boot app                      | The Spring Boot starter, `com.pambrose:prometheus-proxy-spring-boot-starter:4.8.0`        | The `prometheus-proxy.agent.*` properties, and a customizer bean     |
 
-- Connects outbound to proxy via gRPC (no inbound ports needed)
-- `AgentGrpcService` manages the gRPC connection and streams
-- `AgentHttpService` scrapes actual metrics endpoints using Ktor HTTP client
-- `AgentPathManager` manages path registrations
-- `HttpClientCache` caches HTTP clients keyed by auth credentials (TTL/idle eviction)
+The proxy always runs standalone. Pages:
+[Embedded Agent](https://prometheus-proxy.com/embedded-agent/index.md),
+[Ktor Plugin](https://prometheus-proxy.com/ktor-plugin/index.md),
+[Spring Boot Starter](https://prometheus-proxy.com/spring-boot-starter/index.md),
+[Embedded Agent API](https://prometheus-proxy.com/embedded-api/index.md), and
+[Agent Configuration](https://prometheus-proxy.com/configuration/agent/index.md) for a standalone agent.
 
-### gRPC Service (proxy_service.proto)
+## Rules for Writing Code and Config
 
-Key RPCs:
-- `registerAgent` / `registerPath` / `unregisterPath` - agent registration lifecycle
-- `readRequestsFromProxy` - server-streaming: proxy sends scrape requests to agent
-- `writeResponsesToProxy` - client-streaming: agent sends scrape responses back
-- `writeChunkedResponsesToProxy` - client-streaming: chunked responses for large payloads (32KB gzipped, by default)
-- `sendHeartBeat` - keepalive during inactivity (default 5s)
-- `readPathNoticesFromProxy` - server-streaming: proxy tells a displaced agent another agent took its path, or that the path is free, so it takes it back (`registerPath` with `reclaim`)
+- **Requirements.** Java 17 or later. An app that embeds the agent needs protobuf-java 4.36.2 or later,
+  kotlinx-coroutines 1.11.0 or later, and the Prometheus Java client 1.7.0 or later; the agent refuses to start below
+  the last two, naming each. Spring Boot 4.0 and 4.1 set both below that: set the `kotlin-coroutines.version` property
+  to `1.11.0` and `prometheus-client.version` to `1.10.0`. Spring Boot 4.2 or later needs neither.
+- **Use only settings that exist.** A config key the agent or proxy doesn't know has no effect, and no error says so.
+  Take keys from the [Agent Configuration](https://prometheus-proxy.com/configuration/agent/index.md),
+  [Proxy Configuration](https://prometheus-proxy.com/configuration/proxy/index.md), and
+  [CLI Reference](https://prometheus-proxy.com/cli-reference/index.md) pages, and in an embedded agent prefer the
+  builder's typed methods to `setting(key, value)`.
+- **Prometheus scrapes the proxy, one job per path.** The target is the proxy's scrape port, and `metrics_path` is the
+  path the agent registered, with a leading slash:
 
-### Key Mechanisms
+  ```yaml
+  scrape_configs:
+    - job_name: 'my-app'
+      metrics_path: '/my_app_metrics'
+      static_configs:
+        - targets: ['proxy-host.example.com:8080']
+  ```
 
-- **Chunking**: Large metric payloads are split into `ChunkedScrapeResponse` messages to stay within gRPC limits (once the gzipped payload reaches `chunkContentSizeKbs`, default 32KB)
-- **Stale agent cleanup**: `AgentContextCleanupService` evicts inactive agents after `maxAgentInactivitySecs` (default 60s)
-- **Consolidated mode**: Multiple agents can register the same path for redundancy, each scraping its own instance of the service; agents that scrape the same endpoint send each series twice
-- **Auth forwarding**: Proxy forwards `Authorization` headers (basic auth / bearer token) from Prometheus scrape configs to agents over gRPC
-- **Embedded agent**: Agents can run inside other JVM apps via `Agent.startAsyncAgent()`, returning an `EmbeddedAgentInfo` lifecycle handle. Since 4.4.0 several agents in one JVM, at once or one after another, share one set of agent metrics with metrics on (each series carries its agent's `launch_id`, and goes when the agent stops), and an embedded agent's `logLevel` sets only the `io.prometheus` loggers, leaving the host's logging alone. The library jar carries no `logback.xml` (only the fat JARs do, from `src/shadow/resources`), and since 4.7.0 brings no Logback either, so the host's own logging, Logback or another SLF4J provider, configures the agent's loggers too. Since 4.5.0 the agent's generated gRPC classes need protobuf-java 4.36.2 or later, which a build that embeds the agent resolves through it. Since 4.6.0 `embeddedAgent { }` (Kotlin) or `EmbeddedAgentConfig.builder()` (Java) builds one's settings with typed methods, `scrapeSelf` percent-encoding its host's `/metrics` credentials into the URL, and `Agent.startAsyncAgent(config)` starts one from a Typesafe `Config` built in memory (rooted at `agent`), so a host's token, the proxy's certificate (`agent.tls.trustCertCollectionPem`), and scrape credentials never sit in a config file, and `EmbeddedAgentInfo.isConnected` / `proxyEndpoint` report its connection to the proxy, live, for a host's health check; the website's Cloud Platforms page runs one in an app on ECS on Fargate, Cloud Run, or Azure Container Apps, with the proxy on AWS, GCP, Azure, DigitalOcean, or Railway. Since 4.7.0 the builder's `fromEnvironment()` reads `PROMETHEUS_PROXY`, `PROMETHEUS_AGENT_TOKEN`, `PROMETHEUS_PROXY_CERT`, and `PROMETHEUS_PROXY_AUTHORITY` (default `prometheus-proxy`), which the agent itself never reads; `source(path, registry)` serves a `PrometheusRegistry` in-process, the exposition formats coming with the agent; `agentMetricsAt(path)` serves the agent's own `agent_*` series in-process, with no metrics port, as `agent.metrics.proxyPath` (`--metrics_proxy_path`, `METRICS_PROXY_PATH`) does for a standalone agent, its JVM metrics included; `startIfConfigured()` returns null, logging why, without a proxy (as `namesProxy()` tells, which the Ktor plugin and the Spring Boot starter read too) or when the start fails, so the app runs on; `EmbeddedAgentInfo` is `AutoCloseable`; and an embedded agent runs on a daemon thread, so it doesn't keep the host's JVM running, though with its admin or metrics port on, those ports' server threads do until the agent stops. Since 4.8.0 the builder's `onFailure(handler)` is told why a start `startIfConfigured()` makes fails, and `reportFailure(cause)` of a failure before the start, which the Ktor plugin and the Spring Boot starter call for a value of their own they can't take, and `stopTimeout` caps how long `EmbeddedAgentInfo.shutdown()` waits for the agent's stop (the plugin's and the starter's `stop-timeout`, 30 seconds by default). A proxy that refuses the agent's token is logged at ERROR, naming the setting
-- **Proxy failover** (4.0.0, rule revised in 4.1.0): The agent takes an ordered `agent.proxy.endpoints` list (or comma-separated `--proxy` / `PROXY_HOSTNAME`); a failed connect, or a proxy that rejects the agent's registration or every one of its static paths (for a cause that can't clear), advances to the next endpoint, and a connection that registered and then dropped retries from the head, so a recovered primary is picked up automatically. Scrape an HA pair with `static_config`, not `http_sd_config` (a standby returns an empty discovery list, which Prometheus treats as target deletion)
-- **Dynamic target discovery** (4.0.0): Opt-in `agent.discovery` reconcile loop keeps registered paths in sync with a watched HOCON/JSON file (`paths` list of `{ name, path, url, labels }`), so targets change at runtime with no agent restart. Static `pathConfigs` are never touched; a read failure keeps the last-known-good set, while a valid-but-empty file removes all discovered paths
-- **Per-agent identities** (4.0.0): `proxy.auth` lists named identities (token + allowed path globs) enforced on every `registerPath`, closing the shared-token hole where any agent could register (and take over) any path. Legacy `proxy.agentToken` is honored as an allow-all identity for migration. Since 4.1.0 an identity can't take over or join a path another identity's live agent serves, so consolidated agents sharing a path must share an identity. Since 4.4.0 `registerPath` checks a path's length and form before matching it against the globs, and globs are matched in time proportional to the path's length. Since 4.5.0 it refuses a path with whitespace, a control character, `?`, or `#`, which no scrape can reach, and the agent refuses such a `pathConfigs` entry at startup; the proxy also refuses to start with a `proxy.auth` identity named `legacy-agent-token`, the name it gives the legacy shared token
-- **Metric filtering** (4.0.0): Optional per-path `agent.filters` (fully-anchored `metricNameAllow` / `metricNameDeny` regexes) drop whole metric families at the agent before gzip/chunking, so unwanted series never cross the WAN. Families are kept or dropped atomically (a histogram's `_bucket`/`_sum`/`_count` stay together); non-text or non-UTF-8 payloads pass through unfiltered (fails open). Since 4.4.0 a metric name the target writes quoted (`# TYPE "a.b" counter`, `{"a.b",job="x"} 1`), as Prometheus 3's `escaping=allow-utf-8` allows, is matched unquoted
-- **Operational dashboard** (4.0.0): Live web UI on its own port (`--dashboard`, default port 8094, off by default, unauthenticated until a password is set) showing connected agents, registered paths — including paths whose agent has gone — and recent scrape results. Layouts: `/dashboard` (per-agent) and `/dashboard/paths` (one row per path). Every layout identifies agents by name, not internal id, so they can be read against each other (4.0.1). The page meets WCAG AA (measured contrast floor 4.59:1) and announces connection loss and recovery through a live region (4.0.1); `docs/DESIGN.md` records the visual system and the contrast floor. Since 4.1.0, `proxy.dashboard.allowedHosts` can restrict the Host names it answers to, against DNS rebinding. Since 4.5.0: a third layout, `/dashboard/activity`, lists what the proxy did with its agents and paths, refusals included (`proxy.dashboard.activityLogSize`, 500 events, in memory); the Paths layout has a History column of each path's last `proxy.dashboard.pathHistorySize` (20) scrapes, a search and a Problems-only filter carried in the URL (`?q=…&problems=1`), each path's auth identity, a column guide, and a Scrape button that scrapes a path through its agent without counting as one of Prometheus's scrapes (the agent counts it in `agent_dashboard_scrapes_total`; `proxy.dashboard.scrapeNowEnabled = false` removes it); `proxy.dashboard.links` adds a Links column of URL templates (`{path}`, `{agent}`, `{identity}`, `{label.<name>}`) into tools such as Prometheus and Grafana, optionally shown as an `icon`; and a path whose agent has gone stays listed for `proxy.dashboard.departedPathRetentionSecs` (3600). `proxy.dashboard.recentScrapesQueueSize` is gone; each agent's recent scrapes come from the path histories. Since 4.7.0, `DASHBOARD_PASSWORD` (`proxy.dashboard.password`) requires a login, with the username `admin` unless `DASHBOARD_USERNAME` sets another: a browser gets a login page and a session cookie (in memory; 24 hours idle, 7 days at most, or Log out), and a script sends the login as HTTP Basic Auth (a browser's request, which carries `Sec-Fetch-Mode`, can't); neither setting has a CLI flag, and the dashboard still serves plain HTTP, so TLS belongs in front of it. Also since 4.7.0: a fourth layout, `/dashboard/settings`, shows every setting the proxy resolved, with tokens, passwords, and PEMs only as set or not set; the search matches a row as it shows, a path with its leading slash; and every response refused framing (`Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY`). Since 4.8.0, any page can frame the dashboard by default, and only `proxy.dashboard.framingEnabled = false` refuses it. Also since 4.8.0, `proxy.dashboard.screens` (a config-file list of `{ name, url, start }`) turns on `/screens` on the dashboard's port: one page with a tab per screen, the proxy's dashboard first, in One, Split, or All layouts, with a status dot per screen and links into it (`/screens#<id>`, `#<id>/<path>`, `#<a>+<b>`, `#all`); with screens listed, `framingEnabled = false` sends `frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`, so the page can still frame its own dashboard, and a sign-in sets the session cookie at `/screens` as well as the dashboard's path
-- **Agent dashboard** (4.7.0): The agent can serve a dashboard of its own (`agent.dashboard`, `--dashboard`, default port 8095, off by default, unauthenticated until `agent.dashboard.password` is set): its connection to the proxy, with each endpoint's last connect error; every path, configured or discovered, registered, retrying, refused, or pending, with the proxy's reason for refusing one; each path's last `agent.dashboard.pathHistorySize` (20) scrapes as the agent saw them, with the body's size before and after its filter; a Scrape now that fetches a path's target from the agent, counted in no metric (`agent.dashboard.scrapeNowEnabled`); each path's metric filter and what it has dropped; its discovery file; its settings; and an Activity view of what happened to its connection, paths, discovery, and filters (`agent.dashboard.activityLogSize`, 500 lines, in memory). An embedded agent turns it on with `dashboard(port, host)` and `dashboardLogin(password, username)`, and the agent's Helm chart with `dashboard.enabled`. Its framing follows `agent.dashboard.framingEnabled` (4.8.0), `true` by default, as the proxy's does
-- **Agent screens** (4.8.0): With `proxy.dashboard.agentScreens = true` (off by default) and the proxy's dashboard on, `/screens` gets a tab for each connected agent, showing the agent's dashboard (Paths, Connection, Activity, and Settings views, and Scrape now while both sides' `scrapeNowEnabled` is on) drawn by the proxy from state the agent sends over its gRPC connection, on the `readDashboardRequestsFromProxy` and `writeDashboardUpdatesToProxy` streams, so the agent opens no port and its own dashboard can stay off. An agent allows it unless `agent.dashboard.showOnProxy = false`. The tabs sit behind the proxy's login, and the proxy warns at startup when it's on with no `proxy.dashboard.password`. Each agent's page is at `<base>/agent-dashboard/<launch>/`; a link names the tab by the agent's name (`/screens#<agent>/<view>`), and a restarted agent takes its tab back. A relay failure never ends the agent's connection
-- **Agent isolation** (4.1.0): The proxy accepts a scrape result only from the agent the scrape was sent to, and binds heartbeats to their connection. With `transportFilterDisabled` (behind a reverse proxy), agent calls are bound to the auth identity the agent connected with, so agents sharing one identity remain indistinguishable
-- **Resource limits** (4.1.0): Each agent's scrape backlog is capped at twice `proxy.internal.scrapeRequestBacklogUnhealthySize` (default 25) and scrapes in flight across all agents at `maxInFlightScrapeRequests` (1000), answering 503 beyond either. One agent connection may register at most `maxPathsPerAgent` (20,000) paths of `maxPathLength` (512) characters with `maxLabelsSizeBytes` (8 KiB) of labels; `0` turns each off. Since 4.4.0 the proxy keeps at most `maxAgentFieldLength` (256) characters of an agent's name, host name, launch ID, and each proxy endpoint, and `maxAgentProxyEndpoints` (16) endpoints. Since 4.5.0 it cuts a path's target URL to `maxTargetUrlLength` (2048) characters, and with the transport filter disabled refuses a connect past `maxAgentsPerIdentity` (10,000) agents of one auth identity. Since 4.7.0 the agents of one auth identity may register at most `maxPathsPerIdentity` (100,000) paths together, a total with agent auth off or the legacy `agentToken`, a path's labels number at most `maxLabelsPerPath` (64), and the proxy keeps a path's labels only as it parsed them. Since 4.4.0 the proxy's `/healthcheck` turns unhealthy when the scrapes or chunked transfers in flight reach `scrapeRequestMapUnhealthySize` / `chunkContextMapUnhealthySize`, which default (`0`) to 80% of `maxInFlightScrapeRequests`, and startup rejects either above that limit
-- **Rejected paths** (4.1.0): A proxy rejecting one static path no longer disconnects the agent: the path is skipped and the rest register, and a rejection that can clear (a path another identity's live agent holds) is retried with backoff. The `PathRejectionCause` enum tells the agent which is which
-- **Scrape hardening** (4.1.0): The agent follows a redirect only within the target's own origin, redacts credentials from target URLs everywhere, and stops a scrape at Prometheus's own timeout (forwarded from `X-Prometheus-Scrape-Timeout-Seconds`). Service discovery drops `__`-prefixed agent labels (and `job` / `instance` with `reserveJobAndInstanceLabels`), and the scrape port serves only exposition content types, with `nosniff` and a sandbox CSP. gRPC reflection is off by default (`proxy.reflectionDisabled`). Since 4.4.0 the agent streams each target's response, so `agent.http.maxContentLengthMBytes` bounds its memory, sends the target the timeout it enforces in `X-Prometheus-Scrape-Timeout-Seconds`, as Prometheus does, and sends a target URL's credentials as Basic auth with the first request instead of only in answer to a 401
-- **Scrape outcomes** (4.1.0): A scrape the proxy fails itself is `agent_disconnected` or `proxy_stopped` (503), `invalid_response` (502), or `client_cancelled` (499) when Prometheus gives up first, no longer `upstream_error`; see "Before you upgrade" in the release notes
-- **Service discovery targets** (4.4.0): Each target is `host:port`, as Prometheus requires, from `proxy.service.discovery.targetPrefix` (`--sd_target_prefix`, default `localhost:8080`); an `http` or `https` URL prefix is split into the target, a `__scheme__` label, and a `__metrics_path__` prefix, and anything else fails startup with service discovery on. Agent labels that aren't strings or valid label names are left out, since one makes Prometheus reject the whole response, and the proxy refuses to register `favicon.ico` or its own discovery and blitz paths when they are enabled
-- **More JVM metric groups** (4.3.0): Three more opt-in groups under `proxy.metrics` / `agent.metrics`, off by default like the other JVM exports: `bufferPoolExportsEnabled` (`jvm_buffer_pool_*`, direct and mapped NIO buffers), `compilationExportsEnabled` (`jvm_compilation_time_seconds_total`), and `nativeMemoryExportsEnabled` (`jvm_native_memory_*`), which exports nothing unless the JVM runs with `-XX:NativeMemoryTracking=summary`
-
-### Public API Surface
-
-These are the only types intended for external consumption (everything else is `internal`):
-
-- `io.prometheus.Agent` and `io.prometheus.Proxy` (entry points; `Agent.startAsyncAgent` takes a config file or URL, or a Typesafe `Config` built in memory)
-- `io.prometheus.agent.AgentOptions`, `io.prometheus.proxy.ProxyOptions`, `io.prometheus.common.BaseOptions` (config/CLI parsing)
-- `io.prometheus.agent.EmbeddedAgentConfig` and `embeddedAgent { }` (an embedded agent's settings built in code with typed methods; `EmbeddedAgentConfig.builder()` from Java; `fromEnvironment()`, `agentMetricsAt(path)`, `onFailure(handler)`, which `startIfConfigured()` tells of a start that fails, `reportFailure(cause)`, which tells them of a failure before the start, `stopTimeout`, which caps the handle's `shutdown()`, `start()`, `startIfConfigured()`, and `namesProxy()`)
-- `io.prometheus.agent.MetricsSource` (a host's metrics, which the agent reads in-process for a path added with `EmbeddedAgentConfig`'s `source(path, source)`, in place of a URL; `MetricsSource.of(registry)`, or `source(path, registry)`, serves a `PrometheusRegistry`)
-- `io.prometheus.agent.EmbeddedAgentInfo` (returned by `Agent.startAsyncAgent`; `isConnected` and `proxyEndpoint` report its connection to the proxy, live, for a host's health check; `AutoCloseable`, `close()` stopping the agent)
-- `io.prometheus.agent.spring` in `com.pambrose:prometheus-proxy-spring-boot-starter` (the Spring Boot starter, released with the agent: `PrometheusProxyAgentProperties`, the `prometheus-proxy.agent.*` properties; `PrometheusProxyAgent`, the agent as a `SmartLifecycle` bean; `PrometheusProxyAgentCustomizer`; and `PrometheusProxyAgentHealthIndicator`, Actuator's `prometheusAgent` component; it needs Spring Boot 4.2 or later, or 4.0 or 4.1 with `kotlin-coroutines.version` set to `1.11.0` and `prometheus-client.version` to `1.10.0`, since an embedded agent refuses to start with kotlinx-coroutines below 1.11.0 or the Prometheus Java client below 1.7.0, naming the property that sets each)
-- `io.prometheus.agent.ktor` in `com.pambrose:prometheus-proxy-ktor` (the Ktor plugin, released with the agent: `PrometheusProxyAgent`, the plugin `install` takes; `PrometheusProxyAgentConfig`, its settings, from `prometheus-proxy.agent` in the app's config file and the install block, whose `agent { }` takes `EmbeddedAgentConfig`'s builder; and `Application.prometheusProxyAgent`, the running agent's `EmbeddedAgentInfo`)
-- `io.prometheus.common.EnvVars` (typed env-var enum)
-- `io.prometheus.common.ConfigLoadException` (thrown by `startAsyncAgent` and `startSyncAgent` when `exitOnMissingConfig` is false, and by `startAsyncAgent(config)` always, on a config that can't be loaded or any setting the options or the Agent reject, with a config URL's credentials redacted from its whole cause chain, so embedded hosts catch it instead of the JVM exiting)
+  With the proxy's service discovery on (`--sd_enabled`), one `http_sd_configs` job at
+  `http://proxy-host.example.com:8080/discovery` finds every path. Scrape a pair of proxies for failover with
+  `static_configs`, never `http_sd_configs`: a standby proxy's empty discovery list makes Prometheus delete the targets.
+- **A path** can't hold whitespace, a control character, `?`, or `#`: the proxy refuses it, and the agent refuses to
+  start with one in its `pathConfigs`. One agent serves each path: a second agent of the same auth identity that
+  registers it takes it over, unless both set `agent.consolidated = true`, when the proxy scrapes each and joins the
+  results.
+- **Starting an embedded agent.** `startIfConfigured()` returns null, logging why, when the settings name no proxy or
+  the start fails, so the app runs on without it; `start()` throws when the start fails. Stop the agent with the app:
+  `use { }`, `close()`, or `shutdown()` on the `EmbeddedAgentInfo` it returns. The Ktor plugin and the Spring Boot
+  starter start and stop it with the app.
+- **Secrets come from the environment,** never a committed file. An embedded agent's `fromEnvironment()` reads
+  `PROMETHEUS_PROXY`, `PROMETHEUS_AGENT_TOKEN`, `PROMETHEUS_PROXY_CERT`, and `PROMETHEUS_PROXY_AUTHORITY`. A
+  standalone proxy or agent reads its token from `AGENT_TOKEN`, and its TLS material from files or PEM variables
+  (`CERT_CHAIN_PEM`, `PRIVATE_KEY_PEM`, `TRUST_CERT_COLLECTION_PEM`).
+- **The agent's own metrics** go through the proxy at a path of their own, with no metrics port:
+  `agentMetricsAt(path)` in an embedded agent, `agent.metrics.proxyPath` (`--metrics_proxy_path`) in a standalone one.
+- **Dashboards** are off by default, and serve plain HTTP with no login until `DASHBOARD_PASSWORD` is set. Set one,
+  and put TLS in front, before exposing either dashboard.
 
 ## Quick Start
 
@@ -102,12 +107,6 @@ java -jar prometheus-proxy.jar
 
 # Start agent (pointing to proxy)
 java -jar prometheus-agent.jar --proxy mymachine.local --config myapps.conf
-
-# Both run in the foreground until Ctrl+C. To run one in the background with a log and a PID file
-# (nothing restarts it after an exit or a reboot):
-nohup java -jar prometheus-proxy.jar > proxy.log 2>&1 &
-echo $! > proxy.pid
-kill "$(cat proxy.pid)"   # stop it
 ```
 
 ### Homebrew
@@ -119,13 +118,6 @@ prometheus-proxy
 
 brew install pambrose/tap/prometheus-agent
 prometheus-agent --proxy mymachine.local --config myapps.conf
-
-# Or run them in the background as services, started again at every login, configured in
-# $(brew --prefix)/etc/prometheus-{proxy,agent}.conf and logging to $(brew --prefix)/var/log/<name>.log
-brew services start prometheus-proxy
-brew services start prometheus-agent
-brew services restart prometheus-agent   # pick up an edited config
-brew services stop prometheus-agent      # stop, and no longer start at login
 ```
 
 ### Docker
@@ -151,13 +143,6 @@ docker run --rm --network prometheus-proxy-net \
 # Scrape the proxy's and the agent's own metrics through the proxy
 curl http://localhost:8080/proxy_metrics
 curl http://localhost:8080/agent_metrics
-
-# Both run in the foreground until Ctrl+C. To run one in the background, restarted if it exits or
-# Docker restarts (Docker doesn't allow --rm with --restart):
-docker run --detach --name prometheus-proxy --restart unless-stopped --network prometheus-proxy-net \
-  -p 127.0.0.1:8080:8080 --env METRICS_ENABLED=true pambrose/prometheus-proxy:4.8.0
-docker logs --follow prometheus-proxy                          # follow its log
-docker stop prometheus-proxy && docker rm prometheus-proxy     # stop and remove it
 ```
 
 ### Kubernetes (Helm)
@@ -171,31 +156,19 @@ helm install prometheus-proxy ./charts/prometheus-proxy -n monitoring --create-n
 helm install prometheus-agent ./charts/prometheus-agent -f agent-values.yaml
 ```
 
-Since 4.4.0 a config that holds secrets, such as `proxy.auth` tokens or credentials in an agent's target URLs, can come from a Secret (`existingSecret`, with a `proxy.conf` or `agent.conf` key) instead of the ConfigMap the chart renders.
+### Embedded
 
-Since 4.4.0 the proxy chart's readiness probe is `/ping`, not `/healthcheck`: the proxy's `/healthcheck` measures load, and each agent stays connected to one proxy pod, so taking a busy pod out of the Service would only fail its agents' scrapes.
-
-Since 4.7.0 both charts' dashboards (`dashboard.enabled`, off by default) listen on the pod's loopback (`dashboard.host`, default `127.0.0.1`, passed as `DASHBOARD_HOST`), which `kubectl port-forward` reaches and no other pod can; to publish one through a Service or an Ingress of your own, set `dashboard.host` to `0.0.0.0` and require a login (`dashboard.login.existingSecret`).
-
-### Demos
-
-Since 4.5.0 the repository ships self-contained demos under `demos/`, seven of them now, each run from its own directory of a clone and on its own ports, so they can run side by side. `make up` pulls the latest release's proxy and agent images from Docker Hub and prints the URLs (until that release's images are on Docker Hub, it builds them from the checkout, as `make up-local` does), `make tour` walks through the scenarios one step at a time, and `make down` removes everything; `make up-local` runs the proxy and agent built from the checkout instead (needs a JDK 17 or later). From the repository's root, `make demos-up` (or `make demos-up-local`) starts every demo in turn, and `make demos-down` stops them all. Clone the latest release's tag, as below, so the demo matches the images it pulls.
-
-```bash
-git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
-cd prometheus-proxy/demos/basics
-make up
+```kotlin
+// build.gradle.kts
+dependencies {
+  implementation("com.pambrose:prometheus-proxy:4.8.0")
+}
 ```
 
-- `demos/basics`: the proxy, its dashboard, and three agents with simulated services, Prometheus, and Grafana; failing and hung targets, a redundant pair of agents, discovered targets, an evicted agent, and per-team identities
-- `demos/network`: a proxy and its standby, two agents, and a simulated WAN (Toxiproxy) between them, with Prometheus, Grafana, and Zipkin; a far link, a thin one fixed by filtering at the agent, proxy failover, a link that dies silently, and a flaky link traced in Zipkin
-- `demos/nginx`: the proxy behind nginx, which ends the agents' TLS on port 443 and passes their gRPC calls on, with an agent of this release and one of 4.6.0, and Prometheus; nginx's 60-second stream timeouts cutting off the 4.6.0 agent, which predates the stream keepalives, every minute even while it's scraped, a reload that never reaches a connected agent until `worker_shutdown_timeout` is set, a stream timeout shorter than the keepalive (`proxy.internal.streamKeepAliveSecs`), and the WebSocket headers and Host the dashboard needs behind nginx
-- `demos/kubernetes`: the Helm charts on two kind clusters, the proxy and Prometheus in one and the agent in the other, which exposes nothing; annotation-driven scraping, a replaced agent pod, and config versus target changes
-- `demos/ktor`: a Ktor coffee shop with the agent embedded (`demos/ktor/app`, whose agent's settings are built in code with `embeddedAgent { }`), the stock proxy taking TLS from PEM variables, Prometheus, and Grafana; a rush, a failure that fires an alert, a deploy that hands the paths to the new version, the proxy going away while the app keeps serving, and secrets from the environment. `make up` builds the coffee shop inside Docker against the latest release
-- `demos/spring-boot`: a Spring Boot roastery in Java, built with Maven (`demos/spring-boot/app`), with the agent embedded by the Spring Boot starter from `prometheus-proxy.agent.*` properties, which serves the app's Micrometer registry in-process (no `/actuator/prometheus`, no Spring Security), beside the stock proxy and Prometheus; the agent's lifecycle with the app's, its connection in Actuator's `/actuator/health` (`EmbeddedAgentInfo.isConnected`, UNKNOWN rather than DOWN when it's away), the versions of the agent's libraries Spring Boot's dependency management picks (older kotlinx-serialization, Jackson 2, gRPC, and Netty, which the agent runs with), and a graceful shutdown that stops the agent first. `make spring-boot-demo-check` builds it against the checkout and runs its `RoasteryAgentTest`, which runs the starter and the agent against a proxy at Spring Boot's versions
-- `demos/plain-kotlin`: a bakery whose ovens are plain Kotlin programs with no framework or HTTP server (`demos/plain-kotlin/app`), taking orders from a Redis queue, each with the agent embedded in its `main` (`embeddedAgent { }` with `fromEnvironment()`, `source(path, registry)` of the Prometheus Java client's default registry, `agentMetricsAt(path)`, and `startIfConfigured().use { }`), beside the stock proxy with service discovery on, Prometheus, and Grafana; an oven that listens on no port, a rush that two more ovens clear, each its own Prometheus target through the proxy's `/discovery` with no Prometheus change, a scale-in whose stopped ovens finish their orders, and ovens that bake with no proxy, a certificate the agent rejects, or a token the proxy refuses. `make plain-kotlin-demo-check` builds it against the checkout
-
-They need Docker with Compose v2, `git`, `make`, and `curl` on macOS or Linux; the Kubernetes demo also needs kind 0.33.0 or later, `kubectl`, and Helm 3 or 4.
+The [Embedded Agent](https://prometheus-proxy.com/embedded-agent/index.md) page builds and starts an agent in Kotlin and
+Java; the [Ktor Plugin](https://prometheus-proxy.com/ktor-plugin/index.md) and
+[Spring Boot Starter](https://prometheus-proxy.com/spring-boot-starter/index.md) pages give their dependencies and
+settings.
 
 ## Configuration
 
@@ -265,55 +238,50 @@ TLS with mutual auth additionally requires:
 - Proxy: `trustCertCollectionFilePath`
 - Agent: `certChainFilePath`, `privateKeyFilePath`
 
-Since 4.6.0 each can be given as PEM text, or its base64, instead of a file, for a platform that passes secrets as environment
+Each can be given as PEM text, or its base64, instead of a file, for a platform that passes secrets as environment
 variables and for the shell-less Docker images: `tls.certChainPem`, `tls.privateKeyPem`, `tls.trustCertCollectionPem`
 (env `CERT_CHAIN_PEM`, `PRIVATE_KEY_PEM`, `TRUST_CERT_COLLECTION_PEM`; no CLI flags). A file and a PEM for the same
-piece are refused, and a PEM is never logged.
+piece are refused, and a PEM is never logged. See [TLS Setup](https://prometheus-proxy.com/security/tls/index.md).
 
 Scraping HTTPS targets (agent → endpoint, separate from the agent ↔ proxy gRPC TLS above):
 - `agent.http.trustStorePath` (+ `trustStorePassword`) — trust a custom/private CA, validation stays on
 - `agent.http.enableTrustAllX509Certificates = true` — disable verification entirely (dev only; takes precedence)
 
-## Building from Source
+## Features
 
-```bash
-git clone https://github.com/pambrose/prometheus-proxy.git
-cd prometheus-proxy
-./gradlew build                              # Build with tests
-./gradlew agentJar proxyJar                  # Named fat JARs in build/libs/
-./gradlew build -PoverrideVersion=X.Y.Z      # Build with a custom version
-```
+- **Proxy failover**: the agent takes an ordered `agent.proxy.endpoints` list (or a comma-separated `--proxy` /
+  `PROXY_HOSTNAME`), and moves to the next proxy when one fails
+  ([Running in Production](https://prometheus-proxy.com/production/index.md))
+- **Per-agent identities**: `proxy.auth` gives each agent its own token and the paths it may register
+  ([Security](https://prometheus-proxy.com/security/index.md))
+- **Metric filtering**: per-path `agent.filters` drop whole metric families at the agent, before they cross the network
+  ([Agent Configuration](https://prometheus-proxy.com/configuration/agent/index.md))
+- **Dynamic target discovery**: `agent.discovery` watches a file of paths, so targets change with no agent restart
+  ([Agent Configuration](https://prometheus-proxy.com/configuration/agent/index.md))
+- **Consolidated mode**: several agents serve one path, for redundancy
+  ([Advanced Topics](https://prometheus-proxy.com/advanced/index.md))
+- **Prometheus service discovery**: the proxy's `/discovery` lists every path for `http_sd_configs`
+  ([Prometheus Service Discovery](https://prometheus-proxy.com/service-discovery/index.md))
+- **Dashboards**: the [proxy's](https://prometheus-proxy.com/web-dashboard/index.md) shows its agents, paths, and
+  recent scrapes; the [agent's](https://prometheus-proxy.com/agent-dashboard/index.md) its connection, paths, and
+  scrapes; and the [screens page](https://prometheus-proxy.com/screens-page/index.md), `/screens`, shows them and other
+  tools on one page, each agent's through its connection to the proxy (`proxy.dashboard.agentScreens`)
+- **Monitoring**: both sides export Prometheus metrics, with Grafana dashboards and alerting rules in `grafana/`
+  ([Monitoring](https://prometheus-proxy.com/monitoring/index.md))
 
-`group` and `version` live in `gradle.properties` (single source of truth) and are read by `build.gradle.kts` via `providers.gradleProperty(...)`. `BuildConfig.APP_RELEASE_DATE` and `BuildConfig.BUILD_TIME` are the time of the commit the build is from, read via `ValueSource`, and are not overridable. `agentJar` and `proxyJar` are dedicated `ShadowJar` tasks; the default `shadowJar` task is disabled to avoid producing a third redundant fat jar. Repository declarations are centralized in `settings.gradle.kts` (`FAIL_ON_PROJECT_REPOS`).
+## Public API Surface
 
-The fat JARs include `src/shadow/resources/META-INF/services/io.grpc.NameResolverProvider` and `io.grpc.LoadBalancerProvider` so DNS / PickFirst providers stay registered — shadow (9.4.2 when this was found) silently drops one of the two same-named files when both `grpc-core` and the `grpc-netty` transport contribute, and without DNS the gRPC client defaults to `unix:///host:port` on any non-IP hostname.
+These are the only types intended for external consumption (everything else is `internal`):
 
-## Tech Stack
-
-- **Language**: Kotlin (JVM 17+)
-- **Build**: Gradle with Kotlin DSL
-- **gRPC**: protobuf + grpc-java + grpc-kotlin
-- **HTTP Server**: Ktor (CIO engine) for the proxy's scrape port and dashboard; Jetty, through common-utils, for the admin and metrics endpoints
-- **HTTP Client**: Ktor CIO client
-- **Configuration**: Typesafe Config (HOCON)
-- **Metrics**: Prometheus Java client 1.x (`io.prometheus:prometheus-metrics-*`), through common-utils' `prometheus-utils`
-- **Testing**: Kotest + JUnit 5 + MockK; a Testcontainers suite that runs Prometheus → proxy → agent → endpoint from the Docker images (`make container-tests`); Lincheck concurrency specs (`make lincheck-tests`); and TLA+ models of the proxy's registry and the agent's failover (`make tla-checks`). `make ci` runs the CI workflow's jobs locally
-- **Code Quality**: kotlinter + detekt; zizmor audits the GitHub Actions workflows (`make zizmor`)
-
-## Maven Central
-
-Published as `com.pambrose:prometheus-proxy`:
-
-```kotlin
-// build.gradle.kts
-repositories {
-  mavenCentral()
-}
-
-dependencies {
-  implementation("com.pambrose:prometheus-proxy:4.8.0")
-}
-```
+- `io.prometheus.Agent` and `io.prometheus.Proxy` (entry points; `Agent.startAsyncAgent` takes a config file or URL, or a Typesafe `Config` built in memory)
+- `io.prometheus.agent.AgentOptions`, `io.prometheus.proxy.ProxyOptions`, `io.prometheus.common.BaseOptions` (config/CLI parsing)
+- `io.prometheus.agent.EmbeddedAgentConfig` and `embeddedAgent { }` (an embedded agent's settings built in code with typed methods; `EmbeddedAgentConfig.builder()` from Java; `fromEnvironment()`, `source(path, registry)`, `agentMetricsAt(path)`, `onFailure(handler)`, `reportFailure(cause)`, `stopTimeout`, `start()`, `startIfConfigured()`, and `namesProxy()`)
+- `io.prometheus.agent.MetricsSource` (a host's metrics, which the agent reads in-process for a path added with `EmbeddedAgentConfig`'s `source(path, source)`, in place of a URL; `MetricsSource.of(registry)`, or `source(path, registry)`, serves a `PrometheusRegistry`)
+- `io.prometheus.agent.EmbeddedAgentInfo` (returned by `Agent.startAsyncAgent` and the builder's `start()`; `isConnected` and `proxyEndpoint` report its connection to the proxy, live, for a host's health check; `AutoCloseable`, `close()` stopping the agent)
+- `io.prometheus.agent.spring` in `com.pambrose:prometheus-proxy-spring-boot-starter` (`PrometheusProxyAgentProperties`, the `prometheus-proxy.agent.*` properties; `PrometheusProxyAgent`, the agent as a `SmartLifecycle` bean; `PrometheusProxyAgentCustomizer`; and `PrometheusProxyAgentHealthIndicator`, Actuator's `prometheusAgent` component)
+- `io.prometheus.agent.ktor` in `com.pambrose:prometheus-proxy-ktor` (`PrometheusProxyAgent`, the plugin `install` takes; `PrometheusProxyAgentConfig`, its settings, from `prometheus-proxy.agent` in the app's config file and the install block, whose `agent { }` takes `EmbeddedAgentConfig`'s builder; and `Application.prometheusProxyAgent`, the running agent's `EmbeddedAgentInfo`)
+- `io.prometheus.common.EnvVars` (typed env-var enum)
+- `io.prometheus.common.ConfigLoadException` (thrown by `startAsyncAgent` and `startSyncAgent` when `exitOnMissingConfig` is false, and by `startAsyncAgent(config)` always, on a config that can't be loaded or any setting the options or the Agent reject, so embedded hosts catch it instead of the JVM exiting)
 
 ## Example Configurations
 
@@ -328,10 +296,19 @@ dependencies {
 - Prometheus federation: `examples/federate.conf`
 - A proxy and Prometheus on a VM, for agents embedded in cloud apps (TLS and token from `.env`): `examples/cloud-proxy/`
 
-## Monitoring Assets
+[Example Configs](https://prometheus-proxy.com/examples/index.md) shows each one.
 
-- Grafana dashboards: `grafana/prometheus-proxy.json`, `grafana/prometheus-agents.json`
-- Prometheus alerting rules: `grafana/alerts.yml` (load via `rule_files`; `make check-rules` validates it with promtool)
+## Demos
+
+The repository's `demos/` directory holds seven self-contained demos, each run with `make up` from its directory of a
+clone of the release's tag, with Docker; each has a page, listed on
+[Demos](https://prometheus-proxy.com/demos/index.md).
+
+```bash
+git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
+cd prometheus-proxy/demos/basics
+make up
+```
 
 ## License
 

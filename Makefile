@@ -847,9 +847,11 @@ upgrade-site:  ## Upgrade the website dependencies, to versions at least 7 days 
 		&& env -u VIRTUAL_ENV uv lock
 
 # CI's docs-site job, and docs.yml's site build before it adds the KDocs. zensical.toml checks snippet paths, so a
-# moved snippet source fails the build.
-build-site: clean-site  ## Build the docs site as CI does, from the locked dependencies
+# moved snippet source fails the build. scripts/llms_export.py then writes the site's Markdown for LLMs: each page's
+# index.md, with its snippets resolved, llms.txt (the repository's, with a link to each page's), and llms-full.txt.
+build-site: clean-site  ## Build the docs site as CI does, from the locked dependencies, with its Markdown for LLMs
 	cd $(SITE_DIR) && uv run --locked zensical build --clean
+	cd $(SITE_DIR) && uv run --locked python ../../scripts/llms_export.py
 
 clean-site:  ## Remove generated zensical site and cache
 	rm -rf $(SITE_DIR)/site

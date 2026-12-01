@@ -18,9 +18,18 @@ package io.prometheus.misc
 
 import java.io.File
 
-// The docs site's pages, for the specs that check the metric names, config keys, and defaults their prose gives.
+// The docs site's pages, for the specs that check the metric names, config keys, and defaults their prose gives, and
+// the links to them.
 internal object WebsitePages {
   private const val DOCS_DIR = "website/prometheus-proxy/docs"
+
+  // A link to a page of the docs site, by its path, perhaps to a section of it: https://prometheus-proxy.com/<path>/
+  // or .../<path>/#<section>, the path empty for the home page. A link to a page's Markdown, .../<path>/index.md, gives
+  // the path <path>/index.
+  val SITE_LINK = Regex("""https://prometheus-proxy\.com/([a-z0-9/-]*)(?:#([A-Za-z0-9_-]+))?""")
+  private val HEADING = Regex("""^#{2,6} (.+?)(?: \{ #([a-z0-9-]+) })?$""", RegexOption.MULTILINE)
+  private val ELEMENT_ID = Regex("""\bid="([A-Za-z0-9_-]+)"""")
+  private val PUNCTUATION = Regex("""[^a-z0-9 _-]""")
 
   // A fenced code block, indented when it sits in a tab or an admonition. Its fences would otherwise pair with the
   // inline code around them, and its contents are configs, commands, and snippets rather than prose.
@@ -42,4 +51,28 @@ internal object WebsitePages {
   val inlineCode: Map<String, List<String>> by lazy {
     prose.mapValues { (_, text) -> INLINE_CODE.findAll(text).map { it.groupValues[1] }.toList() }
   }
+
+  // The Markdown file the site builds its page at [path] from, <path>.md or <path>/index.md, or none. The path of a
+  // page's Markdown, <path>/index, is the page's.
+  fun page(path: String): File? {
+    val name = path.trim('/').removeSuffix("/index").let { if (it == "index") "" else it }
+    return ["$name.md", "$name/index.md"]
+      .map { File(DOCS_DIR, it.removePrefix("/")) }
+      .firstOrNull { it.isFile }
+  }
+
+  // Whether a SITE_LINK match reaches a page the site has, and the section it names, if any.
+  fun reaches(link: MatchResult): Boolean {
+    val (path, anchor) = link.destructured
+    val page = page(path)
+    return page != null && (anchor.isEmpty() || anchor in anchors(page.readText()))
+  }
+
+  // The anchors in [text]: each heading's own, as { #name } gives it, or its slug, and each element's id.
+  fun anchors(text: String): Set<String> =
+    HEADING.findAll(text).map { it.groups[2]?.value ?: slug(it.groupValues[1]) }.toSet() +
+      ELEMENT_ID.findAll(text).map { it.groupValues[1] }
+
+  // A heading's anchor as GitHub and the docs site make one: lowercase, without punctuation, spaces as hyphens.
+  fun slug(heading: String) = heading.trim().lowercase().replace(PUNCTUATION, "").replace(' ', '-')
 }

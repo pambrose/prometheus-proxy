@@ -1,5 +1,8 @@
 ---
 icon: lucide/network
+description: >-
+  A demo that puts a simulated WAN between two agents and a proxy and its standby, and shows what a far, thin, dead,
+  flaky, or missing link does, and how the proxy and agents cope.
 ---
 
 # Network Demo

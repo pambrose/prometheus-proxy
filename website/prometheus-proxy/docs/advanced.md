@@ -1,5 +1,8 @@
 ---
 icon: lucide/wrench
+description: >-
+  The proxy behind nginx, Prometheus federation, consolidated mode, gRPC reflection, performance and gRPC keepalive
+  tuning, stale agent cleanup, and Zipkin tracing.
 ---
 
 # Advanced Topics
