@@ -1854,7 +1854,11 @@ in this document.
   dashboard login's default username; a value that isn't a boolean or a number; metrics proxy path labels without a
   path warned of; a `paths` entry without a `url`; a `path` or `labels` the plugin can't read failing the settings, not
   the install; the registry served at its path, and refused without one; the install block's settings taking
-  precedence, and every `agent { }` block running in turn.
+  precedence, and every `agent { }` block running in turn; a key of the section, or of a `paths` entry, the plugin
+  doesn't read warned of once, with the nearest name it reads (`stop-timout`, `paths[0].urll`) or none, and none for a
+  section of every name it reads, in HOCON, YAML, or text; and every name the plugin's sources read
+  (`string("proxy")`, `target.string("url")`, …) one `FileSettings` lists, so a new setting isn't warned of as
+  unknown.
 - **PrometheusProxyAgentPluginTest** — the plugin in a `testApplication`, with a real agent pointed at a port nothing
   listens on (`closedPort()`, in **TestSupport.kt**): started by the file's proxy or the install block's, and stopped
   with the app; off when the file disables it; off on a setting it rejects, which fails the app's start when required;

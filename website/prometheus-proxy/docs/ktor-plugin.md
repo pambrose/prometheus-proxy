@@ -152,7 +152,8 @@ that stops while its agent is still starting stops the agent as soon as it has s
 ## Settings in application.conf
 
 An app that reads its settings from a file, through `EngineMain` or `configure()`, can keep the agent's there too. Put
-them under `prometheus-proxy.agent`, in HOCON or the same keys in YAML:
+them under `prometheus-proxy.agent`, in HOCON or the same keys in YAML. The plugin warns at startup about a key of the
+section it doesn't read, naming the nearest one:
 
 ```hocon
 --8<-- "ktor-plugin/src/test/resources/website/application.conf:conf"

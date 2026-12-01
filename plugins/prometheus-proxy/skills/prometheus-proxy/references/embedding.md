@@ -172,8 +172,8 @@ fun main(args: Array<String>) {
 The builder's other methods include `proxy`, `token`, `trustCertificatePem`, `clientCertificatePem`, `path(path, url)`
 for a target the agent scrapes over HTTP, `consolidated`, `dashboard`, `onFailure(handler)`, which
 `startIfConfigured()` tells why a start failed, and `setting(key, value)` for a setting without a method of its own,
-whose key isn't checked. [Embedded Agent API](https://prometheus-proxy.com/embedded-api/) lists each, with what it
-takes and throws.
+whose key the agent checks only as it starts, warning about one it doesn't know.
+[Embedded Agent API](https://prometheus-proxy.com/embedded-api/) lists each, with what it takes and throws.
 
 The agent's thread is a daemon, so it never keeps the app's JVM running. Its stop waits `stopTimeout`, 30 seconds
 unless set, so set it inside the platform's shutdown window, such as Cloud Run's 10 seconds.

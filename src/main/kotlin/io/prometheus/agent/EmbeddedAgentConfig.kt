@@ -580,8 +580,8 @@ class EmbeddedAgentConfig private constructor(
     /**
      * Sets any other agent setting by its key, relative to `agent`, such as `scrapeTimeoutSecs` or
      * `http.clientTimeoutSecs` (see the agent's configuration reference). It takes precedence over a builder method
-     * that sets the same key. Keys aren't checked, so a misspelled one has no effect: prefer a builder method where
-     * there is one.
+     * that sets the same key. A key the agent doesn't know has no effect, and the agent warns about it only as it
+     * starts, naming the nearest setting: prefer a builder method where there is one.
      */
     fun setting(
       key: String,

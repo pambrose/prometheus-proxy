@@ -53,7 +53,8 @@ Start with what changes nothing. None of these restarts the proxy or an agent, s
 1. **Scrape the path through the proxy**, bypassing Prometheus, with `curl -i http://<proxy-host>:8080/<path>`. The
    HTTP status narrows down the cause; [Prometheus Scrape Returns an Error](#prometheus-scrape-returns-an-error)
    covers each one.
-2. **Read both logs**, the proxy's and the agent's. Each logs the reason for most rejections, at WARN or INFO.
+2. **Read both logs**, the proxy's and the agent's. Each logs the reason for most rejections, at WARN or INFO, and, at
+   startup, a WARN for each setting it doesn't know: `… isn't a setting, so it has no effect`.
 3. **Use what's already on:**
     - **A dashboard:** start [From the Dashboard](#from-the-dashboard).
     - **The admin endpoints**, on port `8092` on the proxy and `8093` on the agent by default:
