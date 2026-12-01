@@ -59,8 +59,10 @@ The proxy always runs standalone. Pages:
   kotlinx-coroutines 1.11.0 or later, and the Prometheus Java client 1.7.0 or later; the agent refuses to start below
   the last two, naming each. Spring Boot 4.0 and 4.1 set both below that: set the `kotlin-coroutines.version` property
   to `1.11.0` and `prometheus-client.version` to `1.10.0`. Spring Boot 4.2 or later needs neither.
-- **Use only settings that exist.** A config key the agent or proxy doesn't know has no effect, and no error says so.
-  Take keys from the [Agent Configuration](https://prometheus-proxy.com/configuration/agent/index.md),
+- **Use only settings that exist.** A config key the agent or proxy doesn't know has no effect. Each logs a WARN at
+  startup for such a key in its own section, naming the nearest setting: `<key> isn't a setting, so it has no effect;
+  did you mean <setting>?`. Take keys from the
+  [Agent Configuration](https://prometheus-proxy.com/configuration/agent/index.md),
   [Proxy Configuration](https://prometheus-proxy.com/configuration/proxy/index.md), and
   [CLI Reference](https://prometheus-proxy.com/cli-reference/index.md) pages, and in an embedded agent prefer the
   builder's typed methods to `setting(key, value)`.

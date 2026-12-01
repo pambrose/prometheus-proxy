@@ -1171,6 +1171,18 @@ Three support helpers also live here (not test classes themselves):
   and unregister, with their series cleared, on the last release; register again after a registry clear; create a
   counter's series that start at zero again at each registration, after a release cleared them; and, when the registry
   rejects one, leave none of them registered
+- **SettingsSchemaTest** — the settings schema the jar carries is `config/config.conf`, and `SettingsSchema` finds the
+  keys of a config's `agent` or `proxy` section it doesn't declare, by their full paths: a nested key, a list entry's
+  field with its index (`agent.pathConfigs[0].urll`), and an unknown section once, not each key in it, never another
+  root, the other side's section, or a declared key of another shape, which `ConfigVals` rejects; the nearest setting it
+  suggests, by the only declared key with the same last segment (`agent.maxConcurrentClients` →
+  `agent.http.maxConcurrentClients`) or a small edit distance, ignoring case, a list entry's field matched only against
+  that entry's fields, and the index put back, and none for a key near nothing or a name several sections share
+  (`agent.port`); a list given as numbered keys (a `.properties` file's, or `-D`'s) checked as a list; a schema without
+  the section checking nothing; the warning's text, a key a list's entries repeat told once with how many more entries
+  have it; and that an agent or a proxy loading a config file, a `-D` setting, or an embedded agent's `setting()` warns
+  once for each unknown key, while every example config, `simple.conf`'s two sections and root of its own included,
+  warns about nothing
 - **SettingsViewTest** (`dashboard/`) — the Settings view's region both dashboards render (`SettingsHtml`): a section
   header for each group and a row for each setting, escaped, a moment shown as a time, out of band in a push, and an
   empty state; and the wording both use (`SettingText`), a secret only as set and TLS material only by its source
@@ -1305,13 +1317,14 @@ These support helpers also live here (not test classes themselves):
   defaults as the proxy and agent load it; a list's entries are checked against the fields its schema entry gives, as
   for `proxy.auth` and `agent.pathConfigs`, and a discovery targets file's `paths` entries against `agent.pathConfigs`'.
   The same goes for every `proxy.` or `agent.` key a test source under `src/test/kotlin` passes as a `-D` setting in a
-  string literal, which HOCON ignores just the same; a key built at run time isn't seen. So does every key an
-  `EmbeddedAgentConfig.setting()` call spells out, which the builder doesn't check, in the tests, the main sources, both
-  subprojects, the demos' apps, the docs site's pages, the READMEs, `docs`, `llms.txt`, and the plugin's skill, but for
-  the wrong-case keys `EmbeddedAgentConfigTest` gives on purpose; and every setting in a fenced HOCON block of those
-  docs, with the snippet-file sections the docs site includes in it, checked as a proxy or agent config, a discovery
-  targets file, or a lone entry of any list of objects the schema declares, found in it, such as an `agent.filters` or
-  `proxy.dashboard.screens` entry; a block that doesn't parse fails too
+  string literal, which HOCON ignores just the same, but the one `SettingsSchemaTest` passes on purpose; a key built at
+  run time isn't seen. So does every key an `EmbeddedAgentConfig.setting()` call spells out, which the builder doesn't
+  check, in the tests, the main sources, both subprojects, the demos' apps, the docs site's pages, the READMEs, `docs`,
+  `llms.txt`, and the plugin's skill, but for the wrong-case keys `EmbeddedAgentConfigTest` gives on purpose and the
+  unknown one `SettingsSchemaTest` does; and every setting in a fenced HOCON block of those docs, with the snippet-file
+  sections the docs site includes in it, checked as a proxy or agent config, a discovery targets file, or a lone entry
+  of any list of objects the schema declares, found in it, such as an `agent.filters` or `proxy.dashboard.screens`
+  entry; a block that doesn't parse fails too
 - **ConfigValsTest** — ConfigVals auto-generated from HOCON schema (validates default values, including the empty
   `proxy.dashboard.links`); a config that still sets the retired `proxy.dashboard.recentScrapesQueueSize` loads
 - **DashboardMetricNamesTest** — the Grafana dashboards, the alert rules, the docs' PromQL, and the metric names
@@ -1839,12 +1852,16 @@ in this document.
   and waited for when the disposal comes after; a second start event, or one after the stop began, starts nothing; an
   agent that fails to stop doesn't fail the app's; and the handlers are gone once the app stops.
 - **PrometheusProxyAgentConfigTest** — `prometheus-proxy.agent` in HOCON, YAML (`full-section.yaml`), and a
-  `MapApplicationConfig` builds the tree the same builder calls do, `metrics-proxy-path` and its labels included; a blank
-  value, such as YAML's empty default for an unset environment variable (`unset-proxy.yaml`), counts as unset; the
-  dashboard login's default username; a value that isn't a boolean or a number; metrics proxy path labels without a
-  path warned of; a `paths` entry without a `url`; a `path` or `labels` the plugin can't read failing the settings, not
-  the install; the registry served at its path, and refused without one; the install block's settings taking
-  precedence, and every `agent { }` block running in turn.
+  `MapApplicationConfig` builds the tree the same builder calls do, `metrics-proxy-path` and its labels included; a
+  blank value, such as YAML's empty default for an unset environment variable (`unset-proxy.yaml`), counts as unset; the
+  dashboard login's default username; a value that isn't a boolean or a number; metrics proxy path labels without a path
+  warned of; a `paths` entry without a `url`; a `path` or `labels` the plugin can't read failing the settings, not the
+  install; the registry served at its path, and refused without one; the install block's settings taking precedence, and
+  every `agent { }` block running in turn; a key of the section, or of a `paths` entry, the plugin doesn't read warned
+  of once, with the nearest name it reads (`stop-timout`, `paths[0].urll`), the same key in the section a misspelled one
+  is near (`lables.team`), or none, and none for a section of every name it reads, in HOCON, YAML, or text; and every
+  name the plugin's sources read (`string("proxy")`, `target.string("url")`, …) one `FileSettings` lists, so a new
+  setting isn't warned of as unknown.
 - **PrometheusProxyAgentPluginTest** — the plugin in a `testApplication`, with a real agent pointed at a port nothing
   listens on (`closedPort()`, in **TestSupport.kt**): started by the file's proxy or the install block's, and stopped
   with the app; off when the file disables it; off on a setting it rejects, which fails the app's start when required;

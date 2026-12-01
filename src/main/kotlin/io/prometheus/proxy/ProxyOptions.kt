@@ -65,6 +65,7 @@ class ProxyOptions internal constructor(
   progName = Proxy::class.java.simpleName,
   args = args,
   envConfig = PROXY_CONFIG.name,
+  configSection = "proxy",
 ) {
   constructor(args: Array<String>) : this(args, parseOnly = false)
 

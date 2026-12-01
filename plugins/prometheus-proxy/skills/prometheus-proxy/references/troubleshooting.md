@@ -49,7 +49,9 @@ whose Paths view lists each path, its agent, and its last scrapes, and whose Act
   `required = true`, or the starter's `required: true`, to have it throw or fail the app instead.
 - **`java.net.BindException: Address already in use`** on one machine: the app's port, often 8080, is the proxy's
   scrape port too. Move the app to another port.
-- **A setting has no effect:** its key is misspelled or doesn't exist, which nothing reports. Check the key against
+- **A setting has no effect:** its key is misspelled or doesn't exist. The agent or the proxy logs
+  `<key> isn't a setting, so it has no effect` at startup, with the nearest setting when one is near, and the Ktor
+  plugin does the same for its own `prometheus-proxy.agent` names. Fix the key against
   [Agent Configuration](https://prometheus-proxy.com/configuration/agent/), or use the builder's method for it.
 
 [Debugging an Embedded Agent](https://prometheus-proxy.com/embedded-debugging/) covers its logging, its admin

@@ -408,7 +408,13 @@ Two load-bearing constraint sets live in `.claude/rules/` (Claude Code loads the
 
 Uses Typesafe Config (HOCON). Precedence: CLI args → env vars → config file → built-in defaults. Reference schema: `config/config.conf`. Example configs in `examples/`.
 
-The `ConfigVals` class is auto-generated from the HOCON schema using tscfg (`make tsconfig`).
+The `ConfigVals` class is auto-generated from the HOCON schema using tscfg (`make tsconfig`). The build also copies
+`config/config.conf` into the jar as `io/prometheus/common/settings-schema.conf` (`configureSettingsSchema`), from which
+`SettingsSchema` warns at startup, in `BaseOptions.loadConfig()` before `ConfigVals` reads the config, about each key of
+the process's own section (`agent` or `proxy`) the schema doesn't declare, naming the nearest setting; a key the schema
+declares with another shape is left to `ConfigVals`, which rejects it. `ConfigFileKeysTest` checks the repository's
+configs and docs with the same comparison. The Ktor plugin warns the same way about a key of its
+`prometheus-proxy.agent` section it doesn't read (`FileSettings.unknownKeys`).
 
 `AgentOptions` and `ProxyOptions` resolve each option through `BaseOptions`' `resolveIntOption` /
 `resolveLongOption` / `resolveStringOption` (where -1 or an empty string marks a CLI value as unset) and

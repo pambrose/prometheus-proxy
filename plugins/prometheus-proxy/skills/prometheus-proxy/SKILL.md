@@ -40,9 +40,10 @@ Then read [references/embedding.md](references/embedding.md) for an embedded age
 
 ## Rules
 
-- **Use only settings that exist.** A config key the agent or the proxy doesn't know has no effect, and nothing says
-  so. Take keys from the docs' configuration pages, and in an embedded agent prefer the builder's typed methods to
-  `setting(key, value)`, whose keys aren't checked.
+- **Use only settings that exist.** A config key the agent or the proxy doesn't know has no effect. Each logs a WARN
+  at startup for such a key, naming the nearest setting: `<key> isn't a setting, so it has no effect; did you mean
+  <setting>?`. Take keys from the docs' configuration pages, check the log for that line, and in an embedded agent
+  prefer the builder's typed methods to `setting(key, value)`, whose keys are checked only as the agent starts.
 - **Versions.** Java 17 or later. An embedded agent needs protobuf-java 4.36.2 or later, kotlinx-coroutines 1.11.0 or
   later, and the Prometheus Java client 1.7.0 or later, and refuses to start below the last two, naming each. On Spring
   Boot 4.0 or 4.1, set the `kotlin-coroutines.version` property to `1.11.0` and `prometheus-client.version` to `1.10.0`,
