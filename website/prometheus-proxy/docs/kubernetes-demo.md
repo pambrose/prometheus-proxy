@@ -1,5 +1,8 @@
 ---
 icon: lucide/boxes
+description: >-
+  A demo that runs the proxy and an agent with the Helm charts on two kind clusters, the agent's cluster exposing
+  nothing.
 ---
 
 # Kubernetes Demo

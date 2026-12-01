@@ -131,7 +131,7 @@ class DemoTourTablesTest : StringSpec() {
             heading shouldNotBe null
             val title = heading!!.groupValues[1]
             title.lowercase() shouldBe row.name.lowercase()
-            row.anchor shouldBe slug("${row.number}. $title")
+            row.anchor shouldBe WebsitePages.slug("${row.number}. $title")
           }
         }
       }
@@ -140,7 +140,7 @@ class DemoTourTablesTest : StringSpec() {
     "each part in a website page's table should link to a section below the table, if it links" {
       demos.forEach { demo ->
         val text = demo.page.readText()
-        val below = anchors(text.substring(text.indexOf(TABLE_HEADING).coerceAtLeast(0)))
+        val below = WebsitePages.anchors(text.substring(text.indexOf(TABLE_HEADING).coerceAtLeast(0)))
         withClue(demo.page.name) {
           rows(text).mapNotNull { it.anchor }.filterNot { it in below }.shouldBeEmpty()
         }
@@ -190,31 +190,20 @@ class DemoTourTablesTest : StringSpec() {
       links.map { (_, anchor) -> anchor } shouldContain "what-this-demo-shows"
 
       links
-        .filterNot { (demo, anchor) -> anchor in anchors(demo.page.readText()) }
+        .filterNot { (demo, anchor) -> anchor in WebsitePages.anchors(demo.page.readText()) }
         .map { (demo, anchor) -> "${demo.name}/demo.sh: #$anchor" } shouldBe []
     }
 
     // A demo.sh prints links to other pages of the docs site too, a page that covers a setting in full, or another
     // demo's, and a page moved or a section renamed leaves such a link landing nowhere, or at its page's top.
     "every page of the docs site a demo.sh links to should be one the site has, with the section it names" {
-      val links = demos.flatMap { demo -> SITE_LINK.findAll(demo.code).map { demo to it }.toList() }
+      val links = demos.flatMap { demo -> WebsitePages.SITE_LINK.findAll(demo.code).map { demo to it }.toList() }
       links.shouldNotBeEmpty()
 
       links
-        .filterNot { (_, link) ->
-          val (path, anchor) = link.destructured
-          val page = sitePage(path)
-          page != null && (anchor.isEmpty() || anchor in anchors(page.readText()))
-        }.map { (demo, link) -> "${demo.name}/demo.sh: ${link.value}" } shouldBe []
+        .filterNot { (_, link) -> WebsitePages.reaches(link) }
+        .map { (demo, link) -> "${demo.name}/demo.sh: ${link.value}" } shouldBe []
     }
-  }
-
-  // The Markdown file the site builds its page at [path] from, <path>.md or <path>/index.md, or none.
-  private fun sitePage(path: String): File? {
-    val name = path.trim('/')
-    return ["$name.md", "$name/index.md"]
-      .map { File(SITE_DIR, it.removePrefix("/")) }
-      .firstOrNull { it.isFile }
   }
 
   // The rows of the page's What This Demo Shows table, or none.
@@ -233,14 +222,6 @@ class DemoTourTablesTest : StringSpec() {
         )
       }.toList()
   }
-
-  // The anchors in [text]: each heading's own, as { #name } gives it, or its slug, and each element's id.
-  private fun anchors(text: String) =
-    HEADING.findAll(text).map { it.groups[2]?.value ?: slug(it.groupValues[1]) }.toSet() +
-      ELEMENT_ID.findAll(text).map { it.groupValues[1] }
-
-  // A heading's anchor as GitHub and the docs site make one: lowercase, without punctuation, spaces as hyphens.
-  private fun slug(heading: String) = heading.trim().lowercase().replace(PUNCTUATION, "").replace(' ', '-')
 
   companion object {
     private const val DEMOS_DIR = "demos"
@@ -263,16 +244,9 @@ class DemoTourTablesTest : StringSpec() {
     // A link to a section of the demo's page: ${PAGE_URL}#running-it, or $PAGE_URL#running-it
     private val PAGE_ANCHOR = Regex("""\$\{?PAGE_URL}?#([A-Za-z0-9_-]+)""")
 
-    // A link to a page of the docs site, by its path, perhaps to a section of it: https://prometheus-proxy.com/<path>/
-    // or .../<path>/#<section>, the path empty for the home page.
-    private val SITE_LINK = Regex("""https://prometheus-proxy\.com/([a-z0-9/-]*)(?:#([A-Za-z0-9_-]+))?""")
-    private val ELEMENT_ID = Regex("""\bid="([A-Za-z0-9_-]+)"""")
-
     // A link on the Demos page to a part of a demo's tour, [<n>](../<demo>-demo.md#<section>), with its aria-label
     private val DEMOS_PAGE_PART =
       Regex("""\[(\d+)]\(\.\./([a-z-]+)-demo\.md#([a-z0-9-]+)\)\{ \.pp-part aria-label="([^"]+)" }""")
     private val ROW = Regex("""^\| (\d+)\. (?:\[(.+?)]\(#([^)]+)\)|([^|\[]+?)) \|""", RegexOption.MULTILINE)
-    private val PUNCTUATION = Regex("""[^a-z0-9 _-]""")
-    private val HEADING = Regex("""^#{2,6} (.+?)(?: \{ #([a-z0-9-]+) })?$""", RegexOption.MULTILINE)
   }
 }

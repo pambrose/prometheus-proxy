@@ -50,7 +50,8 @@ is, unreleased pages included.
    - `README.md` — the Docker tag examples and the Maven Central dependency block. Also replace the
      previous release's summary paragraph in the **New Features** section with one for the new version;
      the earlier releases' summaries live in `RELEASE_NOTES.md`, which the section links.
-   - `llms.txt` — the Docker tag examples and the Maven Central dependency block.
+   - `llms.txt` — the Docker tag examples, the Maven coordinates in its table of ways to run the agent, and the
+     Embedded dependency block.
    - `etc/compose/proxy.yml` — the proxy and agent image tags.
    - `examples/cloud-proxy/docker-compose.yml` — the proxy image tag.
    - `charts/prometheus-proxy/Chart.yaml` and `charts/prometheus-agent/Chart.yaml` — `version` and `appVersion`
@@ -80,11 +81,10 @@ is, unreleased pages included.
    `make site-version` prints the version the website's pages, its snippets, and `examples/` now give, and fails if
    they give more than one.
 
-   Leave historical and illustrative mentions alone: `CHANGELOG.md`, `RELEASE_NOTES.md`,
-   `docs/archive/`, the per-feature release annotations in `llms.txt`, the release reference in
-   `.claude/rules/dashboard-constraints.md`, the `-PoverrideVersion` snapshot example in `AGENTS.md`, and
-   the tag and title examples in step 7. `docs/PRODUCT.md` names the latest GitHub release as a product
-   signal; refresh it if it should stay current.
+   Leave historical and illustrative mentions alone: `CHANGELOG.md`, `RELEASE_NOTES.md`, `docs/archive/`, the release
+   reference in `.claude/rules/dashboard-constraints.md`, the `-PoverrideVersion` snapshot example in `AGENTS.md`, and
+   the tag and title examples in step 7. `docs/PRODUCT.md` names the latest GitHub release as a product signal;
+   refresh it if it should stay current.
 
    Leave each demo's `NEEDS_RELEASE_AFTER`, in `demos/*/demo.sh`, alone too: it isn't the version the docs give, but
    the newest release that lacks what the demo shows. A demo's `make up` runs the release the docs give once that
@@ -149,6 +149,18 @@ is, unreleased pages included.
    Once `make docker-verify` passes, push the release tag with `make release-tag`, which the docs' clone commands
    check out, create the GitHub release on it with `make github-release` (step 7), then deploy the docs site with
    `make gh-docs`, so it shows the new version; `make gh-status` lists the docs workflow's runs.
+
+   Once its deploy has finished, check that the site serves its Markdown for LLMs, which `make build-site` writes and
+   CI builds but nothing checks once deployed: `llms.txt` and `llms-full.txt`, and a page's `index.md` with its code
+   examples in place of its snippet markers. Each `curl` fails on a status other than 2xx, and the last line prints
+   `ok` only when the page's Markdown has its code and no marker:
+
+   ```bash
+   curl -fsS https://prometheus-proxy.com/llms.txt | head -1
+   curl -fsS -o /dev/null -w '%{http_code} %{size_download}\n' https://prometheus-proxy.com/llms-full.txt
+   page=$(curl -fsS https://prometheus-proxy.com/embedded-agent/index.md) \
+     && grep -q 'embeddedAgent {' <<<"$page" && ! grep -q -- '--8<--' <<<"$page" && echo ok
+   ```
 
 9) Update the Homebrew formulae once the GitHub release is published: `make homebrew-formulae`, then commit and
    push the tap. The target downloads the release's `prometheus-proxy.jar` and `prometheus-agent.jar`, hashes

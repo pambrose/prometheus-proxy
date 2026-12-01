@@ -1,5 +1,8 @@
 ---
 icon: lucide/shuffle
+description: >-
+  A demo that puts nginx in front of the proxy, ending the agents' TLS, and shows what its stream timeouts and reloads
+  do to connected agents, and what the dashboard needs behind it.
 ---
 
 # nginx Demo

@@ -1,5 +1,7 @@
 ---
 icon: lucide/circle-fading-arrow-up
+description: >-
+  How to upgrade a shared proxy and then its agents, what a proxy restart interrupts, and which releases work together.
 ---
 
 # Upgrading

@@ -1399,6 +1399,10 @@ These support helpers also live here (not test classes themselves):
   CA's with both certificates; `agent-without-cert` shows the `CERTIFICATE_REQUIRED` line wherever the log has it;
   `watch_replacement` times the scrapes' gap by the clock; `up` refuses a port the running cluster doesn't publish
   before it builds; and `install_target` applies targets-sync's Deployment only after its script's ConfigMap
+- **LlmsTxtTest** — every link `llms.txt` makes to the docs site, a page or its Markdown (`<page>/index.md`), reaches a
+  page the site has, and the section it names; `llms.txt` holds no snippet marker, since the site's `llms.txt`, which
+  `make build-site` writes from it with `scripts/llms_export.py`, would carry one unresolved; and `make build-site` runs
+  that script after `zensical build`
 - **LocalTestConfigTest** — no test source under `src/test/kotlin/io` names `raw.githubusercontent.com`, so a spec
   reads its config from the checkout, and a renamed or deleted one fails instead of testing a copy on GitHub `master`
 - **LogbackConfigTest** — the fat JARs' `logback.xml` (`src/shadow/resources`, kept out of the library jar), loaded
@@ -1424,8 +1428,8 @@ These support helpers also live here (not test classes themselves):
 - **OptionsTest** — ProxyOptions and AgentOptions config file loading
 - **ReleaseCheckTest** — the parts of `make release-check` that read the checkout, run as `make` runs them:
   `_check-version-files`, given the version as the previous one, names every line of the files step 2 of
-  `docs/RELEASE.md` bumps that gives the version (the Quick Start's JAR links among them), but `llms.txt`'s release
-  annotations and the README's New Features summary, and passes the tree as it is; `_check-changelogs` passes only on
+  `docs/RELEASE.md` bumps that gives the version (the Quick Start's JAR links among them), but the README's New
+  Features summary, and passes the tree as it is; `_check-changelogs` passes only on
   the day both changelogs date a release, and names the date a changelog gives; and `_check-demos-pull-release`
   refuses a release at or below a demo's `NEEDS_RELEASE_AFTER`, or a demo whose value it can't read (in a temporary
   copy of the demos). `make github-release-notes` gives a release's `RELEASE_NOTES.md` section with each paragraph and
@@ -1466,7 +1470,8 @@ These support helpers also live here (not test classes themselves):
 One support helper also lives here (not a test class itself):
 
 - **WebsitePages** — the docs site's pages with their fenced code blocks removed, and the inline code in them, for
-  `DashboardMetricNamesTest` and `WebsiteConfigKeysTest`
+  `DashboardMetricNamesTest` and `WebsiteConfigKeysTest`; and the page a link to the site reaches and the sections the
+  page has, for `DemoTourTablesTest` and `LlmsTxtTest`
 
 ### Integration Tests (`harness/`)
 

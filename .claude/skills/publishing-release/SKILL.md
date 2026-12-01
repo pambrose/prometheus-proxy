@@ -24,7 +24,7 @@ Snapshot and Maven Central release Make targets (`publish-snapshot`, `publish-ma
 
 When bumping the version, update `version` in `gradle.properties` and every hard-coded `4.8.0` literal (`git grep -n` for the outgoing version):
 
-- `README.md` and `llms.txt` — Docker tag examples + Maven Central dependency block (README's **New Features** paragraph is replaced with the new release's summary)
+- `README.md` and `llms.txt` — Docker tag examples + Maven Central dependency block, and `llms.txt`'s Maven coordinates in its table of ways to run the agent (README's **New Features** paragraph is replaced with the new release's summary)
 - `etc/compose/proxy.yml` — proxy and agent image tags
 - `examples/cloud-proxy/docker-compose.yml` — proxy image tag
 - `charts/prometheus-{proxy,agent}/Chart.yaml` — `version` and `appVersion` (the image tag the charts deploy)
@@ -42,4 +42,4 @@ Don't bump `NEEDS_RELEASE_AFTER` in `demos/*/demo.sh`: it's the newest release t
 
 The Homebrew formulae need no edit for a bump: `etc/homebrew/prometheus-{proxy,agent}.rb` hold `@VERSION@` / `@SHA256@` placeholders that `make homebrew-formulae` fills in from the published GitHub release (step 9 of `docs/RELEASE.md`).
 
-Leave historical mentions alone (`CHANGELOG.md`, `RELEASE_NOTES.md`, `docs/archive/`, the per-feature release annotations in `llms.txt`). The release flow itself is documented in `docs/RELEASE.md`.
+Leave historical mentions alone (`CHANGELOG.md`, `RELEASE_NOTES.md`, `docs/archive/`). The release flow itself is documented in `docs/RELEASE.md`.

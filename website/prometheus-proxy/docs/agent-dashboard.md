@@ -1,5 +1,8 @@
 ---
 icon: lucide/radar
+description: >-
+  The agent's dashboard, direct on the agent's port or relayed on the proxy's screens page: its connection to the proxy,
+  its paths and their scrapes, Scrape now, its activity, and its settings.
 ---
 
 # Agent Dashboard

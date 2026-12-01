@@ -6,6 +6,21 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Documentation
+
+- The docs site serves its pages as Markdown for LLMs and coding assistants: each page's `index.md` beside its HTML,
+  with its code examples in place of the snippet markers its source holds, `llms.txt`, which links to each, and
+  `llms-full.txt`, every page but the demos' in one file. `make build-site` writes them after the site with
+  `scripts/llms_export.py`, and fails on a page missing from the navigation, a broken link to a page, or a snippet left
+  unresolved. `prometheus-proxy.com/llms.txt` was a 404. A page's summary in `llms.txt` is its front matter's
+  `description`, which its search and link-preview description gives too, or its first sentence; seven pages whose
+  first sentence doesn't say what they cover, such as TLS Setup, which has none, now have a `description`
+- `llms.txt` is rewritten for people building with the project: how to choose between a standalone and an embedded
+  agent, rules for writing code and config (dependency versions, settings that exist, the Prometheus scrape config,
+  paths, starting and stopping an embedded agent, secrets, dashboards), and a link to each feature's page, in place of
+  the proxy's internal classes, build details, and a history of each release's changes, which the Upgrading pages
+  give. `LlmsTxtTest` fails a link of it to the docs site that doesn't reach a page and the section it names
+
 ### Bug Fixes
 
 - The proxy dashboard's Uptime and Version stats show only the proxies running now. They asked Prometheus for the
