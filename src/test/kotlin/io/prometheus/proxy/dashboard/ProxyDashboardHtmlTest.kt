@@ -131,7 +131,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
       withLogin shouldContain """action="/dashboard/logout""""
       withLogin shouldContain """id="${DashboardPage.LOGOUT_ID}""""
       renderFullPage(snapshot()) shouldNotContain """id="${DashboardPage.LOGOUT_ID}""""
-      listOf(DashboardLayout.AGENT, DashboardLayout.PATH, DashboardLayout.ACTIVITY, null).forEach { layout ->
+      [DashboardLayout.AGENT, DashboardLayout.PATH, DashboardLayout.ACTIVITY, null].forEach { layout ->
         ProxyDashboardHtml.pushFragment(snapshot(), null, "/dashboard", layout) shouldNotContain "logout"
       }
     }
@@ -183,7 +183,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
         renderFullPage(snapshot(agents = agents))
       val frame = ProxyDashboardHtml.pushFragment(snapshot(agents = agents), null, "/dashboard")
 
-      listOf(page, frame).forEach { html ->
+      [page, frame].forEach { html ->
         html shouldContain """id="${ProxyDashboardHtml.AGENT_ROW_ID_PREFIX}1""""
         html shouldContain """id="${ProxyDashboardHtml.AGENT_ROW_ID_PREFIX}2""""
       }
@@ -389,7 +389,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
     // a row click and a tick rendered from the previous selection. It reads the stamp from the frame's first
     // tag, so the status region must come first, in every layout.
     "a push should stamp its view count on the frame's first tag" {
-      listOf(DashboardLayout.AGENT, DashboardLayout.PATH, DashboardLayout.SETTINGS, null).forEach { layout ->
+      [DashboardLayout.AGENT, DashboardLayout.PATH, DashboardLayout.SETTINGS, null].forEach { layout ->
         val frame = ProxyDashboardHtml.pushFragment(snapshot(), "1", "/dashboard", layout, viewSeq = 7)
         VIEW_STAMP.find(frame)?.groupValues?.get(1) shouldBe "7"
       }
@@ -495,7 +495,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
       val page = renderFullPage(snapshot(agents = agents))
       val frame = ProxyDashboardHtml.pushFragment(snapshot(agents = agents), null, "/dashboard")
 
-      listOf(page, frame).forEach { html ->
+      [page, frame].forEach { html ->
         val row = rowTag(html, "7")
         row shouldContain """${ProxyDashboardHtml.AGENT_ATTR}="7""""
         row shouldContain """${ProxyDashboardHtml.AGENT_NAME_ATTR}="agent-east""""
@@ -590,16 +590,16 @@ class ProxyDashboardHtmlTest : StringSpec() {
           put("defaultLayout", "AGENT")
           put("selectionSegment", "agents")
         }
-      listOf("/dashboard", "").forEach { routeBase ->
+      ["/dashboard", ""].forEach { routeBase ->
         DashboardLayout.entries.forEach { layout ->
           val page = renderFullPage(snapshot(), layout, routeBase)
           scriptTags(page) shouldBe
-            listOf(
+            [
               "$routeBase/assets/app/${DashboardAssets.VERSION}/bar.js" to null,
               "$routeBase/assets/app/${DashboardAssets.VERSION}/dashboard.js" to config,
-            )
+            ]
           bodyScripts(page).shouldBeEmpty()
-          inlineScripts(page) shouldBe listOf(DashboardPage.THEME_SCRIPT)
+          inlineScripts(page) shouldBe [DashboardPage.THEME_SCRIPT]
         }
       }
     }
@@ -612,7 +612,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
         """<span class="brand"><img alt="" src="${DashboardLogo.SMALL_LOGO_URL}" """ +
         """width="${DashboardLogo.BRAND_LOGO_SIZE}" height="${DashboardLogo.BRAND_LOGO_SIZE}">""" +
         """<span class="brand-name">${DashboardFixtures.PROXY_NAME}</span></span>"""
-      listOf(DashboardLayout.AGENT, DashboardLayout.PATH, DashboardLayout.ACTIVITY, null).forEach { layout ->
+      [DashboardLayout.AGENT, DashboardLayout.PATH, DashboardLayout.ACTIVITY, null].forEach { layout ->
         ProxyDashboardHtml.pushFragment(snapshot(), null, "/dashboard", layout) shouldNotContain
           DashboardLogo.SMALL_LOGO_URL
       }

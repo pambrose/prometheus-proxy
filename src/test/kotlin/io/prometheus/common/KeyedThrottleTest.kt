@@ -98,7 +98,7 @@ class KeyedThrottleTest : StringSpec() {
     }
 
     "an interval or cap that isn't positive should be refused" {
-      listOf(Duration.ZERO, (-1).seconds).forEach { interval ->
+      [Duration.ZERO, (-1).seconds].forEach { interval ->
         shouldThrow<IllegalArgumentException> { KeyedThrottle<String>(interval, 10) }
       }
       shouldThrow<IllegalArgumentException> { KeyedThrottle<String>(1.minutes, 0) }

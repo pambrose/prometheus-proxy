@@ -58,7 +58,7 @@ class RelayDecoderTest : StringSpec() {
     "a snapshot should come back as it was sent, but for the retry's mark" {
       val sent =
         relaySnapshot(
-          paths = listOf(retryingView("a"), relayView("b", history = 3), retryingView("c", retryAt = null)),
+          paths = [retryingView("a"), relayView("b", history = 3), retryingView("c", retryAt = null)],
           discovery = relayDiscovery(),
           settings = relaySettings(),
           activity = relayActivity(3),
@@ -69,7 +69,7 @@ class RelayDecoderTest : StringSpec() {
       val held = copy.snapshot.shouldNotBeNull()
       held.copy(uptime = sent.uptime).withoutRetryMarks() shouldBe sent.withoutRetryMarks()
       held.paths.map { it.failure?.retryAt != null } shouldBe sent.paths.map { it.failure?.retryAt != null }
-      held.paths.map { it.path } shouldContainExactly listOf("a", "b", "c")
+      held.paths.map { it.path } shouldContainExactly ["a", "b", "c"]
     }
 
     "a path with a character the proxy refuses should be dropped" {
@@ -91,13 +91,13 @@ class RelayDecoderTest : StringSpec() {
       path.source shouldBe PathSource.STATIC
       val entries =
         RelayDecoder.activityOf(
-          listOf(
+          [
             relayActivityEntry { kind = "WAT" },
             relayActivityEntry { kind = AgentActivityKind.CONNECTED.name },
-          ),
+          ],
           cut,
         )
-      entries.map { it.kind } shouldContainExactly listOf(AgentActivityKind.CONNECTED)
+      entries.map { it.kind } shouldContainExactly [AgentActivityKind.CONNECTED]
     }
 
     "a held activity entry should keep no field the proxy doesn't know, and an agent's few paths, but its count" {
@@ -108,7 +108,7 @@ class RelayDecoderTest : StringSpec() {
           pathCount = 300
         }.toBuilder().setUnknownFields(unknown).build()
       entry.unknownFields.hasField(999).shouldBeTrue()
-      val held = RelayDecoder.heldActivityOf(listOf(entry), relayCut(100)).single()
+      val held = RelayDecoder.heldActivityOf([entry], relayCut(100)).single()
       held.unknownFields.asMap().isEmpty().shouldBeTrue()
       // As many as the agent's own feed names of an entry's paths.
       held.pathsList shouldContainExactly List(AgentActivityLog.MAX_SAMPLE_PATHS) { "p$it" }
@@ -127,13 +127,13 @@ class RelayDecoderTest : StringSpec() {
           detail = mebibyte
           pathCount = AgentActivityLog.MAX_SAMPLE_PATHS
         }
-      val held = RelayDecoder.heldActivityOf(listOf(entry), atZero).single()
+      val held = RelayDecoder.heldActivityOf([entry], atZero).single()
       held.pathsList.size shouldBe AgentActivityLog.MAX_SAMPLE_PATHS
       held.pathsList.forAll { it shouldBe mebibyte.take(RelayLimits.TEXT) }
       held.group.length shouldBe RelayLimits.TEXT
       held.detail.length shouldBe RelayLimits.TEXT
       // As its page shows it, too.
-      RelayDecoder.activityOf(listOf(held), atZero).single().paths.forAll { it.length shouldBe RelayLimits.TEXT }
+      RelayDecoder.activityOf([held], atZero).single().paths.forAll { it.length shouldBe RelayLimits.TEXT }
     }
 
     "a header should be held without any field the proxy doesn't know" {

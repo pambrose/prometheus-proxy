@@ -61,7 +61,7 @@ class AgentContextManagerTest : StringSpec() {
       manager.announceAgentContext(context.agentId)
 
       manager.agentContextSize shouldBe 1
-      manager.agentContextEntries.map { it.key } shouldBe listOf(context.agentId)
+      manager.agentContextEntries.map { it.key } shouldBe [context.agentId]
     }
 
     // An authenticated call can announce a context in the moment after transportTerminated invalidated it, which
@@ -181,7 +181,7 @@ class AgentContextManagerTest : StringSpec() {
         }
           .filter { "Removed" in it.formattedMessage }
 
-      pendingEvents.map { it.level } shouldBe listOf(Level.DEBUG)
+      pendingEvents.map { it.level } shouldBe [Level.DEBUG]
       announcedEvents shouldHaveSize 1
       announcedEvents.single().level shouldBe Level.INFO
     }

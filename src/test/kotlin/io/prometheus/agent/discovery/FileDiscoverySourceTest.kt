@@ -60,8 +60,8 @@ class FileDiscoverySourceTest : StringSpec() {
       val path = writeTemp("paths = [$entries]")
       val source = FileDiscoverySource(path)
 
-      source.read().map { it.path } shouldBe listOf("ok_metrics")
-      source.skippedEntries.map { it.path } shouldBe listOf("//metrics")
+      source.read().map { it.path } shouldBe ["ok_metrics"]
+      source.skippedEntries.map { it.path } shouldBe ["//metrics"]
     }
 
     "parses a valid HOCON discovery file (labels/name defaulted)" {

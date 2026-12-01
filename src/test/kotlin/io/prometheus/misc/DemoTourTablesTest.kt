@@ -84,7 +84,7 @@ class DemoTourTablesTest : StringSpec() {
 
     "each demo's README and website page should list its tour's parts, in order" {
       demos.forEach { demo ->
-        listOf("README.md" to demo.readme, demo.page.name to demo.page.readText()).forEach { (doc, text) ->
+        ["README.md" to demo.readme, demo.page.name to demo.page.readText()].forEach { (doc, text) ->
           withClue("${demo.name}: $doc") {
             val rows = rows(text)
             rows.map { it.number } shouldContainExactly (1..demo.parts.size).toList()
@@ -212,7 +212,7 @@ class DemoTourTablesTest : StringSpec() {
   // The Markdown file the site builds its page at [path] from, <path>.md or <path>/index.md, or none.
   private fun sitePage(path: String): File? {
     val name = path.trim('/')
-    return listOf("$name.md", "$name/index.md")
+    return ["$name.md", "$name/index.md"]
       .map { File(SITE_DIR, it.removePrefix("/")) }
       .firstOrNull { it.isFile }
   }
@@ -249,7 +249,7 @@ class DemoTourTablesTest : StringSpec() {
     private const val TABLE_HEADING = "\n## What This Demo Shows\n"
     private const val DEMOS_PAGE = "demos/index.md"
     private val TOUR_PARTS =
-      Regex("""^TOUR_PARTS=\(\n(.*?)\n\)""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL))
+      Regex("""^TOUR_PARTS=\(\n(.*?)\n\)""", [RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL])
 
     // A TOUR_PARTS entry: "<minutes> <title>", perhaps followed by " #<section>", the section of the page it links to.
     private val TOUR_PART = Regex("""^\s+"\d+ (.+?)(?: #([a-z0-9-]+))?"$""", RegexOption.MULTILINE)

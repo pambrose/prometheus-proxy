@@ -207,7 +207,7 @@ class AgentWebDashboardTest : StringSpec() {
         // The page's scripts, from the URLs it names, each its file's bytes as JavaScript, kept for good, and gzipped
         // to a client that allows it: the bar's, then the dashboard's.
         val markup = client.get("$base/dashboard").bodyAsText()
-        client.shouldServePageScripts(base, markup, listOf("bar.js", "dashboard.js"))
+        client.shouldServePageScripts(base, markup, ["bar.js", "dashboard.js"])
 
         // A plain navigation gets the whole page with the path selected, and htmx's swap the detail pane alone.
         client.get("$base/dashboard/paths/agent_dash_forbidden_metrics").bodyAsText().apply {
@@ -475,7 +475,7 @@ class AgentWebDashboardTest : StringSpec() {
     const val FORWARDED_CLIENT = "203.0.113.7"
 
     // The agent's metrics on, so its metrics { } blocks count, on a port of the spec's own.
-    val METRICS_ARGS = listOf("--metrics", "--metrics_port", "$AGENT_DASHBOARD_UI_METRICS_PORT")
+    val METRICS_ARGS = ["--metrics", "--metrics_port", "$AGENT_DASHBOARD_UI_METRICS_PORT"]
 
     // Registered at runtime against a stub, with a filter in CONFIG_FILE that drops the go_ family.
     const val SCRAPED_PATH = "agent_dash_allowed_scraped"

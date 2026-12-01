@@ -83,7 +83,7 @@ class DashboardThemeTest : StringSpec() {
     "every text colour should clear 4.5:1 on --surface-2, in every token block" {
       val grounds = tokenValues("--surface-2")
       grounds.size shouldBe 3
-      listOf("--ink", "--ink-2", "--ink-3", "--ok", "--warn", "--crit").forEach { token ->
+      ["--ink", "--ink-2", "--ink-3", "--ok", "--warn", "--crit"].forEach { token ->
         val inks = tokenValues(token)
         inks.size shouldBe grounds.size
         inks.zip(grounds).forEach { (ink, ground) ->
@@ -127,9 +127,9 @@ class DashboardThemeTest : StringSpec() {
     "the theme button should be one button, named Theme until the page's script names the theme in force" {
       createHTML(prettyPrint = false).div { themeButton() }.apply {
         Regex("<button[^>]*>").findAll(this).map { it.value }.toList() shouldBe
-          listOf(
+          [
             """<button type="button" class="theme" id="${DashboardPage.THEME_BUTTON_ID}" aria-label="Theme">""",
-          )
+          ]
         this shouldNotContain "aria-pressed"
         this shouldNotContain "title="
         this shouldNotContain "role=\"group\""
@@ -222,13 +222,13 @@ private fun contrast(
   first: String,
   second: String,
 ): Double {
-  val (lighter, darker) = listOf(luminance(first), luminance(second)).sortedDescending()
+  val (lighter, darker) = [luminance(first), luminance(second)].sortedDescending()
   return (lighter + 0.05) / (darker + 0.05)
 }
 
 private fun luminance(hex: String): Double {
   val (red, green, blue) =
-    listOf(1, 3, 5)
+    [1, 3, 5]
       .map { hex.substring(it, it + 2).toInt(16) / 255.0 }
       .map { if (it <= 0.03928) it / 12.92 else ((it + 0.055) / 1.055).pow(2.4) }
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue

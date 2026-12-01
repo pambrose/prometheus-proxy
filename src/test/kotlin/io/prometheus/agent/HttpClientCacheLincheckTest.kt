@@ -176,7 +176,7 @@ class HttpClientCacheOps {
 
   companion object {
     private val IDLE_LIMIT = 1.minutes
-    private val KEYS = listOf(ClientKey(null, null), ClientKey("user-a", "pass-a"), ClientKey("user-b", "pass-b"))
+    private val KEYS = [ClientKey(null, null), ClientKey("user-a", "pass-a"), ClientKey("user-b", "pass-b")]
   }
 }
 

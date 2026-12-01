@@ -75,7 +75,7 @@ class NetworkDemoTest : StringSpec() {
         withClue(output) { exitCode shouldBe 0 }
         output shouldContain "interrupted\nmissing\n"
         output shouldContain "create --listen 0.0.0.0:50053 --upstream proxy:50051 branch-to-proxy\n"
-        val links = listOf("branch-to-proxy", "branch-to-standby", "hq-to-proxy", "hq-to-standby")
+        val links = ["branch-to-proxy", "branch-to-standby", "hq-to-proxy", "hq-to-standby"]
         output shouldContain links.joinToString("", prefix = "links:\n", postfix = "toxics:\n") { "$it\tenabled\n" }
         output shouldNotContain "type="
       }
@@ -139,7 +139,7 @@ class NetworkDemoTest : StringSpec() {
         .redirectErrorStream(true)
         .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
         .apply {
-          environment().keys.removeAll(listOf("MAKEFLAGS", "MAKELEVEL", "MFLAGS"))
+          environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
           environment()["DEMO_SH"] = File(DEMO_SH).absolutePath
         }.start()
     val output = process.inputStream.bufferedReader().use { it.readText() }

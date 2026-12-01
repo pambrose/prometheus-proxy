@@ -53,7 +53,7 @@ internal object RuntimeLibraries {
 
   // The libraries the agent checks, with the versions this JVM has
   internal fun installed(): List<Library> =
-    listOf(
+    [
       Library(
         name = "kotlinx-coroutines",
         minimum = MIN_COROUTINES,
@@ -68,7 +68,7 @@ internal object RuntimeLibraries {
         springBootReleases = "4.0 and 4.1.0",
         version = pomVersion(PrometheusRegistry::class.java, "io.prometheus", "prometheus-metrics-model"),
       ),
-    )
+    ]
 
   /** Throws [IllegalStateException], naming each library [libraries] has below the version the agent needs. */
   fun requireSupported(libraries: List<Library> = installed()) {

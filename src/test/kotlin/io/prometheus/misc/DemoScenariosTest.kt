@@ -50,7 +50,7 @@ class DemoScenariosTest : StringSpec() {
         withClue(output) { exitCode shouldBe 0 }
         output shouldContain "Starting agent-rogue"
         dockerCalls.filter { " up " in it }.map { it.substringAfter("compose.yml ") } shouldContainExactly
-          listOf("--profile rogue up --detach --no-deps agent-rogue")
+          ["--profile rogue up --detach --no-deps agent-rogue"]
         output shouldContain "discovery asked 3 times"
       }
       runDemo("basics", "$TOUR_STUBS; cmd_tour 8", curl = ROGUE_THIRD_TIME).apply {
@@ -88,7 +88,7 @@ class DemoScenariosTest : StringSpec() {
         exitCode shouldBe 1
         output shouldContain "the demo isn't running; start it with 'make up' in demos/ktor"
       }
-      listOf("peek", "settings", "proxy-stop").forEach { command ->
+      ["peek", "settings", "proxy-stop"].forEach { command ->
         withClue(command) {
           runDemo("spring-boot", "main $command").apply {
             exitCode shouldBe 1
@@ -127,11 +127,11 @@ class DemoScenariosTest : StringSpec() {
 
     // Compose's numbers can have gaps: with ovens 3, 4, and 6, scale 1 keeps oven 3.
     "the plain Kotlin demo's scale-in should keep the first ovens by number" {
-      listOf(1 to "stop --time 30 ddd eee", 2 to "stop --time 30 eee").forEach { (count, stop) ->
+      [1 to "stop --time 30 ddd eee", 2 to "stop --time 30 eee"].forEach { (count, stop) ->
         withClue(count) {
           runDemo("plain-kotlin", "$SCALE_STUBS; scale_down $count", docker = OVEN_LOG).apply {
             withClue(output) { exitCode shouldBe 0 }
-            dockerCalls.filter { it.startsWith("stop ") } shouldContainExactly listOf(stop)
+            dockerCalls.filter { it.startsWith("stop ") } shouldContainExactly [stop]
           }
         }
       }
@@ -195,7 +195,7 @@ class DemoScenariosTest : StringSpec() {
           .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
           .apply {
             val env = environment()
-            env.keys.removeAll(listOf("MAKEFLAGS", "MAKELEVEL", "MFLAGS"))
+            env.keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
             env["PATH"] = bin.path + File.pathSeparator + env["PATH"].orEmpty()
             env["MAKE"] = "make"
             env["DEMO_SH"] = File(DEMOS_DIR, "$demo/demo.sh").path

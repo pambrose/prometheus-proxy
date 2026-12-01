@@ -246,7 +246,7 @@ internal class ActivityLog(
     agentId = agent?.agentId.orEmpty(),
     agentName = truncate(agent?.agentName.orEmpty(), MAX_FIELD_CHARS),
     identity = truncate(identity, MAX_FIELD_CHARS),
-    paths = if (path.isEmpty()) emptyList() else listOf(truncate(path, MAX_FIELD_CHARS)),
+    paths = if (path.isEmpty()) emptyList() else [truncate(path, MAX_FIELD_CHARS)],
     detail = truncate(detail, MAX_DETAIL_CHARS),
     group = truncate(group, MAX_FIELD_CHARS),
   )

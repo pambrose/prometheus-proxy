@@ -161,7 +161,7 @@ class EmbeddedAgentConfigTest : StringSpec() {
       config.toConfig() shouldBe
         embeddedAgent { proxy("proxy-a.example.com:50443", "proxy-b.example.com") }.toConfig()
       val endpoints = embeddedAgent { proxy("a:1", "b:2") }.toConfig().getStringList("agent.proxy.endpoints")
-      endpoints shouldBe listOf("a:1", "b:2")
+      endpoints shouldBe ["a:1", "b:2"]
     }
 
     "a property set to null takes its setting out" {
@@ -245,7 +245,7 @@ class EmbeddedAgentConfigTest : StringSpec() {
           scrapeSelf(path = "/b", port = 9001, metricsPath = "stats")
         }.pathConfigs().map { it.path to it.url }
 
-      urls shouldBe listOf("a" to "http://127.0.0.1:9000/actuator/prometheus", "b" to "http://127.0.0.1:9001/stats")
+      urls shouldBe ["a" to "http://127.0.0.1:9000/actuator/prometheus", "b" to "http://127.0.0.1:9001/stats"]
     }
 
     // An app reads its settings from env vars, which give an empty string when unset.
@@ -266,7 +266,7 @@ class EmbeddedAgentConfigTest : StringSpec() {
 
     // Read as the agent reads it: a Compose service name such as my_sidecar isn't a host java.net.URI accepts.
     "path refuses separate credentials for a URL that already has its own" {
-      listOf("http://u:p@sidecar:9100/metrics", "http://u:p@my_sidecar:9100/metrics").forEach { url ->
+      ["http://u:p@sidecar:9100/metrics", "http://u:p@my_sidecar:9100/metrics"].forEach { url ->
         val e = shouldThrow<ConfigLoadException> { embeddedAgent { path("x", url, "user", "password") } }
         e.message shouldContain "already has credentials"
       }
@@ -311,7 +311,7 @@ class EmbeddedAgentConfigTest : StringSpec() {
           source("b", mapOf("job" to "b"), source)
         }.agentOptions().metricsSources
 
-      sources.map { it.path to it.labels } shouldBe listOf("a" to "{}", "b" to """{"job":"b"}""")
+      sources.map { it.path to it.labels } shouldBe ["a" to "{}", "b" to """{"job":"b"}"""]
       sources.forEach { it.metricsSource shouldBeSameInstanceAs source }
     }
 
@@ -397,7 +397,7 @@ class EmbeddedAgentConfigTest : StringSpec() {
       shown shouldContain "agentToken=(set)"
       shown shouldContain "privateKeyPem=(set)"
       shown shouldContain "url=http://***@127.0.0.1:8080/metrics"
-      listOf(TOKEN, "user", "p%40ss", read(CLIENT_KEY).lines()[1]).forEach { shown shouldNotContain it }
+      [TOKEN, "user", "p%40ss", read(CLIENT_KEY).lines()[1]].forEach { shown shouldNotContain it }
     }
 
     // It's read from the built tree, so what setting() overrides shows too, and a secret set that way stays out.
@@ -413,7 +413,7 @@ class EmbeddedAgentConfigTest : StringSpec() {
       shown shouldContain "name=from-a-setting"
       shown shouldContain "agentToken=(set)"
       shown shouldContain "trustStorePassword=(set)"
-      listOf("from-the-builder", TOKEN, PASSWORD).forEach { shown shouldNotContain it }
+      ["from-the-builder", TOKEN, PASSWORD].forEach { shown shouldNotContain it }
     }
 
     // Spring Boot lowercases a map key read from an environment variable, as the starter's settings.* gives them: a
@@ -429,7 +429,7 @@ class EmbeddedAgentConfigTest : StringSpec() {
       shown shouldContain "agenttoken=(set)"
       shown shouldContain "privatekeypem=(set)"
       shown shouldContain "PASSWORD=(set)"
-      listOf(TOKEN, PEM, PASSWORD).forEach { shown shouldNotContain it }
+      [TOKEN, PEM, PASSWORD].forEach { shown shouldNotContain it }
     }
 
     "fromEnvironment sets the proxy, the token, and the certificate from the PROMETHEUS_ variables" {
@@ -580,7 +580,7 @@ class EmbeddedAgentConfigTest : StringSpec() {
           )
         standalone.startSync()
         try {
-          jvmFamilies() shouldContainAll listOf("process_cpu_seconds", "jvm_threads_current")
+          jvmFamilies() shouldContainAll ["process_cpu_seconds", "jvm_threads_current"]
         } finally {
           standalone.stopSync()
         }
@@ -597,8 +597,8 @@ class EmbeddedAgentConfigTest : StringSpec() {
           source(path = "jobs_metrics", labels = mapOf("team" to "batch"), registry = registry)
         }.agentOptions().metricsSources
 
-      sources.map { it.path } shouldBe listOf("app_metrics", "jobs_metrics")
-      sources.map { it.labels } shouldBe listOf("{}", """{"team":"batch"}""")
+      sources.map { it.path } shouldBe ["app_metrics", "jobs_metrics"]
+      sources.map { it.labels } shouldBe ["{}", """{"team":"batch"}"""]
       sources.forEach { it.metricsSource.shouldBeInstanceOf<RegistryMetricsSource>() }
     }
 

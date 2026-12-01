@@ -69,7 +69,7 @@ class DocsExamplesTest : StringSpec() {
     "examples/agent.conf should set the proxy and the endpoint the Quick Start's agent config sets" {
       val quickStart = ConfigFactory.parseString(snippetSection(GETTING_STARTED_SNIPPETS, "quick-start-agent"))
       val starter = ConfigFactory.parseFile(File("$EXAMPLES_DIR/agent.conf"))
-      listOf("agent.proxy.hostname", "agent.pathConfigs").forEach { key ->
+      ["agent.proxy.hostname", "agent.pathConfigs"].forEach { key ->
         starter.getValue(key).unwrapped() shouldBe quickStart.getValue(key).unwrapped()
       }
     }
@@ -99,7 +99,7 @@ class DocsExamplesTest : StringSpec() {
     // no token, every path's metrics, and the admin endpoints (November 23 review, #27). The cloud-proxy example, which
     // publishes the agents' port on purpose, with a token and TLS, is the Cloud Platforms page's, and isn't read.
     "every port a compose file or a compose snippet in the docs publishes should be on 127.0.0.1" {
-      composePorts.map { (path, _) -> path } shouldContainAll listOf(QUICK_START_COMPOSE, DOCKER_SNIPPETS)
+      composePorts.map { (path, _) -> path } shouldContainAll [QUICK_START_COMPOSE, DOCKER_SNIPPETS]
 
       composePorts
         .filterNot { (_, entry) -> entry.startsWith(LOOPBACK) }
@@ -138,10 +138,10 @@ class DocsExamplesTest : StringSpec() {
     if (ConfigFactory.parseFile(file).root().containsKey(DISCOVERY_PATHS_KEY))
       FileDiscoverySource(file.path).read().map { it.name to it.labels }
     else
-      listOf(
+      [
         agentOptions(["--config", file.path], false).configVals,
         proxyOptions(["--config", file.path]).configVals,
-      ).flatMap { configVals -> configVals.agent.pathConfigs.map { it.name to it.labels } }
+      ].flatMap { configVals -> configVals.agent.pathConfigs.map { it.name to it.labels } }
 
   // Each docker run command in [file], with its \ continuations joined.
   private fun runCommands(file: File): List<String> =
@@ -167,7 +167,7 @@ class DocsExamplesTest : StringSpec() {
 
   private fun docFiles(): List<File> =
     buildList {
-      addAll(listOf(File(README), File(LLMS_TXT)))
+      addAll([File(README), File(LLMS_TXT)])
       addAll(File(WEBSITE_DOCS_DIR).walkTopDown().filter { it.isFile && it.extension == "md" }.sortedBy { it.path })
       addAll(File(WEBSITE_SNIPPETS_DIR).listFiles { file -> file.extension == "txt" }.orEmpty().sortedBy { it.name })
     }
@@ -235,10 +235,10 @@ class DocsExamplesTest : StringSpec() {
 
   companion object {
     private const val EXAMPLES_DIR = "examples"
-    private val PROXY_METRICS_CONFIGS = listOf("$EXAMPLES_DIR/simple.conf", "$EXAMPLES_DIR/prom-agent.conf")
-    private val DOCKER_SCRIPTS = listOf("bin/docker-agent.sh", "bin/docker-proxy.sh")
+    private val PROXY_METRICS_CONFIGS = ["$EXAMPLES_DIR/simple.conf", "$EXAMPLES_DIR/prom-agent.conf"]
+    private val DOCKER_SCRIPTS = ["bin/docker-agent.sh", "bin/docker-proxy.sh"]
     private val HOST_ONLY_PORTS =
-      listOf(PROXY_METRICS_PORT, PROXY_ADMIN_PORT, AGENT_METRICS_PORT, AGENT_ADMIN_PORT)
+      [PROXY_METRICS_PORT, PROXY_ADMIN_PORT, AGENT_METRICS_PORT, AGENT_ADMIN_PORT]
     private const val DISCOVERY_PATHS_KEY = "paths"
     private const val README = "README.md"
     private const val LLMS_TXT = "llms.txt"

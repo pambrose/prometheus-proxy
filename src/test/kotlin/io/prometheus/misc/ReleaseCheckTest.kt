@@ -171,7 +171,7 @@ class ReleaseCheckTest : StringSpec() {
     // A value it can't read once passed unchecked.
     "the demos check should refuse a demo whose NEEDS_RELEASE_AFTER it can't read" {
       val scripts = demoScripts().map { it.path }
-      listOf("readonly NEEDS_RELEASE_AFTER=4.6.0", "NEEDS_RELEASE_AFTER=next", "").forEach { assignment ->
+      ["readonly NEEDS_RELEASE_AFTER=4.6.0", "NEEDS_RELEASE_AFTER=next", ""].forEach { assignment ->
         withCopies(*scripts.toTypedArray()) { dir ->
           val edited = File(dir, scripts.first())
           edited.writeText(edited.readText().replace(NEEDS_RELEASE_AFTER, assignment))
@@ -223,8 +223,8 @@ class ReleaseCheckTest : StringSpec() {
     // cache: the charts' Chart.yaml files and the publishing-release skill, which release-check reads too.
     "every file the release checks read should be an input of unitTest, so an edit to one reruns them" {
       val inputs = checkedInputs
-      inputs.files shouldContainAll listOf(MAKEFILE, CHANGELOG)
-      inputs.trees shouldContainAll listOf("docs", "demos")
+      inputs.files shouldContainAll [MAKEFILE, CHANGELOG]
+      inputs.trees shouldContainAll ["docs", "demos"]
 
       val read =
         releaseVersionFiles + demoScripts().map { it.path } +
@@ -257,7 +257,7 @@ class ReleaseCheckTest : StringSpec() {
   // the README's New Features summary, which each release rewrites.
   private fun historyPatterns(version: String): List<Regex> {
     val v = Regex.escape(version)
-    return listOf(Regex("""Since $v\b"""), Regex("""\($v\)"""), Regex("""Version $v adds"""))
+    return [Regex("""Since $v\b"""), Regex("""\($v\)"""), Regex("""Version $v adds""")]
   }
 
   // The list of bumped files in the release doc at path: from the line that starts it to the paragraph that says
@@ -274,7 +274,7 @@ class ReleaseCheckTest : StringSpec() {
 
   // A path with a {a,b} group, as the skill writes several files in one, as each file.
   private fun expandBraces(path: String): List<String> {
-    val group = BRACES.find(path) ?: return listOf(path)
+    val group = BRACES.find(path) ?: return [path]
     val (prefix, alternatives, suffix) = group.destructured
     return alternatives.split(',').flatMap { expandBraces(prefix + it + suffix) }
   }
@@ -326,10 +326,10 @@ class ReleaseCheckTest : StringSpec() {
   ): MakeResult {
     val makefile = File(MAKEFILE).absolutePath
     val process =
-      ProcessBuilder(listOf("make", "-s", "--no-print-directory", "-f", makefile) + args)
+      ProcessBuilder(["make", "-s", "--no-print-directory", "-f", makefile] + args)
         .apply {
           dir?.let { directory(it) }
-          environment().keys.removeAll(listOf("MAKEFLAGS", "MAKELEVEL", "MFLAGS"))
+          environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
         }.start()
     val output = process.inputStream.bufferedReader().use { it.readText() }
     val errors = process.errorStream.bufferedReader().use { it.readText() }

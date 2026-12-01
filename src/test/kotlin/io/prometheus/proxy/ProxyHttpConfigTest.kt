@@ -283,7 +283,7 @@ class ProxyHttpConfigTest : StringSpec() {
           status shouldBe HttpStatusCode.NotFound
           bodyAsText() shouldBe "/x isn't registered"
         }
-        listOf("/empty", "/nonexistent").forEach { path ->
+        ["/empty", "/nonexistent"].forEach { path ->
           client.get("http://localhost:$port$path").apply {
             status shouldBe HttpStatusCode.NotFound
             bodyAsText() shouldBe "404 Not Found"

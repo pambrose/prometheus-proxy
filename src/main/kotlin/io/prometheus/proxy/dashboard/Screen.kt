@@ -88,9 +88,9 @@ internal data class Screen(
     private val NOT_ID = Regex("[^a-z0-9]+")
 
     // The ids the page keeps for itself, which neither a listed screen nor an agent's name can take.
-    private val RESERVED_IDS = setOf(PROXY_ID, ALL_ID)
+    private val RESERVED_IDS: Set<String> = [PROXY_ID, ALL_ID]
 
-    private val SCHEMES = setOf("http", "https")
+    private val SCHEMES: Set<String> = ["http", "https"]
 
     /** A screen's id: its [name] in lowercase, each run of other characters than letters and digits a dash, trimmed. */
     fun idOf(name: String): String = name.lowercase().replace(NOT_ID, "-").trim('-')

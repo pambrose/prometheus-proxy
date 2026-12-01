@@ -53,7 +53,7 @@ class JulToSlf4jTest : StringSpec() {
         val logged =
           captureLogs("io.grpc.netty.Test") { JulLogger.getLogger("io.grpc.netty.Test").warning("Transport failed") }
 
-        logged.map { it.level to it.formattedMessage } shouldBe listOf(Level.WARN to "Transport failed")
+        logged.map { it.level to it.formattedMessage } shouldBe [Level.WARN to "Transport failed"]
         JulLogger.getLogger("").handlers.filterIsInstance<ConsoleHandler>().shouldBeEmpty()
       }
     }

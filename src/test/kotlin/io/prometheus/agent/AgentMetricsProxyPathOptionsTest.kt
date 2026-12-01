@@ -90,7 +90,7 @@ class AgentMetricsProxyPathOptionsTest : StringSpec() {
           .map { it.formattedMessage }
 
       warnings("""agent.metrics.proxyPathLabels = "{\"job\": \"agent\"}"""") shouldBe
-        listOf("agent.metrics.proxyPathLabels is set without agent.metrics.proxyPath, so it does nothing")
+        ["agent.metrics.proxyPathLabels is set without agent.metrics.proxyPath, so it does nothing"]
       warnings("""agent.metrics.proxyPathLabels = "{ }"""") shouldBe emptyList()
       warnings(
         """

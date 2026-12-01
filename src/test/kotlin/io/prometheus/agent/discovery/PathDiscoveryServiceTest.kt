@@ -282,12 +282,12 @@ class PathDiscoveryServiceTest : StringSpec() {
         captureLogs<PathDiscoveryService>(Level.DEBUG) { repeat(3) { service.reconcileOnce() } }
           .filter { "reconcile failed" in it.formattedMessage }
 
-      events.map { it.level } shouldBe listOf(Level.WARN, Level.DEBUG, Level.DEBUG)
+      events.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
       events.first().throwableProxy.shouldNotBeNull()
     }
 
     "a different read failure should be warned about again" {
-      val failures = ArrayDeque(listOf("no such file", "no such file", "parse error at line 3"))
+      val failures = ArrayDeque(["no such file", "no such file", "parse error at line 3"])
       val service = PathDiscoveryService(mockk(relaxed = true), { throw IOException(failures.removeFirst()) }, 30)
 
       val warnings =
@@ -303,11 +303,11 @@ class PathDiscoveryServiceTest : StringSpec() {
     "reconciles failing with DEADLINE_EXCEEDED descriptions that differ only in the elapsed time should log one WARN" {
       val failures =
         ArrayDeque(
-          listOf(
+          [
             deadlineExceeded("29.999954000"),
             deadlineExceeded("29.999961000"),
             StatusException(Status.UNAVAILABLE.withDescription("io exception")),
-          ),
+          ],
         )
       val service = PathDiscoveryService(mockk(relaxed = true), { throw failures.removeFirst() }, 30)
 
@@ -316,7 +316,7 @@ class PathDiscoveryServiceTest : StringSpec() {
           .filter { "reconcile failed" in it.formattedMessage }
 
       // A change of status code is still a change.
-      events.map { it.level } shouldBe listOf(Level.WARN, Level.DEBUG, Level.WARN)
+      events.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.WARN]
       events[0].throwableProxy.shouldNotBeNull().message shouldContain "after 29.999954000s"
       events[1].formattedMessage shouldContain "after 29.999961000s"
     }

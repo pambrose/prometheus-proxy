@@ -173,7 +173,7 @@ internal object ScreensHtml {
     // The proxy's own dashboard first, always, at its base, with no start; the agents' last.
     val proxy = Screen(id = Screen.PROXY_ID, name = page.proxyName, url = page.routeBase.ifEmpty { "/" }, start = "")
     val agents = page.agents.map { agentScreen(it, page.routeBase) }
-    val all = listOf(proxy) + page.screens + agents
+    val all = [proxy] + page.screens + agents
     attributes["lang"] = "en"
     head {
       // The bar's script, then the page's own, with the one value it reads.
@@ -289,7 +289,7 @@ internal object ScreensHtml {
     div("layouts") {
       attributes["role"] = "group"
       attributes["aria-label"] = "Layout"
-      listOf("one" to "One", "split" to "Split", "all" to "All").forEach { (layout, label) ->
+      ["one" to "One", "split" to "Split", "all" to "All"].forEach { (layout, label) ->
         button(type = ButtonType.button) {
           attributes["data-layout"] = layout
           attributes["aria-pressed"] = "${layout == "one"}"

@@ -120,9 +120,9 @@ internal class AgentMetrics(
     const val RESULT_DROPPED = "dropped"
 
     // The values of a label each agent starts at zero, as PerLaunch takes them.
-    private fun each(values: List<String>) = values.map { listOf(it) }
+    private fun each(values: List<String>) = values.map { [it] }
 
-    private val LAUNCH_ONLY = listOf(emptyList<String>())
+    private val LAUNCH_ONLY = [emptyList<String>()]
 
     private val SCRAPE_REQUEST_COUNT =
       counter {
@@ -323,13 +323,13 @@ internal class AgentMetrics(
 
     // Each metric whose series carry launch_id first, and the series each agent starts at zero.
     private val PER_LAUNCH: List<PerLaunch> =
-      listOf(
+      [
         PerLaunch(SCRAPE_REQUEST_COUNT),
         PerLaunch(
           SCRAPE_RESULT_COUNT,
-          each(listOf(RESULT_NON_GZIPPED, RESULT_GZIPPED, RESULT_CHUNKED, RESULT_DROPPED)),
+          each([RESULT_NON_GZIPPED, RESULT_GZIPPED, RESULT_CHUNKED, RESULT_DROPPED]),
         ),
-        PerLaunch(CONNECT_COUNT, each(listOf(SUCCESS, FAILURE, REJECTED))),
+        PerLaunch(CONNECT_COUNT, each([SUCCESS, FAILURE, REJECTED])),
         PerLaunch(SCRAPE_REQUEST_LATENCY),
         PerLaunch(FILTER_LINES_DROPPED),
         PerLaunch(FILTER_BYTES_SAVED),
@@ -338,7 +338,7 @@ internal class AgentMetrics(
         PerLaunch(ENDPOINT_ADVANCE_COUNT, LAUNCH_ONLY),
         PerLaunch(HEARTBEAT_COUNT, each(HeartBeatResult.entries.map { it.metricLabel })),
         PerLaunch(PATH_REJECTION_COUNT, each(REJECTION_CAUSES)),
-        PerLaunch(DISCOVERY_RECONCILE_COUNT, each(listOf(SUCCESS, FAILURE))) { it.pathDiscoveryService != null },
+        PerLaunch(DISCOVERY_RECONCILE_COUNT, each([SUCCESS, FAILURE])) { it.pathDiscoveryService != null },
         PerLaunch(DISCOVERY_LAST_SUCCESS),
         PerLaunch(SCRAPE_RETRY_COUNT, LAUNCH_ONLY),
         PerLaunch(FILTER_FAIL_OPEN_COUNT),
@@ -346,7 +346,7 @@ internal class AgentMetrics(
         PerLaunch(DASHBOARD_LOGIN_COUNT, each(LOGIN_OUTCOMES)) { it.dashboardService != null },
         PerLaunch(START_TIME),
         PerLaunch(BUILD_INFO),
-      )
+      ]
 
     private val COLLECTORS: List<MetricWithFixedMetadata> =
       PER_LAUNCH.map { it.metric } +
@@ -360,7 +360,7 @@ internal class AgentMetrics(
     private val FAMILY_NAMES: Set<String> =
       COLLECTORS.flatMapTo(HashSet()) { collector ->
         collector.metricFamilyDescriptor
-          ?.let { listOf(it.prometheusName, it.metadata.expositionBasePrometheusName) }
+          ?.let { [it.prometheusName, it.metadata.expositionBasePrometheusName] }
           .orEmpty()
       }
 

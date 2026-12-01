@@ -181,7 +181,7 @@ class DashboardScriptTest : StringSpec() {
       }
       body("textSpan") shouldContain "span.textContent = text;"
       // The template's alone: nothing else in the script parses markup.
-      Regex("""\.innerHTML\s*=""").findAll(js).map { it.value }.toList() shouldBe listOf(".innerHTML =")
+      Regex("""\.innerHTML\s*=""").findAll(js).map { it.value }.toList() shouldBe [".innerHTML ="]
       body("onlyElementOf") shouldContain "parsed.innerHTML = body;"
     }
 
@@ -258,7 +258,7 @@ class DashboardScriptTest : StringSpec() {
     "the script should read the page's four values from its tag's config" {
       js shouldContain "var cfg = JSON.parse(document.currentScript.dataset.config);"
       Regex("""cfg\.(\w+)""").findAll(js).map { it.groupValues[1] }.toSet() shouldBe
-        setOf("subject", "layouts", "defaultLayout", "selectionSegment")
+        ["subject", "layouts", "defaultLayout", "selectionSegment"]
     }
 
     // Each dashboard's values, from its views: the one at the base is the default, and each other one is named by its
@@ -424,7 +424,7 @@ class DashboardScriptTest : StringSpec() {
       Regex("""\b\d{4}\b""")
         .findAll(ext.substringAfter("reconnectCodes: [").substringBefore("]"))
         .map { it.value.toInt() }
-        .toList() shouldBe listOf(1001, 1005, 1006, 1011, 1012, 1013, 1014)
+        .toList() shouldBe [1001, 1005, 1006, 1011, 1012, 1013, 1014]
       ext shouldContain "if (config.reconnect && config.reconnectCodes.includes(event.code) && element.isConnected) {"
       ext shouldContain "} else if (!connection.socket || connection.socket.readyState === WebSocket.CLOSED) {"
       ext.substringAfter("function cleanupConnection(element, connection) {").substringBefore("\n    }\n") shouldContain
@@ -550,7 +550,7 @@ class DashboardScriptTest : StringSpec() {
     "the page's scripts should load from its head, deferred, with none in its body" {
       DashboardLayout.entries.forEach { layout ->
         val page = renderFullPage(snapshot(), layout)
-        scriptTags(page).map { it.first.substringAfterLast('/') } shouldBe listOf("bar.js", "dashboard.js")
+        scriptTags(page).map { it.first.substringAfterLast('/') } shouldBe ["bar.js", "dashboard.js"]
         bodyScripts(page).shouldBeEmpty()
       }
       js shouldNotContain "UiInit"

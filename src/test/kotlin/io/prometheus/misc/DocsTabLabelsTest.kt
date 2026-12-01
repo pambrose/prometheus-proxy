@@ -74,7 +74,7 @@ class DocsTabLabelsTest : StringSpec() {
         """.trimIndent()
 
       tabSets("page.md", fixture.lines()).map { set -> set.map { it.label } } shouldBe
-        listOf(listOf("A", "B"), listOf("C"), listOf("D", "E"), listOf("F"))
+        [["A", "B"], ["C"], ["D", "E"], ["F"]]
     }
 
     "no tab label should be a variant of a label the docs use" {
@@ -118,17 +118,17 @@ class DocsTabLabelsTest : StringSpec() {
 
     // Where a setting can be given, in the order the pages give them, with an embedded agent's code among them on the
     // Agent Dashboard page. Not checked for order, since a set may lead with the one it recommends.
-    private val SETTING_SOURCES = listOf("Config file", "Command line", "Environment", "Embedded agent", "Helm")
+    private val SETTING_SOURCES = ["Config file", "Command line", "Environment", "Embedded agent", "Helm"]
 
     // How the Quick Start installs the proxy and the agent.
-    private val INSTALL_METHODS = listOf("JAR", "Homebrew", "Docker", "Helm")
+    private val INSTALL_METHODS = ["JAR", "Homebrew", "Docker", "Helm"]
 
-    private val BUILD_TOOLS = listOf("Gradle (Kotlin DSL)", "Maven")
-    private val LANGUAGES = listOf("Kotlin", "Java")
+    private val BUILD_TOOLS = ["Gradle (Kotlin DSL)", "Maven"]
+    private val LANGUAGES = ["Kotlin", "Java"]
 
     // A page's own sets: the component, the file, or the form each tab shows.
     private val PAGE_LABELS =
-      listOf(
+      [
         "Proxy",
         "Agent",
         "Scrape config",
@@ -138,12 +138,12 @@ class DocsTabLabelsTest : StringSpec() {
         "docker-compose.yml",
         "proxy.conf",
         "prometheus.yml",
-      )
+      ]
 
     private val LABELS = (SETTING_SOURCES + INSTALL_METHODS + BUILD_TOOLS + LANGUAGES + PAGE_LABELS).toSet()
 
     // The orders a set gives the labels of each list in, whichever of them it has.
-    private val ORDERED = listOf(BUILD_TOOLS, LANGUAGES)
+    private val ORDERED = [BUILD_TOOLS, LANGUAGES]
 
     // Labels the pages have used, or might, for one of the labels above. A label that differs from one of those only in
     // case or punctuation, such as Config File, is a variant too, without being listed here.
@@ -179,7 +179,7 @@ class DocsTabLabelsTest : StringSpec() {
       if (label in LABELS) {
         null
       } else {
-        listOf(label, label.substringBefore(" (")).firstNotNullOfOrNull { PREFERRED[it.normalized()] }
+        [label, label.substringBefore(" (")].firstNotNullOfOrNull { PREFERRED[it.normalized()] }
       }
 
     // The tab sets on a page, each its tabs in order. A non-blank line ends every set it isn't inside: those at a

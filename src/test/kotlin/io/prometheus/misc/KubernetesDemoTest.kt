@@ -55,7 +55,7 @@ class KubernetesDemoTest : StringSpec() {
       val script = "$SOURCED; cluster_exists pp-monitoring && echo found; cluster_exists pp || echo 'no prefix'"
       bash(script, mapOf("kind" to KIND), mapOf("KIND_CLUSTERS" to "pp-monitoring", "KIND_FLOOD" to "1")).apply {
         withClue(output) { exitCode shouldBe 0 }
-        output.lines().filter { it.isNotEmpty() } shouldBe listOf("found", "no prefix")
+        output.lines().filter { it.isNotEmpty() } shouldBe ["found", "no prefix"]
       }
     }
 
@@ -98,7 +98,7 @@ class KubernetesDemoTest : StringSpec() {
       bash(ENSURE_TLS).apply {
         withClue(output) { exitCode shouldBe 0 }
         output.lines().filter { it.isNotEmpty() } shouldBe
-          listOf(
+          [
             "keys -rw-------",
             "umask 0022",
             "kept",
@@ -108,7 +108,7 @@ class KubernetesDemoTest : StringSpec() {
             "certificate ending: proxy issued again",
             "CA ending: all issued again, 2 signed by it",
             "readable key: -rw-------",
-          )
+          ]
       }
     }
 
@@ -117,12 +117,12 @@ class KubernetesDemoTest : StringSpec() {
       bash("$SOURCED\nrefusal_lines <<'EOF'\n$AGENT_LOG\nEOF").apply {
         withClue(output) { exitCode shouldBe 0 }
         output.lines().filter { it.isNotEmpty() } shouldBe
-          listOf(
+          [
             "01:05:50.934 WARN  [AgentGrpcService.kt:572] - Cannot connect to proxy at 172.20.0.2:32510 using " +
               "TLS (no mutual auth) - StatusException: UNAVAILABLE: ssl exception",
             "  Caused by: io.netty.handler.ssl.ReferenceCountedOpenSslEngine\$OpenSslException: " +
               "error:1000045c:SSL routines:OPENSSL_internal:TLSV1_ALERT_CERTIFICATE_REQUIRED",
-          )
+          ]
       }
     }
 
@@ -160,7 +160,7 @@ class KubernetesDemoTest : StringSpec() {
       bash(script, mapOf("kubectl" to KUBECTL), env).apply {
         withClue(output) { exitCode shouldBe 0 }
         output.lines().filter { it.isNotEmpty() } shouldBe
-          listOf("targets-sync-script", "k8s/targets-sync.yaml", "restart deployment/targets-sync")
+          ["targets-sync-script", "k8s/targets-sync.yaml", "restart deployment/targets-sync"]
       }
     }
   }
@@ -189,7 +189,7 @@ class KubernetesDemoTest : StringSpec() {
           .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
           .apply {
             val environment = environment()
-            environment.keys.removeAll(listOf("MAKEFLAGS", "MAKELEVEL", "MFLAGS"))
+            environment.keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
             environment.keys.removeAll { it.startsWith("KUBERNETES_DEMO_") }
             environment["PATH"] = bin.path + File.pathSeparator + environment["PATH"].orEmpty()
             environment["MAKE"] = "false"

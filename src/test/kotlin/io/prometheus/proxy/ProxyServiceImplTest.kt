@@ -1091,12 +1091,12 @@ class ProxyServiceImplTest : StringSpec() {
 
     "registerAgent should grant the relay only to an agent that offers it, on a proxy with agent screens on" {
       // Agent screens on, the agent offering the relay, and whether it's granted.
-      listOf(Triple(true, true, true), Triple(true, false, false), Triple(false, true, false)).forEach {
+      [Triple(true, true, true), Triple(true, false, false), Triple(false, true, false)].forEach {
         val (on, offers, granted) = it
         val (proxy, context, registry) = proxyWithRelay(on = on)
         val response = ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId, relay = offers))
         response.dashboardRelay shouldBe granted
-        registry.tabs().map { tab -> tab.launch } shouldBe if (granted) listOf("launch-1") else emptyList()
+        registry.tabs().map { tab -> tab.launch } shouldBe if (granted) ["launch-1"] else emptyList()
       }
     }
 
@@ -1223,7 +1223,7 @@ class ProxyServiceImplTest : StringSpec() {
     // Without the filter, the first message naming the agent, a keepalive too, fixes it and brings the relay up; a
     // keepalive naming none fixes nothing.
     "writeDashboardUpdatesToProxy without a filter should bring the relay up at a keepalive naming the agent only" {
-      listOf(true, false).forEach { namesAgent ->
+      [true, false].forEach { namesAgent ->
         val (proxy, context, registry) = proxyWithRelay(transportFilterDisabled = true)
         ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
         registry.openRequests(context.agentId)
@@ -1473,7 +1473,7 @@ class ProxyServiceImplTest : StringSpec() {
       val (proxy, agentContext) = proxyWithRealPathManager()
       val service = ProxyServiceImpl(proxy)
 
-      listOf("", "   ").forEach { blank ->
+      ["", "   "].forEach { blank ->
         val response =
           service.unregisterPath(
             unregisterPathRequest {
@@ -1525,7 +1525,7 @@ class ProxyServiceImplTest : StringSpec() {
       every { proxy.agentContextManager.getAgentContext(any()) } returns null
       val service = ProxyServiceImpl(proxy)
       val calls: List<Pair<String, suspend () -> String>> =
-        listOf(
+        [
           "registerAgent" to { service.registerAgent(registerAgentRequest { agentId = longAgentId }).reason },
           "registerPath" to {
             service.registerPath(
@@ -1544,7 +1544,7 @@ class ProxyServiceImplTest : StringSpec() {
             ).reason
           },
           "sendHeartBeat" to { service.sendHeartBeat(heartBeatRequest { agentId = longAgentId }).reason },
-        )
+        ]
 
       calls.forEach { (rpc, call) ->
         var reason = ""
@@ -3356,7 +3356,7 @@ class ProxyServiceImplTest : StringSpec() {
         },
       )
 
-      open.await() shouldBe setOf(961L, 962L)
+      open.await() shouldBe [961L, 962L]
       // The refused transfer's scrape is failed at once, rather than left to time out.
       verify(exactly = 1) {
         scrapeRequestManager.failScrapeRequest(963L, any(), ProxyFailure.INVALID_RESPONSE, any())
@@ -3613,7 +3613,7 @@ class ProxyServiceImplTest : StringSpec() {
 
       contextManager.agentContextSize shouldBe 100
       refusals.size shouldBe 9_900
-      refusals.map { (it as? StatusException)?.status?.code }.toSet() shouldBe setOf(Status.Code.RESOURCE_EXHAUSTED)
+      refusals.map { (it as? StatusException)?.status?.code }.toSet() shouldBe [Status.Code.RESOURCE_EXHAUSTED]
     }
 
     "maxAgentsPerIdentity should limit each identity separately, and free a slot when an agent goes" {
@@ -3625,7 +3625,7 @@ class ProxyServiceImplTest : StringSpec() {
       suspend fun connectAs(identity: String) =
         asIdentity(identity) { runCatching { service.connectAgentWithTransportFilterDisabled(EMPTY_INSTANCE) } }
 
-      val teamA = listOf(connectAs("team-a"), connectAs("team-a"))
+      val teamA = [connectAs("team-a"), connectAs("team-a")]
       connectAs("team-a").isFailure.shouldBeTrue()
       // Another identity isn't held up by team-a's agents.
       connectAs("team-b").isSuccess.shouldBeTrue()
@@ -3806,7 +3806,7 @@ class ProxyServiceImplTest : StringSpec() {
       every { victim.isValid() } returnsMany [true, false]
       every { queued.scrapeRequest } returns victimRequest
       coEvery { victim.readScrapeRequest() } returns queued andThen null
-      every { proxy.agentContextManager.getAgentContext("7") } returnsMany listOf(null, victim)
+      every { proxy.agentContextManager.getAgentContext("7") } returnsMany [null, victim]
 
       val emitted: MutableList<ScrapeRequest> = []
       val failure =
@@ -4083,12 +4083,12 @@ class ProxyServiceImplTest : StringSpec() {
 
       // Another identity's header is refused, so the chunk and the summary after it mark nobody.
       val afterRefusedHeader =
-        asIdentity("team-b") { inactivityAfterEach(proxy, clock, agent, listOf(header, chunk, summary)) }
+        asIdentity("team-b") { inactivityAfterEach(proxy, clock, agent, [header, chunk, summary]) }
       // Nor do a chunk and a summary on a stream with no header before them, even from the agent's own identity.
-      val withNoHeader = asIdentity("team-a") { inactivityAfterEach(proxy, clock, agent, listOf(chunk, summary)) }
+      val withNoHeader = asIdentity("team-a") { inactivityAfterEach(proxy, clock, agent, [chunk, summary]) }
 
-      afterRefusedHeader shouldBe listOf(idle, idle * 2, idle * 3)
-      withNoHeader shouldBe listOf(idle * 4, idle * 5)
+      afterRefusedHeader shouldBe [idle, idle * 2, idle * 3]
+      withNoHeader shouldBe [idle * 4, idle * 5]
     }
 
     // The connection's context was removed, by an eviction say, while its streams were still delivering, and the
@@ -4161,7 +4161,7 @@ class ProxyServiceImplTest : StringSpec() {
       onConnection(agent.agentId) {
         ProxyServiceImpl(proxy).writeResponsesToProxy(
           flow {
-            listOf(scrape.scrapeId + 1, scrape.scrapeId).forEach { id ->
+            [scrape.scrapeId + 1, scrape.scrapeId].forEach { id ->
               clock += idle
               emit(resultFrom(agent.agentId, id))
               durations += agent.inactivityDuration to agent.lastRequestDuration
@@ -4171,7 +4171,7 @@ class ProxyServiceImplTest : StringSpec() {
       }
 
       // The late result marked the agent active and left its last request where it was; the tracked one moved both.
-      durations shouldBe listOf(Duration.ZERO to idle, Duration.ZERO to Duration.ZERO)
+      durations shouldBe [Duration.ZERO to idle, Duration.ZERO to Duration.ZERO]
     }
   }
 }

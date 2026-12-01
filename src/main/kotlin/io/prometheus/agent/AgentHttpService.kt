@@ -185,7 +185,7 @@ internal class AgentHttpService(
   // the path's filter, as it went to the proxy, and the lines the filter dropped. Its retries are tagged as each is
   // made (see newHttpClient), so a fetch that failed after them has them too.
   private fun Span.tagged(results: ScrapeResults) {
-    endedAs(listOf(results.scrapeCounterMsg), results.srStatusCode)
+    endedAs([results.scrapeCounterMsg], results.srStatusCode)
     tag("gzipped", results.srZipped.toString())
     tag("chunked", results.isChunked(agent.options.chunkContentSizeBytes).toString())
     tag("bytes.raw", results.rawSize.toString())

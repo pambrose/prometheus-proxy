@@ -482,7 +482,7 @@ class DashboardPushTest : StringSpec() {
     private val STARTUP_PATIENCE = 30.seconds
 
     // What /dashboard/session answers once the routes are in, without a login and with one.
-    private val SERVING = setOf(HttpStatusCode.NoContent, HttpStatusCode.Unauthorized)
+    private val SERVING: Set<HttpStatusCode> = [HttpStatusCode.NoContent, HttpStatusCode.Unauthorized]
 
     // Larger than a socket's send and receive buffers and Ktor's own together, which come to a few MB at most.
     private val BIG_FRAME by lazy { "x".repeat(16 * 1024 * 1024) }

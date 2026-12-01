@@ -88,7 +88,7 @@ class DashboardResponsesTest : StringSpec() {
   private class PlainSite : DashboardSite<String, Int> {
     override val changes: Flow<Any?> = emptyFlow()
 
-    override val outsidePages = setOf(OUTSIDE)
+    override val outsidePages: Set<String> = [OUTSIDE]
 
     override val home = OUTSIDE
 
@@ -226,7 +226,7 @@ class DashboardResponsesTest : StringSpec() {
     // Only the login page refused framing, so a page on another site could frame the rest, the dashboard's own
     // WebSocket and actions passing the Origin check, and steer a viewer's clicks to Scrape now or Log out.
     "every response should refuse framing, the refusals and error pages included" {
-      withServer(TestPorts.DASHBOARD_RESPONSES_FRAMING_PORT, allowedHosts = listOf("dash.internal")) {
+      withServer(TestPorts.DASHBOARD_RESPONSES_FRAMING_PORT, allowedHosts = ["dash.internal"]) {
         val responses =
           mapOf(
             "page" to get("/dashboard"),
@@ -269,8 +269,8 @@ class DashboardResponsesTest : StringSpec() {
 
         // Without a login the pages say nothing of caching, and the versioned assets keep their year, immutable.
         responses.getValue("page").headers[HttpHeaders.CacheControl] shouldBe null
-        listOf("asset", "script", "icon").forEach {
-          responses.getValue(it).headers.getAll(HttpHeaders.CacheControl) shouldBe listOf(YEAR_CACHED)
+        ["asset", "script", "icon"].forEach {
+          responses.getValue(it).headers.getAll(HttpHeaders.CacheControl) shouldBe [YEAR_CACHED]
         }
       }
     }
@@ -299,17 +299,17 @@ class DashboardResponsesTest : StringSpec() {
     "every versioned asset should be kept for good, and gzipped to a client that allows gzip alone" {
       withServer(TestPorts.DASHBOARD_RESPONSES_CACHING_PORT) {
         val assets =
-          listOf(
+          [
             Triple("$ASSET_DIR/htmx.min.js", resourceBytes(ASSETS.getValue("htmx.min.js")), JS_TYPE),
             Triple("$ASSET_DIR/hx-ws.min.js", resourceBytes(ASSETS.getValue("hx-ws.min.js")), JS_TYPE),
             Triple("$ICON_DIR/${ICON.fileName}", resourceBytes(ICON.resource), SVG_TYPE),
-          ) + DashboardAssets.FILES.map { Triple("${DashboardAssets.DIR}/$it", scriptBytes(it), SCRIPT_TYPE) }
+          ] + DashboardAssets.FILES.map { Triple("${DashboardAssets.DIR}/$it", scriptBytes(it), SCRIPT_TYPE) }
 
         assets.forEach { (path, bytes, type) -> client.shouldServeAsset("$base/dashboard/$path", bytes, type) }
 
         // A client that takes deflate alone, or refuses gzip, gets the bytes as they are, compressed by no one.
         val htmx = resourceBytes(ASSETS.getValue("htmx.min.js"))
-        listOf("deflate", "gzip;q=0, deflate", "identity").forEach { encoding ->
+        ["deflate", "gzip;q=0, deflate", "identity"].forEach { encoding ->
           get("/dashboard/$ASSET_DIR/htmx.min.js") { header(HttpHeaders.AcceptEncoding, encoding) }.apply {
             headers[HttpHeaders.ContentEncoding] shouldBe null
             headers[HttpHeaders.Vary] shouldBe HttpHeaders.AcceptEncoding
@@ -338,11 +338,11 @@ class DashboardResponsesTest : StringSpec() {
             "broken" to get("/dashboard/$BROKEN", signedIn),
           )
         val assets =
-          listOf(
+          [
             get("/dashboard/$ASSET_DIR/htmx.min.js", signedIn),
             get("/dashboard/${DashboardAssets.DIR}/bar.js", signedIn),
             get("/dashboard/$ICON_DIR/${ICON.fileName}", signedIn),
-          )
+          ]
 
         responses.mapValues { it.value.status.value } shouldBe
           mapOf(
@@ -359,7 +359,7 @@ class DashboardResponsesTest : StringSpec() {
 
         assets.forEach { asset ->
           asset.status shouldBe HttpStatusCode.OK
-          asset.headers.getAll(HttpHeaders.CacheControl) shouldBe listOf(YEAR_CACHED)
+          asset.headers.getAll(HttpHeaders.CacheControl) shouldBe [YEAR_CACHED]
           asset.refusesFraming() shouldBe true
         }
       }
@@ -466,27 +466,27 @@ class DashboardResponsesTest : StringSpec() {
         val signIn = signIn(next = "/dashboard")
         signIn.status shouldBe HttpStatusCode.SeeOther
         signIn.sessionCookies().map { it.attributes() } shouldBe
-          listOf(
-            listOf("Max-Age=${DashboardSessions.MAX_AGE_SECS}", "Path=/dashboard", "HttpOnly", "SameSite=Lax"),
-            listOf("Max-Age=${DashboardSessions.MAX_AGE_SECS}", "Path=$OUTSIDE", "HttpOnly", "SameSite=Lax"),
-          )
+          [
+            ["Max-Age=${DashboardSessions.MAX_AGE_SECS}", "Path=/dashboard", "HttpOnly", "SameSite=Lax"],
+            ["Max-Age=${DashboardSessions.MAX_AGE_SECS}", "Path=$OUTSIDE", "HttpOnly", "SameSite=Lax"],
+          ]
         signIn.sessionCookies().map { it.value() }.distinct().single().shouldNotBeEmpty()
 
         val signOut = post("/dashboard/logout")
         signOut.status shouldBe HttpStatusCode.SeeOther
         signOut.sessionCookies().map { it.value() to it.attributes() } shouldBe
-          listOf(
-            "" to listOf("Max-Age=0", "Path=/dashboard", "HttpOnly", "SameSite=Lax"),
-            "" to listOf("Max-Age=0", "Path=$OUTSIDE", "HttpOnly", "SameSite=Lax"),
-          )
+          [
+            "" to ["Max-Age=0", "Path=/dashboard", "HttpOnly", "SameSite=Lax"],
+            "" to ["Max-Age=0", "Path=$OUTSIDE", "HttpOnly", "SameSite=Lax"],
+          ]
       }
     }
 
     // The root covers every page outside the base, so one cookie is enough.
     "at a root mount, signing in and out should set the session cookie once, at the root" {
       withServer(TestPorts.DASHBOARD_RESPONSES_COOKIE_ROOT_PORT, login = true, path = "/") {
-        signIn(next = "/").sessionCookies().map { it.attributes()[1] } shouldBe listOf("Path=/")
-        post("/logout").sessionCookies().map { it.attributes()[1] } shouldBe listOf("Path=/")
+        signIn(next = "/").sessionCookies().map { it.attributes()[1] } shouldBe ["Path=/"]
+        post("/logout").sessionCookies().map { it.attributes()[1] } shouldBe ["Path=/"]
       }
     }
 
@@ -521,12 +521,12 @@ class DashboardResponsesTest : StringSpec() {
     // dashboard is up, as the login page does, so it needs no login; any other HEAD, and a GET of /session, still do.
     "a HEAD of the base path or /session should answer 204, before any login" {
       withServer(TestPorts.DASHBOARD_RESPONSES_HEAD_PORT) {
-        listOf(head("/dashboard"), head("/dashboard/session")).map { it.status } shouldBe
-          listOf(HttpStatusCode.NoContent, HttpStatusCode.NoContent)
+        [head("/dashboard"), head("/dashboard/session")].map { it.status } shouldBe
+          [HttpStatusCode.NoContent, HttpStatusCode.NoContent]
       }
       withServer(TestPorts.DASHBOARD_RESPONSES_HEAD_LOGIN_PORT, login = true) {
-        listOf(head("/dashboard"), head("/dashboard/session")).map { it.status } shouldBe
-          listOf(HttpStatusCode.NoContent, HttpStatusCode.NoContent)
+        [head("/dashboard"), head("/dashboard/session")].map { it.status } shouldBe
+          [HttpStatusCode.NoContent, HttpStatusCode.NoContent]
         head("/dashboard/$FRAGMENT").status shouldBe HttpStatusCode.Unauthorized
         get("/dashboard/session").status shouldBe HttpStatusCode.Unauthorized
       }
@@ -559,14 +559,14 @@ class DashboardResponsesTest : StringSpec() {
           header(HttpHeaders.Cookie, "${DashboardServer.cookieName(ROLE, port)}=$token")
         }
         val nexts =
-          listOf(
+          [
             "%2Foutside" to OUTSIDE,
             "%2Fdashboard%2F$FRAGMENT%3Fq%3Da" to "/dashboard/$FRAGMENT?q=a",
             "%2F%2Fevil.example" to "/dashboard",
             "https%3A%2F%2Fevil.example%2F" to "/dashboard",
             "%2Felsewhere" to "/dashboard",
             "%2Fdashboard%2Flogin" to "/dashboard",
-          )
+          ]
 
         val answers = nexts.map { (next, _) -> get("/dashboard/login?${LoginHtml.NEXT_FIELD}=$next", withSession) }
 
@@ -658,7 +658,7 @@ class DashboardResponsesTest : StringSpec() {
     }
 
     "a refused Host should be logged cut and escaped, and at INFO once a minute for each address" {
-      withServer(TestPorts.DASHBOARD_RESPONSES_HOST_LOG_PORT, allowedHosts = listOf("dash.internal")) {
+      withServer(TestPorts.DASHBOARD_RESPONSES_HOST_LOG_PORT, allowedHosts = ["dash.internal"]) {
         val request = "GET /dashboard HTTP/1.1\r\nHost: $HOSTILE_VALUE\r\nConnection: close\r\n\r\n"
 
         val logged =
@@ -682,7 +682,7 @@ class DashboardResponsesTest : StringSpec() {
     private const val SOCKET_TIMEOUT_MILLIS = 10_000
     private const val CSP = "Content-Security-Policy"
     private const val X_FRAME_OPTIONS = "X-Frame-Options"
-    private val NO_STORE = listOf("no-store")
+    private val NO_STORE = ["no-store"]
     private const val JS_TYPE = "application/javascript"
     private const val SVG_TYPE = "image/svg+xml"
 
@@ -696,7 +696,7 @@ class DashboardResponsesTest : StringSpec() {
     private val STARTUP_PATIENCE = 30.seconds
 
     // What /dashboard/session answers once the routes are in, without a login and with one.
-    private val SERVING = setOf(HttpStatusCode.NoContent, HttpStatusCode.Unauthorized)
+    private val SERVING: Set<HttpStatusCode> = [HttpStatusCode.NoContent, HttpStatusCode.Unauthorized]
 
     private val ESC = Char(27)
     private const val BACKSLASH = '\\'
@@ -706,12 +706,12 @@ class DashboardResponsesTest : StringSpec() {
 
     // Once each: a header added twice, as for a response answered twice, would be a sign of the rule applied twice.
     private fun HttpResponse.refusesFraming() =
-      headers.getAll(CSP).orEmpty().filter { it.contains("frame-ancestors") } == listOf("frame-ancestors 'none'") &&
-        headers.getAll(X_FRAME_OPTIONS) == listOf("DENY")
+      headers.getAll(CSP).orEmpty().filter { it.contains("frame-ancestors") } == ["frame-ancestors 'none'"] &&
+        headers.getAll(X_FRAME_OPTIONS) == ["DENY"]
 
     private fun HttpResponse.framedBySelfOnly() =
-      headers.getAll(CSP).orEmpty().filter { it.contains("frame-ancestors") } == listOf("frame-ancestors 'self'") &&
-        headers.getAll(X_FRAME_OPTIONS) == listOf("SAMEORIGIN")
+      headers.getAll(CSP).orEmpty().filter { it.contains("frame-ancestors") } == ["frame-ancestors 'self'"] &&
+        headers.getAll(X_FRAME_OPTIONS) == ["SAMEORIGIN"]
 
     private fun HttpResponse.allowsFraming() =
       headers.getAll(CSP).orEmpty().none { it.contains("frame-ancestors") } && headers[X_FRAME_OPTIONS] == null
@@ -732,7 +732,7 @@ class DashboardResponsesTest : StringSpec() {
     // Two refusals from one address: the first at INFO and the second at DEBUG, each with the escape written out and
     // the rest of the header cut.
     private fun List<ILoggingEvent>.shouldBeShownOnce() {
-      map { it.level } shouldBe listOf(Level.INFO, Level.DEBUG)
+      map { it.level } shouldBe [Level.INFO, Level.DEBUG]
       forEach {
         it.formattedMessage shouldNotContain ESC.toString()
         it.formattedMessage shouldContain "${BACKSLASH}u001b[2J"

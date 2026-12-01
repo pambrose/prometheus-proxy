@@ -94,9 +94,9 @@ class DashboardServerSecondPageTest : StringSpec() {
 
     override val home: String? = null
 
-    override val eventPaths = listOf("/dashboard/things/{name}/events")
+    override val eventPaths = ["/dashboard/things/{name}/events"]
 
-    override val quietPaths = setOf(QUIET_PATH)
+    override val quietPaths: Set<String> = [QUIET_PATH]
 
     private val collects = AtomicInt(0)
 
@@ -548,7 +548,7 @@ class DashboardServerSecondPageTest : StringSpec() {
     private val STARTUP_PATIENCE = 30.seconds
 
     // What /dashboard/session answers once the routes are in, without a login and with one.
-    private val SERVING = setOf(HttpStatusCode.NoContent, HttpStatusCode.Unauthorized)
+    private val SERVING: Set<HttpStatusCode> = [HttpStatusCode.NoContent, HttpStatusCode.Unauthorized]
 
     // The next frame's text, within PATIENCE.
     private suspend fun DefaultClientWebSocketSession.nextText(): String =

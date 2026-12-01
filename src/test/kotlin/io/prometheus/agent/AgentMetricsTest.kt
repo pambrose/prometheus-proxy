@@ -184,7 +184,7 @@ class AgentMetricsTest : StringSpec() {
 
       val buckets = metrics.scrapeRequestLatency.collect().dataPoints.single().classicBuckets
       buckets.map { it.upperBound } shouldBe
-        listOf(.005, .01, .025, .05, .1, .25, .5, 1.0, 2.5, 5.0, 10.0, 15.0, 30.0, 60.0, 90.0, Double.POSITIVE_INFINITY)
+        [.005, .01, .025, .05, .1, .25, .5, 1.0, 2.5, 5.0, 10.0, 15.0, 30.0, 60.0, 90.0, Double.POSITIVE_INFINITY]
     }
 
     // ==================== Label Differentiation Tests ====================
@@ -245,7 +245,7 @@ class AgentMetricsTest : StringSpec() {
 
       // Verify the backlog and cache size gauges are registered
       val names = PrometheusRegistry.defaultRegistry.scrape().map { it.metadata.name }
-      names shouldContainAll listOf("agent_scrape_backlog_size", "agent_client_cache_size")
+      names shouldContainAll ["agent_scrape_backlog_size", "agent_client_cache_size"]
     }
 
     // Built through MetricBuilders, which keeps histograms classic-only (see its KDoc for why).
@@ -299,7 +299,7 @@ class AgentMetricsTest : StringSpec() {
       opened(AgentMetrics(mockAgentForMetrics()))
 
       registeredMetricNames() shouldContainAll
-        listOf(
+        [
           "agent_disconnects",
           "agent_endpoint_advances",
           "agent_heartbeats",
@@ -315,7 +315,7 @@ class AgentMetricsTest : StringSpec() {
           "agent_proxy_endpoint_index",
           "agent_paths",
           "agent_dashboard_sessions",
-        )
+        ]
     }
 
     "agent_build_info should carry the agent's launch ID, name, and version, and go when its metrics close" {
@@ -325,13 +325,13 @@ class AgentMetricsTest : StringSpec() {
 
       fun info() = registeredSnapshot<GaugeSnapshot>("agent_build_info").dataPoints.map { it.labels }
 
-      info().map { it.get("launch_id") }.toSet() shouldBe setOf("test-launch-id", "staying-launch-id")
+      info().map { it.get("launch_id") }.toSet() shouldBe ["test-launch-id", "staying-launch-id"]
       info().forAll {
         it.get("agent_name") shouldBe "test-agent"
         it.get("version") shouldBe BuildConfig.APP_VERSION
       }
       leaving.close()
-      info().map { it.get("launch_id") } shouldBe listOf("staying-launch-id")
+      info().map { it.get("launch_id") } shouldBe ["staying-launch-id"]
     }
 
     // A series created by its first increment starts at 1, so increase() and rate() saw nothing of a single
@@ -352,7 +352,7 @@ class AgentMetricsTest : StringSpec() {
       values("agent_heartbeats", "outcome") shouldBe
         mapOf("success" to 0.0, "evicted" to 0.0, "transient_failure" to 0.0)
       values("agent_path_rejections", "cause").keys shouldBe MetricBuilders.REJECTION_CAUSES.toSet()
-      listOf("agent_disconnects", "agent_endpoint_advances", "agent_scrape_retries").forAll {
+      ["agent_disconnects", "agent_endpoint_advances", "agent_scrape_retries"].forAll {
         values(it) shouldBe mapOf("" to 0.0)
       }
       // Discovery's and the dashboard's only for an agent that has them.
@@ -369,8 +369,8 @@ class AgentMetricsTest : StringSpec() {
       every { agent.dashboardService } returns mockk(relaxed = true)
       opened(AgentMetrics(agent))
 
-      registeredCounts("agent_discovery_reconciles", "outcome").keys shouldBe setOf("success", "failure")
-      registeredCounts("agent_dashboard_logins", "outcome").keys shouldBe setOf("success", "failure", "blocked")
+      registeredCounts("agent_discovery_reconciles", "outcome").keys shouldBe ["success", "failure"]
+      registeredCounts("agent_dashboard_logins", "outcome").keys shouldBe ["success", "failure", "blocked"]
     }
 
     // AGENTS.md's rule for an agent metric: launch_id is its first label, and one that keeps series (any but a gauge
@@ -393,7 +393,7 @@ class AgentMetricsTest : StringSpec() {
       }
       collectors.filterIsInstance<StatefulMetric<*, *>>().forEach { metric ->
         val labelNames = declaredLabelNames(metric)
-        listOf(LEAVING, STAYING).forEach { launchId ->
+        [LEAVING, STAYING].forEach { launchId ->
           metric.labelValues(
             *labelNames.map { if (it == AgentMetrics.LAUNCH_ID) launchId else "a-$it" }.toTypedArray(),
           )
@@ -407,7 +407,7 @@ class AgentMetricsTest : StringSpec() {
             familyName(collector) to collector.collect().dataPoints.map { it.labels.get(AgentMetrics.LAUNCH_ID) }
           }.entries
 
-      launchIds().forAll { (_, launchIds) -> launchIds shouldContainAll listOf(LEAVING, STAYING) }
+      launchIds().forAll { (_, launchIds) -> launchIds shouldContainAll [LEAVING, STAYING] }
       leaving.close()
       launchIds().forAll { (_, launchIds) ->
         launchIds shouldContain STAYING
@@ -427,11 +427,11 @@ class AgentMetricsTest : StringSpec() {
       every { agent.isConnectedToProxy } returns true
       every { agent.grpcService.currentEndpointIndex } returns 2
       every { agent.pathManager.registeredPaths } returns
-        listOf(
+        [
           AgentPathManager.PathContext(1, "a", "http://a", "{}", PathSource.STATIC),
           AgentPathManager.PathContext(2, "b", "http://b", "{}", PathSource.DISCOVERED),
           AgentPathManager.PathContext(3, "c", "http://c", "{}", PathSource.DISCOVERED),
-        )
+        ]
       val dashboard = mockk<AgentDashboardService>(relaxed = true)
       every { dashboard.sessionsOpen } returns 4
       every { agent.dashboardService } returns dashboard

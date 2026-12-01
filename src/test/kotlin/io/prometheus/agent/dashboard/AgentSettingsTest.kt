@@ -182,7 +182,7 @@ class AgentSettingsTest : StringSpec() {
     "no token, password, PEM, or -D value should appear anywhere in the settings" {
       val text = AgentSettings.of(agent(configured, extraArgs = ["-Dagent.agentToken=tok-d-6"])).text()
 
-      listOf("tok-3n7", trustStore.second, "dash-pw-9", "tok-d-6", keyBase64).filter { it in text } shouldBe
+      ["tok-3n7", trustStore.second, "dash-pw-9", "tok-d-6", keyBase64].filter { it in text } shouldBe
         emptyList()
       TestCerts.read(TestCerts.CLIENT_KEY).lines().filter { it.length > 20 && it in text } shouldBe emptyList()
       text shouldContain "Overrides (-D): agent.agentToken"

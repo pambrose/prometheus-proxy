@@ -111,7 +111,7 @@ class ProxyWebDashboardTest : StringSpec() {
       startAgent(
         metricsEnabled = metricsPort != null,
         configArgs = ["--config", configFile],
-        args = ["--proxy", proxySpec] + metricsPort?.let { listOf("--metrics_port", "$it") }.orEmpty(),
+        args = ["--proxy", proxySpec] + metricsPort?.let { ["--metrics_port", "$it"] }.orEmpty(),
       ).also {
         agent = it
         // A cap, not a wait: this returns as soon as the agent connects, so the generous value is only
@@ -318,7 +318,7 @@ class ProxyWebDashboardTest : StringSpec() {
         restore shouldContain "<body"
 
         // Framing is allowed by default (proxy.dashboard.framingEnabled), so a page can embed either.
-        listOf(fullResponse, fragmentResponse).forEach {
+        [fullResponse, fragmentResponse].forEach {
           it.headers["Content-Security-Policy"].orEmpty() shouldNotContain "frame-ancestors"
           it.headers["X-Frame-Options"] shouldBe null
         }
@@ -530,7 +530,7 @@ class ProxyWebDashboardTest : StringSpec() {
         refused.exceptionOrNull()?.message.orEmpty() shouldContain "403"
 
         // The dashboard's own page, a configured origin, and a non-browser client that sends no Origin are let in.
-        listOf(base, ALLOWED_ORIGIN, null).forEach { origin ->
+        [base, ALLOWED_ORIGIN, null].forEach { origin ->
           client.webSocket(socketUrl, request = { origin?.also { header(HttpHeaders.Origin, it) } }) {
             nextText() shouldContain "hx-swap-oob"
           }
@@ -542,11 +542,11 @@ class ProxyWebDashboardTest : StringSpec() {
     // other spec runs without it.
     "with allowedHosts set, a request naming an unknown Host should be refused on every route" {
       withDashboard(HOST_HTTP_PORT, HOST_GRPC_PORT, HOST_DASHBOARD_PORT, configFile = HOSTS_CONFIG_FILE) {
-        val routes = listOf("/dashboard", "/dashboard/paths", "/dashboard/events", "/dashboard/$ASSET_DIR/htmx.min.js")
+        val routes = ["/dashboard", "/dashboard/paths", "/dashboard/events", "/dashboard/$ASSET_DIR/htmx.min.js"]
         routes.forEach { path ->
           statusWithHost(path, "evil.example.com:$HOST_DASHBOARD_PORT") shouldBe HttpStatusCode.Forbidden
         }
-        listOf(ALLOWED_HOST, "localhost:$HOST_DASHBOARD_PORT", "$LOOPBACK_HOST:$HOST_DASHBOARD_PORT").forEach { host ->
+        [ALLOWED_HOST, "localhost:$HOST_DASHBOARD_PORT", "$LOOPBACK_HOST:$HOST_DASHBOARD_PORT"].forEach { host ->
           statusWithHost("/dashboard", host) shouldBe HttpStatusCode.OK
         }
       }
@@ -714,7 +714,7 @@ class ProxyWebDashboardTest : StringSpec() {
 
           // The path's History as the proxy holds it, which the Paths view and the agent's Recent scrapes show.
           fun recorded() =
-            proxy.pathHistory.shouldNotBeNull().snapshot(setOf("ui_scrape_metrics")).scrapes["ui_scrape_metrics"]
+            proxy.pathHistory.shouldNotBeNull().snapshot(["ui_scrape_metrics"]).scrapes["ui_scrape_metrics"]
               .orEmpty()
               .size
 
@@ -831,7 +831,7 @@ class ProxyWebDashboardTest : StringSpec() {
         mockkObject(ProxySnapshot.Companion)
         try {
           repeat(PAGE_ROUNDS) {
-            listOf("$base/dashboard", "$base/dashboard/paths", "$base/dashboard/agents/1").forEach { url ->
+            ["$base/dashboard", "$base/dashboard/paths", "$base/dashboard/agents/1"].forEach { url ->
               client.get(url).status shouldBe HttpStatusCode.OK
             }
             client.get("$base/dashboard/agents/1") { header(HX_REQUEST_HEADER, "true") }.status shouldBe

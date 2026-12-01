@@ -59,7 +59,7 @@ class RelayDifferTest : StringSpec() {
   // The activity change for a feed of [next] after a full state whose feed was [e2, e1].
   private fun feedChange(next: List<AgentActivityEntry>) =
     RelayDiffer("a1")
-      .apply { full(snapshot(activity = listOf(e2, e1), changeCount = 2)) }
+      .apply { full(snapshot(activity = [e2, e1], changeCount = 2)) }
       .changes(snapshot(activity = next, changeCount = 3))
       .single()
       .change
@@ -112,8 +112,8 @@ class RelayDifferTest : StringSpec() {
       val differ = RelayDiffer("a1").apply { full(snapshot(paths = 3)) }
       val change = differ.changes(snapshot(paths = 3, changedPath = "p1", removed = "p2")).single().change
       change.hasHeader().shouldBeTrue()
-      change.pathsList.map { it.path } shouldContainExactly listOf("p1")
-      change.removedPathsList shouldContainExactly listOf("p2")
+      change.pathsList.map { it.path } shouldContainExactly ["p1"]
+      change.removedPathsList shouldContainExactly ["p2"]
       change.hasActivity().shouldBeFalse()
     }
 
@@ -131,7 +131,7 @@ class RelayDifferTest : StringSpec() {
         verify(exactly = 3) { RelayCodec.path(any()) }
 
         val changed = differ.changes(snapshot(paths = 3, changedPath = "p2")).single().change
-        changed.pathsList.map { it.path } shouldContainExactly listOf("p2")
+        changed.pathsList.map { it.path } shouldContainExactly ["p2"]
         verify(exactly = 4) { RelayCodec.path(any()) }
       } finally {
         unmockkObject(RelayCodec)
@@ -141,12 +141,12 @@ class RelayDifferTest : StringSpec() {
     // Its row carries the path cut, as every string, so what was sent is known by the path as cut, not whole.
     "a path longer than a row carries should be sent once, and again only when it changes" {
       val long = relayView("p".repeat(RelayCodec.MAX_FIELD_CHARS + 100))
-      val differ = RelayDiffer("a1").apply { full(snapshot().copy(paths = listOf(long))) }
-      val unchanged = differ.changes(snapshot().copy(paths = listOf(long))).single().change
+      val differ = RelayDiffer("a1").apply { full(snapshot().copy(paths = [long])) }
+      val unchanged = differ.changes(snapshot().copy(paths = [long])).single().change
       unchanged.pathsList.shouldBeEmpty()
       unchanged.removedPathsList.shouldBeEmpty()
       val moved = long.copy(url = "http://other/metrics")
-      differ.changes(snapshot().copy(paths = listOf(moved))).single().change.pathsCount shouldBe 1
+      differ.changes(snapshot().copy(paths = [moved])).single().change.pathsCount shouldBe 1
     }
 
     "changes should send what does not fit in the change as paths updates, the header in the change alone" {
@@ -161,29 +161,29 @@ class RelayDifferTest : StringSpec() {
     }
 
     "a feed that grew at its head should send only the new lines" {
-      feedChange(listOf(e3, e2, e1)).run {
-        headList.map { it.detail } shouldContainExactly listOf(e3.detail)
+      feedChange([e3, e2, e1]).run {
+        headList.map { it.detail } shouldContainExactly [e3.detail]
         tailFrom shouldBe 0
         changeCount shouldBe 3L
       }
     }
 
     "a refolded head line should be resent and the rest kept" {
-      feedChange(listOf(e2.copy(count = 2), e1)).run {
-        headList.map { it.count } shouldContainExactly listOf(2)
+      feedChange([e2.copy(count = 2), e1]).run {
+        headList.map { it.count } shouldContainExactly [2]
         tailFrom shouldBe 1
       }
     }
 
     "a feed that shares nothing with the last should be sent whole" {
-      feedChange(listOf(e3)).run {
-        headList.map { it.detail } shouldContainExactly listOf(e3.detail)
+      feedChange([e3]).run {
+        headList.map { it.detail } shouldContainExactly [e3.detail]
         tailFrom shouldBe -1
       }
     }
 
     "a feed whose rest is not the last one's tail should be sent whole" {
-      feedChange(listOf(e1, e3)).run {
+      feedChange([e1, e3]).run {
         headList.size shouldBe 2
         tailFrom shouldBe -1
       }
@@ -212,9 +212,9 @@ class RelayDifferTest : StringSpec() {
       val kept = full.first().start.activityCount
       (kept in 1..19).shouldBeTrue()
       full.first().start.getActivity(0).detail shouldBe feed[0].detail
-      val grown = listOf(bigEntry(21)) + feed
+      val grown = [bigEntry(21)] + feed
       differ.changes(snapshot(activity = grown, changeCount = 21)).single().change.activity.run {
-        headList.map { it.detail } shouldContainExactly listOf(bigEntry(21).detail)
+        headList.map { it.detail } shouldContainExactly [bigEntry(21).detail]
         tailFrom shouldBe 0
       }
       val flood = (1..30).map { bigEntry(100 + it) }
@@ -248,7 +248,7 @@ class RelayDifferTest : StringSpec() {
       updates.forAll { it.serializedSize shouldBeLessThanOrEqual limit }
       val arrived = updates.filter { it.hasChange() }.flatMap { it.change.pathsList } +
         updates.filter { it.hasPaths() }.flatMap { it.paths.pathsList }
-      arrived.map { it.path } shouldContainExactly listOf("p1")
+      arrived.map { it.path } shouldContainExactly ["p1"]
     }
 
     "a path row of 1,000 huge filter patterns and a header of 1,000 huge skipped entries should fit the default limit" {
@@ -267,20 +267,20 @@ class RelayDifferTest : StringSpec() {
           List(1_000) { huge },
           List(1_000) { huge },
         )
-      val big = snapshot().copy(paths = listOf(view), discovery = discovery)
+      val big = snapshot().copy(paths = [view], discovery = discovery)
       val differ = RelayDiffer("a1")
       val full = differ.full(big)
       full.forAll { it.serializedSize shouldBeLessThanOrEqual RelayCodec.MAX_MESSAGE_BYTES }
       full.first().start.header.hasDiscovery().shouldBeTrue()
       full.filter { it.hasPaths() }.sumOf { it.paths.pathsCount } shouldBe 1
-      val changes = differ.changes(big.copy(paths = listOf(view.copy(url = "http://other/metrics"))))
+      val changes = differ.changes(big.copy(paths = [view.copy(url = "http://other/metrics")]))
       changes.forAll { it.serializedSize shouldBeLessThanOrEqual RelayCodec.MAX_MESSAGE_BYTES }
     }
 
     "a start whose settings are too many should drop rows from the end" {
-      val settings = listOf(SettingsGroup("G", List(2_000) { Setting("name-$it", "v".repeat(100)) }))
+      val settings = [SettingsGroup("G", List(2_000) { Setting("name-$it", "v".repeat(100)) })]
       val differ = RelayDiffer("a1", maxMessageBytes = 8_192)
-      val full = differ.full(snapshot(activity = listOf(e1), changeCount = 1).copy(settings = settings))
+      val full = differ.full(snapshot(activity = [e1], changeCount = 1).copy(settings = settings))
       full.forAll { it.serializedSize shouldBeLessThanOrEqual 8_192 }
       val kept = full.first().start.getSettings(0).rowsCount
       (kept in 1..1_999).shouldBeTrue()

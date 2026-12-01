@@ -93,13 +93,13 @@ class TeardownTest : StringSpec() {
       val failure =
         runCatching {
           startOrRelease(
-            listOf(
+            [
               {
                 released += 1
                 error("release failed")
               },
               { released += 2 },
-            ),
+            ],
           ) { error("start failed") }
         }.exceptionOrNull()
 

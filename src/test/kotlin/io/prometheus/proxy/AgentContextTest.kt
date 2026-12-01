@@ -89,7 +89,7 @@ class AgentContextTest : StringSpec() {
       context.queuePathNotice(noticeOf("b", "taker-1")).shouldBeTrue()
       context.queuePathNotice(noticeOf("a", "")).shouldBeTrue()
 
-      context.awaitPathNotices() shouldBe listOf(noticeOf("a", ""), noticeOf("b", "taker-1"))
+      context.awaitPathNotices() shouldBe [noticeOf("a", ""), noticeOf("b", "taker-1")]
     }
 
     "awaitPathNotices should wait for a notice, and take each one once" {
@@ -98,9 +98,9 @@ class AgentContextTest : StringSpec() {
 
       context.queuePathNotice(noticeOf("a", "taker-1"))
 
-      waiting.await() shouldBe listOf(noticeOf("a", "taker-1"))
+      waiting.await() shouldBe [noticeOf("a", "taker-1")]
       context.queuePathNotice(noticeOf("b", "taker-1"))
-      context.awaitPathNotices() shouldBe listOf(noticeOf("b", "taker-1"))
+      context.awaitPathNotices() shouldBe [noticeOf("b", "taker-1")]
     }
 
     // The notices stream sends a keepalive when nothing comes, so it can tell a quiet wait from the context's end.
@@ -121,7 +121,7 @@ class AgentContextTest : StringSpec() {
 
       val notices = lateArrival(wait = { context.awaitPathNotices(it) }, arrive = { context.queuePathNotice(notice) })
 
-      notices shouldBe listOf(notice)
+      notices shouldBe [notice]
     }
 
     "forgetPathNotice should drop a path's unread notice" {
@@ -131,7 +131,7 @@ class AgentContextTest : StringSpec() {
 
       context.forgetPathNotice("a")
 
-      context.awaitPathNotices() shouldBe listOf(noticeOf("b", "taker-1"))
+      context.awaitPathNotices() shouldBe [noticeOf("b", "taker-1")]
     }
 
     "awaitPathNotices should return null once the context is invalidated, and queuePathNotice should refuse" {

@@ -144,7 +144,7 @@ class InProcessTransportFilterDisabledTest : StringSpec() {
             proxy.agentContextManager.agentContextEntries.map { it.key } shouldBe [second.agentId]
           }
         } finally {
-          listOf(first, second).filter { it.isRunning }.forEach { runCatching { it.stopSync(5.seconds) } }
+          [first, second].filter { it.isRunning }.forEach { runCatching { it.stopSync(5.seconds) } }
         }
       } finally {
         runCatching { proxy.stopSync(10.seconds) }

@@ -202,7 +202,7 @@ class ActivityHtmlTest : StringSpec() {
 
     // The header row and the guide iterate one list, so the guide lists a column exactly when the table shows it.
     "the column guide should explain every header, in the header's order, Identity only with agent auth on" {
-      listOf(false, true).forEach { authEnabled ->
+      [false, true].forEach { authEnabled ->
         val page = activityPage(authEnabled)
 
         guideNames(page) shouldBe headers(page)
@@ -265,7 +265,7 @@ class ActivityHtmlTest : StringSpec() {
       bare shouldContain """${DashboardPage.VIEW_ATTR}="7""""
       bare shouldNotContain ProxyDashboardHtml.ACTIVITY_ID
       bare shouldEndWith "</span>"
-      listOf(DashboardLayout.AGENT, DashboardLayout.PATH).forEach { layout ->
+      [DashboardLayout.AGENT, DashboardLayout.PATH].forEach { layout ->
         ProxyDashboardHtml.pushFragment(snap, null, "/dashboard", layout, changed = false) shouldBe
           ProxyDashboardHtml.pushFragment(snap, null, "/dashboard", layout)
       }

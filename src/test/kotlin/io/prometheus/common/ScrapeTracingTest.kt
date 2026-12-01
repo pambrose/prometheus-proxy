@@ -72,8 +72,8 @@ class ScrapeTracingTest : StringSpec() {
     val scrape = newTrace(SCRAPE_SPAN)
     val forward = newChild(scrape.context(), FORWARD_SPAN)
     val fetch = joined(contextOf(forward), FETCH_SPAN)
-    listOf(fetch, forward, scrape).forEach(Span::finish)
-    return listOf(scrape, forward, fetch)
+    [fetch, forward, scrape].forEach(Span::finish)
+    return [scrape, forward, fetch]
   }
 
   // A gRPC call to [method], as the sampler sees it.
@@ -212,7 +212,7 @@ class ScrapeTracingTest : StringSpec() {
     "a heartbeat whose metadata says sampled, or debug, should still not be traced" {
       val brave = Tracing.newBuilder().addSpanHandler(collectInto(finished)).build()
       ScrapeTracing(brave, 1.0).use { tracing ->
-        listOf(mapOf("b3" to "1"), mapOf("b3" to "d"), mapOf("x-b3-sampled" to "1"), mapOf("x-b3-flags" to "1"))
+        [mapOf("b3" to "1"), mapOf("b3" to "d"), mapOf("x-b3-sampled" to "1"), mapOf("x-b3-flags" to "1")]
           .forEach { headers ->
             val served =
               servedContext(brave, tracing, headers) { it.sendHeartBeat(HeartBeatRequest.getDefaultInstance()) }
@@ -228,7 +228,7 @@ class ScrapeTracingTest : StringSpec() {
       val traceId = "463ac35c9f6413ad"
       val callerTrace = mapOf("x-b3-traceid" to traceId, "x-b3-spanid" to "a2fb4a1d1a96d312")
 
-      listOf(0.0 to "1", 1.0 to "0").forEach { (sampleRate, callerSampled) ->
+      [0.0 to "1", 1.0 to "0"].forEach { (sampleRate, callerSampled) ->
         val brave = Tracing.newBuilder().addSpanHandler(collectInto(finished)).build()
         ScrapeTracing(brave, sampleRate).use { tracing ->
           val served =
@@ -264,8 +264,8 @@ class ScrapeTracingTest : StringSpec() {
 
     "a span should be tagged with its scrape's outcomes and status, and as an error unless every one succeeded" {
       scrapeTracing(1.0).use { tracing ->
-        tracing.newTrace(SCRAPE_SPAN).endedAs(listOf("success", "success"), 200).finish()
-        tracing.newTrace(SCRAPE_SPAN).endedAs(listOf("success", "timed_out", "timed_out")).finish()
+        tracing.newTrace(SCRAPE_SPAN).endedAs(["success", "success"], 200).finish()
+        tracing.newTrace(SCRAPE_SPAN).endedAs(["success", "timed_out", "timed_out"]).finish()
 
         val (succeeded, failed) = finished
         succeeded.tags() shouldBe mapOf("outcome" to "success", "http.status_code" to "200")

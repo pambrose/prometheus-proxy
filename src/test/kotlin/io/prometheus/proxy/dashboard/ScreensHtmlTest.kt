@@ -512,16 +512,16 @@ class ScreensHtmlTest : StringSpec() {
     // its tag, both in the head, deferred, as the dashboards' are. Only the head's theme script stays inline, which
     // runs before the page draws.
     "the page should load bar.js, then screens.js with its config, at a base path and at the root" {
-      listOf("/dashboard", "").forEach { routeBase ->
+      ["/dashboard", ""].forEach { routeBase ->
         val html = page(routeBase = routeBase)
         scriptTags(html) shouldBe
-          listOf(
+          [
             "$routeBase/assets/app/${DashboardAssets.VERSION}/bar.js" to null,
             "$routeBase/assets/app/${DashboardAssets.VERSION}/screens.js" to ScreensScript.config(),
-          )
+          ]
         bodyScripts(html).shouldBeEmpty()
         Regex("""<script\b""").findAll(html).count() shouldBe 3
-        inlineScripts(html) shouldBe listOf(DashboardPage.THEME_SCRIPT)
+        inlineScripts(html) shouldBe [DashboardPage.THEME_SCRIPT]
       }
     }
 

@@ -93,7 +93,7 @@ class TestPortsTest : StringSpec() {
     // and used by no root test source, as a harness port is.
     "every port a subproject's test binds should be one TestPorts reserves for it" {
       val bound = subprojectPorts()
-      bound.keys.map { it.substringBefore('/') }.toSet() shouldContainAll listOf("ktor-plugin", "spring-boot-starter")
+      bound.keys.map { it.substringBefore('/') }.toSet() shouldContainAll ["ktor-plugin", "spring-boot-starter"]
 
       val ports = testPorts()
       val rootSources = rootTestSources().filterNot { it.name in PORTS_FILES }.map { it.readText() }.toList()
@@ -144,7 +144,7 @@ class TestPortsTest : StringSpec() {
         .orEmpty()
         .flatMap { demo ->
           val kindConfigs = File(demo, "kind").listFiles { file -> file.extension == "yaml" }.orEmpty()
-          listOf(File(demo, COMPOSE_FILE) to COMPOSE_PORT, File(demo, "demo.sh") to SCRIPT_PORT) +
+          [File(demo, COMPOSE_FILE) to COMPOSE_PORT, File(demo, "demo.sh") to SCRIPT_PORT] +
             kindConfigs.map { it to KIND_HOST_PORT }
         }.filter { (file, _) -> file.isFile }
 
@@ -167,8 +167,8 @@ class TestPortsTest : StringSpec() {
 
     // TestPorts' first group: the product's defaults and the container suite's fixed ports, which a spec asserts or
     // uses inside a container but never binds on this machine.
-    private val NEVER_BOUND =
-      setOf(
+    private val NEVER_BOUND: Set<String> =
+      [
         "PROXY_HTTP_PORT",
         "PROXY_METRICS_PORT",
         "PROXY_ADMIN_PORT",
@@ -179,12 +179,12 @@ class TestPortsTest : StringSpec() {
         "AGENT_DASHBOARD_PORT",
         "PROMETHEUS_PORT",
         "NGINX_PORT",
-      )
+      ]
 
     private const val COMPOSE_FILE = "docker/compose.yml"
 
     // The files that name every TestPorts constant: its own, and this spec's
-    private val PORTS_FILES = setOf("TestPorts.kt", "TestPortsTest.kt")
+    private val PORTS_FILES: Set<String> = ["TestPorts.kt", "TestPortsTest.kt"]
 
     // A build's include of a subproject, in settings.gradle.kts
     private val INCLUDE = Regex("""^include\("([^"]+)"\)""", RegexOption.MULTILINE)

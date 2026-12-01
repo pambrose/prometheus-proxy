@@ -124,7 +124,7 @@ class AgentSnapshotTest : StringSpec() {
         mockk<AgentPathManager>(relaxed = true) {
           every { pathConfigs } returns emptyList()
           every { registeredPaths } returns emptyList()
-          every { takenOverContexts } returns listOf(context)
+          every { takenOverContexts } returns [context]
           every { filtersByPath } returns emptyMap()
           every { pathFailures } returns
             mapOf(
@@ -204,7 +204,7 @@ class AgentSnapshotTest : StringSpec() {
           """,
         )
       val recorded = agent.scrapeHistory.shouldNotBeNull()
-      listOf(200, 503).forEach { recorded.record("orders_metrics", scrape(it)) }
+      [200, 503].forEach { recorded.record("orders_metrics", scrape(it)) }
 
       AgentSnapshot.collect(agent).apply {
         pathHistorySize shouldBe 7

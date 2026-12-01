@@ -46,7 +46,7 @@ import io.prometheus.common.dashboard.activityPathsCell
  * shows, and it is a problem when an operator has to act on it ([AgentActivityKind.isProblem]).
  */
 internal fun RowFilter.matches(entry: AgentActivityEntry): Boolean =
-  matches(entry.kind.isProblem) { listOf(entry.kind.label, entry.detail) + entry.paths.map(::pathAsShown) }
+  matches(entry.kind.isProblem) { [entry.kind.label, entry.detail] + entry.paths.map(::pathAsShown) }
 
 /**
  * The agent dashboard's Activity view: what happened to the agent's connection, paths, discovery, and filters, newest
@@ -100,7 +100,7 @@ internal object AgentActivityHtml {
   // The table's columns, in order, for its header row and its column guide alike; activityRow renders a cell for each.
   // The proxy's page for a relayed agent renders the guide before the agent's state comes, which fills the table.
   val COLUMNS =
-    listOf(
+    [
       TableColumn(
         label = "Time",
         help = "When it happened, or a run of like events began, in your time zone; hover over it for the date.",
@@ -118,7 +118,7 @@ internal object AgentActivityHtml {
         label = "Detail",
         help = "What else to know, such as the endpoint, why a path was refused, or why a connect failed.",
       ),
-    )
+    ]
 
   private fun TBODY.activityRow(entry: AgentActivityEntry) {
     tr {

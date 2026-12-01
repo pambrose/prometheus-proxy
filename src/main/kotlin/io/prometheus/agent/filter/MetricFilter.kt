@@ -378,8 +378,8 @@ internal class MetricFilter private constructor(
     }
 
     // Suffixes a histogram, summary, or OpenMetrics counter family appends to its family name.
-    private val FAMILY_SUFFIXES =
-      setOf("_bucket", "_sum", "_count", "_created", "_total", "_gsum", "_gcount", "_info")
+    private val FAMILY_SUFFIXES: Set<String> =
+      ["_bucket", "_sum", "_count", "_created", "_total", "_gsum", "_gcount", "_info"]
 
     // Whether the metric name at text[start, nameEnd) is the exact family name, or the family plus one
     // of its recognized suffixes. Deliberately NOT a startsWith() test: that would fold

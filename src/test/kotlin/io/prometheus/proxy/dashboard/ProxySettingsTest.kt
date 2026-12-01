@@ -155,7 +155,7 @@ class ProxySettingsTest : StringSpec() {
     "no token, password, PEM, or -D value should appear anywhere in the settings" {
       val text = ProxySettings.of(proxy(configured, extraArgs = ["-Dproxy.agentToken=tok-d-5"])).text()
 
-      listOf("tok-shared-1", "tok-team-a-2", "tok-ops-3", "dash-pw-4", "tok-d-5", "rb-tok-5", keyBase64)
+      ["tok-shared-1", "tok-team-a-2", "tok-ops-3", "dash-pw-4", "tok-d-5", "rb-tok-5", keyBase64]
         .filter { it in text } shouldBe emptyList()
       TestCerts.read(TestCerts.SERVER_KEY).lines().filter { it.length > 20 && it in text } shouldBe emptyList()
       text.lines() shouldContainAll ["Overrides (-D): proxy.agentToken", "Private key: PEM, set"]

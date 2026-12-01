@@ -85,16 +85,15 @@ internal fun relayDiscovery() =
     30,
     ShownFailure("unreadable", relayAt),
     4,
-    listOf("bad" to "http://x/m"),
-    listOf("c1"),
-    listOf("d1"),
+    ["bad" to "http://x/m"],
+    ["c1"],
+    ["d1"],
   )
 
-internal fun relaySettings() =
-  listOf(SettingsGroup("Agent", listOf(Setting("name", "a1"), Setting("since", "", relayAt))))
+internal fun relaySettings() = [SettingsGroup("Agent", [Setting("name", "a1"), Setting("since", "", relayAt)])]
 
 internal fun relayActivity(n: Int) =
-  (n downTo 1).map { AgentActivityEntry(relayAt, AgentActivityKind.entries.first(), listOf("p$it"), detail = "e$it") }
+  (n downTo 1).map { AgentActivityEntry(relayAt, AgentActivityKind.entries.first(), ["p$it"], detail = "e$it") }
 
 internal fun relaySnapshot(
   paths: List<AgentPathView> = emptyList(),
@@ -111,7 +110,7 @@ internal fun relaySnapshot(
   3,
   ConnectionView(
     ConnectionState.CONNECTED,
-    listOf(EndpointView("proxy:50051", true, ShownFailure("down", relayAt))),
+    [EndpointView("proxy:50051", true, ShownFailure("down", relayAt))],
     relayAt,
     2,
     "TLS",
@@ -197,7 +196,7 @@ internal fun fullStateUpdates(
   rows: List<RelayPath>,
   rowsPerMessage: Int = 1,
 ): List<DashboardUpdate> =
-  listOf(dashboardUpdate { start = relayStart { this.header = header } }) +
+  [dashboardUpdate { start = relayStart { this.header = header } }] +
     rows.chunked(rowsPerMessage).map { batch -> dashboardUpdate { paths = relayPaths { paths.addAll(batch) } } } +
     dashboardUpdate { end = Empty.getDefaultInstance() }
 
@@ -213,7 +212,7 @@ internal fun retryingView(
 ) = relayView(path).copy(
   state = PathState.RETRYING,
   failure = RegistrationFailure(ShownFailure("busy", relayAt), false, true, retryAt),
-  filter = FilterView(listOf("a"), listOf("b"), 1, 2, "oops"),
+  filter = FilterView(["a"], ["b"], 1, 2, "oops"),
 )
 
 /** A clock that reads [at], which a test moves. */

@@ -94,7 +94,7 @@ class RelayCopyTest : StringSpec() {
       updates.dropLast(1).forAll { copy.apply(it).shouldBeTrue() }
       copy.snapshot.shouldBeNull()
       copy.apply(updates.last()).shouldBeTrue()
-      copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly listOf("a", "b", "c")
+      copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly ["a", "b", "c"]
     }
 
     "changes should replace, add, and remove paths, in a new snapshot" {
@@ -103,10 +103,10 @@ class RelayCopyTest : StringSpec() {
       copy.feed(differ.full(relaySnapshot(views("a", "b", "c"))))
       val before = copy.snapshot.shouldNotBeNull()
       copy.stateAt.shouldNotBeNull()
-      val next = listOf(relayView("a", url = "http://other/m"), relayView("c"), relayView("d"))
+      val next = [relayView("a", url = "http://other/m"), relayView("c"), relayView("d")]
       copy.feed(differ.changes(relaySnapshot(next)))
       val held = copy.snapshot.shouldNotBeNull()
-      held.paths.map { it.path } shouldContainExactly listOf("a", "c", "d")
+      held.paths.map { it.path } shouldContainExactly ["a", "c", "d"]
       held.paths.first().url shouldBe "http://other/m"
       held shouldNotBeSameInstanceAs before
     }
@@ -116,16 +116,16 @@ class RelayCopyTest : StringSpec() {
       val copy = RelayCopy(relayCut(1_000), 100)
       copy.feed(differ.full(relaySnapshot(activity = relayActivity(2))))
       copy.feed(differ.changes(relaySnapshot(activity = relayActivity(3))))
-      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e3", "e2", "e1")
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["e3", "e2", "e1"]
     }
 
     "a change, paths, or an end before any start, or a start without a header, should be refused" {
-      listOf(
+      [
         dashboardUpdate { change = relayChange { } },
         dashboardUpdate { paths = relayPaths { } },
         dashboardUpdate { end = Empty.getDefaultInstance() },
         dashboardUpdate { start = relayStart { } },
-      ).forAll { RelayCopy(relayCut(100), 10).apply(it).shouldBeFalse() }
+      ].forAll { RelayCopy(relayCut(100), 10).apply(it).shouldBeFalse() }
     }
 
     "a change during an unfinished full state should be refused" {
@@ -159,14 +159,14 @@ class RelayCopyTest : StringSpec() {
       val copy = RelayCopy(relayCut(1_000), maxPaths = 100, maxBytes = relayBaseBytes() + rowBytes * 4 + rowBytes / 2)
       // Every update is taken: the stream never ends over the budget, which would have the agent send it all again.
       copy.feed(differ.full(relaySnapshot(rows)))
-      copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly listOf("p1", "p2", "p3", "p4")
+      copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly ["p1", "p2", "p3", "p4"]
       copy.truncated.shouldBeTrue()
       copy.bytes shouldBe relayBaseBytes() + rowBytes * 4
 
       // A path removed makes room for a row that changes, and the copy still shows part of the state.
       val moved = rows.drop(1).map { if (it.path == "p5") it.copy(url = "http://other/m") else it }
       copy.feed(differ.changes(relaySnapshot(moved)))
-      copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly listOf("p2", "p3", "p4", "p5")
+      copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly ["p2", "p3", "p4", "p5"]
       copy.truncated.shouldBeTrue()
     }
 
@@ -197,7 +197,7 @@ class RelayCopyTest : StringSpec() {
       val row = relayView("a", history = 80).copy(filter = FilterView(many, many, 0, 0))
       val copy = RelayCopy(relayCut(1_000), 10)
       // relaySnapshot's history size is 50.
-      copy.feed(RelayDiffer("a1").full(relaySnapshot(listOf(row))))
+      copy.feed(RelayDiffer("a1").full(relaySnapshot([row])))
       copy.snapshot.shouldNotBeNull().paths.single().apply {
         history.size shouldBe 50
         filter.shouldNotBeNull().allow shouldBe many.take(RelayLimits.FILTER_PATTERNS)
@@ -206,7 +206,7 @@ class RelayCopyTest : StringSpec() {
 
       // A history size past 100 is held as 100, as many as a row keeps.
       val big = RelayCopy(relayCut(1_000), 10)
-      big.feed(RelayDiffer("a1").full(relaySnapshot(listOf(relayView("a", history = 150))).copy(pathHistorySize = 500)))
+      big.feed(RelayDiffer("a1").full(relaySnapshot([relayView("a", history = 150)]).copy(pathHistorySize = 500)))
       big.snapshot.shouldNotBeNull().apply {
         pathHistorySize shouldBe RelayLimits.HISTORY
         paths.single().history.size shouldBe RelayLimits.HISTORY
@@ -218,13 +218,13 @@ class RelayCopyTest : StringSpec() {
       val path = "p".repeat(longest)
       val url = "http://host/" + "u".repeat(longest - 12)
       val labels = """{"k":"${"v".repeat(longest - 8)}"}"""
-      listOf(url, labels).forAll { it.length shouldBe longest }
+      [url, labels].forAll { it.length shouldBe longest }
       val copy = RelayCopy(relayCut(0), maxPaths = 0)
       val rows = views("a", "b", "c") + relayView(path, url).copy(name = "n".repeat(longest), labels = labels)
       copy.feed(RelayDiffer("a1").full(relaySnapshot(rows, agentName = "agent-a")))
       copy.snapshot.shouldNotBeNull().apply {
         agentName shouldBe "agent-a"
-        paths.map { it.path } shouldContainExactly listOf("a", "b", "c", path)
+        paths.map { it.path } shouldContainExactly ["a", "b", "c", path]
         paths.first().url shouldBe "http://localhost:9100/metrics"
         paths.last().url shouldBe url
         paths.last().name.length shouldBe longest
@@ -244,7 +244,7 @@ class RelayCopyTest : StringSpec() {
       val updates =
         fullStateUpdates(
           header,
-          listOf(
+          [
             row { url = "http://host/$long" },
             row {
               path = "b"
@@ -255,14 +255,14 @@ class RelayCopyTest : StringSpec() {
               name = long
             },
             row { path = long },
-          ),
+          ],
         )
       updates.forAll { it.serializedSize shouldBeLessThan RelayCodec.MAX_MESSAGE_BYTES }
       val copy = RelayCopy(relayCut(0), maxPaths = 0)
       copy.feed(updates)
       copy.snapshot.shouldNotBeNull().apply {
         agentName.length shouldBe RelayLimits.TEXT
-        paths.map { it.path } shouldContainExactly listOf("a", "b", "c")
+        paths.map { it.path } shouldContainExactly ["a", "b", "c"]
         paths[0].url.length shouldBe RelayLimits.TEXT
         paths[1].labels.length shouldBe RelayLimits.TEXT
         paths[2].name.length shouldBe RelayLimits.TEXT
@@ -356,7 +356,7 @@ class RelayCopyTest : StringSpec() {
       val snapshot = relaySnapshot(activity = relayActivity(5))
       val copy = RelayCopy(relayCut(1_000), 100, maxBytes = relayBaseBytes() + entryBytes * 2 + entryBytes / 2)
       copy.feed(RelayDiffer("a1").full(snapshot))
-      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e5", "e4")
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["e5", "e4"]
       copy.truncated.shouldBeTrue()
       copy.bytes shouldBe relayBaseBytes() + entryBytes * 2
     }
@@ -375,16 +375,16 @@ class RelayCopyTest : StringSpec() {
       copy.truncated.shouldBeTrue()
       copy.snapshot.shouldNotBeNull().apply {
         paths.size shouldBe 3
-        activity.map { it.detail } shouldContainExactly listOf("e5", "e4", "e3")
+        activity.map { it.detail } shouldContainExactly ["e5", "e4", "e3"]
       }
       copy.feed(differ.changes(relaySnapshot(rows, activity = relayActivity(6))))
       copy.bytes shouldBeLessThanOrEqual maxBytes
-      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e6", "e5", "e4")
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["e6", "e5", "e4"]
 
       // The agent's feed has six entries, of which the copy holds three: a change keeping its fifth on is taken, and
       // its held part shown, and then one keeping more than the three the agent's feed has left refused.
       copy.apply(feedChange(4, 7)).shouldBeTrue()
-      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e7")
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["e7"]
       copy.truncated.shouldBeTrue()
       copy.apply(feedChange(4, 8)).shouldBeFalse()
 
@@ -393,13 +393,13 @@ class RelayCopyTest : StringSpec() {
         dashboardUpdate {
           change =
             relayChange {
-              removedPaths.addAll(listOf("p1", "p2", "p3"))
+              removedPaths.addAll(["p1", "p2", "p3"])
               activity = relayActivityChange { tailFrom = -1 }
             }
         }
       copy.apply(removing).shouldBeTrue()
       copy.apply(feedChange(-1, 3, 2, 1)).shouldBeTrue()
-      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("e3", "e2", "e1")
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["e3", "e2", "e1"]
       copy.truncated.shouldBeFalse()
     }
 
@@ -430,7 +430,7 @@ class RelayCopyTest : StringSpec() {
       copy.snapshot.shouldNotBeNull().apply {
         paths.size shouldBe 4
         activity.size shouldBeLessThan 3
-        activity.map { it.detail } shouldContainExactly listOf("e3", "e2", "e1").take(activity.size)
+        activity.map { it.detail } shouldContainExactly ["e3", "e2", "e1"].take(activity.size)
       }
 
       // Five more take the rest of the feed, and then the last rows.
@@ -440,7 +440,7 @@ class RelayCopyTest : StringSpec() {
         connection.endpoints.size shouldBe 7
         activity.shouldBeEmpty()
         paths.size shouldBeLessThan 4
-        paths.map { it.path } shouldContainExactly listOf("p1", "p2", "p3").take(paths.size)
+        paths.map { it.path } shouldContainExactly ["p1", "p2", "p3"].take(paths.size)
       }
     }
 
@@ -485,12 +485,12 @@ class RelayCopyTest : StringSpec() {
           start =
             relayStart {
               this.header = header
-              activity.addAll(listOf(entry(known, "one"), entry("WAT", "two"), entry(known, "three")))
+              activity.addAll([entry(known, "one"), entry("WAT", "two"), entry(known, "three")])
             }
         },
       ).shouldBeTrue()
       copy.apply(dashboardUpdate { end = Empty.getDefaultInstance() }).shouldBeTrue()
-      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("one", "three")
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["one", "three"]
 
       fun change(tail: Int) =
         dashboardUpdate {
@@ -506,11 +506,11 @@ class RelayCopyTest : StringSpec() {
         }
       copy.apply(change(0)).shouldBeTrue()
       copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly
-        listOf("new", "one", "three")
+        ["new", "one", "three"]
       // The feed now holds four raw entries.
       copy.apply(change(5)).shouldBeFalse()
       copy.apply(change(4)).shouldBeTrue()
-      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly listOf("new")
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["new"]
     }
 
     "hostile retry times and send times should not throw, and a negative retry means none" {
@@ -537,8 +537,8 @@ class RelayCopyTest : StringSpec() {
     "a send time near the lowest a long holds should put the agent's times in the far future" {
       val copy = RelayCopy(relayCut(1_000), 10)
       val header = RelayCodec.header(relaySnapshot()).toBuilder().setSentAtMillis(Long.MIN_VALUE + 5).build()
-      val row = RelayCodec.path(relayView("a").copy(history = listOf(relayScrape())))
-      copy.feed(fullStateUpdates(header, listOf(row)))
+      val row = RelayCodec.path(relayView("a").copy(history = [relayScrape()]))
+      copy.feed(fullStateUpdates(header, [row]))
       copy.snapshot.shouldNotBeNull().paths.single().history.single().at shouldBeGreaterThan Clock.System.now()
     }
 
@@ -554,7 +554,7 @@ class RelayCopyTest : StringSpec() {
       copy.apply(dashboardUpdate { this.change = change }).shouldBeTrue()
       val held = copy.snapshot.shouldNotBeNull()
       held.agentName shouldBe "kept"
-      held.paths.map { it.path } shouldContainExactly listOf("a", "b")
+      held.paths.map { it.path } shouldContainExactly ["a", "b"]
     }
 
     "an over-long endpoint list should be capped" {
@@ -576,7 +576,7 @@ class RelayCopyTest : StringSpec() {
     "agent times should be shifted by the clock skew" {
       val clock = UpdateClock(skewMillis = 10_000L)
       val copy = RelayCopy(relayCut(1_000), 10, clock)
-      val sent = relaySnapshot(views("a").map { it.copy(history = listOf(relayScrape())) })
+      val sent = relaySnapshot(views("a").map { it.copy(history = [relayScrape()]) })
       copy.feed(RelayDiffer("a1").full(sent), clock)
       val held = copy.snapshot.shouldNotBeNull()
       held.paths.single().history.single().at shouldBe relayAt + 10.seconds

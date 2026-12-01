@@ -85,7 +85,7 @@ class DemoLibTest : StringSpec() {
         )
       bash("A_PORT=5; B_PORT=6; save_ports; cat \"\$PORTS_FILE\"", files = files).apply {
         withClue(output) { exitCode shouldBe 0 }
-        output.lines().filter { it.isNotEmpty() } shouldBe listOf("TOKEN=secret", "A_PORT=5", "B_PORT=6")
+        output.lines().filter { it.isNotEmpty() } shouldBe ["TOKEN=secret", "A_PORT=5", "B_PORT=6"]
       }
     }
 
@@ -98,7 +98,7 @@ class DemoLibTest : StringSpec() {
         """.trimIndent()
       bash(script).apply {
         withClue(output) { exitCode shouldBe 0 }
-        output.lines().filter { it.isNotEmpty() } shouldBe listOf("later", "same", "base10")
+        output.lines().filter { it.isNotEmpty() } shouldBe ["later", "same", "base10"]
       }
     }
 
@@ -230,7 +230,7 @@ class DemoLibTest : StringSpec() {
           .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
           .apply {
             val env = environment()
-            env.keys.removeAll(listOf("JAVA_HOME", "MAKEFLAGS", "MAKELEVEL", "MFLAGS"))
+            env.keys.removeAll(["JAVA_HOME", "MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
             env["PATH"] = bin.path + File.pathSeparator + env["PATH"].orEmpty()
             env["MAKE"] = "make"
             env["DEMO_LIB"] = File(DEMO_LIB).absolutePath

@@ -506,7 +506,7 @@ class ProxyOptions internal constructor(
     // Path- and agent-registration limits, and the per-identity agent limit (November #17): 0 turns one off, and only a
     // negative value is meaningless.
     with(internal) {
-      listOf(
+      [
         "maxPathsPerAgent" to maxPathsPerAgent,
         "maxPathsPerIdentity" to maxPathsPerIdentity,
         "maxPathLength" to maxPathLength,
@@ -516,7 +516,7 @@ class ProxyOptions internal constructor(
         "maxAgentProxyEndpoints" to maxAgentProxyEndpoints,
         "maxTargetUrlLength" to maxTargetUrlLength,
         "maxAgentsPerIdentity" to maxAgentsPerIdentity,
-      ).forEach { (name, value) ->
+      ].forEach { (name, value) ->
         require(value >= 0) { "internal.$name must be >= 0 (0 = unlimited): $value" }
         logger.info { "internal.$name: ${if (value == 0) "unlimited" else value}" }
       }

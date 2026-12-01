@@ -60,12 +60,12 @@ class AgentRelayHarnessTest : StringSpec() {
         val launch = agent.launchId
         agent.grpcService.proxyWantsRelay.shouldBeTrue()
         eventually(10.seconds) { registry.isRelayed(launch).shouldBeTrue() }
-        registry.tabs().map { it.launch } shouldBe listOf(launch)
+        registry.tabs().map { it.launch } shouldBe [launch]
 
         registry.viewers(mapOf(launch to 1))
         eventually(10.seconds) {
           registry.page(launch).shouldNotBeNull().snapshot.shouldNotBeNull().paths.map { it.path } shouldBe
-            listOf(PATH)
+            [PATH]
         }
 
         // The copy goes at once, and an update still in flight, or a tick's, doesn't bring it back.
@@ -79,7 +79,7 @@ class AgentRelayHarnessTest : StringSpec() {
     // showOnProxy off leaves dashboard_relay false in the registration, as an agent from before the relay does;
     // withRelay has scraped through it.
     "an agent with showOnProxy off, as one predating the relay, should get no tab" {
-      withRelay(agentArgs = listOf("-Dagent.dashboard.showOnProxy=false")) { proxy, agent, _ ->
+      withRelay(agentArgs = ["-Dagent.dashboard.showOnProxy=false"]) { proxy, agent, _ ->
         agent.isConnectedToProxy.shouldBeTrue()
         agent.grpcService.proxyWantsRelay.shouldBeFalse()
         proxy.relayRegistry.tabs().shouldBeEmpty()
@@ -127,7 +127,7 @@ class AgentRelayHarnessTest : StringSpec() {
       withRelay { proxy, agent, _ ->
         val registry = proxy.relayRegistry
         val launch = agent.launchId
-        eventually(10.seconds) { registry.tabs().map { it.launch } shouldBe listOf(launch) }
+        eventually(10.seconds) { registry.tabs().map { it.launch } shouldBe [launch] }
 
         agent.stopSync(10.seconds)
 
@@ -169,7 +169,7 @@ class AgentRelayHarnessTest : StringSpec() {
     val agent =
       startAgent(
         serverName,
-        args = listOf("-Dagent.name=relay-agent", "-Dagent.dashboard.refreshIntervalSecs=1") + agentArgs,
+        args = ["-Dagent.name=relay-agent", "-Dagent.dashboard.refreshIntervalSecs=1"] + agentArgs,
         configArgs = CONFIG_ARG,
       )
     val client = HttpClient(CIO)
@@ -189,6 +189,6 @@ class AgentRelayHarnessTest : StringSpec() {
 
   companion object {
     private const val PATH = "relay_metrics"
-    private val CONFIG_ARG = listOf("--config", "config/test-configs/path-takeover.conf")
+    private val CONFIG_ARG = ["--config", "config/test-configs/path-takeover.conf"]
   }
 }

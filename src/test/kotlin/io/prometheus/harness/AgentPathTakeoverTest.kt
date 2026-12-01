@@ -72,7 +72,7 @@ class AgentPathTakeoverTest : StringSpec() {
           agentB.pathManager.registerPath(SHARED_PATH, targetUrl)
 
           eventually(10.seconds) {
-            agentA.pathManager.takenOverContexts.map { it.path } shouldBe listOf(SHARED_PATH)
+            agentA.pathManager.takenOverContexts.map { it.path } shouldBe [SHARED_PATH]
             agentA.pathManager.pathFailures.getValue(SHARED_PATH).reason.message shouldContain "takeover-agent-b"
           }
           agentA.pathManager.registeredPaths.shouldBeEmpty()
@@ -85,7 +85,7 @@ class AgentPathTakeoverTest : StringSpec() {
           // records the path before it answers, so the agent's side follows a moment later.
           eventually(5.seconds) {
             ownerOf(SHARED_PATH) shouldBe agentA.agentId
-            agentA.pathManager.registeredPaths.map { it.path } shouldBe listOf(SHARED_PATH)
+            agentA.pathManager.registeredPaths.map { it.path } shouldBe [SHARED_PATH]
             agentA.pathManager.takenOverContexts.shouldBeEmpty()
           }
           client.get("http://localhost:$PATH_TAKEOVER_HTTP_PORT/$SHARED_PATH").status shouldBe HttpStatusCode.OK
@@ -117,11 +117,11 @@ class AgentPathTakeoverTest : StringSpec() {
             agentB.pathManager.registerPath(SHARED_PATH, targetUrl)
 
             eventually(10.seconds) {
-              agentA.pathManager.takenOverContexts.map { it.path } shouldBe listOf(SHARED_PATH)
+              agentA.pathManager.takenOverContexts.map { it.path } shouldBe [SHARED_PATH]
             }
             scrapes.cancel()
           }
-          agentA.pathManager.registeredPaths.map { it.path } shouldBe listOf(OWN_PATH)
+          agentA.pathManager.registeredPaths.map { it.path } shouldBe [OWN_PATH]
         } finally {
           stopAll(agentA, agentB)
         }
@@ -139,7 +139,7 @@ class AgentPathTakeoverTest : StringSpec() {
           eventually(10.seconds) { ownerOf(SHARED_PATH) shouldBe agentA.agentId }
           agentB.pathManager.registerPath(SHARED_PATH, targetUrl)
           eventually(10.seconds) {
-            agentA.pathManager.takenOverContexts.map { it.path } shouldBe listOf(SHARED_PATH)
+            agentA.pathManager.takenOverContexts.map { it.path } shouldBe [SHARED_PATH]
           }
 
           val firstAgentId = agentA.agentId
@@ -151,16 +151,16 @@ class AgentPathTakeoverTest : StringSpec() {
 
           // Reconnected, the first agent still waits rather than taking the path from the second: its reclaim was
           // refused, which put its new connection on the proxy's waiting list for the path.
-          eventually(5.seconds) { waitersOf(SHARED_PATH) shouldBe listOf(agentA.agentId) }
+          eventually(5.seconds) { waitersOf(SHARED_PATH) shouldBe [agentA.agentId] }
           ownerOf(SHARED_PATH) shouldBe agentB.agentId
-          agentA.pathManager.takenOverContexts.map { it.path } shouldBe listOf(SHARED_PATH)
+          agentA.pathManager.takenOverContexts.map { it.path } shouldBe [SHARED_PATH]
 
           agentB.stopSync(10.seconds)
 
           // Within seconds, though its retry interval is 60s: the waiting list told it the path was free.
           eventually(5.seconds) {
             ownerOf(SHARED_PATH) shouldBe agentA.agentId
-            agentA.pathManager.registeredPaths.map { it.path } shouldBe listOf(SHARED_PATH)
+            agentA.pathManager.registeredPaths.map { it.path } shouldBe [SHARED_PATH]
           }
         } finally {
           stopAll(agentA, agentB)
@@ -207,13 +207,13 @@ class AgentPathTakeoverTest : StringSpec() {
     configArgs: List<String> = CONFIG_ARG,
     args: List<String> = emptyList(),
   ): Agent =
-    startAgent(serverName, args = listOf("-Dagent.name=$name") + args, configArgs = configArgs)
+    startAgent(serverName, args = ["-Dagent.name=$name"] + args, configArgs = configArgs)
       .also { it.awaitInitialConnection(10.seconds).shouldBeTrue() }
 
   companion object {
     private const val SHARED_PATH = "takeover_shared_metrics"
     private const val OWN_PATH = "takeover_own_metrics"
-    private val CONFIG_ARG = listOf("--config", "config/test-configs/path-takeover.conf")
-    private val STATIC_CONFIG_ARG = listOf("--config", "config/test-configs/path-takeover-static.conf")
+    private val CONFIG_ARG = ["--config", "config/test-configs/path-takeover.conf"]
+    private val STATIC_CONFIG_ARG = ["--config", "config/test-configs/path-takeover-static.conf"]
   }
 }

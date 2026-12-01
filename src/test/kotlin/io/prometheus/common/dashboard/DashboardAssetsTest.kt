@@ -43,7 +43,7 @@ import kotlinx.serialization.json.put
 class DashboardAssetsTest : StringSpec() {
   init {
     "every script should load from the classpath" {
-      DashboardAssets.FILES shouldBe listOf("bar.js", "screens.js", "dashboard.js")
+      DashboardAssets.FILES shouldBe ["bar.js", "screens.js", "dashboard.js"]
       DashboardAssets.FILES.forAll { DashboardAssets.asset(it).shouldNotBeNull().bytes.size shouldBeGreaterThan 0 }
     }
 
@@ -54,7 +54,7 @@ class DashboardAssetsTest : StringSpec() {
         gunzip(asset.gzipped).toList() shouldBe asset.bytes.toList()
         asset.gzipped.size shouldBeLessThan asset.bytes.size
       }
-      val loaded = DashboardAssets.load(listOf("a.js")) { "x".repeat(1_000).toByteArray() }.getValue("a.js")
+      val loaded = DashboardAssets.load(["a.js"]) { "x".repeat(1_000).toByteArray() }.getValue("a.js")
       gunzip(loaded.gzipped).toList() shouldBe loaded.bytes.toList()
     }
 
@@ -76,7 +76,7 @@ class DashboardAssetsTest : StringSpec() {
     }
 
     "a script missing from the classpath should fail the load, naming it" {
-      val missing = shouldThrow<IllegalStateException> { DashboardAssets.load(listOf("gone.js")) { null } }
+      val missing = shouldThrow<IllegalStateException> { DashboardAssets.load(["gone.js"]) { null } }
       missing.message shouldContain "gone.js"
     }
 
@@ -110,7 +110,7 @@ class DashboardAssetsTest : StringSpec() {
         this shouldContain
           "return tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && el.type !== 'checkbox');"
       }
-      listOf("dashboard.js", "screens.js").forEach { file ->
+      ["dashboard.js", "screens.js"].forEach { file ->
         scriptText(file).apply {
           this shouldNotContain "function typingIn("
           this shouldContain "if (window.dashboardBar.typingIn(evt.target)) return;"
@@ -138,7 +138,7 @@ class DashboardAssetsTest : StringSpec() {
       // No request of the page scripts' own, but the screens page's probes, which carry no header and no cookie.
       scriptText("dashboard.js") shouldNotContain "fetch("
       Regex("""\bfetch\(""").findAll(scriptText("screens.js")).count() shouldBe 1
-      listOf("dashboard.js", "screens.js").forEach { file ->
+      ["dashboard.js", "screens.js"].forEach { file ->
         scriptText(file).apply {
           this shouldNotContain "'${DashboardServer.HX_REQUEST_HEADER}'"
           this shouldNotContain "status === 401"
@@ -153,12 +153,12 @@ class DashboardAssetsTest : StringSpec() {
         put("subject", "a \"quoted\" <name> & co")
         put("frameWidth", 1280)
       }
-      listOf("/dashboard", "").forEach { routeBase ->
+      ["/dashboard", ""].forEach { routeBase ->
         scriptTags(createHTML().head { pageScripts(routeBase, "screens.js", config) }) shouldBe
-          listOf(
+          [
             DashboardAssets.url(routeBase, "bar.js") to null,
             DashboardAssets.url(routeBase, "screens.js") to config,
-          )
+          ]
       }
     }
   }

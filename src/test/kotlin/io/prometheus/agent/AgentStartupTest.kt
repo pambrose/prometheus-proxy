@@ -183,7 +183,7 @@ class AgentStartupTest : StringSpec() {
           val releaseFailures = failure.cause?.suppressed.orEmpty().map { it.message }
           val adminPortFree = canBind(AGENT_FAILED_DASHBOARD_ADMIN_PORT)
           assertSoftly {
-            releaseFailures shouldBe listOf("gRPC shutdown failed")
+            releaseFailures shouldBe ["gRPC shutdown failed"]
             agent.servletService.isRunning.shouldBeFalse()
             adminPortFree.shouldBeTrue()
             agent.registeredShutDownHook().shouldBeNull()

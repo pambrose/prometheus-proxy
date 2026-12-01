@@ -986,7 +986,8 @@ internal class AgentPathManager(
 
     // The rejection causes that clear while the agent stays connected: a live agent holds the path, and it leaves
     // eventually. No other cause does, including none (a proxy predating the field) and one this agent doesn't know.
-    private val RETRYABLE_CAUSES = setOf(HELD_BY_ANOTHER_IDENTITY, CONSOLIDATION_MISMATCH, HELD_BY_ANOTHER_AGENT)
+    private val RETRYABLE_CAUSES: Set<PathRejectionCause> =
+      [HELD_BY_ANOTHER_IDENTITY, CONSOLIDATION_MISMATCH, HELD_BY_ANOTHER_AGENT]
 
     // How soon after a path that's due the others are tried in its pass; see reclaimTakenOverPaths.
     private val RECLAIM_WINDOW = 1.seconds

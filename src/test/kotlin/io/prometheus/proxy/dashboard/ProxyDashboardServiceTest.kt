@@ -84,7 +84,7 @@ class ProxyDashboardServiceTest : StringSpec() {
     "a push for another layout, or before the page has said which it shows, should have no Activity table" {
       val snapshot = DashboardFixtures.snapshot(activityChangeCount = 4)
 
-      listOf(DashboardLayout.AGENT, DashboardLayout.PATH, null).forEach { layout ->
+      [DashboardLayout.AGENT, DashboardLayout.PATH, null].forEach { layout ->
         ProxyDashboardService.shownRegion(snapshot, layout, seq = 3, RowFilter.NONE).shouldBeNull()
       }
     }

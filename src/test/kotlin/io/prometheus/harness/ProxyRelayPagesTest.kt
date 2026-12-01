@@ -132,7 +132,7 @@ class ProxyRelayPagesTest : StringSpec() {
             // No page of it was open, so the proxy holds none of its state until this page's socket asks.
             this shouldContain "Waiting for the agent's state…"
             // Its scripts at the proxy's dashboard, which serves them, not under the agent's pages, which don't.
-            client.shouldServePageScripts(base, this, listOf("bar.js", "dashboard.js"))
+            client.shouldServePageScripts(base, this, ["bar.js", "dashboard.js"])
           }
         }
         client.page("${pagePath(launch)}/connection").status shouldBe HttpStatusCode.OK
@@ -195,19 +195,19 @@ class ProxyRelayPagesTest : StringSpec() {
           serverName,
           proxyPort = RELAY_PAGES_HTTP_PORT,
           args =
-            listOf(
+            [
               "--dashboard",
               "--dashboard_port",
               "$RELAY_PAGES_DASHBOARD_PORT",
               "-Dproxy.dashboard.agentScreens=true",
-            ),
+            ],
           configArgs = CONFIG_ARG,
         )
       // Built, so its launch ID is known, but started only once its page's socket is open.
       val agent =
         startAgent(
           serverName,
-          args = listOf("-Dagent.name=$AGENT_NAME", "-Dagent.dashboard.refreshIntervalSecs=1"),
+          args = ["-Dagent.name=$AGENT_NAME", "-Dagent.dashboard.refreshIntervalSecs=1"],
           configArgs = CONFIG_ARG,
           start = false,
         )
@@ -265,7 +265,7 @@ class ProxyRelayPagesTest : StringSpec() {
             bodyAsText().also { it shouldContain """action="/dashboard/logout"""" }
           }
         // Its scripts, behind the login as the page is, which the session gets.
-        client.shouldServePageScripts(base, markup, listOf("bar.js", "dashboard.js"), session = { session(token) })
+        client.shouldServePageScripts(base, markup, ["bar.js", "dashboard.js"], session = { session(token) })
         client.get("$base${pagePath(launch)}/session") { session(token) }.status shouldBe HttpStatusCode.NoContent
         client.scrape(launch, token = token).status shouldBe HttpStatusCode.OK
       }
@@ -333,7 +333,7 @@ class ProxyRelayPagesTest : StringSpec() {
         proxyPort = RELAY_PAGES_HTTP_PORT,
         args =
           buildList {
-            addAll(listOf("--dashboard", "--dashboard_port", "$RELAY_PAGES_DASHBOARD_PORT"))
+            addAll(["--dashboard", "--dashboard_port", "$RELAY_PAGES_DASHBOARD_PORT"])
             add("-Dproxy.dashboard.agentScreens=$agentScreens")
             if (login) add("-Dproxy.dashboard.password=$PASSWORD")
           },
@@ -342,7 +342,7 @@ class ProxyRelayPagesTest : StringSpec() {
     val agent =
       startAgent(
         serverName,
-        args = listOf("-Dagent.name=$AGENT_NAME", "-Dagent.dashboard.refreshIntervalSecs=1"),
+        args = ["-Dagent.name=$AGENT_NAME", "-Dagent.dashboard.refreshIntervalSecs=1"],
         configArgs = CONFIG_ARG,
       )
     val client =
@@ -371,6 +371,6 @@ class ProxyRelayPagesTest : StringSpec() {
     private const val PASSWORD = "relay-secret"
     private const val MAX_FRAMES = 50
     private val FRAME_PATIENCE = 15.seconds
-    private val CONFIG_ARG = listOf("--config", "config/test-configs/path-takeover.conf")
+    private val CONFIG_ARG = ["--config", "config/test-configs/path-takeover.conf"]
   }
 }

@@ -103,7 +103,7 @@ class AgentScreensScriptTest : StringSpec() {
       body("isAgentEntry") shouldContain
         "return !!entry && typeof entry.id === 'string' && entry.id.indexOf(AGENT_ID_PREFIX) === 0;"
       ScreensHtml.agentList([tab], "/dashboard") shouldContain """"id":"${Screen.AGENT_ID_PREFIX}LaunchA""""
-      listOf(Screen.PROXY_ID, Screen.ALL_ID, Screen.idOf("Grafana")).filter {
+      [Screen.PROXY_ID, Screen.ALL_ID, Screen.idOf("Grafana")].filter {
         it.startsWith(Screen.AGENT_ID_PREFIX)
       } shouldBe emptyList()
     }
@@ -126,10 +126,10 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldContain "filterMenu();"
         indexOf("measureTabs();") shouldBeLessThan indexOf("render();")
       }
-      listOf("refreshAgents", "applyAgents", "addScreen", "relaunch", "rekey").forEach { name ->
+      ["refreshAgents", "applyAgents", "addScreen", "relaunch", "rekey"].forEach { name ->
         body(name) shouldNotContain "measureTabs"
       }
-      listOf("remove()", "removeChild", "replaceChild").filter { it in js } shouldBe emptyList()
+      ["remove()", "removeChild", "replaceChild"].filter { it in js } shouldBe emptyList()
     }
 
     // A restarted agent is a new launch, with a screen id of its own, so it would get a second tab beside its old one,
@@ -179,7 +179,7 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldContain "var el = document.createElement(tag);"
         this shouldContain "el.textContent = text;"
       }
-      listOf("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment")
+      ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment"]
         .filter { it in js } shouldBe emptyList()
       body("newLink").apply {
         this shouldContain "link.appendChild(relayGlyph());"
@@ -214,10 +214,10 @@ class AgentScreensScriptTest : StringSpec() {
       // The script's form takes every alias Screen.aliasOf gives, and nothing a hash could read otherwise: no character
       // a link gives a meaning, nor an agent's screen's id.
       val form = Regex(Regex("""var ALIAS = /(.+)/;""").find(js)?.groupValues?.get(1).orEmpty())
-      listOf("agent-east", "Coffee Shop 1.0", "oven-7f3a", "x").map { Screen.aliasOf(it) }.filterNot {
+      ["agent-east", "Coffee Shop 1.0", "oven-7f3a", "x"].map { Screen.aliasOf(it) }.filterNot {
         form.matches(it)
       } shouldBe emptyList()
-      listOf("", "agent.L1", "a/b", "a+b", "a#b", "A", "a b").filter { form.matches(it) } shouldBe emptyList()
+      ["", "agent.L1", "a/b", "a+b", "a#b", "A", "a b"].filter { form.matches(it) } shouldBe emptyList()
     }
 
     // An agent's option goes in its picker's group of agents, after the listed screens' options, the group made only
@@ -246,7 +246,7 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldNotContain ".src"
       }
       page shouldContain """<section class="pane" data-screen="agent.LaunchA" data-agent="" data-alias="alpha">"""
-      listOf(
+      [
         "Screen in this pane",
         "Open in a tab ↗",
         "sr-only state",
@@ -256,7 +256,7 @@ class AgentScreensScriptTest : StringSpec() {
         "noopener",
         "Through the proxy",
         "aria-hidden",
-      )
+      ]
         .filterNot { it in js && it in page } shouldBe emptyList()
       body("addScreen") shouldContain "var tab = newLink(id, name, 'screen');"
       body("addScreen") shouldContain "var item = newLink(id, name, 'entry');"

@@ -70,15 +70,15 @@ class DashboardScriptContractTest : StringSpec() {
   private val contracts: Map<String, List<String>> =
     mapOf(
       "bar.js" to
-        listOf(
+        [
           "getElementById('$THEME_BUTTON_ID')",
           "'#$THEME_BUTTON_ID'",
           "getElementById('$ANNOUNCER_ID')",
           "var THEME_KEY = '$THEME_KEY';",
           "{ '$HX_REQUEST_HEADER': 'true' }",
-        ),
+        ],
       "screens.js" to
-        listOf(
+        [
           "getElementById('$STAGE_ID')",
           "getElementById('$NAV_ID')",
           "'#$NAV_ID a'",
@@ -98,9 +98,9 @@ class DashboardScriptContractTest : StringSpec() {
           "element('span', '${ScreensHtml.RELAY_GLYPH_CLASS}')",
           "$SCREENS_SHOWN:",
           "e.data.$SCREENS_LINK",
-        ),
+        ],
       "dashboard.js" to
-        listOf(
+        [
           "getElementById('$STATUS_ID')",
           "var TABS = '#${DashboardPage.NAV_ID} a';",
           "\\s$VIEW_ATTR=\"(\\d+)\"",
@@ -132,7 +132,7 @@ class DashboardScriptContractTest : StringSpec() {
           "var GUIDE_ID = '$COLUMN_GUIDE_ID';",
           "var GUIDE_TOGGLE_ID = '$COLUMN_GUIDE_TOGGLE_ID';",
           "getAttribute('$SCRAPE_PORT_ATTR')",
-        ),
+        ],
     )
 
   init {

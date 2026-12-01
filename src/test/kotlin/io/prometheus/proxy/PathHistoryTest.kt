@@ -110,7 +110,7 @@ class PathHistoryTest : StringSpec() {
       val records = (1..5).map { record("app", durationMillis = it.toLong()) }
       records.forEach(f.history::record)
 
-      f.scrapes(setOf("app"))["app"]!!.map { it.durationMillis } shouldContainExactly [5L, 4L, 3L]
+      f.scrapes(["app"])["app"]!!.map { it.durationMillis } shouldContainExactly [5L, 4L, 3L]
     }
 
     // The bug this class exists to fix: one queue shared by every path let a busy path push a quiet one out within
@@ -120,7 +120,7 @@ class PathHistoryTest : StringSpec() {
       f.history.record(record("gone", statusCode = 503))
       repeat(500) { f.history.record(record("busy")) }
 
-      val snapshot = f.scrapes(setOf("busy"))
+      val snapshot = f.scrapes(["busy"])
 
       snapshot["gone"]!!.single().statusCode shouldBe 503
       snapshot["busy"]!!.size shouldBe 3
@@ -131,7 +131,7 @@ class PathHistoryTest : StringSpec() {
       f.history.record(record("app"))
       f.now = start + 2.days
 
-      f.scrapes(setOf("app")) shouldContainKey "app"
+      f.scrapes(["app"]) shouldContainKey "app"
     }
 
     "a gone path should stay until its retention has passed since its last scrape" {
@@ -157,7 +157,7 @@ class PathHistoryTest : StringSpec() {
       f.history.record(record("newest", offset = 2.seconds))
       f.history.record(record("live"))
 
-      f.scrapes(setOf("live")).keys shouldBe setOf("middle", "newest", "live")
+      f.scrapes(["live"]).keys shouldBe ["middle", "newest", "live"]
     }
 
     // The write path enforces the bound itself: snapshot(), the only other pruning, runs only while a dashboard is
@@ -166,7 +166,7 @@ class PathHistoryTest : StringSpec() {
       val f = Fixture(maxDeparted = 3, livePaths = 2)
       (1..100).forEach { f.history.record(record("p$it")) }
 
-      f.heldPaths(names(1..100)) shouldBe setOf("p96", "p97", "p98", "p99", "p100")
+      f.heldPaths(names(1..100)) shouldBe ["p96", "p97", "p98", "p99", "p100"]
     }
 
     "record should evict the path scraped least recently, not the one added first" {
@@ -178,7 +178,7 @@ class PathHistoryTest : StringSpec() {
       f.history.record(record("p1"))
       f.history.record(record("p4"))
 
-      f.heldPaths(names(1..4)) shouldBe setOf("p1", "p3", "p4")
+      f.heldPaths(names(1..4)) shouldBe ["p1", "p3", "p4"]
     }
 
     "record should make room for every registered path" {
@@ -189,7 +189,7 @@ class PathHistoryTest : StringSpec() {
       f.livePaths = 2
       f.history.record(record("p6"))
 
-      f.heldPaths(names(1..6)) shouldBe setOf("p4", "p5", "p6")
+      f.heldPaths(names(1..6)) shouldBe ["p4", "p5", "p6"]
     }
 
     "a path that comes back should keep the history it had while gone" {
@@ -199,7 +199,7 @@ class PathHistoryTest : StringSpec() {
 
       f.history.record(record("app", offset = 30.seconds))
 
-      f.scrapes(setOf("app"))["app"]!!.map { it.statusCode } shouldContainExactly [200, 503]
+      f.scrapes(["app"])["app"]!!.map { it.statusCode } shouldContainExactly [200, 503]
     }
 
     // A record whose path keeps a leading slash still keys under the path map's key, "app". The scrape route strips
@@ -208,20 +208,20 @@ class PathHistoryTest : StringSpec() {
       val f = Fixture()
       f.history.record(record("/app"))
 
-      f.scrapes(setOf("app")).keys shouldBe setOf("app")
+      f.scrapes(["app"]).keys shouldBe ["app"]
     }
 
     "a history size of zero should keep nothing" {
       val f = Fixture(historySize = 0)
       f.history.record(record("app"))
 
-      f.scrapes(setOf("app")).entries.shouldBeEmpty()
+      f.scrapes(["app"]).entries.shouldBeEmpty()
     }
 
     "a snapshot should be a copy that later scrapes do not change" {
       val f = Fixture(historySize = 3)
       f.history.record(record("app"))
-      val before = f.scrapes(setOf("app"))
+      val before = f.scrapes(["app"])
 
       f.history.record(record("app", statusCode = 503))
 
@@ -285,7 +285,7 @@ class PathHistoryTest : StringSpec() {
       f.depart("app")
 
       f.history.forgetDeparture("app")
-      val snapshot = f.history.snapshot(setOf("app"))
+      val snapshot = f.history.snapshot(["app"])
 
       snapshot.departures.shouldBeEmpty()
       snapshot.scrapes["app"]!!.map { it.statusCode } shouldContainExactly [503]
@@ -297,7 +297,7 @@ class PathHistoryTest : StringSpec() {
       val f = Fixture(maxDeparted = 3)
       (1..100).forEach { f.depart("p$it") }
 
-      f.departedPaths(names(1..100)) shouldBe setOf("p98", "p99", "p100")
+      f.departedPaths(names(1..100)) shouldBe ["p98", "p99", "p100"]
     }
 
     "a path that departs again should count as the latest departure, at its new time" {
@@ -308,7 +308,7 @@ class PathHistoryTest : StringSpec() {
       f.depart("p1", agentName = "agent-2")
       f.depart("p3")
 
-      f.departedPaths(names(1..3)) shouldBe setOf("p1", "p3")
+      f.departedPaths(names(1..3)) shouldBe ["p1", "p3"]
       f.history.snapshot(names(1..3).toSet()).departures.getValue("p1").apply {
         at shouldBe start + 1.minutes
         agentName shouldBe "agent-2"
@@ -327,9 +327,9 @@ class PathHistoryTest : StringSpec() {
       f.history.record(record("scraped", offset = 3.seconds))
       f.history.record(record("live"))
 
-      f.history.snapshot(setOf("live")).apply {
-        scrapes.keys shouldBe setOf("scraped", "live")
-        departures.keys shouldBe setOf("departed")
+      f.history.snapshot(["live"]).apply {
+        scrapes.keys shouldBe ["scraped", "live"]
+        departures.keys shouldBe ["departed"]
       }
     }
 
@@ -340,7 +340,7 @@ class PathHistoryTest : StringSpec() {
       f.depart("app")
       f.now = start + 1.hours
 
-      f.history.snapshot(setOf("app")).departures shouldContainKey "app"
+      f.history.snapshot(["app"]).departures shouldContainKey "app"
       f.history.snapshot(emptySet()).departures shouldNotContainKey "app"
     }
   }

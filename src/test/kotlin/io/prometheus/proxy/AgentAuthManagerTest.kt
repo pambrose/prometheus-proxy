@@ -112,7 +112,7 @@ class AgentAuthManagerTest : StringSpec() {
     // A path the proxy accepts has no '/' once its leading one is gone (AgentValues.segmentProblem), so a pattern with
     // one left can't match any, as the agent's own path with one left fails its startup.
     "a configured pattern with a slash after its leading one fails startup, naming it" {
-      listOf("//team_a_*", "team_a/*", "/team_a/metrics").forEach { glob ->
+      ["//team_a_*", "team_a/*", "/team_a/metrics"].forEach { glob ->
         val message =
           shouldThrow<IllegalArgumentException> {
             AgentAuthManager.create([AuthEntry("team_a", "tok_a", ["ok_*", glob])], "")

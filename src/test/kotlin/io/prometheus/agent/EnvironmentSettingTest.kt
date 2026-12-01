@@ -139,13 +139,13 @@ class EnvironmentSettingTest : StringSpec() {
     // The agent's own message here is about the setting's value, so the variable's wasn't checked.
     "a setting set from code before fromEnvironment shadows the variable, which isn't checked" {
       embeddedAgent {
-        setting("proxy.endpoints", listOf("proxy:xyz"))
+        setting("proxy.endpoints", ["proxy:xyz"])
         fromEnvironment(mapOf("PROMETHEUS_PROXY" to "proxy:abc")::get)
       }.refused().message shouldBe "Invalid configuration: Invalid port in 'proxy:xyz': 'xyz' is not a valid integer"
 
       val env = mapOf("PROMETHEUS_PROXY" to "proxy:abc", "PROMETHEUS_PROXY_CERT" to "env not PEM")
       embeddedAgent {
-        setting("proxy.endpoints", listOf("proxy:50051"))
+        setting("proxy.endpoints", ["proxy:50051"])
         setting("tls.trustCertCollectionPem", "setting not PEM")
         fromEnvironment(env::get)
       }.refused().message shouldBe

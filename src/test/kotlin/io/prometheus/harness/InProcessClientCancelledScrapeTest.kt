@@ -84,7 +84,7 @@ class InProcessClientCancelledScrapeTest : StringSpec() {
 
           // What the Paths view's History and the agent's Recent scrapes show for the path.
           eventually(10.seconds) {
-            val history = proxy.pathHistory.shouldNotBeNull().snapshot(setOf(PATH)).scrapes[PATH].orEmpty()
+            val history = proxy.pathHistory.shouldNotBeNull().snapshot([PATH]).scrapes[PATH].orEmpty()
             history.map { it.outcome } shouldContain "client_cancelled"
           }
         } finally {

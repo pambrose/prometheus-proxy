@@ -186,7 +186,7 @@ internal class ScrapeTracing(
         return block()
       return runCatching(block)
         .onSuccess { ended(it) }
-        .onFailure { if (it is CancellationException) endedAs(listOf(cancelledAs)) else error(it) }
+        .onFailure { if (it is CancellationException) endedAs([cancelledAs]) else error(it) }
         .also { finish() }
         .getOrThrow()
     }

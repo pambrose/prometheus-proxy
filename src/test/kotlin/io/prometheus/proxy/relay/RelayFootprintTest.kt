@@ -60,8 +60,8 @@ class RelayFootprintTest : StringSpec() {
             retrying = true,
             retryAt = null,
           ),
-          filter = FilterView(listOf("a", ""), listOf("bb"), 0, 0, failedOpen = "oops"),
-          history = listOf(relayScrape(), relayScrape().copy(failure = "refused")),
+          filter = FilterView(["a", ""], ["bb"], 0, 0, failedOpen = "oops"),
+          history = [relayScrape(), relayScrape().copy(failure = "refused")],
         )
       RelayFootprint.row(view) shouldBe
         // The path and URL; the name and labels are empty.
@@ -106,7 +106,7 @@ class RelayFootprintTest : StringSpec() {
         relayActivityEntry {
           atMillis = 5
           kind = "CONNECTED"
-          paths.addAll(listOf("p1", "", "p22"))
+          paths.addAll(["p1", "", "p22"])
           count = 3
           detail = "d"
         }
@@ -116,10 +116,10 @@ class RelayFootprintTest : StringSpec() {
 
     "settings should count each group and row, and their strings" {
       val groups =
-        listOf(
-          SettingsGroup("Agent", listOf(Setting("name", "a1"), Setting("since", "", relayAt))),
+        [
+          SettingsGroup("Agent", [Setting("name", "a1"), Setting("since", "", relayAt)]),
           SettingsGroup("", emptyList()),
-        )
+        ]
       RelayFootprint.settings(groups) shouldBe
         GROUP + (STRING + 5) + SETTING + (STRING + 4) + (STRING + 2) + SETTING + (STRING + 5) + GROUP
     }

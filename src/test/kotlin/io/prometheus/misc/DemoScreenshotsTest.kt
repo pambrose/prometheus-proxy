@@ -52,15 +52,15 @@ class DemoScreenshotsTest : StringSpec() {
 
   init {
     "make screenshots should start the demos one at a time and take their shots at once" {
-      val run = screenshots(listOf("one", "two"), barrier = true)
+      val run = screenshots(["one", "two"], barrier = true)
       withClue(run.output) {
         run.exitCode shouldBe 0
         run.calls.filter { it.startsWith("up ") } shouldBe
-          listOf("up one start", "up one end", "up two start", "up two end")
+          ["up one start", "up one end", "up two start", "up two end"]
         run.calls.indexOf("shots one start") shouldBeGreaterThan run.calls.indexOf("up one end")
         run.calls.indexOf("shots two start") shouldBeGreaterThan run.calls.indexOf("up two end")
         // Each demo's shots wait for the other's to begin, which they'd wait for in vain one after another.
-        run.calls shouldContainAll listOf("shots one end", "shots two end")
+        run.calls shouldContainAll ["shots one end", "shots two end"]
         run.log("one") shouldContain "one is up"
         run.log("one") shouldContain "shooting one"
         run.output shouldContain "Every demo's screenshots are taken"
@@ -68,25 +68,25 @@ class DemoScreenshotsTest : StringSpec() {
     }
 
     "a demo that fails to start or to take its shots should fail the run, and not stop the rest" {
-      val run = screenshots(listOf("one", "two", "three"), failUp = setOf("two"), failShots = setOf("three"))
+      val run = screenshots(["one", "two", "three"], failUp = ["two"], failShots = ["three"])
       withClue(run.output) {
         run.exitCode shouldBe 1
         run.calls shouldContain "shots one end"
         run.calls shouldNotContain "shots two start"
         run.calls shouldContain "shots three start"
         run.errors shouldBe
-          listOf(
+          [
             "Error: two didn't start; see build/screenshots/two.log",
             "Error: three's screenshots failed; see build/screenshots/three.log",
-          )
+          ]
       }
     }
 
     "a demo with no screenshots script should stop the run before any demo starts" {
-      val run = screenshots(listOf("one", "nope"), missing = setOf("nope"))
+      val run = screenshots(["one", "nope"], missing = ["nope"])
       withClue(run.output) {
         run.exitCode shouldBe 1
-        run.errors shouldBe listOf("Error: demos/nope has no bin/screenshots.sh")
+        run.errors shouldBe ["Error: demos/nope has no bin/screenshots.sh"]
         run.calls.shouldBeEmpty()
       }
     }
@@ -126,9 +126,9 @@ class DemoScreenshotsTest : StringSpec() {
   ): Run {
     val root = createTempDirectory("screenshots-all").toFile()
     try {
-      listOf(SCRIPT, LIB).forEach { File(it).copyTo(File(root, it)) }
+      [SCRIPT, LIB].forEach { File(it).copyTo(File(root, it)) }
       val tools = File(root, "tools").apply { mkdirs() }
-      listOf("magick", "cwebp", "chrome").forEach { tool(tools, it, "exit 0") }
+      ["magick", "cwebp", "chrome"].forEach { tool(tools, it, "exit 0") }
       tool(tools, "make", STUB_MAKE)
       demos.forEach { demo ->
         val dir = File(root, "demos/$demo").apply { mkdirs() }
@@ -141,7 +141,7 @@ class DemoScreenshotsTest : StringSpec() {
         ProcessBuilder("bash", File(root, SCRIPT).path)
           .redirectErrorStream(true)
           .apply {
-            environment().keys.removeAll(listOf("MAKEFLAGS", "MAKELEVEL", "MFLAGS", "LOG_DIR", "WAIT_SECS"))
+            environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS", "LOG_DIR", "WAIT_SECS"])
             environment()["PATH"] = "${tools.path}${File.pathSeparator}${System.getenv("PATH")}"
             environment()["DEMOS"] = demos.joinToString(" ")
             environment()["MAKE"] = File(tools, "make").path

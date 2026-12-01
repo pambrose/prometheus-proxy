@@ -37,10 +37,10 @@ class RuntimeLibrariesTest : StringSpec() {
     coroutines: String?,
     prometheus: String?,
   ) = RuntimeLibraries.installed().let { (c, p) ->
-    listOf(
+    [
       Library(c.name, c.minimum, c.springBootProperty, c.springBootReleases, coroutines),
       Library(p.name, p.minimum, p.springBootProperty, p.springBootReleases, prometheus),
-    )
+    ]
   }
 
   init {

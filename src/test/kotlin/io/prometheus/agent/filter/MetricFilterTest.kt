@@ -42,7 +42,7 @@ class MetricFilterTest : StringSpec() {
     "a filter that lets a scrape through unfiltered should say why once per cause" {
       val reasons = mutableListOf<String>()
       val filter =
-        MetricFilter.createOrNull(emptyList(), listOf("go_.*"), "test_path") { reasons += it }.shouldNotBeNull()
+        MetricFilter.createOrNull(emptyList(), ["go_.*"], "test_path") { reasons += it }.shouldNotBeNull()
       repeat(2) { filter.filterBytes("up 1\n".encodeToByteArray(), "application/vnd.google.protobuf") }
       repeat(2) { filter.filterBytes(byteArrayOf(0xC3.toByte(), 0x28), "text/plain") }
 
@@ -91,7 +91,7 @@ class MetricFilterTest : StringSpec() {
     "a preview the filter lets through unfiltered should leave no trace" {
       val reasons = mutableListOf<String>()
       val filter =
-        MetricFilter.createOrNull(emptyList(), listOf("go_.*"), "test_path") { reasons += it }.shouldNotBeNull()
+        MetricFilter.createOrNull(emptyList(), ["go_.*"], "test_path") { reasons += it }.shouldNotBeNull()
 
       val previewLogs =
         captureLogs("io.prometheus.agent.filter") {

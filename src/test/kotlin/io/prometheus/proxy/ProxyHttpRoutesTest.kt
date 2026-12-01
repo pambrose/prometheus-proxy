@@ -776,7 +776,7 @@ class ProxyHttpRoutesTest : StringSpec() {
       )
 
       withScrapeRoutes(proxy) { port, client ->
-        listOf("/blitz-test", "//blitz-test").forEach { spelling ->
+        ["/blitz-test", "//blitz-test"].forEach { spelling ->
           withClue(spelling) {
             val response = client.get("http://localhost:$port$spelling")
             response.status shouldBe HttpStatusCode.OK
@@ -785,7 +785,7 @@ class ProxyHttpRoutesTest : StringSpec() {
         }
       }
 
-      listOf("blitz-test", "/blitz-test").forEach { path ->
+      ["blitz-test", "/blitz-test"].forEach { path ->
         withClue(path) {
           proxy.pathManager.addPath(path, "", AgentContext("test-remote"))?.reason.orEmpty() shouldContain "blitz path"
         }

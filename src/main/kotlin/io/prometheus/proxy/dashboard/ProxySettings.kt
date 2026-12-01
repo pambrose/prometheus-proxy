@@ -46,7 +46,7 @@ internal object ProxySettings {
   fun of(proxy: Proxy): List<SettingsGroup> {
     val options = proxy.options
     val config = proxy.proxyConfigVals
-    return listOf(
+    return [
       CommonSettings.about(options, proxy.launchId, proxy.upTime),
       listeners(proxy),
       authentication(options, config),
@@ -59,12 +59,12 @@ internal object ProxySettings {
       CommonSettings.admin(
         newAdminConfig(options.adminEnabled, options.adminPort, config.admin),
         options.debugEnabled,
-        listOf(Setting("Recent requests on /debug", "${config.admin.recentRequestsQueueSize}")),
+        [Setting("Recent requests on /debug", "${config.admin.recentRequestsQueueSize}")],
       ),
       CommonSettings.metrics(newMetricsConfig(options.metricsEnabled, options.metricsPort, config.metrics)),
       CommonSettings.tracing(newZipkinConfig(config.internal.zipkin), config.internal.zipkin.sampleRate),
       CommonSettings.logging(options.logLevel),
-    )
+    ]
   }
 
   // Where Prometheus and the agents reach the proxy, and the file blitz.io's verification fetches.
@@ -72,7 +72,7 @@ internal object ProxySettings {
     val http = proxy.proxyConfigVals.http
     return SettingsGroup(
       "Listeners",
-      listOf(
+      [
         Setting("Scrapes (Prometheus)", "${http.host}:${proxy.scrapePort}"),
         Setting("Idle scrape connections", "closed after ${secs(proxy.scrapeIdleTimeout.inWholeSeconds)}"),
         Setting("Request logging", onOff(http.requestLoggingEnabled)),
@@ -81,7 +81,7 @@ internal object ProxySettings {
           "Blitz",
           onOff(proxy.proxyConfigVals.internal.blitz.enabled) { proxy.options.blitzPath.ensureLeadingSlash() },
         ),
-      ),
+      ],
     )
   }
 
@@ -97,7 +97,7 @@ internal object ProxySettings {
       }
     return SettingsGroup(
       "Agent authentication",
-      listOf(Setting("Authentication", authenticationMode(options, identities.size))) +
+      [Setting("Authentication", authenticationMode(options, identities.size))] +
         identityRows +
         listOf(
           Setting("gRPC reflection", onOff(!options.reflectionDisabled)),
@@ -145,7 +145,7 @@ internal object ProxySettings {
     val backlogFull = ScrapeDispatch.maxAgentBacklog(proxy)
     return SettingsGroup(
       "Scrapes",
-      listOf(
+      [
         Setting("Scrape timeout", secs(internal.scrapeRequestTimeoutSecs)),
         Setting("Max in flight", "${internal.maxInFlightScrapeRequests} scrapes"),
         Setting("Agent backlog", "unhealthy at ${internal.scrapeRequestBacklogUnhealthySize}, full at $backlogFull"),
@@ -153,7 +153,7 @@ internal object ProxySettings {
         Setting("Chunked transfers", "unhealthy at ${options.chunkContextMapUnhealthySize}"),
         Setting("Largest zipped content", "${internal.maxZippedContentSizeMBytes} MB"),
         Setting("Largest unzipped content", "${internal.maxUnzippedContentSizeMBytes} MB"),
-      ),
+      ],
     )
   }
 
@@ -166,7 +166,7 @@ internal object ProxySettings {
     val forced = if (internal.staleAgentCheckEnabled) "" else ", forced on by the disabled transport filter"
     return SettingsGroup(
       "Agent limits",
-      listOf(
+      [
         Setting(
           "Stale agent check",
           onOff(proxy.isStaleAgentCheckRunning) { "every $pause, evicting after $inactivity idle$forced" },
@@ -180,7 +180,7 @@ internal object ProxySettings {
         Setting("Proxy endpoints kept", limit(internal.maxAgentProxyEndpoints)),
         Setting("Target URL length", limit(internal.maxTargetUrlLength, "characters")),
         Setting("Agents per identity, transport filter disabled", limit(internal.maxAgentsPerIdentity)),
-      ),
+      ],
     )
   }
 
@@ -188,12 +188,12 @@ internal object ProxySettings {
   private fun grpc(options: ProxyOptions): SettingsGroup =
     SettingsGroup(
       "gRPC server",
-      listOf(
+      [
         Setting(
           "Handshake timeout",
           grpcDefault(options.handshakeTimeoutSecs, secs(ProxyOptions.GRPC_HANDSHAKE_TIMEOUT_SECS)),
         ),
-      ) + CommonSettings.keepalive(options) +
+      ] + CommonSettings.keepalive(options) +
         listOf(
           Setting("Keepalive without calls", if (options.permitKeepAliveWithoutCalls) "permitted" else "not permitted"),
           Setting(
@@ -219,11 +219,11 @@ internal object ProxySettings {
   ): SettingsGroup =
     SettingsGroup(
       "Service discovery",
-      listOf(
+      [
         Setting("Service discovery", onOff(options.sdEnabled) { options.sdPath.ensureLeadingSlash() }),
         Setting("Target", options.sdTargetPrefix),
         Setting("Agents' job and instance labels", if (discovery.reserveJobAndInstanceLabels) "dropped" else "kept"),
-      ),
+      ],
     )
 
   // The dashboard's settings both sides have, then the proxy's own: how long a gone path stays, the Links column, and
@@ -252,15 +252,15 @@ internal object ProxySettings {
             allowedHosts = allowedHosts,
             framing = options.dashboardFraming,
           ),
-        extra = listOf(
+        extra = [
           Setting("Departed paths kept", secs(departedPathRetentionSecs)),
           Setting(
             "Agent screens",
             onOff(options.dashboardAgentScreens) { "keeping at most $agentScreensMaxMBytes MB of their states" },
           ),
-        ) +
-          links.ifEmpty { listOf(Setting("Links", "none")) } +
-          screens.ifEmpty { listOf(Setting("Screens", "none")) },
+        ] +
+          links.ifEmpty { [Setting("Links", "none")] } +
+          screens.ifEmpty { [Setting("Screens", "none")] },
       )
     }
   }

@@ -59,7 +59,7 @@ class CliReferenceTest : StringSpec() {
     optionsClass: Class<out BaseOptions>,
     val build: (Array<String>) -> BaseOptions,
   ) {
-    val classes = listOf(optionsClass, BaseOptions::class.java)
+    val classes = [optionsClass, BaseOptions::class.java]
 
     val parameters: List<Field> =
       classes.flatMap { it.declaredFields.toList() }.filter { optionNames(it).isNotEmpty() }
@@ -76,11 +76,11 @@ class CliReferenceTest : StringSpec() {
   }
 
   private val roles =
-    listOf(
+    [
       // exitOnMissingConfig = false builds an embedded agent's options, so a value it rejects throws rather than exits.
       Role("proxy", ProxyOptions::class.java) { args -> ProxyOptions(args) },
       Role("agent", AgentOptions::class.java) { args -> AgentOptions(args, false) },
-    )
+    ]
 
   private fun role(name: String) = roles.single { it.name == name }
 
@@ -107,7 +107,7 @@ class CliReferenceTest : StringSpec() {
   init {
     "the CLI Reference should have a row for each option and variable of the proxy and the agent" {
       roles.forEach { role -> cliRows.count { it.role == role.name } shouldBeGreaterThan 30 }
-      cliRows.map { it.toString() } shouldContainAll listOf("proxy: [--port, -p]", "agent: [--chunk]")
+      cliRows.map { it.toString() } shouldContainAll ["proxy: [--port, -p]", "agent: [--chunk]"]
     }
 
     // JCommander takes an option by any of its @Parameter names, so a row's names must be one field's, all of them.
@@ -255,9 +255,9 @@ class CliReferenceTest : StringSpec() {
         proxyHostname = spec(proxyHostname, System.getenv(PROXY_HOSTNAME.name), proxy)
         username = DASHBOARD_USERNAME.getEnv(dashboard.username)
         """.trimIndent()
-      callsReading(withoutComments(source), "CACHE_SIZE") shouldBe listOf("maxCacheSize, CACHE_SIZE, http.maxSize")
+      callsReading(withoutComments(source), "CACHE_SIZE") shouldBe ["maxCacheSize, CACHE_SIZE, http.maxSize"]
       callsReading(source, "PROXY_HOSTNAME").any { "proxyHostname" in it } shouldBe true
-      callsReading(source, "DASHBOARD_USERNAME") shouldBe listOf("dashboard.username")
+      callsReading(source, "DASHBOARD_USERNAME") shouldBe ["dashboard.username"]
     }
   }
 

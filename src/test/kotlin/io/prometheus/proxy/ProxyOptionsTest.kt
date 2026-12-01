@@ -57,35 +57,35 @@ class ProxyOptionsTest : StringSpec() {
     }
 
     "dashboardAgentScreens should be off while the dashboard is off, whatever the setting" {
-      proxyOptions(listOf("-Dproxy.dashboard.agentScreens=true")).dashboardAgentScreens.shouldBeFalse()
-      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true")).dashboardAgentScreens.shouldBeTrue()
+      proxyOptions(["-Dproxy.dashboard.agentScreens=true"]).dashboardAgentScreens.shouldBeFalse()
+      proxyOptions(["--dashboard", "-Dproxy.dashboard.agentScreens=true"]).dashboardAgentScreens.shouldBeTrue()
     }
 
     // Agent screens are the page's tabs too, so they serve it with no screens listed, and with framing off, let it
     // frame the dashboard, from its own origin only.
     "hasScreensPage should be on with screens listed or agent screens on, and the framing follow it" {
-      proxyOptions(listOf("--dashboard")).apply {
+      proxyOptions(["--dashboard"]).apply {
         hasScreensPage.shouldBeFalse()
         dashboardFraming shouldBe Framing.ANY
       }
-      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true")).hasScreensPage.shouldBeTrue()
-      proxyOptions(listOf("-Dproxy.dashboard.agentScreens=true")).hasScreensPage.shouldBeFalse()
-      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.framingEnabled=false")).dashboardFraming shouldBe
+      proxyOptions(["--dashboard", "-Dproxy.dashboard.agentScreens=true"]).hasScreensPage.shouldBeTrue()
+      proxyOptions(["-Dproxy.dashboard.agentScreens=true"]).hasScreensPage.shouldBeFalse()
+      proxyOptions(["--dashboard", "-Dproxy.dashboard.framingEnabled=false"]).dashboardFraming shouldBe
         Framing.NONE
       proxyOptions(
-        listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true", "-Dproxy.dashboard.framingEnabled=false"),
+        ["--dashboard", "-Dproxy.dashboard.agentScreens=true", "-Dproxy.dashboard.framingEnabled=false"],
       ).dashboardFraming shouldBe Framing.SAME_ORIGIN
     }
 
     "agentScreensWarning should name the missing password only when agent screens are on without one" {
-      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true")).agentScreensWarning()
+      proxyOptions(["--dashboard", "-Dproxy.dashboard.agentScreens=true"]).agentScreensWarning()
         .shouldNotBeNull() shouldContain "proxy.dashboard.password"
-      proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true", "-Dproxy.dashboard.password=pw"))
+      proxyOptions(["--dashboard", "-Dproxy.dashboard.agentScreens=true", "-Dproxy.dashboard.password=pw"])
         .agentScreensWarning().shouldBeNull()
-      proxyOptions(listOf("--dashboard")).agentScreensWarning().shouldBeNull()
+      proxyOptions(["--dashboard"]).agentScreensWarning().shouldBeNull()
       // A password from DASHBOARD_PASSWORD, which the options resolve over the config's, is one too.
       val fromEnvironment =
-        spyk(proxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true"))) {
+        spyk(proxyOptions(["--dashboard", "-Dproxy.dashboard.agentScreens=true"])) {
           every { dashboardPassword } returns "from-env"
         }
       fromEnvironment.agentScreensWarning().shouldBeNull()
@@ -314,12 +314,12 @@ class ProxyOptionsTest : StringSpec() {
 
     // Brave's counting sampler takes 0, or 0.01 to 1; checked at startup, since the sampler is built on the first call.
     "a Zipkin sample rate it can't keep should be rejected, and 0 and 0.01 to 1 taken" {
-      listOf("-0.5", "0.005", "1.5").forEach { rate ->
+      ["-0.5", "0.005", "1.5"].forEach { rate ->
         val exception =
           shouldThrow<IllegalArgumentException> { proxyOptions(["-Dproxy.internal.zipkin.sampleRate=$rate"]) }
         exception.message shouldContain "internal.zipkin.sampleRate"
       }
-      listOf("0", "0.01", "0.25", "1").forEach { rate ->
+      ["0", "0.01", "0.25", "1"].forEach { rate ->
         proxyOptions(["-Dproxy.internal.zipkin.sampleRate=$rate"]).configVals.proxy.internal.zipkin.sampleRate shouldBe
           rate.toDouble()
       }
@@ -428,7 +428,7 @@ class ProxyOptionsTest : StringSpec() {
     // harmless, as an empty one is.
     "a sdPath that names no path, or has more than one leading slash, should fail startup while discovery is on" {
       val (noPath, slashes) = "names no path" to "has more than one leading slash"
-      listOf("/" to noPath, " " to noPath, "/ " to noPath, "//discovery" to slashes, "///discovery" to slashes)
+      ["/" to noPath, " " to noPath, "/ " to noPath, "//discovery" to slashes, "///discovery" to slashes]
         .forEach { (path, problem) ->
           shouldThrow<ConfigLoadException> {
             failOnInvalidConfig(embedded = true) {
@@ -442,7 +442,7 @@ class ProxyOptionsTest : StringSpec() {
     // The SD route is a route of its own, so a path of several segments serves it as one does, and no agent's path, one
     // segment, can be it.
     "a sdPath of one segment or several, with or without its leading slash, should be accepted" {
-      listOf("discovery", "/discovery", "sd/targets", "/sd/targets").forEach { path ->
+      ["discovery", "/discovery", "sd/targets", "/sd/targets"].forEach { path ->
         proxyOptionsFromConfig("proxy.service.discovery.path = \"$path\"", extraArgs = ["--sd_enabled"]).sdPath shouldBe
           path
       }
@@ -460,7 +460,7 @@ class ProxyOptionsTest : StringSpec() {
     // (http://localhost:8080/) made it drop every target. The value is parsed at startup: host:port, or an http(s) URL
     // whose host:port becomes the target. Anything else is refused there, not by Prometheus at every refresh.
     "a sdTargetPrefix that is neither host:port nor an http(s) URL should be rejected when service discovery is on" {
-      listOf("ftp://proxy:8080", "http://", "proxy/metrics", "http://proxy:8080/?x=1").forEach { prefix ->
+      ["ftp://proxy:8080", "http://", "proxy/metrics", "http://proxy:8080/?x=1"].forEach { prefix ->
         shouldThrow<IllegalArgumentException> { ProxyOptions(listOf("--sd_enabled", "--sd_target_prefix", prefix)) }
           .message shouldContain "sdTargetPrefix"
       }
@@ -469,7 +469,7 @@ class ProxyOptionsTest : StringSpec() {
     // A host:port with a query or fragment passed startup and was served as the target verbatim (November #5). Set in
     // the config, it now fails a standalone proxy's startup as the values above do.
     "a configured sdTargetPrefix with a query or fragment should fail startup when service discovery is on" {
-      listOf("localhost:8080?x", "localhost:8080#f").forEach { prefix ->
+      ["localhost:8080?x", "localhost:8080#f"].forEach { prefix ->
         shouldThrow<ConfigLoadException> {
           failOnInvalidConfig(embedded = true) {
             proxyOptionsFromConfig("proxy.service.discovery.targetPrefix = \"$prefix\"", extraArgs = ["--sd_enabled"])
@@ -638,8 +638,8 @@ class ProxyOptionsTest : StringSpec() {
 
     // The scrape map never holds more than maxInFlightScrapeRequests, so a threshold above it could never trip.
     "a scrape or chunk map threshold above maxInFlightScrapeRequests, or negative, should be rejected" {
-      listOf("scrapeRequestMapUnhealthySize", "chunkContextMapUnhealthySize").forEach { name ->
-        listOf(1001, -1).forEach { value ->
+      ["scrapeRequestMapUnhealthySize", "chunkContextMapUnhealthySize"].forEach { name ->
+        [1001, -1].forEach { value ->
           shouldThrow<IllegalArgumentException> {
             proxyOptions(["-Dproxy.internal.$name=$value"])
           }.message shouldContain name
@@ -749,14 +749,14 @@ class ProxyOptionsTest : StringSpec() {
     // or a negative value it closed every scrape connection unanswered while the proxy looked healthy. Only -1, for the
     // 45s default, and a positive value work (November #1).
     "an http.idleTimeoutSecs of 0, or a negative value other than -1, should be rejected" {
-      listOf(0, -2).forEach { secs ->
+      [0, -2].forEach { secs ->
         shouldThrow<IllegalArgumentException> { proxyOptions(["-Dproxy.http.idleTimeoutSecs=$secs"]) }
           .message shouldContain "http.idleTimeoutSecs"
       }
     }
 
     "an http.idleTimeoutSecs of -1 or a positive value should be accepted" {
-      listOf(-1, 90).forEach { secs ->
+      [-1, 90].forEach { secs ->
         proxyOptions(["-Dproxy.http.idleTimeoutSecs=$secs"]).configVals.proxy.http.idleTimeoutSecs shouldBe secs
       }
     }
@@ -774,8 +774,8 @@ class ProxyOptionsTest : StringSpec() {
     // which has none, so a blitz path configured as "/mu-....txt" was never answered and never reserved. It is kept in
     // that key form however it was written, with blitz on or off, and logged in it while blitz is on.
     "a blitz path should be kept without its leading slashes, and logged while blitz is on" {
-      listOf("mu-test.txt", "/mu-test.txt", "//mu-test.txt").forEach { path ->
-        listOf(true, false).forEach { enabled ->
+      ["mu-test.txt", "/mu-test.txt", "//mu-test.txt"].forEach { path ->
+        [true, false].forEach { enabled ->
           captureLogs<ProxyOptions>(Level.INFO) {
             val args = ["-Dproxy.internal.blitz.enabled=$enabled", "-Dproxy.internal.blitz.path=$path"]
             proxyOptions(args).blitzPath shouldBe "mu-test.txt"
@@ -792,7 +792,7 @@ class ProxyOptionsTest : StringSpec() {
     // sdPath is.
     "a blitz path the scrape route can't be asked for should fail startup while blitz is on, and only then" {
       val (noPath, oneSegment) = "names no path" to "must be one path segment"
-      listOf("/" to noPath, "//" to noPath, "" to noPath, " " to noPath, "a/b" to oneSegment, "/a/b" to oneSegment)
+      ["/" to noPath, "//" to noPath, "" to noPath, " " to noPath, "a/b" to oneSegment, "/a/b" to oneSegment]
         .forEach { (path, problem) ->
           shouldThrow<ConfigLoadException> {
             failOnInvalidConfig(embedded = true) {

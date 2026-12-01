@@ -542,7 +542,7 @@ internal class DashboardServer<V : Any, S : Any>(
   private fun isLivenessCheck(request: ApplicationRequest) =
     request.httpMethod == HttpMethod.Head && request.path() in livenessPaths
 
-  private val livenessPaths = setOf(basePath, "$routeBase/session")
+  private val livenessPaths: Set<String> = [basePath, "$routeBase/session"]
 
   // A script's Basic login, [header]: true when it is let in, or refused for the limit on wrong logins, which answers
   // it here; false when it is wrong, which counts against the limit and is answered as no login is.
@@ -623,7 +623,7 @@ internal class DashboardServer<V : Any, S : Any>(
   }
 
   // Where the session cookie is set: the base path, and each page outside it but at a root mount.
-  private val cookiePaths = if (basePath == "/") listOf("/") else listOf(basePath) + site.outsidePages
+  private val cookiePaths = if (basePath == "/") ["/"] else [basePath] + site.outsidePages
 
   // The Set-Cookie value for [token] at [path]; a null token expires the cookie there.
   private fun sessionCookieHeader(
@@ -828,7 +828,7 @@ internal class DashboardServer<V : Any, S : Any>(
   // again as its messages change what it shows. Every route's sockets are sessions of the one set, counted against the
   // one cap, and pushed to, and checked against their login, by the one push loop.
   private fun Route.events() {
-    for (path in listOf("$routeBase/events") + site.eventPaths) {
+    for (path in ["$routeBase/events"] + site.eventPaths) {
       route(path) {
         install(pageGuard)
         webSocket {
@@ -1138,7 +1138,7 @@ internal class DashboardServer<V : Any, S : Any>(
 
     // The types of what ASSET_DIR, ICON_DIR, and DashboardAssets.DIR serve, which CachingHeaders lets a browser
     // keep for a year.
-    private val CACHED_TYPES = listOf(ContentType.Application.JavaScript, ContentType.Image.SVG)
+    private val CACHED_TYPES = [ContentType.Application.JavaScript, ContentType.Image.SVG]
 
     private const val ASSET_MAX_AGE_SECS = 31_536_000
 
@@ -1255,7 +1255,7 @@ internal class DashboardServer<V : Any, S : Any>(
 
     // The headers a browser sends and a script such as curl doesn't (see isBrowser).
     private val BROWSER_HEADERS =
-      listOf(SEC_FETCH_MODE, UPGRADE_INSECURE_REQUESTS, HttpHeaders.Origin, HttpHeaders.Referrer)
+      [SEC_FETCH_MODE, UPGRADE_INSECURE_REQUESTS, HttpHeaders.Origin, HttpHeaders.Referrer]
 
     /**
      * Whether [request] came from a browser, which must log in on the login page rather than with Basic Auth: it

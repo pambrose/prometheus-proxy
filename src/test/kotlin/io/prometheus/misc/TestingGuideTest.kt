@@ -100,7 +100,7 @@ class TestingGuideTest : StringSpec() {
     // subproject's section, "### Ktor Plugin Tests (`ktor-plugin/`)". A subproject with no section fails every spec in
     // it.
     "every spec of a subproject should be named in its section of docs/TESTING.md" {
-      subprojects shouldContainAll listOf("ktor-plugin", "spring-boot-starter")
+      subprojects shouldContainAll ["ktor-plugin", "spring-boot-starter"]
       val specs = subprojects.flatMap { sub -> sourceFiles("$sub/$TEST_SOURCE_ROOT").filter { it.name.isSpec() } }
       specs.size shouldBeGreaterThan 5
 
@@ -114,7 +114,7 @@ class TestingGuideTest : StringSpec() {
     // A helper is named either as an entry or by its file name in the prose that describes it.
     "every support file under src/test, the subprojects' included, should be named in docs/TESTING.md" {
       val support =
-        (listOf(TEST_SOURCE_ROOT) + subprojects.map { "$it/$TEST_SOURCE_ROOT" })
+        ([TEST_SOURCE_ROOT] + subprojects.map { "$it/$TEST_SOURCE_ROOT" })
           .flatMap(::sourceFiles)
           .filter { it.extension in setOf("kt", "java") && !it.name.isSpec() }
       support.size shouldBeGreaterThan 10
@@ -151,7 +151,7 @@ class TestingGuideTest : StringSpec() {
     // The checks above are only as good as the sections they find: a heading that names a subproject, with its hyphens,
     // must be found as one, and a section must stop at the next heading of its level.
     "the guide's sections should be found by their directories, a subproject's among them" {
-      sections.keys shouldContainAll listOf("agent", "proxy", "misc", "harness", "ktor-plugin", "spring-boot-starter")
+      sections.keys shouldContainAll ["agent", "proxy", "misc", "harness", "ktor-plugin", "spring-boot-starter"]
       sections.getValue("ktor-plugin") shouldContain "**AgentLifecycleTest**"
       sections.getValue("ktor-plugin") shouldNotContain "**PrometheusProxyAgentAutoConfigurationTest**"
     }
@@ -177,11 +177,11 @@ class TestingGuideTest : StringSpec() {
     private val ALL_TESTS_ENTRY = Regex("""^make all-tests[^\n]*(?:\n[ \t]+#[^\n]*)*""", RegexOption.MULTILINE)
     private val INCLUDE = Regex("""^include\("([^"]+)"\)""", RegexOption.MULTILINE)
     private val FENCED_BLOCK =
-      Regex("""^[ \t]*```.*?^[ \t]*```""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL))
+      Regex("""^[ \t]*```.*?^[ \t]*```""", [RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL])
     private val SECTION =
       Regex(
         """^### [^\n]*\(`([a-z-]+)/`\)\n(.*?)(?=^#{2,3} |\z)""",
-        setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL),
+        [RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL],
       )
   }
 }

@@ -191,7 +191,7 @@ class ProxyWebDashboardLoginTest : StringSpec() {
     "anything else without a session should get a 401 and no challenge" {
       withProxy {
         val responses =
-          listOf(
+          [
             get("$base/dashboard"),
             get("$base/dashboard/session"),
             get("$base/dashboard/$ASSET_DIR/htmx.min.js"),
@@ -199,7 +199,7 @@ class ProxyWebDashboardLoginTest : StringSpec() {
               header(HttpHeaders.Origin, base)
               header(HX_REQUEST_HEADER, "true")
             },
-          )
+          ]
         responses.forEach {
           it.status shouldBe HttpStatusCode.Unauthorized
           it.headers[HttpHeaders.WWWAuthenticate].shouldBeNull()
@@ -280,7 +280,7 @@ class ProxyWebDashboardLoginTest : StringSpec() {
         // The page's own scripts, from the URLs it names, behind the login as the page is: the bar's, then the
         // dashboard's, each its file's bytes as JavaScript to the session, kept for good, and gzipped to a client that
         // allows it, and a 401 without it.
-        shouldServePageScripts(base, markup, listOf("bar.js", "dashboard.js"), session = { session(token) })
+        shouldServePageScripts(base, markup, ["bar.js", "dashboard.js"], session = { session(token) })
         sessionStatus(token) shouldBe HttpStatusCode.NoContent
         page("/dashboard/login", token).apply {
           status shouldBe HttpStatusCode.SeeOther
@@ -318,7 +318,7 @@ class ProxyWebDashboardLoginTest : StringSpec() {
       withProxy(configFile = TRUSTED_PROXIES_CONFIG_FILE) {
         val notices =
           captureLogs<DashboardServer<*, *>>(Level.INFO) {
-            listOf(CLIENT_A, CLIENT_A, CLIENT_B).forEach { client ->
+            [CLIENT_A, CLIENT_A, CLIENT_B].forEach { client ->
               logIn(origin = "https://evil.example.com", forwardedFor = client).status shouldBe HttpStatusCode.Forbidden
             }
           }.filter { it.level == Level.INFO && "Refused a dashboard request from origin" in it.formattedMessage }

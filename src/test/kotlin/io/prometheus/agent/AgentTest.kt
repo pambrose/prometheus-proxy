@@ -966,7 +966,7 @@ class AgentTest : StringSpec() {
           agent.handleConnectionFailure(StatusRuntimeException(Status.UNAVAILABLE))
         }
 
-      events.map { it.level } shouldBe listOf(Level.ERROR, Level.ERROR, Level.INFO)
+      events.map { it.level } shouldBe [Level.ERROR, Level.ERROR, Level.INFO]
       events[0].formattedMessage.apply {
         this shouldStartWith "The proxy at localhost:$PROXY_AGENT_PORT refused the agent's token " +
           "(StatusRuntimeException: UNAUTHENTICATED: Missing or invalid agent token)"
@@ -1085,7 +1085,7 @@ class AgentTest : StringSpec() {
         }
 
       finished.shouldNotBeNull()
-      failures.map { it.message } shouldBe listOf("scrape failed")
+      failures.map { it.message } shouldBe ["scrape failed"]
       context.scrapeResults().tryReceive().getOrNull()?.srScrapeId shouldBe 2L
       agent.scrapeRequestBacklogSize.load() shouldBe 0
     }

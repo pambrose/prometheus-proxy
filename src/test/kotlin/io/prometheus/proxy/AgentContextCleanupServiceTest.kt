@@ -141,7 +141,7 @@ class AgentContextCleanupServiceTest : StringSpec() {
     // A connection that never authenticated isn't an agent: evicting it wrote an INFO line and counted in
     // proxy_eviction_count_total (October #4).
     "evicting a context should log at INFO and count only when it was announced" {
-      listOf(false, true).forEach { announced ->
+      [false, true].forEach { announced ->
         val agentContextManager = AgentContextManager(isTestMode = true)
         val staleAgentContext = mockk<AgentContext>(relaxed = true)
         every { staleAgentContext.agentId } returns "stale-agent"
@@ -173,7 +173,7 @@ class AgentContextCleanupServiceTest : StringSpec() {
             service.stopAsync().awaitTerminated()
           }.filter { "Evicting" in it.formattedMessage }
 
-        events.map { it.level } shouldBe listOf(if (announced) Level.INFO else Level.DEBUG)
+        events.map { it.level } shouldBe [if (announced) Level.INFO else Level.DEBUG]
         verify(exactly = if (announced) 1 else 0) { mockMetrics.agentEvictionCount }
       }
     }

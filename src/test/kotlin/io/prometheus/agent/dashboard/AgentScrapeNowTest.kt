@@ -203,7 +203,7 @@ class AgentScrapeNowTest : StringSpec() {
         HttpStatusCode.NotFound
       scrapes.scrape("/orders_metrics", "c").shouldBeInstanceOf<ScrapeNowResult.Done>()
 
-      fetches.asked shouldBe listOf("http://orders.invalid/metrics" to filter)
+      fetches.asked shouldBe ["http://orders.invalid/metrics" to filter]
     }
 
     "a failed scrape should carry its reason" {

@@ -58,7 +58,7 @@ class AgentActivityLogTest : StringSpec() {
     "lines should come newest first, and past the capacity the oldest should go" {
       val clock = TestClock()
       val log = AgentActivityLog(capacity = 2, clock = clock)
-      listOf("a", "b", "c").forEach { path ->
+      ["a", "b", "c"].forEach { path ->
         log.record(PATH_REGISTERED, path = path, detail = "static")
         clock += 1.hours
       }
@@ -118,7 +118,7 @@ class AgentActivityLogTest : StringSpec() {
     "a burst should count each of its paths once, those past the sample too" {
       val clock = TestClock()
       val log = AgentActivityLog(capacity = 10, clock = clock)
-      listOf("p1", "p2", "p3", "p4", "p5", "p4", "p5", "p1").forEach { path ->
+      ["p1", "p2", "p3", "p4", "p5", "p4", "p5", "p1"].forEach { path ->
         log.record(PATH_REFUSED, path = path, detail = "not authorized", group = "NOT_AUTHORIZED")
         clock += 0.5.seconds
       }

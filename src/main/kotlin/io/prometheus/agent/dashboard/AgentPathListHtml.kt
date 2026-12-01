@@ -55,7 +55,7 @@ internal object AgentPathListHtml {
 
   // What a path's row in the list shows, for the column guide: the list has no header row, so these name its parts.
   val PATH_COLUMNS =
-    listOf(
+    [
       TableColumn(
         label = "Path",
         help =
@@ -67,7 +67,7 @@ internal object AgentPathListHtml {
         help = "Where the agent got the path, its config or its discovery file, and its target.",
       ),
       TableColumn(label = "Scrapes", help = "How the path's latest scrapes went, newest first."),
-    )
+    ]
 
   fun DIV.pathListInner(
     snapshot: AgentSnapshot,
@@ -123,7 +123,7 @@ internal object AgentPathListHtml {
         +"/${path.path}"
         stateTag(path.state)
       }
-      span("host") { +listOf(path.source.name.lowercase(), path.url.ifEmpty { DASH }).joinToString(" · ") }
+      span("host") { +[path.source.name.lowercase(), path.url.ifEmpty { DASH }].joinToString(" · ") }
       scrapesLine(path, historySize)
     }
   }
@@ -135,5 +135,5 @@ internal object AgentPathListHtml {
  */
 internal fun RowFilter.matches(path: AgentPathView): Boolean =
   matches(path.isProblem) {
-    listOf(pathAsShown(path.path), path.url, path.name)
+    [pathAsShown(path.path), path.url, path.name]
   }

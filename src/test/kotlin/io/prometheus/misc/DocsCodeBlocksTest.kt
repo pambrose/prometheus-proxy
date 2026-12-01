@@ -69,7 +69,7 @@ class DocsCodeBlocksTest : StringSpec() {
       val fenced =
         Regex(
           """^[ \t]*```[ \t]*$language\b[^\n]*\n(.*?)^[ \t]*```""",
-          setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL),
+          [RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL],
         )
       return markdown().flatMap { file -> fenced.findAll(file.readText()).map { file.path to it.groupValues[1] } }
     }

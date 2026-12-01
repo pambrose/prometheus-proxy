@@ -359,10 +359,10 @@ class AgentPathManagerTest : StringSpec() {
       val manager = AgentPathManager(agent)
       manager.registerPath("metrics", "http://localhost:$PROXY_HTTP_PORT/metrics")
 
-      listOf("metrics", "/metrics", "//metrics", "///metrics").forEach { requested ->
+      ["metrics", "/metrics", "//metrics", "///metrics"].forEach { requested ->
         manager[requested].shouldNotBeNull().path shouldBe "metrics"
       }
-      listOf("/", "//", "metrics/", "/other_metrics").forEach { requested -> manager[requested].shouldBeNull() }
+      ["/", "//", "metrics/", "/other_metrics"].forEach { requested -> manager[requested].shouldBeNull() }
     }
 
     "clear should remove all paths" {
@@ -622,7 +622,7 @@ class AgentPathManagerTest : StringSpec() {
         )
       every { agent.activityLog } returns log
       val manager = AgentPathManager(agent)
-      listOf("a_metrics" to PathRejectionCause.NOT_AUTHORIZED, "b_metrics" to PathRejectionCause.NOT_AUTHORIZED)
+      ["a_metrics" to PathRejectionCause.NOT_AUTHORIZED, "b_metrics" to PathRejectionCause.NOT_AUTHORIZED]
         .forEach { (path, cause) ->
           coEvery { agent.grpcService.registerPathOnProxy(path, any(), any(), any()) } throws
             RequestFailureException.fromProxy("registerPathOnProxy", "not authorized to register path /$path", cause)
@@ -1589,7 +1589,7 @@ class AgentPathManagerTest : StringSpec() {
         }.filter { "/metrics2" in it.formattedMessage }
 
       // A change of status code is still a change.
-      events.map { it.level } shouldBe listOf(Level.WARN, Level.DEBUG, Level.WARN)
+      events.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.WARN]
       events[0].throwableProxy.shouldNotBeNull().message shouldContain "after 29.999954000s"
       events[1].formattedMessage shouldContain "after 29.999961000s"
       // The failed retry is backed off (see below), so the log says when the next one comes.
@@ -1648,19 +1648,19 @@ class AgentPathManagerTest : StringSpec() {
         }.filter { "/metrics2" in it.formattedMessage }
 
       // The rejection in between is a repeat of the one at connect, so it is logged at DEBUG.
-      events.map { it.level } shouldBe listOf(Level.WARN, Level.DEBUG, Level.WARN)
+      events.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.WARN]
       events[2].throwableProxy.shouldNotBeNull()
     }
 
     // Only a rejection by a live agent holding the path clears while the agent stays connected. No other cause
     // does, including none (a proxy predating the field) and one this agent doesn't recognize.
     "registerPaths should keep a rejected static path for retrying only for a cause that can clear" {
-      val clearing =
-        setOf(
+      val clearing: Set<PathRejectionCause> =
+        [
           PathRejectionCause.HELD_BY_ANOTHER_IDENTITY,
           PathRejectionCause.CONSOLIDATION_MISMATCH,
           PathRejectionCause.HELD_BY_ANOTHER_AGENT,
-        )
+        ]
       for (cause in PathRejectionCause.entries) {
         val (manager, _) = managerRejectingMetrics2(cause)
         manager.registerPaths()
@@ -1733,7 +1733,7 @@ class AgentPathManagerTest : StringSpec() {
         }.filter { "d_metrics" in it.formattedMessage }
 
       // A change of status code is still a change.
-      events.map { it.level } shouldBe listOf(Level.WARN, Level.DEBUG, Level.WARN)
+      events.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.WARN]
       events[0].throwableProxy.shouldNotBeNull().message shouldContain "after 29.999954000s"
       events[1].formattedMessage shouldContain "after 29.999961000s"
     }
@@ -1755,7 +1755,7 @@ class AgentPathManagerTest : StringSpec() {
         }.filter { "d_metrics" in it.formattedMessage }
 
       // A change of status code is still a change.
-      events.map { it.level } shouldBe listOf(Level.WARN, Level.DEBUG, Level.WARN)
+      events.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.WARN]
       events[0].throwableProxy.shouldNotBeNull().message shouldContain "after 29.999954000s"
       events[1].formattedMessage shouldContain "after 29.999961000s"
       // Still retried on every reconcile, and kept until an unregister gets through.
@@ -1807,7 +1807,7 @@ class AgentPathManagerTest : StringSpec() {
           clock.tick(3, 30.seconds) { manager.reconcileDiscoveredPaths(dMetrics) }
         }.filter { "/d_metrics" in it.formattedMessage }
 
-      events.map { it.level } shouldBe listOf(Level.WARN, Level.DEBUG, Level.WARN)
+      events.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.WARN]
       events[2].formattedMessage shouldContain "Non-consolidated"
     }
 
@@ -2055,7 +2055,7 @@ class AgentPathManagerTest : StringSpec() {
 
       manager["metrics"].shouldNotBeNull()
       manager.registeredPaths.shouldBeEmpty()
-      manager.takenOverContexts.map { it.path } shouldBe listOf("metrics")
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
       val failure = manager.pathFailures.getValue("metrics")
       failure.takenOver.shouldBeTrue()
       failure.retrying.shouldBeTrue()
@@ -2104,7 +2104,7 @@ class AgentPathManagerTest : StringSpec() {
       manager.notePathNotice(pathNotice {})
 
       manager.takenOverContexts.shouldBeEmpty()
-      manager.registeredPaths.map { it.path } shouldBe listOf("metrics")
+      manager.registeredPaths.map { it.path } shouldBe ["metrics"]
     }
 
     "a notice about a path the agent doesn't serve should be ignored" {
@@ -2140,7 +2140,7 @@ class AgentPathManagerTest : StringSpec() {
       coVerify(exactly = 1) {
         grpc.reclaimPathOnProxy("metrics", """{"job":"j"}""", METRICS_URL, "STATIC")
       }
-      manager.registeredPaths.map { it.path } shouldBe listOf("metrics")
+      manager.registeredPaths.map { it.path } shouldBe ["metrics"]
       manager.takenOverContexts.shouldBeEmpty()
       manager.pathFailures.shouldBeEmpty()
     }
@@ -2159,7 +2159,7 @@ class AgentPathManagerTest : StringSpec() {
 
       // Due at 10s, then 20s later at 30s: the 40s tick doesn't try again.
       coVerify(exactly = 2) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
-      manager.takenOverContexts.map { it.path } shouldBe listOf("metrics")
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
       manager.pathFailures.getValue("metrics").takenOver.shouldBeTrue()
     }
 
@@ -2177,7 +2177,7 @@ class AgentPathManagerTest : StringSpec() {
       manager.notePathNotice(freeNotice("metrics"))
       manager.reclaimTakenOverPaths()
 
-      manager.registeredPaths.map { it.path } shouldBe listOf("metrics")
+      manager.registeredPaths.map { it.path } shouldBe ["metrics"]
     }
 
     "a notice that the path is free should say its holder has left" {
@@ -2343,7 +2343,7 @@ class AgentPathManagerTest : StringSpec() {
         takenOver.shouldBeFalse()
         retrying.shouldBeTrue()
       }
-      manager.takenOverContexts.map { it.path } shouldBe listOf("metrics")
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
     }
 
     "a reclaim refused for a cause that can't clear should drop the path, which shows refused" {
@@ -2381,9 +2381,9 @@ class AgentPathManagerTest : StringSpec() {
       clock.tick(times = 1, step = 10.seconds) { manager.reclaimTakenOverPaths() }
 
       coVerify(exactly = 1) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
-      manager.takenOverContexts.map { it.path } shouldBe listOf("metrics")
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
       manager.clear()
-      manager.takenOverContexts.map { it.path } shouldBe listOf("metrics")
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
     }
 
     // Registered the usual way, a taken-over discovered path would be taken back at once, on every reconcile.
@@ -2460,7 +2460,7 @@ class AgentPathManagerTest : StringSpec() {
       manager.registerPath("metrics", METRICS_URL)
 
       manager.registeredPaths.shouldBeEmpty()
-      manager.takenOverContexts.map { it.path } shouldBe listOf("metrics")
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
     }
 
     "a notice that arrives before the proxy refuses the registration should be dropped" {
@@ -2548,7 +2548,7 @@ class AgentPathManagerTest : StringSpec() {
 
       manager["other"].shouldBeNull()
       manager.registeredPaths.shouldBeEmpty()
-      manager.takenOverContexts.map { it.path } shouldBe listOf("metrics")
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
       manager.pathFailures.getValue("metrics").apply {
         takenOver.shouldBeTrue()
         reason.message shouldContain "agent-east-copy"
@@ -2574,7 +2574,7 @@ class AgentPathManagerTest : StringSpec() {
       manager.reclaimTakenOverPaths()
 
       coVerify(exactly = 1) { grpc.reclaimPathOnProxy("metrics", any(), METRICS_URL, "STATIC") }
-      manager.registeredPaths.map { it.path } shouldBe listOf("metrics")
+      manager.registeredPaths.map { it.path } shouldBe ["metrics"]
       manager["metrics"].shouldNotBeNull().pathId shouldBe 2L
     }
 
@@ -2593,7 +2593,7 @@ class AgentPathManagerTest : StringSpec() {
       coVerify(exactly = 2) { grpc.registerPathOnProxy("other", any(), any(), any()) }
       coVerify(exactly = 0) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
       manager.hasRejectedStaticPaths.shouldBeFalse()
-      manager.takenOverContexts.map { it.path } shouldBe listOf("metrics")
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
     }
 
     // An agent whose every path another agent took stays connected to wait for them, as it did before the reconnect.
@@ -2620,7 +2620,7 @@ class AgentPathManagerTest : StringSpec() {
       manager.reconcileDiscoveredPaths([DiscoveredPath("d", "discovered", METRICS_URL, "{}")])
 
       coVerify(exactly = 1) { grpc.registerPathOnProxy("discovered", any(), any(), any()) }
-      manager.takenOverContexts.map { it.path } shouldBe listOf("discovered")
+      manager.takenOverContexts.map { it.path } shouldBe ["discovered"]
     }
 
     // The reclaim loop sleeps while nothing is taken over, and a notice wakes it.
@@ -2637,7 +2637,7 @@ class AgentPathManagerTest : StringSpec() {
         val loop = launch { manager.reclaimTakenOverPathsWhile { active.load() } }
         manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
         manager.notePathNotice(freeNotice("metrics"))
-        eventually(5.seconds) { manager.registeredPaths.map { it.path } shouldBe listOf("metrics") }
+        eventually(5.seconds) { manager.registeredPaths.map { it.path } shouldBe ["metrics"] }
         active.store(false)
         loop.cancel()
       }
@@ -2698,7 +2698,7 @@ class AgentPathManagerTest : StringSpec() {
     // retry, for one that can't, so the retry task stopped while metrics still counted as served, taken over, and
     // idled.
     "the reclaim loop should return when it drops the last static path after the retry task gave up on the rest" {
-      val (manager, grpc) = reconnectedWithMetricsTakenOver("other", rejected = listOf("other"))
+      val (manager, grpc) = reconnectedWithMetricsTakenOver("other", rejected = ["other"])
       rejectPath(grpc, "other", PathRejectionCause.NOT_AUTHORIZED)
       manager.retryRejectedStaticPaths()
       manager.hasRejectedStaticPaths.shouldBeFalse()
@@ -2714,13 +2714,13 @@ class AgentPathManagerTest : StringSpec() {
       val (manager, grpc) = reconnectedWithMetricsTakenOver("other")
 
       reclaimLoopKeepsRunning(manager, grpc).shouldBeTrue()
-      manager.registeredPaths.map { it.path } shouldBe listOf("other")
+      manager.registeredPaths.map { it.path } shouldBe ["other"]
       manager.servesNothing.shouldBeFalse()
     }
 
     // The retry task registers that path once its rejection clears, or ends the connection itself once it can't.
     "the reclaim loop should keep the connection while another static path waits to be retried" {
-      val (manager, grpc) = reconnectedWithMetricsTakenOver("other", rejected = listOf("other"))
+      val (manager, grpc) = reconnectedWithMetricsTakenOver("other", rejected = ["other"])
 
       reclaimLoopKeepsRunning(manager, grpc).shouldBeTrue()
       manager.hasRejectedStaticPaths.shouldBeTrue()
