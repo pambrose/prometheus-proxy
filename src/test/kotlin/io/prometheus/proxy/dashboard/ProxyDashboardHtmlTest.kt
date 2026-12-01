@@ -477,7 +477,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
       val snap = snapshot(agents = [agent])
 
       ProxyDashboardHtml.pushFragment(snap, null, "/dashboard") shouldContain
-        "agent-east<span class=\"tag\">east</span></span><span class=\"host\">10.0.1.14:5555 · 1 paths</span>"
+        """agent-east<span class="tag">east</span></span><span class="host">10.0.1.14:5555 · 1 paths</span>"""
       ProxyDashboardHtml.detailFragment(snap, selectedId = "1") shouldContain " · host worker-3 · identity east · "
     }
 

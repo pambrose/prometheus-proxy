@@ -81,8 +81,13 @@ class ScrapeSummaryTest : StringSpec() {
     // as `"a`, one family.
     "a quoted family name should be counted whole, as the agent's metric filter reads it" {
       val quoted =
-        "# HELP \"a b\" A spaced counter.\n# TYPE \"a b\" counter\n{\"a b\"} 1\n" +
-          "# TYPE \"a c\" counter\n{\"a c\"} 2\n"
+        """
+        # HELP "a b" A spaced counter.
+        # TYPE "a b" counter
+        {"a b"} 1
+        # TYPE "a c" counter
+        {"a c"} 2
+        """.trimIndent() + "\n"
 
       ScrapeSummary.of("quoted_metrics", [ok(quoted)]).apply {
         families shouldBe 2

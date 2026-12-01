@@ -44,14 +44,14 @@ class AgentValuesTest : StringSpec() {
     // November #16: an agent-supplied value logged with its CR/LF intact let the agent forge whole log lines.
     "shownValue should escape every control character and line separator" {
       shownValue("a\r\nb\tc\u0000d\u007fe\u0085f\u2028g\u2029h") shouldBe
-        "a\\r\\nb\\tc\\u0000d\\u007fe\\u0085f\\u2028g\\u2029h"
+        """a\r\nb\tc\u0000d\u007fe\u0085f\u2028g\u2029h"""
       shownValue("team_a.metrics-1~:@!") shouldBe "team_a.metrics-1~:@!"
       shownValue("métriques") shouldBe "métriques"
     }
 
     "shownValue should cut a long value to its first characters, marked, before it escapes them" {
       shownValue("x".repeat(100)) shouldBe "x".repeat(64) + "..."
-      shownValue("\n".repeat(100), 4) shouldBe "\\n\\n\\n\\n..."
+      shownValue("\n".repeat(100), 4) shouldBe """\n\n\n\n..."""
       shownValue("abc😀def", 4) shouldBe "abc..."
       shownValue("x".repeat(100), 0) shouldBe "x".repeat(100)
     }
@@ -104,7 +104,7 @@ class AgentValuesTest : StringSpec() {
 
     // The dashboard's scrape-now shows a body laid out with line breaks, tabs, and carriage returns, which it keeps.
     "escaped should keep the characters it is told to and escape the rest as shownValue does" {
-      AgentValues.escaped("a\r\nb\u001b[2Jc\u2028") shouldBe "a\\r\\nb\\u001b[2Jc\\u2028"
+      AgentValues.escaped("a\r\nb\u001b[2Jc\u2028") shouldBe """a\r\nb\u001b[2Jc\u2028"""
       AgentValues.escaped("a\r\nb\u001b[2Jc") { it == '\n' || it == '\r' } shouldBe "a\r\nb\\u001b[2Jc"
       AgentValues.escaped("plain") shouldBe "plain"
     }

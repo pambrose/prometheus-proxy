@@ -57,6 +57,12 @@ All notable changes to this project are documented in this file.
   that needs one. The calls remain on the right of `+` or `-`, as an argument to an overload taking a `List` or an
   `Array`, with explicit type arguments outside a declaration, and where nothing types a set
 
+### Dependencies
+
+- Update detekt 2.0.0-alpha.6 → 2.0.0-alpha.7. `config/detekt/detekt.yml` moves the 33 rules alpha.7 put in its new
+  `standard-library` rule set, drops the `processors` section alpha.7 removed, and turns on the ten rules alpha.7
+  enables by default; strings made mostly of escaped quotes and backslashes are now raw strings
+
 ## [4.8.0] - 2026-11-30
 
 ### New Features

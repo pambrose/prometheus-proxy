@@ -290,7 +290,7 @@ class DashboardMetricNamesTest : StringSpec() {
     // With two proxies (or two environments) in one Prometheus, a proxy panel that ignores the pickers mixes them.
     "every proxy dashboard query should filter by the job and instance pickers" {
       selectors(PROXY_DASHBOARD, "proxy_")
-        .filterNot { $$"job=~\"$job\"" in it && $$"instance=~\"$instance\"" in it }
+        .filterNot { $$"""job=~"$job"""" in it && $$"""instance=~"$instance"""" in it }
         .shouldBeEmpty()
     }
 

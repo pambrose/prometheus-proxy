@@ -66,8 +66,8 @@ internal object LoginHtml {
    * redirect that has none, and this puts it on the form's action, so the 303 back to the page keeps it too.
    */
   const val KEEP_HASH_SCRIPT =
-    "(function () { var form = document.querySelector(\"form.card\"); " +
-      "if (form && location.hash) form.setAttribute(\"action\", form.getAttribute(\"action\") + location.hash); })();"
+    """(function () { var form = document.querySelector("form.card"); """ +
+      """if (form && location.hash) form.setAttribute("action", form.getAttribute("action") + location.hash); })();"""
 
   /**
    * What a login page shows.

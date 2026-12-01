@@ -132,7 +132,7 @@ class ContainersScalingTest : StringSpec() {
                 add {
                   eventually(60.seconds) {
                     client.bodyOf(proxy.baseUrl(PROXY_HTTP_PORT) + "/scale_a${a}_e$e")
-                      .shouldContain("$SCALE_SENTINEL{agent=\"$a\",endpoint=\"$e\"} ${a * 1000 + e}")
+                      .shouldContain("""$SCALE_SENTINEL{agent="$a",endpoint="$e"} ${a * 1000 + e}""")
                   }
                 }
               }
@@ -298,8 +298,8 @@ private fun endpointText(
 ): String =
   buildString {
     appendLine("# TYPE $SCALE_SENTINEL gauge")
-    repeat(series) { appendLine("scale_filler{a=\"$agent\",e=\"$endpoint\",s=\"$it\"} $it") }
-    appendLine("$SCALE_SENTINEL{agent=\"$agent\",endpoint=\"$endpoint\"} ${agent * 1000 + endpoint}")
+    repeat(series) { appendLine("""scale_filler{a="$agent",e="$endpoint",s="$it"} $it""") }
+    appendLine("""$SCALE_SENTINEL{agent="$agent",endpoint="$endpoint"} ${agent * 1000 + endpoint}""")
   }
 
 /** A single metric whose label/value identify which consolidated agent produced it, to prove the merge. */

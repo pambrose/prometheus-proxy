@@ -51,7 +51,7 @@ class NetworkDemoTest : StringSpec() {
           val field = { name: String -> link.getValue(name).jsonPrimitive.content }
           field("name") to "${field("listen")} ${field("upstream")}"
         }
-      bash("for link in \"\${LINKS[@]}\"; do echo \"\$link=\$(link_config \"\$link\")\"; done").apply {
+      bash($$"""for link in "${LINKS[@]}"; do echo "$link=$(link_config "$link")"; done""").apply {
         withClue(output) { exitCode shouldBe 0 }
         output.lines().filter { it.isNotEmpty() } shouldContainExactlyInAnyOrder
           links.map { (name, config) -> "$name=$config" }

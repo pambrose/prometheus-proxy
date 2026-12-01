@@ -81,7 +81,7 @@ class DemoLibTest : StringSpec() {
       val files =
         mapOf(
           ENV_FILE to "export A_PORT=1\nTOKEN=secret\n",
-          "docker/compose.yml" to "ports: [\"\${A_PORT:-8080}:8080\", \"\${B_PORT:-9090}:9090\"]\n",
+          "docker/compose.yml" to $$"""ports: ["${A_PORT:-8080}:8080", "${B_PORT:-9090}:9090"]""" + "\n",
         )
       bash("A_PORT=5; B_PORT=6; save_ports; cat \"\$PORTS_FILE\"", files = files).apply {
         withClue(output) { exitCode shouldBe 0 }

@@ -80,7 +80,7 @@ class ContainersServiceDiscoveryTest : StringSpec() {
         val queryUrl = prometheus.baseUrl(PROMETHEUS_PORT) + "/api/v1/query?query=up%7Bjob%3D%22proxy-sd%22%7D"
         eventually(60.seconds) {
           val body = httpClient.bodyOf(queryUrl)
-          body shouldContain "\"__name__\":\"up\""
+          body shouldContain """"__name__":"up""""
           body shouldContain "\"1\""
         }
       }

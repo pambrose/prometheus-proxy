@@ -1461,7 +1461,7 @@ class ProxyPathManagerTest : StringSpec() {
 
     "a maxLabelsPerPath of 0 should mean no limit" {
       val manager = ProxyPathManager(createLimitedProxy(maxLabelsPerPath = 0), isTestMode = true)
-      val labels = (1..200).joinToString(",", "{", "}") { "\"l$it\":\"v\"" }
+      val labels = (1..200).joinToString(",", "{", "}") { """"l$it":"v"""" }
 
       manager.addPath("many", labels, createMockAgentContext()).shouldBeNull()
       manager.getAgentContextInfo("many").shouldNotBeNull().labels.size shouldBe 200

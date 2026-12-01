@@ -176,7 +176,7 @@ class ScreensScriptTest : StringSpec() {
     // At a root mount the proxy's url is /, so #proxy//evil.example would join to //evil.example, which a browser
     // reads as another site, and load it in the proxy's frame; a backslash reads as a slash there too.
     "a link's path should lose its leading slashes and backslashes, so it can't name another site" {
-      body("pathUrl") shouldContain "var rest = path.replace(/^[\\/\\\\]+/, '');"
+      body("pathUrl") shouldContain """var rest = path.replace(/^[\/\\]+/, '');"""
     }
 
     // ==================== The handoff ====================
