@@ -107,9 +107,126 @@ internal class FileSettings(
   // Whether the file has a value or a section at key: Ktor's configs differ in whether a missing one throws
   private fun has(key: String): Boolean = config.keys().any { it == key || it.startsWith("$key.") }
 
+  // Logs a warning for each key of the section the plugin doesn't read, which has no effect, with the nearest name it
+  // reads, when one is near. The agent warns about a settings key it doesn't know itself.
+  fun warnAboutUnknownKeys() = unknowns().forEach { unknown -> logger.warn { unknown.warning() } }
+
+  // The keys of the section, and of each paths entry (paths[0].urll), that the plugin doesn't read
+  fun unknownKeys(): List<String> = unknowns().map { it.path }
+
+  private fun unknowns(): List<UnknownKey> {
+    // The paths list's keys, which a MapApplicationConfig numbers, are its entries', each checked against an entry's
+    val own = config.keys().filterNot { it == PATHS || it.startsWith("$PATHS.") }
+    // An entry the plugin can't read is reported as the agent starts, with the rest of the section's values
+    val entries = runCatching { targets() }.getOrDefault(emptyList())
+    return SECTION_SCOPE.unknown(own, prefix = "") +
+      entries.flatMapIndexed { i, entry -> ENTRY_SCOPE.unknown(entry.config.keys(), prefix = "$PATHS[$i].") }
+  }
+
   private companion object {
     const val SECTION = "prometheus-proxy.agent"
     val logger = logger {}
+
+    const val PATHS = "paths"
+
+    // Where the plugin reads names, the section or a paths entry: the names it reads there, and the sections whose
+    // keys aren't its names, such as labels, and the agent's settings, which the agent checks.
+    // PrometheusProxyAgentConfigTest fails on a name the plugin's sources read that isn't here, so a new setting can't
+    // be warned about as unknown.
+    class Scope(
+      val names: Set<String>,
+      val sections: Set<String>,
+    ) {
+      // The [keys] the plugin doesn't read here, each with the [prefix] that places it in the section
+      fun unknown(
+        keys: Collection<String>,
+        prefix: String,
+      ): List<UnknownKey> =
+        keys
+          .filterNot { it in names || it.substringBefore('.') in sections }
+          .sorted()
+          .map { UnknownKey(prefix = prefix, key = it, scope = this) }
+
+      // The names a suggestion for [key] picks from: the names here, and, for a key in a misspelled section, such as
+      // lables.team, the same key in each section here
+      fun candidates(key: String): Set<String> {
+        val rest = key.substringAfter('.', missingDelimiterValue = "")
+        return if (rest.isEmpty()) names else names + sections.map { "$it.$rest" }
+      }
+    }
+
+    // A key the plugin doesn't read, at [prefix] in the section
+    class UnknownKey(
+      val prefix: String,
+      val key: String,
+      val scope: Scope,
+    ) {
+      val path get() = "$prefix$key"
+
+      fun warning(): String {
+        val nearest = nearest(key, scope.candidates(key))?.let { "; did you mean $SECTION.$prefix$it?" }
+        return "$SECTION.$path isn't a setting, so it has no effect" + nearest.orEmpty()
+      }
+    }
+
+    val SECTION_SCOPE =
+      Scope(
+        names =
+          setOf(
+            "enabled",
+            "required",
+            "path",
+            "name",
+            "proxy",
+            "token",
+            "trust-certificate",
+            "authority",
+            "client-certificate",
+            "client-key",
+            "stop-timeout",
+            "consolidated",
+            "metrics-port",
+            "metrics-proxy-path",
+            "dashboard.port",
+            "dashboard.host",
+            "dashboard.password",
+            "dashboard.username",
+            PATHS,
+          ),
+        sections = setOf("labels", "metrics-proxy-path-labels", "settings"),
+      )
+    val ENTRY_SCOPE = Scope(names = setOf("path", "url", "username", "password"), sections = setOf("labels"))
+
+    // The name in [names] at the least edit distance from [name], ignoring case, if that's small for the length of its
+    // last segment. The agent's suggestion is internal to it, so the plugin has its own; the plugin's names are few and
+    // flat, so it needs neither the agent's rule for a name several sections share nor its list entries' scoping.
+    fun nearest(
+      name: String,
+      names: Set<String>,
+    ): String? {
+      val wanted = name.lowercase()
+      val best = names.minByOrNull { distance(it.lowercase(), wanted) } ?: return null
+      val limit = maxOf(2, wanted.substringAfterLast('.').length / 4)
+      return best.takeIf { distance(it.lowercase(), wanted) <= limit }
+    }
+
+    // The Levenshtein distance between [a] and [b]: the fewest single-character edits that turn one into the other
+    fun distance(
+      a: String,
+      b: String,
+    ): Int {
+      var previous = IntArray(b.length + 1) { it }
+      for (i in 1..a.length) {
+        val current = IntArray(b.length + 1)
+        current[0] = i
+        for (j in 1..b.length) {
+          val substitution = previous[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1
+          current[j] = minOf(previous[j] + 1, current[j - 1] + 1, substitution)
+        }
+        previous = current
+      }
+      return previous[b.length]
+    }
 
     fun flattened(
       values: Map<String, Any?>,

@@ -79,6 +79,7 @@ class AgentOptions internal constructor(
   progName = Agent::class.java.name,
   args = args,
   envConfig = AGENT_CONFIG.name,
+  configSection = "agent",
   exitOnMissingConfig = exitOnMissingConfig,
   // For the Agent, exitOnMissingConfig doubles as the standalone/embedded switch: main() passes true, while
   // embedded hosts pass false so startup failures stay catchable.

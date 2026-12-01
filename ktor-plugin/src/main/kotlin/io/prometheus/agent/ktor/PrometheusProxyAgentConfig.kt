@@ -48,7 +48,7 @@ private const val DEFAULT_STOP_TIMEOUT_SECONDS = 30
 class PrometheusProxyAgentConfig internal constructor(
   file: ApplicationConfig,
 ) {
-  private val fileSettings = FileSettings(file)
+  private val fileSettings = FileSettings(file).also { it.warnAboutUnknownKeys() }
 
   // What reading the file's path or labels threw, which applyTo throws as the agent starts. They're read here, so the
   // install block sees the file's, but a malformed one, such as labels that aren't a section, would otherwise throw

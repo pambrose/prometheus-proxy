@@ -33,14 +33,16 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.ConfigVals
+import io.prometheus.common.SettingsSchema
 import java.io.File
 
 // HOCON ignores a key it doesn't know, so a misnamed key in a config the repo ships or its tests load does nothing, and
 // says nothing: harness.conf set proxy.zipkin.enabled and agent.zipkin.enabled, where the keys are under internal, so
 // the lines only looked like they kept tracing off (November #38). Every key such a config sets must be one that
-// config/config.conf, the schema ConfigVals is generated from, declares.
+// config/config.conf, the schema ConfigVals is generated from, declares: SettingsSchema's comparison, which the agent
+// and the proxy run on their own config at startup, as the jar carries the schema.
 class ConfigFileKeysTest : StringSpec() {
-  private val schema by lazy { ConfigFactory.parseFile(File(REFERENCE_CONFIG)).root() }
+  private val schema get() = SettingsSchema.schema
 
   // A discovery targets file isn't a proxy or agent config: FileDiscoverySource reads it, and its paths entries take
   // the fields of an agent.pathConfigs entry.
@@ -62,35 +64,12 @@ class ConfigFileKeysTest : StringSpec() {
     SHIPPED_CONFIG_DIRS.flatMap(::confFiles).sortedBy { it.invariantSeparatorsPath }
   }
 
-  // The settings [value] gives under [path] that [schema] doesn't declare, or gives with another shape, such as a value
-  // where the schema has an object. tscfg describes a list's entries by its schema's one element: an object of an
-  // entry's fields, as for proxy.auth and agent.pathConfigs, or a type name, such as String for a list of strings.
+  // The settings [value] gives under [path] that [schema] doesn't declare, or gives with another shape.
   private fun undeclared(
     path: String,
     value: ConfigValue,
     schema: ConfigValue?,
-  ): List<String> =
-    when {
-      schema == null -> {
-        [path]
-      }
-
-      value is ConfigObject && schema is ConfigObject -> {
-        value.flatMap { (key, child) -> undeclared(if (path.isEmpty()) key else "$path.$key", child, schema[key]) }
-      }
-
-      value is ConfigList && schema is ConfigList -> {
-        value.flatMapIndexed { i, entry -> undeclared("$path[$i]", entry, schema.firstOrNull()) }
-      }
-
-      value is ConfigObject || value is ConfigList || schema is ConfigObject || schema is ConfigList -> {
-        [path]
-      }
-
-      else -> {
-        []
-      }
-    }
+  ): List<String> = SettingsSchema.findings(path, value, schema).map { it.path }
 
   // The settings [text] gives that the schema doesn't declare.
   private fun undeclaredIn(text: String) = undeclared("", ConfigFactory.parseString(text).root(), schema)
@@ -276,8 +255,11 @@ class ConfigFileKeysTest : StringSpec() {
       keysByFile[TEST_UTILS].orEmpty() shouldContain "agent.proxy.port"
 
       keysByFile
-        .mapValues { (_, keys) -> keys.filter { key -> undeclaredIn("$key = x").isNotEmpty() } }
-        .filterValues { it.isNotEmpty() } shouldBe emptyMap()
+        .mapValues { (file, keys) ->
+          keys.filter { key ->
+            key.removePrefix("agent.") !in NOT_SETTING_KEYS[file].orEmpty() && undeclaredIn("$key = x").isNotEmpty()
+          }
+        }.filterValues { it.isNotEmpty() } shouldBe emptyMap()
     }
 
     "the -D scan should find a key spelled out in a string literal, and skip one built at run time or in a comment" {
@@ -352,7 +334,6 @@ class ConfigFileKeysTest : StringSpec() {
   }
 
   companion object {
-    private const val REFERENCE_CONFIG = "config/config.conf"
     private const val HARNESS_CONFIG = "config/test-configs/harness.conf"
     private const val BUNDLED_DEFAULTS = "src/main/resources/reference.conf"
     private const val DISCOVERY_PATHS_KEY = "paths"
@@ -401,12 +382,14 @@ class ConfigFileKeysTest : StringSpec() {
         "spring-boot-starter/src",
       ] + File("demos").listFiles().orEmpty().map { "demos/${it.name}/app/src" }
 
-    // Keys that are wrong on purpose: toString() must leave out a secret whose key is in another case, as Spring Boot
-    // gives a settings.<key> read from an environment variable.
+    // Keys that are wrong on purpose, relative to agent, as setting() takes them, and as -D gives them under agent:
+    // toString() must leave out a secret whose key is in another case, as Spring Boot gives a settings.<key> read from
+    // an environment variable, and the agent must warn about a key it doesn't know.
     private val NOT_SETTING_KEYS =
       mapOf(
         "src/test/kotlin/io/prometheus/agent/EmbeddedAgentConfigTest.kt" to
           setOf("agenttoken", "tls.privatekeypem", "dashboard.PASSWORD"),
+        "src/test/kotlin/io/prometheus/common/SettingsSchemaTest.kt" to setOf("http.maxConcurrentClient"),
       )
 
     private const val SITE_DOCS = "website/prometheus-proxy/docs"

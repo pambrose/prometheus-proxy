@@ -169,7 +169,8 @@ exception: it takes precedence over the builder's methods, as anything `setting(
 `setting()` and its key. An app started with `embeddedServer` reads no file, so it has only the block's settings.
 
 The keys are the [Spring Boot Starter](spring-boot-starter.md)'s properties. A blank value, such as an unset
-environment variable gives, counts as unset:
+environment variable gives, counts as unset. A key the plugin doesn't read has no effect, and the plugin warns about it
+at startup, naming the nearest key below:
 
 | Key                        | Default                    | What it sets                                                                                                                                                                  |
 |----------------------------|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

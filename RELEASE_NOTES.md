@@ -6,6 +6,11 @@
 
 ### New Features
 
+- **A misspelled setting is no longer silent.** At startup, the agent and the proxy log a WARN for each key of their
+  config section that isn't a setting, naming the nearest one:
+  `agent.scrapeTimeoutSec isn't a setting, so it has no effect; did you mean agent.scrapeTimeoutSecs?`. It covers
+  config files, `-D` settings, and an embedded agent's settings in code, and the Ktor plugin warns about its own
+  `prometheus-proxy.agent` names the same way. A config with such a key loads as before.
 - **A skill for your coding assistant.** Claude Code installs it with
   `/plugin install prometheus-proxy --marketplace pambrose/prometheus-proxy`. It helps the assistant choose between a
   standalone and an embedded agent, embed the agent in a JVM, Ktor, or Spring Boot app, configure the proxy and its

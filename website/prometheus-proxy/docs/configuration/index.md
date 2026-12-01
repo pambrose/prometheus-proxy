@@ -128,3 +128,11 @@ What the example uses, and two features it doesn't:
 The reference file, [`config/config.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/config/config.conf),
 declares every setting, with its default. The [CLI Reference](../cli-reference.md) gives the command-line option and
 environment variable of each setting that has them.
+
+A key the reference file doesn't declare, misspelled or made up, has no effect. The proxy and the agent each log a
+WARN at startup for every such key in their own section, `proxy` or `agent`, naming the nearest setting when one is
+near, and leave a file's other sections alone, so one file can hold both:
+
+```text
+agent.scrapeTimeoutSec isn't a setting, so it has no effect; did you mean agent.scrapeTimeoutSecs?
+```

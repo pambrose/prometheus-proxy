@@ -344,7 +344,8 @@ at ERROR, naming the setting, and keeps retrying (see [Troubleshooting](troubles
 ### A `Config` of Your Own
 
 For a setting the builder has no method for, `setting(key, value)` sets it by its key, relative to `agent`, such as
-`setting("scrapeTimeoutSecs", 5)`. Or build the whole tree as a Typesafe `Config` rooted at `agent`, the tree a config
+`setting("scrapeTimeoutSecs", 5)`. A key the agent doesn't know has no effect, and the agent warns about it as it
+starts, naming the nearest setting. Or build the whole tree as a Typesafe `Config` rooted at `agent`, the tree a config
 file holds, and start it with `Agent.startAsyncAgent(config)`. `ConfigFactory.parseString`, `ConfigFactory.parseMap`,
 and `ConfigValueFactory.fromMap` build one, and a builder's `toConfig()` gives the one it holds. It's resolved, as a
 config file is, so a `${?ENV_VAR}` substitution in it works.

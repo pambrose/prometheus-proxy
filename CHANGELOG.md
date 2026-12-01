@@ -8,6 +8,12 @@ All notable changes to this project are documented in this file.
 
 ### New Features
 
+- The agent and the proxy warn at startup about each key of their config section, `agent` or `proxy`, that isn't a
+  setting, which HOCON ignores, so a misspelled or made-up setting had no effect and nothing said so:
+  `agent.scrapeTimeoutSec isn't a setting, so it has no effect; did you mean agent.scrapeTimeoutSecs?`. It covers a
+  config file or URL, `-D` settings, an embedded agent's `Config` and `setting()`, and the Ktor plugin's and the Spring
+  Boot starter's `settings`, and leaves a file's other sections alone. The Ktor plugin warns the same way about a key of
+  its `prometheus-proxy.agent` section that it doesn't read
 - A Claude Code plugin with a skill for the coding assistants of apps built with the project, in
   `plugins/prometheus-proxy`, which the repository's `.claude-plugin/marketplace.json` lists:
   `/plugin install prometheus-proxy --marketplace pambrose/prometheus-proxy` installs it. The skill, in the Agent
