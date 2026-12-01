@@ -91,8 +91,8 @@ class ContainersSmokeTest : StringSpec() {
         val targetsUrl = prometheus.baseUrl(PROMETHEUS_PORT) + "/api/v1/targets"
         eventually(30.seconds) {
           val body = httpClient.bodyOf(targetsUrl)
-          body shouldContain "\"job\":\"proxy\""
-          body shouldContain "\"health\":\"up\""
+          body shouldContain """"job":"proxy""""
+          body shouldContain """"health":"up""""
         }
       }
     }

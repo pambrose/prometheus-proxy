@@ -78,7 +78,7 @@ class ScreenshotsLibTest : StringSpec() {
 
     // In mktemp's $TMPDIR, Ubuntu's Chromium, a snap with a /tmp of its own, couldn't write a shot.
     "the shots should be taken in build/screenshots, which the exit trap clears" {
-      val script = "answers() { :; }; start_shots http://localhost/; echo \"\$WORK\"; touch \"\$WORK/a.png\""
+      val script = $$"""answers() { :; }; start_shots http://localhost/; echo "$WORK"; touch "$WORK/a.png""""
       bash(script, env = mapOf("CHROME" to "chrome")).apply {
         withClue(output) { exitCode shouldBe 0 }
         output.trim() shouldStartWith "build/screenshots/fake."
@@ -89,7 +89,7 @@ class ScreenshotsLibTest : StringSpec() {
     // A Chrome that failed ended the script under set -e without a word, and left its profile in $TMPDIR.
     "a capture that writes no shot should say so, with what Chrome said, even over an old shot" {
       val script =
-        "echo old >\"\$WORK/a.png\"; (capture http://x/ \"\$WORK/a.png\" dark) || echo \"failed: \$?\"; ls \"\$WORK\""
+        $$"""echo old >"$WORK/a.png"; (capture http://x/ "$WORK/a.png" dark) || echo "failed: $?"; ls "$WORK""""
       bash(script, env = mapOf("CHROME_MODE" to "fail")).apply {
         withClue(output) { exitCode shouldBe 0 }
         output shouldContain "[ERROR] cannot write the screenshot"
@@ -100,7 +100,7 @@ class ScreenshotsLibTest : StringSpec() {
         output shouldNotContain "profile."
       }
       // Whether Chrome wrote the shot decides, whatever its status.
-      val written = "capture http://x/ \"\$WORK/a.png\" light; cat \"\$WORK/a.png\""
+      val written = $$"""capture http://x/ "$WORK/a.png" light; cat "$WORK/a.png""""
       bash(written, env = mapOf("CHROME_MODE" to "status")).apply {
         withClue(output) { exitCode shouldBe 0 }
         output.trim() shouldBe "png"
@@ -195,8 +195,8 @@ class ScreenshotsLibTest : StringSpec() {
       stub(File(root, "demos/fake"), "demo.sh", demo)
       val prelude =
         (if (errexit) "set -euo pipefail; " else "") +
-          "DEMO_DIR=\"\$PWD/demos/fake\"; source $LIB; " +
-          "WORK=\"\$(mktemp -d \"\$PWD/work.XXXXXX\")\"; CHROME_BIN=chrome; "
+          $$"""DEMO_DIR="$PWD/demos/fake"; source $$LIB; """ +
+          $$"""WORK="$(mktemp -d "$PWD/work.XXXXXX")"; CHROME_BIN=chrome; """
       val (exitCode, output) = run(ProcessBuilder("bash", "-c", prelude + script).directory(root), root, env)
       val left = File(root, "build/screenshots").list().orEmpty().toList()
       return Run(exitCode, output.replace("${root.canonicalPath}/", "").replace("${root.path}/", ""), left)

@@ -417,7 +417,7 @@ class ProxyHttpConfigTest : StringSpec() {
       every { mockCall.request.origin.remoteHost } returns "10.0.0.1"
 
       callGetFormattedLog(mockCall) shouldBe
-        "404 Not Found: GET\\r\\nX - /metrics\\r\\n200 OK: GET - /forged - 10.0.0.1"
+        """404 Not Found: GET\r\nX - /metrics\r\n200 OK: GET - /forged - 10.0.0.1"""
 
       every { mockCall.request.origin.uri } returns "/" + "a".repeat(200)
 

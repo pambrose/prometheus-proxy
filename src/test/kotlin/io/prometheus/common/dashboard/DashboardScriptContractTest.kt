@@ -103,7 +103,7 @@ class DashboardScriptContractTest : StringSpec() {
         [
           "getElementById('$STATUS_ID')",
           "var TABS = '#${DashboardPage.NAV_ID} a';",
-          "\\s$VIEW_ATTR=\"(\\d+)\"",
+          """\s$VIEW_ATTR="(\d+)"""",
           "getAttribute('$VIEW_ATTR')",
           "getAttribute('$TITLE_ATTR')",
           "getElementById('$LOGOUT_ID')",

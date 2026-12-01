@@ -182,7 +182,7 @@ class DemoScenariosTest : StringSpec() {
     try {
       val bin = File(dir, "stubs").apply { mkdirs() }
       val log = File(dir, "docker.log")
-      mapOf("docker" to "echo \"\$*\" >>\"\$STUB_LOG\"\n$docker", "curl" to curl, "sleep" to "exit 0")
+      mapOf("docker" to $$"""echo "$*" >>"$STUB_LOG"""" + "\n$docker", "curl" to curl, "sleep" to "exit 0")
         .forEach { (name, body) ->
           File(bin, name).apply {
             writeText("#!/bin/sh\n$body\n")
@@ -223,7 +223,7 @@ class DemoScenariosTest : StringSpec() {
     // demo is running.
     private const val TOUR_STUBS =
       "answers() { return 0; }; step() { :; }; put_back() { :; }; " +
-        "trap 'echo \"discovery asked \$(cat \"\$STUB_DIR/tries\" 2>/dev/null || echo 0) times\"' EXIT"
+        $$"""trap 'echo "discovery asked $(cat "$STUB_DIR/tries" 2>/dev/null || echo 0) times"' EXIT"""
 
     // The proxy's service discovery, which lists agent-rogue's path from the third time it's asked.
     private val ROGUE_THIRD_TIME =
@@ -287,7 +287,7 @@ class DemoScenariosTest : StringSpec() {
 
     // What scale_down reads besides docker: three ovens, numbered with gaps, and Prometheus and the proxy, stubbed.
     private const val SCALE_STUBS =
-      "ovens() { printf '3 ccc\\n4 ddd\\n6 eee\\n'; }; wait_until() { return 1; }; prom_number() { echo 1; }; " +
+      """ovens() { printf '3 ccc\n4 ddd\n6 eee\n'; }; wait_until() { return 1; }; prom_number() { echo 1; }; """ +
         "print_targets() { :; }"
 
     // An oven's log, for docker logs and compose logs.

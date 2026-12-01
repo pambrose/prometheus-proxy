@@ -125,8 +125,8 @@ class MetricFilterTest : StringSpec() {
         }
 
       val message = logs.single().formattedMessage
-      message shouldContain "content type \"application/x\\r\\nforged: line"
-      message shouldContain "...\" is not text"
+      message shouldContain """content type "application/x\r\nforged: line"""
+      message shouldContain """..." is not text"""
       message shouldNotContain "\r"
       message.length shouldBeLessThan 400
     }
@@ -137,41 +137,69 @@ class MetricFilterTest : StringSpec() {
     // dropped the allowed family and a deny list couldn't drop it.
     "an allow list should keep a family with a quoted name" {
       val payload =
-        "# HELP \"a.b\" A dotted counter.\n# TYPE \"a.b\" counter\n{\"a.b\",job=\"x\"} 1\n" +
-          "# HELP other Other.\n# TYPE other counter\nother 2\n"
+        """
+        # HELP "a.b" A dotted counter.
+        # TYPE "a.b" counter
+        {"a.b",job="x"} 1
+        # HELP other Other.
+        # TYPE other counter
+        other 2
+        """.trimIndent() + "\n"
 
       val result = filter(allow = ["a\\.b"]).filterText(payload)
 
-      result.text shouldBe "# HELP \"a.b\" A dotted counter.\n# TYPE \"a.b\" counter\n{\"a.b\",job=\"x\"} 1\n"
+      result.text shouldBe
+        """
+        # HELP "a.b" A dotted counter.
+        # TYPE "a.b" counter
+        {"a.b",job="x"} 1
+        """.trimIndent() + "\n"
       result.linesDropped shouldBe 3
     }
 
     "a deny list should drop a family with a quoted name" {
-      val payload = "# TYPE \"a.b\" counter\n{\"a.b\"} 1\nother 2\n"
+      val payload =
+        """
+        # TYPE "a.b" counter
+        {"a.b"} 1
+        other 2
+        """.trimIndent() + "\n"
 
       filter(deny = ["a\\.b"]).filterText(payload).text shouldBe "other 2\n"
     }
 
     "a quoted histogram name's suffixed samples should belong to its family" {
       val payload =
-        "# TYPE \"req.seconds\" histogram\n{\"req.seconds_bucket\",le=\"1\"} 3\n{\"req.seconds_sum\"} 0.5\n" +
-          "{\"req.seconds_count\"} 3\nup 1\n"
+        """
+        # TYPE "req.seconds" histogram
+        {"req.seconds_bucket",le="1"} 3
+        {"req.seconds_sum"} 0.5
+        {"req.seconds_count"} 3
+        up 1
+        """.trimIndent() + "\n"
 
       filter(deny = ["req\\.seconds"]).filterText(payload).text shouldBe "up 1\n"
     }
 
     "a quoted name should be unescaped before it is matched" {
-      val payload = "# TYPE \"say \\\"hi\\\"\" gauge\n{\"say \\\"hi\\\"\"} 1\nup 1\n"
+      val payload =
+        """
+        # TYPE "say \"hi\"" gauge
+        {"say \"hi\""} 1
+        up 1
+        """.trimIndent() + "\n"
 
-      filter(deny = ["say \"hi\""]).filterText(payload).text shouldBe "up 1\n"
+      filter(deny = ["""say "hi""""]).filterText(payload).text shouldBe "up 1\n"
     }
 
     // The text format allows blanks inside the braces, before a quoted name as before a label. After `{ ` the sample
     // was judged by the name "", so an allow list dropped it and a deny list kept it.
     "a quoted name after blanks in the braces should be judged by that name" {
-      val payload = "{ \"a.b\", job=\"x\" } 1\n{\t\"a.b\"} 2\nother 3\n"
+      val spaced = """{ "a.b", job="x" } 1"""
+      val tabbed = "{\t\"a.b\"} 2"
+      val payload = "$spaced\n$tabbed\nother 3\n"
 
-      filter(allow = ["a\\.b"]).filterText(payload).text shouldBe "{ \"a.b\", job=\"x\" } 1\n{\t\"a.b\"} 2\n"
+      filter(allow = ["a\\.b"]).filterText(payload).text shouldBe "$spaced\n$tabbed\n"
       filter(deny = ["a\\.b"]).filterText(payload).text shouldBe "other 3\n"
     }
 

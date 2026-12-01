@@ -122,7 +122,7 @@ class PrometheusProxyAgentPluginTest : StringSpec() {
     // install, the agent disabled or not, and told no onFailure handler (November 26 review, #24)
     "labels in the file the plugin can't read leave a disabled agent off, and the app running" {
       testApplication {
-        environment { config = hocon("enabled = false, proxy = \"localhost:${closedPort()}\", labels = \"team=web\"") }
+        environment { config = hocon("""enabled = false, proxy = "localhost:${closedPort()}", labels = "team=web"""") }
         application { install(PrometheusProxyAgent) }
         startApplication()
 
@@ -133,7 +133,7 @@ class PrometheusProxyAgentPluginTest : StringSpec() {
     "labels in the file the plugin can't read leave the agent off, tell its onFailure, and the app runs on" {
       val reasons = mutableListOf<String>()
       testApplication {
-        environment { config = hocon("proxy = \"localhost:${closedPort()}\", labels = \"team=web\"") }
+        environment { config = hocon("""proxy = "localhost:${closedPort()}", labels = "team=web"""") }
         application {
           install(PrometheusProxyAgent) {
             registry = PrometheusRegistry()

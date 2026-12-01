@@ -90,7 +90,7 @@ class ExpositionTest : StringSpec() {
       Exposition.commentFamily("# TYPE \"a.b\" counter") shouldBe "a.b"
       Exposition.commentFamily("# HELP \"a b\" A spaced counter.") shouldBe "a b"
       Exposition.commentFamily("# TYPE\t\"a\tb\"\tgauge") shouldBe "a\tb"
-      Exposition.commentFamily("# TYPE \"say \\\"hi\\\"\" gauge") shouldBe "say \"hi\""
+      Exposition.commentFamily("""# TYPE "say \"hi\"" gauge""") shouldBe """say "hi""""
     }
 
     "a quoted name that is never closed should open no family" {
@@ -123,16 +123,16 @@ class ExpositionTest : StringSpec() {
     // ==================== unquote ====================
 
     "unquote should unescape a backslash, a quote, and a line feed" {
-      Exposition.unquote("\"a\\\\b\\\"c\\nd\" rest", 0) shouldBe "a\\b\"c\nd"
+      Exposition.unquote(""""a\\b\"c\nd" rest""", 0) shouldBe "a\\b\"c\nd"
     }
 
     // The format escapes nothing else in a name; the character after any other backslash is kept, without it.
     "unquote should keep the character after a backslash it doesn't know" {
-      Exposition.unquote("\"a\\.b\"", 0) shouldBe "a.b"
+      Exposition.unquote(""""a\.b"""", 0) shouldBe "a.b"
     }
 
     "unquote should start at its quote and stop at the first unescaped quote" {
-      Exposition.unquote("{\"a.b\",job=\"x\"} 1", 1) shouldBe "a.b"
+      Exposition.unquote("""{"a.b",job="x"} 1""", 1) shouldBe "a.b"
       Exposition.unquote("\"\"", 0) shouldBe ""
     }
 

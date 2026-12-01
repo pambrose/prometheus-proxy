@@ -131,7 +131,7 @@ internal object AgentValues {
 
   /** [labelsProblem] for non-blank labels already parsed, as [parsed], which is null when they don't parse. */
   fun labelsProblem(parsed: JsonElement?): String? {
-    val json = parsed as? JsonObject ?: return "labels must be a JSON object, such as {\"team\":\"web\"}"
+    val json = parsed as? JsonObject ?: return """labels must be a JSON object, such as {"team":"web"}"""
     return json.entries.firstNotNullOfOrNull { (name, value) ->
       // The proxy logs this, so a name an agent sends is cut and escaped (November #16).
       val shown = shownValue(name, SHOWN_LABEL_NAME_CHARS)
