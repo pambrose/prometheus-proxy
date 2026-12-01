@@ -9,6 +9,7 @@
 # It fails on a page in the navigation the build didn't write, a page the navigation leaves out, a link to a page that
 # doesn't exist, and a snippet marker left in the output.
 
+import itertools
 import posixpath
 import re
 import sys
@@ -40,6 +41,10 @@ LIGHT_ONLY_IMAGE = re.compile(r"^\s*!\[[^\]]*\]\([^)]*#only-light\)(\{[^}\n]*\})
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z`\[(])")
 MD_LINK_TEXT = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 BOLD = re.compile(r"\*\*([^*]+)\*\*")
+# A link that leaves the docs: a URL with a scheme, an anchor on the same page, or a path from the site's root.
+NOT_RELATIVE = re.compile(r"^([a-z][a-z0-9+.-]*:|#|/)")
+# A line that opens a paragraph of prose, not a heading, a block of HTML, an admonition, or an attribute list.
+PROSE_START = re.compile(r"^[A-Za-z`*\[]")
 
 
 @dataclass(frozen=True)
@@ -57,19 +62,93 @@ class Page:
         return stem.removesuffix("/index") + "/"
 
 
-def nav_pages(nav: list, section: str | None = None, section_title: str | None = None) -> list[Page]:
+def nav_entry(item: str | dict, bare_title: str) -> tuple[str, str | list]:
+    # A nav item as its title and its value, a page or a section's list. A bare page is its section's index page, which
+    # takes the section's title.
+    if isinstance(item, str):
+        return bare_title, item
+    ((title, value),) = item.items()
+    return title, value
+
+
+def nav_pages(nav: list) -> list[Page]:
+    # Each page, in the navigation's order, with the top-level section it's in.
     pages = []
     for item in nav:
-        if isinstance(item, str):
-            # A section's bare page is its index page, which takes the section's title.
-            pages.append(Page(section_title or item, item, section or section_title or item))
-            continue
-        ((title, value),) = item.items()
-        if isinstance(value, str):
-            pages.append(Page(title, value, section or title))
-        else:
-            pages.extend(nav_pages(value, section or title, title))
+        title, value = nav_entry(item, item)
+        pages.extend(section_pages(title, value, title))
     return pages
+
+
+def section_pages(title: str, value: str | list, section: str) -> list[Page]:
+    if isinstance(value, str):
+        return [Page(title, value, section)]
+    pages = []
+    for item in value:
+        child_title, child = nav_entry(item, title)
+        pages.extend(section_pages(child_title, child, section))
+    return pages
+
+
+def toggles_fence(match: re.Match | None, fence: str | None) -> bool:
+    # Whether a fence line opens a code block, outside one, or closes the one it's in, with that block's character.
+    if match is None:
+        return False
+    return fence is None or match.group(1).startswith(fence)
+
+
+def prose_flags(lines: list[str]):
+    # Each line, with whether it's prose: outside every fenced code block, and not one of its fences.
+    fence = None
+    for line in lines:
+        match = FENCE.match(line)
+        if toggles_fence(match, fence):
+            fence = None if fence else match.group(1)[0] * 3
+            yield line, False
+        else:
+            yield line, fence is None
+
+
+def keeps_fragment(bang: str, fragment: str) -> bool:
+    # A link keeps the section it names, and an image drops the theme its #only-dark names.
+    if not fragment:
+        return False
+    return not (bang and fragment.startswith("only-"))
+
+
+def front_matter_description(source: str) -> str:
+    front_matter = FRONT_MATTER.match(source)
+    meta = yaml.safe_load(front_matter.group(1)) if front_matter else None
+    if not isinstance(meta, dict):
+        return ""
+    return " ".join(str(meta.get("description", "")).split())
+
+
+def ends_paragraph(line: str, paragraph: list[str]) -> bool:
+    # A blank line or an attribute list ends a paragraph that has begun.
+    if not paragraph:
+        return False
+    return not line or line.startswith("{")
+
+
+def opening_paragraph(lines: list[str]) -> list[str]:
+    # The lines of the paragraph after the page's title, or none when something else, such as a section, comes first.
+    body = itertools.dropwhile(lambda line: not line.startswith("# "), lines)
+    next(body, None)
+    paragraph: list[str] = []
+    for line in (line.strip() for line in body):
+        if ends_paragraph(line, paragraph):
+            break
+        if line:
+            paragraph.append(line)
+    if paragraph and not PROSE_START.match(paragraph[0]):
+        return []
+    return paragraph
+
+
+def first_sentence(text: str) -> str:
+    plain = BOLD.sub(r"\1", MD_LINK_TEXT.sub(r"\1", " ".join(opening_paragraph(text.split("\n")))))
+    return SENTENCE_END.split(plain, maxsplit=1)[0]
 
 
 def snippet_resolver(config: dict):
@@ -101,78 +180,53 @@ class Exporter:
         return self.site_url + REDIRECTS.get(page.source, page.url)
 
     def page_markdown(self, page: Page) -> str:
-        text = FRONT_MATTER.sub("", (DOCS / page.source).read_text(), count=1)
-        text = self.resolve(text)
-        lines = []
-        in_fence = None
-        for line in text.split("\n"):
-            out = line
-            fence = FENCE.match(line)
-            if fence and (in_fence is None or fence.group(1).startswith(in_fence)):
-                in_fence = None if in_fence else fence.group(1)[0] * 3
-            elif in_fence is None:
-                if LIGHT_ONLY_IMAGE.match(line):
-                    continue
-                out = LINK.sub(lambda m: self.rewrite_link(page, m), line)
-            # A snippet's blank lines take the indentation of the tab it's in.
-            lines.append(out.rstrip())
-        result = "\n".join(lines).strip() + "\n"
+        text = self.resolve(FRONT_MATTER.sub("", (DOCS / page.source).read_text(), count=1))
+        lines = [self.prose_line(page, line) if prose else line for line, prose in prose_flags(text.split("\n"))]
+        # A snippet's blank lines take the indentation of the tab it's in.
+        result = "\n".join(line.rstrip() for line in lines if line is not None).strip() + "\n"
         if MARKER in result:
             self.errors.append(f"{page.source}: a {MARKER} snippet marker is left after resolving its snippets")
         return result
 
+    def prose_line(self, page: Page, line: str) -> str | None:
+        # A line of prose with its links pointing at the site, or None for the light theme's copy of an image.
+        if LIGHT_ONLY_IMAGE.match(line):
+            return None
+        return LINK.sub(lambda m: self.rewrite_link(page, m), line)
+
     def rewrite_link(self, page: Page, match: re.Match) -> str:
         bang, text, target, title, attributes = match.groups()
-        if re.match(r"^([a-z][a-z0-9+.-]*:|#|/)", target):
+        if NOT_RELATIVE.match(target):
             return match.group(0)
         path, _, fragment = target.partition("#")
-        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(page.source), path))
-        if path.endswith(".md"):
-            linked = self.by_source.get(resolved)
-            if linked is None:
-                if not (DOCS / resolved).is_file():
-                    self.errors.append(f"{page.source}: a link to {target}, which isn't a page")
-                    return match.group(0)
-                url = self.site_url + Page("", resolved, "").url + "index.md"
-            else:
-                url = self.markdown_url(linked)
-        else:
-            url = self.site_url + resolved
-        if fragment and not (bang and fragment.startswith("only-")):
+        url = self.target_url(page, target, path)
+        if url is None:
+            return match.group(0)
+        if keeps_fragment(bang, fragment):
             url += "#" + fragment
         # An image's attribute list sizes it on the site, and only adds noise here.
         tail = "" if bang else (attributes or "")
         return f"{bang}[{text}]({url}{title or ''}){tail}"
 
+    def target_url(self, page: Page, target: str, path: str) -> str | None:
+        # Where a relative link's path is on the site: a page's Markdown, or any other file as it is. None, noted as an
+        # error, for a page that doesn't exist.
+        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(page.source), path))
+        if not path.endswith(".md"):
+            return self.site_url + resolved
+        linked = self.by_source.get(resolved)
+        if linked is not None:
+            return self.markdown_url(linked)
+        if (DOCS / resolved).is_file():
+            return self.site_url + Page("", resolved, "").url + "index.md"
+        self.errors.append(f"{page.source}: a link to {target}, which isn't a page")
+        return None
+
     def summary(self, page: Page) -> str:
         # The page's description, from its front matter, which its link previews give too, or the first sentence of its
         # first paragraph, if it opens with one before its first section.
         source = (DOCS / page.source).read_text()
-        front_matter = FRONT_MATTER.match(source)
-        meta = yaml.safe_load(front_matter.group(1)) if front_matter else None
-        if isinstance(meta, dict) and meta.get("description"):
-            return " ".join(str(meta["description"]).split())
-        text = FRONT_MATTER.sub("", source, count=1)
-        paragraph: list[str] = []
-        seen_title = False
-        for line in text.split("\n"):
-            if line.startswith("# "):
-                seen_title = True
-                continue
-            if not seen_title:
-                continue
-            stripped = line.strip()
-            if not stripped:
-                if paragraph:
-                    break
-                continue
-            if paragraph and stripped.startswith("{"):
-                break
-            if not paragraph and not re.match(r"^[A-Za-z`*\[]", stripped):
-                return ""
-            paragraph.append(stripped)
-        plain = BOLD.sub(r"\1", MD_LINK_TEXT.sub(r"\1", " ".join(paragraph)))
-        return SENTENCE_END.split(plain, maxsplit=1)[0]
+        return front_matter_description(source) or first_sentence(FRONT_MATTER.sub("", source, count=1))
 
     def write_pages(self) -> dict[Page, str]:
         written = {}
