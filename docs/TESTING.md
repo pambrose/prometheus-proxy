@@ -1171,6 +1171,15 @@ Three support helpers also live here (not test classes themselves):
   and unregister, with their series cleared, on the last release; register again after a registry clear; create a
   counter's series that start at zero again at each registration, after a release cleared them; and, when the registry
   rejects one, leave none of them registered
+- **SettingsSchemaTest** — the settings schema the jar carries is `config/config.conf`, and `SettingsSchema` finds the
+  keys of a config's `agent` or `proxy` section it doesn't declare, by their full paths: a nested key, a list entry's
+  field with its index (`agent.pathConfigs[0].urll`), and an unknown section once, not each key in it, never another
+  root, the other side's section, or a declared key of another shape, which `ConfigVals` rejects; the nearest setting
+  it suggests, by the same last segment (`agent.maxConcurrentClients` → `agent.http.maxConcurrentClients`) or a small
+  edit distance, ignoring case and putting a list entry's index back, and none for a key near nothing; the warning's
+  text; and that an agent or a proxy loading a config file, a `-D` setting, or an embedded agent's `setting()` warns
+  once for each unknown key, while every example config, `simple.conf`'s two sections and root of its own included,
+  warns about nothing
 - **SettingsViewTest** (`dashboard/`) — the Settings view's region both dashboards render (`SettingsHtml`): a section
   header for each group and a row for each setting, escaped, a moment shown as a time, out of band in a push, and an
   empty state; and the wording both use (`SettingText`), a secret only as set and TLS material only by its source
@@ -1305,10 +1314,11 @@ These support helpers also live here (not test classes themselves):
   defaults as the proxy and agent load it; a list's entries are checked against the fields its schema entry gives, as
   for `proxy.auth` and `agent.pathConfigs`, and a discovery targets file's `paths` entries against `agent.pathConfigs`'.
   The same goes for every `proxy.` or `agent.` key a test source under `src/test/kotlin` passes as a `-D` setting in a
-  string literal, which HOCON ignores just the same; a key built at run time isn't seen. So does every key an
+  string literal, which HOCON ignores just the same, but the one `SettingsSchemaTest` passes on purpose; a key built at
+  run time isn't seen. So does every key an
   `EmbeddedAgentConfig.setting()` call spells out, which the builder doesn't check, in the tests, the main sources, both
   subprojects, the demos' apps, the docs site's pages, the READMEs, `docs`, `llms.txt`, and the plugin's skill, but for
-  the wrong-case keys `EmbeddedAgentConfigTest` gives on purpose; and every setting in a fenced HOCON block of those
+  the wrong-case keys `EmbeddedAgentConfigTest` gives on purpose and the unknown one `SettingsSchemaTest` does; and every setting in a fenced HOCON block of those
   docs, with the snippet-file sections the docs site includes in it, checked as a proxy or agent config, a discovery
   targets file, or a lone entry of any list of objects the schema declares, found in it, such as an `agent.filters` or
   `proxy.dashboard.screens` entry; a block that doesn't parse fails too

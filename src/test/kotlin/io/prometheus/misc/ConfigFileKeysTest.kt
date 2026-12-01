@@ -255,8 +255,9 @@ class ConfigFileKeysTest : StringSpec() {
       keysByFile[TEST_UTILS].orEmpty() shouldContain "agent.proxy.port"
 
       keysByFile
-        .mapValues { (_, keys) -> keys.filter { key -> undeclaredIn("$key = x").isNotEmpty() } }
-        .filterValues { it.isNotEmpty() } shouldBe emptyMap()
+        .mapValues { (file, keys) ->
+          keys.filter { key -> key !in NOT_D_SETTING_KEYS[file].orEmpty() && undeclaredIn("$key = x").isNotEmpty() }
+        }.filterValues { it.isNotEmpty() } shouldBe emptyMap()
     }
 
     "the -D scan should find a key spelled out in a string literal, and skip one built at run time or in a comment" {
@@ -380,12 +381,17 @@ class ConfigFileKeysTest : StringSpec() {
       ] + File("demos").listFiles().orEmpty().map { "demos/${it.name}/app/src" }
 
     // Keys that are wrong on purpose: toString() must leave out a secret whose key is in another case, as Spring Boot
-    // gives a settings.<key> read from an environment variable.
+    // gives a settings.<key> read from an environment variable, and the agent must warn about a key it doesn't know.
     private val NOT_SETTING_KEYS =
       mapOf(
         "src/test/kotlin/io/prometheus/agent/EmbeddedAgentConfigTest.kt" to
           setOf("agenttoken", "tls.privatekeypem", "dashboard.PASSWORD"),
+        SETTINGS_SCHEMA_TEST to setOf("http.maxConcurrentClient"),
       )
+
+    // -D keys that are wrong on purpose: the agent must warn about a key it doesn't know.
+    private val NOT_D_SETTING_KEYS = mapOf(SETTINGS_SCHEMA_TEST to setOf("agent.http.maxConcurrentClient"))
+    private const val SETTINGS_SCHEMA_TEST = "src/test/kotlin/io/prometheus/common/SettingsSchemaTest.kt"
 
     private const val SITE_DOCS = "website/prometheus-proxy/docs"
 

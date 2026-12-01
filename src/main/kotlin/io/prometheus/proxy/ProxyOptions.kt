@@ -251,6 +251,8 @@ class ProxyOptions internal constructor(
   }
 
   // Resolves each option from the CLI, then its env var, then the config file, and validates and logs it.
+  override val configSection: String get() = "proxy"
+
   override fun assignConfigVals() {
     val proxyConfigVals = configVals.proxy
 

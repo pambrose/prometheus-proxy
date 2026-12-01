@@ -442,6 +442,10 @@ abstract class BaseOptions protected constructor(
 
   protected abstract fun assignConfigVals()
 
+  // The config section this process reads, agent or proxy, whose unknown keys it warns about. The constructor reads
+  // it, before a subclass's properties are set, so an override is a getter.
+  protected abstract val configSection: String
+
   protected fun parseOptions(parseOnly: Boolean) {
     cliArgs = args
 
@@ -513,6 +517,8 @@ abstract class BaseOptions protected constructor(
 
   private fun loadConfig() {
     readConfig(envConfig, exitOnMissingConfig)
+    // Before ConfigVals reads the config, so a key that's unknown is named even when another setting fails it
+    SettingsSchema.warnAboutUnknownKeys(config, configSection)
     configVals = ConfigVals(config)
     assignConfigVals()
   }

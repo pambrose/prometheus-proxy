@@ -18,11 +18,16 @@
 
 package io.prometheus.common
 
+import ch.qos.logback.classic.Level
 import com.typesafe.config.Config
 import com.typesafe.config.ConfigFactory
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
+import io.prometheus.agent.AgentOptions
+import io.prometheus.agent.embeddedAgent
 import java.io.File
 
 // The settings the agent and the proxy read are the ones config/config.conf, the schema ConfigVals is generated from,
@@ -30,6 +35,10 @@ import java.io.File
 // agent or proxy section that it doesn't declare, which ConfigFileKeysTest checks the repository's configs with too.
 class SettingsSchemaTest : StringSpec() {
   private fun parse(text: String): Config = ConfigFactory.parseString(text)
+
+  // The warnings SettingsSchema logs while [block] runs.
+  private fun warnings(block: () -> Unit): List<String> =
+    captureLogs<SettingsSchema>(Level.WARN, block).map { it.formattedMessage }
 
   init {
     "the packaged schema should be config/config.conf" {
@@ -69,10 +78,88 @@ class SettingsSchemaTest : StringSpec() {
       SettingsSchema.findings(AGENT, config.getValue(AGENT), SettingsSchema.schema[AGENT]) shouldContain
         SettingsSchema.Finding(path = "agent.http", declared = true)
     }
+
+    "the suggestion should be the nearest declared key" {
+      val suggestions =
+        [
+          "agent.http.maxConcurrentClient",
+          "agent.maxConcurrentClients",
+          "agent.scrapeTimeoutSec",
+          "agent.scrapetimeoutsecs",
+          "agent.pathConfigs[0].urll",
+          "agent.htttp",
+          "proxy.dashboard.passwrd",
+          "agent.zzzzzz",
+        ].associateWith { key -> SettingsSchema.suggestion(key, key.substringBefore('.')) }
+
+      suggestions shouldBe
+        mapOf(
+          "agent.http.maxConcurrentClient" to "agent.http.maxConcurrentClients",
+          "agent.maxConcurrentClients" to "agent.http.maxConcurrentClients",
+          "agent.scrapeTimeoutSec" to "agent.scrapeTimeoutSecs",
+          "agent.scrapetimeoutsecs" to "agent.scrapeTimeoutSecs",
+          "agent.pathConfigs[0].urll" to "agent.pathConfigs[0].url",
+          "agent.htttp" to "agent.http",
+          "proxy.dashboard.passwrd" to "proxy.dashboard.password",
+          "agent.zzzzzz" to null,
+        )
+    }
+
+    "the warning should name the key and the suggestion" {
+      SettingsSchema.warning("agent.http.maxConcurrentClient", AGENT) shouldBe
+        "agent.http.maxConcurrentClient isn't a setting, so it has no effect; " +
+        "did you mean agent.http.maxConcurrentClients?"
+      SettingsSchema.warning("agent.zzzzzz", AGENT) shouldBe "agent.zzzzzz isn't a setting, so it has no effect"
+    }
+
+    "an agent loading a config with an unknown key should warn once" {
+      warnings { agentOptionsFromConfig("agent { scrapeTimeoutSec = 5 }") } shouldBe
+        [SettingsSchema.warning("agent.scrapeTimeoutSec", AGENT)]
+    }
+
+    "a proxy loading a config with an unknown key should warn" {
+      warnings { proxyOptionsFromConfig("proxy { dashboard { passwrd = x } }") } shouldBe
+        [SettingsSchema.warning("proxy.dashboard.passwrd", PROXY)]
+    }
+
+    "a -D setting the schema doesn't declare should warn" {
+      warnings { agentOptionsFromConfig("agent {}", extraArgs = ["-Dagent.http.maxConcurrentClient=2"]) } shouldBe
+        [SettingsSchema.warning("agent.http.maxConcurrentClient", AGENT)]
+    }
+
+    "an embedded agent's setting() the schema doesn't declare should warn" {
+      val config =
+        embeddedAgent {
+          proxy = "localhost"
+          setting(key = "http.maxConcurrentClient", value = 2)
+        }.toConfig()
+      warnings { AgentOptions(config) } shouldBe [SettingsSchema.warning("agent.http.maxConcurrentClient", AGENT)]
+    }
+
+    // simple.conf holds both sections and a root of its own, proxyMetricsHost, and each side checks only its own.
+    "the shipped example configs should warn about nothing" {
+      val examples =
+        File(EXAMPLES_DIR)
+          .listFiles { file -> file.extension == "conf" && file.name != DISCOVERY_TARGETS }
+          .orEmpty()
+          .sortedBy { it.name }
+      examples.shouldNotBeEmpty()
+
+      examples
+        .flatMap { file ->
+          warnings {
+            agentOptions(["--config", file.path], exitOnMissingConfig = false)
+            proxyOptions(["--config", file.path])
+          }.map { "${file.name}: $it" }
+        }.filter { "isn't a setting" in it }
+        .shouldBeEmpty()
+    }
   }
 
   companion object {
     private const val SCHEMA_FILE = "config/config.conf"
+    private const val EXAMPLES_DIR = "examples"
+    private const val DISCOVERY_TARGETS = "discovery-targets.conf"
     private const val AGENT = "agent"
     private const val PROXY = "proxy"
   }

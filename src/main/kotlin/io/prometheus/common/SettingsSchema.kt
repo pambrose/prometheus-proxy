@@ -21,6 +21,7 @@ import com.typesafe.config.ConfigFactory
 import com.typesafe.config.ConfigList
 import com.typesafe.config.ConfigObject
 import com.typesafe.config.ConfigValue
+import io.github.oshai.kotlinlogging.KotlinLogging.logger
 
 // The settings the agent and the proxy read: config/config.conf, the tscfg schema ConfigVals is generated from, which
 // the build packages as RESOURCE. HOCON ignores a key it doesn't know, so a misspelled or made-up setting has no
@@ -81,4 +82,85 @@ internal object SettingsSchema {
       findings(section, config.getValue(section), schema[section]).filterNot { it.declared }.map { it.path }
     else
       []
+
+  // Logs a warning for each of [config]'s unknown keys under [section], once the options have read the config.
+  fun warnAboutUnknownKeys(
+    config: Config,
+    section: String,
+  ) = unknownKeys(config, section).forEach { key -> logger.warn { warning(key, section) } }
+
+  // What an unknown [key] under [section] is told with: that it does nothing, and the nearest setting, if one is near.
+  fun warning(
+    key: String,
+    section: String,
+  ): String {
+    val nearest = suggestion(key, section)?.let { "; did you mean $it?" }.orEmpty()
+    return "$key isn't a setting, so it has no effect$nearest"
+  }
+
+  // The declared key nearest an unknown [key] under [section], ignoring case and a list entry's index: one with the
+  // same last segment, as for a setting given in the wrong section, or else the one at the least edit distance, when
+  // that's small for the key's length. A list entry's index is put back, as in agent.pathConfigs[0].url.
+  fun suggestion(
+    key: String,
+    section: String,
+  ): String? {
+    val wanted = key.replace(INDEX, LIST_ENTRY).lowercase()
+    val lastSegment = wanted.substringAfterLast('.')
+    val candidates = declaredPaths(section)
+    val sameName = candidates.filter { it.substringAfterLast('.').lowercase() == lastSegment }
+    val nearest = sameName.ifEmpty { candidates }.minByOrNull { distance(it.lowercase(), wanted) } ?: return null
+    val near = sameName.isNotEmpty() || distance(nearest.lowercase(), wanted) <= maxOf(2, lastSegment.length / 4)
+    return if (near) withIndices(nearest, key) else null
+  }
+
+  // Every path the schema declares under [section], objects' and list entries' fields included, a list's entries
+  // written list[], in order, so a tie goes the same way every time.
+  private fun declaredPaths(section: String): List<String> =
+    schema[section]?.let { paths(section, it) }.orEmpty().filter { it != section }.sorted()
+
+  private fun paths(
+    path: String,
+    value: ConfigValue,
+  ): List<String> {
+    val children =
+      when (value) {
+        is ConfigObject -> value.flatMap { (key, child) -> paths("$path.$key", child) }
+        is ConfigList -> (value.firstOrNull() as? ConfigObject)?.let { paths("$path$LIST_ENTRY", it) }.orEmpty()
+        else -> []
+      }
+    return [path] + children
+  }
+
+  // [path] with each list[] given the index [key] has in its place.
+  private fun withIndices(
+    path: String,
+    key: String,
+  ): String {
+    val indices = INDEX.findAll(key).map { it.value }.iterator()
+    return LIST_ENTRY_PATTERN.replace(path) { if (indices.hasNext()) indices.next() else LIST_ENTRY }
+  }
+
+  // The Levenshtein distance between [a] and [b]: the fewest single-character edits that turn one into the other.
+  private fun distance(
+    a: String,
+    b: String,
+  ): Int {
+    var previous = IntArray(b.length + 1) { it }
+    for (i in 1..a.length) {
+      val current = IntArray(b.length + 1)
+      current[0] = i
+      for (j in 1..b.length) {
+        val substitution = previous[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1
+        current[j] = minOf(previous[j] + 1, current[j - 1] + 1, substitution)
+      }
+      previous = current
+    }
+    return previous[b.length]
+  }
+
+  private val logger = logger {}
+  private val INDEX = Regex("""\[\d+]""")
+  private const val LIST_ENTRY = "[]"
+  private val LIST_ENTRY_PATTERN = Regex(Regex.escape(LIST_ENTRY))
 }
