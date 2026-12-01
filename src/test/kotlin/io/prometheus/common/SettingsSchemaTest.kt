@@ -116,25 +116,7 @@ class SettingsSchemaTest : StringSpec() {
     }
 
     "the suggestion should be the nearest declared key" {
-      val suggestions =
-        [
-          "agent.http.maxConcurrentClient",
-          "agent.maxConcurrentClients",
-          "agent.scrapeTimeoutSec",
-          "agent.scrapetimeoutsecs",
-          "agent.pathConfigs[0].urll",
-          "agent.htttp",
-          "proxy.dashboard.passwrd",
-          "agent.zzzzzz",
-          "proxy.auth[1].tokn",
-          "agent.pathConfigs[0].password",
-          "agent.pathConfigs[0].username",
-          "agent.pathConfigs[0].enabled",
-          "agent.port",
-          "agent.http.port",
-        ].associateWith { key -> SettingsSchema.suggestion(key, key.substringBefore('.')) }
-
-      suggestions shouldBe
+      val expected =
         mapOf(
           "agent.http.maxConcurrentClient" to "agent.http.maxConcurrentClients",
           "agent.maxConcurrentClients" to "agent.http.maxConcurrentClients",
@@ -153,28 +135,29 @@ class SettingsSchemaTest : StringSpec() {
           "agent.port" to null,
           "agent.http.port" to null,
         )
+      expected.keys.associateWith { SettingsSchema.suggestion(it) } shouldBe expected
     }
 
     "the warning should name the key and the suggestion" {
-      SettingsSchema.warning("agent.http.maxConcurrentClient", AGENT) shouldBe
+      SettingsSchema.warning("agent.http.maxConcurrentClient") shouldBe
         "agent.http.maxConcurrentClient isn't a setting, so it has no effect; " +
         "did you mean agent.http.maxConcurrentClients?"
-      SettingsSchema.warning("agent.zzzzzz", AGENT) shouldBe "agent.zzzzzz isn't a setting, so it has no effect"
+      SettingsSchema.warning("agent.zzzzzz") shouldBe "agent.zzzzzz isn't a setting, so it has no effect"
     }
 
     "an agent loading a config with an unknown key should warn once" {
       warnings { agentOptionsFromConfig("agent { scrapeTimeoutSec = 5 }") } shouldBe
-        [SettingsSchema.warning("agent.scrapeTimeoutSec", AGENT)]
+        [SettingsSchema.warning("agent.scrapeTimeoutSec")]
     }
 
     "a proxy loading a config with an unknown key should warn" {
       warnings { proxyOptionsFromConfig("proxy { dashboard { passwrd = x } }") } shouldBe
-        [SettingsSchema.warning("proxy.dashboard.passwrd", PROXY)]
+        [SettingsSchema.warning("proxy.dashboard.passwrd")]
     }
 
     "a -D setting the schema doesn't declare should warn" {
       warnings { agentOptionsFromConfig("agent {}", extraArgs = ["-Dagent.http.maxConcurrentClient=2"]) } shouldBe
-        [SettingsSchema.warning("agent.http.maxConcurrentClient", AGENT)]
+        [SettingsSchema.warning("agent.http.maxConcurrentClient")]
     }
 
     "an embedded agent's setting() the schema doesn't declare should warn" {
@@ -183,7 +166,7 @@ class SettingsSchemaTest : StringSpec() {
           proxy = "localhost"
           setting(key = "http.maxConcurrentClient", value = 2)
         }.toConfig()
-      warnings { AgentOptions(config) } shouldBe [SettingsSchema.warning("agent.http.maxConcurrentClient", AGENT)]
+      warnings { AgentOptions(config) } shouldBe [SettingsSchema.warning("agent.http.maxConcurrentClient")]
     }
 
     // simple.conf holds both sections and a root of its own, proxyMetricsHost, and each side checks only its own.
@@ -201,8 +184,7 @@ class SettingsSchemaTest : StringSpec() {
             agentOptions(["--config", file.path], exitOnMissingConfig = false)
             proxyOptions(["--config", file.path])
           }.map { "${file.name}: $it" }
-        }.filter { "isn't a setting" in it }
-        .shouldBeEmpty()
+        }.shouldBeEmpty()
     }
   }
 

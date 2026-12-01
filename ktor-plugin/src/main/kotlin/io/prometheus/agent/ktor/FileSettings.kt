@@ -109,17 +109,18 @@ internal class FileSettings(
 
   // Logs a warning for each key of the section the plugin doesn't read, which has no effect, with the nearest name it
   // reads, when one is near. The agent warns about a settings key it doesn't know itself.
-  fun warnAboutUnknownKeys() = unknownKeys().forEach { key -> logger.warn { unknownKeyWarning(key) } }
+  fun warnAboutUnknownKeys() = unknowns().forEach { unknown -> logger.warn { unknown.warning() } }
 
   // The keys of the section, and of each paths entry (paths[0].urll), that the plugin doesn't read
-  fun unknownKeys(): List<String> {
-    val own = config.keys().filterNot { isRead(it, SECTION_KEYS, SECTION_FREE) }.sorted()
+  fun unknownKeys(): List<String> = unknowns().map { it.path }
+
+  private fun unknowns(): List<UnknownKey> {
+    // The paths list's keys, which a MapApplicationConfig numbers, are its entries', each checked against an entry's
+    val own = config.keys().filterNot { it == PATHS || it.startsWith("$PATHS.") }
     // An entry the plugin can't read is reported as the agent starts, with the rest of the section's values
     val entries = runCatching { targets() }.getOrDefault(emptyList())
-    return own +
-      entries.flatMapIndexed { i, entry ->
-        entry.config.keys().filterNot { isRead(it, PATH_KEYS, PATH_FREE) }.sorted().map { "$PATHS[$i].$it" }
-      }
+    return SECTION_SCOPE.unknown(own, prefix = "") +
+      entries.flatMapIndexed { i, entry -> ENTRY_SCOPE.unknown(entry.config.keys(), prefix = "$PATHS[$i].") }
   }
 
   private companion object {
@@ -128,65 +129,77 @@ internal class FileSettings(
 
     const val PATHS = "paths"
 
-    // The names the plugin reads in its section, and in a paths entry. PrometheusProxyAgentConfigTest fails on a name
-    // the plugin's sources read that isn't here, so a new setting can't be warned about as unknown.
-    val SECTION_KEYS =
-      setOf(
-        "enabled",
-        "required",
-        "path",
-        "name",
-        "proxy",
-        "token",
-        "trust-certificate",
-        "authority",
-        "client-certificate",
-        "client-key",
-        "stop-timeout",
-        "consolidated",
-        "metrics-port",
-        "metrics-proxy-path",
-        "dashboard.port",
-        "dashboard.host",
-        "dashboard.password",
-        "dashboard.username",
-        PATHS,
+    // Where the plugin reads names, the section or a paths entry: the names it reads there, and the sections whose
+    // keys aren't its names, such as labels, and the agent's settings, which the agent checks.
+    // PrometheusProxyAgentConfigTest fails on a name the plugin's sources read that isn't here, so a new setting can't
+    // be warned about as unknown.
+    class Scope(
+      val names: Set<String>,
+      val sections: Set<String>,
+    ) {
+      // The [keys] the plugin doesn't read here, each with the [prefix] that places it in the section
+      fun unknown(
+        keys: Collection<String>,
+        prefix: String,
+      ): List<UnknownKey> =
+        keys
+          .filterNot { it in names || it.substringBefore('.') in sections }
+          .sorted()
+          .map { UnknownKey(prefix = prefix, key = it, scope = this) }
+
+      // The names a suggestion for [key] picks from: the names here, and, for a key in a misspelled section, such as
+      // lables.team, the same key in each section here
+      fun candidates(key: String): Set<String> {
+        val rest = key.substringAfter('.', missingDelimiterValue = "")
+        return if (rest.isEmpty()) names else names + sections.map { "$it.$rest" }
+      }
+    }
+
+    // A key the plugin doesn't read, at [prefix] in the section
+    class UnknownKey(
+      val prefix: String,
+      val key: String,
+      val scope: Scope,
+    ) {
+      val path get() = "$prefix$key"
+
+      fun warning(): String {
+        val nearest = nearest(key, scope.candidates(key))?.let { "; did you mean $SECTION.$prefix$it?" }
+        return "$SECTION.$path isn't a setting, so it has no effect" + nearest.orEmpty()
+      }
+    }
+
+    val SECTION_SCOPE =
+      Scope(
+        names =
+          setOf(
+            "enabled",
+            "required",
+            "path",
+            "name",
+            "proxy",
+            "token",
+            "trust-certificate",
+            "authority",
+            "client-certificate",
+            "client-key",
+            "stop-timeout",
+            "consolidated",
+            "metrics-port",
+            "metrics-proxy-path",
+            "dashboard.port",
+            "dashboard.host",
+            "dashboard.password",
+            "dashboard.username",
+            PATHS,
+          ),
+        sections = setOf("labels", "metrics-proxy-path-labels", "settings"),
       )
-    val PATH_KEYS = setOf("path", "url", "username", "password")
+    val ENTRY_SCOPE = Scope(names = setOf("path", "url", "username", "password"), sections = setOf("labels"))
 
-    // Sections whose keys aren't the plugin's names: labels, and the agent's settings, which the agent checks
-    val SECTION_FREE = setOf("labels", "metrics-proxy-path-labels", "settings", PATHS)
-    val PATH_FREE = setOf("labels")
-
-    // Whether the plugin reads [key]: one of [names], or a key in one of [free]'s sections
-    fun isRead(
-      key: String,
-      names: Set<String>,
-      free: Set<String>,
-    ): Boolean = key in names || key.substringBefore('.') in free
-
-    // The warning for an unknown [key], with the nearest name the plugin reads, if one is near: one of its names, or,
-    // for a key in a misspelled section, such as lables.team, the same key in the section it's near
-    fun unknownKeyWarning(key: String): String {
-      val entry = ENTRY_PREFIX.find(key)?.value.orEmpty()
-      val own = key.removePrefix(entry)
-      val nearest = nearest(own, candidates(own, entry.isEmpty()))?.let { "; did you mean $SECTION.$entry$it?" }
-      return "$SECTION.$key isn't a setting, so it has no effect" + nearest.orEmpty()
-    }
-
-    // The names a suggestion for [key], of the section or of a paths entry, picks from
-    fun candidates(
-      key: String,
-      ofSection: Boolean,
-    ): Set<String> {
-      val names = if (ofSection) SECTION_KEYS else PATH_KEYS
-      val sections = if (ofSection) SECTION_FREE - PATHS else PATH_FREE
-      val rest = key.substringAfter('.', missingDelimiterValue = "")
-      return if (rest.isEmpty()) names else names + sections.map { "$it.$rest" }
-    }
-
-    // The name in [names] at the least edit distance from [name], ignoring case, if that's small for its length, as
-    // the agent's settings are matched. The agent's is internal to it, so the plugin has its own.
+    // The name in [names] at the least edit distance from [name], ignoring case, if that's small for the length of its
+    // last segment. The agent's suggestion is internal to it, so the plugin has its own; the plugin's names are few and
+    // flat, so it needs neither the agent's rule for a name several sections share nor its list entries' scoping.
     fun nearest(
       name: String,
       names: Set<String>,
@@ -214,8 +227,6 @@ internal class FileSettings(
       }
       return previous[b.length]
     }
-
-    val ENTRY_PREFIX = Regex("""^$PATHS\[\d+]\.""")
 
     fun flattened(
       values: Map<String, Any?>,

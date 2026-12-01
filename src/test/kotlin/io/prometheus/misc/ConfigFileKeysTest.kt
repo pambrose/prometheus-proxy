@@ -256,7 +256,9 @@ class ConfigFileKeysTest : StringSpec() {
 
       keysByFile
         .mapValues { (file, keys) ->
-          keys.filter { key -> key !in NOT_D_SETTING_KEYS[file].orEmpty() && undeclaredIn("$key = x").isNotEmpty() }
+          keys.filter { key ->
+            key.removePrefix("agent.") !in NOT_SETTING_KEYS[file].orEmpty() && undeclaredIn("$key = x").isNotEmpty()
+          }
         }.filterValues { it.isNotEmpty() } shouldBe emptyMap()
     }
 
@@ -380,18 +382,15 @@ class ConfigFileKeysTest : StringSpec() {
         "spring-boot-starter/src",
       ] + File("demos").listFiles().orEmpty().map { "demos/${it.name}/app/src" }
 
-    // Keys that are wrong on purpose: toString() must leave out a secret whose key is in another case, as Spring Boot
-    // gives a settings.<key> read from an environment variable, and the agent must warn about a key it doesn't know.
+    // Keys that are wrong on purpose, relative to agent, as setting() takes them, and as -D gives them under agent:
+    // toString() must leave out a secret whose key is in another case, as Spring Boot gives a settings.<key> read from
+    // an environment variable, and the agent must warn about a key it doesn't know.
     private val NOT_SETTING_KEYS =
       mapOf(
         "src/test/kotlin/io/prometheus/agent/EmbeddedAgentConfigTest.kt" to
           setOf("agenttoken", "tls.privatekeypem", "dashboard.PASSWORD"),
-        SETTINGS_SCHEMA_TEST to setOf("http.maxConcurrentClient"),
+        "src/test/kotlin/io/prometheus/common/SettingsSchemaTest.kt" to setOf("http.maxConcurrentClient"),
       )
-
-    // -D keys that are wrong on purpose: the agent must warn about a key it doesn't know.
-    private val NOT_D_SETTING_KEYS = mapOf(SETTINGS_SCHEMA_TEST to setOf("agent.http.maxConcurrentClient"))
-    private const val SETTINGS_SCHEMA_TEST = "src/test/kotlin/io/prometheus/common/SettingsSchemaTest.kt"
 
     private const val SITE_DOCS = "website/prometheus-proxy/docs"
 

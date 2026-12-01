@@ -196,17 +196,10 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
 
     // Labels with no path would do nothing, so the plugin says so rather than drop them unseen
     "metrics proxy path labels without a path are warned of" {
-      val logger = LoggerFactory.getLogger(FileSettings::class.java) as Logger
-      val events = ListAppender<ILoggingEvent>().apply { start() }
-      logger.addAppender(events)
-      try {
+      warnings {
         val config = PrometheusProxyAgentConfig(MapApplicationConfig("metrics-proxy-path-labels.team" to "agents"))
         config.builder().build().toString() shouldNotContain "proxyPath"
-      } finally {
-        logger.detachAppender(events)
-      }
-
-      events.list.map { it.formattedMessage } shouldBe
+      } shouldBe
         listOf("prometheus-proxy.agent.metrics-proxy-path-labels is set without metrics-proxy-path, so it does nothing")
     }
 

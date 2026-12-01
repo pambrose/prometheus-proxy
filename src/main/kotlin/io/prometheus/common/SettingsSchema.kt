@@ -22,7 +22,6 @@ import com.typesafe.config.ConfigList
 import com.typesafe.config.ConfigObject
 import com.typesafe.config.ConfigValue
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
-import java.util.concurrent.ConcurrentHashMap
 
 // The settings the agent and the proxy read: config/config.conf, the tscfg schema ConfigVals is generated from, which
 // the build packages as RESOURCE. HOCON ignores a key it doesn't know, so a misspelled or made-up setting has no
@@ -110,69 +109,70 @@ internal object SettingsSchema {
       []
   }
 
-  // Logs a warning for each of [config]'s unknown keys under [section], once the options have read the config. A key
-  // a list's entries repeat, as a config made from a template does, is told once, with how many more entries have it.
+  // Logs a warning for each of [config]'s unknown keys under [section], once the options have read the config, unless
+  // WARN is off, when it reads neither the schema nor the config. A key a list's entries repeat, as a config made from
+  // a template does, is told once, with how many more entries have it.
   fun warnAboutUnknownKeys(
     config: Config,
     section: String,
-  ) = unknownKeys(config, section)
-    .groupBy { it.replace(INDEX, LIST_ENTRY) }
-    .values
-    .forEach { keys -> logger.warn { warning(keys.first(), section, keys.size - 1) } }
+  ) {
+    if (!logger.isWarnEnabled()) return
+    unknownKeys(config, section)
+      .groupBy { it.replace(INDEX, LIST_ENTRY) }
+      .values
+      .forEach { keys -> logger.warn { warning(keys.first(), keys.size - 1) } }
+  }
 
-  // What an unknown [key] under [section] is told with: that it does nothing, the nearest setting, if one is near, and
-  // how many [more] of a list's entries have the same key.
+  // What an unknown [key] is told with: that it does nothing, the nearest setting, if one is near, and how many [more]
+  // of a list's entries have the same key.
   fun warning(
     key: String,
-    section: String,
     more: Int = 0,
   ): String {
-    val nearest = suggestion(key, section)
+    val nearest = suggestion(key)
     val warning = "$key isn't a setting, so it has no effect" + nearest?.let { "; did you mean $it?" }.orEmpty()
     if (more == 0) return warning
     val entries = if (more == 1) "entry" else "entries"
     return warning + (if (nearest == null) "." else "") + " The same key is in $more more $entries."
   }
 
-  // The declared key nearest an unknown [key] under [section], ignoring case and a list entry's index: the only one
-  // with the same last segment, as for a setting given in the wrong section, or else the one at the least edit
-  // distance, when that's small for the key's length. A list entry's field is matched against that entry's fields
-  // alone, so a field another section shares the name of isn't suggested. A list entry's index is put back, as in
-  // agent.pathConfigs[0].url.
-  fun suggestion(
-    key: String,
-    section: String,
-  ): String? {
+  // The declared key nearest an unknown [key], a full path whose first segment is its section, ignoring case and a
+  // list entry's index: the only one with the same last segment, as for a setting given in the wrong section, or else
+  // the nearest by edit distance. A list entry's field is matched against that entry's fields alone, so a field another
+  // section shares the name of isn't suggested. A list entry's index is put back, as in agent.pathConfigs[0].url.
+  fun suggestion(key: String): String? {
     val wanted = key.replace(INDEX, LIST_ENTRY).lowercase()
     val lastSegment = wanted.substringAfterLast('.')
-    val candidates = candidatesFor(wanted, section)
-    val sameName = candidates.filter { it.substringAfterLast('.').lowercase() == lastSegment }.singleOrNull()
+    val candidates = candidatesFor(wanted)
     val nearest =
-      sameName ?: candidates
-        .minByOrNull { distance(it.lowercase(), wanted) }
-        ?.takeIf { distance(it.lowercase(), wanted) <= maxOf(2, lastSegment.length / 4) }
+      candidates.singleOrNull { it.substringAfterLast('.').lowercase() == lastSegment } ?: nearest(wanted, candidates)
     return nearest?.let { withIndices(it, key) }
   }
 
-  // The declared paths a suggestion for [wanted], its indices written list[], picks from: for a list entry's field,
-  // that entry's fields, and for any other key, every path under [section].
-  private fun candidatesFor(
+  // The candidate at the least edit distance from [wanted], ignoring case, if that's small for the length of its last
+  // segment, or null.
+  private fun nearest(
     wanted: String,
-    section: String,
-  ): List<String> {
+    candidates: List<String>,
+  ): String? {
+    val best = candidates.minByOrNull { distance(it.lowercase(), wanted) } ?: return null
+    val limit = maxOf(2, wanted.substringAfterLast('.').length / 4)
+    return best.takeIf { distance(it.lowercase(), wanted) <= limit }
+  }
+
+  // The declared paths a suggestion for [wanted], its indices written list[], picks from: for a list entry's field,
+  // that entry's fields, and for any other key, every path under its section.
+  private fun candidatesFor(wanted: String): List<String> {
     val entry = wanted.substringBeforeLast("$LIST_ENTRY.", missingDelimiterValue = "")
-    val declared = declaredPaths(section)
+    val declared = declaredPaths[wanted.substringBefore('.')].orEmpty()
     return if (entry.isEmpty()) declared else declared.filter { it.lowercase().startsWith("$entry$LIST_ENTRY.") }
   }
 
-  // Every path the schema declares under [section], objects' and list entries' fields included, a list's entries
-  // written list[], in order, so a tie goes the same way every time; worked out once for each section.
-  private fun declaredPaths(section: String): List<String> =
-    declared.computeIfAbsent(section) {
-      schema[section]?.let { paths(section, it) }.orEmpty().filter { it != section }.sorted()
-    }
-
-  private val declared = ConcurrentHashMap<String, List<String>>()
+  // Every path the schema declares under each of its sections, objects' and list entries' fields included, a list's
+  // entries written list[], in order, so a tie goes the same way every time.
+  private val declaredPaths: Map<String, List<String>> by lazy {
+    schema.mapValues { (section, value) -> paths(section, value).filter { it != section }.sorted() }
+  }
 
   private fun paths(
     path: String,
