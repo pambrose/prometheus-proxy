@@ -72,6 +72,13 @@ class SettingsSchemaTest : StringSpec() {
       SettingsSchema.unknownKeys(parse("akka { x = 1 }"), AGENT) shouldBe []
     }
 
+    // An app built without the copied schema, as by an IDE that doesn't run the Gradle task, would otherwise warn
+    // that the whole section isn't a setting, at every start
+    "a schema without the section should report nothing, not the section itself" {
+      val config = parse("agent { scrapeTimeoutSecs = 5 }")
+      SettingsSchema.unknownKeys(config, AGENT, against = ConfigFactory.empty().root()) shouldBe []
+    }
+
     "a declared key of another shape should be no unknown key" {
       val config = parse("agent { http = 5 }")
       SettingsSchema.unknownKeys(config, AGENT) shouldBe []
@@ -90,6 +97,12 @@ class SettingsSchemaTest : StringSpec() {
           "agent.htttp",
           "proxy.dashboard.passwrd",
           "agent.zzzzzz",
+          "proxy.auth[1].tokn",
+          "agent.pathConfigs[0].password",
+          "agent.pathConfigs[0].username",
+          "agent.pathConfigs[0].enabled",
+          "agent.port",
+          "agent.http.port",
         ].associateWith { key -> SettingsSchema.suggestion(key, key.substringBefore('.')) }
 
       suggestions shouldBe
@@ -102,6 +115,14 @@ class SettingsSchemaTest : StringSpec() {
           "agent.htttp" to "agent.http",
           "proxy.dashboard.passwrd" to "proxy.dashboard.password",
           "agent.zzzzzz" to null,
+          // A list entry's field is matched only against that entry's fields, never another section's of the same name
+          "proxy.auth[1].tokn" to "proxy.auth[1].token",
+          "agent.pathConfigs[0].password" to null,
+          "agent.pathConfigs[0].username" to null,
+          "agent.pathConfigs[0].enabled" to null,
+          // A name several sections share points to none of them
+          "agent.port" to null,
+          "agent.http.port" to null,
         )
     }
 

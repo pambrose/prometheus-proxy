@@ -10,7 +10,7 @@ key and the nearest real setting, so a person or an assistant reading the log ca
 ## Goals
 
 - The agent and the proxy warn once at startup for each key under their own section (`agent` or `proxy`) that
-  `config/config.conf` doesn't declare, or gives a shape the schema doesn't have (a value where it has an object).
+  `config/config.conf` doesn't declare.
 - The warning covers every way a setting arrives: a config file or URL, `-D`, a `Config` passed to `startAsyncAgent`,
   `EmbeddedAgentConfig`'s `setting()`, and the Ktor plugin's and the Spring Boot starter's `settings` maps, all of which
   end up in the tree `AgentOptions` reads.
@@ -26,6 +26,9 @@ key and the nearest real setting, so a person or an assistant reading the log ca
   an agent's config.
 - The Spring Boot starter's own properties. Spring binds them, and its configuration metadata already flags an unknown
   name in an IDE.
+- A declared key given another shape, such as a value where the schema has an object. `ConfigVals` rejects nearly
+  every such config as it reads it; the exception is an object in a list of strings, such as `proxy.auth[0].paths`,
+  which tscfg reads as its text.
 
 ## Constraints
 
