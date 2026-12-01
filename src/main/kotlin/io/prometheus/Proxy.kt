@@ -429,12 +429,12 @@ class Proxy(
   // had connected stopped the gRPC server without invalidating the agent's context, so the agent's stream held up the
   // server's stop for its whole grace period, and left open the tracing a gRPC call had built (November 26 review, #5).
   // A sub-service that FAILED, at startup or since, isn't stopped: it has stopped as far as it can, the ServiceManager
-  // has logged why, and its stopSync() would throw. A getter built with listOf, as Agent.releaseSteps is, for the same
-  // reasons: an initBlock that starts the proxy runs before a property declared down here is set, and Dokka 2.3.0 can't
-  // translate a public class's property initialized with a collection literal.
+  // has logged why, and its stopSync() would throw. A getter, as Agent.releaseSteps is, for the same reasons: an
+  // initBlock that starts the proxy runs before a property declared down here is set, and Dokka 2.3.0 can't translate a
+  // public class's property initialized with a collection literal.
   private val teardownSteps: List<() -> Unit>
     get() =
-      listOf(
+      [
         // Fail in-flight scrape requests BEFORE invalidating agent contexts so that
         // HTTP handlers waiting on awaitCompleted() receive the informative "Proxy is shutting down"
         // (proxy_stopped) rather than the "Agent disconnected" (agent_disconnected) the agent context drain gives.
@@ -450,7 +450,7 @@ class Proxy(
         // queued.
         { if (tracingHolder.isInitialized()) tracing?.close() },
         { closeMetrics() },
-      )
+      ]
 
   // Every step runs even when an earlier one fails, so a sub-service that fails to stop, or doesn't in time, can't
   // leave the others running, the proxy in the metrics every proxy in the JVM shares, or the admin and metrics servers
@@ -797,9 +797,9 @@ class Proxy(
       reserveJobAndInstance: Boolean,
     ): PathLabels {
       if (labels.isBlank())
-        return PathLabels(NO_LABELS, NO_LABELS, emptyList(), null, 0)
+        return PathLabels(NO_LABELS, NO_LABELS, [], null, 0)
       val parsed = runCatching { labels.toJsonElement() }.getOrNull()
-      val all = parsed as? JsonObject ?: return PathLabels(NO_LABELS, NO_LABELS, emptyList(), labelsProblem(parsed), 0)
+      val all = parsed as? JsonObject ?: return PathLabels(NO_LABELS, NO_LABELS, [], labelsProblem(parsed), 0)
       val kept = if (all.values.all { it.isLabelValue() }) all else JsonObject(all.filterValues { it.isLabelValue() })
       val served =
         kept.filter { (key, value) ->

@@ -63,8 +63,7 @@ class AgentRelayRegistryTest : StringSpec() {
 
   private fun registry() = AgentRelayRegistry(relayLimits(1_000), 100, clock)
 
-  private fun fullState(name: String = "a") =
-    RelayDiffer("1").full(relaySnapshot(listOf(relayView("p")), agentName = name))
+  private fun fullState(name: String = "a") = RelayDiffer("1").full(relaySnapshot([relayView("p")], agentName = name))
 
   private fun ReceiveChannel<DashboardRequest>.next(): DashboardRequest = tryReceive().getOrThrow()
 
@@ -113,7 +112,7 @@ class AgentRelayRegistryTest : StringSpec() {
     "a registered agent should get a tab, and a removed one lose it" {
       val r = registry()
       r.register("1", "L1", "a", "").shouldBeTrue()
-      r.tabs() shouldBe listOf(AgentRelayRegistry.Tab("L1", "a", relayUp = false, name = "a"))
+      r.tabs() shouldBe [AgentRelayRegistry.Tab("L1", "a", relayUp = false, name = "a")]
       r.removed("1")
       r.tabs().shouldBeEmpty()
     }
@@ -135,7 +134,7 @@ class AgentRelayRegistryTest : StringSpec() {
       val old = r.openRequests("1")!!
       r.register("2", "L1", "a2", "team-a").shouldBeTrue()
       old.tryReceive().isClosed.shouldBeTrue()
-      r.tabs().map { it.title } shouldBe listOf("a2")
+      r.tabs().map { it.title } shouldBe ["a2"]
       r.openRequests("1").shouldBeNull()
       r.openRequests("2").shouldNotBeNull()
     }
@@ -251,7 +250,7 @@ class AgentRelayRegistryTest : StringSpec() {
       r.removed("1")
       r.register("2", "L2", "a", "")
       r.page("L1")!!.connected.shouldBeFalse()
-      r.tabs().map { it.launch } shouldBe listOf("L2")
+      r.tabs().map { it.launch } shouldBe ["L2"]
       r.viewers(mapOf("L1" to 0))
       clock.at += 10.minutes
       r.page("L1").shouldBeNull()
@@ -261,7 +260,7 @@ class AgentRelayRegistryTest : StringSpec() {
       val r = registry().apply { register("1", "L1", "a", "") }
       r.register("1", "L2", "a", "").shouldBeTrue()
       r.page("L1")!!.connected.shouldBeFalse()
-      r.tabs().map { it.launch } shouldBe listOf("L2")
+      r.tabs().map { it.launch } shouldBe ["L2"]
     }
 
     "two agents of the same name should get different titles" {
@@ -273,7 +272,7 @@ class AgentRelayRegistryTest : StringSpec() {
       titles shouldHaveSize 3
       titles.toSet() shouldHaveSize 3
       // Each tab keeps its agent's name, without the start of its ID, which a link into the screens page names it by.
-      r.tabs().map { it.name } shouldBe listOf("a", "a", "b")
+      r.tabs().map { it.name } shouldBe ["a", "a", "b"]
       r.page("abc123-1")!!.title.startsWith("a (").shouldBeTrue()
       r.page("L3")!!.title shouldBe "b"
     }
@@ -436,8 +435,8 @@ class AgentRelayRegistryTest : StringSpec() {
       r.viewers(mapOf("L1" to 0))
       r.viewers(mapOf("L1" to 1))
       val change = RelayDiffer("1").also {
-        it.full(relaySnapshot(listOf(relayView("p"))))
-      }.changes(relaySnapshot(listOf(relayView("p"), relayView("q"))))
+        it.full(relaySnapshot([relayView("p")]))
+      }.changes(relaySnapshot([relayView("p"), relayView("q")]))
       r.feed("1", g, change)
       r.page("L1")!!.snapshot.shouldBeNull()
       r.feed("1", g, full)
@@ -524,7 +523,7 @@ class AgentRelayRegistryTest : StringSpec() {
     "the relay should be up only with both streams, and a Scrape now refused without it" {
       val updates: (AgentRelayRegistry) -> Unit = { it.openUpdates("1") }
       val requests: (AgentRelayRegistry) -> Unit = { it.openRequests("1") }
-      listOf(updates to requests, requests to updates).forEach { (first, second) ->
+      [updates to requests, requests to updates].forEach { (first, second) ->
         val r = registry().apply { register("1", "L1", "a", "") }
         first(r)
         r.isRelayed("L1").shouldBeFalse()
@@ -593,10 +592,10 @@ class AgentRelayRegistryTest : StringSpec() {
         )
       val url = "http://localhost:9100/metrics"
       val labels = """{"team":"orders"}"""
-      val sent = relaySnapshot(listOf(relayView("p", url).copy(labels = labels), relayView("q")), agentName = "agent-a")
+      val sent = relaySnapshot([relayView("p", url).copy(labels = labels), relayView("q")], agentName = "agent-a")
       r.watched(sent).apply {
         agentName shouldBe "agent-a"
-        paths.map { it.path } shouldContainExactly listOf("p", "q")
+        paths.map { it.path } shouldContainExactly ["p", "q"]
         paths.first().url shouldBe url
         paths.first().labels shouldBe labels
       }
@@ -617,7 +616,7 @@ class AgentRelayRegistryTest : StringSpec() {
       val full = RelayDiffer("1").full(sent)
       val start = full.first().toBuilder().apply { startBuilder.addActivity(entry) }.build()
       start.serializedSize shouldBeLessThan RelayCodec.MAX_MESSAGE_BYTES
-      r.watched(sent, listOf(start) + full.drop(1)).activity.single().apply {
+      r.watched(sent, [start] + full.drop(1)).activity.single().apply {
         paths.single().length shouldBe RelayLimits.TEXT
         group.length shouldBe RelayLimits.TEXT
       }
@@ -635,9 +634,9 @@ class AgentRelayRegistryTest : StringSpec() {
       val path = "p".repeat(longest)
       val url = "http://host/" + "u".repeat(longest - 12)
       val labels = """{"k":"${"v".repeat(longest - 8)}"}"""
-      listOf(url, labels).forEach { it.length shouldBe longest }
+      [url, labels].forEach { it.length shouldBe longest }
       // A name past what the agent sends of it, but within what it registers.
-      val sent = relaySnapshot(listOf(relayView(path, url).copy(labels = labels)), agentName = "n".repeat(5_000))
+      val sent = relaySnapshot([relayView(path, url).copy(labels = labels)], agentName = "n".repeat(5_000))
       r.watched(sent).apply {
         agentName.length shouldBe longest
         paths.single().path shouldBe path
@@ -657,9 +656,9 @@ class AgentRelayRegistryTest : StringSpec() {
       labels.length shouldBe 1_000
       val sent =
         relaySnapshot(
-          listOf(relayView(path, url).copy(labels = labels)),
-          settings = listOf(SettingsGroup("Agent", listOf(Setting("name", value)))),
-          activity = listOf(AgentActivityEntry(relayAt, AgentActivityKind.CONNECTED, detail = detail)),
+          [relayView(path, url).copy(labels = labels)],
+          settings = [SettingsGroup("Agent", [Setting("name", value)])],
+          activity = [AgentActivityEntry(relayAt, AgentActivityKind.CONNECTED, detail = detail)],
           agentName = "n".repeat(300),
         )
       settingsRegistry().watched(sent).apply {

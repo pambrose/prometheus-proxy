@@ -427,7 +427,7 @@ abstract class BaseOptions protected constructor(
   ): String = cliValue.ifEmpty { envVar.getEnv(configDefault) }
 
   protected fun validateTlsConfig() {
-    listOf(certChainSource, privateKeySource, trustCertCollectionSource).forEach { it.requireOneSource() }
+    [certChainSource, privateKeySource, trustCertCollectionSource].forEach { it.requireOneSource() }
     val hasCert = certChainSource.isGiven
     val hasKey = privateKeySource.isGiven
     require(hasCert == hasKey) {

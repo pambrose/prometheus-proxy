@@ -106,5 +106,5 @@ internal fun transferFrom(
   id: Long,
 ): List<ChunkedScrapeResponse> {
   val data = "metric 1".toByteArray()
-  return listOf(chunkedHeaderFrom(sender, id), chunkFor(id, data), summaryFor(id, data))
+  return [chunkedHeaderFrom(sender, id), chunkFor(id, data), summaryFor(id, data)]
 }

@@ -83,7 +83,7 @@ class TeardownTest : StringSpec() {
     "startOrRelease should run no release step when the start succeeds" {
       val released = mutableListOf<Int>()
       startOrRelease([{ released += 1 }]) { }
-      released shouldBe emptyList()
+      released shouldBe []
     }
 
     // The start's failure is the one thrown: a release step that throws too only adds to it.
@@ -93,13 +93,13 @@ class TeardownTest : StringSpec() {
       val failure =
         runCatching {
           startOrRelease(
-            listOf(
+            [
               {
                 released += 1
                 error("release failed")
               },
               { released += 2 },
-            ),
+            ],
           ) { error("start failed") }
         }.exceptionOrNull()
 

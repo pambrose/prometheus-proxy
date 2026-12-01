@@ -85,22 +85,21 @@ internal fun relayDiscovery() =
     30,
     ShownFailure("unreadable", relayAt),
     4,
-    listOf("bad" to "http://x/m"),
-    listOf("c1"),
-    listOf("d1"),
+    ["bad" to "http://x/m"],
+    ["c1"],
+    ["d1"],
   )
 
-internal fun relaySettings() =
-  listOf(SettingsGroup("Agent", listOf(Setting("name", "a1"), Setting("since", "", relayAt))))
+internal fun relaySettings() = [SettingsGroup("Agent", [Setting("name", "a1"), Setting("since", "", relayAt)])]
 
 internal fun relayActivity(n: Int) =
-  (n downTo 1).map { AgentActivityEntry(relayAt, AgentActivityKind.entries.first(), listOf("p$it"), detail = "e$it") }
+  (n downTo 1).map { AgentActivityEntry(relayAt, AgentActivityKind.entries.first(), ["p$it"], detail = "e$it") }
 
 internal fun relaySnapshot(
-  paths: List<AgentPathView> = emptyList(),
+  paths: List<AgentPathView> = [],
   discovery: DiscoveryView? = null,
-  settings: List<SettingsGroup> = emptyList(),
-  activity: List<AgentActivityEntry> = emptyList(),
+  settings: List<SettingsGroup> = [],
+  activity: List<AgentActivityEntry> = [],
   agentName: String = "agent-1",
   changeCount: Long = activity.size.toLong(),
 ) = AgentSnapshot(
@@ -111,7 +110,7 @@ internal fun relaySnapshot(
   3,
   ConnectionView(
     ConnectionState.CONNECTED,
-    listOf(EndpointView("proxy:50051", true, ShownFailure("down", relayAt))),
+    [EndpointView("proxy:50051", true, ShownFailure("down", relayAt))],
     relayAt,
     2,
     "TLS",
@@ -162,8 +161,7 @@ internal fun honestSnapshot(): AgentSnapshot {
 }
 
 /** What a copy holds of [snapshot] but its rows, as [RelayFootprint] estimates it: its header, settings, and feed. */
-internal fun relayBaseBytes(snapshot: AgentSnapshot = relaySnapshot()): Long =
-  relayCopyBytes(snapshot.copy(paths = emptyList()))
+internal fun relayBaseBytes(snapshot: AgentSnapshot = relaySnapshot()): Long = relayCopyBytes(snapshot.copy(paths = []))
 
 /** What a copy with no budget to keep it from any of [snapshot] holds of it, as [RelayFootprint] estimates it. */
 internal fun relayCopyBytes(snapshot: AgentSnapshot): Long =
@@ -197,7 +195,7 @@ internal fun fullStateUpdates(
   rows: List<RelayPath>,
   rowsPerMessage: Int = 1,
 ): List<DashboardUpdate> =
-  listOf(dashboardUpdate { start = relayStart { this.header = header } }) +
+  [dashboardUpdate { start = relayStart { this.header = header } }] +
     rows.chunked(rowsPerMessage).map { batch -> dashboardUpdate { paths = relayPaths { paths.addAll(batch) } } } +
     dashboardUpdate { end = Empty.getDefaultInstance() }
 
@@ -213,7 +211,7 @@ internal fun retryingView(
 ) = relayView(path).copy(
   state = PathState.RETRYING,
   failure = RegistrationFailure(ShownFailure("busy", relayAt), false, true, retryAt),
-  filter = FilterView(listOf("a"), listOf("b"), 1, 2, "oops"),
+  filter = FilterView(["a"], ["b"], 1, 2, "oops"),
 )
 
 /** A clock that reads [at], which a test moves. */

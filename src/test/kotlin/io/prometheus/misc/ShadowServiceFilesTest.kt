@@ -36,7 +36,7 @@ class ShadowServiceFilesTest : StringSpec() {
     // fat JARs, so resolving each entry here catches a stale name without Docker.
     "the pinned gRPC service files should be present" {
       val names = serviceFiles.map { it.name }
-      names shouldContainAll listOf("io.grpc.NameResolverProvider", "io.grpc.LoadBalancerProvider")
+      names shouldContainAll ["io.grpc.NameResolverProvider", "io.grpc.LoadBalancerProvider"]
     }
 
     "every provider in a pinned service file should load and implement its service" {
@@ -45,7 +45,7 @@ class ShadowServiceFilesTest : StringSpec() {
         serviceFiles.flatMap { file ->
           val service =
             runCatching { Class.forName(file.name, false, loader) }.getOrNull()
-              ?: return@flatMap listOf("${file.name}: service type not found")
+              ?: return@flatMap ["${file.name}: service type not found"]
           file.readLines()
             .map { it.substringBefore('#').trim() }
             .filter { it.isNotEmpty() }

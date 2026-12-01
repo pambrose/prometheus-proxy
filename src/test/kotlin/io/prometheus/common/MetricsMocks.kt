@@ -64,7 +64,7 @@ internal fun mockAgentForMetrics(): Agent {
   every { mockAgentHttpService.httpClientCache } returns mockHttpClientCache
 
   val mockPathManager = mockk<AgentPathManager>(relaxed = true)
-  every { mockPathManager.registeredPaths } returns emptyList()
+  every { mockPathManager.registeredPaths } returns []
 
   val mockAgent = mockk<Agent>(relaxed = true)
   every { mockAgent.launchId } returns "test-launch-id"

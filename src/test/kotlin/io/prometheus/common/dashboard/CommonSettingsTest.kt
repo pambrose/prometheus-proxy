@@ -56,7 +56,7 @@ class CommonSettingsTest : StringSpec() {
   // The Dashboard group's values, the defaults but for those a spec gives.
   private fun dashboardValues(
     scrapeNowEnabled: Boolean = true,
-    allowedHosts: List<String> = emptyList(),
+    allowedHosts: List<String> = [],
     framing: Framing = Framing.ANY,
   ) = DashboardValues(
     refreshIntervalSecs = 2,
@@ -64,7 +64,7 @@ class CommonSettingsTest : StringSpec() {
     activityLogSize = 500,
     scrapeNowEnabled = scrapeNowEnabled,
     maxSessions = 50,
-    allowedOrigins = emptyList(),
+    allowedOrigins = [],
     allowedHosts = allowedHosts,
     framing = framing,
   )

@@ -123,7 +123,7 @@ class PathLinkTest : StringSpec() {
       jobUrl("").shouldBeNull()
       urlFor("https://g.example.com/d?identity={identity}", orders.copy(identity = "")).shouldBeNull()
       urlFor("https://g.example.com/d?identity={identity}", orders.copy(identity = LEGACY_IDENTITY_NAME)).shouldBeNull()
-      urlFor("https://g.example.com/d?agent={agent}", pathView(agentNames = emptyList())).shouldBeNull()
+      urlFor("https://g.example.com/d?agent={agent}", pathView(agentNames = [])).shouldBeNull()
     }
 
     // An agent supplied the labels: anything that isn't a JSON object of plain values gives no label rather than an
@@ -318,7 +318,7 @@ class PathLinkTest : StringSpec() {
     // WCAG's relative luminance of a #rrggbb colour.
     fun luminance(color: String): Double {
       val channels =
-        listOf(1, 3, 5)
+        [1, 3, 5]
           .map { color.substring(it, it + 2).toInt(16) / 255.0 }
           .map { if (it <= 0.04045) it / 12.92 else ((it + 0.055) / 1.055).pow(2.4) }
       return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]

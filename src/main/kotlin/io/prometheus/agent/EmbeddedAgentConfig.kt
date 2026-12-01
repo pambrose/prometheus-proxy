@@ -657,7 +657,7 @@ class EmbeddedAgentConfig private constructor(
     private const val DEFAULT_AUTHORITY = "prometheus-proxy"
 
     // Where a config names the proxy, as builder methods and setting() put it.
-    private val PROXY_KEYS = listOf("agent.proxy.endpoints", "agent.proxy.hostname")
+    private val PROXY_KEYS = ["agent.proxy.endpoints", "agent.proxy.hostname"]
 
     // How many causes failureReason reads, which also ends a cycle.
     private const val MAX_CAUSES = 8

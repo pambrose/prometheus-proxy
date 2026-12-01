@@ -108,7 +108,7 @@ class DashboardSessionsTest : StringSpec() {
       val d = sessions.create()
       sessions.size shouldBe 3
       sessions.isValid(b).shouldBeFalse()
-      listOf(a, c, d).forEach { sessions.isValid(it).shouldBeTrue() }
+      [a, c, d].forEach { sessions.isValid(it).shouldBeTrue() }
     }
 
     // The push loop checks every open page's session each tick, which isn't a request: that check moved the session
@@ -122,7 +122,7 @@ class DashboardSessionsTest : StringSpec() {
       val d = sessions.create()
       sessions.size shouldBe 3
       sessions.isValid(idle).shouldBeFalse()
-      listOf(b, c, d).forEach { sessions.isValid(it).shouldBeTrue() }
+      [b, c, d].forEach { sessions.isValid(it).shouldBeTrue() }
     }
 
     "an expired session is forgotten" {

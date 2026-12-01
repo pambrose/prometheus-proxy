@@ -992,17 +992,17 @@ class Agent(
   // still queued. A dashboard that failed to start has already stopped its server (DashboardService.startUp), and a
   // FAILED service rejects stopSync(). A getter: an initBlock that starts the agent runs in the init block, before a
   // property declared down here is set, so a startup that failed there released through a null list, and a
-  // NullPointerException took the failure's place. listOf, not a collection literal: Dokka 2.3.0 can't translate a
-  // public class's property initialized with one, and fails the KDoc build.
+  // NullPointerException took the failure's place. Being a getter also keeps the collection literal from failing the
+  // KDoc build: Dokka 2.3.0 can't translate a public class's property initialized with one.
   private val releaseSteps: List<() -> Unit>
     get() =
-      listOf(
+      [
         { dashboardService?.stopUnlessFailed() },
         { grpcService.shutDown() },
         { runBlocking { agentHttpService.close() } },
         { if (tracingHolder.isInitialized()) tracing?.close() },
         { closeMetrics() },
-      )
+      ]
 
   // Every step runs even when an earlier one fails, so a gRPC shutdown that throws can't leave the client cache open,
   // or the admin and metrics servers that super.shutDown() stops running. The first failure is rethrown with the rest

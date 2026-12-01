@@ -110,7 +110,7 @@ class ScrapeNowHtmlTest : StringSpec() {
     }
 
     "a body in either text format should show its families and samples" {
-      listOf("text/plain", "application/openmetrics-text").forEach { contentType ->
+      ["text/plain", "application/openmetrics-text"].forEach { contentType ->
         withClue(contentType) {
           done(summary(contentType = contentType, families = 2, samples = 3)) shouldContain "2 families · 3 samples"
         }

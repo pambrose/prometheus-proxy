@@ -69,7 +69,7 @@ class AgentScrapeHistoryTest : StringSpec() {
   init {
     "each path should keep its last scrapes, newest first, at most the history's size" {
       val history = AgentScrapeHistory(historySize = 3, pathCount = { 2 })
-      listOf(200, 500, 200, 503).forEach { history.record("orders_metrics", record(it)) }
+      [200, 500, 200, 503].forEach { history.record("orders_metrics", record(it)) }
       history.record("payments_metrics", record(200))
 
       history.snapshot().apply {

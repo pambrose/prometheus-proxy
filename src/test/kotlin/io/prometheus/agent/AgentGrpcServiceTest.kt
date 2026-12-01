@@ -680,7 +680,7 @@ class AgentGrpcServiceTest : StringSpec() {
             .filter { "Cannot connect to proxy" in it.formattedMessage }
 
         // A change of status code is still a change.
-        failures.map { it.level } shouldBe listOf(Level.WARN, Level.DEBUG, Level.WARN)
+        failures.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.WARN]
         failures[0].formattedMessage shouldContain "after 29.999954000s"
         failures[1].formattedMessage shouldContain "after 29.999961000s"
       }
@@ -698,7 +698,7 @@ class AgentGrpcServiceTest : StringSpec() {
           captureLogs<AgentGrpcService>(Level.DEBUG) { repeat(3) { service.connectAgent().shouldBeFalse() } }
             .filter { "Cannot connect to proxy" in it.formattedMessage }
 
-        failures.map { it.level } shouldBe listOf(Level.WARN, Level.DEBUG, Level.WARN)
+        failures.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.WARN]
       }
     }
 
@@ -715,7 +715,7 @@ class AgentGrpcServiceTest : StringSpec() {
             captureLogs<AgentGrpcService>(Level.DEBUG) { repeat(2) { service.connectAgent().shouldBeFalse() } }
               .filter { "Cannot connect to proxy" in it.formattedMessage }
 
-          failures.map { it.level } shouldBe listOf(Level.WARN, Level.DEBUG)
+          failures.map { it.level } shouldBe [Level.WARN, Level.DEBUG]
           failures.forEach { it.formattedMessage shouldContain "DEADLINE_EXCEEDED" }
         } finally {
           service.shutDown()
@@ -732,7 +732,7 @@ class AgentGrpcServiceTest : StringSpec() {
 
         val events =
           captureLogs<AgentGrpcService>(Level.DEBUG) {
-            listOf("primary:1", "secondary:1", "primary:1", "secondary:1").forEach { host ->
+            ["primary:1", "secondary:1", "primary:1", "secondary:1"].forEach { host ->
               every { service.agent.proxyHost } returns host
               service.connectAgent()
             }
@@ -928,7 +928,7 @@ class AgentGrpcServiceTest : StringSpec() {
         every { service.agent.showsOnProxy } returns false
         service.registerAgent(CountDownLatch(1))
 
-        requests.map { it.dashboardRelay } shouldBe listOf(true, false)
+        requests.map { it.dashboardRelay } shouldBe [true, false]
       }
     }
 
@@ -1628,7 +1628,7 @@ class AgentGrpcServiceTest : StringSpec() {
       repeat(3) {
         scrapeIds.add(nonChunkedChannel.taken(agent).scrapeId)
       }
-      scrapeIds shouldBe setOf(0L, 1L, 2L)
+      scrapeIds shouldBe [0L, 1L, 2L]
 
       // No more items
       nonChunkedChannel.tryReceive().isSuccess.shouldBeFalse()
@@ -2487,7 +2487,7 @@ class AgentGrpcServiceTest : StringSpec() {
       withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
         val counts = CountingAgentMetrics().also { it.installOn(service.agent) }
         coEvery { mockStub.sendHeartBeat(any(), any<Metadata>()) } returnsMany
-          listOf(heartBeatResponse { valid = true }, heartBeatResponse { valid = false })
+          [heartBeatResponse { valid = true }, heartBeatResponse { valid = false }]
 
         service.sendHeartBeat()
         service.sendHeartBeat()
@@ -2626,7 +2626,7 @@ class AgentGrpcServiceTest : StringSpec() {
             withTimeout(10.seconds) { service.writeResponsesToProxyUntilDisconnected(agent, connectionContext) }
           }.filter { it.level == Level.ERROR }
 
-        errors.map { it.formattedMessage } shouldBe emptyList()
+        errors.map { it.formattedMessage } shouldBe []
         verify(exactly = 1) { agent.countScrapeResult(AgentMetrics.RESULT_NON_GZIPPED) }
         verify(exactly = 2) { agent.countScrapeResult(AgentMetrics.RESULT_DROPPED) }
       }

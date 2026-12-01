@@ -77,7 +77,7 @@ class DashboardServiceTest : StringSpec() {
       val suppressed = failure.cause?.suppressed.orEmpty().map { it.message }
       assertSoftly {
         failure.cause.shouldBeInstanceOf<BindException>()
-        suppressed shouldBe listOf("stop failed")
+        suppressed shouldBe ["stop failed"]
       }
     }
 

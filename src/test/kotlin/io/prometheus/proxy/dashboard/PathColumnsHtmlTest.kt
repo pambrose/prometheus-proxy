@@ -199,7 +199,7 @@ class PathColumnsHtmlTest : StringSpec() {
       val page = renderFullPage(snapshot(paths = paths), DashboardLayout.PATH)
       val frame = ProxyDashboardHtml.pushFragment(snapshot(paths = paths), null, "/dashboard", DashboardLayout.PATH)
 
-      listOf(page, frame).forEach { html ->
+      [page, frame].forEach { html ->
         for (path in ["app_metrics", "node_metrics"]) {
           html shouldContain """id="${ProxyDashboardHtml.COPY_TARGET_ID_PREFIX}$path""""
           html shouldContain """id="${ProxyDashboardHtml.COPY_PROXY_ID_PREFIX}$path""""
@@ -220,7 +220,7 @@ class PathColumnsHtmlTest : StringSpec() {
 
       val pathFrame = ProxyDashboardHtml.pushFragment(snap, null, "/dashboard", DashboardLayout.PATH)
       val detail = ProxyDashboardHtml.detailFragment(snap, selectedId = "1")
-      listOf(pathFrame, detail).forEach { html ->
+      [pathFrame, detail].forEach { html ->
         html shouldContain """<time datetime="2026-11-15T01:24:23Z">"""
       }
     }
@@ -246,7 +246,7 @@ class PathColumnsHtmlTest : StringSpec() {
       val rowClasses = classesOf(detail, Regex("""<div class="([^"]*)"><span class="t">"""))
       val buttonClasses = classesOf(pathFrame, Regex("""<button[^>]* class="([^"]*)""""))
 
-      rowClasses shouldBe setOf("kv", "scrape")
+      rowClasses shouldBe ["kv", "scrape"]
       buttonClasses shouldContain "scrape-now"
       buttonClasses.intersect(rowClasses).shouldBeEmpty()
     }

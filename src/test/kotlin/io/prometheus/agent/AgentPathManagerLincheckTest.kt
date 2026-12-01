@@ -124,12 +124,12 @@ class AgentPathManagerOps {
   // The discovery file's contents a reconcile may see: two overlapping sets, one path at a changed URL (a
   // re-registration), and an empty file.
   private val desiredSets =
-    listOf(
-      listOf(discovered(0, URL_A), discovered(1, URL_A)),
-      listOf(discovered(1, URL_A), discovered(2, URL_A)),
-      listOf(discovered(1, URL_B)),
-      listOf(),
-    )
+    [
+      [discovered(0, URL_A), discovered(1, URL_A)],
+      [discovered(1, URL_A), discovered(2, URL_A)],
+      [discovered(1, URL_B)],
+      [],
+    ]
 
   private fun discovered(
     path: Int,

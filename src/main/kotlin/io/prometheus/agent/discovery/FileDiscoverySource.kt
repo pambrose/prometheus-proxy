@@ -50,7 +50,7 @@ internal class FileDiscoverySource(
   // coroutine, which polls this source one read at a time. Volatile, since the debug page and the dashboard read it
   // from other threads.
   @Volatile
-  private var reportedUnusable = emptySet<DiscoveredPath>()
+  private var reportedUnusable: Set<DiscoveredPath> = []
 
   override val skippedEntries: List<DiscoveredPath> get() = reportedUnusable.toList()
 

@@ -43,7 +43,7 @@ class LocalTestConfigTest : StringSpec() {
             .withIndex()
             .filter { (_, line) -> REMOTE_HOST in line }
             .map { (index, _) -> "${source.invariantSeparatorsPath}:${index + 1}" }
-        } shouldBe emptyList()
+        } shouldBe []
     }
   }
 
@@ -53,6 +53,6 @@ class LocalTestConfigTest : StringSpec() {
 
     // This spec names the host it looks for. The website's snippet sources, which give README-style commands with
     // GitHub URLs, are under src/test/kotlin/website, outside the directory checked.
-    private val EXEMPT = setOf("$TEST_SOURCES/prometheus/misc/LocalTestConfigTest.kt")
+    private val EXEMPT: Set<String> = ["$TEST_SOURCES/prometheus/misc/LocalTestConfigTest.kt"]
   }
 }

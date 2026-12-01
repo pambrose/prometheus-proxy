@@ -84,7 +84,7 @@ class AgentRelayTest : StringSpec() {
   // [writesEnded] update streams end, as the proxy answers, after their first update. With [hold], the update stream
   // takes nothing after a full state's end until it completes.
   private class FakeTransport(
-    private val scripted: List<Flow<DashboardRequest>> = emptyList(),
+    private val scripted: List<Flow<DashboardRequest>> = [],
     private val writesEnded: Int = 0,
     private val hold: CompletableDeferred<Unit>? = null,
   ) : RelayTransport {
@@ -123,7 +123,7 @@ class AgentRelayTest : StringSpec() {
       throw StatusException(Status.UNAVAILABLE.withDescription("proxy gone"))
     }
 
-  private fun agentSnapshot(paths: List<String> = listOf("p1", "p2")) = relaySnapshot(paths.map { relayView(it) })
+  private fun agentSnapshot(paths: List<String> = ["p1", "p2"]) = relaySnapshot(paths.map { relayView(it) })
 
   private val watch = dashboardRequest { watch = Empty.getDefaultInstance() }
   private val unwatch = dashboardRequest { unwatch = Empty.getDefaultInstance() }
@@ -217,23 +217,23 @@ class AgentRelayTest : StringSpec() {
     "watch should send a full state, then changes on each feed write" {
       val transport = FakeTransport()
       val feed = MutableSharedFlow<Any?>()
-      val paths = AtomicReference(listOf("p1", "p2"))
+      val paths = AtomicReference(["p1", "p2"])
       withRelay(transport, snapshot = { agentSnapshot(paths.get()) }, changes = feed) {
         transport.requests.send(watch)
 
         val full = transport.fullState()
         full.first().hasStart().shouldBeTrue()
         full.filter { it.hasPaths() }.flatMap { it.paths.pathsList }.map { it.path } shouldContainExactly
-          listOf("p1", "p2")
+          ["p1", "p2"]
         full.forAll { it.agentId shouldBe "A1" }
 
-        paths.set(listOf("p1", "p2", "p3"))
+        paths.set(["p1", "p2", "p3"])
         until { feed.subscriptionCount.value > 0 }
         feed.emit(1L)
 
         val change = transport.next()
         change.hasChange().shouldBeTrue()
-        change.change.pathsList.map { it.path } shouldContainExactly listOf("p3")
+        change.change.pathsList.map { it.path } shouldContainExactly ["p3"]
         change.agentId shouldBe "A1"
       }
     }
@@ -358,7 +358,7 @@ class AgentRelayTest : StringSpec() {
     }
 
     "a transport failure should be retried after the pause, and never end the run" {
-      val transport = FakeTransport(listOf(failing, failing))
+      val transport = FakeTransport([failing, failing])
       val logs =
         captureLogs<AgentRelay>(Level.INFO) {
           withRelay(transport) {
@@ -377,7 +377,7 @@ class AgentRelayTest : StringSpec() {
 
     // The relay was up between the two, so the second failure starts a run of its own.
     "a failure after the proxy was heard from should be logged again" {
-      val transport = FakeTransport(listOf(failing, failingAfterKeepalive, failing))
+      val transport = FakeTransport([failing, failingAfterKeepalive, failing])
       val logs =
         captureLogs<AgentRelay>(Level.INFO) {
           withRelay(transport) {
@@ -403,7 +403,7 @@ class AgentRelayTest : StringSpec() {
           live.store(false)
           throw StatusException(Status.UNAVAILABLE.withDescription("Channel shutdownNow invoked"))
         }
-      val transport = FakeTransport(listOf(endingConnection))
+      val transport = FakeTransport([endingConnection])
       val logs =
         captureLogs<AgentRelay>(Level.INFO) {
           withRelay(transport, isLive = { live.load() }) {
@@ -417,7 +417,7 @@ class AgentRelayTest : StringSpec() {
     }
 
     "a request stream that ends should be opened again after the pause" {
-      val transport = FakeTransport(listOf(ended))
+      val transport = FakeTransport([ended])
       withRelay(transport) {
         transport.requests.send(watch)
 

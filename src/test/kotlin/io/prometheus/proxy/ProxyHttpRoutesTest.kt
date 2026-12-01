@@ -374,7 +374,7 @@ class ProxyHttpRoutesTest : StringSpec() {
       results.statusCode shouldBe HttpStatusCode.OK
       results.contentType shouldBe ContentType.Text.Plain.withCharset(Charsets.UTF_8)
       results.contentText shouldBe ""
-      results.updateMsgs shouldBe emptyList()
+      results.updateMsgs shouldBe []
     }
 
     "ResponseResults should accept custom values" {
@@ -776,7 +776,7 @@ class ProxyHttpRoutesTest : StringSpec() {
       )
 
       withScrapeRoutes(proxy) { port, client ->
-        listOf("/blitz-test", "//blitz-test").forEach { spelling ->
+        ["/blitz-test", "//blitz-test"].forEach { spelling ->
           withClue(spelling) {
             val response = client.get("http://localhost:$port$spelling")
             response.status shouldBe HttpStatusCode.OK
@@ -785,7 +785,7 @@ class ProxyHttpRoutesTest : StringSpec() {
         }
       }
 
-      listOf("blitz-test", "/blitz-test").forEach { path ->
+      ["blitz-test", "/blitz-test"].forEach { path ->
         withClue(path) {
           proxy.pathManager.addPath(path, "", AgentContext("test-remote"))?.reason.orEmpty() shouldContain "blitz path"
         }

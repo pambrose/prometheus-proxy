@@ -137,17 +137,17 @@ class DataClassTest : StringSpec() {
       // flag's value also reached a sibling's field, so these check that every other export flag stays off.
       newMetricsConfig(true, 555, configVals("agent.metrics.bufferPoolExportsEnabled=true").agent.metrics)
         .also {
-          exportFlagsOn(it) shouldBe setOf("bufferPoolExportsEnabled")
+          exportFlagsOn(it) shouldBe ["bufferPoolExportsEnabled"]
         }
 
       newMetricsConfig(true, 555, configVals("agent.metrics.compilationExportsEnabled=true").agent.metrics)
         .also {
-          exportFlagsOn(it) shouldBe setOf("compilationExportsEnabled")
+          exportFlagsOn(it) shouldBe ["compilationExportsEnabled"]
         }
 
       newMetricsConfig(true, 555, configVals("agent.metrics.nativeMemoryExportsEnabled=true").agent.metrics)
         .also {
-          exportFlagsOn(it) shouldBe setOf("nativeMemoryExportsEnabled")
+          exportFlagsOn(it) shouldBe ["nativeMemoryExportsEnabled"]
         }
     }
 
@@ -262,17 +262,17 @@ class DataClassTest : StringSpec() {
       // flag's value also reached a sibling's field, so these check that every other export flag stays off.
       newMetricsConfig(true, 666, configVals("proxy.metrics.bufferPoolExportsEnabled=true").proxy.metrics)
         .also {
-          exportFlagsOn(it) shouldBe setOf("bufferPoolExportsEnabled")
+          exportFlagsOn(it) shouldBe ["bufferPoolExportsEnabled"]
         }
 
       newMetricsConfig(true, 666, configVals("proxy.metrics.compilationExportsEnabled=true").proxy.metrics)
         .also {
-          exportFlagsOn(it) shouldBe setOf("compilationExportsEnabled")
+          exportFlagsOn(it) shouldBe ["compilationExportsEnabled"]
         }
 
       newMetricsConfig(true, 666, configVals("proxy.metrics.nativeMemoryExportsEnabled=true").proxy.metrics)
         .also {
-          exportFlagsOn(it) shouldBe setOf("nativeMemoryExportsEnabled")
+          exportFlagsOn(it) shouldBe ["nativeMemoryExportsEnabled"]
         }
     }
 

@@ -83,7 +83,7 @@ internal class ProxyPathManager(
     // The agents of other launches this path was taken from, or whose reclaim it refused, which are told once no agent
     // serves it, so each can take it back; see takeOverPath. Only agents that read path notices, at most
     // MAX_WAITERS_PER_PATH of them.
-    val waiting: List<AgentContext> = emptyList(),
+    val waiting: List<AgentContext> = [],
   ) {
     fun isNotValid() = agentContexts.all { it.isNotValid() }
 

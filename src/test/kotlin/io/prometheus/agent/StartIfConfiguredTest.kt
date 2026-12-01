@@ -60,7 +60,7 @@ class StartIfConfiguredTest : StringSpec() {
 
   // Every message a failure carries: why, what was thrown, and each of its causes
   private fun Failure.messages(): List<String> =
-    listOf(reason) + generateSequence<Throwable>(thrown) { it.cause }.map { it.toString() }.toList()
+    [reason] + generateSequence<Throwable>(thrown) { it.cause }.map { it.toString() }.toList()
 
   init {
     "without a proxy, the agent stays off, with one INFO line, and nothing starts" {
@@ -72,7 +72,7 @@ class StartIfConfiguredTest : StringSpec() {
         }
 
       events.map { it.level to it.formattedMessage } shouldBe
-        listOf(Level.INFO to "No proxy is set, so the Prometheus agent stays off")
+        [Level.INFO to "No proxy is set, so the Prometheus agent stays off"]
     }
 
     // Each is how the agent learns of a proxy, and each blank one is none, which would have it try localhost
@@ -86,12 +86,12 @@ class StartIfConfiguredTest : StringSpec() {
 
       started { proxy = "proxy.example.com" } shouldBeSameInstanceAs handle
       started { setting("proxy.hostname", "proxy.example.com") } shouldBeSameInstanceAs handle
-      started { setting("proxy.endpoints", listOf("proxy.example.com")) } shouldBeSameInstanceAs handle
+      started { setting("proxy.endpoints", ["proxy.example.com"]) } shouldBeSameInstanceAs handle
       started(env = mapOf("PROXY_HOSTNAME" to "proxy.example.com")) {} shouldBeSameInstanceAs handle
 
       started { proxy = " , " }.shouldBeNull()
       started { setting("proxy.hostname", " ") }.shouldBeNull()
-      started { setting("proxy.endpoints", listOf(" ")) }.shouldBeNull()
+      started { setting("proxy.endpoints", [" "]) }.shouldBeNull()
       started(env = mapOf("PROXY_HOSTNAME" to " ")) {}.shouldBeNull()
     }
 
@@ -105,7 +105,7 @@ class StartIfConfiguredTest : StringSpec() {
 
       namesProxy { proxy = "proxy.example.com" } shouldBe true
       namesProxy { setting("proxy.hostname", "proxy.example.com") } shouldBe true
-      namesProxy { setting("proxy.endpoints", listOf("proxy.example.com")) } shouldBe true
+      namesProxy { setting("proxy.endpoints", ["proxy.example.com"]) } shouldBe true
       namesProxy(env = mapOf("PROXY_HOSTNAME" to "proxy.example.com")) { name = "app" } shouldBe true
       namesProxy { name = "app" } shouldBe false
       namesProxy { proxy = " , " } shouldBe false
@@ -133,7 +133,7 @@ class StartIfConfiguredTest : StringSpec() {
       val reason =
         "Expected the service Agent [FAILED] to be RUNNING, but the service has FAILED: Address already in use"
       events.map { it.level to it.formattedMessage } shouldBe
-        listOf(Level.ERROR to "The Prometheus agent could not start, so it stays off: $reason")
+        [Level.ERROR to "The Prometheus agent could not start, so it stays off: $reason"]
       failures.single().reason shouldBe reason
       failures.single().thrown shouldBeSameInstanceAs thrown
     }
@@ -154,7 +154,7 @@ class StartIfConfiguredTest : StringSpec() {
         throw thrown
       }.shouldBeNull()
 
-      heard shouldBe listOf("first: bad certificate", "second: bad certificate", "the call's: bad certificate")
+      heard shouldBe ["first: bad certificate", "second: bad certificate", "the call's: bad certificate"]
     }
 
     // A handler runs inside the start, which mustn't fail for it: startIfConfigured returns null whatever it meets
@@ -171,12 +171,12 @@ class StartIfConfiguredTest : StringSpec() {
           }.shouldBeNull()
         }
 
-      heard shouldBe listOf("bad certificate")
+      heard shouldBe ["bad certificate"]
       events.map { it.level to it.formattedMessage } shouldBe
-        listOf(
+        [
           Level.ERROR to "The Prometheus agent could not start, so it stays off: bad certificate",
           Level.WARN to "An onFailure handler threw, given: bad certificate",
-        )
+        ]
     }
 
     // For a host that makes the settings from its own configuration, then from the app's code, which adds the handlers:
@@ -201,12 +201,12 @@ class StartIfConfiguredTest : StringSpec() {
 
       // Its causes, as a failed start's, with a URL's credentials masked
       val reason = "The URL for path app_metrics has no scheme: https://***@example.com/metrics"
-      heard shouldBe listOf("first: $reason", "third: $reason")
+      heard shouldBe ["first: $reason", "third: $reason"]
       events.map { it.level to it.formattedMessage } shouldBe
-        listOf(
+        [
           Level.ERROR to "The Prometheus agent could not start, so it stays off: $reason",
           Level.WARN to "An onFailure handler threw, given: $reason",
-        )
+        ]
     }
 
     // A proxy nothing listens on: the agent starts, and keeps trying to connect until it's stopped
@@ -245,7 +245,7 @@ class StartIfConfiguredTest : StringSpec() {
     // agent's own messages hold neither, nor a PEM, so why a start failed can be logged and sent on as it is.
     "a start that fails says why without the token, a password, or a PEM" {
       val failures =
-        listOf(
+        [
           // A private key the agent can't read
           embeddedAgent {
             proxy = "localhost:1"
@@ -268,7 +268,7 @@ class StartIfConfiguredTest : StringSpec() {
           // The token given as a list, which isn't a string
           embeddedAgent {
             proxy = "localhost:1"
-            setting("agentToken", listOf(TOKEN))
+            setting("agentToken", [TOKEN])
           },
           // A path given twice, one with credentials in its URL
           embeddedAgent {
@@ -282,10 +282,10 @@ class StartIfConfiguredTest : StringSpec() {
             dashboard(port = 1, host = "127.0.0.1")
             dashboardLogin(password = "bad${Char(1)}$PASSWORD")
           },
-        ).map { failedStart(it) }
+        ].map { failedStart(it) }
 
       failures.forEach { it.thrown::class shouldBe ConfigLoadException::class }
-      val secrets = listOf(TOKEN, PASSWORD, PASSWORD.encodeURLParameter(), KEY_BODY)
+      val secrets = [TOKEN, PASSWORD, PASSWORD.encodeURLParameter(), KEY_BODY]
       failures.flatMap { it.messages() }.filter { message -> secrets.any { it in message } }.shouldBeEmpty()
     }
 

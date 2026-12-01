@@ -46,13 +46,13 @@ class NginxDemoTest : StringSpec() {
   init {
     "keepalive should refuse an interval the proxy can't take, before it stops nginx" {
       // 18446744073709551617 wraps around to 1 in bash's arithmetic.
-      listOf("3000000000", "2147483648", "18446744073709551617", "ten").forEach { secs ->
+      ["3000000000", "2147483648", "18446744073709551617", "ten"].forEach { secs ->
         withClue(secs) {
           run("main keepalive $secs").apply {
             exitCode shouldBe 1
             output shouldContain "keepalive takes a number of seconds from 0, which turns the keepalives off, to " +
               "2147483647, the most the proxy takes"
-            calls shouldBe emptyList()
+            calls shouldBe []
           }
         }
       }
@@ -70,17 +70,17 @@ class NginxDemoTest : StringSpec() {
     }
 
     "keepalive should fail, not claim the interval, and start nginx again, when the proxy can't be recreated" {
-      run("main keepalive 10", setup = listOf("fail.up")).apply {
+      run("main keepalive 10", setup = ["fail.up"]).apply {
         exitCode shouldBe 1
         output shouldContain "couldn't recreate the proxy with a keepalive interval of 10 seconds"
         output shouldNotContain "The proxy now sends"
-        calls shouldBe listOf("stop nginx", "up proxy 10", "start nginx")
+        calls shouldBe ["stop nginx", "up proxy 10", "start nginx"]
         nginxRunning.shouldBeTrue()
       }
     }
 
     "start_proxy should start nginx again when the new proxy doesn't answer" {
-      run("main keepalive 10", setup = listOf("fail.wait")).apply {
+      run("main keepalive 10", setup = ["fail.wait"]).apply {
         exitCode shouldBe 1
         output shouldContain "is started again"
         calls.last() shouldBe "start nginx"
@@ -89,7 +89,7 @@ class NginxDemoTest : StringSpec() {
     }
 
     "start_proxy should start nginx again on a Ctrl-C" {
-      run("main keepalive 10", setup = listOf("interrupt.up")).apply {
+      run("main keepalive 10", setup = ["interrupt.up"]).apply {
         exitCode shouldBe INTERRUPTED
         calls.last() shouldBe "start nginx"
         nginxRunning.shouldBeTrue()
@@ -97,7 +97,7 @@ class NginxDemoTest : StringSpec() {
     }
 
     "reset should start nginx before it runs anything in nginx's container" {
-      run("main reset", setup = listOf("nginx.stopped")).apply {
+      run("main reset", setup = ["nginx.stopped"]).apply {
         withClue(output) { exitCode shouldBe 0 }
         calls.first() shouldBe "start nginx"
         output shouldContain "nginx and the proxy are as make up starts them"
@@ -105,9 +105,9 @@ class NginxDemoTest : StringSpec() {
     }
 
     "a config scenario should say nginx isn't running, rather than that nginx refused the config" {
-      listOf("nginx-stock", "nginx-short-timeouts", "dashboard-host").forEach { scenario ->
+      ["nginx-stock", "nginx-short-timeouts", "dashboard-host"].forEach { scenario ->
         withClue(scenario) {
-          run("main $scenario", setup = listOf("nginx.stopped")).apply {
+          run("main $scenario", setup = ["nginx.stopped"]).apply {
             exitCode shouldBe 1
             output shouldContain "nginx isn't running. To start it, run './demo.sh reset'"
             output shouldNotContain "refused"
@@ -117,7 +117,7 @@ class NginxDemoTest : StringSpec() {
     }
 
     "a config nginx refuses should show nginx's reason" {
-      run("main dashboard-host", setup = listOf("refuses")).apply {
+      run("main dashboard-host", setup = ["refuses"]).apply {
         exitCode shouldBe 1
         output shouldContain "nginx refused nginx/dashboard-host.conf, so it runs on with the config it had"
         output shouldContain "  $REFUSAL"
@@ -128,8 +128,8 @@ class NginxDemoTest : StringSpec() {
     "make up should restart nginx when it recreated the proxy and not nginx" {
       val script = "reset_demo() { echo \"reset_demo:$1\"; }; start_demo 1.0.0"
       mapOf(
-        listOf("recreates.proxy") to "reset_demo:1",
-        listOf("recreates.proxy", "recreates.nginx") to "reset_demo:0",
+        ["recreates.proxy"] to "reset_demo:1",
+        ["recreates.proxy", "recreates.nginx"] to "reset_demo:0",
         emptyList<String>() to "reset_demo:0",
       ).forEach { (setup, expected) ->
         withClue(setup) {
@@ -140,12 +140,12 @@ class NginxDemoTest : StringSpec() {
         }
       }
       // The first make up: neither container is there before it.
-      run(script, setup = listOf("new", "recreates.proxy", "recreates.nginx")).output.lines() shouldContain
+      run(script, setup = ["new", "recreates.proxy", "recreates.nginx"]).output.lines() shouldContain
         "reset_demo:0"
     }
 
     "make up should restart nginx once, with whatever else reset_demo puts back" {
-      run("start_demo 1.0.0", setup = listOf("recreates.proxy")).apply {
+      run("start_demo 1.0.0", setup = ["recreates.proxy"]).apply {
         withClue(output) { exitCode shouldBe 0 }
         calls.count { it == "restart nginx" } shouldBe 1
         calls shouldNotContain "stop nginx"
@@ -157,7 +157,7 @@ class NginxDemoTest : StringSpec() {
   // nginx and the proxy running, the proxy at the default keepalive, and [setup]'s flags, then runs [script].
   private fun run(
     script: String,
-    setup: List<String> = emptyList(),
+    setup: List<String> = [],
   ): Run {
     val state = createTempDirectory("nginx-demo").toFile()
     try {
@@ -174,7 +174,7 @@ class NginxDemoTest : StringSpec() {
           .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
           .apply {
             val env = environment()
-            env.keys.removeAll(listOf("MAKEFLAGS", "MAKELEVEL", "MFLAGS", "NGINX_DEMO_KEEPALIVE_SECS"))
+            env.keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS", "NGINX_DEMO_KEEPALIVE_SECS"])
             env["MAKE"] = "make"
             env["STATE"] = state.path
             env["DEMO_SH"] = DEMO_SH

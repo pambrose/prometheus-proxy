@@ -61,8 +61,8 @@ class EmbeddedAgentInfoTest : StringSpec() {
 
     "should expose the agent's connection, live" {
       val agent = mockk<Agent>()
-      every { agent.isConnectedToProxy } returnsMany listOf(true, false)
-      every { agent.connectedProxyEndpoint } returnsMany listOf("proxy.example.com:50051", null)
+      every { agent.isConnectedToProxy } returnsMany [true, false]
+      every { agent.connectedProxyEndpoint } returnsMany ["proxy.example.com:50051", null]
 
       val info = EmbeddedAgentInfo(agent)
 
@@ -225,11 +225,11 @@ class EmbeddedAgentInfoTest : StringSpec() {
         }
 
       events.map { it.level to it.formattedMessage } shouldBe
-        listOf(
+        [
           Level.WARN to
             "The Prometheus agent test-agent was still stopping after 50ms, and goes on stopping on its own",
           Level.WARN to "The Prometheus agent test-agent failed as it went on stopping: stuck",
-        )
+        ]
     }
 
     // A const in a companion object compiles to a field of the class, public unless the const is private (November 26
@@ -247,7 +247,7 @@ class EmbeddedAgentInfoTest : StringSpec() {
       val noAgent: EmbeddedAgentInfo? = null
       noAgent.use { ran += "without one" }
 
-      ran shouldBe listOf("with an agent", "without one")
+      ran shouldBe ["with an agent", "without one"]
       verify(exactly = 1) { agent.stop() }
     }
   }

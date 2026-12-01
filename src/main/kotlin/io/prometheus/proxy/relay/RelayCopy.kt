@@ -95,7 +95,7 @@ internal class RelayCopy(
       private set
 
     // The newest of those entries that fit beside the rest: every one, unless the copy is past its budget.
-    var activity: List<RelayActivityEntry> = emptyList()
+    var activity: List<RelayActivityEntry> = []
       private set
 
     // Each of [activity]'s entries' size, as [RelayFootprint] estimates it, so a change sizes only the head it brings.

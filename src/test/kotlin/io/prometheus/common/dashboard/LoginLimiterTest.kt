@@ -63,7 +63,7 @@ class LoginLimiterTest : StringSpec() {
 
     "every address should be refused once the overall limit is reached" {
       limiter().apply {
-        listOf(A, A, B, B, C).forEach { recordFailure(it) }
+        [A, A, B, B, C].forEach { recordFailure(it) }
         isBlocked(D).shouldBeTrue()
       }
     }
@@ -71,7 +71,7 @@ class LoginLimiterTest : StringSpec() {
     "the overall limit should lift once its oldest wrong login is a minute old" {
       val clock = TestTimeSource()
       limiter(clock).apply {
-        listOf(A, B, C, D, E).forEach { recordFailure(it) }
+        [A, B, C, D, E].forEach { recordFailure(it) }
         isBlocked(F).shouldBeTrue()
         clock += 1.minutes
         isBlocked(F).shouldBeFalse()

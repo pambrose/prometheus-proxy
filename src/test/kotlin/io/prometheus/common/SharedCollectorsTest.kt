@@ -35,13 +35,13 @@ class SharedCollectorsTest : StringSpec() {
     "the first acquire should register the collectors, and the last release unregister and clear them" {
       val counter = Counter.builder().name("shared_test_events").labelNames("id").build()
       val sentinel = Gauge.builder().name("shared_test_sentinel").build()
-      val shared = SharedCollectors<String>("shared_test_sentinel", listOf(counter, sentinel))
+      val shared = SharedCollectors<String>("shared_test_sentinel", [counter, sentinel])
 
       shared.acquire("a", "first")
       shared.acquire("b", "second")
       counter.labelValues("a").inc()
       registeredNames() shouldContain "shared_test_events"
-      shared.instances() shouldContainExactly listOf("first", "second")
+      shared.instances() shouldContainExactly ["first", "second"]
 
       shared.release("a")
       registeredNames() shouldContain "shared_test_sentinel"
@@ -56,29 +56,29 @@ class SharedCollectorsTest : StringSpec() {
     // next instance registered them again.
     "each registration should create the series a counter starts at zero, which the last release cleared" {
       val counter =
-        MetricBuilders.counter(startingAtZero = listOf("known")) {
+        MetricBuilders.counter(startingAtZero = ["known"]) {
           name("shared_test_zeroed")
           labelNames("reason")
         }
       val sentinel = Gauge.builder().name("shared_test_zeroed_sentinel").build()
-      val shared = SharedCollectors<String>("shared_test_zeroed_sentinel", listOf(counter, sentinel))
+      val shared = SharedCollectors<String>("shared_test_zeroed_sentinel", [counter, sentinel])
 
       fun series() = counter.collect().dataPoints.map { it.labels.get("reason") to it.value }
 
       shared.acquire("a", "first")
-      series() shouldContainExactly listOf("known" to 0.0)
+      series() shouldContainExactly ["known" to 0.0]
       counter.labelValues("known").inc()
       shared.release("a")
       series().shouldBeEmpty()
 
       shared.acquire("b", "second")
-      series() shouldContainExactly listOf("known" to 0.0)
+      series() shouldContainExactly ["known" to 0.0]
       shared.release("b")
     }
 
     "an acquire after the registry was cleared should register the collectors again" {
       val sentinel = Gauge.builder().name("shared_test_cleared_sentinel").build()
-      val shared = SharedCollectors<String>("shared_test_cleared_sentinel", listOf(sentinel))
+      val shared = SharedCollectors<String>("shared_test_cleared_sentinel", [sentinel])
       shared.acquire("a", "first")
 
       PrometheusRegistry.defaultRegistry.unregister(sentinel)
@@ -97,7 +97,7 @@ class SharedCollectorsTest : StringSpec() {
       try {
         val first = Gauge.builder().name("shared_test_first").build()
         val conflicting = Counter.builder().name("shared_test_conflict").build()
-        val shared = SharedCollectors<String>("shared_test_first", listOf(first, conflicting))
+        val shared = SharedCollectors<String>("shared_test_first", [first, conflicting])
 
         shouldThrow<IllegalArgumentException> { shared.acquire("a", "first") }
 

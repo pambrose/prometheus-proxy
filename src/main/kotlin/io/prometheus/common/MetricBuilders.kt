@@ -62,7 +62,7 @@ internal object MetricBuilders {
    * bounded set.
    */
   fun counter(
-    startingAtZero: Iterable<String> = emptyList(),
+    startingAtZero: Iterable<String> = [],
     block: Counter.Builder.() -> Unit,
   ): Counter =
     Counter.builder().withoutExemplars().apply(block).build().also { counter ->

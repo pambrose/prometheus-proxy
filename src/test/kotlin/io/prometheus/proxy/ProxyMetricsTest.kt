@@ -45,7 +45,7 @@ import kotlin.time.Clock
 class ProxyMetricsTest : StringSpec() {
   // Every path label value across the per-path histograms' series.
   private fun seriesPaths(metrics: ProxyMetrics): Set<String> =
-    listOf(metrics.scrapeRequestLatency, metrics.scrapeResponseBytes)
+    [metrics.scrapeRequestLatency, metrics.scrapeResponseBytes]
       .flatMap { it.collect().dataPoints }
       .mapNotNull { it.labels.get("path") }
       .toSet()
@@ -128,7 +128,7 @@ class ProxyMetricsTest : StringSpec() {
 
       metrics.removePathSeries("retired")
 
-      seriesPaths(metrics) shouldBe setOf("kept")
+      seriesPaths(metrics) shouldBe ["kept"]
     }
 
     // Removing a path's series ran collect() on both histograms, materializing every sample of every path, once per
@@ -143,8 +143,8 @@ class ProxyMetricsTest : StringSpec() {
       metrics.removePathSeries("retired")
 
       metrics.scrapeRequestLatency.collect().dataPoints
-        .map { listOf(it.labels.get("path"), it.labels.get("outcome")) }
-        .toSet() shouldBe setOf(listOf("retired", "unrecorded"))
+        .map { [it.labels.get("path"), it.labels.get("outcome")] }
+        .toSet() shouldBe [["retired", "unrecorded"]]
     }
 
     // A disconnect removes a path's series before it wakes the scrapes waiting on the agent, and an unregister can
@@ -159,7 +159,7 @@ class ProxyMetricsTest : StringSpec() {
       metrics.observeLatency("retired", "agent_disconnected", 0.2)
       metrics.observeResponseBytes("retired", "plain", 1_000.0)
 
-      seriesPaths(metrics) shouldBe emptySet()
+      seriesPaths(metrics) shouldBe []
     }
 
     "a path registered again after removal should record its series again" {
@@ -170,7 +170,7 @@ class ProxyMetricsTest : StringSpec() {
       metrics.pathRegistered("returning")
       metrics.observeLatency("returning", "success", 0.1)
 
-      seriesPaths(metrics) shouldBe setOf("returning")
+      seriesPaths(metrics) shouldBe ["returning"]
     }
 
     // The agent's default scrape timeout is 15s and the proxy's 90s, so with buckets ending at 10s every timeout
@@ -182,7 +182,7 @@ class ProxyMetricsTest : StringSpec() {
 
       val buckets = metrics.scrapeRequestLatency.collect().dataPoints.single().classicBuckets
       buckets.map { it.upperBound } shouldBe
-        listOf(.005, .01, .025, .05, .1, .25, .5, 1.0, 2.5, 5.0, 10.0, 15.0, 30.0, 60.0, 90.0, Double.POSITIVE_INFINITY)
+        [.005, .01, .025, .05, .1, .25, .5, 1.0, 2.5, 5.0, 10.0, 15.0, 30.0, 60.0, 90.0, Double.POSITIVE_INFINITY]
     }
 
     "scrapeResponseBytes should keep its bucket layout" {
@@ -192,7 +192,7 @@ class ProxyMetricsTest : StringSpec() {
 
       val buckets = metrics.scrapeResponseBytes.collect().dataPoints.single().classicBuckets
       buckets.map { it.upperBound } shouldBe
-        listOf(
+        [
           1_024.0,
           10_240.0,
           102_400.0,
@@ -201,7 +201,7 @@ class ProxyMetricsTest : StringSpec() {
           5_242_880.0,
           10_485_760.0,
           Double.POSITIVE_INFINITY,
-        )
+        ]
     }
 
     // Built through MetricBuilders, which keeps histograms classic-only (see its KDoc for why).
@@ -211,7 +211,7 @@ class ProxyMetricsTest : StringSpec() {
       metrics.observeLatency("p", "success", 0.1)
       metrics.observeResponseBytes("p", ProxyMetrics.ENCODING_PLAIN, 1_024.0)
 
-      listOf(metrics.scrapeRequestLatency, metrics.scrapeResponseBytes)
+      [metrics.scrapeRequestLatency, metrics.scrapeResponseBytes]
         .flatMap { it.collect().dataPoints }
         .forAll { it.hasNativeHistogramData().shouldBeFalse() }
     }
@@ -224,7 +224,7 @@ class ProxyMetricsTest : StringSpec() {
         .labelValues("p", ProxyMetrics.ENCODING_PLAIN)
         .observeWithExemplar(1_024.0, Labels.of("trace_id", "t"))
 
-      listOf(metrics.scrapeRequestLatency, metrics.scrapeResponseBytes)
+      [metrics.scrapeRequestLatency, metrics.scrapeResponseBytes]
         .flatMap { it.collect().dataPoints }
         .forAll { it.exemplars.size() shouldBe 0 }
     }
@@ -379,7 +379,7 @@ class ProxyMetricsTest : StringSpec() {
       opened(ProxyMetrics(mockProxyForMetrics()))
 
       registeredMetricNames() shouldContainAll
-        listOf(
+        [
           "proxy_agent_disconnects",
           "proxy_agent_auth_failures",
           "proxy_agent_connect_refusals",
@@ -390,7 +390,7 @@ class ProxyMetricsTest : StringSpec() {
           "proxy_dashboard_logins",
           "proxy_dashboard_sessions",
           "proxy_build_info",
-        )
+        ]
     }
 
     // Another proxy in the JVM keeps the gauge registered, so only the closed proxy's series may go.
@@ -405,14 +405,14 @@ class ProxyMetricsTest : StringSpec() {
         it.labels.get("launch_id")
       }.toSet()
 
-      launchIds() shouldBe setOf("leaving-launch", "staying-launch")
+      launchIds() shouldBe ["leaving-launch", "staying-launch"]
       registeredSnapshot<GaugeSnapshot>("proxy_build_info").dataPoints.forAll {
         it.labels.get("version") shouldBe
         BuildConfig.APP_VERSION
       }
 
       leavingMetrics.close()
-      launchIds() shouldBe setOf("staying-launch")
+      launchIds() shouldBe ["staying-launch"]
     }
 
     "the proxy metrics, build info included, should be unregistered when the last proxy closes" {
@@ -439,13 +439,13 @@ class ProxyMetricsTest : StringSpec() {
         label: String,
       ) = registeredCounts(name, label).keys
 
-      labels("proxy_chunk_validation_failures", "stage") shouldBe setOf("chunk", "summary")
+      labels("proxy_chunk_validation_failures", "stage") shouldBe ["chunk", "summary"]
       labels("proxy_agent_disconnects", "reason") shouldBe
-        setOf("eviction", "termination", "stream_terminated", "replaced")
-      labels("proxy_agent_auth_failures", "reason") shouldBe setOf("missing_token", "unknown_token")
-      labels("proxy_agent_connect_refusals", "reason") shouldBe setOf("identity_limit", "transport_filter_mismatch")
+        ["eviction", "termination", "stream_terminated", "replaced"]
+      labels("proxy_agent_auth_failures", "reason") shouldBe ["missing_token", "unknown_token"]
+      labels("proxy_agent_connect_refusals", "reason") shouldBe ["identity_limit", "transport_filter_mismatch"]
       labels("proxy_path_rejections", "cause") shouldBe
-        setOf(
+        [
           "held_by_another_identity",
           "consolidation_mismatch",
           "not_authorized",
@@ -454,9 +454,9 @@ class ProxyMetricsTest : StringSpec() {
           "binding_mismatch",
           "path_limit_reached",
           "held_by_another_agent",
-        )
+        ]
       labels("proxy_binding_mismatches", "rpc") shouldContainAll
-        listOf(
+        [
           "registerAgent",
           "registerPath",
           "sendHeartBeat",
@@ -465,8 +465,8 @@ class ProxyMetricsTest : StringSpec() {
           "readDashboardRequestsFromProxy",
           "writeDashboardUpdatesToProxy",
           "writeResponsesToProxy",
-        )
-      labels("proxy_dashboard_logins", "outcome") shouldBe setOf("success", "failure", "blocked")
+        ]
+      labels("proxy_dashboard_logins", "outcome") shouldBe ["success", "failure", "blocked"]
     }
 
     "the queue wait histogram should keep the scrape latency buckets" {
@@ -476,7 +476,7 @@ class ProxyMetricsTest : StringSpec() {
       val buckets = metrics.scrapeQueueWait.collect().dataPoints.single().classicBuckets
       metrics.scrapeQueueWait.clear()
       buckets.map { it.upperBound } shouldBe
-        listOf(.005, .01, .025, .05, .1, .25, .5, 1.0, 2.5, 5.0, 10.0, 15.0, 30.0, 60.0, 90.0, Double.POSITIVE_INFINITY)
+        [.005, .01, .025, .05, .1, .25, .5, 1.0, 2.5, 5.0, 10.0, 15.0, 30.0, 60.0, 90.0, Double.POSITIVE_INFINITY]
     }
 
     // ==================== Label Tests ====================

@@ -101,7 +101,7 @@ class PathDiscoveryServiceTest : StringSpec() {
       val service =
         PathDiscoveryService(
           mockk(relaxed = true),
-          { if (reads.removeFirst()) emptyList() else throw IOException("missing") },
+          { if (reads.removeFirst()) [] else throw IOException("missing") },
           30,
           log,
         )
@@ -121,7 +121,7 @@ class PathDiscoveryServiceTest : StringSpec() {
       val service =
         PathDiscoveryService(
           mockk(relaxed = true),
-          { if (reads.removeFirst()) emptyList() else throw IOException("missing") },
+          { if (reads.removeFirst()) [] else throw IOException("missing") },
           30,
         ) { succeeded -> outcomes += succeeded }
 
@@ -169,7 +169,7 @@ class PathDiscoveryServiceTest : StringSpec() {
     "a JVM Error reconciling the paths read should propagate" {
       val pathManager = mockk<AgentPathManager>(relaxed = true)
       coEvery { pathManager.reconcileDiscoveredPaths(any()) } throws OutOfMemoryError("test")
-      val service = PathDiscoveryService(pathManager, { emptyList() }, 30)
+      val service = PathDiscoveryService(pathManager, { [] }, 30)
 
       shouldThrow<OutOfMemoryError> { service.reconcileOnce() }
     }
@@ -192,7 +192,7 @@ class PathDiscoveryServiceTest : StringSpec() {
       val skipped = [DiscoveredPath("bad", "", "http://bad.local/metrics", "{}")]
       val source =
         object : PathDiscoverySource, SkippedEntryReporter {
-          override fun read(): List<DiscoveredPath> = emptyList()
+          override fun read(): List<DiscoveredPath> = []
 
           override val skippedEntries: List<DiscoveredPath> get() = skipped
         }
@@ -202,7 +202,7 @@ class PathDiscoveryServiceTest : StringSpec() {
 
     // A lambda source reports nothing, which is why the property is not on PathDiscoverySource itself.
     "skippedEntries should be empty for a source that does not report them" {
-      val source = PathDiscoverySource { emptyList() }
+      val source = PathDiscoverySource { [] }
 
       PathDiscoveryService(mockk(relaxed = true), source, 1).skippedEntries.shouldBeEmpty()
     }
@@ -228,7 +228,7 @@ class PathDiscoveryServiceTest : StringSpec() {
           {
             if (fail)
               throw IllegalStateException("line 3: bad entry url: \"http://ops:s3cret@host/metrics?token=t0k\"")
-            emptyList()
+            []
           },
           30,
         )
@@ -247,11 +247,11 @@ class PathDiscoveryServiceTest : StringSpec() {
 
     "a successful empty read reconciles to empty (removes all discovered)" {
       val pathManager = mockk<AgentPathManager>(relaxed = true)
-      val service = PathDiscoveryService(pathManager, { emptyList() }, 30)
+      val service = PathDiscoveryService(pathManager, { [] }, 30)
 
       service.reconcileOnce()
 
-      coVerify(exactly = 1) { pathManager.reconcileDiscoveredPaths(emptyList()) }
+      coVerify(exactly = 1) { pathManager.reconcileDiscoveredPaths([]) }
     }
 
     // run() is what the Agent launches, and ends by cancelling it. keepRunning is a backstop: the interval wait is
@@ -270,7 +270,7 @@ class PathDiscoveryServiceTest : StringSpec() {
       running.store(false)
       withTimeout(5.seconds) { job.join() }
 
-      coVerify(exactly = 1) { pathManager.reconcileDiscoveredPaths(emptyList()) }
+      coVerify(exactly = 1) { pathManager.reconcileDiscoveredPaths([]) }
     }
 
     // A missing or malformed discovery file is re-read every reconcile, so its failure logged a WARN with a full stack
@@ -282,12 +282,12 @@ class PathDiscoveryServiceTest : StringSpec() {
         captureLogs<PathDiscoveryService>(Level.DEBUG) { repeat(3) { service.reconcileOnce() } }
           .filter { "reconcile failed" in it.formattedMessage }
 
-      events.map { it.level } shouldBe listOf(Level.WARN, Level.DEBUG, Level.DEBUG)
+      events.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
       events.first().throwableProxy.shouldNotBeNull()
     }
 
     "a different read failure should be warned about again" {
-      val failures = ArrayDeque(listOf("no such file", "no such file", "parse error at line 3"))
+      val failures = ArrayDeque(["no such file", "no such file", "parse error at line 3"])
       val service = PathDiscoveryService(mockk(relaxed = true), { throw IOException(failures.removeFirst()) }, 30)
 
       val warnings =
@@ -303,11 +303,11 @@ class PathDiscoveryServiceTest : StringSpec() {
     "reconciles failing with DEADLINE_EXCEEDED descriptions that differ only in the elapsed time should log one WARN" {
       val failures =
         ArrayDeque(
-          listOf(
+          [
             deadlineExceeded("29.999954000"),
             deadlineExceeded("29.999961000"),
             StatusException(Status.UNAVAILABLE.withDescription("io exception")),
-          ),
+          ],
         )
       val service = PathDiscoveryService(mockk(relaxed = true), { throw failures.removeFirst() }, 30)
 
@@ -316,7 +316,7 @@ class PathDiscoveryServiceTest : StringSpec() {
           .filter { "reconcile failed" in it.formattedMessage }
 
       // A change of status code is still a change.
-      events.map { it.level } shouldBe listOf(Level.WARN, Level.DEBUG, Level.WARN)
+      events.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.WARN]
       events[0].throwableProxy.shouldNotBeNull().message shouldContain "after 29.999954000s"
       events[1].formattedMessage shouldContain "after 29.999961000s"
     }
@@ -328,7 +328,7 @@ class PathDiscoveryServiceTest : StringSpec() {
         if (reads.incrementAndFetch() ==
         2
         )
-        emptyList()
+        []
         else
         throw IOException("boom")
       }

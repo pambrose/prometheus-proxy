@@ -131,7 +131,7 @@ internal data class AgentPathView(
   val labels: String = "",
   val failure: RegistrationFailure? = null,
   val filter: FilterView? = null,
-  val history: List<AgentScrapeRecord> = emptyList(),
+  val history: List<AgentScrapeRecord> = [],
 ) {
   /** The path's most recent scrape, or null for one not scraped since the agent started. */
   val lastScrape: AgentScrapeRecord? get() = history.firstOrNull()
@@ -159,9 +159,9 @@ internal data class DiscoveryView(
   val intervalSecs: Int,
   val failure: ShownFailure? = null,
   val entries: Int = 0,
-  val skipped: List<Pair<String, String>> = emptyList(),
-  val collisions: List<String> = emptyList(),
-  val duplicates: List<String> = emptyList(),
+  val skipped: List<Pair<String, String>> = [],
+  val collisions: List<String> = [],
+  val duplicates: List<String> = [],
 )
 
 /**
@@ -187,10 +187,10 @@ internal data class AgentSnapshot(
   val connection: ConnectionView,
   val paths: List<AgentPathView>,
   val discovery: DiscoveryView?,
-  val settings: List<SettingsGroup> = emptyList(),
+  val settings: List<SettingsGroup> = [],
   val pathHistorySize: Int = 0,
   val scrapeNowEnabled: Boolean = false,
-  val activity: List<AgentActivityEntry> = emptyList(),
+  val activity: List<AgentActivityEntry> = [],
   val activityChangeCount: Long = 0L,
 ) {
   /** The paths not registered: refused, retrying, or still pending. */
@@ -206,7 +206,7 @@ internal data class AgentSnapshot(
      */
     fun collect(
       agent: Agent,
-      settings: List<SettingsGroup> = emptyList(),
+      settings: List<SettingsGroup> = [],
     ): AgentSnapshot {
       val activity = agent.activityLog?.snapshot() ?: AgentActivityLog.Snapshot()
       return AgentSnapshot(

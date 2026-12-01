@@ -82,7 +82,7 @@ class CiHygieneTest : StringSpec() {
         val matrix = job.get<YamlMap>("strategy")?.get<YamlMap>("matrix")
         MATRIX_VARIABLE
           .findAll(name)
-          .fold(listOf(name)) { names, variable ->
+          .fold([name]) { names, variable ->
             val values = matrix?.get<YamlList>(variable.groupValues[1])?.items.orEmpty().map { it.scalar() }
             names.flatMap { run -> values.map { run.replace(variable.value, it) } }
           }.map { "$file/$it" }
@@ -132,7 +132,7 @@ class CiHygieneTest : StringSpec() {
     // A tag can be pushed again for another image, and a digest can't. The tag stays alongside it for the reader.
     "every tool image in the Makefile should be pinned by digest" {
       val images = makeVars.filterKeys { it.endsWith("_IMAGE") }
-      images.keys shouldContainAll listOf("PROMETHEUS_IMAGE", "HELM_IMAGE", "KUBECONFORM_IMAGE", "ZIZMOR_IMAGE")
+      images.keys shouldContainAll ["PROMETHEUS_IMAGE", "HELM_IMAGE", "KUBECONFORM_IMAGE", "ZIZMOR_IMAGE"]
 
       images.forEach { (name, image) -> withClue(name) { image shouldMatch DIGEST_PINNED } }
     }
@@ -146,7 +146,7 @@ class CiHygieneTest : StringSpec() {
           .findAll(File(CONTAINER_TEST_SUPPORT).readText())
           .associate { it.groupValues[1] to it.groupValues[2] }
           .filterKeys { !it.endsWith("_TEST_IMAGE") }
-      images.keys shouldContainAll listOf("NGINX_IMAGE", "PROMETHEUS_IMAGE")
+      images.keys shouldContainAll ["NGINX_IMAGE", "PROMETHEUS_IMAGE"]
 
       images.forEach { (name, image) ->
         withClue(name) {
@@ -169,7 +169,7 @@ class CiHygieneTest : StringSpec() {
     // built them from this checkout, so have no digest.
     "every image a demo pulls should be pinned by digest, its Prometheus the Makefile's" {
       val composeFiles = demoComposeFiles.map { it.invariantSeparatorsPath }
-      composeFiles shouldContainAll listOf(BASICS_DEMO_COMPOSE, NETWORK_DEMO_COMPOSE)
+      composeFiles shouldContainAll [BASICS_DEMO_COMPOSE, NETWORK_DEMO_COMPOSE]
 
       demoComposeFiles.forEach { file ->
         withClue(file.invariantSeparatorsPath) {
@@ -182,7 +182,7 @@ class CiHygieneTest : StringSpec() {
 
       // The basics demo runs both, so the walk above has a Prometheus and a Grafana to check.
       pulledImages(File(BASICS_DEMO_COMPOSE)).map { it.substringBefore(":") } shouldContainAll
-        listOf("prom/prometheus", "grafana/grafana")
+        ["prom/prometheus", "grafana/grafana"]
     }
 
     // The Kubernetes demo (demos/kubernetes) has no compose file: its kind clusters' node image is in its kind configs,
@@ -193,7 +193,7 @@ class CiHygieneTest : StringSpec() {
     "every image the Kubernetes demo runs should be pinned by digest, its Prometheus the Makefile's" {
       val images = kubernetesDemoFiles.flatMap(::pulledImages)
       images.map { it.substringBefore(":") }.distinct() shouldContainAll
-        listOf("kindest/node", "prom/prometheus", "python")
+        ["kindest/node", "prom/prometheus", "python"]
 
       images.forEach { image -> withClue(image) { image shouldMatch DIGEST_PINNED } }
       images.filter { it.startsWith("prom/prometheus:") }.forEach { it shouldBe makeVars["PROMETHEUS_IMAGE"] }
@@ -224,7 +224,7 @@ class CiHygieneTest : StringSpec() {
     // A job renamed, or a matrix value changed, without RELEASE_REQUIRED_JOBS following it would stop the next release
     // at release-check, which finds no such job for the commit.
     "every job RELEASE_REQUIRED_JOBS lists should be one a workflow runs, under the name release-check reads" {
-      jobRuns shouldContainAll listOf("$DOCS_WORKFLOW/build", "security.yml/image-scan (proxy)")
+      jobRuns shouldContainAll ["$DOCS_WORKFLOW/build", "security.yml/image-scan (proxy)"]
       requiredJobs.shouldNotBeEmpty()
       requiredJobs.filterNot { it in jobRuns }.shouldBeEmpty()
     }
@@ -241,7 +241,7 @@ class CiHygieneTest : StringSpec() {
         ?.entries
         ?.keys
         ?.map { it.content }
-        .orEmpty() shouldContainAll listOf("push", "workflow_dispatch")
+        .orEmpty() shouldContainAll ["push", "workflow_dispatch"]
 
       val docsJobs = jobs.toMap()
       docsJobs.getValue("$DOCS_WORKFLOW/deploy").get<YamlScalar>("if")?.content shouldBe DISPATCH_ONLY
@@ -285,8 +285,8 @@ class CiHygieneTest : StringSpec() {
     private const val DEMO_COMPOSE = "docker/compose.yml"
     private const val BASICS_DEMO_COMPOSE = "$DEMOS_DIR/basics/$DEMO_COMPOSE"
     private const val NETWORK_DEMO_COMPOSE = "$DEMOS_DIR/network/$DEMO_COMPOSE"
-    private val KUBERNETES_DEMO_IMAGE_DIRS = listOf("$DEMOS_DIR/kubernetes/k8s", "$DEMOS_DIR/kubernetes/kind")
-    private val YAML_EXTENSIONS = setOf("yaml", "yml")
+    private val KUBERNETES_DEMO_IMAGE_DIRS = ["$DEMOS_DIR/kubernetes/k8s", "$DEMOS_DIR/kubernetes/kind"]
+    private val YAML_EXTENSIONS: Set<String> = ["yaml", "yml"]
     private const val SETUP_UV = "astral-sh/setup-uv@"
     private const val DOCS_WORKFLOW = "docs.yml"
     private const val UPLOAD_PAGES = "actions/upload-pages-artifact@"

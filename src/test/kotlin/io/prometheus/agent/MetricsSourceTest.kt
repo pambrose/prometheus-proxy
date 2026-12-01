@@ -75,7 +75,7 @@ class MetricsSourceTest : StringSpec() {
     every { options.maxContentLengthMBytes } returns maxContentLengthMBytes
     every { options.httpClientTimeoutSecs } returns 90
     every { options.chunkContentSizeBytes } returns 32 * 1024
-    every { options.metricsSources } returns emptyList()
+    every { options.metricsSources } returns []
     val grpc = mockk<AgentGrpcService>(relaxed = true)
     coEvery { grpc.registerPathOnProxy(any(), any(), any(), any()) } returns registerPathResponse {
       valid = true
@@ -186,7 +186,7 @@ class MetricsSourceTest : StringSpec() {
     // exporter for some families only with name[] parameters, as the Prometheus client libraries read them.
     "the source should be asked for a text format the scrape accepts, and for the families named with name[]" {
       var accept = "?"
-      var names = setOf("?")
+      var names: Set<String> = ["?"]
       scraped(
         request =
           request(
@@ -201,17 +201,17 @@ class MetricsSourceTest : StringSpec() {
       }.srStatusCode shouldBe 200
 
       accept shouldBe "text/plain;version=0.0.4;q=0.3"
-      names shouldBe setOf("kept_metric", "jvm_info")
+      names shouldBe ["kept_metric", "jvm_info"]
     }
 
     "a scrape that names no families should ask the source for all of them" {
-      var names = setOf("?")
+      var names: Set<String> = ["?"]
       scraped { _, n, out ->
         names = n
         out.write(BODY.toByteArray())
         TEXT_FORMAT
       }
-      names shouldBe emptySet()
+      names shouldBe []
     }
 
     "the path's metric filter should apply to what the source wrote" {
@@ -353,7 +353,7 @@ class MetricsSourceTest : StringSpec() {
         MetricsSource { _, _, out ->
           when (calls.incrementAndGet()) {
             // Ignores the interrupt, as a socket read does
-            1 -> stuckSource(release).write("", emptySet(), out)
+            1 -> stuckSource(release).write("", [], out)
 
             // Ends at the interrupt
             2 -> Thread.sleep(30_000)
@@ -422,7 +422,7 @@ class MetricsSourceTest : StringSpec() {
     // its scrape, as any other Error does (above): it propagates, as it does from a target's fetch
     // (AgentHttpServiceTest).
     "a source that throws a VirtualMachineError should let it propagate, not fail only its scrape" {
-      listOf(OutOfMemoryError("source heap exhausted"), StackOverflowError("source recursed")).forEach { error ->
+      [OutOfMemoryError("source heap exhausted"), StackOverflowError("source recursed")].forEach { error ->
         val thrown = shouldThrow<VirtualMachineError> { scraped { _, _, _ -> throw error } }
 
         thrown::class shouldBe error::class
@@ -433,10 +433,10 @@ class MetricsSourceTest : StringSpec() {
     // Thrown by the source itself, as CompletableFuture.join() or BlockingQueue.take() can, not by the scrape's
     // timeout.
     "a source that throws its own CancellationException or InterruptedException should fail its scrape" {
-      listOf(
+      [
         java.util.concurrent.CancellationException("future cancelled"),
         InterruptedException("take interrupted"),
-      ).forEach { thrown ->
+      ].forEach { thrown ->
         val results = scraped { _, _, _ -> throw thrown }
 
         results.srStatusCode shouldBe 503
@@ -467,7 +467,7 @@ class MetricsSourceTest : StringSpec() {
       runWorker(version = "1.0") { ran += "Kotlin" }
       EmbeddedAgentSourceJavaExample.runWorker("1.0") { ran += "Java" }
 
-      ran shouldBe listOf("Kotlin", "Java")
+      ran shouldBe ["Kotlin", "Java"]
     }
 
     // As for a URL: a click on the dashboard's Scrape now isn't a scrape Prometheus made.

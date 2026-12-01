@@ -191,7 +191,7 @@ class AgentScrapeNowTest : StringSpec() {
       every { manager[any()] } answers {
         context.takeIf { AgentPathManager.requestedPathKey(firstArg()) == context.path }
       }
-      every { manager.pathConfigs } returns emptyList()
+      every { manager.pathConfigs } returns []
       every { manager.filtersByPath } returns mapOf(context.path to filter)
       val agent = mockk<Agent>()
       every { agent.pathManager } returns manager
@@ -203,7 +203,7 @@ class AgentScrapeNowTest : StringSpec() {
         HttpStatusCode.NotFound
       scrapes.scrape("/orders_metrics", "c").shouldBeInstanceOf<ScrapeNowResult.Done>()
 
-      fetches.asked shouldBe listOf("http://orders.invalid/metrics" to filter)
+      fetches.asked shouldBe ["http://orders.invalid/metrics" to filter]
     }
 
     "a failed scrape should carry its reason" {

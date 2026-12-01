@@ -40,8 +40,8 @@ import java.util.jar.JarFile
 class ContainersPackagingTest : StringSpec() {
   // Lazy: proxyImage and agentImage build their images when first read, and a disabled run constructs this spec too,
   // which built both images in every default test run that found Docker, CI's build job among them.
-  private val images by lazy { listOf("proxy" to proxyImage, "agent" to agentImage) }
-  private val fatJars = listOf("build/libs/prometheus-proxy.jar", "build/libs/prometheus-agent.jar")
+  private val images by lazy { ["proxy" to proxyImage, "agent" to agentImage] }
+  private val fatJars = ["build/libs/prometheus-proxy.jar", "build/libs/prometheus-agent.jar"]
 
   private fun entryText(
     jar: String,
@@ -90,13 +90,13 @@ class ContainersPackagingTest : StringSpec() {
             try {
               container.start()
               val settings = container.logs
-              listOf(
+              [
                 "user.name = prometheus",
                 "user.home = /app",
                 "native.encoding = UTF-8",
                 "stdout.encoding = UTF-8",
                 "sun.jnu.encoding = UTF-8",
-              ).forEach { settings shouldContain it }
+              ].forEach { settings shouldContain it }
             } finally {
               stopQuietly(container)
             }
@@ -110,14 +110,14 @@ class ContainersPackagingTest : StringSpec() {
         fatJars.forEach { jar ->
           withClue(jar) {
             val notice = entryText(jar, "META-INF/NOTICE").shouldNotBeNull()
-            listOf(
+            [
               "Prometheus instrumentation library for JVM applications",
               "Jackson is a high-performance",
               "The OpenZipkin Authors",
               "The Netty Project",
               "Eclipse Project for Servlet",
               "JCommander",
-            ).forEach { notice shouldContain it }
+            ].forEach { notice shouldContain it }
           }
         }
       }
@@ -129,12 +129,12 @@ class ContainersPackagingTest : StringSpec() {
           withClue(jar) {
             val license = entryText(jar, "META-INF/LICENSE").shouldNotBeNull()
             license shouldStartWith "SPDX-License-Identifier: Apache-2.0"
-            listOf(
+            [
               "Apache License",
               "Permission is hereby granted, free  of charge",
               "COMMON DEVELOPMENT AND DISTRIBUTION LICENSE (CDDL)",
               "Eclipse Public License - v 2.0",
-            ).forEach { license shouldContain it }
+            ].forEach { license shouldContain it }
           }
         }
       }

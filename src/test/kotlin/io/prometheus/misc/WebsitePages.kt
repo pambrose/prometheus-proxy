@@ -25,7 +25,7 @@ internal object WebsitePages {
   // A fenced code block, indented when it sits in a tab or an admonition. Its fences would otherwise pair with the
   // inline code around them, and its contents are configs, commands, and snippets rather than prose.
   private val FENCED_BLOCK =
-    Regex("""^[ \t]*```.*?^[ \t]*```""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL))
+    Regex("""^[ \t]*```.*?^[ \t]*```""", [RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL])
   private val INLINE_CODE = Regex("""`([^`]+)`""")
 
   // Each page without its fenced code blocks, keyed by the page's path under the docs directory.

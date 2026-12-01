@@ -115,7 +115,7 @@ class ContainersNginxTest : StringSpec() {
         network,
         alias = PROXY_ALIAS,
         env = mapOf("TRANSPORT_FILTER_DISABLED" to "true", "METRICS_ENABLED" to "true"),
-        exposedPorts = listOf(PROXY_HTTP_PORT, PROXY_METRICS_PORT),
+        exposedPorts = [PROXY_HTTP_PORT, PROXY_METRICS_PORT],
       ).apply {
         // The interval has no environment variable; the image passes its arguments to the proxy.
         withCommand("-Dproxy.internal.streamKeepAliveSecs=$keepaliveSecs")

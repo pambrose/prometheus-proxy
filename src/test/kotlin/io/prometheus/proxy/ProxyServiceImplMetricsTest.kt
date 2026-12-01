@@ -93,7 +93,7 @@ class ProxyServiceImplMetricsTest : StringSpec() {
       shouldThrow<StatusException> { filterOff.service.connectAgent(EMPTY_INSTANCE) }
       shouldThrow<StatusException> { filterOn.service.connectAgentWithTransportFilterDisabled(EMPTY_INSTANCE) }
 
-      listOf(filterOff, filterOn).forEach { fixture ->
+      [filterOff, filterOn].forEach { fixture ->
         fixture.counts.connects.get() shouldBe 0.0
         fixture.counts.connectRefusals.labelValues(ProxyMetrics.REFUSAL_TRANSPORT_FILTER_MISMATCH).get() shouldBe 1.0
       }
@@ -220,7 +220,7 @@ class ProxyServiceImplMetricsTest : StringSpec() {
     // removal and the stream's sweep each counted the same event as abandoned.
     "a chunked transfer whose scrape ends before its chunk or its summary should count as abandoned, once" {
       // The message the scrape's handler returns just before, at a timeout: the chunk (1) or the summary (2).
-      listOf(1, 2).forEach { endsBefore ->
+      [1, 2].forEach { endsBefore ->
         val fixture = Fixture()
         val scrape = fixture.trackScrape()
         val messages = transferFrom(scrape.agentContext.agentId, scrape.scrapeId)
@@ -263,7 +263,7 @@ class ProxyServiceImplMetricsTest : StringSpec() {
       val prometheusScrape = fixture.trackScrape()
       val dashboardScrape = fixture.trackScrape(dashboardScrape = true)
       every { streamingAgent.agentId } returns "streaming-agent"
-      every { streamingAgent.isValid() } returnsMany listOf(true, true, false)
+      every { streamingAgent.isValid() } returnsMany [true, true, false]
       coEvery { streamingAgent.readScrapeRequest() } returns prometheusScrape andThen dashboardScrape
 
       val emitted = fixture.service.readRequestsFromProxy(agentInfo { agentId = "streaming-agent" }).toList()

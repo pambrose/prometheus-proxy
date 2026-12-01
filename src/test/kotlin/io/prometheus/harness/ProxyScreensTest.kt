@@ -77,7 +77,7 @@ class ProxyScreensTest : StringSpec() {
   private suspend fun withProxy(
     screens: Boolean = true,
     password: String? = null,
-    extraArgs: List<String> = emptyList(),
+    extraArgs: List<String> = [],
     block: suspend HttpClient.() -> Unit,
   ) {
     PrometheusRegistry.defaultRegistry.clear()
@@ -224,14 +224,14 @@ class ProxyScreensTest : StringSpec() {
         val token = session.substringAfter("=").substringBefore(";")
         val screens = get("$base$SCREENS_PATH") { header(HttpHeaders.Cookie, "$cookie=$token") }
         screens.status shouldBe HttpStatusCode.OK
-        shouldServePageScripts(base, screens.bodyAsText(), listOf("bar.js", "screens.js"), session = { session(token) })
+        shouldServePageScripts(base, screens.bodyAsText(), ["bar.js", "screens.js"], session = { session(token) })
       }
     }
 
     // Off, the dashboard would refuse its own page's frame; with screens listed, only its own origin may frame it.
     "with framing off and screens listed, the dashboard and the page should be framed only by their own origin" {
       withProxy(extraArgs = ["-Dproxy.dashboard.framingEnabled=false"]) {
-        listOf("/dashboard", SCREENS_PATH).forEach { path ->
+        ["/dashboard", SCREENS_PATH].forEach { path ->
           page(path).apply {
             frameAncestors() shouldBe ["frame-ancestors 'self'"]
             headers.getAll("X-Frame-Options") shouldBe ["SAMEORIGIN"]
@@ -259,7 +259,7 @@ class ProxyScreensTest : StringSpec() {
           headers[HttpHeaders.Location] shouldBe SCREENS_PATH
         }
         page("/dashboard").bodyAsText() shouldContain """<a href="$SCREENS_PATH" class="screens-link""""
-        listOf("/dashboard", SCREENS_PATH).forEach { path ->
+        ["/dashboard", SCREENS_PATH].forEach { path ->
           page(path).apply {
             frameAncestors() shouldBe ["frame-ancestors 'self'"]
             headers.getAll("X-Frame-Options") shouldBe ["SAMEORIGIN"]

@@ -191,7 +191,7 @@ class AgentConnectionContextTest : StringSpec() {
       context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L)).shouldBeFalse()
       context.dropUnsentResults()
 
-      dropped shouldBe emptyList()
+      dropped shouldBe []
     }
 
     // A result handed to the producer just as the connection's end cancels it is lost to kotlinx's prompt

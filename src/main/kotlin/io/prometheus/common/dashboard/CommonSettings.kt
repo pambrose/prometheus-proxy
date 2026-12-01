@@ -60,11 +60,11 @@ internal object CommonSettings {
     options: BaseOptions,
     launchId: String,
     upTime: Duration,
-    leading: List<Setting> = emptyList(),
+    leading: List<Setting> = [],
   ): SettingsGroup =
     SettingsGroup(
       "About",
-      listOf(Setting("Version", "${BuildConfig.APP_VERSION}, released ${BuildConfig.APP_RELEASE_DATE}")) +
+      [Setting("Version", "${BuildConfig.APP_VERSION}, released ${BuildConfig.APP_RELEASE_DATE}")] +
         leading +
         listOf(
           Setting("Launch ID", launchId),
@@ -78,35 +78,35 @@ internal object CommonSettings {
   fun tls(
     options: BaseOptions,
     transport: String,
-    extra: List<Setting> = emptyList(),
+    extra: List<Setting> = [],
   ): SettingsGroup =
     SettingsGroup(
       "TLS",
-      listOf(
+      [
         Setting("Transport", transport),
         Setting("Certificate chain", tlsMaterial(options.certChainSource)),
         Setting("Private key", tlsMaterial(options.privateKeySource)),
         Setting("Trusted certificates", tlsMaterial(options.trustCertCollectionSource)),
-      ) + extra,
+      ] + extra,
     )
 
   /** The admin servlets, and the debug servlet, which they serve. */
   fun admin(
     admin: AdminConfig,
     debugEnabled: Boolean,
-    extra: List<Setting> = emptyList(),
+    extra: List<Setting> = [],
   ): SettingsGroup =
     SettingsGroup(
       "Admin",
-      listOf(
+      [
         Setting("Admin", onOff(admin.enabled) { "port ${admin.port}" }),
         Setting(
           "Endpoints",
-          listOf(admin.pingPath, admin.versionPath, admin.healthCheckPath, admin.threadDumpPath)
+          [admin.pingPath, admin.versionPath, admin.healthCheckPath, admin.threadDumpPath]
             .joinToString(", ") { it.ensureLeadingSlash() },
         ),
         Setting("Debug servlet", onOff(debugEnabled)),
-      ) + extra,
+      ] + extra,
     )
 
   /**
@@ -120,10 +120,10 @@ internal object CommonSettings {
   ): SettingsGroup =
     SettingsGroup(
       "Metrics",
-      listOf(
+      [
         Setting("Metrics", onOff(metrics.enabled || inProcessPath.isNotEmpty()) { served(metrics, inProcessPath) }),
         Setting("JVM metrics", names(jvmExports(metrics), empty = "none")),
-      ),
+      ],
     )
 
   // Where the metrics are served: on their port, at the proxy's [inProcessPath], read in-process, or both.
@@ -138,7 +138,7 @@ internal object CommonSettings {
 
   private fun jvmExports(metrics: MetricsConfig): List<String> =
     with(metrics) {
-      listOf(
+      [
         "standard" to standardExportsEnabled,
         "memory pools" to memoryPoolsExportsEnabled,
         "garbage collector" to garbageCollectorExportsEnabled,
@@ -148,7 +148,7 @@ internal object CommonSettings {
         "buffer pools" to bufferPoolExportsEnabled,
         "compilation" to compilationExportsEnabled,
         "native memory" to nativeMemoryExportsEnabled,
-      ).filter { it.second }.map { it.first }
+      ].filter { it.second }.map { it.first }
     }
 
   /**
@@ -158,12 +158,12 @@ internal object CommonSettings {
   fun dashboard(
     options: BaseOptions,
     values: DashboardValues,
-    extra: List<Setting> = emptyList(),
+    extra: List<Setting> = [],
   ): SettingsGroup =
     with(values) {
       SettingsGroup(
         "Dashboard",
-        listOf(
+        [
           Setting(
             "Listening on",
             "${options.dashboardHost}:${options.dashboardPort}${options.dashboardPath.ensureLeadingSlash()}",
@@ -178,7 +178,7 @@ internal object CommonSettings {
           Setting("Allowed hosts", names(allowedHosts, empty = "any")),
           Setting("Trusted proxies", names(options.dashboardTrustedProxies.entries, empty = "none")),
           Setting("Framing", framingShown(framing)),
-        ) + extra,
+        ] + extra,
       )
     }
 
@@ -197,7 +197,7 @@ internal object CommonSettings {
   ): SettingsGroup =
     SettingsGroup(
       "Tracing",
-      listOf(
+      [
         Setting(
           "Zipkin",
           onOff(zipkin.enabled) {
@@ -205,7 +205,7 @@ internal object CommonSettings {
               "sampling ${percent(sampleRate)}"
           },
         ),
-      ),
+      ],
     )
 
   // [fraction] as a percentage, without a binary fraction's noise: 0.07 is 7%, not 7.000000000000001%.
@@ -214,7 +214,7 @@ internal object CommonSettings {
 
   /** The log level, [logLevel], as the startup log names it. */
   fun logging(logLevel: String): SettingsGroup =
-    SettingsGroup("Logging", listOf(Setting("Log level", logLevel.ifEmpty { "info" })))
+    SettingsGroup("Logging", [Setting("Log level", logLevel.ifEmpty { "info" })])
 
   /** The transport filter, which both sides turn off alike, behind a reverse proxy such as nginx. */
   fun transportFilter(options: BaseOptions): Setting =
@@ -222,8 +222,8 @@ internal object CommonSettings {
 
   /** The gRPC keepalive both sides resolve alike, each -1 left to gRPC's default. */
   fun keepalive(options: BaseOptions): List<Setting> =
-    listOf(
+    [
       Setting("Keepalive time", grpcDefault(options.keepAliveTimeSecs)),
       Setting("Keepalive timeout", grpcDefault(options.keepAliveTimeoutSecs)),
-    )
+    ]
 }

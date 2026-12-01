@@ -367,7 +367,7 @@ class ProxyPathManagerTest : StringSpec() {
       val manager = ProxyPathManager(proxy, isTestMode = true)
       val context = createMockAgentContext()
 
-      listOf("discovery", "/discovery", "favicon.ico", "blitz-check").forEach { path ->
+      ["discovery", "/discovery", "favicon.ico", "blitz-check"].forEach { path ->
         manager.addPath(path, "", context).shouldNotBeNull().cause shouldBe PathRejectionCause.INVALID_PATH
       }
       manager.pathMapSize shouldBe 0
@@ -386,7 +386,7 @@ class ProxyPathManagerTest : StringSpec() {
       val manager = ProxyPathManager(proxy, isTestMode = true)
       val context = createMockAgentContext()
 
-      listOf("blitz-check", "/blitz-check").forEach { path ->
+      ["blitz-check", "/blitz-check"].forEach { path ->
         manager.addPath(path, "", context).shouldNotBeNull().apply {
           cause shouldBe PathRejectionCause.INVALID_PATH
           reason shouldBe "Invalid path: /blitz-check is the blitz path, which the proxy serves itself"
@@ -477,7 +477,7 @@ class ProxyPathManagerTest : StringSpec() {
         targetUrl shouldBe "http://app/west-1/metrics"
         pathSource shouldBe "DISCOVERED"
         // An agent's target goes with it, so the entry holds one per agent on the path, never more.
-        agentTargets.keys shouldBe setOf(west1.agentId)
+        agentTargets.keys shouldBe [west1.agentId]
       }
     }
 
@@ -541,7 +541,7 @@ class ProxyPathManagerTest : StringSpec() {
 
       manager.addPath("/metrics", "{}", AgentContext("remote-1")).shouldBeNull()
 
-      manager.allPathContextInfos().keys shouldBe setOf("metrics")
+      manager.allPathContextInfos().keys shouldBe ["metrics"]
     }
 
     // Stored under separate keys, "/metrics" and "metrics" never met, so neither the identity nor the consolidation
@@ -1314,7 +1314,7 @@ class ProxyPathManagerTest : StringSpec() {
     "an agent at maxPathsPerAgent should be refused another path, as PATH_LIMIT_REACHED" {
       val manager = ProxyPathManager(createLimitedProxy(maxPathsPerAgent = 3), isTestMode = true)
       val context = createMockAgentContext()
-      listOf("a", "b", "c").forEach { manager.addPath(it, "{}", context).shouldBeNull() }
+      ["a", "b", "c"].forEach { manager.addPath(it, "{}", context).shouldBeNull() }
 
       val rejection = manager.addPath("d", "{}", context)
 
@@ -2001,7 +2001,7 @@ class ProxyPathManagerTest : StringSpec() {
       oldAgent.isValid().shouldBeTrue()
       newAgent.isValid().shouldBeTrue()
       manager.getAgentContextInfo("/metrics").shouldNotBeNull().agentContexts.map { it.agentId } shouldBe
-        listOf(newAgent.agentId)
+        [newAgent.agentId]
 
       // It is not displaced again, by its own registration or the other's, so the two settle.
       manager.addPath("/metrics", """{"job":"test"}""", newAgent)
@@ -2054,7 +2054,7 @@ class ProxyPathManagerTest : StringSpec() {
       manager.addPath("metrics", "{}", oldAgent)
       manager.addPath("metrics", "{}", newAgent)
 
-      waitingNotices(oldAgent) shouldBe listOf(noticeOf("metrics", newAgent))
+      waitingNotices(oldAgent) shouldBe [noticeOf("metrics", newAgent)]
       waitingNotices(newAgent).shouldBeEmpty()
     }
 
@@ -2087,7 +2087,7 @@ class ProxyPathManagerTest : StringSpec() {
 
       rejection.cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_AGENT
       rejection.reason shouldContain newAgent.agentId
-      manager.getAgentContextInfo("metrics").shouldNotBeNull().agentContexts shouldBe listOf(newAgent)
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().agentContexts shouldBe [newAgent]
       manager.pathCountFor(oldAgent.agentId) shouldBe 0
       manager.pathCountFor(newAgent.agentId) shouldBe 1
     }
@@ -2151,8 +2151,8 @@ class ProxyPathManagerTest : StringSpec() {
           manager.addPath("metrics", "{}", oldAgent, reclaim)
         }.filter { "takes it back" in it.formattedMessage }
 
-      logs.map { it.level } shouldBe listOf(Level.INFO, Level.DEBUG)
-      log.entries().map { it.kind } shouldBe listOf(ActivityKind.PATH_TAKEN_OVER, ActivityKind.PATH_REGISTERED)
+      logs.map { it.level } shouldBe [Level.INFO, Level.DEBUG]
+      log.entries().map { it.kind } shouldBe [ActivityKind.PATH_TAKEN_OVER, ActivityKind.PATH_REGISTERED]
     }
 
     "an agent waiting on a path should be told it's free when its holder unregisters it" {
@@ -2165,7 +2165,7 @@ class ProxyPathManagerTest : StringSpec() {
 
       manager.removePath("metrics", newAgent.agentId)
 
-      waitingNotices(oldAgent) shouldBe listOf(noticeOf("metrics"))
+      waitingNotices(oldAgent) shouldBe [noticeOf("metrics")]
     }
 
     // A displaced agent unregistering the path another agent took is expected, as is one unregistering a path that's
@@ -2183,7 +2183,7 @@ class ProxyPathManagerTest : StringSpec() {
           manager.removePath("nonexistent", oldAgent.agentId).valid.shouldBeFalse()
         }.filter { "Unable to remove path" in it.formattedMessage }
 
-      events.map { it.level } shouldBe listOf(Level.INFO, Level.INFO)
+      events.map { it.level } shouldBe [Level.INFO, Level.INFO]
     }
 
     // It gave the path up, so it isn't told the path is free once the holder leaves.
@@ -2212,7 +2212,7 @@ class ProxyPathManagerTest : StringSpec() {
       newAgent.invalidate()
       manager.removeFromPathManager(newAgent.agentId, RemovalReason.TERMINATION)
 
-      waitingNotices(oldAgent) shouldBe listOf(noticeOf("metrics"))
+      waitingNotices(oldAgent) shouldBe [noticeOf("metrics")]
     }
 
     // Freed, the path can go to a third agent before the waiting one takes it back. Refused, the waiting agent waits
@@ -2231,7 +2231,7 @@ class ProxyPathManagerTest : StringSpec() {
       manager.addPath("metrics", "{}", waiting, reclaim).shouldNotBeNull()
       manager.removePath("metrics", second.agentId)
 
-      waitingNotices(waiting) shouldBe listOf(noticeOf("metrics"))
+      waitingNotices(waiting) shouldBe [noticeOf("metrics")]
     }
 
     // The first agent's dashboard named the second as the path's holder after the third had taken it.
@@ -2244,12 +2244,12 @@ class ProxyPathManagerTest : StringSpec() {
       manager.addPath("metrics", "{}", second)
       manager.addPath("metrics", "{}", third)
 
-      waitingNotices(first) shouldBe listOf(noticeOf("metrics", third))
-      waitingNotices(second) shouldBe listOf(noticeOf("metrics", third))
+      waitingNotices(first) shouldBe [noticeOf("metrics", third)]
+      waitingNotices(second) shouldBe [noticeOf("metrics", third)]
       manager.removePath("metrics", third.agentId)
 
-      waitingNotices(first) shouldBe listOf(noticeOf("metrics"))
-      waitingNotices(second) shouldBe listOf(noticeOf("metrics"))
+      waitingNotices(first) shouldBe [noticeOf("metrics")]
+      waitingNotices(second) shouldBe [noticeOf("metrics")]
     }
 
     // Freed, the path went to another agent before this one took it back, so the holder it was told of is gone.
@@ -2266,7 +2266,7 @@ class ProxyPathManagerTest : StringSpec() {
 
       manager.addPath("metrics", "{}", waiting, reclaim).shouldNotBeNull()
 
-      waitingNotices(waiting) shouldBe listOf(noticeOf("metrics", second))
+      waitingNotices(waiting) shouldBe [noticeOf("metrics", second)]
     }
 
     // The notice was about a path it now holds again, so the agent mustn't read it after its registration.
@@ -2292,7 +2292,7 @@ class ProxyPathManagerTest : StringSpec() {
       val newAgent = noticed("launch-new")
       manager.addPath("metrics", "{}", oldAgent)
       manager.addPath("metrics", "{}", newAgent)
-      manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe listOf(oldAgent)
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [oldAgent]
 
       oldAgent.invalidate()
       manager.removeFromPathManager(oldAgent.agentId, RemovalReason.TERMINATION)
@@ -2310,7 +2310,7 @@ class ProxyPathManagerTest : StringSpec() {
       manager.removePath("metrics", agents.last().agentId)
 
       waitingNotices(agents.first()).shouldBeEmpty()
-      agents.drop(1).dropLast(1).forEach { waitingNotices(it) shouldBe listOf(noticeOf("metrics")) }
+      agents.drop(1).dropLast(1).forEach { waitingNotices(it) shouldBe [noticeOf("metrics")] }
     }
 
     "overwriting path should not invalidate displaced agent that has other paths" {
@@ -2542,10 +2542,10 @@ class ProxyPathManagerTest : StringSpec() {
       val metadata = PathMetadata("http://warehouse/metrics", "STATIC", "team-a")
 
       manager.addPath("orders_metrics", "{}", agent, metadata).shouldBeNull()
-      history.snapshot(emptySet()).departures.keys.shouldBeEmpty()
+      history.snapshot([]).departures.keys.shouldBeEmpty()
       manager.removePath("orders_metrics", agent.agentId).valid.shouldBeTrue()
 
-      history.snapshot(emptySet()).departures.getValue("orders_metrics").apply {
+      history.snapshot([]).departures.getValue("orders_metrics").apply {
         agentName shouldBe "warehouse-01"
         identity shouldBe "team-a"
         targetUrl shouldBe "http://warehouse/metrics"
@@ -2564,10 +2564,10 @@ class ProxyPathManagerTest : StringSpec() {
       manager.addPath("shared_metrics", "{}", staying).shouldBeNull()
 
       manager.removeFromPathManager(leaving.agentId, RemovalReason.TERMINATION) shouldBe 2
-      history.snapshot(emptySet()).departures.keys shouldBe setOf("solo_metrics")
+      history.snapshot([]).departures.keys shouldBe ["solo_metrics"]
 
       manager.removeFromPathManager(staying.agentId, RemovalReason.TERMINATION) shouldBe 1
-      history.snapshot(emptySet()).departures.mapValues { it.value.agentName } shouldBe
+      history.snapshot([]).departures.mapValues { it.value.agentName } shouldBe
         mapOf("solo_metrics" to "agent-leaving", "shared_metrics" to "agent-staying")
     }
 
@@ -2579,7 +2579,7 @@ class ProxyPathManagerTest : StringSpec() {
 
       manager.addPath("orders_metrics", "{}", launched("remote-b", "launch-b")).shouldBeNull()
 
-      history.snapshot(setOf("orders_metrics")).departures.keys.shouldBeEmpty()
+      history.snapshot(["orders_metrics"]).departures.keys.shouldBeEmpty()
     }
 
     // Both are called under the pathMap lock, which is what orders a departure with the path's next registration. A
@@ -2618,12 +2618,12 @@ class ProxyPathManagerTest : StringSpec() {
       manager.addPath("metrics", """{"team":"b"}""", newcomer, PathMetadata("http://b", "", "team_b")).shouldBeNull()
 
       manager.getAgentContextInfo("metrics").shouldNotBeNull().apply {
-        agentContexts shouldBe listOf(newcomer)
+        agentContexts shouldBe [newcomer]
         identityName shouldBe "team_b"
         labels shouldBe JsonObject(mapOf("team" to JsonPrimitive("b")))
         sdLabels shouldBe labels
         targetUrl shouldBe "http://b"
-        agentTargets.keys shouldBe setOf(newcomer.agentId)
+        agentTargets.keys shouldBe [newcomer.agentId]
       }
       manager.pathCountFor(gone.agentId) shouldBe 0
       manager.identityPathCountFor("team_a") shouldBe 0
@@ -2648,10 +2648,10 @@ class ProxyPathManagerTest : StringSpec() {
       manager.addPath("metrics", """{"team":"x"}""", newcomer, PathMetadata("http://new", "", "team_a")).shouldBeNull()
 
       manager.getAgentContextInfo("metrics").shouldNotBeNull().apply {
-        agentContexts shouldBe listOf(live, newcomer)
+        agentContexts shouldBe [live, newcomer]
         labels shouldBe JsonObject(mapOf("team" to JsonPrimitive("a")))
         targetUrl shouldBe "http://live"
-        agentTargets.keys shouldBe setOf(live.agentId, newcomer.agentId)
+        agentTargets.keys shouldBe [live.agentId, newcomer.agentId]
       }
       manager.pathCountFor(gone.agentId) shouldBe 0
       manager.identityPathCountFor("team_a") shouldBe 2

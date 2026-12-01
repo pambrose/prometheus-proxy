@@ -165,14 +165,14 @@ class ProxyServerTransportFilterTest : StringSpec() {
     // gRPC keys attributes by instance, so the filter must read gRPC's own key: a key the filter created itself
     // (as it did since 1.3.8) was never set, and every agent's address read "Unknown".
     "transportReady should record the transport's remote address" {
-      listOf(
+      [
         InetSocketAddress("192.168.1.100", 50000) to "192.168.1.100:50000",
         InetSocketAddress("::1", 50000) to "[0:0:0:0:0:0:0:1]:50000",
         // Any other address type, like the in-process transport's, which prints its server name.
         object : SocketAddress() {
           override fun toString() = "in-process-proxy"
         } to "in-process-proxy",
-      ).forEach { (address, expected) ->
+      ].forEach { (address, expected) ->
         val (mockProxy, agentContextManager) = createMockProxy()
         val attrs = Attributes.newBuilder().set(Grpc.TRANSPORT_ATTR_REMOTE_ADDR, address).build()
 
@@ -221,7 +221,7 @@ class ProxyServerTransportFilterTest : StringSpec() {
     // "already removed" at INFO, the noise October #4 removed elsewhere (November #4). An announced agent's eviction
     // is logged at INFO, and so is its transport's end, as any agent's disconnect is.
     "a transport ending after its context was evicted should log at INFO only for an announced agent" {
-      listOf(false, true).forEach { announced ->
+      [false, true].forEach { announced ->
         val (mockProxy, agentContextManager) = createMockProxy()
         every { mockProxy.removeAgentContext(any(), any()) } answers {
           agentContextManager.removeFromContextManager(firstArg(), secondArg())
@@ -240,7 +240,7 @@ class ProxyServerTransportFilterTest : StringSpec() {
           }
 
         events.filter { "already removed before transport terminated" in it.formattedMessage }
-          .map { it.level } shouldBe listOf(if (announced) Level.INFO else Level.DEBUG)
+          .map { it.level } shouldBe [if (announced) Level.INFO else Level.DEBUG]
         if (!announced)
           events.filter { it.level.isGreaterOrEqual(Level.INFO) }.shouldBeEmpty()
       }

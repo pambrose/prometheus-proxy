@@ -229,7 +229,7 @@ class UtilsTest : StringSpec() {
       val logged = captureLogs("io.prometheus.no.logback") { setLogLevel("test", "trace", logger.name, false) }
 
       logger.level shouldBe Level.INFO
-      logged.map { it.formattedMessage } shouldBe listOf("Cannot set log level: SLF4J binding is not Logback")
+      logged.map { it.formattedMessage } shouldBe ["Cannot set log level: SLF4J binding is not Logback"]
       shouldThrow<IllegalArgumentException> { setLogLevel("test", "invalid", logger.name, false) }
     }
 
@@ -255,7 +255,7 @@ class UtilsTest : StringSpec() {
             .toList()
         }
 
-      naming shouldBe listOf("io/prometheus/common/LogbackLevels.class")
+      naming shouldBe ["io/prometheus/common/LogbackLevels.class"]
     }
 
     // ==================== suppressKotlinLoggingStartupMessage Tests ====================
@@ -293,7 +293,7 @@ class UtilsTest : StringSpec() {
     "getVersionDesc should return JSON when requested" {
       val versionDesc = Json.parseToJsonElement(Utils.getVersionDesc(true)).jsonObject
 
-      versionDesc.keys shouldBe setOf("version", "release_date", "build_time")
+      versionDesc.keys shouldBe ["version", "release_date", "build_time"]
       versionDesc.getValue("version").jsonPrimitive.content shouldBe BuildConfig.APP_VERSION
       Utils.getVersionDesc(false) shouldContain "Version: ${BuildConfig.APP_VERSION}"
     }
@@ -389,7 +389,7 @@ class UtilsTest : StringSpec() {
     // An endpoint with no host parsed to HostPort("", port), which passed startup and failed later: as the first
     // endpoint, with a message about a Netty channel, and as a failover entry, on each connect attempt that reached it.
     "parseHostPort should throw for an endpoint with no host" {
-      listOf(":$PROXY_AGENT_PORT", "[]:$PROXY_AGENT_PORT", "[]", "[ ]:$PROXY_AGENT_PORT").forEach { hostPort ->
+      [":$PROXY_AGENT_PORT", "[]:$PROXY_AGENT_PORT", "[]", "[ ]:$PROXY_AGENT_PORT"].forEach { hostPort ->
         val exception = shouldThrow<IllegalArgumentException> { parseHostPort(hostPort, PROXY_AGENT_PORT) }
         exception.message shouldBe "No host in '$hostPort'"
       }
@@ -397,7 +397,7 @@ class UtilsTest : StringSpec() {
 
     // A port written without its colon after a bracketed IPv6 address was dropped, and the default port dialed.
     "parseHostPort should throw for text after a bracketed IPv6 address that isn't a port" {
-      listOf("[::1]$PROXY_AGENT_PORT", "[::1]x", "[::1] :$PROXY_AGENT_PORT").forEach { hostPort ->
+      ["[::1]$PROXY_AGENT_PORT", "[::1]x", "[::1] :$PROXY_AGENT_PORT"].forEach { hostPort ->
         val exception = shouldThrow<IllegalArgumentException> { parseHostPort(hostPort, PROXY_AGENT_PORT) }
         exception.message shouldContain "after the closing bracket"
         exception.message shouldContain "'$hostPort'"
@@ -725,11 +725,11 @@ class UtilsTest : StringSpec() {
 
     // Whitespace ends a URL in text, so a URL with no user info doesn't run on to an "@" in a later word
     "sanitizeUrlsInText should leave an @ in a later word alone" {
-      listOf(
+      [
         "failed to load http://host:80/x, contact ops@example.com",
         "failed to load http://host:80, contact ops@example.com",
         "failed to load http://host:80 (ops@example.com)",
-      ).forEach { text -> sanitizeUrlsInText(text) shouldBe text }
+      ].forEach { text -> sanitizeUrlsInText(text) shouldBe text }
     }
 
     // Only whitespace ends a URL in text: user info may hold any punctuation, even right after digits that look like a
