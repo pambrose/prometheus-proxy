@@ -107,9 +107,103 @@ internal class FileSettings(
   // Whether the file has a value or a section at key: Ktor's configs differ in whether a missing one throws
   private fun has(key: String): Boolean = config.keys().any { it == key || it.startsWith("$key.") }
 
+  // Logs a warning for each key of the section the plugin doesn't read, which has no effect, with the nearest name it
+  // reads, when one is near. The agent warns about a settings key it doesn't know itself.
+  fun warnAboutUnknownKeys() = unknownKeys().forEach { key -> logger.warn { unknownKeyWarning(key) } }
+
+  // The keys of the section, and of each paths entry (paths[0].urll), that the plugin doesn't read
+  fun unknownKeys(): List<String> {
+    val own = config.keys().filterNot { isRead(it, SECTION_KEYS, SECTION_FREE) }.sorted()
+    // An entry the plugin can't read is reported as the agent starts, with the rest of the section's values
+    val entries = runCatching { targets() }.getOrDefault(emptyList())
+    return own +
+      entries.flatMapIndexed { i, entry ->
+        entry.config.keys().filterNot { isRead(it, PATH_KEYS, PATH_FREE) }.sorted().map { "$PATHS[$i].$it" }
+      }
+  }
+
   private companion object {
     const val SECTION = "prometheus-proxy.agent"
     val logger = logger {}
+
+    const val PATHS = "paths"
+
+    // The names the plugin reads in its section, and in a paths entry. PrometheusProxyAgentConfigTest fails on a name
+    // the plugin's sources read that isn't here, so a new setting can't be warned about as unknown.
+    val SECTION_KEYS =
+      setOf(
+        "enabled",
+        "required",
+        "path",
+        "name",
+        "proxy",
+        "token",
+        "trust-certificate",
+        "authority",
+        "client-certificate",
+        "client-key",
+        "stop-timeout",
+        "consolidated",
+        "metrics-port",
+        "metrics-proxy-path",
+        "dashboard.port",
+        "dashboard.host",
+        "dashboard.password",
+        "dashboard.username",
+        PATHS,
+      )
+    val PATH_KEYS = setOf("path", "url", "username", "password")
+
+    // Sections whose keys aren't the plugin's names: labels, and the agent's settings, which the agent checks
+    val SECTION_FREE = setOf("labels", "metrics-proxy-path-labels", "settings", PATHS)
+    val PATH_FREE = setOf("labels")
+
+    // Whether the plugin reads [key]: one of [names], or a key in one of [free]'s sections
+    fun isRead(
+      key: String,
+      names: Set<String>,
+      free: Set<String>,
+    ): Boolean = key in names || key.substringBefore('.') in free
+
+    // The warning for an unknown [key], with the nearest name the plugin reads, if one is near
+    fun unknownKeyWarning(key: String): String {
+      val entry = ENTRY_PREFIX.find(key)?.value.orEmpty()
+      val names = if (entry.isEmpty()) SECTION_KEYS else PATH_KEYS
+      val nearest = nearest(key.removePrefix(entry), names)?.let { "; did you mean $SECTION.$entry$it?" }.orEmpty()
+      return "$SECTION.$key isn't a setting, so it has no effect$nearest"
+    }
+
+    // The name in [names] at the least edit distance from [name], ignoring case, if that's small for its length, as
+    // the agent's settings are matched. The agent's is internal to it, so the plugin has its own.
+    fun nearest(
+      name: String,
+      names: Set<String>,
+    ): String? {
+      val wanted = name.lowercase()
+      val best = names.minByOrNull { distance(it.lowercase(), wanted) } ?: return null
+      val limit = maxOf(2, wanted.substringAfterLast('.').length / 4)
+      return best.takeIf { distance(it.lowercase(), wanted) <= limit }
+    }
+
+    // The Levenshtein distance between [a] and [b]: the fewest single-character edits that turn one into the other
+    fun distance(
+      a: String,
+      b: String,
+    ): Int {
+      var previous = IntArray(b.length + 1) { it }
+      for (i in 1..a.length) {
+        val current = IntArray(b.length + 1)
+        current[0] = i
+        for (j in 1..b.length) {
+          val substitution = previous[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1
+          current[j] = minOf(previous[j] + 1, current[j - 1] + 1, substitution)
+        }
+        previous = current
+      }
+      return previous[b.length]
+    }
+
+    val ENTRY_PREFIX = Regex("""^$PATHS\[\d+]\.""")
 
     fun flattened(
       values: Map<String, Any?>,

@@ -22,6 +22,7 @@ import ch.qos.logback.core.read.ListAppender
 import com.typesafe.config.ConfigFactory
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
@@ -36,10 +37,84 @@ import io.prometheus.agent.EmbeddedAgentConfig
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import org.slf4j.LoggerFactory
+import java.io.File
 import kotlin.time.Duration.Companion.seconds
 
 class PrometheusProxyAgentConfigTest : StringSpec() {
+  // The warnings FileSettings logs while [block] runs
+  private fun warnings(block: () -> Unit): List<String> {
+    val logger = LoggerFactory.getLogger(FileSettings::class.java) as Logger
+    val events = ListAppender<ILoggingEvent>().apply { start() }
+    logger.addAppender(events)
+    try {
+      block()
+    } finally {
+      logger.detachAppender(events)
+    }
+    return events.list.map { it.formattedMessage }
+  }
+
   init {
+    "a key of the plugin's section it doesn't read should warn, naming the nearest" {
+      warnings { PrometheusProxyAgentConfig(hocon("stop-timout = 5")) } shouldBe
+        listOf(
+          "prometheus-proxy.agent.stop-timout isn't a setting, so it has no effect; " +
+            "did you mean prometheus-proxy.agent.stop-timeout?",
+        )
+    }
+
+    // FULL_SECTION sets every name the plugin reads, and keys under labels, metrics-proxy-path-labels, and settings
+    "a section of every name the plugin reads should warn about nothing, in HOCON, YAML, or text" {
+      warnings {
+        PrometheusProxyAgentConfig(hocon(FULL_SECTION))
+        PrometheusProxyAgentConfig(yaml("full-section.yaml"))
+        PrometheusProxyAgentConfig(MapApplicationConfig(*FULL_TEXT_SECTION))
+      } shouldBe emptyList()
+    }
+
+    "a paths entry's key the plugin doesn't read should warn with the entry's index" {
+      val section = """paths = [{ path = jobs_metrics, urll = "http://localhost:9000/metrics" }]"""
+      warnings { PrometheusProxyAgentConfig(hocon(section)) } shouldBe
+        listOf(
+          "prometheus-proxy.agent.paths[0].urll isn't a setting, so it has no effect; " +
+            "did you mean prometheus-proxy.agent.paths[0].url?",
+        )
+    }
+
+    // The plugin's names are listed in FileSettings, apart from the calls that read them, so a new setting read in one
+    // place and not listed in the other would be warned about as unknown
+    "every name the plugin's sources read should be one it knows" {
+      val sources =
+        File(PLUGIN_SOURCES)
+          .listFiles { file -> file.extension == "kt" }
+          .orEmpty()
+          .joinToString("\n") { it.readText() }
+      val reads = READ_CALL.findAll(sources).toList()
+      reads.size shouldBeGreaterThan 20
+
+      // A name read as a section is given a key inside it; a paths entry's are read through target
+      fun key(read: MatchResult) =
+        read.groupValues[3].let {
+        if (read.groupValues[2] in
+        SECTION_READERS
+        )
+        "$it.x"
+        else
+        it
+      }
+      val (entryReads, sectionReads) = reads.partition { it.groupValues[1].isNotEmpty() }
+
+      FileSettings(MapApplicationConfig(*sectionReads.map { key(it) to "1" }.toTypedArray())).unknownKeys() shouldBe
+        emptyList()
+      val entry = arrayOf("paths.size" to "1") + entryReads.map { "paths.0.${key(it)}" to "1" }
+      FileSettings(MapApplicationConfig(*entry)).unknownKeys() shouldBe emptyList()
+    }
+
+    "a key near no name the plugin reads should warn without a suggestion" {
+      warnings { PrometheusProxyAgentConfig(MapApplicationConfig("zzzzzz" to "1")) } shouldBe
+        listOf("prometheus-proxy.agent.zzzzzz isn't a setting, so it has no effect")
+    }
+
     "an empty section sets nothing, and leaves the agent enabled and not required" {
       val config = PrometheusProxyAgentConfig(MapApplicationConfig())
 
@@ -78,37 +153,7 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
 
     // A MapApplicationConfig holds every value as text, and a list as numbered keys
     "a section of text values sets the same" {
-      val config =
-        PrometheusProxyAgentConfig(
-          MapApplicationConfig(
-            "required" to "true",
-            "name" to "my-app",
-            "proxy" to "proxy-a:50051,proxy-b",
-            "token" to "s3cret",
-            "trust-certificate" to "TRUSTED",
-            "authority" to "prometheus-proxy",
-            "client-certificate" to "CHAIN",
-            "client-key" to "KEY",
-            "consolidated" to "true",
-            "metrics-port" to "9101",
-            "metrics-proxy-path" to "my_app_agent_metrics",
-            "metrics-proxy-path-labels.team" to "agents",
-            "dashboard.port" to "9102",
-            "dashboard.host" to "127.0.0.1",
-            "dashboard.username" to "ops",
-            "dashboard.password" to "pw",
-            "paths.size" to "1",
-            "paths.0.path" to "jobs_metrics",
-            "paths.0.url" to "http://localhost:9000/metrics",
-            "paths.0.username" to "scraper",
-            "paths.0.password" to "secret",
-            "paths.0.labels.team" to "jobs",
-            "settings.scrapeTimeoutSecs" to "5",
-            "settings.http.clientTimeoutSecs" to "10",
-            "path" to "my_app_metrics",
-            "labels.team" to "web",
-          ),
-        )
+      val config = PrometheusProxyAgentConfig(MapApplicationConfig(*FULL_TEXT_SECTION))
 
       config.required shouldBe true
       config.path shouldBe "my_app_metrics"
@@ -283,6 +328,44 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
   }
 
   private companion object {
+    const val PLUGIN_SOURCES = "src/main/kotlin/io/prometheus/agent/ktor"
+
+    // A call that reads a name of the plugin's section, or, through target, of a paths entry: string("proxy")
+    val READ_CALL =
+      Regex("""(target\.)?\b(string|boolean|int|positiveDuration|stringMap|section|has)\("([a-z.-]+)"\)""")
+    val SECTION_READERS = setOf("stringMap", "section", "has")
+
+    // FULL_SECTION as a MapApplicationConfig holds it: every value as text, and a list as numbered keys
+    val FULL_TEXT_SECTION =
+      arrayOf(
+        "required" to "true",
+        "name" to "my-app",
+        "proxy" to "proxy-a:50051,proxy-b",
+        "token" to "s3cret",
+        "trust-certificate" to "TRUSTED",
+        "authority" to "prometheus-proxy",
+        "client-certificate" to "CHAIN",
+        "client-key" to "KEY",
+        "consolidated" to "true",
+        "metrics-port" to "9101",
+        "metrics-proxy-path" to "my_app_agent_metrics",
+        "metrics-proxy-path-labels.team" to "agents",
+        "dashboard.port" to "9102",
+        "dashboard.host" to "127.0.0.1",
+        "dashboard.username" to "ops",
+        "dashboard.password" to "pw",
+        "paths.size" to "1",
+        "paths.0.path" to "jobs_metrics",
+        "paths.0.url" to "http://localhost:9000/metrics",
+        "paths.0.username" to "scraper",
+        "paths.0.password" to "secret",
+        "paths.0.labels.team" to "jobs",
+        "settings.scrapeTimeoutSecs" to "5",
+        "settings.http.clientTimeoutSecs" to "10",
+        "path" to "my_app_metrics",
+        "labels.team" to "web",
+      )
+
     val FULL_SECTION =
       """
       enabled = true
