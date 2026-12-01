@@ -116,6 +116,9 @@ abstract class BaseOptions protected constructor(
   private val progName: String,
   private val args: Array<String>,
   private val envConfig: String,
+  // The config section this process reads, agent or proxy, whose keys it warns about when the schema doesn't declare
+  // them (SettingsSchema).
+  private val configSection: String,
   private val exitOnMissingConfig: Boolean = false,
   private val embedded: Boolean = false,
   // A config the host built in memory (Agent.startAsyncAgent(Config)), read in place of a config file or URL.
@@ -441,10 +444,6 @@ abstract class BaseOptions protected constructor(
   }
 
   protected abstract fun assignConfigVals()
-
-  // The config section this process reads, agent or proxy, whose unknown keys it warns about. The constructor reads
-  // it, before a subclass's properties are set, so an override is a getter.
-  protected abstract val configSection: String
 
   protected fun parseOptions(parseOnly: Boolean) {
     cliArgs = args

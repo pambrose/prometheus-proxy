@@ -79,6 +79,7 @@ class AgentOptions internal constructor(
   progName = Agent::class.java.name,
   args = args,
   envConfig = AGENT_CONFIG.name,
+  configSection = "agent",
   exitOnMissingConfig = exitOnMissingConfig,
   // For the Agent, exitOnMissingConfig doubles as the standalone/embedded switch: main() passes true, while
   // embedded hosts pass false so startup failures stay catchable.
@@ -345,8 +346,6 @@ class AgentOptions internal constructor(
   }
 
   // Resolves each option from the CLI, then its env var, then the config file, and validates and logs it.
-  override val configSection: String get() = "agent"
-
   override fun assignConfigVals() {
     val agentConfigVals = configVals.agent
 

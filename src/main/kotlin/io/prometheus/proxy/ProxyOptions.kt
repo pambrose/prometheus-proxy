@@ -65,6 +65,7 @@ class ProxyOptions internal constructor(
   progName = Proxy::class.java.simpleName,
   args = args,
   envConfig = PROXY_CONFIG.name,
+  configSection = "proxy",
 ) {
   constructor(args: Array<String>) : this(args, parseOnly = false)
 
@@ -251,8 +252,6 @@ class ProxyOptions internal constructor(
   }
 
   // Resolves each option from the CLI, then its env var, then the config file, and validates and logs it.
-  override val configSection: String get() = "proxy"
-
   override fun assignConfigVals() {
     val proxyConfigVals = configVals.proxy
 

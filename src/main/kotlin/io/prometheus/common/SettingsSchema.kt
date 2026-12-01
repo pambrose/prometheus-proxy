@@ -55,15 +55,15 @@ internal object SettingsSchema {
         [Finding(path = path, declared = false)]
       }
 
+      schema is ConfigList -> {
+        listFindings(path, value, schema)
+      }
+
       value is ConfigObject && schema is ConfigObject -> {
         value.flatMap { (key, child) -> findings(if (path.isEmpty()) key else "$path.$key", child, schema[key]) }
       }
 
-      value is ConfigList && schema is ConfigList -> {
-        value.flatMapIndexed { i, entry -> findings("$path[$i]", entry, schema.firstOrNull()) }
-      }
-
-      value is ConfigObject || value is ConfigList || schema is ConfigObject || schema is ConfigList -> {
+      value is ConfigObject || value is ConfigList || schema is ConfigObject -> {
         [Finding(path = path, declared = true)]
       }
 
@@ -71,6 +71,28 @@ internal object SettingsSchema {
         []
       }
     }
+
+  // The findings of a list's entries, each checked against [schema]'s one element. The list may be an object of
+  // numbered keys, as a .properties file or -D gives one, which HOCON reads as a list where one is wanted; anything
+  // else is a declared key of another shape.
+  private fun listFindings(
+    path: String,
+    value: ConfigValue,
+    schema: ConfigList,
+  ): List<Finding> {
+    val entries =
+      (value as? ConfigList)?.mapIndexed { i, entry -> i to entry }
+        ?: numberedEntries(value)
+        ?: return [Finding(path = path, declared = true)]
+    return entries.flatMap { (i, entry) -> findings("$path[$i]", entry, schema.firstOrNull()) }
+  }
+
+  // [value]'s entries by their numbers, if it's an object whose every key is a number, or null.
+  private fun numberedEntries(value: ConfigValue): List<Pair<Int, ConfigValue>>? {
+    val entries = (value as? ConfigObject)?.entries ?: return null
+    val numbered = entries.mapNotNull { (key, entry) -> key.toIntOrNull()?.let { it to entry } }
+    return numbered.takeIf { it.size == entries.size }?.sortedBy { it.first }
+  }
 
   // The keys [config]'s [section], agent or proxy, gives that the schema doesn't declare, by their full paths, a list
   // entry's with its index: agent.pathConfigs[0].urll. Its other roots, and a key the schema declares with another
@@ -88,19 +110,28 @@ internal object SettingsSchema {
       []
   }
 
-  // Logs a warning for each of [config]'s unknown keys under [section], once the options have read the config.
+  // Logs a warning for each of [config]'s unknown keys under [section], once the options have read the config. A key
+  // a list's entries repeat, as a config made from a template does, is told once, with how many more entries have it.
   fun warnAboutUnknownKeys(
     config: Config,
     section: String,
-  ) = unknownKeys(config, section).forEach { key -> logger.warn { warning(key, section) } }
+  ) = unknownKeys(config, section)
+    .groupBy { it.replace(INDEX, LIST_ENTRY) }
+    .values
+    .forEach { keys -> logger.warn { warning(keys.first(), section, keys.size - 1) } }
 
-  // What an unknown [key] under [section] is told with: that it does nothing, and the nearest setting, if one is near.
+  // What an unknown [key] under [section] is told with: that it does nothing, the nearest setting, if one is near, and
+  // how many [more] of a list's entries have the same key.
   fun warning(
     key: String,
     section: String,
+    more: Int = 0,
   ): String {
-    val nearest = suggestion(key, section)?.let { "; did you mean $it?" }.orEmpty()
-    return "$key isn't a setting, so it has no effect$nearest"
+    val nearest = suggestion(key, section)
+    val warning = "$key isn't a setting, so it has no effect" + nearest?.let { "; did you mean $it?" }.orEmpty()
+    if (more == 0) return warning
+    val entries = if (more == 1) "entry" else "entries"
+    return warning + (if (nearest == null) "." else "") + " The same key is in $more more $entries."
   }
 
   // The declared key nearest an unknown [key] under [section], ignoring case and a list entry's index: the only one

@@ -21,6 +21,8 @@ package io.prometheus.common
 import ch.qos.logback.classic.Level
 import com.typesafe.config.Config
 import com.typesafe.config.ConfigFactory
+import com.typesafe.config.ConfigParseOptions
+import com.typesafe.config.ConfigSyntax
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
@@ -70,6 +72,33 @@ class SettingsSchemaTest : StringSpec() {
       SettingsSchema.unknownKeys(config, AGENT) shouldBe []
       SettingsSchema.unknownKeys(config, PROXY) shouldBe ["proxy.foo"]
       SettingsSchema.unknownKeys(parse("akka { x = 1 }"), AGENT) shouldBe []
+    }
+
+    // HOCON reads an object of numbered keys as a list where one is wanted, as a .properties file or -D gives a list
+    "a list given as numbered keys should have its entries' fields checked" {
+      val hocon = parse("""agent { pathConfigs { 0 { name = a, path = a, url = "http://x", urll = y } } }""")
+      SettingsSchema.unknownKeys(hocon, AGENT) shouldBe ["agent.pathConfigs[0].urll"]
+
+      val properties =
+        ConfigFactory.parseString(
+          "agent.pathConfigs.1.url = http://x\nagent.pathConfigs.1.urll = y",
+          ConfigParseOptions.defaults().setSyntax(ConfigSyntax.PROPERTIES),
+        )
+      SettingsSchema.unknownKeys(properties, AGENT) shouldBe ["agent.pathConfigs[1].urll"]
+    }
+
+    // A config generated from a template repeats a mistake in each entry, which one line tells
+    "a key repeated across a list's entries should warn once, with how many more entries have it" {
+      val entries = (0..2).joinToString(", ") { """{ name = a$it, path = a$it, url = "http://x", urll = y }""" }
+      warnings { SettingsSchema.warnAboutUnknownKeys(parse("agent { pathConfigs = [$entries] }"), AGENT) } shouldBe
+        [
+          "agent.pathConfigs[0].urll isn't a setting, so it has no effect; did you mean agent.pathConfigs[0].url? " +
+            "The same key is in 2 more entries.",
+        ]
+
+      val two = """agent { pathConfigs = [{ zzzzzz = 1 }, { zzzzzz = 2 }] }"""
+      warnings { SettingsSchema.warnAboutUnknownKeys(parse(two), AGENT) } shouldBe
+        ["agent.pathConfigs[0].zzzzzz isn't a setting, so it has no effect. The same key is in 1 more entry."]
     }
 
     // An app built without the copied schema, as by an IDE that doesn't run the Gradle task, would otherwise warn

@@ -93,14 +93,9 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
       reads.size shouldBeGreaterThan 20
 
       // A name read as a section is given a key inside it; a paths entry's are read through target
-      fun key(read: MatchResult) =
-        read.groupValues[3].let {
-        if (read.groupValues[2] in
-        SECTION_READERS
-        )
-        "$it.x"
-        else
-        it
+      fun key(read: MatchResult): String {
+        val (_, reader, name) = read.destructured
+        return if (reader in SECTION_READERS) "$name.x" else name
       }
       val (entryReads, sectionReads) = reads.partition { it.groupValues[1].isNotEmpty() }
 
@@ -108,6 +103,24 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
         emptyList()
       val entry = arrayOf("paths.size" to "1") + entryReads.map { "paths.0.${key(it)}" to "1" }
       FileSettings(MapApplicationConfig(*entry)).unknownKeys() shouldBe emptyList()
+    }
+
+    "a misspelled section of keys should warn, naming the section it's near" {
+      val section =
+        """
+        lables { team = web }
+        setting { scrapeTimeoutSecs = 5 }
+        paths = [{ url = "http://x", lables { a = b } }]
+        """.trimIndent()
+      warnings { PrometheusProxyAgentConfig(hocon(section)) } shouldBe
+        listOf(
+          "prometheus-proxy.agent.lables.team isn't a setting, so it has no effect; " +
+            "did you mean prometheus-proxy.agent.labels.team?",
+          "prometheus-proxy.agent.setting.scrapeTimeoutSecs isn't a setting, so it has no effect; " +
+            "did you mean prometheus-proxy.agent.settings.scrapeTimeoutSecs?",
+          "prometheus-proxy.agent.paths[0].lables.a isn't a setting, so it has no effect; " +
+            "did you mean prometheus-proxy.agent.paths[0].labels.a?",
+        )
     }
 
     "a key near no name the plugin reads should warn without a suggestion" {

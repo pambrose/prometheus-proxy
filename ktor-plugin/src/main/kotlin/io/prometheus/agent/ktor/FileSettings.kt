@@ -165,12 +165,24 @@ internal class FileSettings(
       free: Set<String>,
     ): Boolean = key in names || key.substringBefore('.') in free
 
-    // The warning for an unknown [key], with the nearest name the plugin reads, if one is near
+    // The warning for an unknown [key], with the nearest name the plugin reads, if one is near: one of its names, or,
+    // for a key in a misspelled section, such as lables.team, the same key in the section it's near
     fun unknownKeyWarning(key: String): String {
       val entry = ENTRY_PREFIX.find(key)?.value.orEmpty()
-      val names = if (entry.isEmpty()) SECTION_KEYS else PATH_KEYS
-      val nearest = nearest(key.removePrefix(entry), names)?.let { "; did you mean $SECTION.$entry$it?" }.orEmpty()
-      return "$SECTION.$key isn't a setting, so it has no effect$nearest"
+      val own = key.removePrefix(entry)
+      val nearest = nearest(own, candidates(own, entry.isEmpty()))?.let { "; did you mean $SECTION.$entry$it?" }
+      return "$SECTION.$key isn't a setting, so it has no effect" + nearest.orEmpty()
+    }
+
+    // The names a suggestion for [key], of the section or of a paths entry, picks from
+    fun candidates(
+      key: String,
+      ofSection: Boolean,
+    ): Set<String> {
+      val names = if (ofSection) SECTION_KEYS else PATH_KEYS
+      val sections = if (ofSection) SECTION_FREE - PATHS else PATH_FREE
+      val rest = key.substringAfter('.', missingDelimiterValue = "")
+      return if (rest.isEmpty()) names else names + sections.map { "$it.$rest" }
     }
 
     // The name in [names] at the least edit distance from [name], ignoring case, if that's small for its length, as
