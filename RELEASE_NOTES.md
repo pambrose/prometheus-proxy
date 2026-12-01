@@ -2,6 +2,14 @@
 
 ---
 
+## Unreleased
+
+### Bug Fixes
+
+- **The proxy dashboard's Uptime and Version stats show one value per proxy.** After a restart they showed the proxy
+  that had stopped beside the new one, for as long as it stayed in the dashboard's time range: three values after two
+  restarts in an hour. They now show only the proxies running now.
+
 ## 4.8.0
 
 _Released 2026-11-30_

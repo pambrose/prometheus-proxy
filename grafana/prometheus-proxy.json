@@ -64,7 +64,8 @@
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
           "expr": "time() - proxy_start_time_seconds{job=~\"$job\", instance=~\"$instance\"}",
           "legendFormat": "{{instance}}",
-          "refId": "A"
+          "refId": "A",
+          "instant": true
         }
       ]
     },
@@ -270,7 +271,8 @@
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
           "expr": "proxy_build_info{job=~\"$job\", instance=~\"$instance\"}",
           "legendFormat": "{{version}}",
-          "refId": "A"
+          "refId": "A",
+          "instant": true
         }
       ],
       "description": "Each proxy's version, from proxy_build_info."

@@ -25,6 +25,7 @@ import com.charleskorn.kaml.YamlNode
 import com.charleskorn.kaml.YamlScalar
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import io.prometheus.agent.AgentMetrics
@@ -35,6 +36,7 @@ import io.prometheus.common.mockProxyForMetrics
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.metrics.model.snapshots.CounterSnapshot
 import io.prometheus.metrics.model.snapshots.HistogramSnapshot
+import io.prometheus.metrics.model.snapshots.MetricSnapshot
 import io.prometheus.proxy.ProxyFailure
 import io.prometheus.proxy.ProxyMetrics
 import io.prometheus.proxy.ScrapeDispatch
@@ -42,6 +44,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import java.io.File
 
 // The Grafana dashboards, the alert rules and the PromQL in the docs must query series the proxy and agent expose, and
@@ -56,16 +59,24 @@ class DashboardMetricNamesTest : StringSpec() {
   private val snapshots by lazy { PrometheusRegistry.defaultRegistry.scrape().toList() }
 
   // The series names those metrics expose, plus the up series Prometheus records for every scrape target.
-  private val exposed by lazy {
+  private val exposed by lazy { snapshots.flatMap(::exposedNames).toSet() + "up" }
+
+  // The series that carry a launch_id: a proxy's or agent's start begins new ones, and its stop ends them.
+  private val perLaunch by lazy {
     snapshots
-      .flatMap { snapshot ->
-        val name = snapshot.metadata.name
-        when (snapshot) {
-          is CounterSnapshot -> listOf("${name}_total")
-          is HistogramSnapshot -> listOf("${name}_bucket", "${name}_count", "${name}_sum")
-          else -> listOf(name)
-        }
-      }.toSet() + "up"
+      .filter { snapshot -> snapshot.dataPoints.any { it.labels.contains(AgentMetrics.LAUNCH_ID) } }
+      .flatMap(::exposedNames)
+      .toSet()
+  }
+
+  // The names a metric's series are exposed by.
+  private fun exposedNames(snapshot: MetricSnapshot): List<String> {
+    val name = snapshot.metadata.name
+    return when (snapshot) {
+      is CounterSnapshot -> listOf("${name}_total")
+      is HistogramSnapshot -> listOf("${name}_bucket", "${name}_count", "${name}_sum")
+      else -> listOf(name)
+    }
   }
 
   // The series a page's prose may name: every exposed series, and a histogram's family name, which the pages use for
@@ -85,6 +96,35 @@ class DashboardMetricNamesTest : StringSpec() {
 
   // Every "expr" value in a Grafana dashboard.
   private fun dashboardExprs(json: String): List<String> = exprs(json.toJsonElement())
+
+  // Each query of a dashboard's panels that show one value per series (stats, gauges, tables and the like), with its
+  // panel's title.
+  private fun reducingTargets(json: String): List<Pair<String, JsonObject>> =
+    panels(json.toJsonElement())
+      .filter { panel -> (panel["type"] as? JsonPrimitive)?.content in REDUCING_PANELS }
+      .flatMap { panel ->
+        val title = (panel["title"] as? JsonPrimitive)?.content.orEmpty()
+        (panel["targets"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map { title to it }
+      }
+
+  // A dashboard's panels, and those of its rows.
+  private fun panels(element: JsonElement): List<JsonObject> =
+    ((element as? JsonObject)?.get("panels") as? JsonArray)
+      .orEmpty()
+      .filterIsInstance<JsonObject>()
+      .flatMap { listOf(it) + panels(it) }
+
+  // Whether a query adds its series up across launches: it aggregates them with no by clause naming launch_id, which
+  // would keep each launch apart, or with a without clause naming it.
+  private fun aggregatesLaunches(expr: String): Boolean =
+    AGGREGATION.findAll(expr).any { match ->
+      val (clause, labels) = match.destructured
+      when (clause) {
+        "by" -> AgentMetrics.LAUNCH_ID !in labels
+        "without" -> AgentMetrics.LAUNCH_ID in labels
+        else -> true
+      }
+    }
 
   // Every selector (a metric name and its label matchers) in a dashboard's queries, for metrics named with prefix.
   private fun selectors(
@@ -260,6 +300,22 @@ class DashboardMetricNamesTest : StringSpec() {
         .shouldBeEmpty()
     }
 
+    // A restart gives a proxy or an agent a new launch_id, so its per-launch series end and new ones begin. A panel
+    // that shows one value per series shows each launch that ran during the dashboard's range when it asks for that
+    // range: the proxy dashboard's Uptime and Version stats showed three proxies after two restarts in the hour. Asked
+    // for an instant, or for the launches added up, it shows only what runs now.
+    (listOf(PROXY_DASHBOARD, AGENTS_DASHBOARD) + demoSources.keys.filter { it.endsWith(".json") }).forEach { file ->
+      "every panel in $file that shows one value per series should query per-launch series for an instant" {
+        perLaunch shouldContainAll
+          listOf("proxy_start_time_seconds", "proxy_build_info", "agent_start_time_seconds", "agent_build_info")
+        reducingTargets(File(file).readText())
+          .filter { (_, target) -> metricNames(target.expr).any { it in perLaunch } }
+          .filterNot { (_, target) -> target.isInstant || aggregatesLaunches(target.expr) }
+          .map { (title, target) -> "$title: ${target.expr}" }
+          .shouldBeEmpty()
+      }
+    }
+
     // The exposed name is what dashboards and docs copy, so the source declares it too.
     "every counter should be declared with the _total name it is exposed as" {
       snapshots
@@ -307,6 +363,16 @@ class DashboardMetricNamesTest : StringSpec() {
     // A metric name with its label matchers, if it has any.
     private val SELECTOR = Regex("""\b(?:proxy|agent)_[a-z_]+(?:\{[^}]*})?""")
 
+    // The panel types that show one value per series, which a range query gives one for every series in the range.
+    private val REDUCING_PANELS = setOf("stat", "gauge", "bargauge", "table", "piechart")
+
+    // An aggregation operator, with its by or without clause and that clause's labels, when it has one.
+    private val AGGREGATION =
+      Regex(
+        """\b(?:sum|count|min|max|avg|group|stddev|stdvar|topk|bottomk|quantile)""" +
+          """\s*(?:(by|without)\s*\(([^)]*)\)\s*)?\(""",
+      )
+
     // A proxy or agent series name in prose, or a prefix of names ending in *. A word that only contains one, such as
     // the --agent_port flag, the proxy_service.proto file, or nginx's $proxy_add_x_forwarded_for variable, is not a
     // series.
@@ -333,3 +399,11 @@ class DashboardMetricNamesTest : StringSpec() {
 
 // The first group of every match of this regex in [text].
 private fun Regex.captures(text: String): List<String> = findAll(text).map { it.groupValues[1] }.toList()
+
+// A Grafana query's PromQL.
+private val JsonObject.expr: String
+  get() = (this["expr"] as? JsonPrimitive)?.content.orEmpty()
+
+// Whether a Grafana query asks for an instant rather than a range.
+private val JsonObject.isInstant: Boolean
+  get() = (this["instant"] as? JsonPrimitive)?.booleanOrNull == true
