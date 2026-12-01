@@ -258,6 +258,7 @@ configureKotlin()
 configureTesting()
 configureGrpc()
 configureDashboardIcons()
+configureSettingsSchema()
 configureJars()
 configureDokka()
 configurePublishing()
@@ -603,6 +604,22 @@ fun Project.configureDashboardIcons() {
     }
 
   sourceSets.main { resources.srcDir(extractDashboardIcons) }
+}
+
+// The agent and the proxy warn at startup about each key of their config section that config/config.conf doesn't
+// declare (SettingsSchema), so the jar carries that schema, the one ConfigVals is generated from, never a second list.
+fun Project.configureSettingsSchema() {
+  val copySettingsSchema =
+    tasks.register<Sync>("copySettingsSchema") {
+      description = "Copies config/config.conf into the main resources as the settings schema."
+      from("config/config.conf") {
+        into("io/prometheus/common")
+        rename { "settings-schema.conf" }
+      }
+      into(layout.buildDirectory.dir("generated/settings-schema"))
+    }
+
+  sourceSets.main { resources.srcDir(copySettingsSchema) }
 }
 
 fun Project.configureJars() {
