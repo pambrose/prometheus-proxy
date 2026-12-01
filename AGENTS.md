@@ -392,8 +392,9 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   the runtime classpath and out of the POM and the fat JARs; a new icon needs its slug in `configureDashboardIcons` too.
   The proxy's screens page, `/screens` (`ProxyDashboardService.SCREENS_PATH`), served while `proxy.dashboard.screens`
   (checked at startup by `Screen.parseAll`) lists any or agent screens are on (`ProxyOptions.hasScreensPage`), is a page
-  of its own outside the base path, which a login may return to (`DashboardSite.outsidePages`) and to which the port's
-  root redirects, before any login (`DashboardSite.home`, `DashboardServer.isRootRedirect`): `ScreensHtml` (its
+  of its own outside the base path, which a login may return to (`DashboardSite.outsidePages`), to which the port's
+  root redirects, before any login (`DashboardSite.home`, `DashboardServer.isRootRedirect`), and to which a login with
+  no page to return to goes, as after Log out (`DashboardServer.safeNext`): `ScreensHtml` (its
   ids), `ScreensCss`, and `ScreensScript` (its frame size and the `data-config` its script reads). Its script,
   `screens.js`, loads after the theme button's, `bar.js`, which the dashboards share, and shows, hides, and sizes
   frames, and never moves one in the page, which would reload it. With screens listed or agent screens on,

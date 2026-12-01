@@ -160,10 +160,12 @@ curl -u admin:'<the password>' http://proxy-host:8094/dashboard/paths
       [screens page](screens-page.md#screens);
     - `Secure` when the browser reached the dashboard over `https`, as through a reverse proxy.
 
-    Signing in from a link into the screens page returns to it, with the screen and view the link named. A browser
-    already signed in, as from another tab, that opens the login page goes straight on to the page it was for. With a
-    login set, the dashboard tells the browser to keep none of its pages (`Cache-Control: no-store`), so a page behind
-    the login isn't kept to be shown again after Log out.
+    Signing in from a link into the screens page returns to it, with the screen and view the link named. Signing in
+    with no page to return to, as from the login page Log out leaves a browser on, goes where the dashboard port's root
+    does: the screens page while the proxy serves one, else the dashboard. A browser already signed in, as from
+    another tab, that opens the login page goes straight on to the page it was for. With a login set, the dashboard
+    tells the browser to keep none of its pages (`Cache-Control: no-store`), so a page behind the login isn't kept to
+    be shown again after Log out.
 
     A browser can't use Basic Auth: it always gets the login page, even with a Basic login it saved for the dashboard's
     address earlier, so Log out signs it out. The dashboard tells a browser by the headers a script doesn't send: a

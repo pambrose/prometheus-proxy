@@ -100,10 +100,11 @@ looks empty; use **Open in a tab** for it.
 | Grafana | only once `allow_embedding` is on, with `GF_SECURITY_ALLOW_EMBEDDING=true` in its environment |
 
 The page is behind the dashboard's [login](web-dashboard.md#login), and signing in from a link into it returns to the
-screen and view the link named. Each screen keeps its login, which it shows in its frame the first time. A login
-inside a frame works only when the screen is on the same site as the page, a scheme and a registered domain, since the
-dashboards' session cookies and Grafana's are `SameSite=Lax`. Otherwise, sign in with **Open in a tab**. For one login
-across every screen, put single sign-on in front of them all, such as an authenticating reverse proxy on one domain.
+screen and view the link named. Signing in with no page to return to, as after **Log out**, opens the page too. Each
+screen keeps its login, which it shows in its frame the first time. A login inside a frame works only when the screen
+is on the same site as the page, a scheme and a registered domain, since the dashboards' session cookies and Grafana's
+are `SameSite=Lax`. Otherwise, sign in with **Open in a tab**. For one login across every screen, put single sign-on in
+front of them all, such as an authenticating reverse proxy on one domain.
 
 The page is the proxy's, so while the proxy is down, a page already open keeps its frames but can't be reloaded.
 

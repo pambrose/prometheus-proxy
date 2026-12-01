@@ -31,6 +31,9 @@
 - **The proxy dashboard's Uptime and Version stats show one value per proxy.** After a restart they showed the proxy
   that had stopped beside the new one, for as long as it stayed in the dashboard's time range: three values after two
   restarts in an hour. They now show only the proxies running now.
+- **Signing in after Log out opens the screens page again.** While the proxy serves the screens page, the dashboard
+  port's root leads there, but Log out, and a bookmark of the login page, left you on a login page that opened the
+  dashboard alone. A login with no page to return to now goes where the root does.
 
 ## 4.8.0
 

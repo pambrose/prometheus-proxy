@@ -181,7 +181,8 @@ internal interface DashboardSite<V : Any, S : Any> {
 
   /**
    * Where the bare root sends a browser, unless the dashboard is mounted there: one of [outsidePages], such as the
-   * proxy's `/screens`, or null for the dashboard's base path.
+   * proxy's `/screens`, or null for the dashboard's base path. A login with no page to return to, as from the login
+   * page Log out leaves a browser on, goes there too (see [DashboardServer.safeNext]).
    */
   val home: String?
 
@@ -590,7 +591,7 @@ internal class DashboardServer<V : Any, S : Any>(
       return respondText("Login form too large", ContentType.Text.Plain, HttpStatusCode.PayloadTooLarge)
     val form = runCatchingCancellable { receiveParameters() }.getOrDefault(Parameters.Empty)
     val username = form[LoginHtml.USERNAME_FIELD].orEmpty().take(LoginHtml.MAX_FIELD_LENGTH)
-    val next = safeNext(form[LoginHtml.NEXT_FIELD], routeBase, site.outsidePages)
+    val next = safeNext(form[LoginHtml.NEXT_FIELD], routeBase, site.outsidePages, site.home)
     val address = clientAddress(request)
     if (limiter.isBlocked(address)) {
       onLogin(DashboardLoginOutcome.BLOCKED)
@@ -771,7 +772,7 @@ internal class DashboardServer<V : Any, S : Any>(
     route(loginPath) {
       install(originGuard)
       get {
-        val next = safeNext(call.request.queryParameters[LoginHtml.NEXT_FIELD], routeBase, site.outsidePages)
+        val next = safeNext(call.request.queryParameters[LoginHtml.NEXT_FIELD], routeBase, site.outsidePages, site.home)
         if (logins.isValid(call.request.cookies[sessionCookie]))
           call.seeOther(next)
         else
@@ -1205,20 +1206,22 @@ internal class DashboardServer<V : Any, S : Any>(
 
     /**
      * Where a login sends the browser: [next] when it is a page of the dashboard at [routeBase], or one of the site's
-     * [outsidePages] (with any query), else the dashboard's base. A path only, not a URL, not a protocol-relative
-     * `//host`, nor one a browser reads as one (`/\host`), with no `.` or `..` segment, and not the login page itself,
-     * so a link to the login page can't send a browser off-site.
+     * [outsidePages] (with any query), else where the bare root leads: the site's [home], as the proxy's `/screens`,
+     * unless the dashboard is mounted at the root, else the dashboard's base. A path only, not a URL, not a
+     * protocol-relative `//host`, nor one a browser reads as one (`/\host`), with no `.` or `..` segment, and not the
+     * login page itself, so a link to the login page can't send a browser off-site.
      */
     internal fun safeNext(
       next: String?,
       routeBase: String,
       outsidePages: Set<String> = [],
+      home: String? = null,
     ): String {
       val path = next.orEmpty()
       return if (isPlainPath(path) && isReturnable(path.substringBefore('?'), routeBase, outsidePages))
         path
       else
-        routeBase.ifEmpty { "/" }
+        home?.takeIf { routeBase.isNotEmpty() } ?: routeBase.ifEmpty { "/" }
     }
 
     // Whether a login may return to [pagePath], the part of a path before its query: one of the site's pages outside
