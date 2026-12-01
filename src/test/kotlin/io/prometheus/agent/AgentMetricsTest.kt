@@ -449,7 +449,7 @@ class AgentMetricsTest : StringSpec() {
     "an agent without a dashboard should report no dashboard pages" {
       opened(AgentMetrics(mockAgentForMetrics()))
 
-      registeredSnapshot<GaugeSnapshot>("agent_dashboard_sessions").dataPoints shouldBe emptyList()
+      registeredSnapshot<GaugeSnapshot>("agent_dashboard_sessions").dataPoints shouldBe []
     }
   }
 

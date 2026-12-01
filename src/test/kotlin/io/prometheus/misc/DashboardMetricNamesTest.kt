@@ -148,7 +148,7 @@ class DashboardMetricNamesTest : StringSpec() {
       }
 
       else -> {
-        emptyList()
+        []
       }
     }
 

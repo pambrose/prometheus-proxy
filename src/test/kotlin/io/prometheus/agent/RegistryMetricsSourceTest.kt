@@ -47,7 +47,7 @@ class RegistryMetricsSourceTest : StringSpec() {
   // What a source writes for a scrape: its content type and its body
   private fun MetricsSource.written(
     accept: String = TEXT,
-    names: Set<String> = emptySet(),
+    names: Set<String> = [],
   ): Pair<String, String> {
     val out = ByteArrayOutputStream()
     val contentType = write(accept = accept, names = names, out = out)

@@ -205,7 +205,7 @@ class AgentPathTakeoverTest : StringSpec() {
     serverName: String,
     name: String,
     configArgs: List<String> = CONFIG_ARG,
-    args: List<String> = emptyList(),
+    args: List<String> = [],
   ): Agent =
     startAgent(serverName, args = ["-Dagent.name=$name"] + args, configArgs = configArgs)
       .also { it.awaitInitialConnection(10.seconds).shouldBeTrue() }

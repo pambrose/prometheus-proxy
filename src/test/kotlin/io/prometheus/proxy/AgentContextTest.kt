@@ -107,7 +107,7 @@ class AgentContextTest : StringSpec() {
     "awaitPathNotices should return no notices once its timeout passes, and null once the context is invalidated" {
       val context = AgentContext("remote")
 
-      context.awaitPathNotices(50.milliseconds) shouldBe emptyList()
+      context.awaitPathNotices(50.milliseconds) shouldBe []
       context.invalidate()
       context.awaitPathNotices(50.milliseconds).shouldBeNull()
     }

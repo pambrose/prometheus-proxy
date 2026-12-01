@@ -61,13 +61,13 @@ fun testConfigVals(hocon: String): ConfigVals =
 fun proxyOptionsFromConfig(
   contents: String,
   suffix: String = ".conf",
-  extraArgs: List<String> = emptyList(),
+  extraArgs: List<String> = [],
 ): ProxyOptions = withConfigFile(contents, suffix) { proxyOptions(["--config", it] + extraArgs) }
 
 /** Writes [contents] to a temp file and builds [AgentOptions] from it via `--config`, as for the proxy. */
 fun agentOptionsFromConfig(
   contents: String,
-  extraArgs: List<String> = emptyList(),
+  extraArgs: List<String> = [],
 ): AgentOptions = withConfigFile(contents) { agentOptions(["--config", it] + extraArgs, exitOnMissingConfig = false) }
 
 /**

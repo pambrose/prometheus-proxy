@@ -52,7 +52,7 @@ class NginxDemoTest : StringSpec() {
             exitCode shouldBe 1
             output shouldContain "keepalive takes a number of seconds from 0, which turns the keepalives off, to " +
               "2147483647, the most the proxy takes"
-            calls shouldBe emptyList()
+            calls shouldBe []
           }
         }
       }
@@ -157,7 +157,7 @@ class NginxDemoTest : StringSpec() {
   // nginx and the proxy running, the proxy at the default keepalive, and [setup]'s flags, then runs [script].
   private fun run(
     script: String,
-    setup: List<String> = emptyList(),
+    setup: List<String> = [],
   ): Run {
     val state = createTempDirectory("nginx-demo").toFile()
     try {

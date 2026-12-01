@@ -70,7 +70,7 @@ class RelayDifferTest : StringSpec() {
     historyPerPath: Int = 0,
     changedPath: String? = null,
     removed: String? = null,
-    activity: List<AgentActivityEntry> = emptyList(),
+    activity: List<AgentActivityEntry> = [],
     changeCount: Long = 0L,
   ) = AgentSnapshot(
     agentName = "agent-1",
@@ -78,7 +78,7 @@ class RelayDifferTest : StringSpec() {
     launchId = "L1",
     uptime = 90.seconds,
     backlog = 0,
-    connection = ConnectionView(ConnectionState.CONNECTED, emptyList()),
+    connection = ConnectionView(ConnectionState.CONNECTED, []),
     paths =
       (1..paths)
         .map { "p$it" }

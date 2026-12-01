@@ -68,7 +68,7 @@ class RelayCodecTest : StringSpec() {
           transport = "TLS",
           tokenSet = true,
         ),
-      paths = emptyList(),
+      paths = [],
       discovery = discovery,
       pathHistorySize = 5,
       scrapeNowEnabled = true,

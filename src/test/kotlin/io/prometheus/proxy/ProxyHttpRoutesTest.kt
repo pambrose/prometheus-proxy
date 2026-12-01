@@ -374,7 +374,7 @@ class ProxyHttpRoutesTest : StringSpec() {
       results.statusCode shouldBe HttpStatusCode.OK
       results.contentType shouldBe ContentType.Text.Plain.withCharset(Charsets.UTF_8)
       results.contentText shouldBe ""
-      results.updateMsgs shouldBe emptyList()
+      results.updateMsgs shouldBe []
     }
 
     "ResponseResults should accept custom values" {

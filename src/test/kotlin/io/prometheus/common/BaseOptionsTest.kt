@@ -49,42 +49,42 @@ class BaseOptionsTest : StringSpec() {
     // ==================== Shared Option Defaults (via ProxyOptions) ====================
 
     "adminEnabled should default to false" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.adminEnabled.shouldBeFalse()
     }
 
     "metricsEnabled should default to false" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.metricsEnabled.shouldBeFalse()
     }
 
     "debugEnabled should default to false" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.debugEnabled.shouldBeFalse()
     }
 
     "transportFilterDisabled should default to false" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.transportFilterDisabled.shouldBeFalse()
     }
 
     "certChainFilePath should default to empty" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.certChainFilePath.shouldBeEmpty()
     }
 
     "privateKeyFilePath should default to empty" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.privateKeyFilePath.shouldBeEmpty()
     }
 
     "trustCertCollectionFilePath should default to empty" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.trustCertCollectionFilePath.shouldBeEmpty()
     }
 
     "logLevel should default to empty" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.logLevel.shouldBeEmpty()
     }
 
@@ -118,7 +118,7 @@ class BaseOptionsTest : StringSpec() {
     // ==================== Transport Filter and TLS ====================
 
     "isTlsEnabled should be false when no TLS options set" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.isTlsEnabled shouldBe false
     }
 
@@ -184,7 +184,7 @@ class BaseOptionsTest : StringSpec() {
     // ==================== Dynamic Parameters ====================
 
     "dynamic params should be empty by default" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.dynamicParams.size shouldBe 0
     }
 
@@ -508,7 +508,7 @@ class BaseOptionsTest : StringSpec() {
     // ==================== ConfigVals Tests ====================
 
     "configVals should be initialized after construction" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.configVals.proxy.http.port shouldBeGreaterThan 0
       options.configVals.proxy.admin.pingPath.shouldNotBeEmpty()
     }

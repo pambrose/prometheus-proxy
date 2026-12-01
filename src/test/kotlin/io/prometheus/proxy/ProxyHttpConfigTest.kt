@@ -94,7 +94,7 @@ class ProxyHttpConfigTest : StringSpec() {
 
   private fun createTestProxy(): Proxy =
     Proxy(
-      options = proxyOptions(emptyList()),
+      options = proxyOptions([]),
       inProcessServerName = "config-test-${System.nanoTime()}",
       testMode = true,
     )

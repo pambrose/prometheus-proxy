@@ -154,7 +154,7 @@ class ScrapeTracingTest : StringSpec() {
     "at a sample rate of 0, neither the proxy's spans nor the agent's that joins them should be kept" {
       scrapeTracing(0.0).use { tracing ->
         tracing.scrapeTrace().map { it.isNoop } shouldBe [true, true, true]
-        finished shouldBe emptyList()
+        finished shouldBe []
       }
     }
 

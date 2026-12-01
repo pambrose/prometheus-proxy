@@ -42,7 +42,7 @@ class OptionsTest : StringSpec() {
     // ==================== Proxy Default Values Tests ====================
 
     "should use default values when no config is provided" {
-      val configVals = readProxyOptions(emptyList())
+      val configVals = readProxyOptions([])
       configVals.proxy
         .apply {
           http.port shouldBe PROXY_HTTP_PORT
@@ -79,7 +79,7 @@ class OptionsTest : StringSpec() {
     }
 
     "should have correct proxy default port values" {
-      proxyOptions(emptyList())
+      proxyOptions([])
         .apply {
           proxyPort shouldBe PROXY_HTTP_PORT
           proxyAgentPort shouldBe PROXY_AGENT_PORT
@@ -330,7 +330,7 @@ class OptionsTest : StringSpec() {
     // ==================== Proxy Request Logging and Path Config Labels ====================
 
     "proxy requestLoggingEnabled should default to true" {
-      val configVals = readProxyOptions(emptyList())
+      val configVals = readProxyOptions([])
       configVals.proxy.http.requestLoggingEnabled.shouldBeTrue()
     }
 
@@ -344,7 +344,7 @@ class OptionsTest : StringSpec() {
     }
 
     "agent proxy hostname and port should have defaults from config" {
-      val configVals = readAgentOptions(emptyList())
+      val configVals = readAgentOptions([])
       configVals.agent.proxy.hostname shouldBe "localhost"
       configVals.agent.proxy.port shouldBe PROXY_AGENT_PORT
     }

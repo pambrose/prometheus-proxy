@@ -191,7 +191,7 @@ class AgentScrapeNowTest : StringSpec() {
       every { manager[any()] } answers {
         context.takeIf { AgentPathManager.requestedPathKey(firstArg()) == context.path }
       }
-      every { manager.pathConfigs } returns emptyList()
+      every { manager.pathConfigs } returns []
       every { manager.filtersByPath } returns mapOf(context.path to filter)
       val agent = mockk<Agent>()
       every { agent.pathManager } returns manager

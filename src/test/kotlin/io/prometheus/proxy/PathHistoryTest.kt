@@ -141,10 +141,10 @@ class PathHistoryTest : StringSpec() {
 
       // Measured from the last scrape, not the first.
       f.now = start + 10.minutes + 60.minutes
-      f.scrapes(emptySet()) shouldContainKey "gone"
+      f.scrapes([]) shouldContainKey "gone"
 
       f.now += 1.seconds
-      f.scrapes(emptySet()) shouldNotContainKey "gone"
+      f.scrapes([]) shouldNotContainKey "gone"
     }
 
     // There is no limit on a proxy's total paths, so a discovery file that churns path names would otherwise grow
@@ -195,7 +195,7 @@ class PathHistoryTest : StringSpec() {
     "a path that comes back should keep the history it had while gone" {
       val f = Fixture(historySize = 5)
       f.history.record(record("app", statusCode = 503))
-      f.scrapes(emptySet()) shouldContainKey "app"
+      f.scrapes([]) shouldContainKey "app"
 
       f.history.record(record("app", offset = 30.seconds))
 
@@ -239,7 +239,7 @@ class PathHistoryTest : StringSpec() {
       // Keyed as the path map keys a path, as a scrape is.
       f.history.recordDeparture("/gone", entry("warehouse-01", "team-a", url, "STATIC"))
 
-      val snapshot = f.history.snapshot(emptySet())
+      val snapshot = f.history.snapshot([])
 
       snapshot.scrapes.shouldBeEmpty()
       snapshot.departures shouldBe
@@ -255,13 +255,13 @@ class PathHistoryTest : StringSpec() {
       f.depart("gone")
 
       f.now = start + 10.minutes + 60.minutes
-      f.history.snapshot(emptySet()).apply {
+      f.history.snapshot([]).apply {
         scrapes shouldContainKey "gone"
         departures shouldContainKey "gone"
       }
 
       f.now += 1.seconds
-      f.history.snapshot(emptySet()).apply {
+      f.history.snapshot([]).apply {
         scrapes shouldNotContainKey "gone"
         departures shouldNotContainKey "gone"
       }
@@ -273,10 +273,10 @@ class PathHistoryTest : StringSpec() {
       f.history.record(record("gone", offset = 5.minutes))
 
       f.now = start + 5.minutes + 60.minutes
-      f.history.snapshot(emptySet()).departures shouldContainKey "gone"
+      f.history.snapshot([]).departures shouldContainKey "gone"
 
       f.now += 1.seconds
-      f.history.snapshot(emptySet()).departures shouldNotContainKey "gone"
+      f.history.snapshot([]).departures shouldNotContainKey "gone"
     }
 
     "a path that registers again should stop being departed and keep the history it had while gone" {
@@ -341,7 +341,7 @@ class PathHistoryTest : StringSpec() {
       f.now = start + 1.hours
 
       f.history.snapshot(["app"]).departures shouldContainKey "app"
-      f.history.snapshot(emptySet()).departures shouldNotContainKey "app"
+      f.history.snapshot([]).departures shouldNotContainKey "app"
     }
   }
 }

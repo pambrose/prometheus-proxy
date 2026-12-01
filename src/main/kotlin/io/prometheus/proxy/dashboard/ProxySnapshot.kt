@@ -56,8 +56,8 @@ internal data class PathView(
   val targetUrl: String = "",
   val pathSource: String = "",
   val isDeparted: Boolean = false,
-  val agentNames: List<String> = emptyList(),
-  val history: List<ScrapeRecord> = emptyList(),
+  val agentNames: List<String> = [],
+  val history: List<ScrapeRecord> = [],
   val identity: String = "",
 ) {
   /** The path's most recent scrape, or null for one not yet scraped. */
@@ -119,7 +119,7 @@ internal data class AgentView(
   val inactivity: Duration,
   val backlogSize: Int,
   val paths: List<PathView>,
-  val proxyEndpoints: List<String> = emptyList(),
+  val proxyEndpoints: List<String> = [],
   val currentEndpointIndex: Int = 0,
   val identity: String = "",
   // Whether the agent's own dashboard is a tab on /screens, through its connection (agent screens on, the agent's
@@ -195,19 +195,19 @@ internal data class ProxySnapshot(
   // Whether agent auth is on, which is when a path has an identity to show.
   val authEnabled: Boolean = false,
   // The activity feed, newest first; empty with the dashboard off, when nothing records.
-  val activity: List<ActivityEntry> = emptyList(),
+  val activity: List<ActivityEntry> = [],
   // The activity log's change count as [activity] was read with it: equal counts mean equal feeds, which is how the
   // push loop knows a session's page already shows this feed (see io.prometheus.common.dashboard.ActivityTable).
   val activityChangeCount: Long = 0L,
   // Whether each live path has a Scrape button, proxy.dashboard.scrapeNowEnabled.
   val scrapeNowEnabled: Boolean = false,
   // Each path's links into other tools, proxy.dashboard.links, parsed at startup; none hides the Links column.
-  val links: List<PathLink> = emptyList(),
+  val links: List<PathLink> = [],
   // The scrapes a path's history holds when full, proxy.dashboard.pathHistorySize, which each row's History strip
   // keeps a place for; 0 keeps none.
   val pathHistorySize: Int = 0,
   // The proxy's settings, by group, none of them a secret, which the Settings view shows (see ProxySettings).
-  val settings: List<SettingsGroup> = emptyList(),
+  val settings: List<SettingsGroup> = [],
   // The name of the proxy's host, as the machine gives it, which agents report theirs by too.
   val hostName: String = "",
   // Whether the proxy serves its screens page, proxy.dashboard.screens listing any or agent screens on, which the bar
@@ -333,7 +333,7 @@ internal data class ProxySnapshot(
       val lastScrape = records.firstOrNull()
       return PathView(
         path = path,
-        agentIds = emptyList(),
+        agentIds = [],
         labels = Proxy.NO_LABELS,
         targetUrl = departure?.targetUrl.orEmpty(),
         pathSource = departure?.pathSource.orEmpty(),
@@ -372,7 +372,7 @@ internal data class ProxySnapshot(
      */
     fun collect(
       proxy: Proxy,
-      settings: List<SettingsGroup> = emptyList(),
+      settings: List<SettingsGroup> = [],
     ): ProxySnapshot {
       val internal = proxy.proxyConfigVals.internal
 

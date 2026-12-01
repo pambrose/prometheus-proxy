@@ -2542,10 +2542,10 @@ class ProxyPathManagerTest : StringSpec() {
       val metadata = PathMetadata("http://warehouse/metrics", "STATIC", "team-a")
 
       manager.addPath("orders_metrics", "{}", agent, metadata).shouldBeNull()
-      history.snapshot(emptySet()).departures.keys.shouldBeEmpty()
+      history.snapshot([]).departures.keys.shouldBeEmpty()
       manager.removePath("orders_metrics", agent.agentId).valid.shouldBeTrue()
 
-      history.snapshot(emptySet()).departures.getValue("orders_metrics").apply {
+      history.snapshot([]).departures.getValue("orders_metrics").apply {
         agentName shouldBe "warehouse-01"
         identity shouldBe "team-a"
         targetUrl shouldBe "http://warehouse/metrics"
@@ -2564,10 +2564,10 @@ class ProxyPathManagerTest : StringSpec() {
       manager.addPath("shared_metrics", "{}", staying).shouldBeNull()
 
       manager.removeFromPathManager(leaving.agentId, RemovalReason.TERMINATION) shouldBe 2
-      history.snapshot(emptySet()).departures.keys shouldBe ["solo_metrics"]
+      history.snapshot([]).departures.keys shouldBe ["solo_metrics"]
 
       manager.removeFromPathManager(staying.agentId, RemovalReason.TERMINATION) shouldBe 1
-      history.snapshot(emptySet()).departures.mapValues { it.value.agentName } shouldBe
+      history.snapshot([]).departures.mapValues { it.value.agentName } shouldBe
         mapOf("solo_metrics" to "agent-leaving", "shared_metrics" to "agent-staying")
     }
 

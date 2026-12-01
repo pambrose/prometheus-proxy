@@ -122,8 +122,8 @@ class AgentSnapshotTest : StringSpec() {
       val context = PathContext(1L, "runtime_metrics", "http://ops:s3cret@t/metrics", "{}", PathSource.STATIC)
       val manager =
         mockk<AgentPathManager>(relaxed = true) {
-          every { pathConfigs } returns emptyList()
-          every { registeredPaths } returns emptyList()
+          every { pathConfigs } returns []
+          every { registeredPaths } returns []
           every { takenOverContexts } returns [context]
           every { filtersByPath } returns emptyMap()
           every { pathFailures } returns

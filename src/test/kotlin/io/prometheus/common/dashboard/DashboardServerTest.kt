@@ -45,7 +45,7 @@ class DashboardServerTest : StringSpec() {
   private fun allowed(
     host: String?,
     allowedHosts: List<String>,
-    allowedOrigins: List<String> = emptyList(),
+    allowedOrigins: List<String> = [],
   ) = isHostAllowed(host, hostAllowlist(allowedHosts, allowedOrigins))
 
   init {
@@ -110,19 +110,19 @@ class DashboardServerTest : StringSpec() {
     }
 
     "a request with no Origin header should be allowed, since only browsers send one" {
-      isOriginAllowed(origin = null, host = "proxy:8094", allowedOrigins = emptyList()).shouldBeTrue()
+      isOriginAllowed(origin = null, host = "proxy:8094", allowedOrigins = []).shouldBeTrue()
     }
 
     "an origin naming the dashboard's own host should be allowed" {
-      isOriginAllowed("http://proxy:8094", "proxy:8094", emptyList()).shouldBeTrue()
+      isOriginAllowed("http://proxy:8094", "proxy:8094", []).shouldBeTrue()
       // Hosts are case-insensitive, and a default port is omitted from both headers.
-      isOriginAllowed("https://Proxy.Example.com", "proxy.example.com", emptyList()).shouldBeTrue()
+      isOriginAllowed("https://Proxy.Example.com", "proxy.example.com", []).shouldBeTrue()
     }
 
     "a foreign origin should be refused" {
-      isOriginAllowed("https://evil.example.com", "proxy:8094", emptyList()).shouldBeFalse()
+      isOriginAllowed("https://evil.example.com", "proxy:8094", []).shouldBeFalse()
       // The same host on another port is a different origin.
-      isOriginAllowed("http://proxy:9999", "proxy:8094", emptyList()).shouldBeFalse()
+      isOriginAllowed("http://proxy:9999", "proxy:8094", []).shouldBeFalse()
     }
 
     "an origin listed in allowedOrigins should be allowed" {
@@ -135,9 +135,9 @@ class DashboardServerTest : StringSpec() {
 
     "an opaque or malformed origin should be refused" {
       // Sandboxed iframes and file:// pages send the literal "null".
-      isOriginAllowed("null", "proxy:8094", emptyList()).shouldBeFalse()
-      isOriginAllowed("not a url", "proxy:8094", emptyList()).shouldBeFalse()
-      isOriginAllowed("http://proxy:8094", host = null, allowedOrigins = emptyList()).shouldBeFalse()
+      isOriginAllowed("null", "proxy:8094", []).shouldBeFalse()
+      isOriginAllowed("not a url", "proxy:8094", []).shouldBeFalse()
+      isOriginAllowed("http://proxy:8094", host = null, allowedOrigins = []).shouldBeFalse()
     }
 
     // A browser's Origin is a scheme, a host, and a port, no more. The host check read only the authority, so a page of
@@ -155,17 +155,17 @@ class DashboardServerTest : StringSpec() {
         "http://user@proxy:8094",
         "http:proxy:8094",
       ].forEach { origin ->
-        isOriginAllowed(origin, "proxy:8094", emptyList()).shouldBeFalse()
+        isOriginAllowed(origin, "proxy:8094", []).shouldBeFalse()
       }
     }
 
     // A dashboard behind a TLS-terminating reverse proxy that passes the browser's Host sees an https Origin and a Host
     // with no port, and one reached directly an http one: the dashboard can't tell which scheme the browser used.
     "an http or https origin naming the dashboard's own host should be allowed without allowedOrigins" {
-      isOriginAllowed("https://dash.example.com", "dash.example.com", emptyList()).shouldBeTrue()
-      isOriginAllowed("http://dash.example.com", "dash.example.com", emptyList()).shouldBeTrue()
-      isOriginAllowed("HTTPS://DASH.example.com", "dash.example.com", emptyList()).shouldBeTrue()
-      isOriginAllowed("http://[::1]:8094", "[::1]:8094", emptyList()).shouldBeTrue()
+      isOriginAllowed("https://dash.example.com", "dash.example.com", []).shouldBeTrue()
+      isOriginAllowed("http://dash.example.com", "dash.example.com", []).shouldBeTrue()
+      isOriginAllowed("HTTPS://DASH.example.com", "dash.example.com", []).shouldBeTrue()
+      isOriginAllowed("http://[::1]:8094", "[::1]:8094", []).shouldBeTrue()
     }
 
     // allowedOrigins listing the https origin was bypassed by the host check, which let in the same host over http, as
@@ -187,8 +187,8 @@ class DashboardServerTest : StringSpec() {
 
     // Opt-in: with no allowedHosts, there is no allowlist and every Host is allowed, even with allowedOrigins set.
     "with no allowedHosts configured every Host should be allowed" {
-      hostAllowlist(emptyList(), ["https://dash.example.com"]).shouldBeNull()
-      allowed("evil.example.com", emptyList()).shouldBeTrue()
+      hostAllowlist([], ["https://dash.example.com"]).shouldBeNull()
+      allowed("evil.example.com", []).shouldBeTrue()
     }
 
     "with allowedHosts configured an unknown Host name should be refused" {

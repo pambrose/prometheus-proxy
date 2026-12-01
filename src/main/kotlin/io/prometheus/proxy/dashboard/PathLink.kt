@@ -118,7 +118,7 @@ internal class PathLink private constructor(
      */
     fun parseAll(
       entries: List<Entry>,
-      screens: List<Screen> = emptyList(),
+      screens: List<Screen> = [],
     ): List<PathLink> =
       entries.mapIndexed { index, entry ->
         require(entry.name.isNotBlank()) { "proxy.dashboard.links entry ${index + 1} has a blank name" }

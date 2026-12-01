@@ -75,7 +75,7 @@ class SettingsViewTest : StringSpec() {
     "a push should carry the region out of band, and no groups should say so" {
       render([SettingsGroup("Logging", [Setting("Log level", "info")])], oob = true) shouldStartWith
         """<div id="${SettingsHtml.SETTINGS_ID}" hx-swap-oob="true">"""
-      render(emptyList()) shouldContain "No settings to show"
+      render([]) shouldContain "No settings to show"
     }
 
     "each value should be worded alike on both sides" {
@@ -92,7 +92,7 @@ class SettingsViewTest : StringSpec() {
       SettingText.limit(512) shouldBe "512"
       SettingText.limit(512, "characters") shouldBe "512 characters"
       SettingText.names(["a", "b"], empty = DASH) shouldBe "a, b"
-      SettingText.names(emptyList(), empty = "none") shouldBe "none"
+      SettingText.names([], empty = "none") shouldBe "none"
     }
 
     // A token or a password shows only whether it's set, and TLS material only where it comes from: a file's path,

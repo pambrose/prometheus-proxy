@@ -998,7 +998,7 @@ internal class DashboardServer<V : Any, S : Any>(
       runCatchingNonFatal { sessions.filter { session -> session.view?.let(matches) == true } }
         .onSuccess { matchFailures.succeeded() }
         .onFailure { matchFailures.failed(it) }
-        .getOrDefault(emptyList())
+        .getOrDefault([])
     if (targets.isNotEmpty())
       runCatchingNonFatal { snapshots.recent() }
         .onSuccess { snapshot -> targets.forEach { push(it, snapshot) } }
@@ -1212,7 +1212,7 @@ internal class DashboardServer<V : Any, S : Any>(
     internal fun safeNext(
       next: String?,
       routeBase: String,
-      outsidePages: Set<String> = emptySet(),
+      outsidePages: Set<String> = [],
     ): String {
       val path = next.orEmpty()
       return if (isPlainPath(path) && isReturnable(path.substringBefore('?'), routeBase, outsidePages))

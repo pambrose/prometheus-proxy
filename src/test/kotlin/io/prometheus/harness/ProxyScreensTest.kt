@@ -77,7 +77,7 @@ class ProxyScreensTest : StringSpec() {
   private suspend fun withProxy(
     screens: Boolean = true,
     password: String? = null,
-    extraArgs: List<String> = emptyList(),
+    extraArgs: List<String> = [],
     block: suspend HttpClient.() -> Unit,
   ) {
     PrometheusRegistry.defaultRegistry.clear()

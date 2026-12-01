@@ -43,7 +43,7 @@ import io.kotest.matchers.collections.shouldContain as shouldContainElement
  * is logged at startup, naming the agent's settings.
  */
 class AgentDashboardOptionsTest : StringSpec() {
-  private fun options(args: List<String> = emptyList()) = agentOptions(args, exitOnMissingConfig = false)
+  private fun options(args: List<String> = []) = agentOptions(args, exitOnMissingConfig = false)
 
   init {
     // Off unless asked for, as the proxy's is: an agent embedded in another app must not open a port of its own.

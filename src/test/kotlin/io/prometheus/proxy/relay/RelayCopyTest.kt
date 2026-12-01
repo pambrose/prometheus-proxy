@@ -563,7 +563,7 @@ class RelayCopyTest : StringSpec() {
         RelayCodec.header(relaySnapshot()).toBuilder().apply {
           connectionBuilder.clearEndpoints().addAllEndpoints(List(5_000) { relayEndpoint { spec = "e$it" } })
         }.build()
-      copy.feed(fullStateUpdates(header, emptyList()))
+      copy.feed(fullStateUpdates(header, []))
       copy.snapshot.shouldNotBeNull().connection.endpoints.size shouldBe RelayLimits.LIST
     }
 

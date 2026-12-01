@@ -89,7 +89,7 @@ class ScrapeDispatchTest : StringSpec() {
 
   private fun createSpyProxyForSubmit(
     timeoutSecs: Int = 1,
-    args: List<String> = emptyList(),
+    args: List<String> = [],
   ): Proxy {
     val proxy = spyk(
       Proxy(
@@ -113,7 +113,7 @@ class ScrapeDispatchTest : StringSpec() {
     statusCode: Int = 200,
     contentType: String = "text/plain; charset=utf-8",
     body: String = "metric_value 1.0",
-    args: List<String> = emptyList(),
+    args: List<String> = [],
   ): ScrapeRequestResponse =
     coroutineScope {
       val proxy = createSpyProxyForSubmit(timeoutSecs = 30, args = args)

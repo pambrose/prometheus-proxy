@@ -123,7 +123,7 @@ class PathLinkTest : StringSpec() {
       jobUrl("").shouldBeNull()
       urlFor("https://g.example.com/d?identity={identity}", orders.copy(identity = "")).shouldBeNull()
       urlFor("https://g.example.com/d?identity={identity}", orders.copy(identity = LEGACY_IDENTITY_NAME)).shouldBeNull()
-      urlFor("https://g.example.com/d?agent={agent}", pathView(agentNames = emptyList())).shouldBeNull()
+      urlFor("https://g.example.com/d?agent={agent}", pathView(agentNames = [])).shouldBeNull()
     }
 
     // An agent supplied the labels: anything that isn't a JSON object of plain values gives no label rather than an

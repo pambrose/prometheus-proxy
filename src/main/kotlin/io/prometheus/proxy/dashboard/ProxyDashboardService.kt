@@ -125,7 +125,7 @@ internal class ProxyDashboardService(
       // Topology changes wake the loop; scrape completions do not -- see the class KDoc.
       override val changes: Flow<Any?> = proxy.eventBus.flow.filter { it !is ProxyEvent.ScrapeCompleted }
 
-      override val outsidePages = if (hasScreensPage) [SCREENS_PATH] else emptySet()
+      override val outsidePages: Set<String> = if (hasScreensPage) [SCREENS_PATH] else []
 
       // The screens page holds the dashboard as well as the other screens, so the root leads there while it's served.
       override val home = if (hasScreensPage) SCREENS_PATH else null
@@ -135,12 +135,12 @@ internal class ProxyDashboardService(
       // The base's socket, the proxy's own pages', and with agent screens on, each relayed agent's page's. It reads
       // server, declared below, which works because DashboardServer reads eventPaths only at start(), once built.
       override val eventPaths: List<String>
-        get() = if (agentScreens) [relayPages.eventPath(server.routeBase)] else emptyList()
+        get() = if (agentScreens) [relayPages.eventPath(server.routeBase)] else []
 
       // The screens page's poll of its agent list, which its script sends every few seconds while the page is open, so
       // a page left open doesn't keep its login from going idle. It reads server, as eventPaths does, once built.
       override val quietPaths: Set<String> by lazy {
-        if (agentScreens) [ScreensHtml.agentListPath(server.routeBase)] else emptySet()
+        if (agentScreens) [ScreensHtml.agentListPath(server.routeBase)] else []
       }
 
       // A page of the proxy's own shows nothing until its first message says what; a relayed agent's page shows its
@@ -292,7 +292,7 @@ internal class ProxyDashboardService(
     val routeBase = server.routeBase
     val proxyName by lazy { ProxySnapshot.dashboardName(hostInfo.hostName, proxy.scrapePort) }
     get(SCREENS_PATH) {
-      val agents = if (agentScreens) proxy.relayRegistry.tabs() else emptyList()
+      val agents = if (agentScreens) proxy.relayRegistry.tabs() else []
       val page = ScreensHtml.Page(proxyName, routeBase, screens, server.loginEnabled, agents, agentScreens)
       call.respondHtml { with(ScreensHtml) { renderScreens(page) } }
     }

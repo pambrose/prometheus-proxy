@@ -84,7 +84,7 @@ class AgentRelayTest : StringSpec() {
   // [writesEnded] update streams end, as the proxy answers, after their first update. With [hold], the update stream
   // takes nothing after a full state's end until it completes.
   private class FakeTransport(
-    private val scripted: List<Flow<DashboardRequest>> = emptyList(),
+    private val scripted: List<Flow<DashboardRequest>> = [],
     private val writesEnded: Int = 0,
     private val hold: CompletableDeferred<Unit>? = null,
   ) : RelayTransport {

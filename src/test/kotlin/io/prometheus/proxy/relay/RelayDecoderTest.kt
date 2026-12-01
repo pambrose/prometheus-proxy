@@ -153,7 +153,7 @@ class RelayDecoderTest : StringSpec() {
     "an unknown connection state should show as connecting" {
       val header = RelayCodec.header(relaySnapshot()).toBuilder().apply { connectionBuilder.state = "WAT" }.build()
       val snapshot =
-        RelayDecoder.snapshotOf(RelayDecoder.headerOf(header, cut), emptyList(), emptyList(), emptyList(), 0L)
+        RelayDecoder.snapshotOf(RelayDecoder.headerOf(header, cut), [], [], [], 0L)
       snapshot.connection.state shouldBe ConnectionState.CONNECTING
     }
 

@@ -49,7 +49,7 @@ class AgentScreensScriptTest : StringSpec() {
   // A screens page with agent screens on, and [tab]'s agent connected.
   private val page =
     createHTML().html {
-      renderScreens(ScreensHtml.Page("proxy", "/dashboard", emptyList(), false, [tab], agentScreens = true))
+      renderScreens(ScreensHtml.Page("proxy", "/dashboard", [], false, [tab], agentScreens = true))
     }
 
   init {
@@ -105,7 +105,7 @@ class AgentScreensScriptTest : StringSpec() {
       ScreensHtml.agentList([tab], "/dashboard") shouldContain """"id":"${Screen.AGENT_ID_PREFIX}LaunchA""""
       [Screen.PROXY_ID, Screen.ALL_ID, Screen.idOf("Grafana")].filter {
         it.startsWith(Screen.AGENT_ID_PREFIX)
-      } shouldBe emptyList()
+      } shouldBe []
     }
 
     // The list's agents are added once each, a listed one's dot set by whether its relay is up, and an agent no longer
@@ -129,7 +129,7 @@ class AgentScreensScriptTest : StringSpec() {
       ["refreshAgents", "applyAgents", "addScreen", "relaunch", "rekey"].forEach { name ->
         body(name) shouldNotContain "measureTabs"
       }
-      ["remove()", "removeChild", "replaceChild"].filter { it in js } shouldBe emptyList()
+      ["remove()", "removeChild", "replaceChild"].filter { it in js } shouldBe []
     }
 
     // A restarted agent is a new launch, with a screen id of its own, so it would get a second tab beside its old one,
@@ -180,7 +180,7 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldContain "el.textContent = text;"
       }
       ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment"]
-        .filter { it in js } shouldBe emptyList()
+        .filter { it in js } shouldBe []
       body("newLink").apply {
         this shouldContain "link.appendChild(relayGlyph());"
         this shouldContain "link.appendChild(element('span', 'name', name));"
@@ -216,8 +216,8 @@ class AgentScreensScriptTest : StringSpec() {
       val form = Regex(Regex("""var ALIAS = /(.+)/;""").find(js)?.groupValues?.get(1).orEmpty())
       ["agent-east", "Coffee Shop 1.0", "oven-7f3a", "x"].map { Screen.aliasOf(it) }.filterNot {
         form.matches(it)
-      } shouldBe emptyList()
-      ["", "agent.L1", "a/b", "a+b", "a#b", "A", "a b"].filter { form.matches(it) } shouldBe emptyList()
+      } shouldBe []
+      ["", "agent.L1", "a/b", "a+b", "a#b", "A", "a b"].filter { form.matches(it) } shouldBe []
     }
 
     // An agent's option goes in its picker's group of agents, after the listed screens' options, the group made only
@@ -257,7 +257,7 @@ class AgentScreensScriptTest : StringSpec() {
         "Through the proxy",
         "aria-hidden",
       ]
-        .filterNot { it in js && it in page } shouldBe emptyList()
+        .filterNot { it in js && it in page } shouldBe []
       body("addScreen") shouldContain "var tab = newLink(id, name, 'screen');"
       body("addScreen") shouldContain "var item = newLink(id, name, 'entry');"
     }

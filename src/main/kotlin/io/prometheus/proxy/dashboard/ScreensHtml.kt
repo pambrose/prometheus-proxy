@@ -126,7 +126,7 @@ internal object ScreensHtml {
     val routeBase: String,
     val screens: List<Screen>,
     val loginEnabled: Boolean,
-    val agents: List<AgentRelayRegistry.Tab> = emptyList(),
+    val agents: List<AgentRelayRegistry.Tab> = [],
     val agentScreens: Boolean = false,
   )
 

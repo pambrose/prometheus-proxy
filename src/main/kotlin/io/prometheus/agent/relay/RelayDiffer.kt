@@ -56,7 +56,7 @@ internal class RelayDiffer(
   // encoded again.
   private var sentPaths: Map<String, RelayPath>? = null
   private var sentViews: Map<String, AgentPathView> = emptyMap()
-  private var sentActivity: List<AgentActivityEntry> = emptyList()
+  private var sentActivity: List<AgentActivityEntry> = []
   private var sentChangeCount = 0L
 
   // How many entries of the feed are sent, fewer once a message couldn't hold them all.
@@ -168,7 +168,7 @@ internal class RelayDiffer(
   fun reset() {
     sentPaths = null
     sentViews = emptyMap()
-    sentActivity = emptyList()
+    sentActivity = []
     sentChangeCount = 0L
     feedLimit = Int.MAX_VALUE
   }

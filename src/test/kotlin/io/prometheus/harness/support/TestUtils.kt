@@ -53,7 +53,7 @@ object TestUtils {
     adminEnabled: Boolean = false,
     debugEnabled: Boolean = false,
     metricsEnabled: Boolean = false,
-    args: List<String> = emptyList(),
+    args: List<String> = [],
     proxyPort: Int = PROXY_PORT,
     configArgs: List<String> = CONFIG_ARG,
   ): Proxy {
@@ -89,7 +89,7 @@ object TestUtils {
     scrapeTimeoutSecs: Int = -1,
     chunkContentSizeKbs: Int = -1,
     maxConcurrentClients: Int = -1,
-    args: List<String> = emptyList(),
+    args: List<String> = [],
     configArgs: List<String> = CONFIG_ARG,
     start: Boolean = true,
   ): Agent {

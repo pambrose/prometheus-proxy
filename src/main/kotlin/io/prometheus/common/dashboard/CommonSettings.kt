@@ -60,7 +60,7 @@ internal object CommonSettings {
     options: BaseOptions,
     launchId: String,
     upTime: Duration,
-    leading: List<Setting> = emptyList(),
+    leading: List<Setting> = [],
   ): SettingsGroup =
     SettingsGroup(
       "About",
@@ -78,7 +78,7 @@ internal object CommonSettings {
   fun tls(
     options: BaseOptions,
     transport: String,
-    extra: List<Setting> = emptyList(),
+    extra: List<Setting> = [],
   ): SettingsGroup =
     SettingsGroup(
       "TLS",
@@ -94,7 +94,7 @@ internal object CommonSettings {
   fun admin(
     admin: AdminConfig,
     debugEnabled: Boolean,
-    extra: List<Setting> = emptyList(),
+    extra: List<Setting> = [],
   ): SettingsGroup =
     SettingsGroup(
       "Admin",
@@ -158,7 +158,7 @@ internal object CommonSettings {
   fun dashboard(
     options: BaseOptions,
     values: DashboardValues,
-    extra: List<Setting> = emptyList(),
+    extra: List<Setting> = [],
   ): SettingsGroup =
     with(values) {
       SettingsGroup(

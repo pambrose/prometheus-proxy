@@ -390,7 +390,7 @@ class ProxyServiceImplTest : StringSpec() {
     // authIdentityName, which binds the context and is set only with the filter disabled.
     "registerAgent should record the identity the call authenticated as, without binding the context to it" {
       val (proxy, agentContext) = proxyWithRealAgentContext()
-      val identity = AgentIdentity("east", ByteArray(0), emptyList())
+      val identity = AgentIdentity("east", ByteArray(0), [])
       val request = registerAgentRequest { agentId = agentContext.agentId }
 
       val response = withIdentity(identity) { ProxyServiceImpl(proxy).registerAgent(request) }
@@ -410,7 +410,7 @@ class ProxyServiceImplTest : StringSpec() {
           hostName = "worker-3"
         }
 
-      withIdentity(AgentIdentity("east", ByteArray(0), emptyList())) {
+      withIdentity(AgentIdentity("east", ByteArray(0), [])) {
         ProxyServiceImpl(proxy).registerAgent(request)
       }.valid.shouldBeTrue()
 
@@ -1096,7 +1096,7 @@ class ProxyServiceImplTest : StringSpec() {
         val (proxy, context, registry) = proxyWithRelay(on = on)
         val response = ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId, relay = offers))
         response.dashboardRelay shouldBe granted
-        registry.tabs().map { tab -> tab.launch } shouldBe if (granted) ["launch-1"] else emptyList()
+        registry.tabs().map { tab -> tab.launch } shouldBe if (granted) ["launch-1"] else []
       }
     }
 
@@ -2148,7 +2148,7 @@ class ProxyServiceImplTest : StringSpec() {
         captureLogs<ProxyServiceImpl> {
           service.writeResponsesToProxy(errorFlow) shouldBe EMPTY_INSTANCE
         }.filter { it.level == Level.ERROR }
-      errors shouldBe emptyList()
+      errors shouldBe []
     }
 
     // A starting proxy is not a stopping one: an agent can connect, and its stream fail, before startUp() returns, and
@@ -3573,7 +3573,7 @@ class ProxyServiceImplTest : StringSpec() {
       identityName: String,
       block: suspend () -> T,
     ): T {
-      val identity = AgentIdentity(identityName, ByteArray(0), emptyList())
+      val identity = AgentIdentity(identityName, ByteArray(0), [])
       val context = Context.current().withValue(AgentAuthManager.AGENT_IDENTITY_KEY, identity)
       val previous = context.attach()
       return try {

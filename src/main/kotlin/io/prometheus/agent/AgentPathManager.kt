@@ -138,7 +138,7 @@ internal class AgentPathManager(
       discoveredRejections.clear()
       staleUnregisterFailures.clear()
       reportedConflicts.clear()
-      discoveryConflicts = DiscoveryConflicts(emptyList(), emptyList())
+      discoveryConflicts = DiscoveryConflicts([], [])
       registrationFailures.clear()
       val now = timeSource.markNow()
       paths.replaceAll { _, entry ->
@@ -935,7 +935,7 @@ internal class AgentPathManager(
    * reconcile holds across its calls to the proxy.
    */
   @Volatile
-  var discoveryConflicts = DiscoveryConflicts(emptyList(), emptyList())
+  var discoveryConflicts = DiscoveryConflicts([], [])
     private set
 
   /**

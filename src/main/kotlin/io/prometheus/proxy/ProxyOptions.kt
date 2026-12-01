@@ -147,13 +147,13 @@ class ProxyOptions internal constructor(
   // The Paths table's links into other tools, proxy.dashboard.links, parsed here so a template the dashboard can't use
   // fails startup. A list, so it can only be set in a config file. Declared above the init block that assigns it, or
   // its initializer would run after and empty it again.
-  internal var dashboardLinks: List<PathLink> = emptyList()
+  internal var dashboardLinks: List<PathLink> = []
     private set
 
   // The screens /screens shows beside the dashboard, proxy.dashboard.screens, parsed here so a list the page can't use
   // fails startup, naming the entry. A list, so config-file only, and declared above the init block, as dashboardLinks
   // is.
-  internal var dashboardScreens: List<Screen> = emptyList()
+  internal var dashboardScreens: List<Screen> = []
     private set
 
   // Whether agents' dashboards get a /screens tab each, through their connections: proxy.dashboard.agentScreens, which

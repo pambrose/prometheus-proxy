@@ -2626,7 +2626,7 @@ class AgentGrpcServiceTest : StringSpec() {
             withTimeout(10.seconds) { service.writeResponsesToProxyUntilDisconnected(agent, connectionContext) }
           }.filter { it.level == Level.ERROR }
 
-        errors.map { it.formattedMessage } shouldBe emptyList()
+        errors.map { it.formattedMessage } shouldBe []
         verify(exactly = 1) { agent.countScrapeResult(AgentMetrics.RESULT_NON_GZIPPED) }
         verify(exactly = 2) { agent.countScrapeResult(AgentMetrics.RESULT_DROPPED) }
       }

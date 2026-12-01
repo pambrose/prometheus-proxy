@@ -134,11 +134,11 @@ class ScreensScriptTest : StringSpec() {
       Regex("""\.src\s*=""").findAll(js).count() shouldBe 1
       body("setSrc") shouldContain "frame.src = url;"
       [".append(", ".prepend(", "replaceChild", ".before(", ".after(", "removeChild", ".remove()"]
-        .filter { it in js } shouldBe emptyList()
+        .filter { it in js } shouldBe []
       val outsideAdding = ["addScreen", "newPane", "newLink", "addOption"].fold(js) { rest, name ->
         rest.replace(body(name), "")
       }
-      ["appendChild", "insertBefore"].filter { it in outsideAdding } shouldBe emptyList()
+      ["appendChild", "insertBefore"].filter { it in outsideAdding } shouldBe []
     }
 
     // At 720px and under, Split stacks its panes, where auto-placement put them in the page's order, the proxy's first,
@@ -263,13 +263,13 @@ class ScreensScriptTest : StringSpec() {
       body("render") shouldContain "if (!isThePage) return;"
       // Nor change what it would show, or move focus, so Stay here finds it as the link left it.
       ["select", "fillRight", "setLayout"].filterNot { "if (!isThePage) return;" in body(it) } shouldBe
-        emptyList()
+        []
       // Every one of the page's own: the tabs' Left and Right, the More menu's keys, and the panes' pickers. The
       // theme's listeners are bar.js's, and change nothing a copy shows.
       ["addEventListener('keydown', function", "addEventListener('change', function"].forEach { listener ->
         val handlers = js.split(listener).drop(1).map { it.substringBefore("});") }
         handlers.size shouldBeGreaterThan 0
-        handlers.filterNot { "if (!isThePage) return;" in it } shouldBe emptyList()
+        handlers.filterNot { "if (!isThePage) return;" in it } shouldBe []
       }
     }
 

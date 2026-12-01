@@ -48,7 +48,7 @@ class PathTableHtmlTest : StringSpec() {
     paths: List<PathView> = [path("app_metrics")],
     authEnabled: Boolean = false,
     scrapeNowEnabled: Boolean = false,
-    links: List<PathLink> = emptyList(),
+    links: List<PathLink> = [],
   ) = DashboardFixtures.snapshot(
     paths = paths,
     authEnabled = authEnabled,
@@ -62,7 +62,7 @@ class PathTableHtmlTest : StringSpec() {
     filter: RowFilter = RowFilter.NONE,
     authEnabled: Boolean = false,
     scrapeNowEnabled: Boolean = false,
-    links: List<PathLink> = emptyList(),
+    links: List<PathLink> = [],
   ): String {
     val snapshot = snapshot(paths, authEnabled, scrapeNowEnabled, links)
     return ProxyDashboardHtml.pushFragment(snapshot, null, "/dashboard", DashboardLayout.PATH, 0, filter)
@@ -180,7 +180,7 @@ class PathTableHtmlTest : StringSpec() {
     }
 
     "an empty proxy should say so in the path layout too" {
-      pathPush(paths = emptyList()) shouldContain "No paths registered"
+      pathPush(paths = []) shouldContain "No paths registered"
     }
 
     // ==================== Identities ====================

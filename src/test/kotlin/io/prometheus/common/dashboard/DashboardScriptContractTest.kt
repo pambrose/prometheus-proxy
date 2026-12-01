@@ -143,7 +143,7 @@ class DashboardScriptContractTest : StringSpec() {
     contracts.forEach { (file, snippets) ->
       "$file should spell each Kotlin constant it relies on as Kotlin does" {
         val text = scriptText(file)
-        snippets.filterNot { it in text } shouldBe emptyList()
+        snippets.filterNot { it in text } shouldBe []
       }
     }
   }

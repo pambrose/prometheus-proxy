@@ -75,7 +75,7 @@ class MetricsSourceTest : StringSpec() {
     every { options.maxContentLengthMBytes } returns maxContentLengthMBytes
     every { options.httpClientTimeoutSecs } returns 90
     every { options.chunkContentSizeBytes } returns 32 * 1024
-    every { options.metricsSources } returns emptyList()
+    every { options.metricsSources } returns []
     val grpc = mockk<AgentGrpcService>(relaxed = true)
     coEvery { grpc.registerPathOnProxy(any(), any(), any(), any()) } returns registerPathResponse {
       valid = true
@@ -211,7 +211,7 @@ class MetricsSourceTest : StringSpec() {
         out.write(BODY.toByteArray())
         TEXT_FORMAT
       }
-      names shouldBe emptySet()
+      names shouldBe []
     }
 
     "the path's metric filter should apply to what the source wrote" {
@@ -353,7 +353,7 @@ class MetricsSourceTest : StringSpec() {
         MetricsSource { _, _, out ->
           when (calls.incrementAndGet()) {
             // Ignores the interrupt, as a socket read does
-            1 -> stuckSource(release).write("", emptySet(), out)
+            1 -> stuckSource(release).write("", [], out)
 
             // Ends at the interrupt
             2 -> Thread.sleep(30_000)

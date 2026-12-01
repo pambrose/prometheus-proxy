@@ -88,7 +88,7 @@ class ConfigFileKeysTest : StringSpec() {
       }
 
       else -> {
-        emptyList()
+        []
       }
     }
 
@@ -259,9 +259,9 @@ class ConfigFileKeysTest : StringSpec() {
       undeclaredIn("""agent.pathConfigs = [{ name = a, path = a, url = "http://a", label = "{}" }]""") shouldBe
         ["agent.pathConfigs[0].label"]
       undeclaredIn("proxy.metrics = true") shouldBe ["proxy.metrics"]
-      undeclaredIn("""agent.proxy.endpoints = ["a:1", "b"]""") shouldBe emptyList()
+      undeclaredIn("""agent.proxy.endpoints = ["a:1", "b"]""") shouldBe []
       undeclaredIn("""agent.filters = [{ path = a, metricNameAllow = [], metricNameDeny = ["go_.*"] }]""") shouldBe
-        emptyList()
+        []
     }
 
     // A -D setting is merged into the config as a file's is, so a misnamed key does nothing just the same, and the
@@ -290,7 +290,7 @@ class ConfigFileKeysTest : StringSpec() {
 
       dSettingKeys(source) shouldBe ["agent.chunkContentSizeBytes"]
       undeclaredIn("agent.chunkContentSizeBytes = x") shouldBe ["agent.chunkContentSizeBytes"]
-      undeclaredIn("agent.chunkContentSizeKbs = x") shouldBe emptyList()
+      undeclaredIn("agent.chunkContentSizeKbs = x") shouldBe []
     }
 
     // EmbeddedAgentConfig.setting() takes a key relative to agent and doesn't check it, so a misnamed one does nothing,
@@ -318,13 +318,13 @@ class ConfigFileKeysTest : StringSpec() {
         .mapNotNull { (file, block) ->
           val problems = runCatching { undeclaredInBlock(block) }.getOrElse { ["doesn't parse: ${it.message}"] }
           if (problems.isEmpty()) null else "$file: $problems in\n$block"
-        } shouldBe emptyList()
+        } shouldBe []
     }
 
     "the setting() and docs block checks should find a misnamed key, and the snippet a block includes" {
       settingKeys("""setting("http.clientTimeout", 9)\n.setting(key = "scrapeTimeoutSecs", value = 1)""") shouldBe
         ["http.clientTimeout", "scrapeTimeoutSecs"]
-      settingKeys($$"setting(\"internal.$key\", 1)") shouldBe emptySet()
+      settingKeys($$"setting(\"internal.$key\", 1)") shouldBe []
 
       settingDeclared("http.clientTimeoutSecs") shouldBe true
       settingDeclared("proxy.endpoints") shouldBe true
@@ -339,10 +339,10 @@ class ConfigFileKeysTest : StringSpec() {
         ["agent.filters.metricNameDenied"]
       listEntrySchemas.keys shouldContainAll
         ["proxy.auth", "agent.pathConfigs", "agent.filters", "proxy.dashboard.links", "proxy.dashboard.screens"]
-      undeclaredInBlock("""{ name: Alerts, url: "http://localhost:9090", start: /alerts }""") shouldBe emptyList()
+      undeclaredInBlock("""{ name: Alerts, url: "http://localhost:9090", start: /alerts }""") shouldBe []
       undeclaredInBlock("""{ name: Alerts, url: "http://localhost:9090", start: /alerts, icn: x }""") shouldBe
         ["proxy.dashboard.screens.icn"]
-      undeclaredInBlock("proxyMetricsHost = localhost\nproxy.http.port = 8080") shouldBe emptyList()
+      undeclaredInBlock("proxyMetricsHost = localhost\nproxy.http.port = 8080") shouldBe []
 
       val included = hoconBlocks("```hocon\n--8<-- \"ConfigExamples.txt:proxy-grpc-config\"\n```").single()
       included shouldContain "proxy"

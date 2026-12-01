@@ -90,7 +90,7 @@ class DashboardServerSecondPageTest : StringSpec() {
     val targetFlow = MutableSharedFlow<(String) -> Boolean>()
     override val targetedChanges: Flow<(String) -> Boolean> = targetFlow
 
-    override val outsidePages = emptySet<String>()
+    override val outsidePages: Set<String> = []
 
     override val home: String? = null
 
@@ -284,8 +284,8 @@ class DashboardServerSecondPageTest : StringSpec() {
         path = "dashboard",
         refreshInterval = 1.hours,
         maxSessions = maxSessions,
-        allowedOrigins = emptyList(),
-        allowedHosts = emptyList(),
+        allowedOrigins = [],
+        allowedHosts = [],
         framing = Framing.NONE,
         login = if (login) DashboardLogin("admin", "not used: the spec makes its sessions itself") else null,
         loginHeading = "Second page test",

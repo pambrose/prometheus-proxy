@@ -118,7 +118,7 @@ class RelayFootprintTest : StringSpec() {
       val groups =
         [
           SettingsGroup("Agent", [Setting("name", "a1"), Setting("since", "", relayAt)]),
-          SettingsGroup("", emptyList()),
+          SettingsGroup("", []),
         ]
       RelayFootprint.settings(groups) shouldBe
         GROUP + (STRING + 5) + SETTING + (STRING + 4) + (STRING + 2) + SETTING + (STRING + 5) + GROUP

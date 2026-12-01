@@ -31,7 +31,7 @@ class DocsCodeBlocksTest : StringSpec() {
       val scraping = blocks("hocon").filter { (_, block) -> SCRAPES_OWN_PORT.containsMatchIn(block) }
 
       scraping.shouldNotBeEmpty()
-      scraping.filterNot { (_, block) -> TURNS_PORT_ON.containsMatchIn(block) }.map { it.first } shouldBe emptyList()
+      scraping.filterNot { (_, block) -> TURNS_PORT_ON.containsMatchIn(block) }.map { it.first } shouldBe []
     }
 
     // A diagram's description is the text a screen reader gives for it, and a line break in it is a space, so a name
@@ -43,7 +43,7 @@ class DocsCodeBlocksTest : StringSpec() {
       descriptions.shouldNotBeEmpty()
       descriptions
         .flatMap { (file, description) -> description.lines().filter { BROKEN_WORD.containsMatchIn(it) }.map { file } }
-        .shouldBe(emptyList())
+        .shouldBe([])
     }
   }
 

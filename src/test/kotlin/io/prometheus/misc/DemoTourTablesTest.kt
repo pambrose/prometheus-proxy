@@ -118,7 +118,7 @@ class DemoTourTablesTest : StringSpec() {
           val part = byName[name]?.parts?.getOrNull(number.toInt() - 1)
           val label = link.groupValues[4]
           part != null && anchor == (part.section ?: "what-this-demo-shows") && label.endsWith(", part $number")
-        }.map { "$DEMOS_PAGE: ${it.value}" } shouldBe emptyList()
+        }.map { "$DEMOS_PAGE: ${it.value}" } shouldBe []
     }
 
     // The section is the part's: its heading is the part's name, title-cased, so a part renamed in TOUR_PARTS and both
@@ -157,7 +157,7 @@ class DemoTourTablesTest : StringSpec() {
         .filterNot { (demo, step) ->
           val (number, rest) = step.destructured
           rest == "${demo.parts.getOrNull(number.toInt() - 1)?.name}\""
-        }.map { (demo, step) -> "${demo.name}/bin/screenshots.sh: ${step.value.trim()}" } shouldBe emptyList()
+        }.map { (demo, step) -> "${demo.name}/bin/screenshots.sh: ${step.value.trim()}" } shouldBe []
     }
 
     "each demo's PAGE_URL should be its website page, which make up and make tour link to" {
@@ -191,7 +191,7 @@ class DemoTourTablesTest : StringSpec() {
 
       links
         .filterNot { (demo, anchor) -> anchor in anchors(demo.page.readText()) }
-        .map { (demo, anchor) -> "${demo.name}/demo.sh: #$anchor" } shouldBe emptyList()
+        .map { (demo, anchor) -> "${demo.name}/demo.sh: #$anchor" } shouldBe []
     }
 
     // A demo.sh prints links to other pages of the docs site too, a page that covers a setting in full, or another
@@ -205,7 +205,7 @@ class DemoTourTablesTest : StringSpec() {
           val (path, anchor) = link.destructured
           val page = sitePage(path)
           page != null && (anchor.isEmpty() || anchor in anchors(page.readText()))
-        }.map { (demo, link) -> "${demo.name}/demo.sh: ${link.value}" } shouldBe emptyList()
+        }.map { (demo, link) -> "${demo.name}/demo.sh: ${link.value}" } shouldBe []
     }
   }
 
@@ -220,7 +220,7 @@ class DemoTourTablesTest : StringSpec() {
   // The rows of the page's What This Demo Shows table, or none.
   private fun rows(text: String): List<Row> {
     val start = text.indexOf(TABLE_HEADING)
-    if (start < 0) return emptyList()
+    if (start < 0) return []
     val end = text.indexOf("\n## ", start + 1).takeIf { it >= 0 } ?: text.length
     return ROW
       .findAll(text.substring(start, end))

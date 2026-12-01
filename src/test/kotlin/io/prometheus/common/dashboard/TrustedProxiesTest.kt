@@ -70,7 +70,7 @@ class TrustedProxiesTest : StringSpec() {
 
     "a listed peer with no header, or an empty one, should be the client" {
       trusted(PROXY).apply {
-        clientAddress(PROXY, emptyList()) shouldBe PROXY
+        clientAddress(PROXY, []) shouldBe PROXY
         clientAddress(PROXY, [""]) shouldBe PROXY
       }
     }
@@ -142,7 +142,7 @@ class TrustedProxiesTest : StringSpec() {
 
     "the entries should be kept as listed, for the log and the Settings view" {
       trusted(PROXY, "10.1.0.0/16", "2001:db8::/32").entries shouldBe [PROXY, "10.1.0.0/16", "2001:db8::/32"]
-      TrustedProxies.NONE.entries shouldBe emptyList()
+      TrustedProxies.NONE.entries shouldBe []
     }
 
     "an entry that isn't an IP address or a CIDR range should fail, naming the setting and the entry" {

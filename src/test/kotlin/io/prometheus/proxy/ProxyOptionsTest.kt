@@ -47,12 +47,12 @@ class ProxyOptionsTest : StringSpec() {
     // ==================== Default Values ====================
 
     "default proxyPort should be $PROXY_HTTP_PORT" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.proxyPort shouldBe PROXY_HTTP_PORT
     }
 
     "default proxyAgentPort should be $PROXY_AGENT_PORT" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.proxyAgentPort shouldBe PROXY_AGENT_PORT
     }
 
@@ -92,13 +92,13 @@ class ProxyOptionsTest : StringSpec() {
     }
 
     "sdEnabled should default to false" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.sdEnabled.shouldBeFalse()
     }
 
     // Reflection lets any peer that reaches the agent port list the proxy's API, so it is off unless asked for.
     "reflectionDisabled should default to true" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.reflectionDisabled.shouldBeTrue()
     }
 
@@ -108,27 +108,27 @@ class ProxyOptionsTest : StringSpec() {
     }
 
     "handshakeTimeoutSecs should default to -1" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.handshakeTimeoutSecs shouldBe -1L
     }
 
     "permitKeepAliveWithoutCalls should default to false" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.permitKeepAliveWithoutCalls.shouldBeFalse()
     }
 
     "maxConnectionIdleSecs should default to -1" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.maxConnectionIdleSecs shouldBe -1L
     }
 
     "maxConnectionAgeSecs should default to -1" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.maxConnectionAgeSecs shouldBe -1L
     }
 
     "maxConnectionAgeGraceSecs should default to -1" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.maxConnectionAgeGraceSecs shouldBe -1L
     }
 
@@ -369,24 +369,24 @@ class ProxyOptionsTest : StringSpec() {
     }
 
     "configVals should be populated after construction" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.configVals.proxy.http.port shouldBe PROXY_HTTP_PORT
     }
 
     // ==================== KeepAlive Defaults Tests ====================
 
     "keepAliveTimeSecs should default to -1" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.keepAliveTimeSecs shouldBe -1L
     }
 
     "keepAliveTimeoutSecs should default to -1" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.keepAliveTimeoutSecs shouldBe -1L
     }
 
     "permitKeepAliveTimeSecs should default to -1" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.permitKeepAliveTimeSecs shouldBe -1L
     }
 
@@ -402,7 +402,7 @@ class ProxyOptionsTest : StringSpec() {
     }
 
     "sdPath and sdTargetPrefix should be set when sdEnabled is false" {
-      val options = proxyOptions(emptyList())
+      val options = proxyOptions([])
       options.sdEnabled.shouldBeFalse()
       // Values should still be assigned from config defaults (even when SD disabled)
       // Bug #8 fix ensures these values are logged regardless of sdEnabled state

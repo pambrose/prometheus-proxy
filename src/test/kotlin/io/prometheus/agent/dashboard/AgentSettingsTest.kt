@@ -42,7 +42,7 @@ class AgentSettingsTest : StringSpec() {
 
   private fun agent(
     config: String,
-    extraArgs: List<String> = emptyList(),
+    extraArgs: List<String> = [],
   ): Agent =
     Agent(
       agentOptionsFromConfig(config, extraArgs = extraArgs),
@@ -183,8 +183,8 @@ class AgentSettingsTest : StringSpec() {
       val text = AgentSettings.of(agent(configured, extraArgs = ["-Dagent.agentToken=tok-d-6"])).text()
 
       ["tok-3n7", trustStore.second, "dash-pw-9", "tok-d-6", keyBase64].filter { it in text } shouldBe
-        emptyList()
-      TestCerts.read(TestCerts.CLIENT_KEY).lines().filter { it.length > 20 && it in text } shouldBe emptyList()
+        []
+      TestCerts.read(TestCerts.CLIENT_KEY).lines().filter { it.length > 20 && it in text } shouldBe []
       text shouldContain "Overrides (-D): agent.agentToken"
     }
   }

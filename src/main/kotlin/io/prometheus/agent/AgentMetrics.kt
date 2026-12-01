@@ -98,7 +98,7 @@ internal class AgentMetrics(
    */
   private class PerLaunch(
     val metric: StatefulMetric<*, *>,
-    private val atZero: List<List<String>> = emptyList(),
+    private val atZero: List<List<String>> = [],
     val startsFor: (Agent) -> Boolean = { true },
   ) {
     fun startAtZero(launchId: String) = atZero.forEach { (metric as Counter).labelValues(launchId, *it.toTypedArray()) }

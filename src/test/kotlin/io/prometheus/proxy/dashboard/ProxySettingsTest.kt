@@ -37,7 +37,7 @@ import io.prometheus.common.proxyOptionsFromConfig
 class ProxySettingsTest : StringSpec() {
   private fun proxy(
     config: String,
-    extraArgs: List<String> = emptyList(),
+    extraArgs: List<String> = [],
   ) = Proxy(
     proxyOptionsFromConfig(config, extraArgs = extraArgs),
     inProcessServerName = "proxy-settings-${System.nanoTime()}",
@@ -156,8 +156,8 @@ class ProxySettingsTest : StringSpec() {
       val text = ProxySettings.of(proxy(configured, extraArgs = ["-Dproxy.agentToken=tok-d-5"])).text()
 
       ["tok-shared-1", "tok-team-a-2", "tok-ops-3", "dash-pw-4", "tok-d-5", "rb-tok-5", keyBase64]
-        .filter { it in text } shouldBe emptyList()
-      TestCerts.read(TestCerts.SERVER_KEY).lines().filter { it.length > 20 && it in text } shouldBe emptyList()
+        .filter { it in text } shouldBe []
+      TestCerts.read(TestCerts.SERVER_KEY).lines().filter { it.length > 20 && it in text } shouldBe []
       text.lines() shouldContainAll ["Overrides (-D): proxy.agentToken", "Private key: PEM, set"]
     }
 

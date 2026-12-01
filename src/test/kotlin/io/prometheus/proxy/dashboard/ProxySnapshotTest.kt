@@ -39,11 +39,11 @@ import kotlin.time.Instant
 class ProxySnapshotTest : StringSpec() {
   private fun agentView(
     inactivitySecs: Long,
-    endpoints: List<String> = emptyList(),
+    endpoints: List<String> = [],
     endpointIndex: Int = 0,
   ) = DashboardFixtures.agentView(
       inactivity = inactivitySecs.seconds,
-      paths = emptyList(),
+      paths = [],
       proxyEndpoints = endpoints,
       currentEndpointIndex = endpointIndex,
     )
@@ -112,14 +112,14 @@ class ProxySnapshotTest : StringSpec() {
     // nothing at all -- neither should render a position.
     "an agent without failover configured should report no position" {
       agentView(2, ["proxy-a:50051"]).failoverPosition.shouldBeNull()
-      agentView(2, emptyList()).failoverPosition.shouldBeNull()
+      agentView(2, []).failoverPosition.shouldBeNull()
     }
 
     // An index the agent reports but the list cannot support must degrade rather than throw: this is
     // remote input, and an older or misbehaving agent could send anything.
     "an out-of-range index should report no position rather than throw" {
       agentView(2, ["proxy-a:50051", "proxy-b:50051"], endpointIndex = 7).failoverPosition.shouldBeNull()
-      agentView(2, emptyList(), endpointIndex = 3).failoverPosition.shouldBeNull()
+      agentView(2, [], endpointIndex = 3).failoverPosition.shouldBeNull()
     }
 
     // ==================== Path view ====================
@@ -132,12 +132,12 @@ class ProxySnapshotTest : StringSpec() {
         agentNames = ["team-a-01", "team-a-02"],
       ).servingAgent shouldBe "team-a-01"
       DashboardFixtures.pathView(
-        agentIds = emptyList(),
-        agentNames = emptyList(),
+        agentIds = [],
+        agentNames = [],
         lastScrape = DashboardFixtures.scrapeRecord(agentId = "7", agentName = "departed-07"),
         isDeparted = true,
       ).servingAgent shouldBe "departed-07"
-      DashboardFixtures.pathView(agentIds = emptyList(), agentNames = emptyList()).servingAgent.shouldBeNull()
+      DashboardFixtures.pathView(agentIds = [], agentNames = []).servingAgent.shouldBeNull()
     }
 
     // The two layouts are read against each other: an operator finds a failing path here, then looks
@@ -156,13 +156,13 @@ class ProxySnapshotTest : StringSpec() {
       DashboardFixtures.pathView(history = history).apply {
         historyRuns shouldBe [true to 2, false to 1, true to 1]
       }
-      DashboardFixtures.pathView().historyRuns shouldBe emptyList()
+      DashboardFixtures.pathView().historyRuns shouldBe []
     }
 
     "additional agent count should drive the consolidated marker and never go negative" {
       DashboardFixtures.pathView(agentIds = ["a1", "a2", "a3"]).additionalAgents shouldBe 2
       DashboardFixtures.pathView(agentIds = ["a1"]).additionalAgents shouldBe 0
-      DashboardFixtures.pathView(agentIds = emptyList()).additionalAgents shouldBe 0
+      DashboardFixtures.pathView(agentIds = []).additionalAgents shouldBe 0
     }
 
     // ==================== buildPathViews: join and union ====================
@@ -210,7 +210,7 @@ class ProxySnapshotTest : StringSpec() {
           ),
         ]
 
-      val views = ProxySnapshot.buildPathViews(emptyList(), scrapes.byPath())
+      val views = ProxySnapshot.buildPathViews([], scrapes.byPath())
 
       views.single().apply {
         path shouldBe "orphan_metrics"
@@ -271,7 +271,7 @@ class ProxySnapshotTest : StringSpec() {
           DashboardFixtures.scrapeRecord(path = "orphan_metrics", statusCode = 200),
         ]
 
-      val view = ProxySnapshot.buildPathViews(emptyList(), history.byPath()).single()
+      val view = ProxySnapshot.buildPathViews([], history.byPath()).single()
 
       view.isDeparted.shouldBeTrue()
       view.history shouldBe history
@@ -290,7 +290,7 @@ class ProxySnapshotTest : StringSpec() {
           pathSource = "DISCOVERED",
         )
 
-      val view = ProxySnapshot.buildPathViews(emptyList(), departed("never_scraped" to departure)).single()
+      val view = ProxySnapshot.buildPathViews([], departed("never_scraped" to departure)).single()
 
       view.apply {
         path shouldBe "never_scraped"
@@ -317,7 +317,7 @@ class ProxySnapshotTest : StringSpec() {
         DashboardFixtures.departure(agentName = "last-01", identity = "team-a", targetUrl = "http://last/metrics")
       val snapshot = history.byPath().copy(departures = mapOf("orphan_metrics" to departure))
 
-      val view = ProxySnapshot.buildPathViews(emptyList(), snapshot).single()
+      val view = ProxySnapshot.buildPathViews([], snapshot).single()
 
       view.isDeparted.shouldBeTrue()
       view.servingAgent shouldBe "last-01"
@@ -335,7 +335,7 @@ class ProxySnapshotTest : StringSpec() {
           DashboardFixtures.scrapeRecord(path = "orphan_metrics", agentName = "older-01", identity = "team-c"),
         ]
 
-      val view = ProxySnapshot.buildPathViews(emptyList(), scrapes.byPath()).single()
+      val view = ProxySnapshot.buildPathViews([], scrapes.byPath()).single()
 
       view.servingAgent shouldBe "newest-01"
       view.identity shouldBe "team-b"
@@ -350,7 +350,7 @@ class ProxySnapshotTest : StringSpec() {
           .byPath()
           .copy(departures = mapOf("orphan_metrics" to DashboardFixtures.departure(agentName = "")))
 
-      ProxySnapshot.buildPathViews(emptyList(), snapshot).single().servingAgent shouldBe "scraped-01"
+      ProxySnapshot.buildPathViews([], snapshot).single().servingAgent shouldBe "scraped-01"
     }
 
     // The dashboard reads the path map before the history, so a path can depart in between: it is still live in what
@@ -425,7 +425,7 @@ class ProxySnapshotTest : StringSpec() {
           agents =
             [
               DashboardFixtures.agentView(agentId = "1", paths = [busy]),
-              DashboardFixtures.agentView(agentId = "2", agentName = "idle-01", paths = emptyList()),
+              DashboardFixtures.agentView(agentId = "2", agentName = "idle-01", paths = []),
             ],
           paths = [busy],
         )
@@ -450,7 +450,7 @@ class ProxySnapshotTest : StringSpec() {
         )
       val snapshot =
         DashboardFixtures.snapshot(
-          agents = [DashboardFixtures.agentView(agentId = "1", paths = emptyList())],
+          agents = [DashboardFixtures.agentView(agentId = "1", paths = [])],
           paths = [scraped],
           activity = [line("8", "west", 9), line("8", "Unassigned", 2), line("7", "Unassigned", 1), line("1", "a", 5)],
         )

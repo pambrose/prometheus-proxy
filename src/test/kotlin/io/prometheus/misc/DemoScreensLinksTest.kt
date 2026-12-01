@@ -50,8 +50,8 @@ class DemoScreensLinksTest : StringSpec() {
     val page: String,
     val pageUrl: String,
     val proxyService: String?,
-    val proxyDown: List<ProxyDown> = emptyList(),
-    val agents: List<AgentName> = emptyList(),
+    val proxyDown: List<ProxyDown> = [],
+    val agents: List<AgentName> = [],
   ) {
     // A link in the README or docs page, which give the page's address at the default port.
     val docsLink = Regex(Regex.escape(pageUrl) + LINK_TAIL)

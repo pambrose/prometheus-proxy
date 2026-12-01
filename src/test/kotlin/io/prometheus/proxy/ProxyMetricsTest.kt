@@ -159,7 +159,7 @@ class ProxyMetricsTest : StringSpec() {
       metrics.observeLatency("retired", "agent_disconnected", 0.2)
       metrics.observeResponseBytes("retired", "plain", 1_000.0)
 
-      seriesPaths(metrics) shouldBe emptySet()
+      seriesPaths(metrics) shouldBe []
     }
 
     "a path registered again after removal should record its series again" {

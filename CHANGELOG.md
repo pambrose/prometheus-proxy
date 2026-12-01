@@ -17,10 +17,10 @@ All notable changes to this project are documented in this file.
 
 ### Internal
 
-- Main and test code use collection literals (`[…]`) in place of `listOf(…)` and `setOf(…)` wherever the result
-  keeps its type, with a `Set<…>` type on each untyped set declaration so it stays a set. `listOf` and `setOf` remain
-  on the right of `+` or `-`, as an argument to an overload taking a `List` or an `Array`, with explicit type
-  arguments, and where nothing types a set
+- Main and test code use collection literals (`[…]`, `[]`) in place of `listOf(…)`, `setOf(…)`, `emptyList()`, and
+  `emptySet()` wherever the result keeps its type, with a `List<…>` or `Set<…>` type on each untyped declaration
+  that needs one. The calls remain on the right of `+` or `-`, as an argument to an overload taking a `List` or an
+  `Array`, with explicit type arguments outside a declaration, and where nothing types a set
 
 ## [4.8.0] - 2026-11-30
 

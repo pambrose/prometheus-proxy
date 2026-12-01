@@ -355,7 +355,7 @@ class ProxyTest : StringSpec() {
 
       registrationWarnings.single() shouldContain "__scheme__"
       registrationWarnings.single() shouldContain "hostName"
-      buildWarnings shouldBe emptyList()
+      buildWarnings shouldBe []
     }
 
     // November #15: service discovery re-parsed every path's labels on every request, and logged each value that isn't
@@ -408,7 +408,7 @@ class ProxyTest : StringSpec() {
 
       captureLogs<ProxyPathManager>(Level.WARN) {
         proxy.pathManager.addPath("metrics", """{"env":"prod","job":"team-a"}""", agentContext)
-      } shouldBe emptyList()
+      } shouldBe []
     }
 
     // Bug #10: __metrics_path__ must include a leading slash per Prometheus SD convention
@@ -955,7 +955,7 @@ class ProxyTest : StringSpec() {
           assertSoftly {
             startFailure.causes().any { it is BindException }.shouldBeTrue()
             // The HTTP service that failed to start is FAILED, which can't be stopped, and isn't.
-            rollbackFailures shouldBe emptyList()
+            rollbackFailures shouldBe []
             contextValid.shouldBeFalse()
             tracingClosed.shouldBeTrue()
             reporterRunning.shouldBeFalse()

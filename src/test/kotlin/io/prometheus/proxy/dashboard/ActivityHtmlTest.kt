@@ -76,7 +76,7 @@ class ActivityHtmlTest : StringSpec() {
       val html =
         activityPush(
           [
-            activityEntry(ActivityKind.AGENT_CONNECTED, paths = emptyList(), detail = "From 10.0.1.14:5555"),
+            activityEntry(ActivityKind.AGENT_CONNECTED, paths = [], detail = "From 10.0.1.14:5555"),
             activityEntry(ActivityKind.PATH_REGISTERED, agentName = "agent-west", paths = ["orders_metrics"]),
           ],
         )
@@ -111,7 +111,7 @@ class ActivityHtmlTest : StringSpec() {
     }
 
     "a line with no agent should show a dash for it" {
-      val badToken = activityEntry(ActivityKind.BAD_TOKEN, agentName = "", paths = emptyList())
+      val badToken = activityEntry(ActivityKind.BAD_TOKEN, agentName = "", paths = [])
 
       firstRow(activityPush([badToken]))[2] shouldBe DashboardPage.DASH
     }
@@ -150,7 +150,7 @@ class ActivityHtmlTest : StringSpec() {
         [
           activityEntry(ActivityKind.PATH_REJECTED, paths = ["team_b_metrics"], detail = "not authorized"),
           activityEntry(paths = ["orders_metrics"]),
-          activityEntry(ActivityKind.AGENT_CONNECTED, paths = emptyList()),
+          activityEntry(ActivityKind.AGENT_CONNECTED, paths = []),
         ]
 
       activityPush(lines, RowFilter.of("team_b", problemsOnly = false)).apply {
@@ -171,7 +171,7 @@ class ActivityHtmlTest : StringSpec() {
       val lines =
         [
           activityEntry(paths = ["team_b_metrics"]),
-          activityEntry(ActivityKind.AGENT_DISCONNECTED, agentName = "Unassigned", paths = emptyList()),
+          activityEntry(ActivityKind.AGENT_DISCONNECTED, agentName = "Unassigned", paths = []),
         ]
 
       activityPush(lines, RowFilter.of("/team_b_metrics", problemsOnly = false)) shouldContain "Showing 1 of 2 events"
@@ -182,7 +182,7 @@ class ActivityHtmlTest : StringSpec() {
     }
 
     "an empty feed, a feed with no problems, and a filter with no match should each say so" {
-      activityPush(emptyList()) shouldContain "No activity yet"
+      activityPush([]) shouldContain "No activity yet"
       activityPush(filter = RowFilter.of(null, problemsOnly = true)) shouldContain
         "No problems: nothing refused, rejected, or evicted"
       activityPush(filter = RowFilter.of("nothing-like-this", problemsOnly = false)) shouldContain

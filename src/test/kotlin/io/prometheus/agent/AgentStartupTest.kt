@@ -144,7 +144,7 @@ class AgentStartupTest : StringSpec() {
         assertSoftly {
           failure.causes().any { it is BindException }.shouldBeTrue()
           // Releasing a dashboard that failed to start adds nothing: a FAILED service can't be stopped, and isn't.
-          releaseFailures shouldBe emptyList()
+          releaseFailures shouldBe []
           state shouldBe Service.State.FAILED
           agent.servletService.isRunning.shouldBeFalse()
           agent.metricsService.isRunning.shouldBeFalse()

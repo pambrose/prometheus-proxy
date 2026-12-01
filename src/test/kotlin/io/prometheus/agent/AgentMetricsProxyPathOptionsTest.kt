@@ -91,13 +91,13 @@ class AgentMetricsProxyPathOptionsTest : StringSpec() {
 
       warnings("""agent.metrics.proxyPathLabels = "{\"job\": \"agent\"}"""") shouldBe
         ["agent.metrics.proxyPathLabels is set without agent.metrics.proxyPath, so it does nothing"]
-      warnings("""agent.metrics.proxyPathLabels = "{ }"""") shouldBe emptyList()
+      warnings("""agent.metrics.proxyPathLabels = "{ }"""") shouldBe []
       warnings(
         """
         agent.metrics.proxyPath = with_labels
         agent.metrics.proxyPathLabels = "{\"job\": \"agent\"}"
         """.trimIndent(),
-      ) shouldBe emptyList()
+      ) shouldBe []
     }
   }
 }

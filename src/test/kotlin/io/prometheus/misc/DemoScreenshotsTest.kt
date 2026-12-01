@@ -120,9 +120,9 @@ class DemoScreenshotsTest : StringSpec() {
   private fun screenshots(
     demos: List<String>,
     barrier: Boolean = false,
-    failUp: Set<String> = emptySet(),
-    failShots: Set<String> = emptySet(),
-    missing: Set<String> = emptySet(),
+    failUp: Set<String> = [],
+    failShots: Set<String> = [],
+    missing: Set<String> = [],
   ): Run {
     val root = createTempDirectory("screenshots-all").toFile()
     try {
@@ -151,7 +151,7 @@ class DemoScreenshotsTest : StringSpec() {
           }.start()
       val output = process.inputStream.bufferedReader().use { it.readText() }
       process.waitFor(TIMEOUT_SECS, TimeUnit.SECONDS).shouldBeTrue()
-      val recorded = if (calls.isFile) calls.readLines() else emptyList()
+      val recorded = if (calls.isFile) calls.readLines() else []
       val logs =
         File(root, "build/screenshots")
           .listFiles()

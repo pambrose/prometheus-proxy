@@ -143,7 +143,7 @@ class AgentRelayHarnessTest : StringSpec() {
   // target's path, connected in-process; all stopped after.
   private suspend fun withRelay(
     agentScreens: Boolean = true,
-    agentArgs: List<String> = emptyList(),
+    agentArgs: List<String> = [],
     block: suspend (Proxy, Agent, HttpClient) -> Unit,
   ) {
     PrometheusRegistry.defaultRegistry.clear()

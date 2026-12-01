@@ -97,7 +97,7 @@ internal class TrustedProxies private constructor(
 
   companion object {
     /** No proxy listed, the default: every client is its TCP peer. */
-    val NONE = TrustedProxies(emptyList(), emptyList())
+    val NONE = TrustedProxies([], [])
 
     private const val MAX_PREFIX_DIGITS = 3
     private const val BYTE_MASK = 0xFF

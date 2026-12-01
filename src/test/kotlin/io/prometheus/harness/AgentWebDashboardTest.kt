@@ -86,7 +86,7 @@ class AgentWebDashboardTest : StringSpec() {
   private fun dashboardAgent(
     grpcPort: Int,
     dashboardPort: Int,
-    extraArgs: List<String> = emptyList(),
+    extraArgs: List<String> = [],
   ): Agent =
     startAgent(
       configArgs = ["--config", CONFIG_FILE],

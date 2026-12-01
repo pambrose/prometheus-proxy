@@ -204,7 +204,7 @@ class DemoScenariosTest : StringSpec() {
           }.start()
       val output = process.inputStream.bufferedReader().use { it.readText() }
       process.waitFor(TIMEOUT_SECS, TimeUnit.SECONDS).shouldBeTrue()
-      val calls = if (log.exists()) log.readLines() else emptyList()
+      val calls = if (log.exists()) log.readLines() else []
       return Run(process.exitValue(), output, calls)
     } finally {
       dir.deleteRecursively()

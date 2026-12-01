@@ -158,8 +158,8 @@ class InProcessZipkinTest : StringSpec() {
   // checking that each started and then stopped cleanly.
   private suspend fun scrapeRoundTrip(
     httpPort: Int,
-    proxyArgs: List<String> = emptyList(),
-    agentArgs: List<String> = emptyList(),
+    proxyArgs: List<String> = [],
+    agentArgs: List<String> = [],
     idleBeforeStop: Duration = Duration.ZERO,
   ) {
     PrometheusRegistry.defaultRegistry.clear()

@@ -105,9 +105,9 @@ class DashboardResponsesTest : StringSpec() {
       }
     }
 
-    override val eventPaths = emptyList<String>()
+    override val eventPaths: List<String> = []
 
-    override val quietPaths = emptySet<String>()
+    override val quietPaths: Set<String> = []
 
     override val targetedChanges: Flow<(String) -> Boolean> = emptyFlow()
 
@@ -188,7 +188,7 @@ class DashboardResponsesTest : StringSpec() {
   private suspend fun withServer(
     port: Int,
     login: Boolean = false,
-    allowedHosts: List<String> = emptyList(),
+    allowedHosts: List<String> = [],
     framing: Framing = Framing.NONE,
     path: String = "dashboard",
     block: suspend Fixture.() -> Unit,
@@ -201,7 +201,7 @@ class DashboardResponsesTest : StringSpec() {
         path = path,
         refreshInterval = 1.hours,
         maxSessions = 10,
-        allowedOrigins = emptyList(),
+        allowedOrigins = [],
         allowedHosts = allowedHosts,
         framing = framing,
         login = if (login) DashboardLogin(USERNAME, PASSWORD) else null,

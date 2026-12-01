@@ -116,8 +116,8 @@ class CliReferenceTest : StringSpec() {
         val rows = cliRows.filter { it.role == role.name && it.options.isNotEmpty() }
         val parameters = role.parameters.map(::optionNames)
 
-        rows.filter { role.parameterFor(it.options) == null }.map { it.toString() } shouldBe emptyList()
-        parameters.filterNot { names -> rows.any { it.options == names } } shouldBe emptyList()
+        rows.filter { role.parameterFor(it.options) == null }.map { it.toString() } shouldBe []
+        parameters.filterNot { names -> rows.any { it.options == names } } shouldBe []
       }
     }
 
@@ -126,16 +126,16 @@ class CliReferenceTest : StringSpec() {
       roles.forEach { role ->
         val variables = cliRows.filter { it.role == role.name }.mapNotNull { it.variable }
 
-        variables.filterNot { it in role.variables }.map { "${role.name}: $it" } shouldBe emptyList()
-        role.variables.filterNot { it in variables }.map { "${role.name}: $it" } shouldBe emptyList()
+        variables.filterNot { it in role.variables }.map { "${role.name}: $it" } shouldBe []
+        role.variables.filterNot { it in variables }.map { "${role.name}: $it" } shouldBe []
       }
 
-      EnvVars.entries.map { it.name }.filterNot { name -> roles.any { name in it.variables } } shouldBe emptyList()
+      EnvVars.entries.map { it.name }.filterNot { name -> roles.any { name in it.variables } } shouldBe []
     }
 
     // The configuration pages link to a row by its key (../cli-reference.md#agent.scrapeTimeoutSecs).
     "each CLI Reference row's anchor should be its key" {
-      cliRows.filter { it.anchor != it.key }.map { "$it: #${it.anchor} for ${it.key}" } shouldBe emptyList()
+      cliRows.filter { it.anchor != it.key }.map { "$it: #${it.anchor} for ${it.key}" } shouldBe []
     }
 
     // The row pairs its option with its key: given on the command line, the option sets what -D sets for the key. A
@@ -158,7 +158,7 @@ class CliReferenceTest : StringSpec() {
           val given = outcome(role, viaOption)
           val set = outcome(role, viaKey)
           "$row (${row.key}): ${viaOption.toList()} gives\n$given\nbut ${viaKey.toList()}\n$set".takeIf { given != set }
-        } shouldBe emptyList()
+        } shouldBe []
     }
 
     // A variable can't be set in-process (EnvVars reads System.getenv), so its pairing is read from the options'
@@ -175,7 +175,7 @@ class CliReferenceTest : StringSpec() {
         val partner =
           role.parameterFor(row.options)?.name ?: requireNotNull(row.key).substringAfterLast('.')
         role.sources.any { source -> callsReading(source, variable).any { word(partner).containsMatchIn(it) } }
-      }.map { it.toString() } shouldBe emptyList()
+      }.map { it.toString() } shouldBe []
     }
 
     // The CLI Reference is the one place a pairing is stated; a configuration page's row repeats it.
@@ -205,7 +205,7 @@ class CliReferenceTest : StringSpec() {
               null
             }
           }
-        } shouldBe emptyList()
+        } shouldBe []
     }
 
     // A row for a key the CLI Reference gives an option or a variable must say so, as the linked rows do.
@@ -222,7 +222,7 @@ class CliReferenceTest : StringSpec() {
         .filter { (_, key) ->
           val row = cliRowsByKey["${key.substringBefore('.')}:$key"]
           row != null && (row.options.isNotEmpty() || row.variable != null)
-        }.map { it.first } shouldBe emptyList()
+        }.map { it.first } shouldBe []
     }
 
     // A link to a row, or to a section, that has gone lands at the page's top; the site's build doesn't check them.
@@ -239,7 +239,7 @@ class CliReferenceTest : StringSpec() {
       links.size shouldBeGreaterThan 50
       anchors shouldContain "proxy-grpc-options"
 
-      links.filterNot { (_, anchor) -> anchor in anchors }.map { it.first } shouldBe emptyList()
+      links.filterNot { (_, anchor) -> anchor in anchors }.map { it.first } shouldBe []
     }
 
     "the checks should find an option on the wrong row, and the call that reads a variable" {
@@ -379,7 +379,7 @@ class CliReferenceTest : StringSpec() {
     private fun optionNames(field: Field): Set<String> =
       field.getAnnotation(Parameter::class.java)?.names?.toSet()
         ?: field.getAnnotation(DynamicParameter::class.java)?.names?.toSet()
-        ?: emptySet()
+        ?: []
 
     private fun word(name: String) = Regex("""\b${Regex.escape(name)}\b""")
 

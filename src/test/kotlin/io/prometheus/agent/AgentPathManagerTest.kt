@@ -513,7 +513,7 @@ class AgentPathManagerTest : StringSpec() {
       coEvery { grpc.unregisterPathOnProxy("a_metrics") } throws
         RequestFailureException("unregisterPathOnProxy() - Unable to remove path /a_metrics - path not found")
 
-      manager.reconcileDiscoveredPaths(emptyList())
+      manager.reconcileDiscoveredPaths([])
 
       manager["a_metrics"].shouldBeNull()
     }
@@ -790,7 +790,7 @@ class AgentPathManagerTest : StringSpec() {
       val (manager, grpc) = managerRejectingDiscovered(PathRejectionCause.NOT_AUTHORIZED)
 
       manager.reconcileDiscoveredPaths(dMetrics)
-      manager.reconcileDiscoveredPaths(emptyList())
+      manager.reconcileDiscoveredPaths([])
       manager.reconcileDiscoveredPaths(dMetrics)
       coVerify(exactly = 2) { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) }
 
@@ -814,7 +814,7 @@ class AgentPathManagerTest : StringSpec() {
         unregisterPathResponse { valid = true }
       }
 
-      manager.reconcileDiscoveredPaths(emptyList())
+      manager.reconcileDiscoveredPaths([])
 
       coVerify(exactly = 3) { grpc.unregisterPathOnProxy(any()) }
       paths.count { manager[it] != null } shouldBe 1
@@ -842,7 +842,7 @@ class AgentPathManagerTest : StringSpec() {
 
       manager.registerPath("static_path", "http://static/m")
       manager.reconcileDiscoveredPaths([DiscoveredPath("d", "disc_path", "http://d/m", "{}")])
-      manager.reconcileDiscoveredPaths(emptyList())
+      manager.reconcileDiscoveredPaths([])
 
       manager["disc_path"].shouldBeNull()
       manager["static_path"].shouldNotBeNull().source shouldBe PathSource.STATIC
@@ -1556,7 +1556,7 @@ class AgentPathManagerTest : StringSpec() {
       manager.reconcileDiscoveredPaths([DiscoveredPath("a", "a_metrics", "http://a/m", "{}")])
       coEvery { agent.grpcService.unregisterPathOnProxy(any()) } throws OutOfMemoryError("test")
 
-      shouldThrow<OutOfMemoryError> { manager.reconcileDiscoveredPaths(emptyList()) }
+      shouldThrow<OutOfMemoryError> { manager.reconcileDiscoveredPaths([]) }
     }
 
     "a JVM Error reclaiming a taken-over path should propagate" {
@@ -1751,7 +1751,7 @@ class AgentPathManagerTest : StringSpec() {
 
       val events =
         captureLogs<AgentPathManager>(Level.DEBUG) {
-          repeat(3) { manager.reconcileDiscoveredPaths(emptyList()) }
+          repeat(3) { manager.reconcileDiscoveredPaths([]) }
         }.filter { "d_metrics" in it.formattedMessage }
 
       // A change of status code is still a change.
@@ -1773,9 +1773,9 @@ class AgentPathManagerTest : StringSpec() {
 
       val warnings =
         captureLogs<AgentPathManager>(Level.WARN) {
-          manager.reconcileDiscoveredPaths(emptyList())
+          manager.reconcileDiscoveredPaths([])
           manager.reconcileDiscoveredPaths(dMetrics)
-          manager.reconcileDiscoveredPaths(emptyList())
+          manager.reconcileDiscoveredPaths([])
         }.filter { "d_metrics" in it.formattedMessage }
 
       warnings shouldHaveSize 2
@@ -2650,7 +2650,7 @@ class AgentPathManagerTest : StringSpec() {
     // are the other paths the proxy refuses at that reconnect, for a cause that can.
     suspend fun reconnectedWithMetricsTakenOver(
       vararg paths: String,
-      rejected: List<String> = emptyList(),
+      rejected: List<String> = [],
       agentHocon: String = "",
     ): Pair<AgentPathManager, AgentGrpcService> {
       val (agent, grpc) = agentWithStaticPaths("metrics", *paths, agentHocon = agentHocon)

@@ -61,7 +61,7 @@ class DocsExamplesTest : StringSpec() {
       exampleConfigs
         .flatMap { file ->
           labelsOf(file).mapNotNull { (name, labels) -> labelsProblem(labels)?.let { "${file.name} '$name': $it" } }
-        }.distinct() shouldBe emptyList()
+        }.distinct() shouldBe []
     }
 
     // The Quick Start's JAR and Homebrew tabs offer examples/agent.conf as a download in place of their agent config,
@@ -91,7 +91,7 @@ class DocsExamplesTest : StringSpec() {
 
       dockerRunCommands
         .filter { (_, command) -> command.hasFlag("--rm") && command.hasFlag("--restart") }
-        .map { (path, command) -> "$path: $command" } shouldBe emptyList()
+        .map { (path, command) -> "$path: $command" } shouldBe []
     }
 
     // These stacks run on one machine, to try the proxy or a demo, and a port Docker publishes on every interface gets
@@ -103,7 +103,7 @@ class DocsExamplesTest : StringSpec() {
 
       composePorts
         .filterNot { (_, entry) -> entry.startsWith(LOOPBACK) }
-        .map { (path, entry) -> "$path: $entry" } shouldBe emptyList()
+        .map { (path, entry) -> "$path: $entry" } shouldBe []
     }
 
     // A docs example may publish the scrape port, for a Prometheus on another host, or the agents' port, for an agent
@@ -115,7 +115,7 @@ class DocsExamplesTest : StringSpec() {
 
       published
         .filter { (_, entry) -> entry.containerPort() in HOST_ONLY_PORTS && !entry.startsWith(LOOPBACK) }
-        .map { (path, entry) -> "$path: $entry" } shouldBe emptyList()
+        .map { (path, entry) -> "$path: $entry" } shouldBe []
     }
 
     // The scripts run a proxy and an agent on this machine to try them, as the compose stacks do, with no token or
@@ -127,7 +127,7 @@ class DocsExamplesTest : StringSpec() {
 
       published
         .filterNot { (_, entry) -> entry.startsWith(LOOPBACK) }
-        .map { (path, entry) -> "$path: $entry" } shouldBe emptyList()
+        .map { (path, entry) -> "$path: $entry" } shouldBe []
     }
   }
 

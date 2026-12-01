@@ -73,7 +73,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
     id: String = "1",
     name: String = "team-a-01",
     paths: List<PathView> = [path("app_metrics")],
-    endpoints: List<String> = emptyList(),
+    endpoints: List<String> = [],
     endpointIndex: Int = 0,
     launchId: String = "launch-abc",
     relayed: Boolean = false,
@@ -205,7 +205,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
     // The case the whole dashboard exists for: an operator is watching an agent when it drops. A stale or
     // blank pane would read as a frozen dashboard, which is worse than an explicit message.
     "a selected agent that disconnected should render an explicit gone state" {
-      val html = ProxyDashboardHtml.detailFragment(snapshot(agents = emptyList()), selectedId = "1")
+      val html = ProxyDashboardHtml.detailFragment(snapshot(agents = []), selectedId = "1")
 
       html shouldContain "no longer connected"
       html shouldContain "gone"
@@ -223,15 +223,15 @@ class ProxyDashboardHtmlTest : StringSpec() {
           agentId = "4711",
         )
 
-      gonePane(snapshot(agents = emptyList(), paths = [scraped])).apply {
+      gonePane(snapshot(agents = [], paths = [scraped])).apply {
         this shouldContain ">east is no longer connected<"
         this shouldNotContain "4711"
       }
-      gonePane(DashboardFixtures.snapshot(agents = emptyList(), activity = [left])).apply {
+      gonePane(DashboardFixtures.snapshot(agents = [], activity = [left])).apply {
         this shouldContain ">${ProxyDashboardHtml.agentLabel("Unassigned")} is no longer connected<"
         this shouldNotContain "Unassigned"
       }
-      gonePane(snapshot(agents = emptyList())).apply {
+      gonePane(snapshot(agents = [])).apply {
         this shouldContain ">The selected agent is no longer connected<"
         this shouldNotContain "4711"
       }
@@ -264,7 +264,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
     }
 
     "an empty proxy should say so rather than render an empty list" {
-      ProxyDashboardHtml.pushFragment(snapshot(agents = emptyList()), null, "/dashboard") shouldContain
+      ProxyDashboardHtml.pushFragment(snapshot(agents = []), null, "/dashboard") shouldContain
         "No agents connected"
     }
 
@@ -425,7 +425,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
     // health.pathCount counts registrations, so departed paths are deliberately absent from it. Left
     // unexplained that reads as the bar contradicting the table under it -- "0 paths" above three rows.
     "the status bar should name departed paths so its count stops contradicting the table" {
-      val snap = DashboardFixtures.snapshot(agents = emptyList(), paths = [departedPathView()])
+      val snap = DashboardFixtures.snapshot(agents = [], paths = [departedPathView()])
 
       ProxyDashboardHtml.pushFragment(snap, null, "/dashboard", DashboardLayout.PATH) shouldContain "1 departed"
     }
@@ -505,7 +505,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
 
     // The duplicate-agent scene waits for agent-east's row to say its copy has taken every path.
     "an agent row with no paths should count 0" {
-      val html = ProxyDashboardHtml.pushFragment(snapshot(agents = [agent(paths = emptyList())]), null, "/dashboard")
+      val html = ProxyDashboardHtml.pushFragment(snapshot(agents = [agent(paths = [])]), null, "/dashboard")
 
       rowTag(html, "1") shouldContain """${ProxyDashboardHtml.PATH_COUNT_ATTR}="0""""
     }

@@ -68,7 +68,7 @@ class TestPortsTest : StringSpec() {
           }
         }
 
-      collisions shouldBe emptyList()
+      collisions shouldBe []
     }
 
     // A run of every spec puts the harness specs in one JVM and the rest in another, at the same time (unitTest and
@@ -84,7 +84,7 @@ class TestPortsTest : StringSpec() {
           .map { it.invariantSeparatorsPath }
           .toList()
 
-      outside shouldBe emptyList()
+      outside shouldBe []
     }
 
     // The subprojects' tests can't use the root project's test sources, so each spells out the ports it binds, which
@@ -108,7 +108,7 @@ class TestPortsTest : StringSpec() {
           }
         }
 
-      problems shouldBe emptyList()
+      problems shouldBe []
     }
   }
 

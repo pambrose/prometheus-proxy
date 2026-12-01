@@ -32,8 +32,8 @@ import io.prometheus.common.captureLogs
 
 class MetricFilterTest : StringSpec() {
   private fun filter(
-    allow: List<String> = emptyList(),
-    deny: List<String> = emptyList(),
+    allow: List<String> = [],
+    deny: List<String> = [],
   ) = MetricFilter.createOrNull(allow, deny, "test_path").shouldNotBeNull()
 
   init {
@@ -42,7 +42,7 @@ class MetricFilterTest : StringSpec() {
     "a filter that lets a scrape through unfiltered should say why once per cause" {
       val reasons = mutableListOf<String>()
       val filter =
-        MetricFilter.createOrNull(emptyList(), ["go_.*"], "test_path") { reasons += it }.shouldNotBeNull()
+        MetricFilter.createOrNull([], ["go_.*"], "test_path") { reasons += it }.shouldNotBeNull()
       repeat(2) { filter.filterBytes("up 1\n".encodeToByteArray(), "application/vnd.google.protobuf") }
       repeat(2) { filter.filterBytes(byteArrayOf(0xC3.toByte(), 0x28), "text/plain") }
 
@@ -91,7 +91,7 @@ class MetricFilterTest : StringSpec() {
     "a preview the filter lets through unfiltered should leave no trace" {
       val reasons = mutableListOf<String>()
       val filter =
-        MetricFilter.createOrNull(emptyList(), ["go_.*"], "test_path") { reasons += it }.shouldNotBeNull()
+        MetricFilter.createOrNull([], ["go_.*"], "test_path") { reasons += it }.shouldNotBeNull()
 
       val previewLogs =
         captureLogs("io.prometheus.agent.filter") {
@@ -184,16 +184,16 @@ class MetricFilterTest : StringSpec() {
     }
 
     "createOrNull should return null when both lists are empty" {
-      MetricFilter.createOrNull(emptyList(), emptyList(), "test_path").shouldBeNull()
+      MetricFilter.createOrNull([], [], "test_path").shouldBeNull()
     }
 
     "createOrNull should return a filter when only deny is populated" {
-      MetricFilter.createOrNull(emptyList(), ["go_.*"], "test_path").shouldNotBeNull()
+      MetricFilter.createOrNull([], ["go_.*"], "test_path").shouldNotBeNull()
     }
 
     "createOrNull should reject an invalid regex naming the path and pattern" {
       val e = shouldThrow<IllegalArgumentException> {
-        MetricFilter.createOrNull(emptyList(), ["go_(("], "test_path")
+        MetricFilter.createOrNull([], ["go_(("], "test_path")
       }
       e.message.shouldNotBeNull() shouldContain "go_(("
       e.message.shouldNotBeNull() shouldContain "test_path"

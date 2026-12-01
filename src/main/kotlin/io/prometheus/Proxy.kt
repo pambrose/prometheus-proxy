@@ -797,9 +797,9 @@ class Proxy(
       reserveJobAndInstance: Boolean,
     ): PathLabels {
       if (labels.isBlank())
-        return PathLabels(NO_LABELS, NO_LABELS, emptyList(), null, 0)
+        return PathLabels(NO_LABELS, NO_LABELS, [], null, 0)
       val parsed = runCatching { labels.toJsonElement() }.getOrNull()
-      val all = parsed as? JsonObject ?: return PathLabels(NO_LABELS, NO_LABELS, emptyList(), labelsProblem(parsed), 0)
+      val all = parsed as? JsonObject ?: return PathLabels(NO_LABELS, NO_LABELS, [], labelsProblem(parsed), 0)
       val kept = if (all.values.all { it.isLabelValue() }) all else JsonObject(all.filterValues { it.isLabelValue() })
       val served =
         kept.filter { (key, value) ->

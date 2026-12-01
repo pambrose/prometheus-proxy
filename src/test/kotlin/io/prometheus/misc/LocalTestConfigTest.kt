@@ -43,7 +43,7 @@ class LocalTestConfigTest : StringSpec() {
             .withIndex()
             .filter { (_, line) -> REMOTE_HOST in line }
             .map { (index, _) -> "${source.invariantSeparatorsPath}:${index + 1}" }
-        } shouldBe emptyList()
+        } shouldBe []
     }
   }
 

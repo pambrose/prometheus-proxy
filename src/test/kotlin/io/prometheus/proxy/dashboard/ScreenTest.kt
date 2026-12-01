@@ -74,7 +74,7 @@ class ScreenTest : StringSpec() {
     }
 
     "no screens should parse to an empty list" {
-      Screen.parseAll(emptyList()) shouldBe emptyList()
+      Screen.parseAll([]) shouldBe []
     }
 
     // ==================== Names and ids ====================

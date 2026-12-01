@@ -102,7 +102,7 @@ class RowFilterTest : StringSpec() {
           scrapes = mapOf("scraped_metrics" to [scrapeRecord(path = "scraped_metrics", identity = "team-a")]),
           departures = mapOf("never_scraped" to departure(identity = "team-a")),
         )
-      val gone = ProxySnapshot.buildPathViews(emptyList(), departed)
+      val gone = ProxySnapshot.buildPathViews([], departed)
 
       gone.map { it.path } shouldBe ["never_scraped", "scraped_metrics"]
       gone.all { RowFilter.of("TEAM-A", problemsOnly = true).matches(it) }.shouldBeTrue()

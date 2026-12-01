@@ -86,14 +86,14 @@ class DocsTabLabelsTest : StringSpec() {
             "$tab: use \"$label\" in a set of its own, since a qualified label doesn't link with it"
           }
         }
-      } shouldBe emptyList()
+      } shouldBe []
     }
 
     "every tab label should be one this spec lists" {
       tabs
         .filter { it.label !in LABELS && preferred(it.label) == null }
         .map { "$it: add it to DocsTabLabelsTest's labels if it names something new, or use one of them" }
-        .shouldBe(emptyList())
+        .shouldBe([])
     }
 
     "a tab set's build tools should come Gradle first, and its languages Kotlin first" {
@@ -106,7 +106,7 @@ class DocsTabLabelsTest : StringSpec() {
             "$where: ${labels.joinToString(" before ")}, where ${ordered.firstOrNull()} comes first"
               .takeUnless { labels == ordered }
           }
-        }.shouldBe(emptyList())
+        }.shouldBe([])
     }
   }
 

@@ -64,10 +64,10 @@ class AgentDashboardHtmlTest : StringSpec() {
   private val at = Instant.parse("2026-11-21T12:00:00Z")
 
   private fun snapshot(
-    paths: List<AgentPathView> = emptyList(),
+    paths: List<AgentPathView> = [],
     connection: ConnectionView = ConnectionView(ConnectionState.CONNECTED, [EndpointView("proxy:50051", true)]),
     scrapeNow: Boolean = true,
-    activity: List<AgentActivityEntry> = emptyList(),
+    activity: List<AgentActivityEntry> = [],
   ) = AgentSnapshot(
     agentName = "agent-7",
     agentId = "12",
@@ -92,7 +92,7 @@ class AgentDashboardHtmlTest : StringSpec() {
   ) = AgentActivityEntry(
     at,
     kind,
-    if (path.isEmpty()) emptyList() else [path],
+    if (path.isEmpty()) [] else [path],
     count,
     detail,
     pathCount = if (path.isEmpty()) 0 else count,
@@ -488,7 +488,7 @@ class AgentDashboardHtmlTest : StringSpec() {
         this shouldNotContain """<span>Settings</span>"""
         this shouldContain """<a href="/dashboard/settings" class="tab-settings">Settings</a>"""
       }
-      page(snapshot().copy(settings = emptyList()), layout = AgentLayout.SETTINGS) shouldContain "No settings to show"
+      page(snapshot().copy(settings = []), layout = AgentLayout.SETTINGS) shouldContain "No settings to show"
     }
 
     // Each tab's icon comes from its class, so its name is its title alone, and each view's is its own.
