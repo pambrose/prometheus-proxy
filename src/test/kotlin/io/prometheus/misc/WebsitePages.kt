@@ -18,10 +18,11 @@ package io.prometheus.misc
 
 import java.io.File
 
-// The docs site's pages, for the specs that check the metric names, config keys, and defaults their prose gives, and
-// the links to them.
+// The docs site's pages, and the plugin's skill, which a user's coding assistant reads as a reader reads the pages, for
+// the specs that check the metric names, config keys, and defaults their prose gives; and the links to the pages.
 internal object WebsitePages {
   private const val DOCS_DIR = "website/prometheus-proxy/docs"
+  const val SKILL_DIR = "plugins/prometheus-proxy/skills/prometheus-proxy"
 
   // A link to a page of the docs site, by its path, perhaps to a section of it: https://prometheus-proxy.com/<path>/
   // or .../<path>/#<section>, the path empty for the home page. A link to a page's Markdown, .../<path>/index.md, gives
@@ -37,14 +38,24 @@ internal object WebsitePages {
     Regex("""^[ \t]*```.*?^[ \t]*```""", [RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL])
   private val INLINE_CODE = Regex("""`([^`]+)`""")
 
-  // Each page without its fenced code blocks, keyed by the page's path under the docs directory.
+  // Each page without its fenced code blocks, keyed by the page's path under the docs directory, then each of the
+  // skill's files, keyed by its path in the repository.
   val prose: Map<String, String> by lazy {
     val root = File(DOCS_DIR)
-    root
-      .walkTopDown()
-      .filter { it.isFile && it.extension == "md" }
-      .sortedBy { it.path }
-      .associate { page -> page.relativeTo(root).invariantSeparatorsPath to page.readText().replace(FENCED_BLOCK, "") }
+    val pages =
+      root
+        .walkTopDown()
+        .filter { it.isFile && it.extension == "md" }
+        .sortedBy { it.path }
+        .associate { page -> page.relativeTo(root).invariantSeparatorsPath to withoutCode(page) }
+    pages + skillFiles.associate { file -> file.invariantSeparatorsPath to withoutCode(file) }
+  }
+
+  private fun withoutCode(file: File) = file.readText().replace(FENCED_BLOCK, "")
+
+  // The skill's Markdown files: its SKILL.md and the references it reads as it needs them.
+  val skillFiles: List<File> by lazy {
+    File(SKILL_DIR).walkTopDown().filter { it.isFile && it.extension == "md" }.sortedBy { it.path }.toList()
   }
 
   // The inline code in each page's prose.

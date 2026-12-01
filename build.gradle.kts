@@ -443,6 +443,9 @@ fun Project.checkedFiles(): FileCollection =
     "config/config.conf",
     // The release skill, which release-check reads for the version, and ReleaseCheckTest for its list of bumped files.
     ".claude/skills/publishing-release/SKILL.md",
+    // The plugin users' coding assistants install, and the marketplace that lists it, which AgentSkillTest checks.
+    ".claude-plugin/marketplace.json",
+    fileTree("plugins"),
     fileTree(".github"),
     fileTree("docs") { exclude("**/CODE_REVIEW_*.md") },
     fileTree("website/prometheus-proxy/docs"),

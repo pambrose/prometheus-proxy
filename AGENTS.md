@@ -147,6 +147,17 @@ It applies kotlinter and detekt (the root's `config/detekt/detekt.yml`), and the
 (`kover(project(":ktor-plugin"))`), so the coverage floors cover it; `./gradlew :ktor-plugin:test` runs its Kotest
 specs, and so does `build`.
 
+The plugin users' coding assistants install, `plugins/prometheus-proxy`, isn't this repository's tooling, which is
+`.claude/`: it's a Claude Code plugin the repository's `.claude-plugin/marketplace.json` lists, so
+`/plugin install prometheus-proxy --marketplace pambrose/prometheus-proxy` installs it. It holds one Agent Skill,
+`skills/prometheus-proxy`, a `SKILL.md` and the `references/` it reads as it needs them, which helps an app's
+assistant embed the agent, configure the proxy and standalone agents, and write Prometheus's scrape config. Each of its
+code blocks is a copy of a snippet section, named in the `<!-- snippet: file:section -->` comment above it, and
+`AgentSkillTest` fails a copy that isn't the section as it is, so a change to a snippet it copies needs its copy
+changed too; its config keys, defaults, metric names, and links to the docs site are checked as the website's are.
+Its `plugin.json` `version` and its coordinates are the release's, bumped with the others (`RELEASE_VERSION_FILES`).
+`claude plugin validate . --strict` checks the manifests.
+
 ## Architecture
 
 A **Prometheus Proxy** system enabling Prometheus to scrape metrics from endpoints behind firewalls.

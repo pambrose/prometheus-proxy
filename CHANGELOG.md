@@ -6,6 +6,20 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### New Features
+
+- A Claude Code plugin with a skill for the coding assistants of apps built with the project, in
+  `plugins/prometheus-proxy`, which the repository's `.claude-plugin/marketplace.json` lists:
+  `/plugin install prometheus-proxy --marketplace pambrose/prometheus-proxy` installs it. The skill, in the Agent
+  Skills format other assistants read too, helps an assistant choose a standalone or an embedded agent, embed it in a
+  JVM, Ktor, or Spring Boot app, configure the proxy and standalone agents, write Prometheus's scrape config, and find
+  why a scrape fails, with rules for the mistakes an assistant makes, such as a setting that doesn't exist. Its code
+  blocks are the docs' snippet sections: `AgentSkillTest` fails a block that isn't its section as it is, a link to the
+  docs site or to the skill's own files that doesn't reach its page and section, front matter outside the format's
+  limits, and a plugin version other than the release the docs give, and the website's config key, default, and metric
+  name specs check the skill too. Its version is bumped with the release (`RELEASE_VERSION_FILES`), and the
+  stale-version check names a manifest's `"version"`
+
 ### Documentation
 
 - The docs site serves its pages as Markdown for LLMs and coding assistants: each page's `index.md` beside its HTML,
