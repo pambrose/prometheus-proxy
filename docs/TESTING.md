@@ -689,8 +689,10 @@ Three support helpers also live here (not test classes themselves):
 - **ProxyUtilsTest** — Helper functions: invalidAgentContextResponse, respondWith
 - **ProxyMetricsTest** — Prometheus metrics registration and gauge/counter updates; the agent, rejection, queue-wait,
   and dashboard series registered with the rest; `proxy_build_info`'s version and launch ID, a closed proxy's series
-  removed while another proxy keeps the gauge; `proxy_dashboard_sessions` reporting the open pages; and the labeled
-  counters' known labels exposed at zero before anything is counted
+  removed while another proxy keeps the gauge; `proxy_dashboard_sessions` reporting the open pages;
+  `proxy_agent_screens_bytes` reporting what the relay registry holds, `proxy_agent_screens_max_bytes`
+  `agentScreensMaxMBytes` in bytes with agent screens on, and both 0 with them off, or on with the dashboard off; and
+  the labeled counters' known labels exposed at zero before anything is counted
 - **ActivityLogTest** — the dashboard's activity feed: lines newest first with each event's agent and time, the oldest
   dropped once full, a burst from one agent folded into one line that counts it and names its first paths, bursts from
   agents registering at once each one line, a burst ending at its window or at another agent, kind, or group, a source's

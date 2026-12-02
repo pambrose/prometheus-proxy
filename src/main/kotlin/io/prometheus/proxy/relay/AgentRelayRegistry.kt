@@ -64,7 +64,7 @@ internal class AgentRelayRegistry(
   private val maxPaths: Int,
   private val clock: Clock = Clock.System,
   private val maxCopyBytes: Long = RelayLimits.MAX_COPY_BYTES,
-  private val maxTotalBytes: Long = Long.MAX_VALUE,
+  val maxTotalBytes: Long = Long.MAX_VALUE,
 ) {
   /**
    * A launch's tab on the screens page: its [title], which adds the start of the launch ID to the agent's [name] while

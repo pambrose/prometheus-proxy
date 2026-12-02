@@ -1058,12 +1058,84 @@
       "type": "timeseries"
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "What the proxy holds of the agents' relayed dashboards, as it estimates their memory. The proxy keeps a connected agent's state only while a page of it is open on the screens page, and a disconnected agent's for 10 minutes after its page closes, so the line rises as you open an agent's tab and falls after you leave it. proxy.dashboard.agentScreensMaxMBytes limits it, 96 MiB by default.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 40,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "axisPlacement": "auto",
+            "gradientMode": "none"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 38
+      },
+      "id": 23,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(proxy_agent_screens_bytes)",
+          "legendFormat": "held",
+          "refId": "A"
+        }
+      ],
+      "title": "Relayed agent dashboards held at the proxy",
+      "type": "timeseries"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 38
+        "y": 44
       },
       "id": 13,
       "panels": [],
@@ -1112,7 +1184,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 39
+        "y": 45
       },
       "id": 14,
       "options": {
@@ -1185,7 +1257,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 39
+        "y": 45
       },
       "id": 15,
       "options": {
@@ -1256,7 +1328,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 39
+        "y": 45
       },
       "id": 16,
       "options": {
@@ -1333,7 +1405,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 47
+        "y": 53
       },
       "id": 17,
       "options": {
@@ -1409,7 +1481,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 47
+        "y": 53
       },
       "id": 18,
       "options": {
@@ -1480,7 +1552,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 47
+        "y": 53
       },
       "id": 19,
       "options": {
@@ -1552,7 +1624,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 55
+        "y": 61
       },
       "id": 20,
       "options": {

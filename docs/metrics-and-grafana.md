@@ -158,16 +158,18 @@ Response size buckets: `1KB, 10KB, 100KB, 500KB, 1MB, 5MB, 10MB`.
 
 ### Gauges
 
-| Metric                                | Description                                    |
-|---------------------------------------|------------------------------------------------|
-| `proxy_start_time_seconds`            | Proxy start time (Unix epoch), by `launch_id`  |
-| `proxy_build_info`                    | Always 1, by `launch_id` and `version`         |
-| `proxy_agent_map_size`                | Number of connected agents                     |
-| `proxy_path_map_size`                 | Number of registered scrape paths              |
-| `proxy_scrape_map_size`               | Number of in-flight scrape requests            |
-| `proxy_chunk_context_map_size`        | Number of in-flight chunked transfers          |
-| `proxy_cumulative_agent_backlog_size` | Total queued scrape requests across all agents |
-| `proxy_dashboard_sessions`            | Dashboard pages open                           |
+| Metric                                | Description                                                          |
+|---------------------------------------|----------------------------------------------------------------------|
+| `proxy_start_time_seconds`            | Proxy start time (Unix epoch), by `launch_id`                        |
+| `proxy_build_info`                    | Always 1, by `launch_id` and `version`                               |
+| `proxy_agent_map_size`                | Number of connected agents                                           |
+| `proxy_path_map_size`                 | Number of registered scrape paths                                    |
+| `proxy_scrape_map_size`               | Number of in-flight scrape requests                                  |
+| `proxy_chunk_context_map_size`        | Number of in-flight chunked transfers                                |
+| `proxy_cumulative_agent_backlog_size` | Total queued scrape requests across all agents                       |
+| `proxy_dashboard_sessions`            | Dashboard pages open                                                 |
+| `proxy_agent_screens_bytes`           | Estimated memory the relayed agent dashboards' states hold, in bytes |
+| `proxy_agent_screens_max_bytes`       | `proxy.dashboard.agentScreensMaxMBytes`, in bytes                    |
 
 All but `proxy_start_time_seconds` and `proxy_build_info` are sampled: each is a `GaugeWithCallback`, built by `MetricBuilders.sampledGauge`,
 that reads its value from live data structures on each Prometheus scrape, rather than being set on every state
@@ -366,7 +368,7 @@ Both dashboards use template variables:
 | **Errors & Events** | Error breakdown by type, Agent disconnects by reason, Connects/refusals/displacements, Late results | Which error types dominate; frequent evictions indicate connectivity problems   |
 | **Security & Rejections** | Auth failures by reason, Path rejections by cause, Binding mismatches by RPC | An agent with a bad token, or a path that keeps being refused                                |
 | **Chunk Health**    | Chunk validation failures, Abandoned transfers                        | Any non-zero value warrants investigation                                                                 |
-| **Dashboard**       | Logins by outcome, Open pages                                         | Wrong or blocked logins                                                                                   |
+| **Dashboard**       | Logins by outcome, Open pages, Relayed agent dashboard memory         | Wrong or blocked logins; held memory staying at its limit                                                 |
 
 ### Agents Dashboard Panels
 

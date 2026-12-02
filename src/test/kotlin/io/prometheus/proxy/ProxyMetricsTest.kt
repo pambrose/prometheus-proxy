@@ -10,17 +10,25 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.doubles.shouldBeGreaterThanOrEqual
+import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.ranges.shouldBeIn
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.prometheus.BuildConfig
+import io.prometheus.Proxy
 import io.prometheus.common.mockProxyForMetrics
+import io.prometheus.common.proxyOptions
 import io.prometheus.common.registeredMetricNames
 import io.prometheus.common.registeredSnapshot
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot
 import io.prometheus.metrics.model.snapshots.Labels
+import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.OpenPages
+import io.prometheus.proxy.relay.relayLimits
+import io.prometheus.proxy.relay.relaySnapshot
+import io.prometheus.proxy.relay.relayView
 import kotlin.time.Clock
 
 // Tests for ProxyMetrics which manages Prometheus metrics for the proxy component.
@@ -37,6 +45,13 @@ class ProxyMetricsTest : StringSpec() {
   private val openMetrics = mutableListOf<ProxyMetrics>()
 
   private fun opened(metrics: ProxyMetrics): ProxyMetrics = metrics.also { openMetrics += it }
+
+  // A proxy built from [args] but never started, so it binds no port.
+  private fun realProxy(vararg args: String) =
+    Proxy(proxyOptions(args.toList()), inProcessServerName = "proxy-metrics-${System.nanoTime()}", testMode = true)
+
+  // The one value of the agent screens gauge [name].
+  private fun agentScreensGauge(name: String) = registeredSnapshot<GaugeSnapshot>(name).dataPoints.single().value
 
   init {
     // Every proxy's metrics are shared in the JVM: each test's ProxyMetrics is closed, and the per-path histograms some
@@ -373,6 +388,8 @@ class ProxyMetricsTest : StringSpec() {
           "proxy_scrape_queue_wait_seconds",
           "proxy_dashboard_logins",
           "proxy_dashboard_sessions",
+          "proxy_agent_screens_bytes",
+          "proxy_agent_screens_max_bytes",
           "proxy_build_info",
         ]
     }
@@ -411,6 +428,44 @@ class ProxyMetricsTest : StringSpec() {
       opened(ProxyMetrics(proxy))
 
       registeredSnapshot<GaugeSnapshot>("proxy_dashboard_sessions").dataPoints.single().value shouldBe 3.0
+    }
+
+    // The gauge reads the registry's own count, so a panel shows what the proxy holds, never a count kept beside it.
+    "proxy_agent_screens_bytes should report what the relayed agent dashboards' states hold" {
+      val registry = AgentRelayRegistry(relayLimits(1_000), 0)
+      OpenPages(registry).connect("agent-1", "launch-1", relaySnapshot((1..20).map { relayView("p%05d".format(it)) }))
+      val proxy = mockProxyForMetrics()
+      every { proxy.relayRegistry } returns registry
+      opened(ProxyMetrics(proxy))
+
+      registry.heldBytes shouldBeGreaterThan 0L
+      agentScreensGauge("proxy_agent_screens_bytes") shouldBe registry.heldBytes.toDouble()
+    }
+
+    "proxy_agent_screens_max_bytes should report agentScreensMaxMBytes in bytes, with agent screens on" {
+      val proxy =
+        realProxy("--dashboard", "-Dproxy.dashboard.agentScreens=true", "-Dproxy.dashboard.agentScreensMaxMBytes=12")
+      opened(ProxyMetrics(proxy))
+
+      proxy.agentScreensMaxBytes shouldBe 12L * 1024 * 1024
+      agentScreensGauge("proxy_agent_screens_max_bytes") shouldBe 12.0 * 1024 * 1024
+      agentScreensGauge("proxy_agent_screens_bytes") shouldBe 0.0
+    }
+
+    // Off, or on with the dashboard off, the proxy keeps no agent's state, so both gauges stay at 0 rather than going
+    // missing, as proxy_dashboard_sessions does with the dashboard off.
+    "both agent screens gauges should be 0 with agent screens off" {
+      ["-Dproxy.dashboard.agentScreensMaxMBytes=12", "-Dproxy.dashboard.agentScreens=true"].forEach { arg ->
+        val proxy = realProxy(arg)
+        val metrics = ProxyMetrics(proxy)
+        try {
+          proxy.agentScreensMaxBytes shouldBe 0L
+          agentScreensGauge("proxy_agent_screens_max_bytes") shouldBe 0.0
+          agentScreensGauge("proxy_agent_screens_bytes") shouldBe 0.0
+        } finally {
+          metrics.close()
+        }
+      }
     }
 
     // A series created by its first increment starts at 1, so increase() and rate() saw nothing of a single rejection

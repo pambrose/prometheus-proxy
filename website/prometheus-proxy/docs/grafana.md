@@ -21,7 +21,7 @@ Two dashboards ship in the repository:
 
 | File | Covers |
 |:-----|:-------|
-| [`grafana/prometheus-proxy.json`](https://github.com/pambrose/prometheus-proxy/blob/master/grafana/prometheus-proxy.json) | Proxy health, throughput, latency and queue wait, payload sizes, internal state, errors, agent disconnects, rejected agents and paths, dashboard logins |
+| [`grafana/prometheus-proxy.json`](https://github.com/pambrose/prometheus-proxy/blob/master/grafana/prometheus-proxy.json) | Proxy health, throughput, latency and queue wait, payload sizes, internal state, errors, agent disconnects, rejected agents and paths, dashboard logins, relayed agent dashboards' memory |
 | [`grafana/prometheus-agents.json`](https://github.com/pambrose/prometheus-proxy/blob/master/grafana/prometheus-agents.json) | Agent health and versions, connections and failover, scrape activity, paths and discovery, per-agent latency and queue wait, dashboard logins |
 
 ### Importing

@@ -171,7 +171,8 @@ Open the proxy's dashboard on the **Agents** view: <http://localhost:8094/screen
 Open Grafana, which lands on the **Prometheus Proxy Demo** dashboard, every job again:
 <http://localhost:8094/screens#grafana/d/prometheus-proxy-demo?kiosk>
 
-- **Through the firewall** shows the health of every target, scrape outcomes, latency, and payload size per path.
+- **Through the firewall** shows the health of every target, scrape outcomes, latency, and payload size per path. Its
+  last panel shows what the proxy holds of the agents' relayed dashboards, which rises as you open an agent's tab.
 - **Business metrics from behind the firewall** shows orders, payments, inventory, and shipping. These are ordinary
   application metrics that Prometheus collected through the proxy.
 - The **Prometheus Proxy** and **Prometheus Agents** links open the dashboards the project ships for operating the
