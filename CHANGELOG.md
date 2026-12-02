@@ -76,7 +76,6 @@ All notable changes to this project are documented in this file.
 - Update detekt 2.0.0-alpha.6 → 2.0.0-alpha.7. `config/detekt/detekt.yml` moves the 33 rules alpha.7 put in its new
   `standard-library` rule set, drops the `processors` section alpha.7 removed, and turns on the ten rules alpha.7
   enables by default; strings made mostly of escaped quotes and backslashes are now raw strings
-- Update MockK 1.14.12 → 1.14.13, for the tests only
 
 ## [4.8.0] - 2026-11-30
 
