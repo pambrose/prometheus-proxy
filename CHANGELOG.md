@@ -25,6 +25,10 @@ All notable changes to this project are documented in this file.
   limits, and a plugin version other than the release the docs give, and the website's config key, default, and metric
   name specs check the skill too. Its version is bumped with the release (`RELEASE_VERSION_FILES`), and the
   stale-version check names a manifest's `"version"`
+- Two proxy gauges for the relayed agent dashboards on the screens page: `proxy_agent_screens_bytes`, the proxy's
+  estimate of the memory their states hold, and `proxy_agent_screens_max_bytes`, `proxy.dashboard.agentScreensMaxMBytes`
+  in bytes, both 0 with `proxy.dashboard.agentScreens` off. The proxy's Grafana dashboard shows them together in a
+  Relayed Agent Dashboard Memory panel in its Dashboard row, and the Basics Demo's overview shows what's held
 
 ### Documentation
 

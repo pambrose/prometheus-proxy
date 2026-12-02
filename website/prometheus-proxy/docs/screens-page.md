@@ -223,4 +223,7 @@ old state while the new one fits beside it within the 64 MiB. Once the new one d
 until the agent has sent all of it.
 
 Lower `agentScreensMaxMBytes` for a small heap. Raise it, with the heap, for many large agents shown at once, as in
-**All**.
+**All**. The proxy's `proxy_agent_screens_bytes` gauge reports what the states hold, as it estimates their memory, and
+`proxy_agent_screens_max_bytes` the limit, which the proxy dashboard's Relayed Agent Dashboard Memory panel in
+[Grafana](grafana.md) shows together: a total that stays at the limit means the proxy is letting go of gone agents'
+states, or showing agents in part.

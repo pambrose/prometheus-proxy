@@ -334,7 +334,9 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   only way to drop one, or the total drifts). A copy past what it leaves has the registry let go of disconnected
   launches' copies (`spareCopies`: those nobody watches, then the watched, each the longest idle first), whose pages
   say so (`Page.released`, `RelayPageHtml.RELEASED`), never a connected, watched one's, and is then held `truncated`;
-  only a copy's header and settings, a message's worth each, are held past it, as past a copy's own budget. Pages are at
+  only a copy's header and settings, a message's worth each, are held past it, as past a copy's own budget. What the
+  copies hold, `AgentRelayRegistry.heldBytes`, is the `proxy_agent_screens_bytes` gauge, and the total
+  `proxy_agent_screens_max_bytes` (`Proxy.agentScreensMaxBytes`), both 0 with agent screens off. Pages are at
   `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the screens page lists them
   through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). A link names an agent's tab by the id its agent's
   name gives (`Screen.aliasOf`, carried as `alias` / `data-alias`), as a listed screen's by its own, since the tab's
