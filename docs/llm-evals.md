@@ -7,9 +7,10 @@ twice: with the plugin, and without it, as a baseline. The difference between th
 Without the plugin the coding agent still has the web (`WebFetch` and `WebSearch`), so the baseline is a coding agent
 that can read the docs site, not one that knows nothing.
 
-The suite costs money and is not deterministic, so CI doesn't run it, nor does `make all-tests`. Run it by hand after a
-change to the skill, to a docs page the skill links to, or to a snippet it copies, and when a new model comes out. It
-uses Claude Code's `claude plugin eval`, which [its docs](https://code.claude.com/docs/en/plugin-evals.md) describe.
+The suite costs money and is not deterministic, so CI doesn't run it, nor does `make all-tests`. Run it by hand after
+each release (step 10 of `docs/RELEASE.md`), after a change to the skill, to a docs page the skill links to, or to a
+snippet it copies, and when a new model comes out. It uses Claude Code's `claude plugin eval`, which
+[its docs](https://code.claude.com/docs/en/plugin-evals.md) describe.
 
 ## Running It
 

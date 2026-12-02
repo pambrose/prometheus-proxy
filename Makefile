@@ -745,10 +745,10 @@ _confirm-release:
 # push to master doesn't deploy the docs site, so the site shows the previous release until this deploys the new one, by
 # which time its clone commands' tag and its download links' release exist. Everything is published by then, so a
 # failure to start that deploy is reported without hiding the next step. gh's own lines on how to see the run it started
-# are dropped, since the summary names make gh-status. The Homebrew tap (step 9), the one step left, is printed as the
-# next step, with the GitHub release's link: its notes are RELEASE_NOTES.md's section, merged before the release, so
-# there's nothing to proofread. After a partial release, finish with the remaining targets: release-check refuses a
-# version already published.
+# are dropped, since the summary names make gh-status. The Homebrew tap (step 9) and the skill's evals (step 10), the
+# steps left, are printed as the next steps, with the GitHub release's link: its notes are RELEASE_NOTES.md's section,
+# merged before the release, so there's nothing to proofread. After a partial release, finish with the remaining
+# targets: release-check refuses a version already published.
 release:  ## Gate, test, build, publish VERSION to Maven Central, Docker Hub, and GitHub (asks first), deploy the docs
 	$(MAKE) release-check
 	$(MAKE) all-tests
@@ -767,7 +767,8 @@ release:  ## Gate, test, build, publish VERSION to Maven Central, Docker Hub, an
 	echo; \
 	echo "Published $(VERSION) to Maven Central, Docker Hub, and GitHub. $$docs"; \
 	echo "The GitHub release: https://github.com/pambrose/prometheus-proxy/releases/tag/$(VERSION)"; \
-	echo "Next (step 9 of docs/RELEASE.md): make homebrew-formulae, then commit and push the tap"
+	echo "Next (step 9 of docs/RELEASE.md): make homebrew-formulae, then commit and push the tap"; \
+	echo "Then (step 10): make llm-evals and make llm-evals-check, and add the pass to docs/llm-evals.md's Results"
 
 # The JARs the GitHub release carries, which distro builds: the fat JARs, which the Quick Start's JAR tab downloads and
 # make homebrew-formulae hashes, and the sources JAR.

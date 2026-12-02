@@ -68,6 +68,8 @@ All notable changes to this project are documented in this file.
 - Evals for the Claude Code plugin's skill: eight cases that a coding agent runs with and without the plugin, which
   `make llm-evals` runs and `make llm-evals-check` checks by compiling and linting what it wrote. They cost money, so CI
   doesn't run them. See `docs/llm-evals.md`
+- A release runs the skill's evals once it's published, step 10 of `docs/RELEASE.md`, and adds the pass to
+  `docs/llm-evals.md`'s Results; `make release` prints the step after the Homebrew tap's
 
 ### Dependencies
 
