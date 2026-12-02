@@ -70,6 +70,8 @@ All notable changes to this project are documented in this file.
   doesn't run them. See `docs/llm-evals.md`
 - A release runs the skill's evals once it's published, step 10 of `docs/RELEASE.md`, and adds the pass to
   `docs/llm-evals.md`'s Results; `make release` prints the step after the Homebrew tap's
+- Dependabot skips MockK 1.14.13, whose inline mocking hangs the unit tests on Java 25
+  ([mockk/mockk#1666](https://github.com/mockk/mockk/issues/1666)); a later release is proposed as usual
 
 ### Dependencies
 

@@ -47,6 +47,11 @@ updates:
       # the maven entry below, which this doesn't reach.
       - dependency-name: "org.springframework.boot:spring-boot-starter-parent"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # MockK 1.14.13 hangs the unit tests on Java 25: its inline mock check reads a ThreadLocal, so once a test has
+      # MockK instrument java.lang.Thread (AgentTest verifies shutDownHookAction, which returns one), the check recurses
+      # without end (https://github.com/mockk/mockk/issues/1666). A later release is proposed as usual.
+      - dependency-name: "io.mockk:mockk"
+        versions: ["1.14.13"]
 
   # The docs site's Python dependencies (website/pyproject.toml and uv.lock).
   - package-ecosystem: uv
