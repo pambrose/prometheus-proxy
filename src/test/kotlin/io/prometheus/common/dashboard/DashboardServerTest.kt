@@ -97,6 +97,19 @@ class DashboardServerTest : StringSpec() {
       safeNext("/outside", "", outside) shouldBe "/outside"
     }
 
+    // A login with no page to return to, as from the login page Log out leaves a browser on, goes where the bare root
+    // leads: the site's home, the proxy's /screens while it lists screens, rather than the dashboard the page holds.
+    "safeNext should send a login with no page to return to the site's home, where the root leads" {
+      val outside: Set<String> = ["/outside"]
+      [null, "", "//evil.example", "/elsewhere", "/dashboard/login"].forEach {
+        safeNext(it, "/dashboard", outside, home = "/outside") shouldBe "/outside"
+      }
+      // A page to return to still wins.
+      safeNext("/dashboard/paths", "/dashboard", outside, home = "/outside") shouldBe "/dashboard/paths"
+      // At a root mount the root is the dashboard, which the root redirect leaves alone, so that's where it goes.
+      safeNext(null, "", outside, home = "/outside") shouldBe "/"
+    }
+
     // Cookies are kept per host, not per port, so two proxies on one host, an HA pair, would overwrite each other's.
     "each dashboard port should have its own session cookie" {
       cookieName("proxy", 8094) shouldBe "prometheus_proxy_dashboard_8094"

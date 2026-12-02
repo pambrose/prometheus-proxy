@@ -228,6 +228,35 @@ class ProxyScreensTest : StringSpec() {
       }
     }
 
+    // Log out leaves a browser on the bare login page, as does a bookmark of it, with no page to return to; signing in
+    // there goes where the root leads, the page that holds every screen, not the dashboard alone.
+    "with screens listed, a login after Log out, with no page to return to, should go to /screens" {
+      withProxy(password = PASSWORD) {
+        val token = logIn()
+        val logOut = post("$base/dashboard/logout") {
+          header(HttpHeaders.Origin, base)
+          session(token)
+        }
+        logOut.status shouldBe HttpStatusCode.SeeOther
+        logOut.headers[HttpHeaders.Location] shouldBe "/dashboard/login"
+        page("/dashboard/login").bodyAsText() shouldContain """name="${LoginHtml.NEXT_FIELD}" value="$SCREENS_PATH""""
+        val signIn =
+          post("$base/dashboard/login") {
+            header(HttpHeaders.Origin, base)
+            setBody(
+              FormDataContent(
+                parameters {
+                  append(LoginHtml.USERNAME_FIELD, "admin")
+                  append(LoginHtml.PASSWORD_FIELD, PASSWORD)
+                },
+              ),
+            )
+          }
+        signIn.status shouldBe HttpStatusCode.SeeOther
+        signIn.headers[HttpHeaders.Location] shouldBe SCREENS_PATH
+      }
+    }
+
     // Off, the dashboard would refuse its own page's frame; with screens listed, only its own origin may frame it.
     "with framing off and screens listed, the dashboard and the page should be framed only by their own origin" {
       withProxy(extraArgs = ["-Dproxy.dashboard.framingEnabled=false"]) {

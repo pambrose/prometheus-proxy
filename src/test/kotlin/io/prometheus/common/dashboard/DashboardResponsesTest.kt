@@ -535,7 +535,8 @@ class DashboardResponsesTest : StringSpec() {
     // ==================== A page outside the base path ====================
 
     // The hash a link into /screens carries never reaches the server, so the login page adds it back (LoginHtmlTest);
-    // the server's part is to send the browser back to the page outside the base, and nowhere else outside it.
+    // the server's part is to send the browser back to the page outside the base, and nowhere else outside it. A login
+    // it may not return to goes where the root leads, the site's home, which here is that page.
     "a page outside the base path should send a browser to the login page, and a login return to it" {
       withServer(TestPorts.DASHBOARD_RESPONSES_OUTSIDE_LOGIN_PORT, login = true) {
         val page = get(OUTSIDE) { header(HttpHeaders.Accept, "text/html") }
@@ -546,12 +547,13 @@ class DashboardResponsesTest : StringSpec() {
         signIn.status shouldBe HttpStatusCode.SeeOther
         signIn.headers[HttpHeaders.Location] shouldBe OUTSIDE
 
-        signIn(next = "/elsewhere").headers[HttpHeaders.Location] shouldBe "/dashboard"
+        signIn(next = "/elsewhere").headers[HttpHeaders.Location] shouldBe OUTSIDE
       }
     }
 
     // Signed in from one tab, a viewer who reloads another still on the login page lost the page that tab was for: the
-    // login page sent a browser with a session to the base path, whatever its next said.
+    // login page sent a browser with a session to the base path, whatever its next said. A next it may not return to,
+    // or none, goes where the root leads, the site's home.
     "the login page should send a browser with a session on to its next, if a login may return there" {
       withServer(TestPorts.DASHBOARD_RESPONSES_LOGIN_NEXT_PORT, login = true) {
         val token = signIn(next = "/dashboard").sessionCookies().first().value()
@@ -562,16 +564,16 @@ class DashboardResponsesTest : StringSpec() {
           [
             "%2Foutside" to OUTSIDE,
             "%2Fdashboard%2F$FRAGMENT%3Fq%3Da" to "/dashboard/$FRAGMENT?q=a",
-            "%2F%2Fevil.example" to "/dashboard",
-            "https%3A%2F%2Fevil.example%2F" to "/dashboard",
-            "%2Felsewhere" to "/dashboard",
-            "%2Fdashboard%2Flogin" to "/dashboard",
+            "%2F%2Fevil.example" to OUTSIDE,
+            "https%3A%2F%2Fevil.example%2F" to OUTSIDE,
+            "%2Felsewhere" to OUTSIDE,
+            "%2Fdashboard%2Flogin" to OUTSIDE,
           ]
 
         val answers = nexts.map { (next, _) -> get("/dashboard/login?${LoginHtml.NEXT_FIELD}=$next", withSession) }
 
         answers.map { it.seenOther() } shouldBe nexts.map { (_, location) -> HttpStatusCode.SeeOther to location }
-        get("/dashboard/login", withSession).seenOther() shouldBe (HttpStatusCode.SeeOther to "/dashboard")
+        get("/dashboard/login", withSession).seenOther() shouldBe (HttpStatusCode.SeeOther to OUTSIDE)
       }
     }
 
