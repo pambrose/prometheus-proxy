@@ -105,6 +105,7 @@ nav = [
     "reference/index.md",
     { "CLI Reference" = "cli-reference.md" },
     { "Glossary" = "glossary.md" },
+    { "Using a Coding Agent" = "coding-agents.md" },
     { "KDocs" = "api.md" },
   ]},
 ]

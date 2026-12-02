@@ -40,6 +40,10 @@ All notable changes to this project are documented in this file.
   paths, starting and stopping an embedded agent, secrets, dashboards), and a link to each feature's page, in place of
   the proxy's internal classes, build details, and a history of each release's changes, which the Upgrading pages
   give. `LlmsTxtTest` fails a link of it to the docs site that doesn't reach a page and the section it names
+- A Reference page, Using a Coding Agent (`coding-agents.md`), gives the skill's install for Claude Code and other
+  coding agents, the docs as Markdown, a block of rules to paste into an app's `AGENTS.md` or `CLAUDE.md`, and the
+  checks of what a coding agent wrote. The block is a snippet section, `CodingAgent.txt:agents-md`, which the website's
+  specs check. The README's section is now Building with a Coding Agent, and links to the page
 
 ### Bug Fixes
 

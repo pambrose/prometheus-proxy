@@ -25,6 +25,10 @@
   `https://prometheus-proxy.com/llms.txt` links to every page's, and `https://prometheus-proxy.com/llms-full.txt` holds
   every page but the demos' in one file. `llms.txt` now gives an assistant what it needs to write working code and
   config: which way to run the agent, the dependency versions an embedded agent needs, and the mistakes to avoid.
+- **Using a Coding Agent**, a new Reference page, gathers what the project gives a coding agent that builds your app:
+  the skill, for Claude Code, Codex, and others that read Agent Skills; the docs as Markdown; and a short block of
+  rules to paste into your app's `AGENTS.md` or `CLAUDE.md`, which sends the coding agent to the docs first and steers
+  it away from the mistakes that make a setting do nothing or a scrape fail.
 
 ### Bug Fixes
 

@@ -1423,8 +1423,10 @@ These support helpers also live here (not test classes themselves):
   before it builds; and `install_target` applies targets-sync's Deployment only after its script's ConfigMap
 - **LlmsTxtTest** — every link `llms.txt` makes to the docs site, a page or its Markdown (`<page>/index.md`), reaches a
   page the site has, and the section it names; `llms.txt` holds no snippet marker, since the site's `llms.txt`, which
-  `make build-site` writes from it with `scripts/llms_export.py`, would carry one unresolved; and `make build-site` runs
-  that script after `zensical build`
+  `make build-site` writes from it with `scripts/llms_export.py`, would carry one unresolved; `make build-site` runs
+  that script after `zensical build`; and the Using a Coding Agent page's block for an app's `AGENTS.md`
+  (`CodingAgent.txt:agents-md`), read in the app's repository, sends a coding agent to the skill or to `llms.txt`,
+  links to the docs site's pages and sections absolutely, opens with a `##` heading, and holds no fence or version
 - **LocalTestConfigTest** — no test source under `src/test/kotlin/io` names `raw.githubusercontent.com`, so a spec
   reads its config from the checkout, and a renamed or deleted one fails instead of testing a copy on GitHub `master`
 - **LogbackConfigTest** — the fat JARs' `logback.xml` (`src/shadow/resources`, kept out of the library jar), loaded
@@ -1491,10 +1493,11 @@ These support helpers also live here (not test classes themselves):
 
 One support helper also lives here (not a test class itself):
 
-- **WebsitePages** — the docs site's pages and the plugin's skill files with their fenced code blocks removed, and the
-  inline code in them, for `DashboardMetricNamesTest` and `WebsiteConfigKeysTest`; the skill's files, for
-  `AgentSkillTest` and `ConfigFileKeysTest`; and the page a link to the site reaches and the sections the page has, for
-  `AgentSkillTest`, `DemoTourTablesTest`, and `LlmsTxtTest`
+- **WebsitePages** — the docs site's pages, the plugin's skill files, and the Using a Coding Agent page's block for an
+  app's `AGENTS.md` with their fenced code blocks removed, and the inline code in them, for `DashboardMetricNamesTest`
+  and `WebsiteConfigKeysTest`; the skill's files, for `AgentSkillTest` and `ConfigFileKeysTest`; the block, for
+  `LlmsTxtTest`; and the page a link to the site reaches and the sections the page has, for `AgentSkillTest`,
+  `DemoTourTablesTest`, and `LlmsTxtTest`
 
 ### Integration Tests (`harness/`)
 
