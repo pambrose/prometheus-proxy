@@ -68,6 +68,14 @@ All notable changes to this project are documented in this file.
 - A relayed agent dashboard showing part of the agent's state says why: larger than the proxy keeps of one agent's, as
   before, the proxy's room for every agent's state (`proxy.dashboard.agentScreensMaxMBytes`) full, or the agent sending
   its whole state again. A re-send said the state was larger than the proxy keeps, though it fit once it ended.
+- The screens page removes a gone agent's tab once the proxy drops the agent's launch, 10 minutes after the agent left
+  or after the last page showing it closed, or once a connected agent of the same name has a tab, but never a tab
+  that's on screen. A page left open kept every gone agent's tab, so a wall of agents that come and go piled them up,
+  and a restart the page saw while the old launch was still connected left two tabs of one name. The agent list
+  (`<base>/agent-screens`) also names the gone agents' launches the proxy keeps, `"connected": false`, and a tab takes
+  its title from it. Each pane's screen picker is filled as it opens, where each agent that connected added an option
+  to every picker, work that grew with the square of the agents
+- `relay_url` in `bin/screenshots-lib.sh` takes only a connected launch's address from the agent list
 
 ### Internal
 

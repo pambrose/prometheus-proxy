@@ -197,10 +197,14 @@ A link names an agent's tab by the agent's name, as it names a listed screen by 
   agent's tab only on the proxy it's connected to, so the standby's page lists nothing until an agent fails over to
   it. An agent that can't connect never gets a tab. Its direct agent dashboard shows why
   ([Agent Can't Connect to the Proxy](troubleshooting.md#agent-cant-connect-to-the-proxy)).
-- **A page already open keeps a gone agent's tab**, shown down, with the last state it showed, until the agent comes
-  back. A restarted agent is a new launch, which takes that tab over where it is, green again, its frame reloaded on the
-  new launch's page. A second agent of the same name that connects while the first is still connected gets a separate
-  tab.
+- **A page already open keeps a gone agent's tab** for a while, shown down, with the last state it showed. A restarted
+  agent is a new launch, which takes that tab over where it is, green again, its frame reloaded on the new launch's
+  page. A second agent of the same name that connects while the first is still connected gets a separate tab, the
+  two named with the start of their launch IDs while both are connected.
+- **A gone agent's tab goes** once the proxy drops the agent's launch, 10 minutes after the agent left or after the
+  last page showing it closed, whichever is later, or as soon as a connected agent of the same name has a tab of its
+  own, so the page holds one tab per name. A tab that's on screen stays until you leave it: the tab shown alone,
+  either pane in **Split**, or a tile in or near the view in **All**. A listed screen never goes.
 
 ### What the Proxy Keeps
 

@@ -48,6 +48,10 @@
   A page showing part of an agent's state now says why: the state is larger than the proxy keeps, the proxy's room for
   agents' states (`proxy.dashboard.agentScreensMaxMBytes`) is full, or the agent is sending its whole state again,
   which no longer reads as too large while the page fills in.
+- **The screens page no longer piles up gone agents' tabs.** A gone agent's tab now goes 10 minutes after the agent
+  left, or as soon as an agent of the same name has a tab of its own, so a restart no longer leaves two tabs of one
+  name. A tab on screen stays until you leave it. Each pane's screen picker is filled as it opens, so a page of many
+  agents stays quick.
 
 ## 4.8.0
 

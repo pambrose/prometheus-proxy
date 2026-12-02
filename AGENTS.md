@@ -340,9 +340,12 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   `AgentRelayRegistry.heldBytes`, is the `proxy_agent_screens_bytes` gauge, and the total
   `proxy_agent_screens_max_bytes` (`Proxy.agentScreensMaxBytes`), both 0 with agent screens off. Pages are at
   `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the screens page lists them
-  through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`). A link names an agent's tab by the id its agent's
-  name gives (`Screen.aliasOf`, carried as `alias` / `data-alias`), as a listed screen's by its own, since the tab's own
-  id holds the launch ID. Every demo turns `agentScreens` on, its hand-listed agent screens left commented out,
+  through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`), which names the gone agents' launches the registry
+  still keeps too (`connected` false), so a page keeps a gone agent's tab, down, until the registry drops its launch or
+  a connected agent of its name has a tab, never removing a shown one (`screens.js`'s `departed`). A link names an
+  agent's tab by the id its agent's name gives (`Screen.aliasOf`, carried as `alias` / `data-alias`), as a listed
+  screen's by its own, since the tab's own id holds the launch ID. Every demo turns `agentScreens` on, its hand-listed
+  agent screens left commented out,
   but for the network standby's, which keeps them, as it shows only the agents that failed over to it. Watching is an
   open socket: a screens-page frame that is hidden, or in All far from the view, closes its socket, so only shown agent
   tabs hold a session (`proxy.dashboard.maxSessions`). A relay failure never ends the agent's connection.

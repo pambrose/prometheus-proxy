@@ -270,8 +270,9 @@ internal class ProxyDashboardService(
   // The screens page, outside the base, while it's served; otherwise left unrouted, so it answers 404. A page of its
   // own, which nothing pushes to, rendered from what startup settled, the screens and the proxy's name, as its bar
   // gives it, without collecting a snapshot, and with agent screens on, the agents connected now. With agent screens
-  // on, the agent list its script polls for agents that connect later, behind the login, which doesn't count it as a
-  // request (quietPaths), and never cached, so each poll reads the registry.
+  // on, the agent list its script polls for agents that connect later, and for the gone agents' launches the proxy
+  // still keeps, whose tabs a page may keep, behind the login, which doesn't count it as a request (quietPaths), and
+  // never cached, so each poll reads the registry.
   private fun Route.screensRoutes(server: DashboardServer<ProxyPageView, ProxySnapshot>) {
     val routeBase = server.routeBase
     val proxyName by lazy { ProxySnapshot.dashboardName(hostInfo.hostName, proxy.scrapePort) }
@@ -285,7 +286,8 @@ internal class ProxyDashboardService(
         install(server.pageGuard)
         get {
           call.caching = CachingOptions(CacheControl.NoStore(null))
-          call.respondText(ScreensHtml.agentList(proxy.relayRegistry.tabs(), routeBase), ContentType.Application.Json)
+          val tabs = proxy.relayRegistry.tabs(withKept = true)
+          call.respondText(ScreensHtml.agentList(tabs, routeBase), ContentType.Application.Json)
         }
       }
   }

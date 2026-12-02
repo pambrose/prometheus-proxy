@@ -113,12 +113,15 @@ class ScreensScriptTest : StringSpec() {
 
     // Moving an iframe in the page reloads it, so layouts only set classes and sizes, and every src is set in one
     // place. Only an agent's new screen is put in the page, by addScreen, from the elements it has just built, never
-    // one already there; and nothing is reordered, replaced, or removed.
+    // one already there; only a departed agent's screen is taken out, by removeScreen, its own elements alone, which
+    // moves no other; and nothing is reordered or replaced.
     "no frame should be moved in the page, and every src set by the load rule" {
       Regex("""\.src\s*=""").findAll(js).count() shouldBe 1
       body("setSrc") shouldContain "frame.src = url;"
+      js shouldContain "\n  function removeScreen(id) {"
+      val outsideRemoving = js.replace(body("removeScreen"), "")
       [".append(", ".prepend(", "replaceChild", ".before(", ".after(", "removeChild", ".remove()"]
-        .filter { it in js } shouldBe []
+        .filter { it in outsideRemoving } shouldBe []
       val outsideAdding = ["addScreen", "newPane", "newLink", "addOption"].fold(js) { rest, name ->
         rest.replace(body(name), "")
       }
@@ -399,7 +402,7 @@ class ScreensScriptTest : StringSpec() {
       // The words are the page's (ScreensHtml.NO_MATCH), read from the line, not spelled here too.
       js shouldNotContain ScreensHtml.NO_MATCH
       js shouldNotContain "aria-live"
-      body("screensAdded") shouldContain "filterMenu();"
+      body("screensChanged") shouldContain "filterMenu();"
       js.substringAfter("menu.addEventListener('beforetoggle', function (evt) {").substringBefore("});") shouldContain
         "filterMenu();"
     }
@@ -527,7 +530,7 @@ class ScreensScriptTest : StringSpec() {
       body("paneOf") shouldContain "if (!wanted && agentList) wanted = { id: pane.id, path: pane.path };"
       body("parseLink") shouldContain "wanted = null;"
       for (name in ["select", "fillRight", "setLayout"]) body(name) shouldContain "wanted = null;"
-      body("screensAdded").apply {
+      body("screensChanged").apply {
         this shouldContain "var id = wanted ? screenOf(wanted.id) : null;"
         this shouldContain "wanted = null;"
         this shouldContain "follow({ layout: 'one', panes: [{ id: id, path: path }] });"
