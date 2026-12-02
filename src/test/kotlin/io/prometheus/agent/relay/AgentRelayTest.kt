@@ -141,7 +141,8 @@ class AgentRelayTest : StringSpec() {
     )
 
   // Runs [block] beside a relay over [transport] whose connection stays live, then cancels the relay. Bounded, so a
-  // relay that never writes fails the test rather than hanging it.
+  // relay that never writes fails the test rather than hanging it. [block] gets the relay, and [onFailure] is told of
+  // each failure.
   private suspend fun withRelay(
     transport: FakeTransport,
     snapshot: suspend () -> AgentSnapshot = { agentSnapshot() },
@@ -150,7 +151,9 @@ class AgentRelayTest : StringSpec() {
     scrapeNow: AgentScrapeNow? = null,
     keepalive: Duration = Duration.INFINITE,
     isLive: () -> Boolean = { true },
-    block: suspend () -> Unit,
+    retryPause: Duration = 20.milliseconds,
+    onFailure: () -> Unit = {},
+    block: suspend (AgentRelay) -> Unit,
   ) {
     val relay =
       AgentRelay(
@@ -161,12 +164,13 @@ class AgentRelayTest : StringSpec() {
         scrapeNow = scrapeNow,
         transport = transport,
         keepalive = { keepalive },
-        retryPause = 20.milliseconds,
+        retryPause = retryPause,
+        onFailure = onFailure,
       )
     coroutineScope {
       val running = launch(Dispatchers.Default) { relay.run(isLive) }
       try {
-        withTimeout(10.seconds) { block() }
+        withTimeout(10.seconds) { block(relay) }
         running.isActive.shouldBeTrue()
       } finally {
         running.cancelAndJoin()
@@ -398,6 +402,51 @@ class AgentRelayTest : StringSpec() {
         }
 
       logs.filter { it.level == Level.WARN }.shouldBeEmpty()
+    }
+
+    // What agent_dashboard_relay_up reports: 1 while the streams are open, and 0 while the relay waits out its pause
+    // after a failure.
+    "the relay should be up while its streams are open, and down while it waits to retry a failure" {
+      val open = FakeTransport()
+      withRelay(open) { relay ->
+        until { open.attempts.load() == 1 }
+        relay.isUp.shouldBeTrue()
+      }
+
+      val failed = FakeTransport([failing])
+      withRelay(failed, retryPause = 1.hours) { relay ->
+        until { failed.attempts.load() == 1 }
+        until { !relay.isUp }
+        failed.attempts.load() shouldBe 1
+      }
+    }
+
+    // agent_dashboard_relay_failures_total counts each failure, the repeats the log keeps at DEBUG too, but neither a
+    // request stream that ends nor a failure as the connection ends, which isn't the relay's.
+    "every failure should be counted, repeats included, and nothing else" {
+      val failures = AtomicInt(0)
+      val transport = FakeTransport([failing, failing, ended])
+      withRelay(transport, onFailure = { failures.incrementAndFetch() }) {
+        transport.requests.send(watch)
+
+        transport.fullState().first().hasStart().shouldBeTrue()
+        transport.attempts.load() shouldBe 4
+        failures.load() shouldBe 2
+      }
+
+      val live = AtomicBoolean(true)
+      val endingConnection =
+        flow<DashboardRequest> {
+          live.store(false)
+          throw StatusException(Status.UNAVAILABLE.withDescription("Channel shutdownNow invoked"))
+        }
+      val ending = FakeTransport([endingConnection])
+      val endingFailures = AtomicInt(0)
+      withRelay(ending, isLive = { live.load() }, onFailure = { endingFailures.incrementAndFetch() }) {
+        until { ending.attempts.load() == 1 }
+        delay(100.milliseconds)
+        endingFailures.load() shouldBe 0
+      }
     }
 
     "a request stream that ends should be opened again after the pause" {

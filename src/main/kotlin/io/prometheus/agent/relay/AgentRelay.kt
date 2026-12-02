@@ -66,6 +66,7 @@ internal interface RelayTransport {
  * @param scrapeNow the agent's Scrape now, or null while `agent.dashboard.scrapeNowEnabled` is off, which refuses each
  * @param keepalive how long the update stream goes with no update before it sends a keepalive, as the proxy said at
  *   registration
+ * @param onFailure told of each failure the relay retries, for the agent's metrics
  */
 internal class AgentRelay(
   private val agentId: () -> String,
@@ -76,17 +77,29 @@ internal class AgentRelay(
   private val transport: RelayTransport,
   private val keepalive: () -> Duration,
   private val retryPause: Duration = 5.seconds,
+  private val onFailure: () -> Unit = {},
 ) {
+  private val up = AtomicBoolean(false)
+
+  /**
+   * Whether the relay's streams are open: from the start of each attempt to its end, so not while the relay waits out
+   * [retryPause] after a failure, or after its streams ended, nor before its first attempt.
+   */
+  val isUp: Boolean get() = up.load()
+
   /** Relays the agent's dashboard while [isLive], and then waits to be cancelled, as the connection ends. */
   suspend fun run(isLive: () -> Boolean): Nothing {
     // Whether the last attempt failed, with nothing from the proxy since: a run of failures is logged once.
     var failing = false
     while (isLive()) {
       val heard = AtomicBoolean(false)
-      val failure = runCatchingNonFatal { attempt(heard) }.exceptionOrNull()
+      val failure = runCatchingNonFatal { attemptWhileUp(heard) }.exceptionOrNull()
       // A connection that ended, as the agent stops or reconnects, took the streams with it: no failure of the relay's.
       if (!isLive())
         break
+      // Every failure is counted, the repeats logged at DEBUG too; streams that ended aren't one.
+      if (failure != null)
+        onFailure()
       when {
         failure == null -> {
           failing = false
@@ -107,6 +120,17 @@ internal class AgentRelay(
       delay(retryPause)
     }
     awaitCancellation()
+  }
+
+  // An attempt, with the relay up for as long as it lasts, however it ends: a cancellation, as the connection ends,
+  // included.
+  private suspend fun attemptWhileUp(heard: AtomicBoolean) {
+    up.store(true)
+    try {
+      attempt(heard)
+    } finally {
+      up.store(false)
+    }
   }
 
   // One stream of each, until either ends: normally, which returns, or by a failure, which this throws. [heard] is set

@@ -18,6 +18,10 @@ import com.pambrose.common.util.runCatchingCancellable
 import io.prometheus.Agent
 import io.prometheus.BuildConfig
 import io.prometheus.agent.dashboard.AgentDashboardService
+import io.prometheus.agent.discovery.DiscoveryTestSupport.discoveryPathsHocon
+import io.prometheus.agent.discovery.FileDiscoverySource
+import io.prometheus.agent.discovery.PathDiscoveryService
+import io.prometheus.agent.relay.AgentRelay
 import io.prometheus.common.MetricBuilders
 import io.prometheus.common.TestCerts.CA_CERT
 import io.prometheus.common.TestCerts.CLIENT_CERT
@@ -33,6 +37,7 @@ import io.prometheus.metrics.core.metrics.StatefulMetric
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot
 import io.prometheus.metrics.model.snapshots.Labels
+import kotlin.io.path.createTempFile
 import kotlin.time.Clock
 
 // Tests for AgentMetrics which manages Prometheus metrics for the agent component.
@@ -61,14 +66,24 @@ class AgentMetricsTest : StringSpec() {
         as Array<*>
       ).map { it.toString() }
 
-  // A mock agent with [launchId], with discovery, a dashboard, and TLS, so it has every agent metric's series.
+  // A mock agent with [launchId], with discovery, a dashboard, TLS, a relay its proxy granted, and an in-process
+  // source, so it has every agent metric's series.
   private fun fullyEquippedAgent(launchId: String) =
     mockAgentForMetrics().also { agent ->
       every { agent.launchId } returns launchId
       every { agent.pathDiscoveryService } returns mockk(relaxed = true)
       every { agent.dashboardService } returns mockk<AgentDashboardService>(relaxed = true)
       every { agent.grpcService.tlsExpiries } returns mapOf("cert" to 100.0, "trust" to 200.0)
+      every { agent.showsOnProxy } returns true
+      every { agent.isConnectedToProxy } returns true
+      every { agent.grpcService.proxyWantsRelay } returns true
+      every { agent.relay } returns mockk<AgentRelay>(relaxed = true)
+      every { agent.options.metricsSources } returns [SOURCE_CONFIG]
     }
+
+  // A sampled gauge's values, by launch_id.
+  private fun gaugeByLaunch(name: String): Map<String?, Double> =
+    registeredSnapshot<GaugeSnapshot>(name).dataPoints.associate { it.labels.get(AgentMetrics.LAUNCH_ID) to it.value }
 
   private val createdAgents = mutableListOf<Agent>()
 
@@ -329,6 +344,12 @@ class AgentMetricsTest : StringSpec() {
           "agent_paths",
           "agent_dashboard_sessions",
           TLS_EXPIRY,
+          PATHS_WAITING,
+          "agent_path_takeovers",
+          SKIPPED_ENTRIES,
+          RELAY_UP,
+          "agent_dashboard_relay_failures",
+          STUCK_SOURCES,
         ]
     }
 
@@ -499,11 +520,157 @@ class AgentMetricsTest : StringSpec() {
 
       registeredSnapshot<GaugeSnapshot>("agent_dashboard_sessions").dataPoints shouldBe []
     }
+
+    // ==================== Unserved paths, discovery, the relay, and in-process sources ====================
+
+    // AgentPathManagerTest counts each reason's paths from a real manager; this reads them as the gauge reports them,
+    // from what the manager shows: a taken-over path's failure isn't retrying too, nor a refusal that can't clear.
+    "agent_paths_waiting should report both reasons for every agent, 0 when none waits" {
+      fun failure(retrying: Boolean) =
+        AgentPathManager.RegistrationFailure(
+          reason = ShownFailure.of("refused"),
+          refused = true,
+          retrying = retrying,
+          retryAt = null,
+        )
+      val waiting =
+        mockAgentForMetrics().also { agent ->
+          every { agent.launchId } returns "waiting-launch-id"
+          every { agent.pathManager.takenOverContexts } returns
+            [
+              AgentPathManager.PathContext(1, "a", "http://a", "{}", PathSource.STATIC),
+              AgentPathManager.PathContext(2, "b", "http://b", "{}", PathSource.DISCOVERED),
+            ]
+          every { agent.pathManager.pathFailures } returns
+            mapOf(
+              "a" to failure(retrying = true),
+              "c" to failure(retrying = true),
+              "d" to failure(retrying = true),
+              "e" to failure(retrying = true),
+              "f" to failure(retrying = false),
+            )
+        }
+      opened(AgentMetrics(waiting))
+      opened(AgentMetrics(mockAgentForMetrics()))
+
+      registeredSnapshot<GaugeSnapshot>(PATHS_WAITING).dataPoints.associate {
+        (it.labels.get(AgentMetrics.LAUNCH_ID) to it.labels.get("reason")) to it.value
+      } shouldBe
+        mapOf(
+          ("waiting-launch-id" to "taken_over") to 2.0,
+          ("waiting-launch-id" to "retrying") to 3.0,
+          ("test-launch-id" to "taken_over") to 0.0,
+          ("test-launch-id" to "retrying") to 0.0,
+        )
+    }
+
+    // Every agent can lose a path to another, so every agent's takeover counter starts at zero; only one that offers
+    // its dashboard to the proxy runs a relay, so only its relay failures do.
+    "the takeover counter should start at zero for every agent, the relay's failures for one shown on the proxy" {
+      val shown =
+        mockAgentForMetrics().also { agent ->
+          every { agent.launchId } returns "shown-launch-id"
+          every { agent.showsOnProxy } returns true
+        }
+      val shownMetrics = opened(AgentMetrics(shown))
+      opened(AgentMetrics(mockAgentForMetrics()))
+
+      registeredCounts(TAKEOVERS, launchId = "shown-launch-id") shouldBe mapOf("" to 0.0)
+      registeredCounts(TAKEOVERS, launchId = "test-launch-id") shouldBe mapOf("" to 0.0)
+      registeredCounts(RELAY_FAILURES, launchId = "shown-launch-id") shouldBe mapOf("" to 0.0)
+      registeredCounts(RELAY_FAILURES, launchId = "test-launch-id") shouldBe emptyMap()
+
+      shownMetrics.pathTakeoverCount.labelValues("shown-launch-id").inc()
+      shownMetrics.dashboardRelayFailureCount.labelValues("shown-launch-id").inc(2.0)
+      registeredCounts(TAKEOVERS, launchId = "shown-launch-id") shouldBe mapOf("" to 1.0)
+      registeredCounts(RELAY_FAILURES, launchId = "shown-launch-id") shouldBe mapOf("" to 2.0)
+
+      shownMetrics.close()
+      registeredCounts(TAKEOVERS, launchId = "shown-launch-id") shouldBe emptyMap()
+      registeredCounts(RELAY_FAILURES, launchId = "shown-launch-id") shouldBe emptyMap()
+      registeredCounts(TAKEOVERS, launchId = "test-launch-id") shouldBe mapOf("" to 0.0)
+    }
+
+    "agent_discovery_skipped_entries should count what a discovery file's last read skipped, only with discovery on" {
+      val file =
+        createTempFile("skipped-entries", ".conf").toFile().apply {
+          writeText(discoveryPathsHocon("usable_metrics" to "http://usable/metrics", "no_url_metrics" to ""))
+          deleteOnExit()
+        }
+      val discovery = PathDiscoveryService(mockk(relaxed = true), FileDiscoverySource(file.absolutePath), 5)
+      discovery.reconcileOnce()
+      val discovering =
+        mockAgentForMetrics().also { agent ->
+          every { agent.launchId } returns "discovering-launch-id"
+          every { agent.pathDiscoveryService } returns discovery
+        }
+      opened(AgentMetrics(discovering))
+      opened(AgentMetrics(mockAgentForMetrics()))
+
+      gaugeByLaunch(SKIPPED_ENTRIES) shouldBe mapOf("discovering-launch-id" to 1.0)
+    }
+
+    // An agent whose proxy shows no agent screens reports nothing, rather than a 0 an alert would read as down, and
+    // a disconnected one has no relay to report.
+    "agent_dashboard_relay_up should report the relay only while connected to a proxy that granted it" {
+      fun relayAgent(
+        launchId: String,
+        connected: Boolean,
+        granted: Boolean,
+        up: Boolean,
+      ) = mockAgentForMetrics().also { agent ->
+        every { agent.launchId } returns launchId
+        every { agent.isConnectedToProxy } returns connected
+        every { agent.grpcService.proxyWantsRelay } returns granted
+        every { agent.relay } returns mockk<AgentRelay> { every { isUp } returns up }
+      }
+      opened(AgentMetrics(relayAgent("up-launch-id", connected = true, granted = true, up = true)))
+      opened(AgentMetrics(relayAgent("down-launch-id", connected = true, granted = true, up = false)))
+      opened(AgentMetrics(relayAgent("not-granted-launch-id", connected = true, granted = false, up = true)))
+      opened(AgentMetrics(relayAgent("disconnected-launch-id", connected = false, granted = true, up = true)))
+
+      gaugeByLaunch(RELAY_UP) shouldBe mapOf("up-launch-id" to 1.0, "down-launch-id" to 0.0)
+    }
+
+    "agent_stuck_sources should count an agent's stuck in-process sources, and report nothing without a source" {
+      val withSources =
+        mockAgentForMetrics().also { agent ->
+          every { agent.launchId } returns "sources-launch-id"
+          every { agent.options.metricsSources } returns [SOURCE_CONFIG]
+          every { agent.agentHttpService.stuckSourceCount } returns 2
+        }
+      val idle =
+        mockAgentForMetrics().also { agent ->
+          every { agent.launchId } returns "idle-launch-id"
+          every { agent.options.metricsSources } returns [SOURCE_CONFIG]
+        }
+      opened(AgentMetrics(withSources))
+      opened(AgentMetrics(idle))
+      opened(AgentMetrics(mockAgentForMetrics()))
+
+      gaugeByLaunch(STUCK_SOURCES) shouldBe mapOf("sources-launch-id" to 2.0, "idle-launch-id" to 0.0)
+    }
   }
 
   private companion object {
     const val LEAVING = "leaving-launch-id"
     const val STAYING = "staying-launch-id"
     const val TLS_EXPIRY = "agent_tls_cert_expiry_timestamp_seconds"
+    const val PATHS_WAITING = "agent_paths_waiting"
+    const val TAKEOVERS = "agent_path_takeovers"
+    const val SKIPPED_ENTRIES = "agent_discovery_skipped_entries"
+    const val RELAY_UP = "agent_dashboard_relay_up"
+    const val RELAY_FAILURES = "agent_dashboard_relay_failures"
+    const val STUCK_SOURCES = "agent_stuck_sources"
+
+    // A path an embedded host serves in-process, which gives an agent the stuck sources' series.
+    val SOURCE_CONFIG =
+      AgentPathManager.PathConfig(
+        name = "source",
+        path = "source_metrics",
+        url = IN_PROCESS_TARGET,
+        labels = "{}",
+        metricsSource = { _, _, _ -> "" },
+      )
   }
 }

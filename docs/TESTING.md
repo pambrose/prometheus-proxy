@@ -348,7 +348,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `Error` in a static path's retry, a discovered path's registration or unregister, or a reclaim propagated, not
   isolated as the path's failure; and the reclaim loop returning, which ends the connection, once a reclaim refused for
   a cause that can't clear leaves no static path registered, taken over, or waiting to be retried, with discovery off,
-  and running on while one is, or with discovery on
+  and running on while one is, or with discovery on; a takeover counted once however often the proxy names its
+  holder, and again when another agent takes the path once it's free; and the paths waiting, a taken-over one as
+  taken over, and a static path the retry task tries again, after a refusal that can clear or a call that failed, or a
+  discovered one the reconcile does, as retrying, but not a refusal that can't clear
 - **AgentPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): static registration, unregistration, and
   discovery reconciles race over a real in-process gRPC connection; once they finish, the agent's local path map and
   the proxy's registrations for it agree exactly
@@ -387,7 +390,12 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `agent_tls_cert_expiry_timestamp_seconds` with no series without TLS, `trust` for a one-way agent and `cert` too for
   a mutual one, from real agents never started, and a closing agent's series gone while another's stay; and
   AGENTS.md's `PER_LAUNCH` rule for every agent metric, read from the private `COLLECTORS`: each takes `launch_id` as
-  its first label, and closing one agent's metrics takes its series from every family while another agent's stay
+  its first label, and closing one agent's metrics takes its series from every family while another agent's stay;
+  `agent_paths_waiting` with both reasons for every agent, 0 when none waits; the takeover counter at zero for every
+  agent and the relay failures' only for one shown on the proxy, both gone at close; `agent_discovery_skipped_entries`
+  from a discovery file with an unusable entry, and none without discovery; `agent_dashboard_relay_up` 1 or 0 while
+  connected to a proxy that granted the relay, and absent otherwise; and `agent_stuck_sources` for an agent with an
+  in-process source, and none without one
 - **AgentBacklogDriftTest** — scrapeRequestBacklogSize drift when sendScrapeRequestAction fails
 - **HttpClientCacheTest** — HTTP client caching with TTL/idle eviction, keyed by auth credentials
 - **HttpClientCacheCancellationTest** — a scrape cancelled while the client cache is busy still releases its client,
@@ -424,8 +432,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   logged as a failed scrape of `in-process`, not an HTTP request, but a `VirtualMachineError` propagating; every byte
   kept when it writes from several threads at once; read by the dashboard's fetch, which counts nothing; a call that
   ignores the interrupt times out on time, holds neither another path's source nor the service's `close()`, and the
-  source isn't called again until it returns, nor, when overlapping scrapes gave up on two calls, until both have; and
-  the docs site's worker, in Kotlin and in Java, doing its work
+  source isn't called again until it returns, nor, when overlapping scrapes gave up on two calls, until both have; the
+  service's `stuckSourceCount` counting such a source while its call is stuck, and not once it returns; and the docs
+  site's worker, in Kotlin and in Java, doing its work
 - **RegistryMetricsSourceTest** — a `PrometheusRegistry` served in-process (`MetricsSource.of`, from Kotlin and from
   Java): written in the text format or OpenMetrics, as the scrape accepts, and only the families it names; a source of
   the default registry leaving out the agent metrics while an agent collects them, named or not, and serving it all
@@ -530,8 +539,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   refusal, a 404 with Scrape now off, or a 500 for a scrape that throws, which leaves the relay up; a failed or ended
   request stream, or an update stream the proxy ends, opened again after the pause, the run never ending, a run of
   failures logged at WARN once, again after the proxy was heard from, and a failure as the connection ends neither
-  logged nor retried; the update stream opening with a keepalive that names the agent, and sending one at the proxy's
-  interval; and nothing opened while the connection isn't live
+  logged nor retried; every failure counted, repeats included, but not an ended stream or one as the connection ends;
+  the relay up while its streams are open and down while it waits to retry; the update stream opening with a keepalive
+  that names the agent, and sending one at the proxy's interval; and nothing opened while the connection isn't live
 
 Three support helpers also live here (not test classes themselves):
 
@@ -1309,7 +1319,8 @@ These support helpers also live here (not test classes themselves):
   whose spans land there
 - **MetricsMocks** — `mockProxyForMetrics()` / `mockAgentForMetrics()`, mocks that stub only what `ProxyMetrics`
   and `AgentMetrics` read when they are built and scraped, for the metrics specs and `misc/DashboardMetricNamesTest`,
-  the proxy's with no paths counted and an empty relay registry; and `CountingProxyMetrics`, a relaxed `ProxyMetrics`
+  the proxy's with no paths counted and an empty relay registry, and the agent's with no path waiting, no relay, and no
+  in-process source; and `CountingProxyMetrics`, a relaxed `ProxyMetrics`
   whose counters and connection duration histogram are real, unregistered collectors, so a spec reads what a call
   counted (a relaxed mock's labeled counter can't be incremented: its `labelValues` answers a plain
   `DataPoint`); `CountingAgentMetrics`, the agent's counterpart, its collectors labeled `launch_id` first; and
@@ -1592,7 +1603,9 @@ mechanism that the standard suite cannot reach:
 - **AgentRelayHarnessTest** — the dashboard relay, end to end, with a real proxy and agent: a watched agent's paths
   reaching the proxy's registry and stopping once unwatched, the launch gate (`proxyWantsRelay`), no tab for an agent
   with `showOnProxy` off or from a proxy with agent screens off, scrapes still answered with no relay, a relay stream
-  that fails while the agent keeps its connection, and a stopped agent's tab dropped
+  that fails while the agent keeps its connection, the agent's metrics path reporting `agent_dashboard_relay_up` at 1
+  and its failures at 0 while the proxy shows it, and no relay series with agent screens off, and a stopped agent's tab
+  dropped
 - **AgentWebDashboardTest** — the agent's dashboard, served by a real agent, and each path row's `data-path` and
   `data-state`, which `demos/basics/bin/screenshots.sh` reads: with its proxy down, failing, with the endpoint's error,
   every path pending, the target's password kept off the page, and its WebSocket pushing the status bar at once and then
@@ -1642,7 +1655,9 @@ mechanism that the standard suite cannot reach:
   cause chain, or the log
 - **AgentMetricsProxyPathTest** — a standalone agent with `agent.metrics.proxyPath` set and its metrics port off
   serves, through the proxy, its own `agent_*` series and the JVM metric groups its `agent.metrics` settings turn on,
-  which it registers itself, since only the port's service did; its `toString()` names the path
+  which it registers itself, since only the port's service did; its `toString()` names the path; and, with discovery
+  reading a file with one unusable entry, its waiting paths and takeovers at 0, that entry skipped, its relay failures
+  at 0, and no relay or stuck sources series
 - **EmbeddedAgentMetricsTest** — with metrics on, an agent started again after `shutdown()` and two agents at
   once each connect and count their own connects without a registry clear in between; a stopped agent's series go
   with it; and a host metric with an agent metric's name fails `startAsyncAgent()`, with the registry's rejection

@@ -46,6 +46,13 @@ All notable changes to this project are documented in this file.
   adds `ProxyIdentityNearPathLimit`, `ProxyAgentNearPathLimit`, and `ProxyIdentityNearAgentLimit`, which warn past 80%
   of a limit that isn't 0. The Basics Demo's overview shows the paths by identity, and the Network Demo's the connection
   age
+- Agent metrics for unserved paths, discovery, the dashboard relay, and in-process sources: `agent_paths_waiting` by
+  `reason` (`taken_over`, or `retrying` a refusal that can clear or a failed call), `agent_path_takeovers_total`,
+  `agent_discovery_skipped_entries` with discovery on, `agent_dashboard_relay_up` while connected to a proxy that shows
+  the agent, `agent_dashboard_relay_failures_total` for an agent shown on the proxy, and `agent_stuck_sources` for an
+  agent with an in-process source. The agents' Grafana dashboard adds Waiting Paths by Reason, Takeovers, and Skipped
+  Discovery Entries to its Paths & Discovery row, Stuck In-Process Sources to its Scrape Activity row, and Dashboard
+  Relay to its Dashboard row; `grafana/alerts.yml` adds `AgentPathsWaiting` and `AgentDiscoverySkippedEntries`
 
 ### Documentation
 

@@ -136,3 +136,30 @@ tests:
           - exp_labels: { severity: warning, job: prometheus-proxy, instance: "proxy:8082", identity: none }
             exp_annotations:
               summary: "9 agents are connected as identity none, over 80% of proxy.internal.maxAgentsPerIdentity"
+  # An agent's two paths taken over for 15 minutes warn, naming the reason; a path retrying for the last 5 doesn't yet.
+  - interval: 1m
+    input_series:
+      - series: 'agent_paths_waiting{job="agent-cluster-a", instance="proxy:8080", launch_id="a1", reason="taken_over"}'
+        values: '2x20'
+      - series: 'agent_paths_waiting{job="agent-cluster-a", instance="proxy:8080", launch_id="a1", reason="retrying"}'
+        values: '0x10 1x10'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AgentPathsWaiting
+        exp_alerts:
+          - exp_labels:
+              { severity: warning, job: agent-cluster-a, instance: "proxy:8080", launch_id: a1, reason: taken_over }
+            exp_annotations: { summary: "Agent agent-cluster-a has 2 paths not registered with the proxy: taken_over" }
+  # One agent's discovery file has had an unusable entry for 10 minutes; another's has none.
+  - interval: 1m
+    input_series:
+      - series: 'agent_discovery_skipped_entries{job="agent-cluster-a", instance="proxy:8080", launch_id="a1"}'
+        values: '1x20'
+      - series: 'agent_discovery_skipped_entries{job="agent-cluster-b", instance="proxy:8080", launch_id="b1"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AgentDiscoverySkippedEntries
+        exp_alerts:
+          - exp_labels: { severity: warning, job: agent-cluster-a, instance: "proxy:8080", launch_id: a1 }
+            exp_annotations: { summary: "Agent agent-cluster-a has unusable path discovery entries: 1" }

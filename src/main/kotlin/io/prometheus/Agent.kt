@@ -292,6 +292,7 @@ class Agent(
         scrapeNow = scrapeNow,
         transport = grpcService.relayTransport,
         keepalive = { grpcService.writeKeepalive },
+        onFailure = { metrics { dashboardRelayFailureCount.labelValues(launchId).inc() } },
       )
     } else {
       null

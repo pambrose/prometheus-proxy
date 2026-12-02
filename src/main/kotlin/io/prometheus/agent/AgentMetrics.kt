@@ -60,6 +60,8 @@ internal class AgentMetrics(
   val filterFailOpenCount: Counter = FILTER_FAIL_OPEN_COUNT
   val scrapeQueueWait: Histogram = SCRAPE_QUEUE_WAIT
   val dashboardLoginCount: Counter = DASHBOARD_LOGIN_COUNT
+  val pathTakeoverCount: Counter = PATH_TAKEOVER_COUNT
+  val dashboardRelayFailureCount: Counter = DASHBOARD_RELAY_FAILURE_COUNT
 
   init {
     SHARED.acquire(agent.launchId, agent)
@@ -96,6 +98,9 @@ internal class AgentMetrics(
     private const val START_TIME_NAME = "agent_start_time_seconds"
     private const val OUTCOME = "outcome"
     private const val MATERIAL = "material"
+    private const val REASON = "reason"
+    private const val TAKEN_OVER = "taken_over"
+    private const val RETRYING = "retrying"
     const val SUCCESS = "success"
     const val FAILURE = "failure"
     const val REJECTED = "rejected"
@@ -242,6 +247,23 @@ internal class AgentMetrics(
         labelNames(LAUNCH_ID, OUTCOME)
       }
 
+    // Each time the proxy told the agent another agent took one of its paths, once per takeover: a notice that names
+    // the holder again isn't another.
+    private val PATH_TAKEOVER_COUNT =
+      counter {
+        name("agent_path_takeovers_total")
+        help("Agent paths the proxy said another agent took over")
+        labelNames(LAUNCH_ID)
+      }
+
+    // Every failure the relay retries, the repeats it logs at DEBUG too; not its streams' end as the connection ends.
+    private val DASHBOARD_RELAY_FAILURE_COUNT =
+      counter {
+        name("agent_dashboard_relay_failures_total")
+        help("Agent dashboard relay failures, each followed by a retry while connected")
+        labelNames(LAUNCH_ID)
+      }
+
     private val START_TIME =
       gauge {
         name(START_TIME_NAME)
@@ -319,6 +341,61 @@ internal class AgentMetrics(
         }
       }
 
+    // The paths that aren't registered, by why: another agent took them over, or they wait to be tried again after a
+    // refusal that can clear or a call the proxy never answered. Each reason for every agent, 0 when none waits.
+    private val PATHS_WAITING: GaugeWithCallback =
+      sampledGauge(
+        "agent_paths_waiting",
+        "Agent paths not registered with the proxy, by why: taken over by another agent, or retrying a refused or " +
+          "failed registration",
+        LAUNCH_ID,
+        REASON,
+      ) {
+        SHARED.instances().forEach { agent ->
+          val manager = agent.pathManager
+          report(agent.launchId, TAKEN_OVER) { manager.takenOverContexts.size.toDouble() }
+          report(agent.launchId, RETRYING) { manager.retryingPathCount.toDouble() }
+        }
+      }
+
+    // Only an agent with discovery on reports one.
+    private val DISCOVERY_SKIPPED_ENTRIES: GaugeWithCallback =
+      sampledGauge("agent_discovery_skipped_entries", "Agent path discovery entries skipped as unusable", LAUNCH_ID) {
+        SHARED.instances().forEach { agent ->
+          agent.pathDiscoveryService?.also { discovery ->
+            report(agent.launchId) { discovery.skippedEntries.size.toDouble() }
+          }
+        }
+      }
+
+    // Only an agent connected to a proxy that granted the relay at its registration reports one: an agent whose proxy
+    // shows no agent screens reports nothing, rather than a 0 an alert would read as down. The relay is read only once
+    // the proxy has granted it, when the connection builds it anyway, so a scrape never builds one no proxy asked for.
+    private val DASHBOARD_RELAY_UP: GaugeWithCallback =
+      sampledGauge(
+        "agent_dashboard_relay_up",
+        "Agent dashboard relay to the proxy's screens page open: 1, else 0",
+        LAUNCH_ID,
+      ) {
+        SHARED.instances().forEach { agent ->
+          if (agent.isConnectedToProxy && agent.grpcService.proxyWantsRelay)
+            agent.relay?.also { relay -> report(agent.launchId) { if (relay.isUp) 1.0 else 0.0 } }
+        }
+      }
+
+    // Only an agent with a path served in-process (EmbeddedAgentConfig.Builder.source) reports one.
+    private val STUCK_SOURCES: GaugeWithCallback =
+      sampledGauge(
+        "agent_stuck_sources",
+        "Agent in-process metrics sources with a call that outlived its scrape's timeout",
+        LAUNCH_ID,
+      ) {
+        SHARED.instances().forEach { agent ->
+          if (agent.options.metricsSources.isNotEmpty())
+            report(agent.launchId) { agent.agentHttpService.stuckSourceCount.toDouble() }
+        }
+      }
+
     // Each metric whose series carry launch_id first, and the series each agent starts at zero.
     private val PER_LAUNCH: List<PerLaunch> =
       [
@@ -342,6 +419,8 @@ internal class AgentMetrics(
         PerLaunch(FILTER_FAIL_OPEN_COUNT),
         PerLaunch(SCRAPE_QUEUE_WAIT),
         PerLaunch(DASHBOARD_LOGIN_COUNT, each(LOGIN_OUTCOMES)) { it.dashboardService != null },
+        PerLaunch(PATH_TAKEOVER_COUNT, LAUNCH_ONLY),
+        PerLaunch(DASHBOARD_RELAY_FAILURE_COUNT, LAUNCH_ONLY) { it.showsOnProxy },
         PerLaunch(START_TIME),
         PerLaunch(BUILD_INFO),
       ]
@@ -356,6 +435,10 @@ internal class AgentMetrics(
           PATHS,
           DASHBOARD_SESSIONS,
           TLS_CERT_EXPIRY,
+          PATHS_WAITING,
+          DISCOVERY_SKIPPED_ENTRIES,
+          DASHBOARD_RELAY_UP,
+          STUCK_SOURCES,
         )
 
     private val SHARED: SharedCollectors<Agent> =

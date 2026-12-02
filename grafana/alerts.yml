@@ -177,3 +177,22 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Agent {{ $labels.job }} TLS certificate ({{ $labels.material }}) expires in {{ $value | humanizeDuration }}"
+
+      # A path the agent doesn't serve: another agent took it over, as a second copy of the agent does, or it waits to
+      # be tried again after a refusal that can clear or a call that failed. Prometheus reads a displaced agent's
+      # metrics only through its metrics port, or a metrics path the other agent doesn't serve too.
+      - alert: AgentPathsWaiting
+        expr: agent_paths_waiting > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Agent {{ $labels.job }} has {{ $value }} paths not registered with the proxy: {{ $labels.reason }}"
+
+      # Entries of the path discovery file the agent skips, each without a single-segment path or a URL; the file's
+      # other entries still apply.
+      - alert: AgentDiscoverySkippedEntries
+        expr: agent_discovery_skipped_entries > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Agent {{ $labels.job }} has unusable path discovery entries: {{ $value }}"

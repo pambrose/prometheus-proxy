@@ -180,6 +180,7 @@ on each scrape. It writes them to the stream it's given, in a format the scrape'
 the content type it wrote; an empty one means the text format. Calls can overlap, as scrapes do, so it must be safe to
 call from several threads. At the scrape timeout, the agent interrupts the call; one that ignores the interrupt, such as
 one blocked on a socket read, keeps its thread, and the source isn't called again until every such call has returned.
+The agent's `agent_stuck_sources` gauge counts its sources with such a call ([Agent Metrics](monitoring.md#agent-metrics)).
 Whatever it throws, an `Error` included, fails only its scrape; only a `VirtualMachineError`, such as
 `OutOfMemoryError`, isn't kept to it.
 `MetricsSource.of(registry)` is the source `source(path, registry)` gives a registry.

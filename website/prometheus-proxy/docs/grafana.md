@@ -22,7 +22,7 @@ Two dashboards ship in the repository:
 | File | Covers |
 |:-----|:-------|
 | [`grafana/prometheus-proxy.json`](https://github.com/pambrose/prometheus-proxy/blob/master/grafana/prometheus-proxy.json) | Proxy health, TLS certificate expiry, throughput, latency and queue wait, payload sizes, internal state, paths and agents against their limits, consolidated paths down to one agent, errors, agent disconnects and connection age, rejected agents and paths, dashboard logins, relayed agent dashboards' memory and those shown in part |
-| [`grafana/prometheus-agents.json`](https://github.com/pambrose/prometheus-proxy/blob/master/grafana/prometheus-agents.json) | Agent health and versions, TLS certificate expiry, connections and failover, scrape activity, paths and discovery, per-agent latency and queue wait, dashboard logins |
+| [`grafana/prometheus-agents.json`](https://github.com/pambrose/prometheus-proxy/blob/master/grafana/prometheus-agents.json) | Agent health and versions, TLS certificate expiry, connections and failover, scrape activity and stuck in-process sources, paths and discovery, paths waiting and takeovers, skipped discovery entries, per-agent latency and queue wait, dashboard logins, the dashboard relay |
 
 ### Importing
 
@@ -62,6 +62,9 @@ before a certificate the proxy or an agent uses expires, while the agent can sti
 `ProxyIdentityNearPathLimit`, `ProxyAgentNearPathLimit`, and `ProxyIdentityNearAgentLimit` warn once an identity's
 paths, the busiest agent's paths, or an identity's agents pass 80% of their
 [limit](configuration/proxy.md#internal-settings), before the proxy refuses any; a limit of 0, none, never warns.
+`AgentPathsWaiting` warns once an agent's path has waited 10 minutes to register, taken over by another agent or
+retrying, naming the reason, and `AgentDiscoverySkippedEntries` once an agent's discovery file has kept an entry it
+skips for 5.
 
 ```yaml
 --8<-- "grafana/alerts.yml"

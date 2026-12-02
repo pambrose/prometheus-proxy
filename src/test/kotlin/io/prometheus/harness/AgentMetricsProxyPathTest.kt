@@ -9,6 +9,7 @@ import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
@@ -16,6 +17,7 @@ import io.ktor.http.HttpStatusCode
 import io.prometheus.Agent
 import io.prometheus.Proxy
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.agent.discovery.DiscoveryTestSupport.discoveryPathsHocon
 import io.prometheus.common.TestPorts
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
@@ -85,6 +87,69 @@ class AgentMetricsProxyPathTest : StringSpec() {
         // The JVM metric groups stay registered once the agent stops, as they do for the metrics port's
         PrometheusRegistry.defaultRegistry.clear()
         SystemMetrics.forget(PrometheusRegistry.defaultRegistry)
+      }
+    }
+
+    // The gauges and counters of an agent's unserved paths, its discovery, its dashboard relay, and its in-process
+    // sources, as Prometheus reads them through the proxy: each reason's waiting paths and the takeovers at zero, the
+    // discovery file's one unusable entry, and the relay's failures at zero, its proxy having agent screens off, so
+    // there's no relay to report up or down, and no in-process source to report stuck.
+    "a standalone agent's proxy path serves its waiting paths, skipped discovery entries, and relay failures" {
+      PrometheusRegistry.defaultRegistry.clear()
+      val discoveryFile =
+        createTempFile("skipped-discovery", ".conf").toFile().apply {
+          writeText(discoveryPathsHocon("no_url_metrics", ""))
+          deleteOnExit()
+        }
+      val configFile =
+        createTempFile("unserved-metrics", ".conf").toFile().apply {
+          writeText(
+            """
+            agent {
+              name = "unserved-metrics"
+              pathConfigs = []
+              metrics.proxyPath = "/$PROXY_PATH"
+              discovery {
+                enabled = true
+                file.path = "${discoveryFile.absolutePath}"
+                reconcileIntervalSecs = 1
+              }
+              internal.reconnectPauseSecs = 1
+            }
+            """.trimIndent(),
+          )
+          deleteOnExit()
+        }
+
+      var proxy: Proxy? = null
+      var agent: Agent? = null
+      try {
+        proxy = startProxy(args = ["--agent_port", "$GRPC_PORT"], proxyPort = HTTP_PORT)
+        agent =
+          startAgent(
+            configArgs = ["--config", configFile.absolutePath],
+            args = ["--proxy", "$LOOPBACK_HOST:$GRPC_PORT"],
+          )
+        val launch = """launch_id="${agent.launchId}""""
+
+        HttpClient(ClientCIO).use { client ->
+          eventually(20.seconds) {
+            val response = client.get("http://$LOOPBACK_HOST:$HTTP_PORT/$PROXY_PATH")
+            response.status shouldBe HttpStatusCode.OK
+            response.bodyAsText().apply {
+              this shouldContain """agent_paths_waiting{$launch,reason="taken_over"} 0.0"""
+              this shouldContain """agent_paths_waiting{$launch,reason="retrying"} 0.0"""
+              this shouldContain "agent_path_takeovers_total{$launch} 0.0"
+              this shouldContain "agent_discovery_skipped_entries{$launch} 1.0"
+              this shouldContain "agent_dashboard_relay_failures_total{$launch} 0.0"
+              this shouldNotContain "agent_dashboard_relay_up{"
+              this shouldNotContain "agent_stuck_sources{"
+            }
+          }
+        }
+      } finally {
+        stopAll(*listOfNotNull(agent, proxy).toTypedArray())
+        PrometheusRegistry.defaultRegistry.clear()
       }
     }
   }
