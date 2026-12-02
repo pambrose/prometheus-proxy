@@ -99,6 +99,8 @@ All notable changes to this project are documented in this file.
   `docs/llm-evals.md`'s Results; `make release` prints the step after the Homebrew tap's
 - Dependabot skips MockK 1.14.13, whose inline mocking hangs the unit tests on Java 25
   ([mockk/mockk#1666](https://github.com/mockk/mockk/issues/1666)); a later release is proposed as usual
+- CodeQL is skipped, and `make release-check` doesn't wait for it, until a CodeQL release reads Kotlin 2.5; the
+  pinned one stops below 2.4.30
 
 ### Dependencies
 
