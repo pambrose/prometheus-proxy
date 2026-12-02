@@ -47,10 +47,8 @@ The quickest way to understand Prometheus Proxy is to watch it work. The reposit
 each started with `make up` and run locally. Each has a guided tour, `make tour`, that walks you through
 it one step at a time: what to open, what to look for, and how each step does what it does.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/prometheus-proxy/docs/images/demo/agents.webp">
-  <img alt="The proxy dashboard in the basics demo: its three agents, and agent-east's registered paths and recent scrapes" src="website/prometheus-proxy/docs/images/demo/agents-light.webp">
-</picture>
+<a href="website/prometheus-proxy/docs/images/demo/layout-agents-light.webp#gh-light-mode-only"><img alt="The proxy dashboard in the basics demo: its three agents, and agent-east's registered paths and recent scrapes" src="website/prometheus-proxy/docs/images/demo/layout-agents-light.webp"></a>
+<a href="website/prometheus-proxy/docs/images/demo/layout-agents.webp#gh-dark-mode-only"><img alt="The proxy dashboard in the basics demo: its three agents, and agent-east's registered paths and recent scrapes" src="website/prometheus-proxy/docs/images/demo/layout-agents.webp"></a>
 
 | Demo | What you'll see | Tour |
 |---|---|---|
@@ -174,6 +172,8 @@ proxy) and register the paths for which they will provide data. One proxy can wo
 > 📖 **Docs site:** [Quick Start guide](https://prometheus-proxy.com/getting-started/) walks through these steps with more detail.
 >
 > 🎬 **Rather watch it first?** The [demos](#-try-the-demos) start the proxy, agents, and Prometheus, with Grafana in four of them, with one command.
+>
+> 🤖 **Using a coding agent?** Install the project's skill, so it embeds the agent and writes configs that work: see [Building with a Coding Agent](#building-with-a-coding-agent).
 
 **Requirements:** Java 17 or newer
 
@@ -824,6 +824,11 @@ List your other screens, such as each agent's direct dashboard, Prometheus, and 
 in a config file, and the proxy serves one page that holds them all beside its dashboard, `/screens` on the same
 port, in One, Split, or All layouts; the port's root, `http://proxy-host:8094/`, then leads to it. See
 [The Screens Page](https://prometheus-proxy.com/screens-page/).
+
+<a href="website/prometheus-proxy/docs/images/demo/screens-light.webp#gh-light-mode-only"><img alt="The screens page in Split, in the basics demo: the proxy's Paths view, showing only its failing paths, beside Grafana" src="website/prometheus-proxy/docs/images/demo/screens-light.webp" width="480"></a>
+<a href="website/prometheus-proxy/docs/images/demo/screens.webp#gh-dark-mode-only"><img alt="The screens page in Split, in the basics demo: the proxy's Paths view, showing only its failing paths, beside Grafana" src="website/prometheus-proxy/docs/images/demo/screens.webp" width="480"></a>
+
+_The screens page in the basics demo, in Split: the proxy's failing paths beside Grafana. Click it to enlarge._
 
 Every layout names agents the same way, so they can be read against each other, and with agent authentication on,
 the identity each agent connected as. It runs on a separate port — not the admin port — so it can be firewalled without
