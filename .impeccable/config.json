@@ -3,7 +3,8 @@
     "ignoreRules": [],
     "ignoreFiles": [
       "website/prometheus-proxy/site/**",
-      "website/prometheus-proxy/docs/vendor/**"
+      "website/prometheus-proxy/docs/vendor/**",
+      "plugins/prometheus-proxy/evals/results/**"
     ],
     "ignoreValues": [
       {

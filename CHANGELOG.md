@@ -65,6 +65,9 @@ All notable changes to this project are documented in this file.
   `emptySet()` wherever the result keeps its type, with a `List<…>` or `Set<…>` type on each untyped declaration
   that needs one. The calls remain on the right of `+` or `-`, as an argument to an overload taking a `List` or an
   `Array`, with explicit type arguments outside a declaration, and where nothing types a set
+- Evals for the Claude Code plugin's skill: eight cases that a coding agent runs with and without the plugin, which
+  `make llm-evals` runs and `make llm-evals-check` checks by compiling and linting what it wrote. They cost money, so CI
+  doesn't run them. See `docs/llm-evals.md`
 
 ### Dependencies
 

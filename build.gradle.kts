@@ -256,6 +256,7 @@ check(libs.versions.jacksonAnnotations.get() == libs.versions.jackson.get().subs
 
 configureKotlin()
 configureTesting()
+configureLlmEvalsCheck()
 configureGrpc()
 configureDashboardIcons()
 configureSettingsSchema()
@@ -446,7 +447,8 @@ fun Project.checkedFiles(): FileCollection =
     ".claude/skills/publishing-release/SKILL.md",
     // The plugin users' coding assistants install, and the marketplace that lists it, which AgentSkillTest checks.
     ".claude-plugin/marketplace.json",
-    fileTree("plugins"),
+    // The evals' results, which `claude plugin eval` writes and no spec reads.
+    fileTree("plugins") { exclude("**/evals/results/**") },
     fileTree(".github"),
     fileTree("docs") { exclude("**/CODE_REVIEW_*.md") },
     fileTree("website/prometheus-proxy/docs"),
@@ -490,6 +492,21 @@ fun Project.namedSpecs(): List<String> =
 fun Project.testsOnlyContainerSpecs(): Boolean {
   val named = namedSpecs()
   return named.isNotEmpty() && named.all { it.startsWith("io.prometheus.containers.") }
+}
+
+// Checks what the coding agent wrote in the newest eval pass (`make llm-evals-check`); see "LLM Eval Check" in
+// docs/TESTING.md. It runs from the project directory, where the checks read the checkout, and takes `--args`.
+fun Project.configureLlmEvalsCheck() {
+  tasks.register<JavaExec>("llmEvalsCheck") {
+    description = "Checks what the newest eval pass's coding agents wrote: settings, compiles, Helm, and promtool."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("io.prometheus.evals.LlmEvalsCheckKt")
+    workingDir = projectDir
+    javaLauncher.set(
+      javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(libs.versions.testJvm.get())) },
+    )
+  }
 }
 
 fun Project.configureTestPartitions() {

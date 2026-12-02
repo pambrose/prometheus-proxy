@@ -156,7 +156,8 @@ code blocks is a copy of a snippet section, named in the `<!-- snippet: file:sec
 `AgentSkillTest` fails a copy that isn't the section as it is, so a change to a snippet it copies needs its copy
 changed too; its config keys, defaults, metric names, and links to the docs site are checked as the website's are.
 Its `plugin.json` `version` and its coordinates are the release's, bumped with the others (`RELEASE_VERSION_FILES`).
-`claude plugin validate . --strict` checks the manifests.
+`claude plugin validate . --strict` checks the manifests. It has evals under `evals/`, which `make llm-evals` runs
+and `make llm-evals-check` checks, kept out of CI because they cost money; `docs/llm-evals.md` has them.
 
 ## Architecture
 
