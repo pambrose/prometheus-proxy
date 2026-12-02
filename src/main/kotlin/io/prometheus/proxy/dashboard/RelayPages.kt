@@ -48,8 +48,8 @@ internal class RelayPages(
   private val registry: AgentRelayRegistry,
   private val scrapeNowEnabled: Boolean,
 ) {
-  // Apart from the proxy's own button's, so a slow agent can't starve that, and keyed by launch and path, so one
-  // agent's cooldown never holds another's.
+  // Apart from the proxy's own button's, so a slow agent can't starve that, each agent's scrapes counted on their own,
+  // so one agent's never refuse another's, and keyed by launch and path, so one agent's cooldown never holds another's.
   private val limits = ScrapeNowLimits()
 
   /** Each agent's change, which pushes at once to the pages of that agent alone. */
@@ -152,9 +152,9 @@ internal class RelayPages(
   }
 
   /**
-   * Has [launch]'s agent scrape [path] for a browser at [client], within this dashboard's limits for relayed scrapes.
-   * A launch ID that can't be one is refused as unknown, and one whose agent the registry can't ask now is refused by
-   * it, saying why, without spending the path's cooldown.
+   * Has [launch]'s agent scrape [path] for a browser at [client], within this dashboard's limits for relayed scrapes,
+   * each agent's counted on their own. A launch ID that can't be one is refused as unknown, and one whose agent the
+   * registry can't ask now is refused by it, saying why, without spending the path's cooldown.
    */
   suspend fun scrape(
     launch: String,
@@ -166,9 +166,20 @@ internal class RelayPages(
     return when {
       !LAUNCH_ID.matches(launch) -> ScrapeNowResult.Refused(HttpStatusCode.NotFound, "No such agent")
       !registry.isRelayed(launch) -> registry.scrapeNow(launch, key, client)
-      else -> limits.within("$launch/$key", ProxyPathManager.shownPath(key)) { registry.scrapeNow(launch, key, client) }
+      else -> scrapeWithinLimits(launch, key, client)
     }
   }
+
+  // Has [launch]'s agent scrape the path keyed [key], unless the agent has the most at once running from these pages,
+  // or the path was scraped from them under its launch within the cooldown.
+  private suspend fun scrapeWithinLimits(
+    launch: String,
+    key: String,
+    client: String,
+  ): ScrapeNowResult =
+    limits.within("$launch/$key", ProxyPathManager.shownPath(key), group = launch) {
+      registry.scrapeNow(launch, key, client)
+    }
 
   // What a relayed page's last frame recorded: the registry's version of its agent's page and the page's title, both
   // null for a launch it no longer held, the page's view, and what the agent's renderers kept of the frame
@@ -219,7 +230,7 @@ internal class RelayPages(
 
   // The page's title, the tab's, and what the relay has to say: that the agent is disconnected, and its state let go
   // of for room, or its relay down, and when the state shown is from, that its state hasn't come yet, or that it shows
-  // only part of the state.
+  // only part of the state, and why.
   private fun chromeOf(page: AgentRelayRegistry.Page): RelayChrome {
     // A relay that's up has its agent connected.
     val stale = !page.relayUp
@@ -229,8 +240,7 @@ internal class RelayPages(
         !page.connected -> RelayPageHtml.DISCONNECTED
         !page.relayUp -> RelayPageHtml.UNAVAILABLE
         page.snapshot == null -> RelayPageHtml.WAITING
-        page.truncated -> RelayPageHtml.TRUNCATED
-        else -> null
+        else -> page.partial?.let(RelayPageHtml::noticeOf)
       }
     val since = page.stateAt.takeIf { stale && page.snapshot != null }
     return RelayChrome(page.title, notice, since)

@@ -26,6 +26,7 @@ import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.RowFilter
+import io.prometheus.common.dashboard.ScrapeNowLimits
 import io.prometheus.common.dashboard.ScrapeNowResult
 import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.scriptTags
@@ -35,6 +36,7 @@ import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.scrapeNowReply
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import io.prometheus.proxy.relay.OpenPages
+import io.prometheus.proxy.relay.RelayCopy
 import io.prometheus.proxy.relay.RelayFootprint
 import io.prometheus.proxy.relay.RelayLimits
 import io.prometheus.proxy.relay.feed
@@ -45,6 +47,7 @@ import io.prometheus.proxy.relay.relaySnapshot
 import io.prometheus.proxy.relay.relayView
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -163,7 +166,7 @@ class RelayPagesTest : StringSpec() {
       val rowBytes = RelayFootprint.row(views.first())
       val relayed = Relayed(relaySnapshot(views), maxCopyBytes = relayBaseBytes() + rowBytes * 2 + rowBytes / 2)
       val pages = relayed.pages
-      relayed.registry.page(LAUNCH).shouldNotBeNull().truncated.shouldBeTrue()
+      relayed.registry.page(LAUNCH).shouldNotBeNull().partial shouldBe RelayCopy.Partial.TOO_LARGE
       relayed.page().apply {
         this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}">${RelayPageHtml.TRUNCATED}</div>"""
         this shouldContain "/p2"
@@ -181,6 +184,44 @@ class RelayPagesTest : StringSpec() {
       relayed.page().apply {
         this shouldContain RelayPageHtml.DISCONNECTED
         this shouldNotContain RelayPageHtml.TRUNCATED
+      }
+    }
+
+    "a page of an agent whose state the proxy's total leaves no room for should say the total is why" {
+      val views = (1..5).map { relayView("p$it") }
+      val rowBytes = RelayFootprint.row(views.first())
+      // The copy's own budget holds the whole state; the total, with no other copy to let go of, holds two rows.
+      val relayed = Relayed(relaySnapshot(views), maxTotalBytes = relayBaseBytes() + rowBytes * 2 + rowBytes / 2)
+      relayed.registry.page(LAUNCH).shouldNotBeNull().partial shouldBe RelayCopy.Partial.TOTAL_FULL
+      relayed.page().apply {
+        this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}">${RelayPageHtml.ROOM_FULL}</div>"""
+        this shouldContain "/p2"
+        this shouldNotContain "/p3"
+        this shouldNotContain RelayPageHtml.TRUNCATED
+      }
+    }
+
+    "a page of an agent sending its state again should say so while it shows the new state in part, and not after" {
+      val views = (1..5).map { relayView("p$it") }
+      val rowBytes = RelayFootprint.row(views.first())
+      // Room for the state shown and the new one's header and two rows beside it, so the third takes the shown one's.
+      val relayed = Relayed(relaySnapshot(views), maxCopyBytes = relayBaseBytes() * 2 + rowBytes * 7)
+      val again = RelayDiffer(AGENT_ID).full(relaySnapshot(views))
+      relayed.registry.feed(AGENT_ID, relayed.generation, again.dropLast(1))
+      relayed.registry.page(LAUNCH).shouldNotBeNull().partial shouldBe RelayCopy.Partial.RESENDING
+      relayed.page().apply {
+        this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}">${RelayPageHtml.RESENDING}</div>"""
+        this shouldNotContain RelayPageHtml.TRUNCATED
+      }
+      relayed.pages.frame(RelayView(LAUNCH, AgentPageView(seq = 1)), null, BASE).text shouldContain
+        RelayPageHtml.RESENDING
+
+      // Once the agent ends it, the whole of the new state shows, with nothing to say.
+      relayed.registry.feed(AGENT_ID, relayed.generation, again.takeLast(1))
+      relayed.registry.page(LAUNCH).shouldNotBeNull().truncated.shouldBeFalse()
+      relayed.page().apply {
+        this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}"></div>"""
+        this shouldContain "/p5"
       }
     }
 
@@ -355,6 +396,47 @@ class RelayPagesTest : StringSpec() {
       // The path's cooldown, under its launch, the leading slash or none.
       pages.scrape(LAUNCH, "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
         HttpStatusCode.TooManyRequests
+    }
+
+    "each agent's Scrape nows should be counted on their own, so one agent's never refuse another's" {
+      val relayed = Relayed(relaySnapshot((1..5).map { relayView("p$it") }))
+      val pages = relayed.pages
+      val other = relayed.openPages.connect("2", "L2", relaySnapshot([relayView("orders")], agentName = "agent-2"))
+      other.requests.tryReceive().getOrThrow().hasWatch().shouldBeTrue()
+
+      // Agent 1 answers none of its own: the most at once wait for it, and one more is refused.
+      val waiting =
+        (1..ScrapeNowLimits.MAX_CONCURRENT).map {
+          async(start = CoroutineStart.UNDISPATCHED) { pages.scrape(LAUNCH, "p$it", "10.0.0.1") }
+        }
+      pages.scrape(LAUNCH, "p5", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Refused>().apply {
+        status shouldBe HttpStatusCode.TooManyRequests
+        reason shouldBe "${ScrapeNowLimits.MAX_CONCURRENT} dashboard scrapes are running"
+      }
+
+      // Agent 2's still goes through, and is answered.
+      val answering =
+        launch {
+          val request = other.requests.receive().scrapeNow
+          relayed.registry.apply(
+            "2",
+            other.generation,
+            dashboardUpdate {
+              scrapeNow =
+                scrapeNowReply {
+                  requestId = request.requestId
+                  summary = relayScrapeSummary {
+                    path = "orders"
+                    statusCode = 200
+                    outcome = "success"
+                  }
+                }
+            },
+          )
+        }
+      pages.scrape("L2", "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Done>().summary.path shouldBe "orders"
+      answering.join()
+      waiting.forEach { it.cancelAndJoin() }
     }
 
     "an agent's change should push to its own pages alone" {

@@ -160,7 +160,8 @@ proxy.dashboard {
   screen, a direct agent dashboard listed by its URL included. Its tooltip and a screen reader say "through the proxy",
   and each pane's picker lists such agents in a separate group.
 - **The agent's views**, Paths, Connection, Activity, and Settings, in the same panes and layouts as any screen,
-  and its Scrape now while both the agent's and the proxy's `scrapeNowEnabled` are on.
+  and its Scrape now while both the agent's and the proxy's `scrapeNowEnabled` are on. Each agent's Scrape now runs
+  up to four scrapes at once, apart from every other agent's and the proxy's own.
 - **The agent's state, not a second view of it.** The agent sends its state over the connection in batches when a
   page opens, and its changes after that.
 
@@ -212,15 +213,16 @@ The proxy bounds what it keeps, measured as its estimate of the memory each stat
 
 | Limit | Value | When it's reached |
 |---|---|---|
-| One agent's state | 64 MiB; an agent at the defaults, 20,000 paths of 20 scrapes each, takes about 50 | The agent's page shows the part that fits, with the newest of its activity, and says so |
+| One agent's state | 64 MiB; an agent at the defaults, 20,000 paths of 20 scrapes each, takes about 50 | The agent's page shows the part that fits, with the newest of its activity, and says it's larger than the proxy keeps |
 | Every agent's state together, a gone agent's whose page is open included | `proxy.dashboard.agentScreensMaxMBytes`, 96 MiB by default | The proxy lets go of gone agents' states, first those no page shows, then the rest, each the longest gone first; a page still open on one says so |
 | The heap those states take | Under 1.6 times the estimate | |
 | A gone agent's state | 10 minutes after the last page showing it closes | The proxy drops it |
 
 The proxy never lets go of a connected agent's state that a page shows. Past the total, a growing state shows the part
-that fits instead. When an agent sends its whole state again, as when its relay reconnects, its page keeps showing the
-old state while the new one fits beside it within the 64 MiB. Once the new one doesn't fit, the page shows it in part
-until the agent has sent all of it.
+that fits instead, and its page says the proxy's room for agents' states is full. When an agent sends its whole state
+again, as when its relay reconnects, its page keeps showing the old state while the new one fits beside it within the
+64 MiB. Once the new one doesn't fit, the page shows it in part, saying the agent is sending it again, until the agent
+has sent all of it.
 
 Lower `agentScreensMaxMBytes` for a small heap. Raise it, with the heap, for many large agents shown at once, as in
 **All**. The proxy's `proxy_agent_screens_bytes` gauge reports what the states hold, as it estimates their memory, and
