@@ -139,15 +139,21 @@ class ScreensHtmlTest : StringSpec() {
       page(routeBase = "").attributeValues("iframe", "frame", "data-probe").first() shouldBe "/session"
     }
 
-    "each pane's bar should name it, offer every screen, and open it in a tab" {
+    // Each pane's picker holds its own screen alone, selected, which the script fills with every screen as it's about
+    // to open (screens.js's fillPicker), so the page holds an option per pane, not one per pane for every screen.
+    "each pane's bar should name it, hold its own screen in its picker, and open it in a tab" {
       page().apply {
         attributeValues("a", "open", "href") shouldBe
           ["/dashboard", "http://a:8095/dashboard", "http://g:3000/d/x?kiosk"]
         this shouldContain """<a class="open" href="http://g:3000/d/x?kiosk" target="_blank" rel="noopener">"""
         this shouldContain "Open in a tab ↗</a>"
-        Regex("""<select aria-label="Screen in this pane">""").findAll(this).count() shouldBe 3
-        Regex("""<option value="grafana">Grafana</option>""").findAll(this).count() shouldBe 2
-        Regex("""<option value="grafana" selected="selected">Grafana</option>""").findAll(this).count() shouldBe 1
+        val pickers = Regex("""<select aria-label="Screen in this pane">(.*?)</select>""").findAll(this).toList()
+        pickers.map { it.groupValues[1] } shouldBe
+          [
+            """<option value="proxy" selected="selected">$PROXY_NAME</option>""",
+            """<option value="agent-east" selected="selected">agent-east</option>""",
+            """<option value="grafana" selected="selected">Grafana</option>""",
+          ]
       }
     }
 
@@ -173,8 +179,8 @@ class ScreensHtmlTest : StringSpec() {
           .containsMatchIn(this) shouldBe true
         Regex("""<section\b[^>]*\sdata-agent=""").findAll(this).count() shouldBe 2
         this shouldNotContain "alpha isn't answering."
-        // Every pane's picker offers them, each selected in its own.
-        Regex("""<option value="agent.LaunchB">beta</option>""").findAll(this).count() shouldBe 4
+        // Each is selected in its own pane's picker, the only one that holds it until the script fills the others.
+        Regex("""<option value="agent.LaunchB"[^>]*>beta</option>""").findAll(this).count() shouldBe 1
         Regex("""<option value="agent.LaunchB" selected="selected">beta</option>""").findAll(this).count() shouldBe 1
         this shouldContain
           """<main class="stage one" id="${ScreensHtml.STAGE_ID}" data-agent-list="/dashboard/agent-screens">"""
@@ -187,8 +193,9 @@ class ScreensHtmlTest : StringSpec() {
 
     // An agent shown through the proxy says so: the relay glyph before its name on its tab, its More menu entry, and
     // its pane's bar, the words after its name for a screen reader, outside the name the search matches, its tooltip
-    // and frame title, and, in every pane's picker, its option in one group after the listed screens'. A listed screen,
-    // a hand-listed agent dashboard included, carries none of it.
+    // and frame title, and, in its pane's picker, its option in the group of agents, as the script puts every agent's
+    // after the listed screens' when it fills a picker. A listed screen, a hand-listed agent dashboard included,
+    // carries none of it.
     "an agent's screen should carry the relay glyph and words, and the pickers group the agents" {
       page(agents = agents, agentScreens = true).apply {
         attributeValues("iframe", "frame", "title").drop(3) shouldBe
@@ -199,13 +206,11 @@ class ScreensHtmlTest : StringSpec() {
         this shouldContain """<span class="name">alpha</span> <span class="sr-only">through the proxy</span>"""
         val pickers = Regex("""<select aria-label="Screen in this pane">(.*?)</select>""").findAll(this).toList()
         pickers.size shouldBe 5
-        pickers.forEach { picker ->
-          val group = picker.groupValues[1].substringAfter("<optgroup", missingDelimiterValue = "")
-          group shouldContain """ label="Through the proxy">"""
-          Regex("""value="([^"]*)"""").findAll(group).map { it.groupValues[1] }.toList() shouldBe
-            ["agent.LaunchA", "agent.LaunchB"]
-          group.substringAfter("</optgroup>") shouldBe ""
-        }
+        pickers.take(3).filter { "<optgroup" in it.groupValues[1] } shouldBe []
+        pickers.drop(3).map { it.groupValues[1] } shouldBe
+          ["agent.LaunchA" to "alpha", "agent.LaunchB" to "beta"].map { (id, name) ->
+            """<optgroup label="Through the proxy"><option value="$id" selected="selected">$name</option></optgroup>"""
+          }
       }
       page().apply {
         this shouldNotContain "class=\"via\""
@@ -217,7 +222,8 @@ class ScreensHtmlTest : StringSpec() {
       page(agents = [hostile], agentScreens = true).apply {
         this shouldNotContain "<b>Ops"
         Regex("""title="&lt;b&gt;Ops &quot;A&quot;&lt;/b&gt;, through the proxy"""").findAll(this).count() shouldBe 2
-        this shouldContain """<option value="agent.LaunchH">&lt;b&gt;Ops &quot;A&quot;&lt;/b&gt;</option>"""
+        this shouldContain
+          """<option value="agent.LaunchH" selected="selected">&lt;b&gt;Ops &quot;A&quot;&lt;/b&gt;</option>"""
       }
     }
 
@@ -276,28 +282,39 @@ class ScreensHtmlTest : StringSpec() {
       }
     }
 
-    // What the page's script reads to add a tab for an agent that connects, and to set each agent's dot: the same id,
-    // name, and url the page renders an agent's screen with.
-    "the agent list should give each agent's id, name, alias, url, and whether its relay is up" {
+    // What the page's script reads to add a tab for an agent that connects, to set each agent's dot, and to keep a gone
+    // agent's tab only while the proxy keeps its launch: the same id, name, and url the page renders an agent's screen
+    // with, whether its relay is up, and whether its agent is connected.
+    "the agent list should give each agent's id, name, alias, url, and whether its relay is up and it's connected" {
       ScreensHtml.agentList(agents, "/dashboard") shouldBe
         """[{"id":"agent.LaunchA","name":"alpha","alias":"alpha","url":"/dashboard/agent-dashboard/LaunchA",""" +
-        """"up":true},{"id":"agent.LaunchB","name":"beta","alias":"beta",""" +
-        """"url":"/dashboard/agent-dashboard/LaunchB","up":false}]"""
+        """"up":true,"connected":true},{"id":"agent.LaunchB","name":"beta","alias":"beta",""" +
+        """"url":"/dashboard/agent-dashboard/LaunchB","up":false,"connected":true}]"""
       ScreensHtml.agentList([], "/dashboard") shouldBe "[]"
       val quoted = AgentRelayRegistry.Tab(launch = "L1", title = "a \"b\" <c>", relayUp = true, name = "a \"b\" <c>")
       ScreensHtml.agentList([quoted], "") shouldBe
-        """[{"id":"agent.L1","name":"a \"b\" <c>","alias":"a-b-c","url":"/agent-dashboard/L1","up":true}]"""
+        """[{"id":"agent.L1","name":"a \"b\" <c>","alias":"a-b-c","url":"/agent-dashboard/L1","up":true,""" +
+        """"connected":true}]"""
+      // A gone agent's launch the proxy still keeps.
+      val gone =
+        AgentRelayRegistry.Tab(launch = "L0", title = "alpha (L0)", relayUp = false, name = "alpha", connected = false)
+      ScreensHtml.agentList([gone], "") shouldBe
+        """[{"id":"agent.L0","name":"alpha (L0)","alias":"alpha","url":"/agent-dashboard/L0","up":false,""" +
+        """"connected":false}]"""
       ScreensHtml.agentListPath("/dashboard") shouldBe "/dashboard/agent-screens"
       ScreensHtml.agentListPath("") shouldBe "/agent-screens"
     }
 
     // The demos' screenshot scripts keep an agent's page, as the proxy shows it, open while they shoot its tab
     // (hold_relay in bin/screenshots-lib.sh): they find its address in the agent list by its alias, which comes just
-    // before its url, and wait until the proxy draws it from the agent's state rather than as its waiting page.
+    // before its url, then whether its relay is up and its agent connected, taking only a connected launch's, and wait
+    // until the proxy draws it from the agent's state rather than as its waiting page.
     "the screenshot scripts should read the agent list and the waiting page as the proxy writes them" {
       val lib = File("bin/screenshots-lib.sh").readText()
-      lib shouldContain $$"""grep -oE "\"alias\":\"$1\",\"url\":\"[^\"]+\"""""
-      ScreensHtml.agentList(agents, "") shouldContain """"alias":"alpha","url":"/agent-dashboard/LaunchA""""
+      lib shouldContain
+        $$"""grep -oE "\"alias\":\"$1\",\"url\":\"[^\"]+\",\"up\":(true|false),\"connected\":true""""
+      ScreensHtml.agentList(agents, "") shouldContain
+        """"alias":"alpha","url":"/agent-dashboard/LaunchA","up":true,"connected":true}"""
       val waiting = Regex("""\*"([^"]+)"\*""").find(lib.substringAfter("relay_has_state() {"))?.groupValues?.get(1)
       waiting.shouldNotBeNull()
       RelayPageHtml.WAITING shouldStartWith waiting

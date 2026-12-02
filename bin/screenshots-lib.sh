@@ -229,12 +229,14 @@ has_scrapes() {
 }
 
 # An agent's dashboard as the proxy shows it, through the agent's connection (proxy.dashboard.agentScreens): its page's
-# address, from the proxy's agent list, by the id a link names the agent's tab by, its name's (the list's alias). Empty
+# address, from the proxy's agent list, by the id a link names the agent's tab by, its name's (the list's alias). Only a
+# connected launch's: the list also names, for a while, the launches of agents that left, as after a restart. Empty
 # while no agent of that name is connected. relay_url <alias>
 relay_url() {
   local path
   path="$(curl -fsS "$DASHBOARD_URL/agent-screens" 2>/dev/null |
-    grep -oE "\"alias\":\"$1\",\"url\":\"[^\"]+\"" | tail -1 | sed -E 's/.*"url":"([^"]+)"/\1/')" || true
+    grep -oE "\"alias\":\"$1\",\"url\":\"[^\"]+\",\"up\":(true|false),\"connected\":true" | tail -1 |
+    sed -E 's/.*"url":"([^"]+)".*/\1/')" || true
   [[ -z "$path" ]] || echo "${DASHBOARD_URL%/dashboard}$path"
 }
 

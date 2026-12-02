@@ -119,8 +119,8 @@ internal object ScreensHtml {
 
   /**
    * The agent list the page's script polls, as JSON: for each of [tabs], in order, its screen's id, name, alias, and
-   * url, as the page renders them, under [routeBase], and whether its agent is connected with its relay up, which its
-   * tab's dot shows.
+   * url, as the page renders them, under [routeBase], whether its agent is connected with its relay up, which its tab's
+   * dot shows, and whether its agent is connected at all, or gone and its launch still kept, whose tab a page may keep.
    */
   fun agentList(
     tabs: List<AgentRelayRegistry.Tab>,
@@ -135,6 +135,7 @@ internal object ScreensHtml {
           put("alias", screen.alias)
           put("url", screen.url)
           put("up", tab.relayUp)
+          put("connected", tab.connected)
         }
       }
     }.toString()
@@ -178,7 +179,7 @@ internal object ScreensHtml {
       main("stage one") {
         attributes["id"] = STAGE_ID
         if (page.agentScreens) attributes["data-agent-list"] = agentListPath(page.routeBase)
-        all.forEach { screen -> pane(screen, all, probeOf(screen, page.routeBase)) }
+        all.forEach { screen -> pane(screen, probeOf(screen, page.routeBase)) }
       }
     }
   }
@@ -308,7 +309,7 @@ internal object ScreensHtml {
       else -> screen.url
     }
 
-  // A screen's pane: its bar, with its name, a picker of every screen for Split, and Open in a tab, and its view,
+  // A screen's pane: its bar, with its name, a picker of the screens for Split, and Open in a tab, and its view,
   // holding its frame, which the script gives a src the first time the pane shows, and what it says while the screen
   // isn't answering, where the script checks it, at [probe]. An agent's, with no probe, takes its state from the agent
   // list, and has no such notice: its page keeps showing the agent's last state, with a notice of its own. An agent's
@@ -316,7 +317,6 @@ internal object ScreensHtml {
   // id its agent's name gives, which a link names it by.
   private fun FlowContent.pane(
     screen: Screen,
-    all: List<Screen>,
     probe: String?,
   ) {
     val start = screen.startUrl
@@ -327,7 +327,7 @@ internal object ScreensHtml {
       div("pane-bar") {
         if (screen.relayed) relayGlyph()
         span("name") { +screen.name }
-        picker(screen, all)
+        picker(screen)
         a(classes = "open") {
           href = start
           target = "_blank"
@@ -351,28 +351,24 @@ internal object ScreensHtml {
     }
   }
 
-  // A pane's picker of every screen, for Split, its own selected: the listed screens, then the agents' shown through
-  // the proxy, in a group of their own, since an option can't carry the glyph.
-  private fun FlowContent.picker(
-    own: Screen,
-    all: List<Screen>,
-  ) {
-    val (agents, listed) = all.partition { it.relayed }
+  // A pane's picker, for Split, holding its own screen alone, selected: an agent's in the group of agents shown through
+  // the proxy, since an option can't carry the glyph. The script fills it with every screen, the listed ones', then the
+  // agents' in that group, as it's about to open (screens.js's fillPicker), so a page of many agents holds an option
+  // per pane, not one per pane for every screen, and an agent that connects later changes no picker.
+  private fun FlowContent.picker(own: Screen) {
     select {
       attributes["aria-label"] = "Screen in this pane"
-      listed.forEach { other -> option { screenOption(other, own) } }
-      if (agents.isNotEmpty())
-        optGroup(THROUGH_PROXY_GROUP) { agents.forEach { other -> option { screenOption(other, own) } } }
+      if (own.relayed)
+        optGroup(THROUGH_PROXY_GROUP) { option { ownOption(own) } }
+      else
+        option { ownOption(own) }
     }
   }
 
-  // A picker's option for [screen], selected in [own]'s pane.
-  private fun OPTION.screenOption(
-    screen: Screen,
-    own: Screen,
-  ) {
+  // A picker's option for its own pane's [screen], selected.
+  private fun OPTION.ownOption(screen: Screen) {
     value = screen.id
-    if (screen.id == own.id) selected = true
+    selected = true
     +screen.name
   }
 

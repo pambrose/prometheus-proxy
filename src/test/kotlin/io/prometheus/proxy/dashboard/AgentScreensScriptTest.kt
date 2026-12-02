@@ -20,8 +20,9 @@ import kotlinx.html.stream.createHTML
  * The agents' part of the screens page's script, `screens.js` ([DashboardAssets]), checked as `ScreensScriptTest`
  * checks the rest: that it runs inside the page's script, after the probes, that it asks for the agent list the page
  * names, with the session and the page's header, and reloads on a 401, that it applies only an agent's entry, adding
- * each new one once, and that it builds a new agent's screen from text, as the page renders one, after every other
- * screen. The list's route is `ProxyScreensTest`'s, and its JSON `ScreensHtmlTest`'s.
+ * each connected one once, that it builds a new agent's screen from text, as the page renders one, after every other
+ * screen, that it removes a departed agent's screen, never a shown one, and that it fills a pane's picker as it's
+ * about to open. The list's route is `ProxyScreensTest`'s, and its JSON `ScreensHtmlTest`'s.
  */
 class AgentScreensScriptTest : StringSpec() {
   private val js = scriptText("screens.js")
@@ -92,64 +93,176 @@ class AgentScreensScriptTest : StringSpec() {
       } shouldBe []
     }
 
-    // The list's agents are added once each, a listed one's dot set by whether its relay is up, and an agent no longer
-    // listed marked down, its screen kept, never removed. The tabs are measured again only when the set changed.
-    "the agent list should add each new agent once, set each agent's dot, and measure the tabs only when one is added" {
+    // The list's connected agents are added once each, and a launch it names only as kept, gone before the page had
+    // it, gets no screen; a listed one's dot is set by whether its relay is up, and an agent the list doesn't name
+    // connected is marked down. The tabs are measured again only when a screen was added, taken over, renamed, or
+    // removed, with the pickers marked out of date then too.
+    "the agent list should add each connected agent once, set each agent's dot, and measure the tabs only on a change" {
       body("applyAgents").apply {
-        this shouldContain "if (panes[entry.id]) named[entry.id] = true;"
-        this shouldContain "var count = ids.length;"
-        this shouldContain "if (gone) relaunch(gone, entry); else addScreen(entry);"
-        this shouldContain "named[entry.id] = true;"
-        this shouldContain "mark(entry.id, entry.up === true);"
-        this shouldContain "if (isAgent(id) && !named[id]) mark(id, false);"
-        // addScreen adds each new agent's id to ids, so a longer list means a screen was added.
-        this shouldContain "if (ids.length > count || relaunched) screensAdded();"
+        this shouldContain "kept[entry.id] = true;"
+        this shouldContain "if (entry.connected === true) connected[entry.id] = true;"
+        this shouldContain "if (applyEntry(entry, connected)) changed = true;"
+        this shouldContain "if (isGone(id, connected)) mark(id, false);"
+        this shouldContain "if (changed || removed.length) screensChanged();"
       }
+      body("applyEntry").apply {
+        this shouldContain "if (!connected[entry.id]) return false;"
+        this shouldContain "if (gone) relaunch(gone, entry); else addScreen(entry);"
+        this shouldContain "mark(entry.id, entry.up === true);"
+        this shouldContain "return changed;"
+        // Only an agent the list names connected gets a screen, its entry passed over before any is made.
+        indexOf("if (!connected[entry.id]) return false;") shouldBeLessThan indexOf("goneNamesake(")
+      }
+      body("isGone") shouldContain "return isAgent(id) && !connected[id];"
       body("addScreen") shouldContain "ids.push(id);"
-      body("screensAdded").apply {
+      body("screensChanged").apply {
+        this shouldContain "screensVersion++;"
         this shouldContain "filterMenu();"
         indexOf("measureTabs();") shouldBeLessThan indexOf("render();")
       }
-      ["refreshAgents", "applyAgents", "addScreen", "relaunch", "rekey"].forEach { name ->
+      [
+        "refreshAgents", "applyAgents", "applyEntry", "addScreen", "relaunch", "rekey", "removeScreen", "nameScreen",
+      ].forEach { name ->
         body(name) shouldNotContain "measureTabs"
       }
-      ["remove()", "removeChild", "replaceChild"].filter { it in js } shouldBe []
+    }
+
+    // The proxy cuts an agent's title with the start of its launch ID while two connected agents share its name, and
+    // stops once one is gone, so a screen already on the page takes its new name from the list, wherever the page
+    // shows it, as text, and its pane's picker is made again with it. A name the list doesn't change touches nothing.
+    "a screen on the page should take its name from the list when it changes" {
+      body("applyEntry").apply {
+        this shouldContain "} else if (nameOf(entry.id) !== String(entry.name)) {"
+        this shouldContain "nameScreen(entry.id, String(entry.name));"
+      }
+      body("nameScreen").apply {
+        this shouldContain "el.querySelector('.name').textContent = name;"
+        this shouldContain "tabs[id].setAttribute('title', name + ', ' + RELAYED_WORDS);"
+        this shouldContain "frameOf(id).setAttribute('title', name + ', ' + RELAYED_WORDS);"
+        this shouldContain "resetPicker(id);"
+        this shouldNotContain "innerHTML"
+      }
+      body("resetPicker").apply {
+        this shouldContain "picker.textContent = '';"
+        this shouldContain "addOption(picker, id, nameOf(id));"
+        this shouldContain "picker.value = id;"
+        this shouldContain "picker.removeAttribute('data-filled');"
+      }
+    }
+
+    // A gone agent's screen stays, down, with its page's last state, until it departs: the proxy no longer keeps its
+    // launch, which it drops 10 minutes after the agent left and no page of it was open, or a connected agent's screen
+    // has its alias, as after a restart the page saw while the old launch was still connected, which left two tabs of
+    // one name. A shown screen never departs: alone or on the left, Split's right one, or a tile in or near All's view,
+    // which holds its page's socket, so the proxy keeps its launch; it departs at a later round, once it's hidden.
+    "a departed agent's screen should be removed, but never while it's shown" {
+      body("departed").apply {
+        this shouldContain "if (alias && connected[id]) live[alias] = true;"
+        this shouldContain "if (!isGone(id, connected) || isShown(id)) return false;"
+        this shouldContain "return !kept[id] || hasLiveNamesake(id, live);"
+      }
+      body("hasLiveNamesake") shouldContain "return !!alias && live[alias] === true;"
+      body("isShown").apply {
+        this shouldContain "if (layout === 'all') return near[id] === true;"
+        this shouldContain "return id === first || (layout === 'split' && id === second);"
+      }
+      body("applyAgents").apply {
+        this shouldContain "var removed = departed(connected, kept);"
+        this shouldContain "removed.forEach(removeScreen);"
+        // After every entry is applied, so a new launch takes its namesake's screen over before it could depart.
+        indexOf("departed(") shouldBeGreaterThan indexOf("applyEntry(entry, connected)")
+      }
+    }
+
+    // Out of every place the page keeps a screen, each that rekey moves included, so nothing is left to name it; its
+    // own pane, tab, and menu entry leave the page, and nothing else moves, so no other frame reloads. Focus on any of
+    // it goes where the reader is: the menu's search while the menu is open, else the current tab.
+    "a departed agent's screen should leave every place the page keeps it, and nothing else" {
+      body("removeScreen").apply {
+        this shouldContain "if (sizer) sizer.unobserve(pane.querySelector('.view'));"
+        this shouldContain "loader.unobserve(pane);"
+        this shouldContain "pane.remove();"
+        this shouldContain "tabs[id].remove();"
+        this shouldContain "menuItems[id].parentNode.remove();"
+        this shouldContain "ids.splice(ids.indexOf(id), 1);"
+        this shouldContain "delete map[id];"
+        this shouldContain "if (first === id) first = PROXY_ID;"
+        this shouldContain "if (second === id) second = null;"
+        this shouldContain "if (held) (menuOpen() ? search : tabs[first]).focus();"
+        Regex("""\.remove\(\)""").findAll(this).count() shouldBe 3
+        // Its elements are read before they leave the page, and the focus with them.
+        indexOf("var held =") shouldBeLessThan indexOf("pane.remove();")
+      }
+      // The maps it clears are the maps rekey moves.
+      val maps = Regex("""\[(panes, [^\]]+)\]\.forEach\(function \(map\)""")
+      maps.find(body("removeScreen"))?.groupValues?.get(1) shouldBe maps.find(body("rekey"))?.groupValues?.get(1)
+      // A picker may list a screen removed while it was open: picking it changes nothing.
+      js shouldContain "if (!panes[picked]) return;"
+    }
+
+    // Each pane's picker holds its own screen alone until it's about to open, when it's filled with every screen, the
+    // listed ones' options first, then the agents' in their group, its own selected: on a press, before the browser
+    // opens it, as it takes focus, before a key can, and on a key. An add, takeover, or removal walks no picker, so a
+    // page of many agents does an add's work once, not once a pane; a filled picker fills again only after the agent
+    // list changed the screens.
+    "a pane's picker should be filled with every screen as it's about to open, and an add walk no picker" {
+      js shouldContain "['pointerdown', 'focusin', 'keydown'].forEach(function (type) {"
+      js shouldContain "var picker = evt.target.closest && evt.target.closest('.pane-bar select');"
+      js shouldContain "if (picker) fillPicker(picker);"
+      body("fillPicker").apply {
+        this shouldContain "var version = String(screensVersion);"
+        this shouldContain "if (picker.getAttribute('data-filled') === version) return;"
+        this shouldContain "picker.textContent = '';"
+        this shouldContain "ids.forEach(function (id) { addOption(picker, id, nameOf(id)); });"
+        this shouldContain "picker.value = own;"
+        this shouldContain "picker.setAttribute('data-filled', version);"
+        indexOf("=== version) return;") shouldBeLessThan indexOf("picker.textContent = '';")
+      }
+      // Only fillPicker walks the screens into a picker, and nothing walks the pickers.
+      js shouldNotContain "querySelectorAll('.pane-bar select')"
+      js shouldNotContain "querySelectorAll('.pane-bar option')"
+      ["addScreen", "newPane", "relaunch", "rekey", "removeScreen", "nameScreen", "resetPicker"].forEach { name ->
+        body(name) shouldNotContain "ids.forEach"
+      }
     }
 
     // A restarted agent is a new launch, with a screen id of its own, so it would get a second tab beside its old one,
-    // marked down. Instead a new launch takes over the screen of its alias whose launch the list no longer names, the
-    // last such, where it is, so no frame moves: the screen is moved to the launch's id everywhere the page keeps it,
-    // takes the launch's name, as text, and its frame the launch's pages, reloaded if it had loaded, with the path a
-    // link last gave it. A namesake the list names, connected beside it, keeps its screen, and the launch gets its own.
+    // marked down. Instead a new launch takes over the screen of its alias whose agent the list doesn't name connected,
+    // the last such, where it is, so no frame moves: the screen is moved to the launch's id everywhere the page keeps
+    // it, takes the launch's name, as text, and its frame the launch's pages, reloaded if it had loaded, with the path
+    // a link last gave it. The list names the old launch as kept, not connected, for a while after its agent left, and
+    // a kept launch's screen is taken over as a gone one's is. A namesake the list names connected, beside it, keeps
+    // its screen, and the launch gets its own.
     "a new launch of an agent should take over its gone namesake's screen, and never a connected namesake's" {
       body("goneNamesake").apply {
-        this shouldContain "return !named[id] && isAgent(id) && panes[id].getAttribute('data-alias') === alias;"
+        this shouldContain "return isGone(id, connected) && panes[id].getAttribute('data-alias') === alias;"
         this shouldContain "return alias && gone.length ? gone[gone.length - 1] : null;"
+        // Not whether the list names it, which it does while the proxy keeps the launch.
+        this shouldNotContain "kept["
       }
+      body("applyEntry") shouldContain "var gone = goneNamesake(aliasOf(entry), connected);"
+      // The launches the list names connected are known before any entry is applied, so a launch that left in this
+      // same round can be taken over, and one still connected can't.
       body("applyAgents").apply {
-        this shouldContain "var gone = goneNamesake(aliasOf(entry), named);"
-        // The screens the list names are known before any entry is applied, so a launch that left in this same round
-        // can be taken over, and one still listed can't.
-        indexOf("named[entry.id] = true;") shouldBeLessThan indexOf("var count = ids.length;")
+        indexOf("connected[entry.id] = true;") shouldBeLessThan indexOf("applyEntry(entry, connected)")
       }
       body("rekey").apply {
         this shouldContain "ids[ids.indexOf(from)] = to;"
         this shouldContain "[panes, tabs, menuItems, tabWidth, loaded, near].forEach(function (map) {"
         this shouldContain "el.setAttribute('data-screen', to);"
         this shouldContain "link.setAttribute('href', '#' + to);"
-        this shouldContain "if (option.value === from) option.value = to;"
         this shouldContain "if (first === from) first = to;"
         this shouldContain "if (second === from) second = to;"
       }
       body("relaunch").apply {
         this shouldContain "rekey(from, id);"
-        this shouldContain "el.querySelector('.name').textContent = name;"
-        this shouldContain "option.textContent = name;"
+        this shouldContain "nameScreen(id, String(entry.name));"
         this shouldContain "frame.setAttribute('data-url', url);"
         this shouldContain "frame.setAttribute('data-start', url);"
         this shouldContain "if (frame.getAttribute('src')) load(id, loaded[id] === undefined ? null : loaded[id]);"
         this shouldNotContain "innerHTML"
         this shouldNotContain "insertBefore"
+        indexOf("rekey(from, id);") shouldBeLessThan indexOf("nameScreen(")
       }
       // A frame's load tells its pane's page by the pane's id as it loads, which a takeover changes.
       body("watch") shouldContain
@@ -182,7 +295,9 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldContain "bar.appendChild(relayGlyph());"
         this shouldContain "bar.appendChild(element('span', 'name', name));"
         this shouldContain "frame.setAttribute('title', name + ', ' + RELAYED_WORDS);"
-        this shouldContain "addOption(picker, other, nameOf(other))"
+        // Its picker holds its own screen alone, until it's about to open (fillPicker).
+        this shouldContain "addOption(picker, id, name);"
+        this shouldNotContain "ids.forEach"
         this shouldNotContain "picker.appendChild(newOption("
       }
       body("addScreen") shouldContain "tab.setAttribute('title', name + ', ' + RELAYED_WORDS);"
@@ -205,7 +320,7 @@ class AgentScreensScriptTest : StringSpec() {
     }
 
     // An agent's option goes in its picker's group of agents, after the listed screens' options, the group made only
-    // where the picker has none, as one the page rendered with its agents, so no picker gets a second.
+    // where the picker has none, as one the page rendered for an agent's pane, so no picker gets a second.
     "an agent's option should go in its picker's group, made once" {
       body("addOption").apply {
         this shouldContain "id.indexOf(AGENT_ID_PREFIX) !== 0"
@@ -246,15 +361,16 @@ class AgentScreensScriptTest : StringSpec() {
       body("addScreen") shouldContain "var item = newLink(id, name, 'entry');"
     }
 
-    // After every screen the page has, so no frame moves: its pane last in the stage, its tab before More, its entry
-    // last in the menu, an option last in every picker; then it's watched as every pane is.
+    // After every screen the page has, so no frame moves: its pane last in the stage, its tab before More, and its
+    // entry last in the menu, the other pickers listing it once they're next filled; then it's watched as every pane
+    // is.
     "a new agent's screen should go after every other, never moving a frame" {
       body("addScreen").apply {
         this shouldContain "var pane = newPane(id, name, String(entry.url), aliasOf(entry));"
         this shouldContain "stage.appendChild(pane);"
         this shouldContain "nav.insertBefore(tab, more);"
         this shouldContain "menu.querySelector('.entries').appendChild(element('li')).appendChild(item);"
-        this shouldContain "addOption(picker, id, name);"
+        this shouldNotContain "addOption("
         this shouldContain "pane.querySelector('select').value = id;"
         this shouldContain "ids.push(id);"
         this shouldContain "panes[id] = pane;"

@@ -823,7 +823,7 @@ Three support helpers also live here (not test classes themselves):
 - **ScreensHtmlTest** (`dashboard/`) — the screens page's markup (`ScreensHtml`): a tab and a pane per screen in the
   config's order after the proxy's, which is named for the proxy and current; each tab's state in words; the layout
   buttons and the stage; each frame with no `src`, its url and start in data attributes, and its down notice; each
-  pane's picker and Open in a tab; the handoff's notice, hidden; a name with HTML or quotes escaped in its tab, pane,
+  pane's picker, holding its own screen alone, and Open in a tab; the handoff's notice, hidden; a name with HTML or quotes escaped in its tab, pane,
   frame title, and id; the proxy's pane at `/` at a root mount; the theme button, and Log out only with a login; the
   dashboards' head, with the page's styles after it and no socket or htmx; its touch-size buttons as tall as the
   theme button; no bare dark rule; the tab's 7px dot coloured by its
@@ -834,8 +834,9 @@ Three support helpers also live here (not test classes themselves):
   connected agents' screens after the listed ones, `agent.<launch>` ids, panes with `data-agent` and no probe or down
   notice, the stage naming the agent list, and the agent list's JSON; and each agent's screen marked as shown through
   the proxy: the relay glyph on its tab, entry, and pane bar, the words after its name, outside the name, and in its
-  tooltip and frame title, a hostile agent name escaped with them, every picker's agents in one "Through the proxy"
-  group after the listed screens', none of it on a listed screen, and the glyph's mask, its hover, and its
+  tooltip and frame title, a hostile agent name escaped with them, its picker's option in the "Through the proxy"
+  group, none of it on a listed screen, the agent list's `connected` beside `up`, a kept launch's `false`, and the
+  demos' screenshot scripts taking only a connected launch's address from it, and the glyph's mask, its hover, and its
   forced-colours paint; the More button, inside the nav, hidden, named by its text alone until the script names it;
   the More menu after the nav, a popover and a dialog named "All screens", with its labelled search, an entry per
   screen in order, and its no-match line after the entries, hidden, with no live region inside the menu; the menu a
@@ -845,8 +846,8 @@ Three support helpers also live here (not test classes themselves):
 - **ScreensScriptTest** (`dashboard/`) — the screens page's script, `screens.js`, read through `DashboardAssets`,
   checked as DashboardScriptTest checks the dashboards': links parsed as `all`, `<id>`, `<id>/<path>`, and
   `<a>+<b>`, an unknown id falling back to the proxy's tab; the hash read and kept in step with
-  `history.replaceState`; a path loading and a bare id never reloading; every `src` set in one place and no frame
-  moved; a url joined with one slash, and a path's leading slashes and backslashes dropped; the handoff over a
+  `history.replaceState`; a path loading and a bare id never reloading; every `src` set in one place, no frame
+  moved, and nothing taken out of the page but a departed agent's screen, by `removeScreen`; a url joined with one slash, and a path's leading slashes and backslashes dropped; the handoff over a
   `BroadcastChannel`, closing the new tab or showing its notice; the dots' `no-cors` probe, paused while hidden, in
   words, reloading a screen that answers again, its timeout under its interval, both read off the file's literals;
   Left and Right and shift-click; the All grid's scale, at the `frameWidth` it reads from its tag's config
@@ -862,11 +863,18 @@ Three support helpers also live here (not test classes themselves):
   probes: the agent list asked for at the stage's `data-agent-list`, through `bar.js`'s `request`, which adds the
   `HX-Request` header, with the session cookie, `no-store`, and a timeout; a 401 reloading the page (`bar.js`'s
   `sessionEnded`) and any other refusal changing nothing;
-  only an entry with an `agent.` id applied, each new agent added once, each listed agent's dot set by its relay and
-  an unlisted one marked down, never removed, and the tabs measured only when one is added; a new agent's screen
-  built from text, never markup, matching the page's own markup, with the relay glyph (`relayGlyph`), the words, and
-  its option in each picker's group, made only where the picker has none (`addOption`), and put after every other
-  screen
+  only an entry with an `agent.` id applied, each connected agent added once and a launch listed only as kept added
+  never, each listed agent's dot set by its relay and one the list doesn't name connected marked down, a listed
+  screen's new name taken wherever the page shows it (`nameScreen`), and the tabs measured only when a screen was
+  added, taken over, renamed, or removed (`screensChanged`); a new launch taking over the screen of its alias whose
+  agent isn't connected, a kept one's included, and never a connected namesake's; a departed screen removed (`departed`,
+  `removeScreen`) once the proxy no longer keeps its launch or a connected agent's screen has its alias, never while
+  it's shown (`isShown`: alone, Split's right one, or near All's view), out of every place `rekey` moves it, with focus
+  moved off it and nothing else taken out; each pane's picker filled with every screen as it's about to open
+  (`fillPicker`, on `pointerdown`, `focusin`, and `keydown`), only after the screens changed, and no add, takeover, or
+  removal walking the pickers; a new agent's screen built from text, never markup, matching the page's own markup, with
+  the relay glyph (`relayGlyph`), the words, and its own option in its picker's group, made only where the picker has
+  none (`addOption`), and put after every other screen
 - **ActivityHtmlTest** (`dashboard/`) — the Activity view: each line's time, event, agent, path, and detail, newest
   first; problems as crit tags and take-overs as warn tags; a burst's count and first paths, its "and N more" counting
   paths rather than events; dashes for a line with no agent, and an agent not yet registered named by `agentLabel`; the
@@ -967,6 +975,10 @@ Three support helpers also live here (not test classes themselves):
   cuts a hostile agent's feed entry to 4,096 characters a string, an agent's longest strings whole with each past
   4,096, and no more, and at the defaults each kind of field to its own limit, and a Scrape now's excerpt whole within
   the panel's limit, one it cuts no longer called whole
+- **AgentRelayRegistryTabsTest** (`relay/`) — the tabs the registry gives the screens page with `withKept`, as its agent
+  list asks: a gone agent's launch listed as kept, not connected, until it's dropped 10 minutes after the agent left,
+  or after its last page closed, and never among the connected tabs a page renders as it loads; and a kept launch
+  titled apart from a connected namesake, with the start of its launch ID
 - **RelayCopyResendTest** (`relay/`) — a full state sent while the copy shows another, the two sharing the copy's
   budget and what the proxy's total leaves it: a full state never ended, and restarted again and again, holding with
   the state shown at most the copy's budget, the newest shown in part; an honest agent's state sent again showing the
@@ -1687,7 +1699,7 @@ mechanism that the standard suite cannot reach:
   with `agentScreens` alone, the page served, the root a 302 to it, its framing same-origin, and its agent list empty
   and `no-store` (a 404 with agent screens off); a connected agent named in the list and on the page, the list a 401
   without a login, and polling it keeping no session from being the least recently used; and a restarted agent listed
-  under its new launch, its old one gone
+  under its new launch, its old one listed as gone, its launch kept, not connected
 - **TlsMutualAuthRejectionTest** — the negative mutual-TLS path over a real Netty handshake, which the
   in-process TLS specs cannot perform (item 28 in `docs/archive/CODE_REVIEW_JUNE_2026.md`)
 - **TlsPemTest** — TLS over Netty with every certificate and key given as PEM, none as a file: the proxy's as base64

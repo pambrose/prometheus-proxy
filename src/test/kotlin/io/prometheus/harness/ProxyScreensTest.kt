@@ -50,7 +50,7 @@ import kotlin.time.Duration.Companion.seconds
  * page, whose scripts it then serves to the session, and the framing the dashboard sends with
  * `framingEnabled = false` once the page has to frame it. With `agentScreens` on, the page is served with no screens
  * listed, and lists the connected agents, as does the agent list its script polls, behind the login without keeping it
- * alive. The page's markup is `ScreensHtmlTest`'s.
+ * alive, which names a gone agent's launch the proxy still keeps too. The page's markup is `ScreensHtmlTest`'s.
  */
 class ProxyScreensTest : StringSpec() {
   private val base = "http://$LOOPBACK_HOST:$DASHBOARD_PORT"
@@ -98,9 +98,18 @@ class ProxyScreensTest : StringSpec() {
       session(token)
     }
 
-  // The ids of the agents the agent list names, in its order.
-  private suspend fun HttpClient.agentIds(token: String? = null): List<String> =
-    Json.parseToJsonElement(agentList(token).bodyAsText()).jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }
+  // The ids of the agents the agent list names, in its order, those it names connected when [connected] is true, and
+  // those it names as gone, their launches kept, when false.
+  private suspend fun HttpClient.agentIds(
+    token: String? = null,
+    connected: Boolean = true,
+  ): List<String> =
+    Json
+      .parseToJsonElement(agentList(token).bodyAsText())
+      .jsonArray
+      .map { it.jsonObject }
+      .filter { it["connected"]!!.jsonPrimitive.content.toBooleanStrict() == connected }
+      .map { it["id"]!!.jsonPrimitive.content }
 
   // Whether the dashboard takes [token]'s session, a request of the reader's, which counts as one.
   private suspend fun HttpClient.sessionStatus(token: String) = get("$base/dashboard/session") { session(token) }.status
@@ -299,7 +308,8 @@ class ProxyScreensTest : StringSpec() {
           val url = "/dashboard/agent-dashboard/$launch"
           eventually(15.seconds) {
             agentList(token).bodyAsText() shouldBe
-              """[{"id":"agent.$launch","name":"$AGENT_NAME","alias":"$AGENT_NAME","url":"$url","up":true}]"""
+              """[{"id":"agent.$launch","name":"$AGENT_NAME","alias":"$AGENT_NAME","url":"$url","up":true,""" +
+              """"connected":true}]"""
           }
           agentList(token).apply {
             status shouldBe HttpStatusCode.OK
@@ -330,9 +340,10 @@ class ProxyScreensTest : StringSpec() {
       }
     }
 
-    // A restarted agent has a new launch, so a new entry, which the page adds as a new tab; the old one isn't listed
-    // once its agent has gone, and the page marks its tab down.
-    "a restarted agent should appear as a new entry, its old one gone from the list" {
+    // A restarted agent has a new launch, so a new entry, which takes its old tab over on a page that has one, and the
+    // page adds as a tab otherwise; the old one is listed as gone, its launch kept, not connected, which a page adds no
+    // tab for, until the proxy drops it.
+    "a restarted agent should appear as a new entry, its old one listed as gone" {
       withProxy(screens = false, extraArgs = [AGENT_SCREENS]) {
         val first = connectAgent()
         var second: Agent? = null
@@ -344,6 +355,7 @@ class ProxyScreensTest : StringSpec() {
           val secondLaunch = second.launchId
           secondLaunch shouldNotBe firstLaunch
           eventually(15.seconds) { agentIds() shouldBe ["agent.$secondLaunch"] }
+          agentIds(connected = false) shouldBe ["agent.$firstLaunch"]
         } finally {
           stopAll(*listOfNotNull(first, second).toTypedArray())
         }

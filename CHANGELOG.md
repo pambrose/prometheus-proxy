@@ -58,6 +58,14 @@ All notable changes to this project are documented in this file.
   it, so signing in again from there opened the dashboard alone, while the root, and a link into the screens page,
   led to the page that holds it. `DashboardServer.safeNext` falls back to the site's `home` unless the dashboard is
   mounted at the root, where the root is the dashboard; the agent's dashboard, which has no home, is unchanged.
+- The screens page removes a gone agent's tab once the proxy drops the agent's launch, 10 minutes after the agent left
+  or after the last page showing it closed, or once a connected agent of the same name has a tab, but never a tab
+  that's on screen. A page left open kept every gone agent's tab, so a wall of agents that come and go piled them up,
+  and a restart the page saw while the old launch was still connected left two tabs of one name. The agent list
+  (`<base>/agent-screens`) also names the gone agents' launches the proxy keeps, `"connected": false`, and a tab takes
+  its title from it. Each pane's screen picker is filled as it opens, where each agent that connected added an option
+  to every picker, work that grew with the square of the agents
+- `relay_url` in `bin/screenshots-lib.sh` takes only a connected launch's address from the agent list
 
 ### Internal
 

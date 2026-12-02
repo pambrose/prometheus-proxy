@@ -67,14 +67,16 @@ internal class AgentRelayRegistry(
   private val maxTotalBytes: Long = Long.MAX_VALUE,
 ) {
   /**
-   * A connected launch's tab on the screens page: its [title], which adds the start of the launch ID to the agent's
-   * [name] while another connected tab has the same name, and the [name], which a link into the page names it by.
+   * A launch's tab on the screens page: its [title], which adds the start of the launch ID to the agent's [name] while
+   * another connected tab has the same name, the [name], which a link into the page names it by, and whether its agent
+   * is [connected], or gone and its launch still kept (see [tabs]).
    */
   data class Tab(
     val launch: String,
     val title: String,
     val relayUp: Boolean,
     val name: String,
+    val connected: Boolean = true,
   )
 
   /**
@@ -374,17 +376,28 @@ internal class AgentRelayRegistry(
     }
   }
 
-  /** The tabs of connected agents, by title. */
-  fun tabs(): List<Tab> {
+  /**
+   * The tabs of connected agents, by title, and with [withKept], those of the gone agents' launches still kept too,
+   * which the screens page's agent list names so a page can tell a gone agent's tab it may keep from one the proxy
+   * dropped.
+   */
+  fun tabs(withKept: Boolean = false): List<Tab> {
     val fx = Effects()
     val tabs =
       synchronized(lock) {
         sweep(fx)
         val counts = labelCounts()
         byLaunch.values
-          .filter { it.connected }
-          .map { Tab(it.launch, titleOf(it, counts), relayUp = it.relayUp, name = agentLabel(it.name)) }
-          .sortedBy { it.title }
+          .filter { withKept || it.connected }
+          .map {
+            Tab(
+              launch = it.launch,
+              title = titleOf(it, counts),
+              relayUp = it.relayUp,
+              name = agentLabel(it.name),
+              connected = it.connected,
+            )
+          }.sortedBy { it.title }
       }
     flush(fx)
     return tabs

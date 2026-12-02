@@ -38,6 +38,10 @@
 - **Signing in after Log out opens the screens page again.** While the proxy serves the screens page, the dashboard
   port's root leads there, but Log out, and a bookmark of the login page, left you on a login page that opened the
   dashboard alone. A login with no page to return to now goes where the root does.
+- **The screens page no longer piles up gone agents' tabs.** A gone agent's tab now goes 10 minutes after the agent
+  left, or as soon as an agent of the same name has a tab of its own, so a restart no longer leaves two tabs of one
+  name. A tab on screen stays until you leave it. Each pane's screen picker is filled as it opens, so a page of many
+  agents stays quick.
 
 ## 4.8.0
 
