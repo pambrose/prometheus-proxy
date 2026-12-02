@@ -6,6 +6,7 @@ import ch.qos.logback.core.read.ListAppender
 import com.typesafe.config.ConfigFactory
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.maps.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
@@ -63,6 +64,14 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
           "prometheus-proxy.agent.paths[0].urll isn't a setting, so it has no effect; " +
             "did you mean prometheus-proxy.agent.paths[0].url?",
         )
+    }
+
+    // HOCON reads an object of numbered keys as a list, as -D gives one: it takes the keys that are indices, a number
+    // of 0 or more, and drops the others
+    "a paths object's keys that aren't indices should be reported" {
+      val section = """paths { 0 { path = jobs_metrics, url = "http://x" }, url = "http://y", "-1" { url = z } }"""
+      hocon(section).configList("paths").map { it.property("url").getString() } shouldBe listOf("http://x")
+      FileSettings(hocon(section)).unknownKeys() shouldContainExactlyInAnyOrder listOf("paths.url", "paths.-1.url")
     }
 
     // The plugin's names are listed in FileSettings, apart from the calls that read them, so a new setting read in one

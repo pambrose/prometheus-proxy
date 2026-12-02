@@ -257,8 +257,9 @@ Most cases pass in both arms, so the suite says less about the skill than it cou
 
 Follow-ups:
 
-- The skill's Ktor example should show its `onFailure` handler logging through Ktor's `log` with
-  `import io.ktor.server.application.log`, or note the import. The one with-skill failure, `ktor-plugin` run 3, called
-  `log.error(...)` without it, so it didn't compile, and the cost check's with-skill run made the same mistake. Neither
-  `SKILL.md`'s example nor `references/embedding.md` shows logging in the handler.
+- The one with-skill failure, `ktor-plugin` run 3, called `log.error(...)` in its `onFailure` handler without
+  `import io.ktor.server.application.log`, so it didn't compile, and the cost check's with-skill run made the same
+  mistake. `SKILL.md`'s rule on starting and stopping an embedded agent, and `references/embedding.md` after its
+  handler example, now note the import, and that the plugin logs a start that fails itself; the next pass shows whether
+  that's enough.
 - Harder cases or stricter graders, so that fewer cases pass in both arms.

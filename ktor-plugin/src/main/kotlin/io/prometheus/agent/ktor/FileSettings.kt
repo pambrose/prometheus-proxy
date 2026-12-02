@@ -100,12 +100,18 @@ internal class FileSettings(
 
   private fun unknowns(): List<UnknownKey> {
     // The paths list's keys, which a MapApplicationConfig numbers, are its entries', each checked against an entry's
-    val own = config.keys().filterNot { it == PATHS || it.startsWith("$PATHS.") }
+    val (paths, own) = config.keys().partition { it == PATHS || it.startsWith("$PATHS.") }
     // An entry the plugin can't read is reported as the agent starts, with the rest of the section's values
     val entries = runCatching { targets() }.getOrDefault(emptyList())
-    return SECTION_SCOPE.unknown(own, prefix = "") +
+    // HOCON reads an object of numbered keys as the list, dropping its keys that aren't indices
+    val dropped = if (entries.isEmpty()) emptyList() else paths.filterNot { it == PATHS || isInEntry(it) }
+    return SECTION_SCOPE.unknown(own + dropped, prefix = "") +
       entries.flatMapIndexed { i, entry -> ENTRY_SCOPE.unknown(entry.config.keys(), prefix = "$PATHS[$i].") }
   }
+
+  // Whether a paths key is in a numbered entry, as paths.0.url is: HOCON takes a number of 0 or more as an index
+  private fun isInEntry(key: String): Boolean =
+    (key.removePrefix("$PATHS.").substringBefore('.').toIntOrNull() ?: -1) >= 0
 
   private companion object {
     const val SECTION = "prometheus-proxy.agent"

@@ -56,26 +56,25 @@ internal object SettingsSchema {
     }
 
   // The findings of a list's entries, each checked against [schema]'s one element. The list may be an object of
-  // numbered keys, as a .properties file or -D gives one, which HOCON reads as a list where one is wanted; anything
-  // else is a declared key of another shape.
+  // numbered keys, as a .properties file or -D gives one, which HOCON reads as a list where one is wanted: it takes the
+  // keys that are indices and drops the others, so each of those is an unknown key. An object with no index, or a
+  // value, is a declared key of another shape.
   private fun listFindings(
     path: String,
     value: ConfigValue,
     schema: ConfigList,
   ): List<Finding> {
+    val keyed = (value as? ConfigObject)?.entries.orEmpty()
     val entries =
       (value as? ConfigList)?.mapIndexed { i, entry -> i to entry }
-        ?: numberedEntries(value)
-        ?: return [Finding(path = path, declared = true)]
-    return entries.flatMap { (i, entry) -> findings("$path[$i]", entry, schema.firstOrNull()) }
+        ?: keyed.mapNotNull { (key, entry) -> index(key)?.let { it to entry } }.sortedBy { it.first }
+    if (value !is ConfigList && entries.isEmpty()) return [Finding(path = path, declared = true)]
+    val dropped = keyed.filter { index(it.key) == null }.map { Finding(path = "$path.${it.key}", declared = false) }
+    return entries.flatMap { (i, entry) -> findings("$path[$i]", entry, schema.firstOrNull()) } + dropped
   }
 
-  // [value]'s entries by their numbers, if it's an object whose every key is a number, or null.
-  private fun numberedEntries(value: ConfigValue): List<Pair<Int, ConfigValue>>? {
-    val entries = (value as? ConfigObject)?.entries ?: return null
-    val numbered = entries.mapNotNull { (key, entry) -> key.toIntOrNull()?.let { it to entry } }
-    return numbered.takeIf { it.size == entries.size }?.sortedBy { it.first }
-  }
+  // [key] as a list index, a number of 0 or more, as HOCON reads an object's keys where it wants a list, or null.
+  private fun index(key: String): Int? = key.toIntOrNull()?.takeIf { it >= 0 }
 
   // The keys [config]'s [section], agent or proxy, gives that the schema doesn't declare, by their full paths, a list
   // entry's with its index: agent.pathConfigs[0].urll. Its other roots, and a key the schema declares with another
