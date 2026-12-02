@@ -6,7 +6,7 @@ jvm = "17"
 testJvm = "25"
 
 # Kotlin
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 serialization = "1.13.0"
 
 # Build plugins
