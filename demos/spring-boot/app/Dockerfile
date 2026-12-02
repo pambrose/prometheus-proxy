@@ -5,7 +5,7 @@
 #   prebuilt (make up-local)  copies target/roastery.jar, which demo.sh built on the host against this checkout
 ARG APP_BUILD=compiled
 
-FROM maven:3.9-eclipse-temurin-25-noble@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976 AS compiled
+FROM maven:3.10-eclipse-temurin-25-noble@sha256:81191d66cd7d23bc18c6b7b56d80f59ae9966edfdd8ee52a9b2cdb880a0aa901 AS compiled
 ARG PROXY_VERSION
 WORKDIR /src
 COPY pom.xml ./
