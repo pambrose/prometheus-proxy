@@ -662,7 +662,8 @@ main() {
       "${SCREENS_URL}#coffee-shop"
     point "On the proxy dashboard's Agents view, coffee-shop-1.0 goes, and coffee-shop-1.1 keeps the two paths."
     point "1.0's relayed agent dashboard stopped with its app: its tab on the screens page turns red, keeping the" \
-      "last state it showed until you reload the page."
+      "last state it showed. Once its tab is off screen, the proxy keeps that state for 10 minutes, then lets go" \
+      "of it, and the screens page removes the tab."
     point "In Grafana, the graphs go on without a gap: Prometheus scraped the path through 1.0's agent, then 1.1's," \
       "and rate() takes the counters starting again in its stride."
     follow_up "To put 1.0 back, run" "$0 rollback"

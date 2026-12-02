@@ -544,7 +544,8 @@ main() {
     point "roastery-1.0 leaves the proxy dashboard's Agents view, and its path goes with it."
     said proxy "Removed path /roastery_metrics" "$stops"
     point "The agent's dashboard, which runs in the roastery, stops with the agent: its relayed dashboard's tab on" \
-      "the screens page turns red, and keeps the last state it showed until you reload the page."
+      "the screens page turns red, and keeps the last state it showed. Once its tab is off screen, the proxy keeps" \
+      "that state for 10 minutes, then lets go of it, and the screens page removes the tab."
     point "In the roastery's log, the agent stopped before Tomcat began its graceful shutdown:"
     log_lines roastery "Stopping the Prometheus agent|Commencing graceful shutdown|Graceful shutdown complete" |
       tail -3 | sed -E 's/^.* : //; s/^/    /'

@@ -471,7 +471,8 @@ scale_down() {
     "(proxy.dashboard.departedPathRetentionSecs), so it's clear what left: ${SCREENS_URL}#proxy/paths"
   point "In Grafana, 'Scrape up, by oven' can show that one 0 for a stopped oven, then its series ends."
   point "Each stopped oven agent's relayed dashboard turns red on the screens page, and keeps the last state it" \
-    "showed until you reload the page."
+    "showed. Once its tab is off screen, the proxy keeps that state for 10 minutes, then lets go of it, and the" \
+    "screens page removes the tab, so ovens that come and go don't pile up tabs."
 }
 
 cmd_scale() {
