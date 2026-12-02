@@ -84,10 +84,11 @@ RELEASE_VERSION_FILES := README.md llms.txt etc/compose/proxy.yml examples/cloud
 # a pull request does, and docs.yml/build builds it and the KDocs as the deploy that make gh-docs starts does. The
 # workflow file tells apart jobs with the same name, such as ci.yml's and docs.yml's build. Renaming one of these jobs,
 # or adding a check a release should wait for, means updating this list (CiHygieneTest checks each is a job a workflow
-# runs).
+# runs). security.yml/codeql is out while security.yml skips it, until a CodeQL release reads Kotlin 2.5; it comes back
+# with that codeql-action bump.
 RELEASE_REQUIRED_JOBS := ci.yml/build;ci.yml/tla;ci.yml/rules;ci.yml/helm;ci.yml/docs-site;ci.yml/consumer-check;\
 	docs.yml/build;container-tests.yml/container-tests;container-tests.yml/helm-smoke;\
-	security.yml/image-scan (proxy);security.yml/image-scan (agent);security.yml/codeql;zizmor.yml/code-scanning
+	security.yml/image-scan (proxy);security.yml/image-scan (agent);zizmor.yml/code-scanning
 WEBSITE_DIR := website
 SITE_DIR := $(WEBSITE_DIR)/prometheus-proxy
 # Where site-version looks: the docs site's pages, the snippet directories zensical.toml's snippets base_path names, and
