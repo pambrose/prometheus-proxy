@@ -31,10 +31,10 @@ Maven Central and Docker Hub, checks the published images with `make docker-veri
 pushes the tag with `make release-tag`, creates the GitHub release on the tag with the JARs (`make github-release`, step
 7), and deploys the docs site with `make gh-docs`. The tag and the GitHub release come first because the site's
 `git clone --branch` commands check out the tag, and its Quick Start downloads the release's JARs. It ends by printing
-the Homebrew step (step 9), which stays manual. Run `make release-check` on its own to see what's still missing. If a
-release stops after publishing somewhere, finish it with the remaining targets, since `release-check` refuses a version
-that is already published. `master` needs no change meanwhile: the demos build the proxy and agent from the checkout
-until the release's images are on Docker Hub (step 2).
+the Homebrew step (step 9) and the evals (step 10), which stay manual. Run `make release-check` on its own to see what's
+still missing. If a release stops after publishing somewhere, finish it with the remaining targets, since
+`release-check` refuses a version that is already published. `master` needs no change meanwhile: the demos build the
+proxy and agent from the checkout until the release's images are on Docker Hub (step 2).
 
 Merging doesn't deploy the site; only a release does. The docs workflow (`.github/workflows/docs.yml`) builds the
 site and the KDocs on every push to `master`, as a check `make release-check` requires, but deploys only from a
@@ -177,3 +177,9 @@ is, unreleased pages included.
    in the tap. The push starts the tap's CI, which audits both formulae, installs and tests them on macOS and Linux,
    and scrapes a metrics endpoint through the installed proxy and agent; check that it passes at
    https://github.com/pambrose/homebrew-tap/actions.
+
+10) Run the evals of the coding-agent skill against the release, which is on Maven Central now, as the check needs:
+    `make llm-evals`, then `make llm-evals-check`. Add the pass to the Results in `docs/llm-evals.md`, a table like the
+    first pass's, with its date, the Claude Code version, the model, and the skill's version, and list what each
+    with-skill failure got wrong as a follow-up for the skill or the docs. A full pass costs about $13 at list price;
+    `MAX_COST` caps it (`docs/llm-evals.md` has the options).
