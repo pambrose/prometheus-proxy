@@ -18,6 +18,8 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldNotBeSameInstanceAs
+import io.mockk.every
+import io.mockk.mockk
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.relay.RelayCodec
@@ -43,6 +45,9 @@ class RelayCopyTest : StringSpec() {
 
   // What a copy holds of one of [relayActivity]'s entries, which are all of one size.
   private val entryBytes = RelayFootprint.entry(RelayCodec.activity(relayActivity(1)).single())
+
+  // What the proxy's total leaves a copy: [room], with no other copy to let go of.
+  private fun allowanceOf(room: Long) = mockk<RelayAllowance>(relaxed = true) { every { room() } returns room }
 
   // A change of the agent's feed alone: [head] over its feed from [tailFrom], with no header, which keeps the last.
   private fun feedChange(
@@ -133,6 +138,7 @@ class RelayCopyTest : StringSpec() {
       copy.feed(RelayDiffer("a1").full(relaySnapshot(views("a", "b", "c", "d", "e"))))
       copy.snapshot.shouldNotBeNull().paths.size shouldBe 2
       copy.truncated.shouldBeTrue()
+      copy.partial shouldBe RelayCopy.Partial.TOO_LARGE
     }
 
     "a full state past the copy's budget should keep the rows that fit, go on, and say it shows part of the state" {
@@ -144,7 +150,7 @@ class RelayCopyTest : StringSpec() {
       // Every update is taken: the stream never ends over the budget, which would have the agent send it all again.
       copy.feed(differ.full(relaySnapshot(rows)))
       copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly ["p1", "p2", "p3", "p4"]
-      copy.truncated.shouldBeTrue()
+      copy.partial shouldBe RelayCopy.Partial.TOO_LARGE
       copy.bytes shouldBe relayBaseBytes() + rowBytes * 4
 
       // A path removed makes room for a row that changes, and the copy still shows part of the state.
@@ -159,6 +165,37 @@ class RelayCopyTest : StringSpec() {
       copy.feed(RelayDiffer("a1").full(relaySnapshot(views("a", "b", "c"))))
       copy.snapshot.shouldNotBeNull().paths.size shouldBe 3
       copy.truncated.shouldBeFalse()
+      copy.partial.shouldBeNull()
+    }
+
+    "a copy cut by its own limits and by the proxy's total should name its own limits" {
+      val rows = views("a", "b", "c")
+      val rowBytes = RelayFootprint.row(rows.first())
+      // Room in the proxy's total for one row and one entry of the feed; in the copy's own limits, for one row.
+      val allowance = allowanceOf(relayBaseBytes() + rowBytes + entryBytes + entryBytes / 2)
+      val differ = RelayDiffer("a1")
+      val copy = RelayCopy(relayCut(1_000), maxPaths = 1)
+      differ.full(relaySnapshot(rows)).forAll { copy.apply(it, allowance).shouldBeTrue() }
+      copy.partial shouldBe RelayCopy.Partial.TOO_LARGE
+
+      differ.changes(relaySnapshot(rows, activity = relayActivity(3))).forAll {
+        copy.apply(it, allowance).shouldBeTrue()
+      }
+      copy.snapshot.shouldNotBeNull().apply {
+        paths.map { it.path } shouldContainExactly ["a"]
+        activity.map { it.detail } shouldContainExactly ["e3"]
+      }
+      copy.partial shouldBe RelayCopy.Partial.TOO_LARGE
+    }
+
+    "a feed cut by the proxy's total alone should name the total" {
+      val allowance = allowanceOf(relayBaseBytes() + entryBytes + entryBytes / 2)
+      val copy = RelayCopy(relayCut(1_000), maxPaths = 100)
+      RelayDiffer("a1").full(relaySnapshot(activity = relayActivity(3))).forAll {
+        copy.apply(it, allowance).shouldBeTrue()
+      }
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["e3"]
+      copy.partial shouldBe RelayCopy.Partial.TOTAL_FULL
     }
 
     "the feed and the settings should count against the budget beside the rows" {
@@ -341,7 +378,7 @@ class RelayCopyTest : StringSpec() {
       val copy = RelayCopy(relayCut(1_000), 100, maxBytes = relayBaseBytes() + entryBytes * 2 + entryBytes / 2)
       copy.feed(RelayDiffer("a1").full(snapshot))
       copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["e5", "e4"]
-      copy.truncated.shouldBeTrue()
+      copy.partial shouldBe RelayCopy.Partial.TOO_LARGE
       copy.bytes shouldBe relayBaseBytes() + entryBytes * 2
     }
 
@@ -369,7 +406,8 @@ class RelayCopyTest : StringSpec() {
       // its held part shown, and then one keeping more than the three the agent's feed has left refused.
       copy.apply(feedChange(4, 7)).shouldBeTrue()
       copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["e7"]
-      copy.truncated.shouldBeTrue()
+      // Held whole, but still short of the agent's feed, for the reason it was cut.
+      copy.partial shouldBe RelayCopy.Partial.TOO_LARGE
       copy.apply(feedChange(4, 8)).shouldBeFalse()
 
       // With the rows gone, a feed that fits is held whole, and the copy shows all of the state again.
@@ -410,7 +448,7 @@ class RelayCopyTest : StringSpec() {
       RelayFootprint.HEADER_ELEMENT shouldBeLessThan entryBytes * 3
       copy.apply(grown(1)).shouldBeTrue()
       copy.bytes shouldBeLessThanOrEqual maxBytes
-      copy.truncated.shouldBeTrue()
+      copy.partial shouldBe RelayCopy.Partial.TOO_LARGE
       copy.snapshot.shouldNotBeNull().apply {
         paths.size shouldBe 4
         activity.size shouldBeLessThan 3
