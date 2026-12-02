@@ -81,7 +81,8 @@ All notable changes to this project are documented in this file.
   `/` or `?`; every demo's Prometheus screen sets `/-/healthy`, since Prometheus answers the check's `HEAD` of its pages
   with a 405, the Ktor Demo's debug screen `/ping`, and the Ktor Demo's coffee shop answers a `HEAD` (Ktor's
   `AutoHeadResponse`). The page also no longer posts its shown-or-hidden message to a frame of another origin, such as
-  Grafana's, which never received it, and which the browser logged as an error
+  Grafana's, which never received it, and which the browser logged as an error, telling which frames those are from each
+  screen's url, since Safari logs a read of such a frame's document as an error too
 
 ### Internal
 

@@ -546,20 +546,26 @@ class ScreensScriptTest : StringSpec() {
 
     // A frame of this origin, the proxy's dashboard or an agent's on it, closes its socket while its pane is hidden
     // (dashboard.js), and a frame of another origin never receives the message, which the browser logs as an error
-    // each time, so it isn't sent one: a cross-origin frame's contentDocument is null. Every frame of this origin is
-    // told, its src set or not: a Back the back/forward cache doesn't serve has the browser put back each frame's last
-    // page from its history, a hidden pane's too, with no src, and that page kept its socket open when only a frame
-    // the page had loaded was told.
+    // each time, so it isn't sent one. Which is which comes from the screen's url, never from reading the frame's
+    // document, which Safari logs as an error for a frame of another origin. Every frame of this origin is told, its
+    // src set or not: a Back the back/forward cache doesn't serve has the browser put back each frame's last page from
+    // its history, a hidden pane's too, with no src, and that page kept its socket open when only a frame the page had
+    // loaded was told.
     "tellShown should post only to the page's own origin, to every frame of it, whether or not the page set its src" {
       js shouldContain "postMessage({ screensShown:"
       js shouldContain "location.origin"
       body("tellShown").apply {
-        this shouldContain "if (!frame.contentWindow || !frame.contentDocument) return;"
+        this shouldContain "if (!frame.contentWindow || !ofThisOrigin(frame)) return;"
         this shouldNotContain "getAttribute('src')"
         this shouldContain
           "var shown = panes[id].classList.contains('shown') && (layout !== 'all' || near[id] === true);"
         this shouldContain "frame.contentWindow.postMessage({ screensShown: shown }, location.origin);"
       }
+      body("ofThisOrigin").apply {
+        this shouldContain "var url = frame.getAttribute('data-url');"
+        this shouldContain "return new URL(url, location.href).origin === location.origin;"
+      }
+      js shouldNotContain "contentDocument"
       js shouldNotContain "'*')"
     }
 
