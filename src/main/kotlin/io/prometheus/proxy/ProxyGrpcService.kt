@@ -47,6 +47,13 @@ internal class ProxyGrpcService(
   /** How agents reach the proxy: plaintext, TLS, or TLS with mutual auth, as the startup log names it. */
   val tlsDescription: String get() = tlsContext.desc()
 
+  /**
+   * When each TLS collection the proxy uses first expires, in Unix seconds, by its `material` label: its certificate
+   * chain, and with mutual TLS its trust collection; none with TLS off. Read once, as the material is, beside the
+   * context, which reads it first, so a file it can't use fails there.
+   */
+  val tlsExpiries: Map<String, Double>
+
   init {
     val options = proxy.options
     tlsContext =
@@ -58,6 +65,11 @@ internal class ProxyGrpcService(
         )
       else
         PLAINTEXT_CONTEXT
+    tlsExpiries =
+      if (options.isTlsEnabled)
+        TlsMaterial.expiries(certChain = options.certChainSource, trust = options.trustCertCollectionSource)
+      else
+        emptyMap()
 
     // No JVM shutdown hook of its own: one added here was never removed, and held the server, and through it the whole
     // Proxy, until the JVM exited. The Proxy's own hook, added at startup and removed at shutdown, stops this service.

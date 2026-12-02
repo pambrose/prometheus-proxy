@@ -36,6 +36,8 @@ internal fun mockProxyForMetrics(): Proxy {
   every { mockProxy.agentContextManager } returns mockAgentContextManager
   every { mockProxy.pathManager } returns mockPathManager
   every { mockProxy.scrapeRequestManager } returns mockScrapeRequestManager
+  // A proxy without TLS, unless a spec stubs it.
+  every { mockProxy.tlsExpiries } returns emptyMap()
 
   return mockProxy
 }
@@ -60,6 +62,8 @@ internal fun mockAgentForMetrics(): Agent {
   // An agent without discovery or a dashboard, unless a spec stubs them.
   every { mockAgent.pathDiscoveryService } returns null
   every { mockAgent.dashboardService } returns null
+  // An agent without TLS, unless a spec stubs it.
+  every { mockAgent.grpcService.tlsExpiries } returns emptyMap()
 
   return mockAgent
 }

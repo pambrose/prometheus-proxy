@@ -29,6 +29,12 @@ All notable changes to this project are documented in this file.
   estimate of the memory their states hold, and `proxy_agent_screens_max_bytes`, `proxy.dashboard.agentScreensMaxMBytes`
   in bytes, both 0 with `proxy.dashboard.agentScreens` off. The proxy's Grafana dashboard shows them together in a
   Relayed Agent Dashboard Memory panel in its Dashboard row, and the Basics Demo's overview shows what's held
+- TLS certificate expiry gauges, `proxy_tls_cert_expiry_timestamp_seconds` and the agent's
+  `agent_tls_cert_expiry_timestamp_seconds`: the earliest NotAfter in each TLS collection the proxy or agent was given,
+  from a file or PEM, by `material` (`cert` or `trust`), with no series with TLS off. Both Grafana dashboards' Overview
+  rows show the days left, the agents' with a table of each agent's, the Ktor demo's Coffee Shop dashboard shows its
+  agent's, and `grafana/alerts.yml` adds `ProxyTlsCertExpiringSoon` and `AgentTlsCertExpiringSoon`, which warn 14 days
+  ahead
 
 ### Documentation
 

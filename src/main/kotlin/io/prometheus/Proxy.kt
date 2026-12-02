@@ -258,6 +258,9 @@ class Proxy(
   // How agents reach the proxy, plaintext or TLS, for the dashboard's Settings view.
   internal val tlsDescription: String get() = grpcService.tlsDescription
 
+  // When each TLS collection the proxy uses first expires, by material, for proxy_tls_cert_expiry_timestamp_seconds.
+  internal val tlsExpiries: Map<String, Double> get() = grpcService.tlsExpiries
+
   // How long an idle scrape connection stays open, its -1 resolved to the default, for the dashboard's Settings view.
   internal val scrapeIdleTimeout: Duration get() = httpService.idleTimeout
 

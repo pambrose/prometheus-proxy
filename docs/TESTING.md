@@ -383,7 +383,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   counts under `launch_id` alone, and an agent's series goes when its metrics close while another agent's stays; the
   connection, path, discovery, and dashboard series registered; `agent_build_info`'s launch ID, name, and version; an
   agent's counters with a known set of labels at zero from the start, discovery's and the dashboard's only when it has
-  them; the sampled gauges reporting the connection, the endpoint, the paths by source, and the dashboard's pages; and
+  them; the sampled gauges reporting the connection, the endpoint, the paths by source, and the dashboard's pages;
+  `agent_tls_cert_expiry_timestamp_seconds` with no series without TLS, `trust` for a one-way agent and `cert` too for
+  a mutual one, from real agents never started, and a closing agent's series gone while another's stay; and
   AGENTS.md's `PER_LAUNCH` rule for every agent metric, read from the private `COLLECTORS`: each takes `launch_id` as
   its first label, and closing one agent's metrics takes its series from every family while another agent's stay
 - **AgentBacklogDriftTest** — scrapeRequestBacklogSize drift when sendScrapeRequestAction fails
@@ -691,8 +693,11 @@ Three support helpers also live here (not test classes themselves):
   and dashboard series registered with the rest; `proxy_build_info`'s version and launch ID, a closed proxy's series
   removed while another proxy keeps the gauge; `proxy_dashboard_sessions` reporting the open pages;
   `proxy_agent_screens_bytes` reporting what the relay registry holds, `proxy_agent_screens_max_bytes`
-  `agentScreensMaxMBytes` in bytes with agent screens on, and both 0 with them off, or on with the dashboard off; and
-  the labeled counters' known labels exposed at zero before anything is counted
+  `agentScreensMaxMBytes` in bytes with agent screens on, and both 0 with them off, or on with the dashboard off;
+  `proxy_tls_cert_expiry_timestamp_seconds` with no series without TLS, or with only a trust collection, which leaves
+  TLS off, `cert` for a proxy with TLS and `trust` too with mutual TLS, from real proxies never started, and each
+  material's soonest across two proxies; and the labeled counters' known labels exposed at zero before anything is
+  counted
 - **ActivityLogTest** — the dashboard's activity feed: lines newest first with each event's agent and time, the oldest
   dropped once full, a burst from one agent folded into one line that counts it and names its first paths, bursts from
   agents registering at once each one line, a burst ending at its window or at another agent, kind, or group, a source's
@@ -1239,7 +1244,11 @@ Three support helpers also live here (not test classes themselves):
   PEM armor refused without its content; a file that exists but can't be read, and a context the TLS builder can't
   build (a MockK static mock of `GrpcSslContexts`), refused as an invalid setting, naming the settings; and the options
   resolve each `*Pem` setting, turn TLS on with it, log only whether it is set, and, embedded, throw
-  `ConfigLoadException`, for a file the agent can't read too
+  `ConfigLoadException`, for a file the agent can't read too; a source's earliest certificate expiry from a file and
+  from PEM, an intermediate's that expires before its leaf (`staggered-chain.pem`), its certificates' for a source that
+  holds its private key too, in either order, none for a source not given, read without logging the read again, and
+  none, with a WARN naming the setting and not the value, for a source with no certificate it can read; and the expiries
+  by material, without a collection not given or not readable
 - **TrustedProxiesTest** (`dashboard/`) — the reverse proxies whose `X-Forwarded-For` names a dashboard client: with
   none listed, or from a peer not listed, the peer is the client and its header is ignored; from a listed peer, the
   rightmost entry that isn't a listed proxy, across one header line or several, the leftmost when every entry is one,
@@ -1263,7 +1272,7 @@ These support helpers also live here (not test classes themselves):
   defaults. `TestUtils.startProxy` / `startAgent` bind the `HARNESS_*` gRPC, admin, and metrics ports unless a spec
   passes its own
 - **TestCerts** — the repository's test certificates (`testing/certs`): their paths, text, and base64, for the specs
-  that give TLS material as PEM
+  that give TLS material as PEM, and their NotAfter dates, with a chain whose intermediate expires first
 - **TestOptions** — factories that build `ProxyOptions` / `AgentOptions` from a list, `ConfigVals` from a HOCON
   fragment merged with the reference config, and `ProxyOptions` / `AgentOptions` from a temp config file; and
   `shouldBeRejected`, the `ConfigLoadException` an embedded agent throws for a setting it rejects, with the
@@ -1540,8 +1549,9 @@ Integration tests exercise full proxy+agent workflows with real instances:
   the JVM buffer pool and compilation metrics `harness.conf` turns on, and no native memory metrics, which need
   `-XX:NativeMemoryTracking`
 - **TlsNoMutualAuthTest** — the standard harness suite over a real TLS channel (Netty), without mutual
-  authentication
-- **TlsWithMutualAuthTest** — the standard harness suite over a real mutual-TLS channel (Netty, client certs)
+  authentication, and the TLS certificate expiry on `/metrics`: the proxy's `cert` and the agent's `trust` alone
+- **TlsWithMutualAuthTest** — the standard harness suite over a real mutual-TLS channel (Netty, client certs), and the
+  TLS certificate expiry on `/metrics`: `cert` and `trust`, the proxy's and the agent's
 
 Each integration test class runs a standard suite defined in `AbstractHarnessTests`, with its agent's chunk size at
 1 KB (`HarnessConstants.DEFAULT_CHUNK_SIZE_KBS`), the smallest `agent.chunkContentSizeKbs` takes, so a scrape's
@@ -1730,7 +1740,8 @@ mechanism that the standard suite cannot reach:
   Basic Auth, and an agent built with `embeddedAgent { }`, waits until the proxy serves the target's metrics, and tears
   all three down; `EmbeddedAgentApiTest` and `TlsPemTest` share it
 - **AbstractHarnessTests** — Abstract base defining the standard 8-test suite
-- **BasicHarnessTests** — Reusable test implementations (missing path, invalid path, add/remove paths, etc.)
+- **BasicHarnessTests** — Reusable test implementations (missing path, invalid path, add/remove paths, the TLS
+  certificate expiry series on `/metrics`, etc.)
 - **HarnessTests** — Core integration logic: `proxyCallTest()` (sequential, parallel, concurrent queries),
   `chunkedScrapeTest()` (a target several chunks long once gzipped, checked against the proxy's DEBUG summary of the
   transfer it reassembled, and the agent's `chunked` result count when metrics are on), and `timeoutTest()`

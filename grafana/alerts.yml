@@ -81,6 +81,16 @@ groups:
         annotations:
           summary: "Proxy keeps refusing path registrations ({{ $labels.cause }})"
 
+      # Past its NotAfter, a certificate in the proxy's chain fails every agent's handshake, and one in the collection
+      # it trusts agents by fails each mutual-TLS agent's. The series is the first of each collection's certificates to
+      # expire, so an intermediate that expires before the proxy's own certificate counts.
+      - alert: ProxyTlsCertExpiringSoon
+        expr: proxy_tls_cert_expiry_timestamp_seconds - time() < 14 * 86400
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "Proxy TLS certificate ({{ $labels.material }}) expires in {{ $value | humanizeDuration }}"
+
   - name: prometheus-agent
     rules:
       # For an agent Prometheus scrapes directly. Scraped through the proxy, an agent that can't connect can't be
@@ -125,3 +135,12 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Agent {{ $labels.job }} has been on a backup proxy endpoint for 30 minutes"
+
+      # Past its NotAfter, a certificate in the collection the agent trusts the proxy by, or in its own chain with mutual
+      # TLS, fails its handshake, and an agent scraped through the proxy can't report it then, so this warns ahead.
+      - alert: AgentTlsCertExpiringSoon
+        expr: agent_tls_cert_expiry_timestamp_seconds - time() < 14 * 86400
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "Agent {{ $labels.job }} TLS certificate ({{ $labels.material }}) expires in {{ $value | humanizeDuration }}"

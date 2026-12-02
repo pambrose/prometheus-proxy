@@ -321,10 +321,18 @@ internal class AgentGrpcService(
 
   private val tlsContext: TlsContext
 
+  /**
+   * When each TLS collection the agent uses first expires, in Unix seconds, by its `material` label: its trust
+   * collection, and with mutual TLS its certificate chain; none with TLS off. Read once, as the material is, beside the
+   * context, which reads it first, so a file it can't use fails there.
+   */
+  val tlsExpiries: Map<String, Double>
+
   init {
+    val usesTls = agent.options.run { isTlsEnabled || hasTrustCertCollection }
     tlsContext =
       agent.options.run {
-        if (isTlsEnabled || hasTrustCertCollection)
+        if (usesTls)
           TlsMaterial.clientContext(
             certChain = certChainSource,
             privateKey = privateKeySource,
@@ -332,6 +340,13 @@ internal class AgentGrpcService(
           )
         else
           PLAINTEXT_CONTEXT
+      }
+    tlsExpiries =
+      agent.options.run {
+        if (usesTls)
+          TlsMaterial.expiries(certChain = certChainSource, trust = trustCertCollectionSource)
+        else
+          emptyMap()
       }
 
     resetGrpcStubs()

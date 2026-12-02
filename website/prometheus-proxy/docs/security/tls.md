@@ -74,6 +74,12 @@ certificate's subject alternative name. For an IP address, write `IP:%s` in plac
 every proxy's certificate with the same CA, since an agent uses one trust store for all its endpoints. `ca.key` signs
 every certificate, so keep it off the proxy and agent hosts.
 
+Each certificate stops working at its expiry, `-days` after it was signed, and the proxy and agents report when:
+`proxy_tls_cert_expiry_timestamp_seconds` and `agent_tls_cert_expiry_timestamp_seconds` give the first expiry in each
+collection they were given (see [Monitoring](../monitoring.md#proxy-metrics)), and the
+[alerting rules](../grafana.md#alerting-rules)' `ProxyTlsCertExpiringSoon` and `AgentTlsCertExpiringSoon` warn 14 days
+ahead.
+
 ## Configuration
 
 ### Without Mutual Authentication

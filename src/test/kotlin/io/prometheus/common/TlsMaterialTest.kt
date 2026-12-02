@@ -19,6 +19,9 @@ import io.prometheus.common.TestCerts.CLIENT_CERT
 import io.prometheus.common.TestCerts.CLIENT_KEY
 import io.prometheus.common.TestCerts.SERVER_CERT
 import io.prometheus.common.TestCerts.SERVER_KEY
+import io.prometheus.common.TestCerts.STAGGERED_CHAIN
+import io.prometheus.common.TestCerts.STAGGERED_CHAIN_EARLIEST
+import io.prometheus.common.TestCerts.TEST_CERTS_NOT_AFTER
 import io.prometheus.common.TestCerts.base64
 import io.prometheus.common.TestCerts.read
 import io.prometheus.common.Utils.causeChain
@@ -246,6 +249,101 @@ class TlsMaterialTest : StringSpec() {
       } finally {
         unmockkStatic(GrpcSslContexts::class)
       }
+    }
+
+    // ==================== Certificate expiry ====================
+
+    "a file source's earliest expiry is its certificate's NotAfter" {
+      TlsMaterial.earliestExpiry(TlsSource("certChain", SERVER_CERT, "")) shouldBe TEST_CERTS_NOT_AFTER
+    }
+
+    "a PEM source's earliest expiry is its certificate's NotAfter" {
+      TlsMaterial.earliestExpiry(pemSource("trustCertCollection", CA_CERT)) shouldBe TEST_CERTS_NOT_AFTER
+    }
+
+    // The chain lists the leaf, then the intermediate, then the root, so the first or the last certificate's NotAfter
+    // isn't the intermediate's.
+    "a chain whose intermediate expires first gives the intermediate's NotAfter, as a file or as PEM" {
+      TlsMaterial.earliestExpiry(TlsSource("certChain", STAGGERED_CHAIN, "")) shouldBe STAGGERED_CHAIN_EARLIEST
+      TlsMaterial.earliestExpiry(pemSource("certChain", STAGGERED_CHAIN)) shouldBe STAGGERED_CHAIN_EARLIEST
+    }
+
+    // Netty reads a certificate chain that holds its private key too, in either order, as some tools write one, while
+    // the JDK's certificate parser fails on the key, so only the certificates are read for their expiry.
+    "a source that holds its private key beside its certificates gives their earliest expiry, as a file or as PEM" {
+      val cert = read(SERVER_CERT).trim()
+      val key = read(SERVER_KEY).trim()
+      ["$key\n$cert\n", "$cert\n$key\n"].forEach { pem ->
+        val file = createTempFile("cert-and-key", ".pem").toFile()
+        try {
+          file.writeText(pem)
+          val events =
+            captureLogs("io.prometheus", Level.WARN) {
+              TlsMaterial.earliestExpiry(TlsSource("certChain", "", pem)) shouldBe TEST_CERTS_NOT_AFTER
+              TlsMaterial.earliestExpiry(TlsSource("certChain", file.path, "")) shouldBe TEST_CERTS_NOT_AFTER
+            }
+          events.map { it.formattedMessage } shouldBe []
+        } finally {
+          file.delete()
+        }
+      }
+    }
+
+    "a source not given has no expiry, and nothing is logged" {
+      val events =
+        captureLogs("io.prometheus", Level.INFO) { TlsMaterial.earliestExpiry(none("certChain")).shouldBeNull() }
+      events shouldBe []
+    }
+
+    // The TLS context has read the file by then, and logged it; a second line for the same file would read as two.
+    "reading a source for its expiry doesn't log reading it" {
+      val events =
+        captureLogs("io.prometheus", Level.INFO) {
+          TlsMaterial.earliestExpiry(TlsSource("certChain", SERVER_CERT, "")).shouldNotBeNull()
+        }
+      events.map { it.formattedMessage } shouldBe []
+    }
+
+    // A value that may be secret is never logged, only the setting it came from.
+    "a source whose certificates can't be read has no expiry, logged by its setting without its value" {
+      val bogus = "-----BEGIN CERTIFICATE-----\nbm90IGEgY2VydGlmaWNhdGU=\n-----END CERTIFICATE-----"
+      val keyBody = read(SERVER_KEY).lines()[1]
+      [bogus, read(SERVER_KEY)].forEach { pem ->
+        val events =
+          captureLogs("io.prometheus", Level.WARN) {
+            TlsMaterial.earliestExpiry(TlsSource("certChain", "", pem)).shouldBeNull()
+          }
+        val warning = events.single { it.level == Level.WARN }.formattedMessage
+        warning shouldContain "certChainPem"
+        warning shouldNotContain "bm90IGEgY2VydGlmaWNhdGU="
+        warning shouldNotContain keyBody
+      }
+    }
+
+    // The TLS context reads the file first, and fails without it, so this is a file gone since.
+    "a source whose file is gone has no expiry, logged by its setting" {
+      val events =
+        captureLogs("io.prometheus", Level.WARN) {
+          TlsMaterial.earliestExpiry(TlsSource("trustCertCollection", MISSING_FILE, "")).shouldBeNull()
+        }
+      events.single { it.level == Level.WARN }.formattedMessage shouldContain "trustCertCollectionFilePath"
+    }
+
+    "the expiries name each collection given by its material, in Unix seconds" {
+      val notAfter = TEST_CERTS_NOT_AFTER.epochSeconds.toDouble()
+      val server = TlsSource("certChain", SERVER_CERT, "")
+      val trust = TlsSource("trustCertCollection", CA_CERT, "")
+
+      TlsMaterial.expiries(certChain = server, trust = trust) shouldBe mapOf("cert" to notAfter, "trust" to notAfter)
+      TlsMaterial.expiries(certChain = server, trust = none("trustCertCollection")) shouldBe mapOf("cert" to notAfter)
+      TlsMaterial.expiries(certChain = none("certChain"), trust = trust) shouldBe mapOf("trust" to notAfter)
+      TlsMaterial.expiries(certChain = none("certChain"), trust = none("trustCertCollection")) shouldBe emptyMap()
+    }
+
+    "a collection whose certificates can't be read has no expiry" {
+      val unreadable = TlsSource("trustCertCollection", "", read(SERVER_KEY))
+      TlsMaterial.expiries(certChain = TlsSource("certChain", STAGGERED_CHAIN, ""), trust = unreadable) shouldBe
+        mapOf("cert" to STAGGERED_CHAIN_EARLIEST.epochSeconds.toDouble())
     }
 
     // ==================== Options ====================

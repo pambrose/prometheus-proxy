@@ -95,6 +95,7 @@ internal class AgentMetrics(
     private const val PATH = "path"
     private const val START_TIME_NAME = "agent_start_time_seconds"
     private const val OUTCOME = "outcome"
+    private const val MATERIAL = "material"
     const val SUCCESS = "success"
     const val FAILURE = "failure"
     const val REJECTED = "rejected"
@@ -305,6 +306,19 @@ internal class AgentMetrics(
         }
       }
 
+    // Only an agent with TLS reports one, for each collection it was given.
+    private val TLS_CERT_EXPIRY: GaugeWithCallback =
+      sampledGauge(
+        "agent_tls_cert_expiry_timestamp_seconds",
+        "Agent TLS certificate expiry: the earliest NotAfter in each collection, in Unix seconds",
+        LAUNCH_ID,
+        MATERIAL,
+      ) {
+        SHARED.instances().forEach { agent ->
+          agent.grpcService.tlsExpiries.forEach { (material, expiry) -> report(agent.launchId, material) { expiry } }
+        }
+      }
+
     // Each metric whose series carry launch_id first, and the series each agent starts at zero.
     private val PER_LAUNCH: List<PerLaunch> =
       [
@@ -334,7 +348,15 @@ internal class AgentMetrics(
 
     private val COLLECTORS: List<MetricWithFixedMetadata> =
       PER_LAUNCH.map { it.metric } +
-        listOf(SCRAPE_BACKLOG_SIZE, CLIENT_CACHE_SIZE, CONNECTED, PROXY_ENDPOINT_INDEX, PATHS, DASHBOARD_SESSIONS)
+        listOf(
+          SCRAPE_BACKLOG_SIZE,
+          CLIENT_CACHE_SIZE,
+          CONNECTED,
+          PROXY_ENDPOINT_INDEX,
+          PATHS,
+          DASHBOARD_SESSIONS,
+          TLS_CERT_EXPIRY,
+        )
 
     private val SHARED: SharedCollectors<Agent> =
       SharedCollectors(sentinelName = START_TIME_NAME, collectors = COLLECTORS)

@@ -11,8 +11,13 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.security.cert.CertificateException
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import java.util.Base64
 import javax.net.ssl.SSLException
+import kotlin.time.Instant
+import kotlin.time.toKotlinInstant
 
 /**
  * One piece of TLS material, a certificate chain, a private key, or a trust collection, given either as a file
@@ -46,17 +51,23 @@ internal class TlsSource(
   // The material's bytes, from the PEM when given, else from the file, which has to exist and be readable; null when
   // neither is. A file that can't be opened, as one the process's user may not read, threw FileNotFoundException,
   // which isn't a setting the agent or proxy rejects, as an IllegalArgumentException is (see TlsMaterial.built).
-  fun <T> withStream(block: (InputStream) -> T): T? =
+  // With [logged] false it reads without the INFO line, for a second read of material the TLS context's read logged.
+  fun <T> withStream(
+    logged: Boolean = true,
+    block: (InputStream) -> T,
+  ): T? =
     when {
       pem.isNotEmpty() -> {
-        logger.info { "Reading $pemSetting" }
+        if (logged)
+          logger.info { "Reading $pemSetting" }
         ByteArrayInputStream(pem.toByteArray()).use(block)
       }
 
       path.isNotEmpty() -> {
         val file = File(path)
         require(file.exists() && file.isFile) { "File \"$path\" does not exist" }
-        logger.info { "Reading $pathSetting: \"$path\"" }
+        if (logged)
+          logger.info { "Reading $pathSetting: \"$path\"" }
         val stream =
           try {
             file.inputStream()
@@ -84,6 +95,10 @@ internal class TlsSource(
  */
 internal object TlsMaterial {
   private const val PEM_BEGIN = "-----BEGIN "
+
+  // A PEM certificate block, which earliestExpiry reads apart from any other block beside it, such as a private key.
+  private val CERTIFICATE_BLOCK =
+    Regex("-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", RegexOption.DOT_MATCHES_ALL)
 
   /**
    * [value], the setting named [setting], as PEM text: the value itself when it is PEM, or the base64 of it decoded.
@@ -167,6 +182,62 @@ internal object TlsMaterial {
       builder.clientAuth(ClientAuth.REQUIRE)
     }
     return TlsContext(built(builder, certChain, privateKey, trust), mutualAuth)
+  }
+
+  /** The `material` label of a process's own certificate chain, on the TLS certificate expiry gauges. */
+  const val CERT_MATERIAL = "cert"
+
+  /** The `material` label of a process's trust collection, on the TLS certificate expiry gauges. */
+  const val TRUST_MATERIAL = "trust"
+
+  /**
+   * When each TLS collection given first expires, by its `material` label on the TLS certificate expiry gauges:
+   * [certChain] as [CERT_MATERIAL] and [trust] as [TRUST_MATERIAL], each the [earliestExpiry] of its certificates, in
+   * Unix seconds. A collection not given, or whose certificates can't be read, has none.
+   */
+  fun expiries(
+    certChain: TlsSource,
+    trust: TlsSource,
+  ): Map<String, Double> =
+    buildMap {
+      earliestExpiry(certChain)?.also { put(CERT_MATERIAL, it.epochSeconds.toDouble()) }
+      earliestExpiry(trust)?.also { put(TRUST_MATERIAL, it.epochSeconds.toDouble()) }
+    }
+
+  /**
+   * The earliest NotAfter among the X.509 certificates [source] holds, so a chain whose intermediate expires before its
+   * leaf gives the intermediate's. Null when [source] isn't given, or holds no certificate this can read, which is
+   * logged naming its setting, never its value.
+   *
+   * Only its PEM certificate blocks are read: Netty takes a chain that holds its private key too, in either order, but
+   * the JDK's parser fails on the key, so such a chain had no expiry.
+   */
+  fun earliestExpiry(source: TlsSource): Instant? =
+    try {
+      source.withStream(logged = false) { stream ->
+        val pem = stream.readBytes().decodeToString()
+        val certificates = CERTIFICATE_BLOCK.findAll(pem).joinToString("\n") { it.value }
+        CertificateFactory.getInstance("X.509")
+          .generateCertificates(ByteArrayInputStream(certificates.toByteArray()))
+          .filterIsInstance<X509Certificate>()
+          .minOfOrNull { it.notAfter.toInstant().toKotlinInstant() }
+          ?: throw CertificateException("no certificate found")
+      }
+    } catch (e: CertificateException) {
+      unreadExpiry(source, e)
+    } catch (e: IllegalArgumentException) {
+      unreadExpiry(source, e)
+    }
+
+  // Logs that [source]'s expiry couldn't be read, and why: [e]'s message, which, as built()'s, names what failed, never
+  // the material.
+  private fun unreadExpiry(
+    source: TlsSource,
+    e: Exception,
+  ): Instant? {
+    val why = e.message ?: e.simpleClassName
+    logger.warn { "Unable to read the certificates in ${source.givenSetting} for their expiry: $why" }
+    return null
   }
 
   // [builder]'s context, from [sources]. Material the build can't use throws an SSLException, which isn't a setting the

@@ -14,9 +14,16 @@ import io.kotest.matchers.ranges.shouldBeIn
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import com.pambrose.common.util.runCatchingCancellable
+import io.prometheus.Agent
 import io.prometheus.BuildConfig
 import io.prometheus.agent.dashboard.AgentDashboardService
 import io.prometheus.common.MetricBuilders
+import io.prometheus.common.TestCerts.CA_CERT
+import io.prometheus.common.TestCerts.CLIENT_CERT
+import io.prometheus.common.TestCerts.CLIENT_KEY
+import io.prometheus.common.TestCerts.TEST_CERTS_NOT_AFTER
+import io.prometheus.common.agentOptions
 import io.prometheus.common.mockAgentForMetrics
 import io.prometheus.common.registeredCounts
 import io.prometheus.common.registeredMetricNames
@@ -54,12 +61,29 @@ class AgentMetricsTest : StringSpec() {
         as Array<*>
       ).map { it.toString() }
 
-  // A mock agent with [launchId], with discovery and a dashboard, so it has every agent metric's series.
+  // A mock agent with [launchId], with discovery, a dashboard, and TLS, so it has every agent metric's series.
   private fun fullyEquippedAgent(launchId: String) =
     mockAgentForMetrics().also { agent ->
       every { agent.launchId } returns launchId
       every { agent.pathDiscoveryService } returns mockk(relaxed = true)
       every { agent.dashboardService } returns mockk<AgentDashboardService>(relaxed = true)
+      every { agent.grpcService.tlsExpiries } returns mapOf("cert" to 100.0, "trust" to 200.0)
+    }
+
+  private val createdAgents = mutableListOf<Agent>()
+
+  // A real agent of [args], never started, so it connects to nothing, but reads its TLS material as it's built.
+  private fun realAgent(vararg args: String): Agent =
+    Agent(
+      agentOptions(["--name", "tls-agent", "--proxy", "localhost"] + args.toList(), exitOnMissingConfig = false),
+      inProcessServerName = "agent-metrics-${System.nanoTime()}",
+      testMode = true,
+    ).also { createdAgents += it }
+
+  // The TLS certificate expiry gauge's values, by launch_id and material.
+  private fun tlsExpiries(): Map<Pair<String?, String?>, Double> =
+    registeredSnapshot<GaugeSnapshot>(TLS_EXPIRY).dataPoints.associate {
+      (it.labels.get(AgentMetrics.LAUNCH_ID) to it.labels.get("material")) to it.value
     }
 
   init {
@@ -67,6 +91,11 @@ class AgentMetricsTest : StringSpec() {
     afterEach {
       openMetrics.forEach { it.close() }
       openMetrics.clear()
+      createdAgents.forEach { agent ->
+        runCatching { agent.grpcService.shutDown() }
+        runCatchingCancellable { agent.agentHttpService.close() }
+      }
+      createdAgents.clear()
     }
 
     // ==================== Counter Initialization Tests ====================
@@ -299,6 +328,7 @@ class AgentMetricsTest : StringSpec() {
           "agent_proxy_endpoint_index",
           "agent_paths",
           "agent_dashboard_sessions",
+          TLS_EXPIRY,
         ]
     }
 
@@ -430,6 +460,40 @@ class AgentMetricsTest : StringSpec() {
       gauge("agent_dashboard_sessions").single().value shouldBe 4.0
     }
 
+    // ==================== TLS certificate expiry ====================
+
+    "an agent without TLS should report no certificate expiry" {
+      opened(AgentMetrics(mockAgentForMetrics()))
+
+      tlsExpiries() shouldBe emptyMap()
+    }
+
+    // With one-way TLS the agent is given only the collection it trusts the proxy by; with mutual TLS its own
+    // certificate chain too.
+    "an agent should report the earliest expiry of each TLS collection it was given, by launch_id and material" {
+      val oneWay = realAgent("--trust", CA_CERT)
+      val mutual = realAgent("--cert", CLIENT_CERT, "--key", CLIENT_KEY, "--trust", CA_CERT)
+      opened(AgentMetrics(oneWay))
+      opened(AgentMetrics(mutual))
+
+      val notAfter = TEST_CERTS_NOT_AFTER.epochSeconds.toDouble()
+      tlsExpiries() shouldBe
+        mapOf(
+          (oneWay.launchId to "trust") to notAfter,
+          (mutual.launchId to "cert") to notAfter,
+          (mutual.launchId to "trust") to notAfter,
+        )
+    }
+
+    "a closing agent's certificate expiry series should go, and another agent's stay" {
+      val leaving = opened(AgentMetrics(fullyEquippedAgent(LEAVING)))
+      opened(AgentMetrics(fullyEquippedAgent(STAYING)))
+
+      tlsExpiries().keys.map { it.first }.toSet() shouldBe [LEAVING, STAYING]
+      leaving.close()
+      tlsExpiries() shouldBe mapOf((STAYING to "cert") to 100.0, (STAYING to "trust") to 200.0)
+    }
+
     "an agent without a dashboard should report no dashboard pages" {
       opened(AgentMetrics(mockAgentForMetrics()))
 
@@ -440,5 +504,6 @@ class AgentMetricsTest : StringSpec() {
   private companion object {
     const val LEAVING = "leaving-launch-id"
     const val STAYING = "staying-launch-id"
+    const val TLS_EXPIRY = "agent_tls_cert_expiry_timestamp_seconds"
   }
 }

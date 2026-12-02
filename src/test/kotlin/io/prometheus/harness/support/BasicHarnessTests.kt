@@ -1,13 +1,17 @@
 package io.prometheus.harness.support
 
 import com.pambrose.common.dsl.KtorDsl
+import com.pambrose.common.dsl.KtorDsl.get
+import com.pambrose.common.dsl.KtorDsl.withHttpClient
 import com.pambrose.common.dsl.blockingGet
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.prometheus.agent.AgentPathManager
+import io.prometheus.common.TestCerts.TEST_CERTS_NOT_AFTER
 import io.prometheus.harness.HarnessConstants.HARNESS_CONFIG
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -127,4 +131,35 @@ internal object BasicHarnessTests {
 
     pathManager.pathMapSize() shouldBe originalSize
   }
+
+  /**
+   * Checks that the metrics port [metricsPort] serves a TLS certificate expiry series for each of [expected], by the
+   * family's name and the series' `material`, at the test certificates' NotAfter, and no other. The proxy and agent of
+   * a harness spec share the JVM's default registry, so either one's port serves both's series.
+   */
+  suspend fun tlsExpiryTest(
+    metricsPort: Int,
+    expected: Set<Pair<String, String>>,
+    caller: String,
+  ) {
+    logger.debug { "Calling tlsExpiryTest() from $caller" }
+    withHttpClient {
+      get("$metricsPort/metrics".withPrefix()) { response ->
+        response.status shouldBe HttpStatusCode.OK
+        val served =
+          TLS_EXPIRY_LINE.findAll(response.bodyAsText()).associate { match ->
+            val (name, material, value) = match.destructured
+            (name to material) to value.toDouble()
+          }
+        served shouldBe expected.associateWith { TEST_CERTS_NOT_AFTER.epochSeconds.toDouble() }
+      }
+    }
+  }
+
+  // A TLS certificate expiry series in the text format: its family's name, its material, and its value.
+  private val TLS_EXPIRY_LINE =
+    Regex(
+      """^((?:proxy|agent)_tls_cert_expiry_timestamp_seconds)\{[^}]*material="(\w+)"[^}]*} (\S+)$""",
+      RegexOption.MULTILINE,
+    )
 }

@@ -268,6 +268,13 @@ Response size buckets: 1KB, 10KB, 100KB, 500KB, 1MB, 5MB, 10MB
 | `proxy_dashboard_sessions`            | Dashboard pages open                                                 |
 | `proxy_agent_screens_bytes`           | Estimated memory the relayed agent dashboards' states hold, in bytes |
 | `proxy_agent_screens_max_bytes`       | `proxy.dashboard.agentScreensMaxMBytes`, in bytes                    |
+| `proxy_tls_cert_expiry_timestamp_seconds` | When the first certificate in each TLS collection expires (Unix epoch), by `material`: `cert`, `trust` |
+
+`proxy_tls_cert_expiry_timestamp_seconds` has a series for each TLS collection the proxy was given: `cert`, its
+certificate chain, and with mutual TLS `trust`, the collection it checks agents' certificates against, so with TLS off
+it has none. Each is the earliest NotAfter among the collection's certificates, so an intermediate that expires before
+the proxy's own certificate counts. `ProxyTlsCertExpiringSoon` in the [alerting rules](grafana.md#alerting-rules)
+warns 14 days ahead.
 
 `proxy_agent_screens_bytes` is the proxy's estimate of the memory it holds for the
 [relayed agent dashboards](screens-page.md) on its screens page, and `proxy_agent_screens_max_bytes` the most they may
@@ -355,10 +362,16 @@ histogram does.
 | `agent_dashboard_sessions`                       | `launch_id`                        | The direct agent dashboard's open pages, with it on        |
 | `agent_scrape_backlog_size`                      | `launch_id`                        | Pending scrape requests queued                             |
 | `agent_client_cache_size`                        | `launch_id`                        | Number of cached HTTP clients                              |
+| `agent_tls_cert_expiry_timestamp_seconds`        | `launch_id`, `material`            | When the first certificate in each TLS collection expires (Unix epoch): `trust`, `cert` |
 
 An agent's metrics reach Prometheus through the proxy unless it scrapes the agent directly, so a disconnected agent
 can't report `agent_connected` as 0: its job's `up` goes to 0 instead. A scraper on the agent's network can read
 it from its metrics port throughout (see [Port or Proxy Path](#port-or-proxy-path)).
+
+`agent_tls_cert_expiry_timestamp_seconds` has a series for each TLS collection the agent was given: `trust`, the
+collection it checks the proxy's certificate against, and with mutual TLS `cert`, its own certificate chain, so with
+TLS off it has none. Each is the earliest NotAfter among the collection's certificates. An agent whose certificate has
+expired can't connect, so through the proxy it can't report it then: `AgentTlsCertExpiringSoon` warns 14 days ahead.
 
 ## Metric Flow
 
@@ -443,7 +456,7 @@ Key panels to monitor:
 
 | Section                   | What to Watch                                                                                                        |
 |:--------------------------|:---------------------------------------------------------------------------------------------------------------------|
-| **Overview**              | Success rate dropping below 99%, error count spikes, each proxy's version                                            |
+| **Overview**              | Success rate dropping below 99%, error count spikes, each proxy's version, a TLS certificate near its expiry        |
 | **Throughput**            | Sudden changes in request volume or error ratio                                                                      |
 | **Latency**               | P99 creeping up indicates slow targets or network issues; queue wait climbing with it means a busy agent            |
 | **Payload**               | Unexpectedly large responses, gzip vs plain distribution                                                             |
@@ -462,7 +475,7 @@ Key panels to monitor:
 
 | Section             | What to Watch                                                                         |
 |:--------------------|:--------------------------------------------------------------------------------------|
-| **Overview**          | Unexpected agent count changes; an agent not connected, or on a backup endpoint; each agent's version |
+| **Overview**          | Unexpected agent count changes; an agent not connected, or on a backup endpoint; each agent's version; a TLS certificate near its expiry, and the agent it's in |
 | **Connections**       | Failure spikes indicate proxy or network issues; a rejected connect is the proxy refusing the agent; an agent scraped through the proxy can't be read while it can't connect, so watch its job's `up` |
 | **Scrape Activity**   | Imbalanced load; unsuccessful scrapes point at a failing target; any `dropped` result; retries; a filter letting scrapes through unfiltered |
 | **Paths & Discovery** | A path the proxy keeps refusing, by cause; a discovery file that fails to read                        |

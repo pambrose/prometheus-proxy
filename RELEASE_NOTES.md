@@ -22,6 +22,11 @@
   `proxy.dashboard.agentScreensMaxMBytes`. The proxy's Grafana dashboard shows them in a new Relayed Agent Dashboard
   Memory panel. A total that stays at the limit means the proxy is letting go of gone agents' dashboards, or showing
   some in part: raise `agentScreensMaxMBytes`, with the heap.
+- **See when your TLS certificates expire.** The proxy's `proxy_tls_cert_expiry_timestamp_seconds` and the agent's
+  `agent_tls_cert_expiry_timestamp_seconds` report when the first certificate in each collection they were given
+  expires, by `material`: `cert`, their own certificate chain, or `trust`, the certificates they trust. Both Grafana
+  dashboards show the days left in their Overview rows, and the new `ProxyTlsCertExpiringSoon` and
+  `AgentTlsCertExpiringSoon` alerts warn 14 days ahead.
 
 ### Documentation
 
