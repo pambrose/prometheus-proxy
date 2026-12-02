@@ -47,10 +47,12 @@ The quickest way to understand Prometheus Proxy is to watch it work. The reposit
 each started with `make up` and run locally. Each has a guided tour, `make tour`, that walks you through
 it one step at a time: what to open, what to look for, and how each step does what it does.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/prometheus-proxy/docs/images/demo/agents.webp">
-  <img alt="The proxy dashboard in the basics demo: its three agents, and agent-east's registered paths and recent scrapes" src="website/prometheus-proxy/docs/images/demo/agents-light.webp">
-</picture>
+<a href="website/prometheus-proxy/docs/images/demo/layout-agents-light.webp">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="website/prometheus-proxy/docs/images/demo/layout-agents.webp">
+    <img alt="The proxy dashboard in the basics demo: its three agents, and agent-east's registered paths and recent scrapes" src="website/prometheus-proxy/docs/images/demo/layout-agents-light.webp">
+  </picture>
+</a>
 
 | Demo | What you'll see | Tour |
 |---|---|---|
