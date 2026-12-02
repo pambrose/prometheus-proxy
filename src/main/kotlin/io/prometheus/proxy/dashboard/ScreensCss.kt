@@ -170,8 +170,11 @@ internal object ScreensCss {
     .view { position:relative; flex:1; min-height:0; overflow:hidden; background:var(--bg); }
     .view iframe { position:absolute; inset:0; width:100%; height:100%; border:0; background:var(--bg); }
     /* All: each screen lays out at ${FRAME_WIDTH}x$FRAME_HEIGHT, a desktop's layout, and is drawn at the tile's scale, --s, which
-       the page's script measures. */
+       the page's script measures. The tile's height follows its width, never the scale: the script sets the scale as it
+       measures the tile, and a height drawn from it resized what it measured, which the browser logs as a
+       ResizeObserver loop. Where the browser has no aspect-ratio, the scale sets it. */
     .stage.all .view { flex:none; height:calc($FRAME_HEIGHT * var(--s, .3) * 1px); }
+    @supports (aspect-ratio: 1) { .stage.all .view { height:auto; aspect-ratio:$FRAME_WIDTH / $FRAME_HEIGHT; } }
     .stage.all .view iframe { right:auto; bottom:auto; width:${FRAME_WIDTH}px; height:${FRAME_HEIGHT}px;
       transform:scale(var(--s, .3)); transform-origin:0 0; }
     /* A screen that isn't answering says so over its frame, which reloads once it answers again. Inside the view only:

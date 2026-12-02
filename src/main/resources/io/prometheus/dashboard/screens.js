@@ -564,8 +564,10 @@
   });
 
   // All: each screen lays out at the config's frameWidth, as the stylesheet's tiles do, and is drawn at its tile's
-  // width, from the size the observer measured, so no tile forces a layout, and only on a change, since the scale sets
-  // the view's height, which the observer sees again. Null where the browser has no ResizeObserver (watch).
+  // width, from the size the observer measured, so no tile forces a layout, and only on a change. The view's height
+  // follows its width in the stylesheet (aspect-ratio), never the scale, so setting the scale never resizes what the
+  // observer measures, which the browser would log as a ResizeObserver loop. Null where the browser has no
+  // ResizeObserver (watch).
   var sizer = null;
   if (window.ResizeObserver) {
     sizer = new ResizeObserver(function (entries) {

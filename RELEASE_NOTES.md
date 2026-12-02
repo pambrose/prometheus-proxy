@@ -52,7 +52,8 @@
   the path the page checks it answers at, appended to its `url`. Give a tool that refuses a `HEAD` of its `url` one it
   answers: Prometheus answers a `HEAD` of its pages with a 405, which the browser logged every 5 seconds, so set
   `probe = "/-/healthy"` on a Prometheus screen. The page also stopped messaging frames of another origin, such as
-  Grafana's, which the browser logged as an error.
+  Grafana's, which the browser logged as an error, and All's tiles no longer log a ResizeObserver loop error as they
+  scale.
 - **The screens page no longer piles up gone agents' tabs.** A gone agent's tab now goes 10 minutes after the agent
   left, or as soon as an agent of the same name has a tab of its own, so a restart no longer leaves two tabs of one
   name. A tab on screen stays until you leave it. Each pane's screen picker is filled as it opens, so a page of many

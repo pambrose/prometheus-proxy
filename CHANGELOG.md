@@ -82,7 +82,9 @@ All notable changes to this project are documented in this file.
   with a 405, the Ktor Demo's debug screen `/ping`, and the Ktor Demo's coffee shop answers a `HEAD` (Ktor's
   `AutoHeadResponse`). The page also no longer posts its shown-or-hidden message to a frame of another origin, such as
   Grafana's, which never received it, and which the browser logged as an error, telling which frames those are from each
-  screen's url, since Safari logs a read of such a frame's document as an error too
+  screen's url, since Safari logs a read of such a frame's document as an error too. All's tiles take their height from
+  their width (`aspect-ratio`), not from the scale the page's script sets as it measures them, which raised a
+  `ResizeObserver loop completed with undelivered notifications` error each time they scaled
 
 ### Internal
 

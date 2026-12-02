@@ -501,6 +501,15 @@ class ScreensScriptTest : StringSpec() {
       ScreensCss.CSS shouldContain "width:${ScreensScript.FRAME_WIDTH}px; height:${ScreensScript.FRAME_HEIGHT}px;"
     }
 
+    // The observer sets each tile's scale as it measures the tile, so the tile's height must not come from the scale:
+    // a height drawn from it resized what the observer measured, which the browser logs as a ResizeObserver loop. It
+    // follows the tile's width instead, but where the browser has no aspect-ratio.
+    "an All tile's height should follow its width, not the scale the observer sets" {
+      ScreensCss.CSS shouldContain
+        "@supports (aspect-ratio: 1) { .stage.all .view { height:auto; " +
+        "aspect-ratio:${ScreensScript.FRAME_WIDTH} / ${ScreensScript.FRAME_HEIGHT}; } }"
+    }
+
     // A pane is a scroll container (overflow:hidden), whose automatic minimum height is 0, so the grid's auto rows
     // shrank to share the stage's height, and a tile drew its title bar alone.
     "the All grid should size its rows to their tiles, and scroll" {
