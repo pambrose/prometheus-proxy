@@ -57,3 +57,28 @@ tests:
       - eval_time: 30m
         alertname: ProxyScrapeSuccessRateLow
         exp_alerts: []
+  # The proxy's certificate chain expires 13 days after the evaluation, at 2h, when time() is 7200; its trust
+  # collection 20 days after it. Only the chain warns, and its summary gives the time left.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_tls_cert_expiry_timestamp_seconds{job="prometheus-proxy", instance="proxy:8082", material="cert"}'
+        values: '1130400x180'
+      - series: 'proxy_tls_cert_expiry_timestamp_seconds{job="prometheus-proxy", instance="proxy:8082", material="trust"}'
+        values: '1735200x180'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: ProxyTlsCertExpiringSoon
+        exp_alerts:
+          - exp_labels: { severity: warning, job: prometheus-proxy, instance: "proxy:8082", material: cert }
+            exp_annotations: { summary: "Proxy TLS certificate (cert) expires in 13d 0h 0m 0s" }
+  # An agent's trust collection expires 13 days after the evaluation, at 2h.
+  - interval: 1m
+    input_series:
+      - series: 'agent_tls_cert_expiry_timestamp_seconds{job="agent-cluster-a", instance="proxy:8080", launch_id="a1", material="trust"}'
+        values: '1130400x180'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AgentTlsCertExpiringSoon
+        exp_alerts:
+          - exp_labels: { severity: warning, job: agent-cluster-a, instance: "proxy:8080", launch_id: a1, material: trust }
+            exp_annotations: { summary: "Agent agent-cluster-a TLS certificate (trust) expires in 13d 0h 0m 0s" }

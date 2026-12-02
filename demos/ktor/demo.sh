@@ -22,12 +22,11 @@ load_saved_ports
 # is built either way, against the latest release (up) or this checkout (up-local).
 IMAGES=(prometheus-proxy-demo/proxy:local prometheus-proxy-demo/ktor-app:local)
 RELEASED_PROXY_IMAGE=pambrose/prometheus-proxy
-# The newest release that lacks something the demo shows (the proxy's screens page, a direct agent dashboard that lets
-# the page frame it, and relayed agent dashboards, which 4.8.0 brings). up runs the release the docs give (make
-# site-version) once it's later than this and its proxy image is on Docker Hub, and otherwise builds everything from
-# this checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
-# release has yet, set this to the latest release on Docker Hub.
-NEEDS_RELEASE_AFTER=4.7.0
+# The newest release that lacks something the demo shows (the agent's TLS certificate expiry metric, which comes after
+# 4.8.0). up runs the release the docs give (make site-version) once it's later than this and its proxy image is on
+# Docker Hub, and otherwise builds everything from this checkout, as up-local does, so nothing here changes with a
+# release. When the demo comes to use something no release has yet, set this to the latest release on Docker Hub.
+NEEDS_RELEASE_AFTER=4.8.0
 # The secrets the demo's containers read (compose.yml), which up writes the first time it runs.
 ENV_FILE="$DEMO_DIR/docker/.env"
 CERTS_DIR="$REPO_DIR/testing/certs"
@@ -405,9 +404,9 @@ cmd_tour() {
     instruct "Open Grafana's section 'The coffee shop, scraped through its embedded agent': ${SCREENS_URL}#grafana" \
       "Grafana opens on the 'Coffee Shop' dashboard, with no sign-in needed. The section's first row is the shop" \
       "right now: drinks served a minute, the queue, the baristas, the rush, the espresso" \
-      "machine, whether Prometheus's last scrape through the proxy succeeded, and whether the agent is connected" \
-      "to the proxy. Below them are drinks by type, orders by outcome, the queue against the baristas, brew time," \
-      "and the order counter's HTTP statuses."
+      "machine, whether Prometheus's last scrape through the proxy succeeded, whether the agent is connected to the" \
+      "proxy, and the days left on the certificate it trusts the proxy by. Below them are drinks by type, orders by" \
+      "outcome, the queue against the baristas, brew time, and the order counter's HTTP statuses."
     instruct "Look at the section titled 'The app and its runtime'." \
       "These are Ktor's HTTP latency and the JVM's heap, from Micrometer, as any Ktor app has, and how long each" \
       "scrape through the proxy took. Nothing in the app had to change for Prometheus to get them. The 'Prometheus" \
@@ -480,6 +479,11 @@ cmd_tour() {
   if part 7 "The coffee shop and the proxy hold a token and TLS certificates, and neither reads them from a" \
     "file: the setup a platform that passes secrets as environment variables needs."; then
     step "Show where the coffee shop and the proxy get their secrets." -- secrets
+    instruct "Look at Grafana's 'TLS certificate expires in' stat, at the end of its top row: ${SCREENS_URL}#grafana" \
+      "It counts the days left on the CA certificate the agent trusts the proxy by, from the agent's" \
+      "agent_tls_cert_expiry_timestamp_seconds, which the agent reports for each TLS collection it's given, from a" \
+      "PEM in its environment as from a file. The demo's test certificates last until 2126, so it's green. It turns" \
+      "orange under 30 days, and red under 14, when Prometheus's AgentTlsCertExpiringSoon alert warns of it."
     instruct "Read the website's Cloud Platforms page: https://prometheus-proxy.com/cloud-platforms/" \
       "It sets up the same thing for real: the app on ECS, Cloud Run, or Azure Container Apps, and the proxy on" \
       "AWS, GCP, Azure, DigitalOcean, or Railway, with your own certificate and token."

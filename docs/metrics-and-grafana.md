@@ -170,10 +170,13 @@ Response size buckets: `1KB, 10KB, 100KB, 500KB, 1MB, 5MB, 10MB`.
 | `proxy_dashboard_sessions`            | Dashboard pages open                                                 |
 | `proxy_agent_screens_bytes`           | Estimated memory the relayed agent dashboards' states hold, in bytes |
 | `proxy_agent_screens_max_bytes`       | `proxy.dashboard.agentScreensMaxMBytes`, in bytes                    |
+| `proxy_tls_cert_expiry_timestamp_seconds` | The earliest NotAfter in each TLS collection the proxy was given (Unix epoch), by `material`: `cert`, `trust` |
 
 All but `proxy_start_time_seconds` and `proxy_build_info` are sampled: each is a `GaugeWithCallback`, built by `MetricBuilders.sampledGauge`,
 that reads its value from live data structures on each Prometheus scrape, rather than being set on every state
-change.
+change. The sizes add up across the proxies in a JVM; `proxy_tls_cert_expiry_timestamp_seconds` gives each
+material's soonest instead, from the expiries each proxy read from its TLS material once, as it was built
+(`TlsMaterial.expiries`). It has no series for a collection the proxy wasn't given, so none with TLS off.
 
 ---
 
@@ -242,6 +245,7 @@ Same bucket boundaries as the proxy latency histogram.
 | `agent_dashboard_sessions`  | `launch_id` | The agent dashboard's open pages             |
 | `agent_scrape_backlog_size` | `launch_id` | Pending scrape requests queued at this agent |
 | `agent_client_cache_size`   | `launch_id` | Number of cached HTTP clients                |
+| `agent_tls_cert_expiry_timestamp_seconds` | `launch_id`, `material` | The earliest NotAfter in each TLS collection the agent was given (Unix epoch): `trust`, `cert` |
 
 ---
 
@@ -327,9 +331,9 @@ Two dashboards are included in `grafana/`:
 
 `grafana/alerts.yml` holds Prometheus alerting rules for the same metrics: success rate, P99 latency, connected
 agents, backlogs, oversized payloads, evictions, refused agent tokens and paths, agent connect failures and
-disconnects, failing discovery, an agent off its primary proxy, and the proxy itself being down. Add it to Prometheus'
-`rule_files` and tune the thresholds; `make check-rules` validates it with `promtool` and runs its unit tests,
-`etc/promtool/alerts-test.yml`.
+disconnects, failing discovery, an agent off its primary proxy, a proxy's or an agent's TLS certificate within 14 days
+of expiring, and the proxy itself being down. Add it to Prometheus' `rule_files` and tune the thresholds;
+`make check-rules` validates it with `promtool` and runs its unit tests, `etc/promtool/alerts-test.yml`.
 
 ### Requirements
 
@@ -360,7 +364,7 @@ Both dashboards use template variables:
 
 | Section             | Panels                                                                | What to Watch                                                                                             |
 |---------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|
-| **Overview**        | Uptime, Connected Agents, Registered Paths, Success Rate, Error Count, Version | Success rate dropping below 99% or error count spiking                                           |
+| **Overview**        | Uptime, Connected Agents, Registered Paths, Success Rate, Error Count, Version, TLS certificate expires in | Success rate dropping below 99% or error count spiking; a TLS certificate under 30 days from expiring |
 | **Throughput**      | Requests/sec by outcome (stacked), Success vs Error rate              | Sudden changes in request volume or error ratio                                                           |
 | **Latency**         | P50/P90/P99 percentiles, Queue wait P50/P90/P99, Per-path P99         | P99 creeping up indicates a slow target or network issue; queue wait climbing with it, a busy agent       |
 | **Payload**         | Response size percentiles, Encoding distribution                      | Unexpectedly large responses; shift between gzip and plain                                                |
@@ -374,7 +378,7 @@ Both dashboards use template variables:
 
 | Section             | Panels                                                             | What to Watch                                                                                                                 |
 |---------------------|--------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------|
-| **Overview**        | Agent count, Connected, Not on primary, Total scrape rate, Uptime and Versions tables | Unexpected agent count changes; an agent not connected, or on a backup endpoint                       |
+| **Overview**        | Agent count, Connected, Not on primary, Total scrape rate, TLS certificate expires in, Uptime, Versions, and TLS certificate expiry tables | Unexpected agent count changes; an agent not connected, or on a backup endpoint; a TLS certificate under 30 days from expiring, and the agent it's in |
 | **Connections**     | Successful connections, failures and rejections, Connected by agent, Disconnects and endpoint advances, Heartbeats by outcome | Failure spikes indicate proxy or network issues; a rejected connect is the proxy refusing the agent; an agent scraped through the proxy can't be read while it can't connect, so watch its job's `up` |
 | **Scrape Activity** | Request rate by agent, Unsuccessful scrapes by agent, Result types, Retries, Filter fail-open | Imbalanced load; unsuccessful scrapes point at a failing target; any `dropped` result is a scrape lost to a closed connection |
 | **Paths & Discovery** | Registered paths by source, Path rejections by cause, Discovery reconciles, Since last discovery | A path the proxy keeps refusing; a discovery file that fails to read                                  |

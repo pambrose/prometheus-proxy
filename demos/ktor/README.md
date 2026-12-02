@@ -201,9 +201,9 @@ direct and relayed agent dashboards.
 Open Grafana, <http://localhost:8394/screens#grafana>. It lands on the **Coffee Shop** dashboard.
 
 - **The coffee shop, scraped through its embedded agent**: the shop right now, drinks served a minute, the queue, the
-  baristas, the rush, the espresso machine, whether the last scrape through the proxy succeeded, and whether the agent
-  is connected to the proxy, then drinks by type, orders by outcome, the queue against the baristas, brew time, and the
-  order counter's HTTP statuses.
+  baristas, the rush, the espresso machine, whether the last scrape through the proxy succeeded, whether the agent is
+  connected to the proxy, and the days left on the certificate it trusts the proxy by, then drinks by type, orders by
+  outcome, the queue against the baristas, brew time, and the order counter's HTTP statuses.
 - **The app and its runtime**: Ktor's HTTP latency and the JVM's heap, from Micrometer, as any Ktor app has, and how
   long each scrape through the proxy took.
 - The **Prometheus Agents** link opens the project's agents dashboard, which shows the embedded agent like any other.
@@ -325,6 +325,12 @@ them from its `PROMETHEUS_` variables, so the token and the certificate it trust
 (`app/src/main/kotlin/coffeeshop/PrometheusAgent.kt`). The proxy is the stock image, which has no shell to write a
 variable to a file, and takes its certificate and key as PEM, base64-encoded, in `CERT_CHAIN_PEM` and
 `PRIVATE_KEY_PEM`. It logs only whether each is set.
+
+Grafana's **TLS certificate expires in** stat, at the end of the Coffee Shop dashboard's top row, counts the days left
+on the CA certificate the agent trusts the proxy by, from `agent_tls_cert_expiry_timestamp_seconds`, which the agent
+reports for each TLS collection it's given, from a PEM in its environment as from a file. The demo's test
+certificates last until 2126, so it's green. It turns orange under 30 days, and red under 14, when Prometheus's
+`AgentTlsCertExpiringSoon` alert warns of it.
 
 That's the tour. The website's [Cloud Platforms](https://prometheus-proxy.com/cloud-platforms/) page sets up the same
 thing for real, with the app on ECS, Cloud Run, or Azure Container Apps and the proxy on AWS, GCP, Azure,

@@ -21,8 +21,8 @@ Two dashboards ship in the repository:
 
 | File | Covers |
 |:-----|:-------|
-| [`grafana/prometheus-proxy.json`](https://github.com/pambrose/prometheus-proxy/blob/master/grafana/prometheus-proxy.json) | Proxy health, throughput, latency and queue wait, payload sizes, internal state, errors, agent disconnects, rejected agents and paths, dashboard logins, relayed agent dashboards' memory |
-| [`grafana/prometheus-agents.json`](https://github.com/pambrose/prometheus-proxy/blob/master/grafana/prometheus-agents.json) | Agent health and versions, connections and failover, scrape activity, paths and discovery, per-agent latency and queue wait, dashboard logins |
+| [`grafana/prometheus-proxy.json`](https://github.com/pambrose/prometheus-proxy/blob/master/grafana/prometheus-proxy.json) | Proxy health, TLS certificate expiry, throughput, latency and queue wait, payload sizes, internal state, errors, agent disconnects, rejected agents and paths, dashboard logins, relayed agent dashboards' memory |
+| [`grafana/prometheus-agents.json`](https://github.com/pambrose/prometheus-proxy/blob/master/grafana/prometheus-agents.json) | Agent health and versions, TLS certificate expiry, connections and failover, scrape activity, paths and discovery, per-agent latency and queue wait, dashboard logins |
 
 ### Importing
 
@@ -57,7 +57,8 @@ the proxy's scrape job to be named `prometheus-proxy`.
 
 `AgentConnectFailures` and `AgentDisconnected` are for an agent Prometheus scrapes directly. An agent scraped
 through the proxy can't be scraped while it isn't connected, so neither rule sees it then: alert on its job's
-`up{job="agent-cluster-a"} == 0` instead.
+`up{job="agent-cluster-a"} == 0` instead. `ProxyTlsCertExpiringSoon` and `AgentTlsCertExpiringSoon` warn 14 days
+before a certificate the proxy or an agent uses expires, while the agent can still connect.
 
 ```yaml
 --8<-- "grafana/alerts.yml"

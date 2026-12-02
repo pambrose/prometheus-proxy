@@ -4,16 +4,20 @@ package io.prometheus.harness
 
 import com.pambrose.common.util.simpleClassName
 import io.prometheus.common.TestPorts
+import io.prometheus.common.TestPorts.HARNESS_PROXY_METRICS_PORT
 import io.prometheus.harness.HarnessConstants.DEFAULT_CHUNK_SIZE_KBS
 import io.prometheus.harness.HarnessConstants.DEFAULT_SCRAPE_TIMEOUT_SECS
 import io.prometheus.harness.HarnessConstants.HARNESS_CONFIG
 import io.prometheus.harness.HarnessConstants.PROXY_PORT
 import io.prometheus.harness.support.AbstractHarnessTests
+import io.prometheus.harness.support.BasicHarnessTests
 import io.prometheus.harness.support.HarnessSetup
 import io.prometheus.harness.support.ProxyCallTestArgs
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 
+private const val PROXY_TLS_EXPIRY = "proxy_tls_cert_expiry_timestamp_seconds"
+private const val AGENT_TLS_EXPIRY = "agent_tls_cert_expiry_timestamp_seconds"
 private const val AGENT_PORT = TestPorts.TLS_MUTUAL_AUTH_AGENT_PORT
 
 // Over Netty, so every call in the suite crosses a real mutual-TLS channel: the agent verifies the proxy's certificate
@@ -38,6 +42,7 @@ class TlsWithMutualAuthTest :
         proxyPort = PROXY_PORT,
         proxySetup = {
           startProxy(
+            metricsEnabled = true,
             args = [
               "--agent_port",
               "$AGENT_PORT",
@@ -52,6 +57,7 @@ class TlsWithMutualAuthTest :
         },
         agentSetup = {
           startAgent(
+            metricsEnabled = true,
             scrapeTimeoutSecs = DEFAULT_SCRAPE_TIMEOUT_SECS,
             chunkContentSizeKbs = DEFAULT_CHUNK_SIZE_KBS,
             maxConcurrentClients = HARNESS_CONFIG.concurrentClients,
@@ -74,6 +80,17 @@ class TlsWithMutualAuthTest :
 
     afterSpec {
       takeDownProxyAndAgent()
+    }
+
+    "the metrics should give the expiry of each side's certificate chain and trust collection" {
+      BasicHarnessTests.tlsExpiryTest(
+        metricsPort = HARNESS_PROXY_METRICS_PORT,
+        expected = [
+          PROXY_TLS_EXPIRY to "cert", PROXY_TLS_EXPIRY to "trust", AGENT_TLS_EXPIRY to "cert", AGENT_TLS_EXPIRY to
+          "trust",
+        ],
+        caller = simpleClassName,
+      )
     }
   }
 }

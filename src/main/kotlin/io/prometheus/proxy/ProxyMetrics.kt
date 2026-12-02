@@ -298,6 +298,20 @@ internal class ProxyMetrics(
         it.agentScreensMaxBytes
       }
 
+    // The soonest expiry of each TLS collection across the proxies in the JVM, the first one to renew. A collection no
+    // proxy was given has no series, so with TLS off there are none.
+    private val TLS_CERT_EXPIRY: GaugeWithCallback =
+      sampledGauge(
+        "proxy_tls_cert_expiry_timestamp_seconds",
+        "Proxy TLS certificate expiry: the earliest NotAfter in each collection, in Unix seconds",
+        "material",
+      ) {
+        SHARED.instances()
+          .flatMap { it.tlsExpiries.entries }
+          .groupBy({ it.key }, { it.value })
+          .forEach { (material, expiries) -> report(material) { expiries.min() } }
+      }
+
     // A size every proxy keeps, added up across the proxies in the JVM.
     private fun summedGauge(
       name: String,
@@ -306,7 +320,7 @@ internal class ProxyMetrics(
     ): GaugeWithCallback = sampledGauge(name, help) { report { SHARED.instances().sumOf { size(it).toDouble() } } }
 
     // The proxies in one JVM, normally just one, share these: the counters add up across them, and so do the
-    // sampled gauges.
+    // sampled gauges, but for the TLS certificate expiry, the soonest of theirs.
     private val SHARED: SharedCollectors<Proxy> =
       SharedCollectors(
         sentinelName = START_TIME_NAME,
@@ -339,6 +353,7 @@ internal class ProxyMetrics(
             DASHBOARD_SESSIONS,
             AGENT_SCREENS_BYTES,
             AGENT_SCREENS_MAX_BYTES,
+            TLS_CERT_EXPIRY,
           ],
       )
   }

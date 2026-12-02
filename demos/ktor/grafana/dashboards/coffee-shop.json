@@ -82,7 +82,7 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
+        "w": 3,
         "x": 0,
         "y": 1
       },
@@ -144,7 +144,7 @@
       "gridPos": {
         "h": 4,
         "w": 3,
-        "x": 4,
+        "x": 3,
         "y": 1
       },
       "fieldConfig": {
@@ -212,7 +212,7 @@
       "gridPos": {
         "h": 4,
         "w": 3,
-        "x": 7,
+        "x": 6,
         "y": 1
       },
       "fieldConfig": {
@@ -271,8 +271,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 10,
+        "w": 2,
+        "x": 9,
         "y": 1
       },
       "fieldConfig": {
@@ -347,8 +347,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 4,
-        "x": 14,
+        "w": 3,
+        "x": 11,
         "y": 1
       },
       "fieldConfig": {
@@ -423,8 +423,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 3,
-        "x": 18,
+        "w": 2,
+        "x": 14,
         "y": 1
       },
       "fieldConfig": {
@@ -500,7 +500,7 @@
       "gridPos": {
         "h": 4,
         "w": 3,
-        "x": 21,
+        "x": 16,
         "y": 1
       },
       "fieldConfig": {
@@ -560,6 +560,77 @@
             "uid": "${datasource}"
           },
           "expr": "max(agent_connected{job=\"coffee-shop-agent\"}) or on() vector(0)",
+          "legendFormat": "",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "TLS certificate expires in",
+      "description": "Days until the CA certificate the coffee shop's agent trusts the proxy by expires, from the agent's agent_tls_cert_expiry_timestamp_seconds, which it reports for each TLS collection it's given. The demo's test certificates last until 2126. Orange under 30 days, and red under 14.",
+      "id": 18,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 19,
+        "y": 1
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 14
+              },
+              {
+                "color": "green",
+                "value": 30
+              }
+            ]
+          },
+          "unit": "suffix: days"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "(min(agent_tls_cert_expiry_timestamp_seconds{job=\"coffee-shop-agent\"}) - time()) / 86400",
           "legendFormat": "",
           "refId": "A",
           "instant": true,

@@ -2,6 +2,7 @@ package io.prometheus.common
 
 import java.io.File
 import java.util.Base64
+import kotlin.time.Instant
 
 /**
  * The repository's test certificates (testing/certs): a CA, a server certificate it signed for `*.test.google.fr`, and
@@ -13,6 +14,19 @@ object TestCerts {
   const val SERVER_KEY = "testing/certs/server1.key"
   const val CLIENT_CERT = "testing/certs/client.pem"
   const val CLIENT_KEY = "testing/certs/client.key"
+
+  /**
+   * A chain of three certificates whose NotAfter dates differ: a leaf, which expires on 2125-06-01, the intermediate
+   * that signed it, which expires first, at [STAGGERED_CHAIN_EARLIEST], and their root, on 2126-06-01, in that order.
+   * Made with OpenSSL's `-not_after`, and kept without its keys, since only the certificates' dates are read.
+   */
+  const val STAGGERED_CHAIN = "testing/certs/staggered-chain.pem"
+
+  /** When the CA, server, and client certificates expire: all three share one NotAfter. */
+  val TEST_CERTS_NOT_AFTER: Instant = Instant.parse("2126-05-20T14:42:02Z")
+
+  /** When the intermediate of [STAGGERED_CHAIN] expires, the first of its certificates to. */
+  val STAGGERED_CHAIN_EARLIEST: Instant = Instant.parse("2124-06-01T00:00:00Z")
 
   /** A name the server certificate was issued for, which an agent dialing localhost checks it against. */
   const val SERVER_AUTHORITY = "foo.test.google.fr"

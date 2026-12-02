@@ -33,7 +33,7 @@
       "title": "Agent Count",
       "type": "stat",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 1 },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 },
       "targets": [
         {
           "expr": "count(agent_start_time_seconds{job=~\"$agent\"}) or vector(0)",
@@ -71,7 +71,7 @@
       "title": "Total Scrape Rate",
       "type": "stat",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
       "targets": [
         {
           "expr": "sum(rate(agent_scrape_request_count_total{job=~\"$agent\"}[$__rate_interval]))",
@@ -109,7 +109,7 @@
       "title": "Agent Uptime",
       "type": "table",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 5, "w": 12, "x": 0, "y": 5 },
+      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 5 },
       "targets": [
         {
           "expr": "time() - agent_start_time_seconds{job=~\"$agent\"}",
@@ -636,7 +636,7 @@
       "title": "Connected",
       "type": "stat",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 1 },
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 },
       "targets": [
         { "expr": "sum(agent_connected{job=~\"$agent\"}) or vector(0)", "legendFormat": "", "refId": "A" }
       ],
@@ -671,7 +671,7 @@
       "title": "Not on Primary",
       "type": "stat",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 1 },
       "targets": [
         {
           "expr": "count(agent_proxy_endpoint_index{job=~\"$agent\"} > 0) or vector(0)",
@@ -710,7 +710,7 @@
       "title": "Versions",
       "type": "table",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 5, "w": 12, "x": 12, "y": 5 },
+      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 5 },
       "targets": [
         {
           "expr": "agent_build_info{job=~\"$agent\"}",
@@ -745,6 +745,111 @@
           }
         }
       ]
+    },
+    {
+      "id": 43,
+      "title": "TLS Certificate Expires In",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
+      "targets": [
+        {
+          "expr": "(min by (material) (agent_tls_cert_expiry_timestamp_seconds{job=~\"$agent\"}) - time()) / 86400",
+          "legendFormat": "{{material}}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "decimals": 0,
+          "unit": "suffix: days",
+          "mappings": [
+            { "type": "special", "options": { "match": "null", "result": { "text": "TLS off", "color": "text", "index": 0 } } }
+          ],
+          "noValue": "TLS off",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 14 },
+              { "color": "green", "value": 30 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "Days until the first certificate to expire among the agents' TLS collections of each kind, from agent_tls_cert_expiry_timestamp_seconds: trust, the collection an agent checks the proxy's certificate against, and with mutual TLS cert, its own certificate chain. Orange under 30 days, and red under 14, when AgentTlsCertExpiringSoon warns. The TLS Certificate Expiry table names the agent. With TLS off on every agent, it reads TLS off."
+    },
+    {
+      "id": 44,
+      "title": "TLS Certificate Expiry",
+      "type": "table",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 5 },
+      "targets": [
+        {
+          "expr": "(agent_tls_cert_expiry_timestamp_seconds{job=~\"$agent\"} - time()) / 86400 * on (launch_id) group_left (agent_name) max by (launch_id, agent_name) (agent_build_info{job=~\"$agent\"})",
+          "legendFormat": "",
+          "refId": "A",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "decimals": 0,
+          "unit": "suffix: days",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 14 },
+              { "color": "green", "value": 30 }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byType", "options": "number" },
+            "properties": [
+              { "id": "custom.cellOptions", "value": { "type": "color-text" } }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "footer": { "show": false }
+      },
+      "transformations": [
+        {
+          "id": "sortBy",
+          "options": { "fields": {}, "sort": [{ "field": "Value", "desc": false }] }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": { "Time": true, "__name__": true, "instance": true, "launch_id": true },
+            "indexByName": { "agent_name": 0, "job": 1, "material": 2, "Value": 3 },
+            "renameByName": { "agent_name": "Agent", "job": "Job", "material": "Material", "Value": "Expires In" }
+          }
+        }
+      ],
+      "description": "Days until each agent's TLS collections expire, soonest first: trust, the collection an agent checks the proxy's certificate against, and with mutual TLS cert, its own certificate chain. Each is the first of the collection's certificates to expire, from agent_tls_cert_expiry_timestamp_seconds, joined to agent_build_info for the agent's name."
     },
     {
       "id": 29,

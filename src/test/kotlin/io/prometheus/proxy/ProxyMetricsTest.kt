@@ -17,6 +17,10 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.prometheus.BuildConfig
 import io.prometheus.Proxy
+import io.prometheus.common.TestCerts.CA_CERT
+import io.prometheus.common.TestCerts.SERVER_CERT
+import io.prometheus.common.TestCerts.SERVER_KEY
+import io.prometheus.common.TestCerts.TEST_CERTS_NOT_AFTER
 import io.prometheus.common.mockProxyForMetrics
 import io.prometheus.common.proxyOptions
 import io.prometheus.common.registeredMetricNames
@@ -52,6 +56,10 @@ class ProxyMetricsTest : StringSpec() {
 
   // The one value of the agent screens gauge [name].
   private fun agentScreensGauge(name: String) = registeredSnapshot<GaugeSnapshot>(name).dataPoints.single().value
+
+  // The TLS certificate expiry gauge's values, by material.
+  private fun tlsExpiries(): Map<String?, Double> =
+    registeredSnapshot<GaugeSnapshot>(TLS_EXPIRY).dataPoints.associate { it.labels.get("material") to it.value }
 
   init {
     // Every proxy's metrics are shared in the JVM: each test's ProxyMetrics is closed, and the per-path histograms some
@@ -391,6 +399,7 @@ class ProxyMetricsTest : StringSpec() {
           "proxy_agent_screens_bytes",
           "proxy_agent_screens_max_bytes",
           "proxy_build_info",
+          TLS_EXPIRY,
         ]
     }
 
@@ -468,6 +477,51 @@ class ProxyMetricsTest : StringSpec() {
       }
     }
 
+    // ==================== TLS certificate expiry ====================
+
+    "proxy_tls_cert_expiry_timestamp_seconds should have no series for a proxy without TLS" {
+      opened(ProxyMetrics(mockProxyForMetrics()))
+
+      tlsExpiries() shouldBe emptyMap()
+    }
+
+    // A trust collection without a certificate and key leaves TLS off, so the proxy reads it for nothing.
+    "proxy_tls_cert_expiry_timestamp_seconds should have no series for a trust collection with TLS off" {
+      val proxy = realProxy("--trust", CA_CERT)
+      opened(ProxyMetrics(proxy))
+
+      proxy.options.isTlsEnabled.shouldBeFalse()
+      tlsExpiries() shouldBe emptyMap()
+    }
+
+    "proxy_tls_cert_expiry_timestamp_seconds should report the certificate chain of a proxy with TLS" {
+      opened(ProxyMetrics(realProxy("--cert", SERVER_CERT, "--key", SERVER_KEY)))
+
+      tlsExpiries() shouldBe mapOf("cert" to TEST_CERTS_NOT_AFTER.epochSeconds.toDouble())
+    }
+
+    "proxy_tls_cert_expiry_timestamp_seconds should report the trust collection too, with mutual TLS" {
+      opened(ProxyMetrics(realProxy("--cert", SERVER_CERT, "--key", SERVER_KEY, "--trust", CA_CERT)))
+
+      val notAfter = TEST_CERTS_NOT_AFTER.epochSeconds.toDouble()
+      tlsExpiries() shouldBe mapOf("cert" to notAfter, "trust" to notAfter)
+      registeredSnapshot<GaugeSnapshot>(TLS_EXPIRY).dataPoints.forAll { it.labels.size() shouldBe 1 }
+    }
+
+    // The series carry no launch_id, so each material's is the soonest of the JVM's proxies', the one to renew first.
+    "proxy_tls_cert_expiry_timestamp_seconds should report the soonest expiry of each material across the proxies" {
+      val first = mockProxyForMetrics()
+      every { first.launchId } returns "first-launch"
+      every { first.tlsExpiries } returns mapOf("cert" to 300.0, "trust" to 100.0)
+      val second = mockProxyForMetrics()
+      every { second.launchId } returns "second-launch"
+      every { second.tlsExpiries } returns mapOf("cert" to 200.0)
+      opened(ProxyMetrics(first))
+      opened(ProxyMetrics(second))
+
+      tlsExpiries() shouldBe mapOf("cert" to 200.0, "trust" to 100.0)
+    }
+
     // A series created by its first increment starts at 1, so increase() and rate() saw nothing of a single rejection
     // or eviction, and the demo's panels and the alerts built on them stayed empty until a second one.
     "each labeled counter whose label has a known set of values should expose a series for each of them" {
@@ -532,5 +586,9 @@ class ProxyMetricsTest : StringSpec() {
       metrics.scrapeRequestCount.labelValues("type-a").get() shouldBeGreaterThanOrEqual 2.0
       metrics.scrapeRequestCount.labelValues("type-b").get() shouldBeGreaterThanOrEqual 1.0
     }
+  }
+
+  private companion object {
+    const val TLS_EXPIRY = "proxy_tls_cert_expiry_timestamp_seconds"
   }
 }

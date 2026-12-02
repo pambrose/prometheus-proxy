@@ -43,7 +43,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 },
+      "gridPos": { "h": 4, "w": 3, "x": 0, "y": 1 },
       "id": 1,
       "options": {
         "colorMode": "value",
@@ -84,7 +84,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 },
+      "gridPos": { "h": 4, "w": 3, "x": 3, "y": 1 },
       "id": 2,
       "options": {
         "colorMode": "value",
@@ -124,7 +124,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 1 },
+      "gridPos": { "h": 4, "w": 3, "x": 6, "y": 1 },
       "id": 3,
       "options": {
         "colorMode": "value",
@@ -167,7 +167,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 1 },
+      "gridPos": { "h": 4, "w": 4, "x": 9, "y": 1 },
       "id": 4,
       "options": {
         "colorMode": "value",
@@ -209,7 +209,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 1 },
+      "gridPos": { "h": 4, "w": 4, "x": 13, "y": 1 },
       "id": 5,
       "options": {
         "colorMode": "value",
@@ -250,7 +250,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 },
+      "gridPos": { "h": 4, "w": 3, "x": 17, "y": 1 },
       "id": 37,
       "options": {
         "colorMode": "value",
@@ -276,6 +276,55 @@
         }
       ],
       "description": "Each proxy's version, from proxy_build_info."
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "decimals": 0,
+          "mappings": [
+            { "type": "special", "options": { "match": "null", "result": { "text": "TLS off", "color": "text", "index": 0 } } }
+          ],
+          "noValue": "TLS off",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 14 },
+              { "color": "green", "value": 30 }
+            ]
+          },
+          "unit": "suffix: days"
+        },
+        "overrides": []
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 },
+      "id": 49,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name"
+      },
+      "title": "TLS Certificate Expires In",
+      "type": "stat",
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "expr": "(min by (material) (proxy_tls_cert_expiry_timestamp_seconds{job=~\"$job\", instance=~\"$instance\"}) - time()) / 86400",
+          "legendFormat": "{{material}}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "description": "Days until the first certificate in each TLS collection the proxy was given expires, from proxy_tls_cert_expiry_timestamp_seconds: cert, its certificate chain, and with mutual TLS trust, the collection it checks agents' certificates against. Orange under 30 days, and red under 14, when ProxyTlsCertExpiringSoon warns. With TLS off, it reads TLS off."
     },
     {
       "collapsed": false,

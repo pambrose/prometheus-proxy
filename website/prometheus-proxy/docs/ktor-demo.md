@@ -235,11 +235,12 @@ compares the two.
   <figcaption>The Coffee Shop dashboard during a rush, with the espresso machine broken</figcaption>
 </figure>
 
-Grafana opens on the Coffee Shop dashboard: the shop right now, whether its agent is connected to the proxy, drinks
-served by type, orders by outcome, the queue against the baristas, brew time, the order counter's HTTP statuses, and,
-below them, Ktor's HTTP latency, the JVM's heap, and how long each scrape through the proxy took. Here a rush has filled
-the queue, and with the espresso machine broken, about three orders in four fail, and `CoffeeShopErrors` fires. Put
-the coffee shop's status page beside it to watch the queue on both:
+Grafana opens on the Coffee Shop dashboard: the shop right now, whether its agent is connected to the proxy, the days
+left on the certificate it trusts the proxy by, drinks served by type, orders by outcome, the queue against the
+baristas, brew time, the order counter's HTTP statuses, and, below them, Ktor's HTTP latency, the JVM's heap, and how
+long each scrape through the proxy took. Here a rush has filled the queue, and with the espresso machine broken, about
+three orders in four fail, and `CoffeeShopErrors` fires. Put the coffee shop's status page beside it to watch the queue
+on both:
 <http://localhost:8394/screens#coffee-shop+grafana>
 
 <figure markdown="span">
@@ -346,6 +347,12 @@ no config file. The app builds its agent's settings in code from its environment
 stock proxy image, which has
 no shell to write a variable to a file, takes its certificate and key as base64 PEM in `CERT_CHAIN_PEM` and
 `PRIVATE_KEY_PEM`, and logs only whether each is set. On a cloud platform, they're the service's variables.
+
+Grafana's **TLS certificate expires in** stat, at the end of the Coffee Shop dashboard's top row, counts the days left
+on the CA certificate the agent trusts the proxy by, from `agent_tls_cert_expiry_timestamp_seconds`, which the agent
+reports for each TLS collection it's given, from a PEM in its environment as from a file. The demo's test
+certificates last until 2126, so it's green. It turns orange under 30 days, and red under 14, when Prometheus's
+`AgentTlsCertExpiringSoon` alert warns of it.
 
 ## Scenario Reference
 
