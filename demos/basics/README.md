@@ -282,6 +282,9 @@ register only the paths its patterns allow.
 - Grafana's **Path rejections at the proxy, by cause** counts it as `not_authorized`, the cause the proxy gave the
   agent. The proxy counts every refusal in `proxy_path_rejections_total`, so an alert can catch a path that keeps
   being refused.
+- Grafana's **Paths at the proxy, by identity** gains a `contractor` line at 1, beside `east`'s and `west`'s, from
+  `proxy_identity_paths`: the paths each identity's agents serve together, which `proxy.internal.maxPathsPerIdentity`
+  limits, so one team can't fill the proxy with paths.
 
 ### 9. A Refused Path, a Lost Proxy
 

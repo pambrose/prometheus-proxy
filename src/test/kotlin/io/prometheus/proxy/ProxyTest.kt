@@ -58,6 +58,8 @@ import java.net.BindException
 import java.net.ServerSocket
 import io.kotest.assertions.nondeterministic.eventually
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Clock
+import io.kotest.matchers.ranges.shouldBeIn
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
@@ -597,6 +599,29 @@ class ProxyTest : StringSpec() {
         it.metricLabel to counts.agentDisconnects.labelValues(it.metricLabel).get()
       } shouldBe
         mapOf("eviction" to 1.0, "termination" to 1.0, "stream_terminated" to 1.0, "replaced" to 1.0)
+    }
+
+    // Recorded beside the disconnect, by the same reason, so a panel tells connections that end young, as through a
+    // flaky link, from those that last. Each agent here connected 90 seconds ago, by its connectTime.
+    "an agent's removal should record how long it was connected, by its reason, and an unannounced connection's not" {
+      val proxy = spyk(createTestProxy())
+      val counts = CountingProxyMetrics().also { it.installOn(proxy) }
+
+      RemovalReason.entries.forEach { reason ->
+        val connectTime = Clock.System.now() - 90.seconds
+        val agent = spyk(createAgentContext()) { every { this@spyk.connectTime } returns connectTime }
+        proxy.agentContextManager.addAgentContext(agent)
+        proxy.removeAgentContext(agent.agentId, reason)
+      }
+      val probe = AgentContext("probe-remote").also { proxy.agentContextManager.addAgentContext(it, announce = false) }
+      proxy.removeAgentContext(probe.agentId, RemovalReason.TERMINATION)
+
+      val observed = counts.connectionDurations.collect().dataPoints.associateBy { it.labels.get("reason") }
+      observed.keys shouldBe RemovalReason.entries.map { it.metricLabel }.toSet()
+      observed.values.forEach {
+        it.count shouldBe 1L
+        it.sum shouldBeIn 90.0..120.0
+      }
     }
 
     // An eviction is the agent going quiet, the problem the feed exists to show; a closed connection is an agent

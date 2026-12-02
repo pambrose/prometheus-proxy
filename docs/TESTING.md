@@ -548,14 +548,15 @@ Three support helpers also live here (not test classes themselves):
 ### Unit Tests — Proxy (`proxy/`)
 
 - **ProxyTest** — Proxy main class lifecycle, agent info retrieval, JSON serialization, stale agent cleanup;
-  `removeAgentContext` counts each chunked transfer it reclaims as abandoned, and never one the stream's sweep counted,
-  and puts the agent's departure in the activity feed, an eviction as a problem, with the paths it served; and counts an
-  announced agent's removal in `proxy_agent_disconnects_total` by its reason, and not an unannounced connection's; a
-  context orphaned by a registration of its own launch is removed at once, its scrape failed as agent_disconnected, and
-  its departure in the activity feed as replaced; a failed startup stops what started, invalidates the agent contexts,
-  closes the tracing, and throws its own failure, the sub-service that failed to start left alone; and a gRPC shutdown
-  that throws (MockK) still lets the scrape and metrics servers stop, the Zipkin reporter stop, the tracing close, and
-  the proxy leave the shared metrics
+  `removeAgentContext` counts each chunked transfer it reclaims as abandoned, and never one the stream's sweep
+  counted, and puts the agent's departure in the activity feed, an eviction as a problem, with the paths it served;
+  and counts an announced agent's removal in `proxy_agent_disconnects_total` by its reason, and not an unannounced
+  connection's, and records how long it was connected, from its `connectTime` (a MockK spy's), in
+  `proxy_agent_connection_duration_seconds` by the same reason; a context orphaned by a registration of its own launch
+  is removed at once, its scrape failed as agent_disconnected, and its departure in the activity feed as replaced; a
+  failed startup stops what started, invalidates the agent contexts, closes the tracing, and throws its own failure,
+  the sub-service that failed to start left alone; and a gRPC shutdown that throws (MockK) still lets the scrape and
+  metrics servers stop, the Zipkin reporter stop, the tracing close, and the proxy leave the shared metrics
 - **ProxyServiceImplTest** — gRPC implementation: registerAgent (recording the identity the call authenticated as for
   the dashboard, without binding the context to it, and the connect in the activity feed), registerPath (a path the
   identity may not register noted as a rejection), unregisterPath (a blank path refused with a reason, not thrown on),
@@ -626,8 +627,10 @@ Three support helpers also live here (not test classes themselves):
   that leaves starting over; a consolidated registration takes the path's gone agents off it first, starting the path
   afresh with its own labels when none is left; a registration that orphans a context of its own launch removes it, and
   only it, once it lets go of the path map; removing an agent that serves and waits on no path reads no entry of the
-  map; and the index of the paths each agent waits on agrees with the waiting lists through random takeovers,
-  reclaims, unregisters, and disconnects
+  map; the index of the paths each agent waits on agrees with the waiting lists through random takeovers,
+  reclaims, unregisters, and disconnects; and the snapshots the gauges read give each identity's paths, the busiest
+  agent's, and each consolidated path's agents as they leave, and stay whole, only growing, while agents register on
+  many threads
 - **NearLimitWarningsTest** — when the proxy warns that a count nears its limit: as it reaches 80%, and again only
   once it has fallen below 70%, for each key on its own; the first whole count past 80% of a small limit, never for a
   limit of 0, and without overflow near `Int.MAX_VALUE`
@@ -696,7 +699,14 @@ Three support helpers also live here (not test classes themselves):
   `agentScreensMaxMBytes` in bytes with agent screens on, and both 0 with them off, or on with the dashboard off;
   `proxy_tls_cert_expiry_timestamp_seconds` with no series without TLS, or with only a trust collection, which leaves
   TLS off, `cert` for a proxy with TLS and `trust` too with mutual TLS, from real proxies never started, and each
-  material's soonest across two proxies; and the labeled counters' known labels exposed at zero before anything is
+  material's soonest across two proxies; `proxy_identity_paths`, `proxy_identity_agents`, and `proxy_agent_paths_max`
+  from a real proxy with agents of two identities and of none, a pending connection left out, a connection not yet
+  registered counted under the identity it connected as, none with no agents, and added up, or the most, across two
+  proxies; `proxy_limit` at its defaults, as set, and the largest across two proxies, its `maxAgentsPerIdentity` 0 with
+  the transport filter on, whatever is set, and the setting's value with the filter disabled;
+  `proxy_consolidated_path_agents` going from 2 to 1 to none as the agents leave, with no exclusive path; the connection
+  duration histogram's buckets; `proxy_agent_screens_partial` by `reason` from registries holding a copy in part for
+  each, and 0 for each with agent screens off; and the labeled counters' known labels exposed at zero before anything is
   counted
 - **ActivityLogTest** — the dashboard's activity feed: lines newest first with each event's agent and time, the oldest
   dropped once full, a burst from one agent folded into one line that counts it and names its first paths, bursts from
@@ -1173,9 +1183,10 @@ Three support helpers also live here (not test classes themselves):
 - **LoginLimiterTest** (`dashboard/`) — a dashboard's limit on wrong logins: an address under it let in, one at it
   refused and no other, let in again once its oldest wrong login is a minute old; every address refused at the overall
   limit, until its oldest is a minute old; and at most so many addresses remembered, the least recent going first
-- **MetricBuildersTest** — the metric builders keep no exemplars and only classic histogram buckets; a
-  `sampledGauge` value that throws is reported as NaN instead of failing the scrape; and `setToCurrentTime` sets
-  Unix seconds, which the dashboards' `time() - *_start_time_seconds` panels assume
+- **MetricBuildersTest** — the metric builders keep no exemplars and only classic histogram buckets; a `sampledGauge`
+  value that throws is reported as NaN instead of failing the scrape, and a sampler that throws outside a value is left
+  out of the scrape, with what it reported, while the registry's other metrics are still scraped; and `setToCurrentTime`
+  sets Unix seconds, which the dashboards' `time() - *_start_time_seconds` panels assume
 - **NonFatalTest** — `runCatchingNonFatal`, which the agent's connection tasks and per-path calls catch failures
   with: a result, or an exception as a failure, returned, but a JVM `Error` (`OutOfMemoryError`, `StackOverflowError`,
   `AssertionError`) and a `CancellationException` rethrown
@@ -1297,9 +1308,10 @@ These support helpers also live here (not test classes themselves):
   when it finished, for the specs that read what was traced, and `collectingScrapeTracing(spans)`, a `ScrapeTracing`
   whose spans land there
 - **MetricsMocks** — `mockProxyForMetrics()` / `mockAgentForMetrics()`, mocks that stub only what `ProxyMetrics`
-  and `AgentMetrics` read when they are built and scraped, for the metrics specs and `misc/DashboardMetricNamesTest`;
-  and `CountingProxyMetrics`, a relaxed `ProxyMetrics` whose counters are real, unregistered collectors, so a spec reads
-  what a call counted (a relaxed mock's labeled counter can't be incremented: its `labelValues` answers a plain
+  and `AgentMetrics` read when they are built and scraped, for the metrics specs and `misc/DashboardMetricNamesTest`,
+  the proxy's with no paths counted and an empty relay registry; and `CountingProxyMetrics`, a relaxed `ProxyMetrics`
+  whose counters and connection duration histogram are real, unregistered collectors, so a spec reads what a call
+  counted (a relaxed mock's labeled counter can't be incremented: its `labelValues` answers a plain
   `DataPoint`); `CountingAgentMetrics`, the agent's counterpart, its collectors labeled `launch_id` first; and
   `registeredMetricNames()` / `registeredSnapshot<T>(name)` / `registeredCounts(name, label)`, what the default
   registry holds
@@ -1547,7 +1559,9 @@ Integration tests exercise full proxy+agent workflows with real instances:
 - **NettyTestNoAdminMetricsTest** — Netty transport tests without admin/metrics
 - **NettyTestWithAdminMetricsTest** — Netty transport tests with admin/metrics enabled; both metrics endpoints serve
   the JVM buffer pool and compilation metrics `harness.conf` turns on, and no native memory metrics, which need
-  `-XX:NativeMemoryTracking`
+  `-XX:NativeMemoryTracking`; and the proxy's limits, identity series, and agent screens held in part on `/metrics`,
+  with two consolidated agents sharing a path, which goes from 2 agents to 1, with a termination's connection lifetime
+  recorded, to none as they stop
 - **TlsNoMutualAuthTest** — the standard harness suite over a real TLS channel (Netty), without mutual
   authentication, and the TLS certificate expiry on `/metrics`: the proxy's `cert` and the agent's `trust` alone
 - **TlsWithMutualAuthTest** — the standard harness suite over a real mutual-TLS channel (Netty, client certs), and the

@@ -25,8 +25,9 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # The newest release that lacks something the demo shows. up runs the release the docs give (make site-version)
 # once it's later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
-# release has yet, set this to the latest release on Docker Hub.
-NEEDS_RELEASE_AFTER=4.7.0
+# release has yet, set this to the latest release on Docker Hub. 4.8.0 lacks the proxy's record of how long each agent
+# was connected, which Grafana's 'Connection age at removal, p50 by proxy and reason' shows, and which comes after it.
+NEEDS_RELEASE_AFTER=4.8.0
 AGENTS=(agent-hq agent-branch)
 PROXIES=(proxy proxy-standby)
 # The WAN's links (config/toxiproxy.json), one per agent per proxy. An agent's are named for its site, the part of its
@@ -862,6 +863,10 @@ main() {
     point "In Grafana, 'Agent connects, by agent' climbs, and 'Disconnects, by proxy and reason' shows each drop at" \
       "the primary as a termination: the connection closed, rather than going quiet. Most scrapes succeed; the one in" \
       "flight as a connection drops fails as agent_disconnected in 'Scrape outcomes at the proxies'."
+    point "Beside it, 'Connection age at removal, p50 by proxy and reason' shows how long those connections lasted:" \
+      "under half a minute each, as long as the link lets one carry, where a steady connection lasts until something" \
+      "ends it. Connections that end young, by the dozen, are the mark of a flaky link or an agent that keeps" \
+      "restarting."
     point "On the Connection view of $agent's direct dashboard, the line under its state counts its connects, one" \
       "more with each drop, and the agent stays on $(primary_link "$agent"), with no 'failed over' tag. Its" \
       "Activity view shows each drop as disconnected, then connected and registered:" \

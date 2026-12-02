@@ -35,6 +35,17 @@ All notable changes to this project are documented in this file.
   rows show the days left, the agents' with a table of each agent's, the Ktor demo's Coffee Shop dashboard shows its
   agent's, and `grafana/alerts.yml` adds `ProxyTlsCertExpiringSoon` and `AgentTlsCertExpiringSoon`, which warn 14 days
   ahead
+- Proxy metrics for limit headroom, connection age, consolidated paths, and relayed agent dashboards shown in part:
+  `proxy_identity_paths` and `proxy_identity_agents` by `identity` (`none` for agents with no auth identity),
+  `proxy_agent_paths_max`, the busiest agent's paths, `proxy_limit` by `setting` (`maxPathsPerAgent`,
+  `maxPathsPerIdentity`, and `maxAgentsPerIdentity`, 0 unless `transportFilterDisabled`; 0 is none), the
+  `proxy_agent_connection_duration_seconds` histogram by the same `reason` as `proxy_agent_disconnects_total`,
+  `proxy_consolidated_path_agents` by `path`, and `proxy_agent_screens_partial` by `reason`. The proxy's Grafana
+  dashboard adds a Paths & Limits row, with each count as a share of its limit and the consolidated paths down to one
+  agent, a Connection Age panel beside the disconnects, and an Agent Screens Held in Part panel; `grafana/alerts.yml`
+  adds `ProxyIdentityNearPathLimit`, `ProxyAgentNearPathLimit`, and `ProxyIdentityNearAgentLimit`, which warn past 80%
+  of a limit that isn't 0. The Basics Demo's overview shows the paths by identity, and the Network Demo's the connection
+  age
 
 ### Documentation
 

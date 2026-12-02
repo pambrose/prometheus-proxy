@@ -82,3 +82,57 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, job: agent-cluster-a, instance: "proxy:8080", launch_id: a1, material: trust }
             exp_annotations: { summary: "Agent agent-cluster-a TLS certificate (trust) expires in 13d 0h 0m 0s" }
+  # The proxy at proxy:8082 allows 100 paths an identity: team-a's 85 warn, team-b's 50 don't. The one at proxy:8083
+  # sets no limit (0), so its 1000 paths never warn.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_identity_paths{job="prometheus-proxy", instance="proxy:8082", identity="team-a"}'
+        values: '85x20'
+      - series: 'proxy_identity_paths{job="prometheus-proxy", instance="proxy:8082", identity="team-b"}'
+        values: '50x20'
+      - series: 'proxy_limit{job="prometheus-proxy", instance="proxy:8082", setting="maxPathsPerIdentity"}'
+        values: '100x20'
+      - series: 'proxy_identity_paths{job="prometheus-proxy", instance="proxy:8083", identity="team-a"}'
+        values: '1000x20'
+      - series: 'proxy_limit{job="prometheus-proxy", instance="proxy:8083", setting="maxPathsPerIdentity"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ProxyIdentityNearPathLimit
+        exp_alerts:
+          - exp_labels: { severity: warning, job: prometheus-proxy, instance: "proxy:8082", identity: team-a }
+            exp_annotations:
+              summary: "The agents of identity team-a serve 85 paths, over 80% of proxy.internal.maxPathsPerIdentity"
+  # The busiest agent at proxy:8082 serves 17 of the 20 paths it may; the one at proxy:8083 has no limit.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_agent_paths_max{job="prometheus-proxy", instance="proxy:8082"}'
+        values: '17x20'
+      - series: 'proxy_limit{job="prometheus-proxy", instance="proxy:8082", setting="maxPathsPerAgent"}'
+        values: '20x20'
+      - series: 'proxy_agent_paths_max{job="prometheus-proxy", instance="proxy:8083"}'
+        values: '500x20'
+      - series: 'proxy_limit{job="prometheus-proxy", instance="proxy:8083", setting="maxPathsPerAgent"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ProxyAgentNearPathLimit
+        exp_alerts:
+          - exp_labels: { severity: warning, job: prometheus-proxy, instance: "proxy:8082" }
+            exp_annotations: { summary: "An agent serves 17 paths, over 80% of proxy.internal.maxPathsPerAgent" }
+  # 9 of the 10 agents an identity may connect: none's warn; team-a's 8, at 80%, don't.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_identity_agents{job="prometheus-proxy", instance="proxy:8082", identity="none"}'
+        values: '9x20'
+      - series: 'proxy_identity_agents{job="prometheus-proxy", instance="proxy:8082", identity="team-a"}'
+        values: '8x20'
+      - series: 'proxy_limit{job="prometheus-proxy", instance="proxy:8082", setting="maxAgentsPerIdentity"}'
+        values: '10x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ProxyIdentityNearAgentLimit
+        exp_alerts:
+          - exp_labels: { severity: warning, job: prometheus-proxy, instance: "proxy:8082", identity: none }
+            exp_annotations:
+              summary: "9 agents are connected as identity none, over 80% of proxy.internal.maxAgentsPerIdentity"

@@ -81,6 +81,39 @@ groups:
         annotations:
           summary: "Proxy keeps refusing path registrations ({{ $labels.cause }})"
 
+      # Past each limit on what agents hold, the proxy refuses registrations, so these warn while there's room left. A
+      # limit of 0 is none, so it never warns. maxAgentsPerIdentity applies only with transportFilterDisabled, so its
+      # proxy_limit series is 0 unless the transport filter is disabled.
+      - alert: ProxyIdentityNearPathLimit
+        expr: |
+          proxy_identity_paths
+            > on (job, instance) group_left ()
+              (0.8 * proxy_limit{setting="maxPathsPerIdentity"} > 0)
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "The agents of identity {{ $labels.identity }} serve {{ $value }} paths, over 80% of proxy.internal.maxPathsPerIdentity"
+
+      - alert: ProxyAgentNearPathLimit
+        expr: |
+          proxy_agent_paths_max
+            > on (job, instance)
+              (0.8 * proxy_limit{setting="maxPathsPerAgent"} > 0)
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "An agent serves {{ $value }} paths, over 80% of proxy.internal.maxPathsPerAgent"
+
+      - alert: ProxyIdentityNearAgentLimit
+        expr: |
+          proxy_identity_agents
+            > on (job, instance) group_left ()
+              (0.8 * proxy_limit{setting="maxAgentsPerIdentity"} > 0)
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} agents are connected as identity {{ $labels.identity }}, over 80% of proxy.internal.maxAgentsPerIdentity"
+
       # Past its NotAfter, a certificate in the proxy's chain fails every agent's handshake, and one in the collection
       # it trusts agents by fails each mutual-TLS agent's. The series is the first of each collection's certificates to
       # expire, so an intermediate that expires before the proxy's own certificate counts.

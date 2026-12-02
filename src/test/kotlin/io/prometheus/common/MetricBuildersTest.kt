@@ -2,6 +2,7 @@
 
 package io.prometheus.common
 
+import ch.qos.logback.classic.Level
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -16,6 +17,7 @@ import io.prometheus.common.MetricBuilders.sampledGauge
 import io.prometheus.common.MetricBuilders.setToCurrentTime
 import io.prometheus.metrics.core.metrics.Gauge
 import io.prometheus.metrics.model.registry.PrometheusRegistry
+import io.prometheus.metrics.model.snapshots.GaugeSnapshot
 import io.prometheus.metrics.model.snapshots.Labels
 import kotlin.time.Clock
 
@@ -76,6 +78,37 @@ class MetricBuildersTest : StringSpec() {
 
       values["ok"] shouldBe 1.0
       values["broken"].shouldNotBeNull().isNaN().shouldBeTrue()
+    }
+
+    // A sampler can throw outside a value too, as in the copy it takes under a lock before it reports, and the registry
+    // it fails is an embedded agent's host's. Such a gauge is left out of the scrape, the values it reported before it
+    // threw too, and every other metric is still scraped.
+    "a sampledGauge whose sampler throws outside a value should be left out, and the registry still scraped" {
+      val registry = PrometheusRegistry()
+      registry.register(sampledGauge("metric_builders_test_before", "Throws before reporting") { error("no copy") })
+      registry.register(
+        sampledGauge("metric_builders_test_after", "Throws after reporting", "id") {
+          report("first") { 1.0 }
+          error("no copy")
+        },
+      )
+      registry.register(sampledGauge("metric_builders_test_ok", "Reports") { report { 2.0 } })
+
+      val events =
+        captureLogs<MetricBuilders>(Level.WARN) {
+          val values =
+            registry.scrape().associate { snapshot ->
+              snapshot.metadata.name to (snapshot as GaugeSnapshot).dataPoints.map { it.value }
+            }
+          values["metric_builders_test_ok"] shouldBe [2.0]
+          values["metric_builders_test_before"].orEmpty() shouldBe []
+          values["metric_builders_test_after"].orEmpty() shouldBe []
+        }
+      events.map { it.formattedMessage }.filter { "threw" in it }.toSet() shouldBe
+        setOf(
+          "Sampler for metric \"metric_builders_test_before\" threw; leaving it out",
+          "Sampler for metric \"metric_builders_test_after\" threw; leaving it out",
+        )
     }
 
     // The 1.x client has no setToCurrentTime(). The start-time gauges feed `time() - *_start_time_seconds` on the

@@ -5,6 +5,7 @@ package io.prometheus.proxy
 import io.prometheus.Proxy
 import io.prometheus.BuildConfig
 import io.prometheus.common.MetricBuilders.SCRAPE_LATENCY_BUCKETS
+import io.prometheus.common.MetricBuilders.SampledGauge
 import io.prometheus.common.MetricBuilders.counter
 import io.prometheus.common.MetricBuilders.gauge
 import io.prometheus.common.MetricBuilders.histogram
@@ -17,6 +18,7 @@ import io.prometheus.common.SharedCollectors
 import io.prometheus.grpc.ProxyServiceGrpc
 import io.prometheus.metrics.core.metrics.GaugeWithCallback
 import io.prometheus.metrics.core.metrics.Histogram
+import io.prometheus.proxy.relay.RelayCopy
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -46,6 +48,7 @@ internal class ProxyMetrics(
   val bindingMismatchCount = BINDING_MISMATCH_COUNT
   val lateScrapeResultCount = LATE_SCRAPE_RESULT_COUNT
   val scrapeQueueWait: Histogram = SCRAPE_QUEUE_WAIT
+  val agentConnectionDuration: Histogram = AGENT_CONNECTION_DURATION
   val dashboardLoginCount = DASHBOARD_LOGIN_COUNT
 
   init {
@@ -125,6 +128,19 @@ internal class ProxyMetrics(
     const val AUTH_UNKNOWN_TOKEN = "unknown_token"
     const val REFUSAL_IDENTITY_LIMIT = "identity_limit"
     const val REFUSAL_TRANSPORT_FILTER_MISMATCH = "transport_filter_mismatch"
+
+    /** The `identity` label of the agents with no auth identity, which every agent has with agent auth off. */
+    const val NO_IDENTITY = "none"
+
+    // The proxy.internal limits on what agents hold, by the setting's name, proxy_limit's setting label, each as the
+    // proxy enforces it. maxAgentsPerIdentity applies only with the transport filter disabled, so with the filter on
+    // it reports 0, none, which is what the proxy enforces, and a panel or an alert has nothing to set agents against.
+    private val LIMITS: Map<String, (Proxy) -> Int> =
+      mapOf(
+        "maxPathsPerAgent" to { it.maxPathsPerAgent },
+        "maxPathsPerIdentity" to { it.maxPathsPerIdentity },
+        "maxAgentsPerIdentity" to { if (it.options.transportFilterDisabled) it.maxAgentsPerIdentity else 0 },
+      )
 
     private val SCRAPE_REQUEST_COUNT =
       counter {
@@ -242,6 +258,30 @@ internal class ProxyMetrics(
         classicUpperBounds(*SCRAPE_LATENCY_BUCKETS)
       }
 
+    // How long each agent the proxy removed was connected, by the same reason as proxy_agent_disconnects_total, so a
+    // panel tells connections that end young, as through a flaky link, from those that last. Up to a week.
+    private val AGENT_CONNECTION_DURATION: Histogram =
+      histogram {
+        name("proxy_agent_connection_duration_seconds")
+        help("Proxy agent connection lifetime, by why the proxy removed the agent, in seconds")
+        labelNames("reason")
+        classicUpperBounds(
+          5.0,
+          15.0,
+          30.0,
+          60.0,
+          90.0,
+          120.0,
+          300.0,
+          600.0,
+          1_800.0,
+          3_600.0,
+          14_400.0,
+          86_400.0,
+          604_800.0,
+        )
+      }
+
     // By DashboardLoginOutcome, which says what counts as each.
     private val DASHBOARD_LOGIN_COUNT =
       counter(startingAtZero = LOGIN_OUTCOMES) {
@@ -312,6 +352,65 @@ internal class ProxyMetrics(
           .forEach { (material, expiries) -> report(material) { expiries.min() } }
       }
 
+    // The paths each auth identity's agents serve together, which maxPathsPerIdentity limits, and its connected agents,
+    // which maxAgentsPerIdentity limits with the transport filter disabled, each added up across the proxies in the
+    // JVM. An identity with none has no series.
+    private val IDENTITY_PATHS: GaugeWithCallback =
+      sampledGauge("proxy_identity_paths", "Proxy paths the agents of each auth identity serve together", "identity") {
+        reportSummed(SHARED.instances().map { it.pathManager.pathCountSnapshot().byIdentity }, ::identityLabel)
+      }
+
+    private val IDENTITY_AGENTS: GaugeWithCallback =
+      sampledGauge("proxy_identity_agents", "Proxy connected agents of each auth identity", "identity") {
+        reportSummed(SHARED.instances().map { it.agentContextManager.agentCountsByIdentity() }, ::identityLabel)
+      }
+
+    // The paths of the agent that serves the most, which maxPathsPerAgent limits: the most of any of the JVM's proxies.
+    private val AGENT_PATHS_MAX: GaugeWithCallback =
+      sampledGauge("proxy_agent_paths_max", "Proxy paths served by the agent that serves the most") {
+        report { SHARED.instances().maxOfOrNull { it.pathManager.pathCountSnapshot().mostByAgent.toDouble() } ?: 0.0 }
+      }
+
+    // Each limit as the proxy enforces it (see LIMITS), every one always reported, so a panel or an alert can set a
+    // count against it; the largest of the JVM's proxies'.
+    private val LIMIT: GaugeWithCallback =
+      sampledGauge(
+        "proxy_limit",
+        "Proxy limit on what agents hold, by its proxy.internal setting: 0 is none",
+        "setting",
+      ) {
+        val proxies = SHARED.instances()
+        LIMITS.forEach { (setting, limit) -> report(setting) { proxies.maxOfOrNull { limit(it).toDouble() } ?: 0.0 } }
+      }
+
+    // A consolidated path with one agent left has lost its redundancy. An exclusive path has no series.
+    private val CONSOLIDATED_PATH_AGENTS: GaugeWithCallback =
+      sampledGauge("proxy_consolidated_path_agents", "Proxy agents serving each consolidated path", "path") {
+        reportSummed(SHARED.instances().map { it.pathManager.consolidatedPathAgents() }) { it }
+      }
+
+    // The relayed agent dashboards whose copy shows only part of the agent's state, by RelayCopy.Partial, every value
+    // always reported, so each is 0 with agent screens off, as proxy_agent_screens_bytes is.
+    private val AGENT_SCREENS_PARTIAL: GaugeWithCallback =
+      sampledGauge("proxy_agent_screens_partial", "Proxy relayed agent dashboards held in part, by why", "reason") {
+        val counts = SHARED.instances().map { it.relayRegistry.partialCopies }
+        RelayCopy.Partial.entries.forEach { reason ->
+          report(reason.metricLabel) { counts.sumOf { it[reason] ?: 0 }.toDouble() }
+        }
+      }
+
+    // [identity] as the identity label gives it.
+    private fun identityLabel(identity: String) = identity.ifEmpty { NO_IDENTITY }
+
+    // Reports each key of [counts], one map from each proxy, under its [label], with its counts added up.
+    private fun SampledGauge.reportSummed(
+      counts: List<Map<String, Int>>,
+      label: (String) -> String,
+    ) = counts
+      .flatMap { it.entries }
+      .groupBy({ it.key }, { it.value })
+      .forEach { (key, values) -> report(label(key)) { values.sum().toDouble() } }
+
     // A size every proxy keeps, added up across the proxies in the JVM.
     private fun summedGauge(
       name: String,
@@ -320,7 +419,8 @@ internal class ProxyMetrics(
     ): GaugeWithCallback = sampledGauge(name, help) { report { SHARED.instances().sumOf { size(it).toDouble() } } }
 
     // The proxies in one JVM, normally just one, share these: the counters add up across them, and so do the
-    // sampled gauges, but for the TLS certificate expiry, the soonest of theirs.
+    // sampled gauges, but for the TLS certificate expiry, the soonest of theirs, and the busiest agent's paths and the
+    // limits, the most of theirs.
     private val SHARED: SharedCollectors<Proxy> =
       SharedCollectors(
         sentinelName = START_TIME_NAME,
@@ -342,6 +442,7 @@ internal class ProxyMetrics(
             BINDING_MISMATCH_COUNT,
             LATE_SCRAPE_RESULT_COUNT,
             SCRAPE_QUEUE_WAIT,
+            AGENT_CONNECTION_DURATION,
             DASHBOARD_LOGIN_COUNT,
             START_TIME,
             BUILD_INFO,
@@ -354,6 +455,12 @@ internal class ProxyMetrics(
             AGENT_SCREENS_BYTES,
             AGENT_SCREENS_MAX_BYTES,
             TLS_CERT_EXPIRY,
+            IDENTITY_PATHS,
+            IDENTITY_AGENTS,
+            AGENT_PATHS_MAX,
+            LIMIT,
+            CONSOLIDATED_PATH_AGENTS,
+            AGENT_SCREENS_PARTIAL,
           ],
       )
   }

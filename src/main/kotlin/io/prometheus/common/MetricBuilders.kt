@@ -83,8 +83,10 @@ internal object MetricBuilders {
     Histogram.builder().classicOnly().withoutExemplars().apply(block).build()
 
   /**
-   * A gauge whose values [sample] reports on each scrape. A value that throws is reported as NaN: the callback runs
-   * inside the scrape, and must not fail every other metric with it.
+   * A gauge whose values [sample] reports on each scrape. The callback runs inside the scrape, which for an embedded
+   * agent is its host's registry's, and must not fail every other metric with it: a value that throws is reported as
+   * NaN, and a sample that throws outside a value, as in the copy it takes under a lock, leaves the gauge out of that
+   * scrape, with the values it reported before it threw.
    */
   fun sampledGauge(
     name: String,
@@ -96,13 +98,20 @@ internal object MetricBuilders {
       .name(name)
       .help(help)
       .labelNames(*labelNames)
-      .callback { callback -> SampledGauge(name, callback).sample() }
+      .callback { callback ->
+        val gauge = SampledGauge(name)
+        runCatching { gauge.sample() }
+          .onSuccess { gauge.reported.forEach { (labelValues, value) -> callback.call(value, *labelValues) } }
+          .onFailure { e -> logger.warn(e) { "Sampler for metric \"$name\" threw; leaving it out" } }
+      }
       .build()
 
   class SampledGauge internal constructor(
     private val name: String,
-    private val callback: GaugeWithCallback.Callback,
   ) {
+    // The values reported, held until the whole sample has run, so one that throws partway reports none of them.
+    internal val reported = mutableListOf<Pair<Array<out String>, Double>>()
+
     fun report(
       vararg labelValues: String,
       value: () -> Double,
@@ -112,7 +121,7 @@ internal object MetricBuilders {
           logger.warn(e) { "Sampler for metric \"$name\" threw; reporting NaN" }
           Double.NaN
         }
-      callback.call(sampled, *labelValues)
+      reported += labelValues to sampled
     }
   }
 

@@ -145,6 +145,7 @@ Several values come in proxy-side / agent-side pairs, and the distinction determ
 | `proxy_scrape_request_latency_seconds` | `path`, `outcome`  | 5ms–90s  | End-to-end scrape latency from request creation to response |
 | `proxy_scrape_queue_wait_seconds`      | —                  | 5ms–90s  | Time from request creation until the agent's stream took it |
 | `proxy_scrape_response_bytes`          | `path`, `encoding` | 1KB–10MB | Response payload size after decompression                   |
+| `proxy_agent_connection_duration_seconds` | `reason`        | 5s–1w    | How long each agent the proxy removed was connected         |
 
 A path's series are removed when its last registration goes away, whether it is unregistered or its agent disconnects, so a retired path stops appearing on `/metrics`. A scrape still in flight when that happens is not recorded, so it cannot bring the series back.
 
@@ -155,6 +156,10 @@ Latency buckets: `.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 15, 30, 60, 
 default `scrapeRequestTimeoutSecs` (90s), so a timed-out scrape lands in a bucket rather than `+Inf`.
 
 Response size buckets: `1KB, 10KB, 100KB, 500KB, 1MB, 5MB, 10MB`.
+
+`proxy_agent_connection_duration_seconds` is observed in `Proxy.releaseRemovedAgent`, where
+`proxy_agent_disconnects_total` is counted, with the same `reason`, from the context's `connectTime` to its removal. Its
+buckets are `5, 15, 30, 60, 90, 120, 300, 600, 1800, 3600, 14400, 86400, 604800` seconds, up to a week.
 
 ### Gauges
 
@@ -171,12 +176,32 @@ Response size buckets: `1KB, 10KB, 100KB, 500KB, 1MB, 5MB, 10MB`.
 | `proxy_agent_screens_bytes`           | Estimated memory the relayed agent dashboards' states hold, in bytes |
 | `proxy_agent_screens_max_bytes`       | `proxy.dashboard.agentScreensMaxMBytes`, in bytes                    |
 | `proxy_tls_cert_expiry_timestamp_seconds` | The earliest NotAfter in each TLS collection the proxy was given (Unix epoch), by `material`: `cert`, `trust` |
+| `proxy_identity_paths`                | The paths each auth identity's agents serve together, by `identity` (`none` for no auth identity) |
+| `proxy_identity_agents`               | The connected agents of each auth identity, by `identity`            |
+| `proxy_agent_paths_max`               | The paths of the agent that serves the most                          |
+| `proxy_limit`                         | Each `proxy.internal` limit on what agents hold, by `setting`: `maxPathsPerAgent`, `maxPathsPerIdentity`, `maxAgentsPerIdentity` (0 unless `transportFilterDisabled`); 0 is none |
+| `proxy_consolidated_path_agents`      | The agents serving each consolidated path, by `path`                 |
+| `proxy_agent_screens_partial`         | Relayed agent dashboards shown in part, by `reason`: `too_large`, `total_full`, `resending` |
 
 All but `proxy_start_time_seconds` and `proxy_build_info` are sampled: each is a `GaugeWithCallback`, built by `MetricBuilders.sampledGauge`,
 that reads its value from live data structures on each Prometheus scrape, rather than being set on every state
 change. The sizes add up across the proxies in a JVM; `proxy_tls_cert_expiry_timestamp_seconds` gives each
 material's soonest instead, from the expiries each proxy read from its TLS material once, as it was built
 (`TlsMaterial.expiries`). It has no series for a collection the proxy wasn't given, so none with TLS off.
+`proxy_agent_paths_max` and `proxy_limit` give the most of any proxy's.
+
+The path counts come from `ProxyPathManager.pathCountSnapshot()`, a copy of `PathCounts` taken under the path map's
+lock, and the consolidated paths' agents from `consolidatedPathAgents()`, the path and count alone, copied under it too,
+so a scrape reads neither while a registration changes it. `proxy_identity_agents` groups the announced contexts by
+identity (`AgentContextManager.agentCountsByIdentity()`): by `AgentContext.authIdentityName`, which binds a context at
+its connect with the transport filter disabled, so it counts from the connect on, as `maxAgentsPerIdentity` does, and
+otherwise by `identityName`, the identity it registered as. It reads every context, not the sets
+`addAgentContextWithinLimit` keeps, which it fills only with the transport filter disabled. The empty identity, which
+agents share with agent auth off, is reported as `none` (`ProxyMetrics.NO_IDENTITY`). `proxy_limit` reports every
+setting always, each as the proxy enforces it: `maxAgentsPerIdentity` applies only with `transportFilterDisabled`, so it
+is 0, none, unless the transport filter is disabled (`ProxyMetrics.LIMITS`).
+`proxy_agent_screens_partial` reads `AgentRelayRegistry.partialCopies` under the registry's lock, as
+`proxy_agent_screens_bytes` reads `heldBytes`, and reports every `RelayCopy.Partial` value, lowercased.
 
 ---
 
@@ -330,10 +355,11 @@ Two dashboards are included in `grafana/`:
 | `prometheus-agents.json` | Prometheus Agents | Agent health, scrape activity, per-agent latency |
 
 `grafana/alerts.yml` holds Prometheus alerting rules for the same metrics: success rate, P99 latency, connected
-agents, backlogs, oversized payloads, evictions, refused agent tokens and paths, agent connect failures and
-disconnects, failing discovery, an agent off its primary proxy, a proxy's or an agent's TLS certificate within 14 days
-of expiring, and the proxy itself being down. Add it to Prometheus' `rule_files` and tune the thresholds;
-`make check-rules` validates it with `promtool` and runs its unit tests, `etc/promtool/alerts-test.yml`.
+agents, backlogs, oversized payloads, evictions, refused agent tokens and paths, an identity's paths or agents or the
+busiest agent's paths past 80% of their limit, agent connect failures and disconnects, failing discovery, an agent off
+its primary proxy, a proxy's or an agent's TLS certificate within 14 days of expiring, and the proxy itself being down.
+Add it to Prometheus' `rule_files` and tune the thresholds; `make check-rules` validates it with `promtool` and runs its
+unit tests, `etc/promtool/alerts-test.yml`.
 
 ### Requirements
 
@@ -369,10 +395,11 @@ Both dashboards use template variables:
 | **Latency**         | P50/P90/P99 percentiles, Queue wait P50/P90/P99, Per-path P99         | P99 creeping up indicates a slow target or network issue; queue wait climbing with it, a busy agent       |
 | **Payload**         | Response size percentiles, Encoding distribution                      | Unexpectedly large responses; shift between gzip and plain                                                |
 | **Internal State**  | Backlog, Scrape map, Chunk context map, Heartbeat rate                | Growing backlog means agents can't keep up; agents heartbeat only when idle, so zero is normal under load |
-| **Errors & Events** | Error breakdown by type, Agent disconnects by reason, Connects/refusals/displacements, Late results | Which error types dominate; frequent evictions indicate connectivity problems   |
+| **Paths & Limits**  | Identity paths, identity agents, and the busiest agent's paths as a share of their limits, Consolidated paths below two agents | A share nearing 80%, where the alerts warn; a consolidated path down to one agent |
+| **Errors & Events** | Error breakdown by type, Agent disconnects by reason, Connection age P50/P90 by reason, Connects/refusals/displacements, Late results | Which error types dominate; frequent evictions indicate connectivity problems; connections that end young |
 | **Security & Rejections** | Auth failures by reason, Path rejections by cause, Binding mismatches by RPC | An agent with a bad token, or a path that keeps being refused                                |
 | **Chunk Health**    | Chunk validation failures, Abandoned transfers                        | Any non-zero value warrants investigation                                                                 |
-| **Dashboard**       | Logins by outcome, Open pages, Relayed agent dashboard memory         | Wrong or blocked logins; held memory staying at its limit                                                 |
+| **Dashboard**       | Logins by outcome, Open pages, Relayed agent dashboard memory, Agent screens held in part | Wrong or blocked logins; held memory staying at its limit; agents' dashboards shown in part |
 
 ### Agents Dashboard Panels
 

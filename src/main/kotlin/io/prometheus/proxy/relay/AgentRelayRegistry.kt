@@ -163,6 +163,13 @@ internal class AgentRelayRegistry(
   val heldBytes: Long get() = synchronized(lock) { byLaunch.values.sumOf { it.copy?.bytes ?: 0L } }
 
   /**
+   * How many copies show only part of their agent's state, by why ([RelayCopy.partial]), read under the lock as
+   * [heldBytes] is; a reason no copy has is left out.
+   */
+  val partialCopies: Map<RelayCopy.Partial, Int>
+    get() = synchronized(lock) { byLaunch.values.mapNotNull { it.copy?.partial }.groupingBy { it }.eachCount() }
+
+  /**
    * Registers [agentId] as the agent serving [launch]; false when the launch ID isn't one, or an entry (or the
    * tombstone of one) of another identity holds it. An agent of the same identity takes the launch over: the newest
    * context wins.
