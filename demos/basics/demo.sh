@@ -690,7 +690,8 @@ main() {
     point "agent-rogue leaves the dashboard at once. /contractor_metrics stays on the Paths view as 'gone' for an" \
       "hour (proxy.dashboard.departedPathRetentionSecs), and leaves the proxy's /discovery at once."
     point "Its relayed dashboard's tab on the screens page turns red, and keeps the last state the dashboard" \
-      "showed until you reload the page."
+      "showed. Once its tab is off screen, the proxy keeps that state for 10 minutes, then lets go of it, and the" \
+      "screens page removes the tab."
     ;;
   proxy-down)
     "${COMPOSE[@]}" stop proxy
