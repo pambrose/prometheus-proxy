@@ -166,6 +166,7 @@ ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref 
 # The Ktor demo's app (demos/ktor/app), which reads this catalog so its Ktor moves with the project's, and the
 # Ktor plugin's tests.
 ktor-server-metrics-micrometer = { module = "io.ktor:ktor-server-metrics-micrometer", version.ref = "ktor" }
+ktor-server-auto-head-response = { module = "io.ktor:ktor-server-auto-head-response", version.ref = "ktor" }
 micrometer-registry-prometheus = { module = "io.micrometer:micrometer-registry-prometheus", version.ref = "micrometer" }
 spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 spring-boot-oldest = { module = "org.springframework.boot:spring-boot-starter-parent", version.ref = "spring-boot-oldest" }

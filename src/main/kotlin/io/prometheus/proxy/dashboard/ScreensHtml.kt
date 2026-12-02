@@ -298,7 +298,8 @@ internal object ScreensHtml {
 
   // Where the script checks whether a screen answers: the proxy's own at its session route, which answers at once,
   // with a 401 behind a login and a 204 without, where its dashboard's page renders every agent; an agent's nowhere,
-  // since the agent list says whether it's up; any other at its url.
+  // since the agent list says whether it's up; any other at its url, or its probe on it, for a tool that refuses a HEAD
+  // of its url, which the browser logs as an error each round.
   private fun probeOf(
     screen: Screen,
     routeBase: String,
@@ -306,7 +307,7 @@ internal object ScreensHtml {
     when {
       screen.id == Screen.PROXY_ID -> "$routeBase/session"
       screen.relayed -> null
-      else -> screen.url
+      else -> screen.probeUrl
     }
 
   // A screen's pane: its bar, with its name, a picker of the screens for Split, and Open in a tab, and its view,

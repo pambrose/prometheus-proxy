@@ -139,6 +139,16 @@ class ScreensHtmlTest : StringSpec() {
       page(routeBase = "").attributeValues("iframe", "frame", "data-probe").first() shouldBe "/session"
     }
 
+    // A listed tool that refuses a HEAD of its url, as Prometheus does of its pages, is checked at its probe, joined to
+    // its url, while its frame still opens at its start.
+    "a pane should be checked at its screen's probe when it has one" {
+      val prometheus = Screen.Entry(name = "Prometheus", url = "http://p:9090", start = "/alerts", probe = "/-/healthy")
+      page(screens = Screen.parseAll([prometheus])).apply {
+        attributeValues("iframe", "frame", "data-probe") shouldBe ["/dashboard/session", "http://p:9090/-/healthy"]
+        attributeValues("iframe", "frame", "data-start") shouldBe ["/dashboard", "http://p:9090/alerts"]
+      }
+    }
+
     // Each pane's picker holds its own screen alone, selected, which the script fills with every screen as it's about
     // to open (screens.js's fillPicker), so the page holds an option per pane, not one per pane for every screen.
     "each pane's bar should name it, hold its own screen in its picker, and open it in a tab" {

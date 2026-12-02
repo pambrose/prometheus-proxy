@@ -818,13 +818,14 @@ Three support helpers also live here (not test classes themselves):
   Simple Icons bump that drops a brand), and each colour clearing 3:1 on `--surface-2` in both themes
 - **ScreenTest** (`dashboard/`) — a screen of the proxy's screens page (`proxy.dashboard.screens`, `Screen`): its id,
   the name in lowercase with each run of other characters a dash; `start` empty by default and the config's order kept;
-  and each refusal at startup, naming the entry: a blank name (by position), one with no letter or digit, one over 64
+  where it's checked, its url or its `probe` joined to it with one slash; and each refusal at startup, naming the entry: a blank name (by position), one with no letter or digit, one over 64
   characters, two names with one id, the ids `proxy` and `all`, an empty url (an unset variable), one that isn't an
   absolute http or https URL or names a port with no host, one with a username or password, a host the URI class can't parse as a server included, a
-  start that doesn't begin with `/` or `?`, and more than 32 screens
+  start or a probe that doesn't begin with `/` or `?`, and more than 32 screens
 - **ScreensHtmlTest** (`dashboard/`) — the screens page's markup (`ScreensHtml`): a tab and a pane per screen in the
   config's order after the proxy's, which is named for the proxy and current; each tab's state in words; the layout
   buttons and the stage; each frame with no `src`, its url and start in data attributes, and its down notice; each
+  pane checked at its screen's `probe` when it has one; each
   pane's picker, holding its own screen alone, and Open in a tab; the handoff's notice, hidden; a name with HTML or quotes escaped in its tab, pane,
   frame title, and id; the proxy's pane at `/` at a root mount; the theme button, and Log out only with a login; the
   dashboards' head, with the page's styles after it and no socket or htmx; its touch-size buttons as tall as the
@@ -856,7 +857,8 @@ Three support helpers also live here (not test classes themselves):
   (`ScreensScript.config()`, the only key it reads); the agent list polled with the probes, reloading on a 401, and
   an agent's screen added at the end (`addScreen`), moving no frame; probes skipping agents' panes, which get no down
   cover or reload; `tellShown` posting to the page's own origin from `render`, the loader, and each frame's load, to
-  every frame, its `src` set or not, so a page the browser restores from its history into a hidden pane hears it; the
+  every frame of it, its `src` set or not, so a page the browser restores from its history into a hidden pane hears it,
+  and to no frame of another origin, whose dropped message the browser logs as an error; the
   row's fit and the More button, whose name holds the words it shows, in order, and whose open menu follows its right
   edge as its label changes; the More menu's entries, search, keys, and placement, a search that leaves no screen
   showing the no-match line in the list's place and saying it once through `bar.js`'s live region; and the theme

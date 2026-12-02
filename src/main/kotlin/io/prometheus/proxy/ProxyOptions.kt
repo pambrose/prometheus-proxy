@@ -355,7 +355,7 @@ class ProxyOptions internal constructor(
     // none, and a page of an agent would never show its state.
     logger.requirePositive("dashboard.agentScreensMaxMBytes", dashboard.agentScreensMaxMBytes)
     // The screens first, since a link into a listed screen's tool opens in that screen on the screens page.
-    dashboardScreens = Screen.parseAll(dashboard.screens.map { Screen.Entry(it.name, it.url, it.start) })
+    dashboardScreens = Screen.parseAll(dashboard.screens.map { Screen.Entry(it.name, it.url, it.start, it.probe) })
     logger.info { "dashboard.screens: ${dashboardScreens.joinToString { it.logged }.ifEmpty { "(none)" }}" }
     dashboardLinks =
       PathLink.parseAll(dashboard.links.map { PathLink.Entry(it.name, it.url, it.icon) }, dashboardScreens)

@@ -12,6 +12,7 @@ val proxyVersion = providers.gradleProperty("proxyVersion").getOrElse("latest.re
 
 dependencies {
   implementation("com.pambrose:prometheus-proxy-ktor:$proxyVersion")
+  implementation(libs.ktor.server.auto.head.response)
   implementation(libs.ktor.server.cio)
   implementation(libs.ktor.server.html.builder)
   implementation(libs.ktor.server.metrics.micrometer)

@@ -52,6 +52,22 @@ class ScreenTest : StringSpec() {
       Screen.parseAll([grafana.copy(start = "")]).single().startUrl shouldBe "http://g:3000"
     }
 
+    // A tool that refuses a HEAD of its url, as Prometheus does of its pages, is checked at a path it answers, joined
+    // to the url as start is, so the browser doesn't log a refusal each round; with none, it's checked at its url.
+    "a screen should be checked at its url, or at its probe joined to it with one slash" {
+      Screen.parseAll([grafana]).single().apply {
+        probe shouldBe ""
+        probeUrl shouldBe "http://g:3000"
+      }
+      Screen.parseAll([grafana.copy(url = "http://p:9090/", probe = "/-/healthy")]).single().apply {
+        probe shouldBe "/-/healthy"
+        probeUrl shouldBe "http://p:9090/-/healthy"
+        startUrl shouldBe "http://p:9090/d/x?kiosk"
+      }
+      Screen.parseAll([grafana.copy(url = "http://p:9090", probe = "?up")]).single().probeUrl shouldBe
+        "http://p:9090?up"
+    }
+
     "a parsed screen should keep its name and url as listed" {
       Screen.parseAll([grafana]).single() shouldBe
         Screen(id = "grafana", name = "Grafana", url = "http://g:3000", start = "/d/x?kiosk")
@@ -126,6 +142,14 @@ class ScreenTest : StringSpec() {
       refusal(grafana.copy(start = "d/x")) shouldBe
         "proxy.dashboard.screens screen 'Grafana' has a start that doesn't begin with / or ?: d/x"
       Screen.parseAll([grafana.copy(start = "?orgId=1")]).single().start shouldBe "?orgId=1"
+    }
+
+    // A probe stays on the screen's host, as a start does: a path or a query on its url, never another address.
+    "a probe that doesn't begin with / or ? should be refused" {
+      ["-/healthy", "http://elsewhere:9090/-/healthy", "@elsewhere"].forEach { probe ->
+        refusal(grafana.copy(probe = probe)) shouldBe
+          "proxy.dashboard.screens screen 'Grafana' has a probe that doesn't begin with / or ?: $probe"
+      }
     }
 
     // ==================== The list ====================

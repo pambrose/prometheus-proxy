@@ -5,6 +5,7 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.plugins.autohead.AutoHeadResponse
 import io.ktor.server.html.respondHtml
 import io.ktor.server.metrics.micrometer.MicrometerMetrics
 import io.ktor.server.request.uri
@@ -36,8 +37,12 @@ import kotlinx.html.unsafe
 // order over HTTP on their own (Customers.kt). See demos/ktor/README.md in the repository.
 fun main() {
   val port = env("PORT").toIntOrNull() ?: 8080
-  // start(wait = true) stops the server on SIGTERM, and the agent with it.
-  embeddedServer(CIO, port = port) { coffeeShop(port) }.start(wait = true)
+  // start(wait = true) stops the server on SIGTERM, and the agent with it. AutoHeadResponse answers a HEAD of any
+  // page, which the proxy's screens page checks the shop with, where Ktor refuses one with a 405.
+  embeddedServer(CIO, port = port) {
+    install(AutoHeadResponse)
+    coffeeShop(port)
+  }.start(wait = true)
 }
 
 // The website's Ktor Demo page shows the version and this function, from here to the end marker.
