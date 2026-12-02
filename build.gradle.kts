@@ -17,6 +17,9 @@ import org.gradle.api.specs.Spec
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
+import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+import org.jetbrains.kotlin.gradle.dsl.ReturnValueCheckerMode
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.jmailen.gradle.kotlinter.tasks.FormatTask
 import org.jmailen.gradle.kotlinter.tasks.LintTask
@@ -268,6 +271,7 @@ configureDetekt()
 configureCoverage()
 configureVersions()
 
+@OptIn(ExperimentalKotlinGradlePluginApi::class)
 fun Project.configureKotlin() {
   // taskinfo backs only `make tibuild` (its ti* tasks). Applying it on every build surfaced its call to
   // Project.getProperties, deprecated for removal in Gradle 10, as a build problem, so it loads only when a ti* task
@@ -329,6 +333,12 @@ fun Project.configureKotlin() {
         languageSettings.optIn(it)
       }
     }
+
+    // Run the unused-return-value checker, on by default since Kotlin 2.5, over production code only. Tests discard
+    // results on purpose, such as runCatching's in their cleanup, so in the test source set it emits only
+    // false-positive warnings.
+    returnValueCheckerMode = ReturnValueCheckerMode.Check
+    returnValueCheckerModeForTests = ReturnValueCheckerMode.Disabled
   }
 
   tasks.withType<KotlinCompile>().configureEach {
@@ -338,11 +348,11 @@ fun Project.configureKotlin() {
       // Kotlin source set (main + test) rather than per-task.
       freeCompilerArgs.addAll("-Xcollection-literals")
 
-      // Run the unused-return-value checker over production code only. Kotest's
-      // assertion DSL (e.g. shouldBe) returns its receiver, and tests intentionally
-      // discard that result, so applying the checker to the test source set would
-      // emit only false-positive warnings.
-      if (isMainCompile) freeCompilerArgs.addAll("-Xreturn-value-checker=check")
+      // The published code runs on the kotlin-stdlib an app's dependency management sets, as old as 2.2 under the
+      // oldest Spring Boot the starter supports (spring-boot-oldest). At the compiler's own API version, Kotlin 2.5
+      // compiles suspend calls to stdlib classes 2.2 lacks, and the agent fails its first scrape there
+      // (oldestSpringBootTest). Kotlin warns that API version 2.2 is deprecated; raising it means raising that floor.
+      if (isMainCompile) apiVersion = KotlinVersion.KOTLIN_2_2
     }
   }
 }
