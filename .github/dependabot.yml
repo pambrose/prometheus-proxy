@@ -188,13 +188,14 @@ updates:
       # change.
       - dependency-name: "eclipse-temurin"
         update-types: ["version-update:semver-major"]
-      # The Maven image's JDK, held at 25 too. Dependabot reads the JDK in its tag as part of the version
-      # (3.10-eclipse-temurin-25-noble is 3.10.25), so a new JDK is a patch update to it, which no update-types rule
-      # holds: this one ignores a later JDK on Maven 3.10 and leaves the 25 tag's digest updates. A new Maven minor
-      # comes on the newest JDK (#671 offered 3.10.0-eclipse-temurin-26-noble), so move to its JDK 25 tag by hand and
-      # move this range with it.
+      # The Maven image's JDK, held at 25 too. Dependabot reads the JDK in its tag as part of the version, at whatever
+      # precision the tag has (3.10-eclipse-temurin-25-noble is 3.10.25, 3-eclipse-temurin-26-noble is 3.26), so no
+      # update-types rule, nor a range over one Maven line, holds it: #671 offered JDK 26 as 3.10.0-eclipse-temurin-26
+      # and then 3-eclipse-temurin-26. This one ignores every tag above the pinned one and leaves its digest updates,
+      # which bring Maven 3.10's patch releases and JDK 25's. A new Maven minor is a bump by hand, to its JDK 25 tag,
+      # with this version moved to match.
       - dependency-name: "maven"
-        versions: [">= 3.10.26, < 3.11"]
+        versions: [">= 3.10.26"]
 
   # The Spring Boot demo's roastery's Spring Boot (demos/spring-boot/app/pom.xml), whose dependency management sets the
   # versions of the agent's libraries the roastery runs: a new release reaches make consumer-check here first.
