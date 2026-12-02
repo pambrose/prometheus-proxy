@@ -76,6 +76,12 @@ All notable changes to this project are documented in this file.
   its title from it. Each pane's screen picker is filled as it opens, where each agent that connected added an option
   to every picker, work that grew with the square of the agents
 - `relay_url` in `bin/screenshots-lib.sh` takes only a connected launch's address from the agent list
+- The screens page no longer fills the browser's console with errors. A listed screen takes an optional `probe`, a path
+  appended to its `url` that the page checks it answers at, refused at startup as a `start` is unless it begins with
+  `/` or `?`; every demo's Prometheus screen sets `/-/healthy`, since Prometheus answers the check's `HEAD` of its pages
+  with a 405, the Ktor Demo's debug screen `/ping`, and the Ktor Demo's coffee shop answers a `HEAD` (Ktor's
+  `AutoHeadResponse`). The page also no longer posts its shown-or-hidden message to a frame of another origin, such as
+  Grafana's, which never received it, and which the browser logged as an error
 
 ### Internal
 

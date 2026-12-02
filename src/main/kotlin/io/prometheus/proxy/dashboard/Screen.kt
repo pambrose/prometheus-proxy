@@ -21,6 +21,11 @@ internal data class Screen(
   /** The path the screen opens on, appended to [url], or empty to open on the url itself. */
   val start: String,
   /**
+   * The path the page checks the screen answers at, appended to [url], or empty to check the url itself: for a tool
+   * that refuses a `HEAD` of its url, as Prometheus does of its pages, which the browser logs as an error each round.
+   */
+  val probe: String = "",
+  /**
    * For an agent's screen, shown through the proxy, the id its agent's name gives ([idOf]), which a link into the page
    * names it by, since its [id] holds the launch ID, new each time the agent starts; empty for a listed screen.
    */
@@ -30,7 +35,13 @@ internal data class Screen(
    * Where the screen opens: its [url] and its [start] with one slash between, which the page loads first and its Open
    * in a tab link starts at.
    */
-  val startUrl: String get() = if (start.startsWith("/")) url.trimEnd('/') + start else url + start
+  val startUrl: String get() = joined(start)
+
+  /** Where the page checks the screen answers: its [url] and its [probe] with one slash between, as [startUrl] is. */
+  val probeUrl: String get() = joined(probe)
+
+  // The url and [path], a path on it or a query, with one slash between.
+  private fun joined(path: String) = if (path.startsWith("/")) url.trimEnd('/') + path else url + path
 
   /** How the startup log names the screen: by its name, with where it opens, its url masked as every logged URL is. */
   val logged: String get() = "$name (${sanitizeUrl(startUrl)})"
@@ -43,6 +54,7 @@ internal data class Screen(
     val name: String,
     val url: String = "",
     val start: String = "",
+    val probe: String = "",
   )
 
   companion object {
@@ -88,8 +100,8 @@ internal data class Screen(
     /**
      * Parses each of [entries], in order, refusing a list the page couldn't use: a blank or overlong name, a name
      * giving no id, an id another screen has or the page keeps for itself, a url that isn't an absolute http or
-     * https URL or that carries a username or password, a start that doesn't begin with `/` or `?`, or more than
-     * [MAX_SCREENS] screens.
+     * https URL or that carries a username or password, a start or a probe that doesn't begin with `/` or `?`, or more
+     * than [MAX_SCREENS] screens.
      *
      * @throws IllegalArgumentException naming the screen and what is wrong with it
      */
@@ -116,10 +128,18 @@ internal data class Screen(
       require(id != PROXY_ID) { "${entry.described} has the id '$id', which the page keeps for its own tab" }
       require(id != ALL_ID) { "${entry.described} has the id '$id', which the page keeps for its grid" }
       requireWebUrl(entry)
-      require(entry.start.isEmpty() || entry.start[0] in "/?") {
-        "${entry.described} has a start that doesn't begin with / or ?: ${entry.start}"
-      }
-      return Screen(id = id, name = entry.name, url = entry.url, start = entry.start)
+      requirePathOnUrl(entry, "start", entry.start)
+      requirePathOnUrl(entry, "probe", entry.probe)
+      return Screen(id = id, name = entry.name, url = entry.url, start = entry.start, probe = entry.probe)
+    }
+
+    // A [path] appended to the screen's url, its [key]: empty, or a path or a query, so it stays on the url's host.
+    private fun requirePathOnUrl(
+      entry: Entry,
+      key: String,
+      path: String,
+    ) = require(path.isEmpty() || path[0] in "/?") {
+      "${entry.described} has a $key that doesn't begin with / or ?: $path"
     }
 
     // An absolute http or https URL with a host, and no user info, which the page's HTML would show to anyone who can

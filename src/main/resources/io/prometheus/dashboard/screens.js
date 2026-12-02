@@ -216,14 +216,16 @@
   // Tells a screen's page whether its pane is shown, and in All, whether its tile is near the grid's view, where
   // its frame loads: a page of this origin, the proxy's dashboard or an agent's on it, closes its socket while
   // hidden, freeing its session and, for an agent's, stopping the agent's updates, and opens it again when shown
-  // (dashboard.js). Posted to this page's own origin only, which a frame of another origin never receives; and
-  // again as each frame loads (watch), since a page that loads after its pane changed would miss it. Posted whether
-  // or not the page set the frame's src: a Back the back/forward cache doesn't serve loads this page afresh, and the
-  // browser puts back in each frame the page it last showed, from its history, a hidden pane's too, with no src, so
-  // that page must hear it's hidden as well; a frame still on its first blank page has no listener for the message.
+  // (dashboard.js). Posted to this page's own origin only, and only to a frame showing a page of it, whose document
+  // this page can read: a frame of another origin, such as Grafana's, would never receive it, and the browser logs
+  // each message it drops as an error. Posted again as each frame loads (watch), since a page that loads after its
+  // pane changed would miss it. Posted whether or not the page set the frame's src: a Back the back/forward cache
+  // doesn't serve loads this page afresh, and the browser puts back in each frame the page it last showed, from its
+  // history, a hidden pane's too, with no src, so that page must hear it's hidden as well; a frame still on its first
+  // blank page is of this origin, and has no listener for the message.
   function tellShown(id) {
     var frame = frameOf(id);
-    if (!frame.contentWindow) return;
+    if (!frame.contentWindow || !frame.contentDocument) return;
     var shown = panes[id].classList.contains('shown') && (layout !== 'all' || near[id] === true);
     frame.contentWindow.postMessage({ screensShown: shown }, location.origin);
   }

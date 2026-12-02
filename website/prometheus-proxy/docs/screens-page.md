@@ -17,13 +17,14 @@ List the screens in `proxy.dashboard.screens`. It's a list, so set it in a confi
 ```hocon
 proxy.dashboard.screens = [
   { name = "agent-east", url = "http://agent-east.corp.example.com:8095/dashboard" }
-  { name = "Prometheus", url = "http://prometheus.corp.example.com:9090", start = "/alerts" }
+  { name = "Prometheus", url = "http://prometheus.corp.example.com:9090", start = "/alerts", probe = "/-/healthy" }
   { name = "Grafana",    url = ${?GRAFANA_URL}, start = "/d/overview?kiosk" }
 ]
 ```
 
-Each screen has a `name`, which titles its tab, a `url`, its address, and an optional `start`, the path it opens on,
-appended to `url`.
+Each screen has a `name`, which titles its tab, a `url`, its address, an optional `start`, the path it opens on,
+appended to `url`, and an optional `probe`, the path the page checks it answers at, appended to `url` too
+([below](#tabs-and-layouts)).
 
 A proxy dashboard [link](web-dashboard.md#links) into a listed tool opens in that tool's tab, beside the proxy's
 dashboard in Split, rather than in a new browser tab. With Grafana listed as above, a Paths row's Grafana link opens
@@ -40,9 +41,12 @@ root needs no login: it only redirects, and the page asks for one.
 The proxy's dashboard always has the first tab, and each listed screen has a tab after it.
 
 A tab's dot is green while its screen answers and red while it doesn't. The page checks every 5 seconds while it's
-visible, with a `HEAD` of the screen's `url` (of `/session` for the proxy's tab). The proxy's dashboard and a direct
-agent dashboard answer it with a 204 before any login, since it says only that they're up. A pane whose screen isn't
-answering says so, then reloads by itself once it answers again.
+visible, with a `HEAD` of the screen's `url`, or of its `probe` when it has one (of `/session` for the proxy's tab).
+The proxy's dashboard and a direct agent dashboard answer it with a 204 before any login, since it says only that
+they're up. Any answer counts, but the browser logs one that isn't a success or a redirect as an error, each time: give
+a tool that refuses a `HEAD` of its `url` a `probe` it answers, such as Prometheus's `/-/healthy`, since Prometheus
+answers a `HEAD` of its pages with a 405. A pane whose screen isn't answering says so, then reloads by itself once it
+answers again.
 
 | Layout | Shows |
 |---|---|
@@ -116,7 +120,7 @@ The proxy refuses to start with:
 - two names with the same id, or a name whose id is `proxy` or `all`;
 - a `url` that isn't an absolute `http` or `https` URL, or that carries a username or password, which the page would
   show anyone who can read the dashboard;
-- a `start` that doesn't begin with `/` or `?`;
+- a `start` or a `probe` that doesn't begin with `/` or `?`;
 - more than 32 screens;
 - a `proxy.dashboard.path` of `/screens`, the page's path, while the page is served.
 
