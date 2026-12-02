@@ -176,6 +176,8 @@ proxy) and register the paths for which they will provide data. One proxy can wo
 > 📖 **Docs site:** [Quick Start guide](https://prometheus-proxy.com/getting-started/) walks through these steps with more detail.
 >
 > 🎬 **Rather watch it first?** The [demos](#-try-the-demos) start the proxy, agents, and Prometheus, with Grafana in four of them, with one command.
+>
+> 🤖 **Using a coding agent?** Install the project's skill, so it embeds the agent and writes configs that work: see [Building with a Coding Agent](#building-with-a-coding-agent).
 
 **Requirements:** Java 17 or newer
 
