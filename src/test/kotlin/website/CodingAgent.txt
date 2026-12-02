@@ -1,0 +1,37 @@
+; The block the Using a Coding Agent page gives for an app's AGENTS.md or CLAUDE.md. A coding agent reads it in the
+; app's repository, so LlmsTxtTest checks that it nests under a heading, holds no fence, links to the docs site
+; absolutely, and names no version, and the website's specs check the config keys and metric names it names.
+; --8<-- [start:agents-md]
+## Prometheus Proxy
+
+Prometheus scrapes this app's metrics through Prometheus Proxy: Prometheus scrapes
+a proxy outside the firewall, which passes each scrape to an agent inside it, over
+a gRPC connection the agent opened to the proxy.
+
+- **Read the docs first.** Before writing code or config for Prometheus Proxy, use
+  the prometheus-proxy skill if it's installed, or else read
+  https://prometheus-proxy.com/llms.txt, then the pages it links to for the task.
+  Write for the release this app's build names. The docs describe the latest
+  release, and when the build names an older one, the upgrading pages say what each
+  release changed: for a standalone proxy and agent,
+  https://prometheus-proxy.com/upgrading/index.md, and for an embedded agent,
+  https://prometheus-proxy.com/embedded-upgrading/index.md.
+- **Use only settings that exist.** A config key the agent or the proxy doesn't
+  know has no effect. Take keys from the docs' configuration pages, and in an
+  embedded agent prefer the builder's typed methods to `setting(key, value)`. After
+  changing a config, check the startup log for this WARN, which names the key, and
+  the nearest setting when one is near: `isn't a setting, so it has no effect`.
+  Spring Boot ignores a `prometheus-proxy.agent` property it doesn't know, so check
+  those against https://prometheus-proxy.com/spring-boot-starter/#properties.
+- **Prometheus scrapes the proxy, not the app.** Its target is the proxy's scrape
+  port, 8080 by default, and its `metrics_path` is the path the agent registered,
+  with one leading slash.
+- **Secrets come from the environment,** never a committed file. An embedded
+  agent's `fromEnvironment()` reads `PROMETHEUS_PROXY`, `PROMETHEUS_AGENT_TOKEN`,
+  and `PROMETHEUS_PROXY_CERT`, and a standalone agent reads its token from
+  `AGENT_TOKEN`.
+- **Start and stop an embedded agent with the app.** `startIfConfigured()` returns
+  null when no proxy is set, so the app runs without it. Close the
+  `EmbeddedAgentInfo` it returns when the app stops. The Ktor plugin and the Spring
+  Boot starter do both.
+; --8<-- [end:agents-md]

@@ -18,11 +18,16 @@ package io.prometheus.misc
 
 import java.io.File
 
-// The docs site's pages, and the plugin's skill, which a user's coding assistant reads as a reader reads the pages, for
-// the specs that check the metric names, config keys, and defaults their prose gives; and the links to the pages.
+// The docs site's pages, and the plugin's skill and the Using a Coding Agent page's block for an app's AGENTS.md, which
+// a user's coding agent reads as a reader reads the pages, for the specs that check the metric names, config keys, and
+// defaults their prose gives; and the links to the pages.
 internal object WebsitePages {
   private const val DOCS_DIR = "website/prometheus-proxy/docs"
   const val SKILL_DIR = "plugins/prometheus-proxy/skills/prometheus-proxy"
+
+  // The snippet file of the block the Using a Coding Agent page gives for an app's AGENTS.md, and its section's name.
+  const val CODING_AGENT_BLOCK = "src/test/kotlin/website/CodingAgent.txt"
+  private const val CODING_AGENT_SECTION = "agents-md"
 
   // A link to a page of the docs site, by its path, perhaps to a section of it: https://prometheus-proxy.com/<path>/
   // or .../<path>/#<section>, the path empty for the home page. A link to a page's Markdown, .../<path>/index.md, gives
@@ -39,7 +44,7 @@ internal object WebsitePages {
   private val INLINE_CODE = Regex("""`([^`]+)`""")
 
   // Each page without its fenced code blocks, keyed by the page's path under the docs directory, then each of the
-  // skill's files, keyed by its path in the repository.
+  // skill's files and the coding agent block, keyed by its path in the repository.
   val prose: Map<String, String> by lazy {
     val root = File(DOCS_DIR)
     val pages =
@@ -48,10 +53,21 @@ internal object WebsitePages {
         .filter { it.isFile && it.extension == "md" }
         .sortedBy { it.path }
         .associate { page -> page.relativeTo(root).invariantSeparatorsPath to withoutCode(page) }
-    pages + skillFiles.associate { file -> file.invariantSeparatorsPath to withoutCode(file) }
+    pages + skillFiles.associate { file -> file.invariantSeparatorsPath to withoutCode(file) } +
+      (CODING_AGENT_BLOCK to codingAgentBlock)
   }
 
   private fun withoutCode(file: File) = file.readText().replace(FENCED_BLOCK, "")
+
+  // The block the Using a Coding Agent page gives for an app's AGENTS.md, as the page includes it: the lines of its
+  // snippet section, without the section's markers.
+  val codingAgentBlock: String by lazy {
+    val lines = File(CODING_AGENT_BLOCK).readLines()
+    val start = lines.indexOfFirst { "--8<-- [start:$CODING_AGENT_SECTION]" in it }
+    val end = lines.indexOfFirst { "--8<-- [end:$CODING_AGENT_SECTION]" in it }
+    require(start in 0..<end) { "No section $CODING_AGENT_SECTION in $CODING_AGENT_BLOCK" }
+    lines.subList(start + 1, end).joinToString("\n")
+  }
 
   // The skill's Markdown files: its SKILL.md and the references it reads as it needs them.
   val skillFiles: List<File> by lazy {

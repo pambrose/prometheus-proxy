@@ -1227,14 +1227,17 @@ target URLs, can come from a Secret (`existingSecret`) instead of the chart's Co
 [Running in Production guide](https://prometheus-proxy.com/production/) pulls the security, reliability,
 and tuning settings into a single operational checklist.
 
-### Building with an AI Coding Assistant
+### Building with a Coding Agent
 
-A [skill](plugins/prometheus-proxy/) gives a coding assistant what it needs to embed the agent, configure the proxy and
+A [skill](plugins/prometheus-proxy/) gives a coding agent what it needs to embed the agent, configure the proxy and
 agents, and write Prometheus's scrape config. To install it in Claude Code:
 
 ```text
 /plugin install prometheus-proxy --marketplace pambrose/prometheus-proxy
 ```
+
+[Using a Coding Agent](https://prometheus-proxy.com/coding-agents/) covers other coding agents, the docs as Markdown,
+and rules to paste into your app's `AGENTS.md`.
 
 ### Maven Central
 

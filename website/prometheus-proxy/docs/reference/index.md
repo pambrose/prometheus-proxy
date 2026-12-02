@@ -1,6 +1,7 @@
 # Reference
 
-For looking something up once you know the system: a setting, a term, or a type in the public API.
+For looking something up once you know the system: a setting, a term, or a type in the public API; and for handing
+the docs to a coding agent.
 
 <div class="pp-ways" markdown>
 
@@ -12,6 +13,11 @@ For looking something up once you know the system: a setting, a term, or a type 
 - [Glossary](../glossary.md)
 
     The terms the documentation, the logs, and the dashboards use, grouped by topic.
+
+- [Using a Coding Agent](../coding-agents.md)
+
+    What the project gives a coding agent that builds an app with it: a skill to install, the docs as Markdown, and
+    rules for the app's `AGENTS.md`.
 
 - [KDocs](../api.md)
 
