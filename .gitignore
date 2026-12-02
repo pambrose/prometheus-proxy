@@ -11,6 +11,9 @@ demos/*/docker/.env.new
 .kotlin/
 demos/spring-boot/app/target/
 
+# What `make llm-evals` kept: each pass's runs, which `make llm-evals-check` reads
+plugins/prometheus-proxy/evals/results/
+
 # TLA+ tools (downloaded by `make tla-checks`) and TLC's working files
 specs/tla/tla2tools.jar*
 specs/tla/states/

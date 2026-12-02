@@ -1,6 +1,6 @@
 .PHONY: default help stop clean clean-all stubs build tibuild refresh jars \
         tests medium-tests xxl-tests nh-tests ip-tests netty-tests tls-tests \
-        lincheck-tests tla-checks tla-checks-full check-rules helm-lint zizmor codescene \
+        lincheck-tests llm-evals llm-evals-check tla-checks tla-checks-full check-rules helm-lint zizmor codescene \
         container-tests scaling-tests all-tests ci ci-build js-check consumer-check spring-boot-demo-check ktor-demo-check \
         plain-kotlin-demo-check demos-up demos-up-local demos-down screenshots \
         _publish-consumer-check regen-certs \
@@ -64,6 +64,10 @@ RELEASE_VERSION_FILES := README.md llms.txt etc/compose/proxy.yml examples/cloud
 	plugins/prometheus-proxy/.claude-plugin/plugin.json plugins/prometheus-proxy/skills/prometheus-proxy/SKILL.md \
 	plugins/prometheus-proxy/skills/prometheus-proxy/references/embedding.md \
 	plugins/prometheus-proxy/skills/prometheus-proxy/references/standalone.md \
+	plugins/prometheus-proxy/evals/docker-tls/graders/criteria.md \
+	plugins/prometheus-proxy/evals/ktor-plugin/graders/criteria-build.md \
+	plugins/prometheus-proxy/evals/plain-java/graders/criteria-build.md \
+	plugins/prometheus-proxy/evals/spring-boot-starter/graders/criteria-build.md \
 	demos/basics/README.md demos/network/README.md demos/nginx/README.md demos/kubernetes/README.md \
 	demos/ktor/README.md demos/spring-boot/README.md demos/spring-boot/app/pom.xml demos/plain-kotlin/README.md \
 	website/prometheus-proxy/docs/basics-demo.md website/prometheus-proxy/docs/network-demo.md \
@@ -265,6 +269,17 @@ tls-tests:  ## Run TLS harness tests
 
 lincheck-tests:  ## Run the Lincheck concurrency tests (excluded from the default test run)
 	$(GRADLE) test -PkotestTags=Lincheck --tests "*LincheckTest"
+
+llm-evals:  ## Run the coding-agent evals of the prometheus-proxy skill, with and without it (runs Claude Code at a cost)
+	cd plugins/prometheus-proxy && claude plugin eval . --keep-temp --trust-plugin --threshold 0 \
+		--allow-tools Write Edit WebFetch WebSearch $(if $(PUBLISH),,--no-publish) $(if $(CASE),--case $(CASE)) \
+		$(if $(RUNS),--runs $(RUNS)) $(if $(MODEL),--model $(MODEL)) $(if $(JUDGE_MODEL),--judge-model $(JUDGE_MODEL)) \
+		$(if $(MAX_COST),--max-cost-usd $(MAX_COST)) $(if $(JOBS),-j $(JOBS)) $(if $(ABLATION),--ablation $(ABLATION))
+
+llm-evals-check:  ## Compile and check what the newest eval pass wrote (needs mvn and Docker)
+	./gradlew -q llmEvalsCheck --args="$(if $(RESULTS),--results $(RESULTS)) --helm-image $(HELM_IMAGE) \
+		--kubeconform-image $(KUBECONFORM_IMAGE) --kubernetes-version $(KUBERNETES_VERSION) \
+		--crd-schemas '$(CRD_SCHEMAS)' --prometheus-image $(PROMETHEUS_IMAGE)"
 
 # Checks the jar on every run, not only after a download: as a plain file target, the jar an earlier TLA_VERSION left
 # stayed in use after TLA_VERSION and TLA_SHA256 moved on, while CI downloaded the new one. A jar that doesn't match,
@@ -949,7 +964,8 @@ _check-changelogs: _require-version
 # previous release, PREVIOUS_RELEASE, where step 2 bumps it: an image tag or a Maven coordinate, a Maven <version> or
 # the Spring Boot demo's <prometheus-proxy.version>, a chart's version or appVersion, the plugin manifest's "version",
 # a git clone's --branch, the
-# backticked examples in docker.md, docs/RELEASE.md, and the skill, the tag in a raw.githubusercontent.com link, or a
+# backticked examples in docker.md, docs/RELEASE.md, and the skill, the evals' judges' "such as `4.8.0`" and "at version
+# 4.8.0", the tag in a raw.githubusercontent.com link, or a
 # GitHub release's page or download link, as the Quick Start's JAR tab has. Historical mentions, such as "Version 4.3.0
 # (released ...)", don't match. PREVIOUS_RELEASE is the release section below VERSION's in CHANGELOG.md unless it's
 # given; given as VERSION, it lists every line of these files this catches (ReleaseCheckTest).
@@ -960,7 +976,7 @@ _check-version-files: _require-version
 	[ -n "$$prev" ] || prev=$$(awk -v h='## [$(VERSION)]' 'f && /^## \[/ { sub(/^## \[/, ""); sub(/\].*/, ""); print; exit } index($$0, h) == 1 { f = 1 }' CHANGELOG.md); \
 	[ -n "$$prev" ] || { echo "ERROR: CHANGELOG.md has no release section below [$(VERSION)]" >&2; exit 1; }; \
 	p=$$(printf '%s' "$$prev" | sed 's/\./\\./g'); \
-	stale=$$(grep -nE "(prometheus-(proxy|agent)|$(MAVEN_ARTIFACTS_PATTERN)):$$p([^0-9.]|\$$)|version>$$p</|^(version: $$p|appVersion: \"$$p\")\$$|\"version\": \"$$p\"|e\.g\., \`$$p\`|\`$$p\` literal|--branch $$p( |\$$)|/prometheus-proxy/$$p/|/releases/(tag|download)/$$p([/)]|\$$)" \
+	stale=$$(grep -nE "(prometheus-(proxy|agent)|$(MAVEN_ARTIFACTS_PATTERN)):$$p([^0-9.]|\$$)|version>$$p</|^(version: $$p|appVersion: \"$$p\")\$$|\"version\": \"$$p\"|e\.g\., \`$$p\`|such as \`$$p\`|at version \`?$$p([^0-9.]|\$$)|\`$$p\` literal|--branch $$p( |\$$)|/prometheus-proxy/$$p/|/releases/(tag|download)/$$p([/)]|\$$)" \
 		$(RELEASE_VERSION_FILES) | sed 's/^/  /'); \
 	[ -z "$$stale" ] || { printf 'ERROR: still at the previous version, %s (step 2 of docs/RELEASE.md):\n%s\n' "$$prev" "$$stale" >&2; exit 1; }
 

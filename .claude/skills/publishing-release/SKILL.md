@@ -35,6 +35,7 @@ When bumping the version, update `version` in `gradle.properties` and every hard
 - `README.md`, `llms.txt`, `demos/{basics,network,nginx,kubernetes,ktor,spring-boot,plain-kotlin}/README.md`, and `website/prometheus-proxy/docs/{basics-demo,network-demo,nginx-demo,kubernetes-demo,ktor-demo,spring-boot-demo,plain-kotlin-demo,getting-started}.md` — the `git clone --branch` tag the demos and the Helm install check out
 - `demos/spring-boot/app/pom.xml` — `prometheus-proxy.version`, the release the Spring Boot demo builds against
 - `plugins/prometheus-proxy/.claude-plugin/plugin.json` — `version`; and `plugins/prometheus-proxy/skills/prometheus-proxy/{SKILL.md,references/embedding.md,references/standalone.md}` — coordinates and image tags, whose code blocks are copies of snippet sections (`AgentSkillTest`)
+- `plugins/prometheus-proxy/evals/{docker-tls/graders/criteria.md,ktor-plugin/graders/criteria-build.md,plain-java/graders/criteria-build.md,spring-boot-starter/graders/criteria-build.md}` — the release the evals' judges expect, which a rerun fails correct work without
 - this line, and step 2 of `docs/RELEASE.md`
 
 `RELEASE_VERSION_FILES` in the `Makefile` lists the same files for `make release-check`; keep it in step. Once both changelogs have the new version's section, `make _check-version-files` lists any of them that doesn't name it yet, and any line still at the previous release.

@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The Maven project that compiles the sources a coding agent wrote in an LLM eval run (src/test/kotlin/io/prometheus/evals,
+  docs/llm-evals.md) against the release's artifacts from Maven Central, as the app's own Maven build would resolve them.
+  ToolChecks copies only the run's src/main *.kt and *.java files into case.dir, and never its build files, so what a run
+  wrote is compiled and never run. Each case picks a profile: ktor, spring-boot, or plain.
+  For the ktor profile, ToolChecks' Compile copies this file with the markers below filled in, when the run's build file
+  names other io.ktor artifacts or applies the kotlinx serialization plugin (KtorExtras).
+  The ToolChecks' Compile passes the properties below: the release's version, the catalog's (gradle/libs.versions.toml),
+  and the directories. Modeled on etc/consumer-check/pom.xml, with the same pinned plugins.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.prometheus.llmevals</groupId>
+  <artifactId>llm-evals</artifactId>
+  <version>1</version>
+
+  <properties>
+    <!-- The sources to compile, and where Maven writes, under the repo's build/llm-evals. -->
+    <case.dir>unset</case.dir>
+    <repo.root>${project.basedir}/../..</repo.root>
+    <build.dir>${repo.root}/build/llm-evals/target</build.dir>
+    <!-- The release under test, and the catalog's versions, which the checks pass. -->
+    <prometheus-proxy.version>unset</prometheus-proxy.version>
+    <kotlin.version>unset</kotlin.version>
+    <ktor.version>unset</ktor.version>
+    <micrometer.version>unset</micrometer.version>
+    <prometheus.version>unset</prometheus.version>
+    <!-- The newest Spring Boot 4.1 on Maven Central when this was written. -->
+    <spring-boot.version>4.1.3</spring-boot.version>
+    <!-- The oldest Java the published artifact supports (jvm in gradle/libs.versions.toml). -->
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+
+  <profiles>
+    <profile>
+      <!-- A Ktor app with the Ktor plugin, in Kotlin, as the plugin's page shows. -->
+      <id>ktor</id>
+      <dependencies>
+        <dependency>
+          <groupId>com.pambrose</groupId>
+          <artifactId>prometheus-proxy-ktor</artifactId>
+          <version>${prometheus-proxy.version}</version>
+        </dependency>
+        <dependency>
+          <groupId>io.ktor</groupId>
+          <artifactId>ktor-server-netty-jvm</artifactId>
+          <version>${ktor.version}</version>
+        </dependency>
+        <dependency>
+          <groupId>io.ktor</groupId>
+          <artifactId>ktor-server-metrics-micrometer-jvm</artifactId>
+          <version>${ktor.version}</version>
+        </dependency>
+        <dependency>
+          <groupId>io.micrometer</groupId>
+          <artifactId>micrometer-registry-prometheus</artifactId>
+          <version>${micrometer.version}</version>
+        </dependency>
+        <!-- llm-evals:ktor-dependencies -->
+      </dependencies>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>default-compile</id>
+                <phase>none</phase>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.jetbrains.kotlin</groupId>
+            <artifactId>kotlin-maven-plugin</artifactId>
+            <version>${kotlin.version}</version>
+            <!-- llm-evals:kotlin-plugin-dependencies -->
+            <executions>
+              <execution>
+                <id>compile</id>
+                <phase>compile</phase>
+                <goals>
+                  <goal>compile</goal>
+                </goals>
+                <configuration>
+                  <sourceDirs>
+                    <sourceDir>${case.dir}</sourceDir>
+                  </sourceDirs>
+                  <jvmTarget>17</jvmTarget>
+                  <!-- llm-evals:kotlin-compiler-plugins -->
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <!-- A Spring Boot app with the starter, in Java, on Spring Boot's BOM. -->
+      <id>spring-boot</id>
+      <dependencyManagement>
+        <dependencies>
+          <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-dependencies</artifactId>
+            <version>${spring-boot.version}</version>
+            <type>pom</type>
+            <scope>import</scope>
+          </dependency>
+        </dependencies>
+      </dependencyManagement>
+      <dependencies>
+        <dependency>
+          <groupId>com.pambrose</groupId>
+          <artifactId>prometheus-proxy-spring-boot-starter</artifactId>
+          <version>${prometheus-proxy.version}</version>
+        </dependency>
+        <dependency>
+          <groupId>org.springframework.boot</groupId>
+          <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+          <groupId>org.springframework.boot</groupId>
+          <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+          <groupId>io.micrometer</groupId>
+          <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+      </dependencies>
+    </profile>
+    <profile>
+      <!-- A plain Java app with the agent and the Prometheus Java client, no framework. -->
+      <id>plain</id>
+      <dependencies>
+        <dependency>
+          <groupId>com.pambrose</groupId>
+          <artifactId>prometheus-proxy</artifactId>
+          <version>${prometheus-proxy.version}</version>
+        </dependency>
+        <dependency>
+          <groupId>io.prometheus</groupId>
+          <artifactId>prometheus-metrics-core</artifactId>
+          <version>${prometheus.version}</version>
+        </dependency>
+        <dependency>
+          <groupId>io.prometheus</groupId>
+          <artifactId>prometheus-metrics-instrumentation-jvm</artifactId>
+          <version>${prometheus.version}</version>
+        </dependency>
+      </dependencies>
+    </profile>
+  </profiles>
+
+  <build>
+    <defaultGoal>compile</defaultGoal>
+    <directory>${build.dir}</directory>
+    <sourceDirectory>${case.dir}</sourceDirectory>
+
+    <!-- Pinned, so what this build runs changes only with a diff here, whatever Maven the machine has. -->
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-resources-plugin</artifactId>
+          <version>3.5.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>3.16.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-dependency-plugin</artifactId>
+          <version>3.11.0</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>

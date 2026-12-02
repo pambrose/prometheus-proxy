@@ -51,8 +51,9 @@ and the certificates in `testing`. `unitTest` (and `test`) also takes what the s
 read: the top-level `Makefile`, `README.md`, `AGENTS.md`, changelogs, `llms.txt`, `gradle.properties`, and
 `settings.gradle.kts`; `config/config.conf`; the publishing-release skill
 (`.claude/skills/publishing-release/SKILL.md`); `.github`; `docs` (not the code reviews); the docs site's pages and
-`zensical.toml`; `demos` (not what a demo's build, its Python, or `demo.sh` writes); `charts`; `examples`, `etc`,
-`grafana`, `bin`, `logback`, and `src/shadow/resources`; and the text of the sources, main and test, both subprojects'
+`zensical.toml`; `demos` (not what a demo's build, its Python, or `demo.sh` writes); `plugins` (not the evals'
+results, which `make llm-evals` writes); `charts`; `examples`, `etc`, `grafana`, `bin`, `logback`, and
+`src/shadow/resources`; and the text of the sources, main and test, both subprojects'
 included, and of the docs site's snippet files beside the test sources. An edit to any of them reruns `unitTest`, but
 not the harness specs. A spec that reads a file outside those needs it added there; `ReleaseCheckTest` fails on a file
 `make release-check` reads that isn't.
@@ -68,6 +69,10 @@ make ip-tests         # In-process integration tests only
 make netty-tests      # Netty integration tests only
 make tls-tests        # TLS integration tests only
 make lincheck-tests   # Lincheck concurrency tests only (left out of every other target but all-tests)
+make llm-evals        # The skill's coding-agent evals, with and without it (runs Claude Code at a cost; not run by CI
+                      #   or `make all-tests`)
+make llm-evals-check  # Compile and check what the newest eval pass wrote (needs mvn and Docker; not run by CI
+                      #   or `make all-tests`)
 make js-check         # Check the syntax of the dashboards' scripts with node (CI's build job runs it too)
 make tla-checks       # Model-check the TLA+ specs in specs/tla with their quick configs, as CI does
 make tla-checks-full  # The quick TLA+ checks plus the slower reconnect config
@@ -1421,6 +1426,10 @@ These support helpers also live here (not test classes themselves):
   CA's with both certificates; `agent-without-cert` shows the `CERTIFICATE_REQUIRED` line wherever the log has it;
   `watch_replacement` times the scrapes' gap by the clock; `up` refuses a port the running cluster doesn't publish
   before it builds; and `install_target` applies targets-sync's Deployment only after its script's ConfigMap
+- **LlmEvalCasesTest** — the cases `make llm-evals` runs, under `plugins/prometheus-proxy/evals/`, are the ones
+  `make llm-evals-check` knows (`CASE_CHECKS`), no more and no fewer; each has a `prompt.md`, an `llm` grader, and the
+  `tool_used: Skill` indicator; and no prompt names the docs site, `llms.txt`, an artifact's coordinate, the skill, or
+  a config key, which would tell the run without the skill what the skill would have
 - **LlmsTxtTest** — every link `llms.txt` makes to the docs site, a page or its Markdown (`<page>/index.md`), reaches a
   page the site has, and the section it names; `llms.txt` holds no snippet marker, since the site's `llms.txt`, which
   `make build-site` writes from it with `scripts/llms_export.py`, would carry one unresolved; `make build-site` runs
@@ -1882,6 +1891,45 @@ in this document.
   resources' `website/application.conf`: the module runs without the agent where `PROMETHEUS_PROXY` isn't set, and its
   health route says so; the file starts the agent with the environment's proxy and the file's name, and leaves it off
   without one, and builds settings that serve the registry at its path.
+
+### LLM Eval Check (`evals/`)
+
+Not tests of the product: the code that checks what a coding agent wrote in `make llm-evals`, which runs `claude plugin
+eval` on the prometheus-proxy skill's cases, with the skill and without it, and keeps each run's directory
+(`--keep-temp`). `make llm-evals` spends money on Claude Code and `make llm-evals-check` needs Docker and `mvn`, so CI
+and `make all-tests` run neither; their specs here run with every other, but for the two that run the real tools,
+`docker compose` and `mvn`, which resolve Ktor, Netty, and the Kotlin compiler from Maven Central and so run only with
+`RUN_LLM_EVAL_TOOL_TESTS=true` (`RUN_LLM_EVAL_TOOL_TESTS=true ./gradlew unitTest --tests
+'io.prometheus.evals.ToolChecksTest' --rerun`), as the container specs do with `RUN_CONTAINER_TESTS`. `make
+llm-evals-check` (it passes the Makefile's images to `./gradlew llmEvalsCheck`) runs **LlmEvalsCheck.kt**'s `main` on
+the newest pass under `plugins/prometheus-proxy/evals/results/` (`RESULTS=<dir>` names another): it copies each run's
+files to `build/llm-evals/<pass>/<case>/<arm>-<run>/`, checks their settings, runs the case's tool checks, and prints a
+table, below which each failure's reason is listed, to `build/llm-evals/<pass>/summary.md` too. It reads the skill's
+release from `plugin.json`, its files and its charts' templates from that release's git tag, which must be in the
+checkout (`git fetch --tags`), and the Spring Boot starter's from the release's jar, which `mvn dependency:get` fetches.
+The checks' Maven build is `etc/llm-evals/pom.xml`.
+
+Support: **EvalRuns.kt** (`aggregate-result.json`'s runs and their kept directories), **Release.kt** (what a release
+declares: its schema, variables, starter properties, chart values, and the values its charts pass through `toYaml`),
+**SettingsCheck.kt** (the settings a run's files give that the release doesn't have), **YamlDocuments.kt** (the one YAML
+parser the checks use: anchors, merge keys, and several documents), and **ToolChecks.kt** (each case's compile, Compose,
+Helm, and `promtool` checks).
+
+- **EvalRunsTest** — `evalRuns` reads each case's runs in each arm, with the run's directory two levels above its trace,
+  none for a run that kept nothing, and passes a run only when it has grader results, every grader it scores passed, and
+  the cost ceiling skipped none of its paid graders, whatever the run's own `passed` says; `gatherFiles` opens the
+  harness's read-only run and its mode-000 `sealed` directory, copies what the coding agent wrote, and skips a symlink
+  rather than follow it out of the run.
+- **SettingsCheckTest** — a HOCON key, a `setting()` key, a Spring Boot property in any relaxed form, the Ktor plugin's
+  section, a container's variable, and a chart's values key are each unknown only when the release lacks them; a file
+  that doesn't parse is a finding, and a mandatory substitution doesn't stop the rest of a config from being checked;
+  YAML with anchors, merge keys, profile documents, or only comments parses, a value a chart passes through `toYaml`
+  takes any key, and an `include` in a HOCON config reads and fetches nothing.
+- **ToolChecksTest** — the commands each check runs, read-only on the run's files, in the Makefile's images; a check
+  whose file is missing, a command that fails or outlasts its limit, and the catalog's versions; with
+  `RUN_LLM_EVAL_TOOL_TESTS=true`, a compose file and a Ktor app through the real `docker compose` and `mvn`.
+- **LlmEvalsCheckTest** — a run passes only when the suite did and its files, settings, and checks do; the summary's row
+  for each run with the suite's score, each case's passes in each arm, and each failure's reason below the table.
 
 ## Testing Patterns
 

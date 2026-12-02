@@ -77,6 +77,9 @@ is, unreleased pages included.
      the release its skill describes, and the coordinates and image tags in `skills/prometheus-proxy/SKILL.md` and its
      `references/embedding.md` and `references/standalone.md`. Their code blocks are snippet sections, so bump the
      snippet files first and copy each block from its section, which `AgentSkillTest` checks.
+   - The judges of the plugin's evals that name the release, whose reruns fail correct work otherwise:
+     `plugins/prometheus-proxy/evals/docker-tls/graders/criteria.md`, and the `graders/criteria-build.md` under
+     `ktor-plugin`, `plain-java`, and `spring-boot-starter` there.
    - This step, and the matching line in `.claude/skills/publishing-release/SKILL.md`.
 
    `RELEASE_VERSION_FILES` in the `Makefile` lists these files for `make release-check`; keep it in step with this
