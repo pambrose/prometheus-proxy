@@ -58,6 +58,12 @@ All notable changes to this project are documented in this file.
   it, so signing in again from there opened the dashboard alone, while the root, and a link into the screens page,
   led to the page that holds it. `DashboardServer.safeNext` falls back to the site's `home` unless the dashboard is
   mounted at the root, where the root is the dashboard; the agent's dashboard, which has no home, is unchanged.
+- A relayed agent dashboard's Scrape now runs up to four scrapes at once for each agent. The proxy counted every relayed
+  agent's against one limit of four, so one agent's slow scrapes refused Scrape now on every other agent's page. The
+  proxy's own button keeps its four, apart from them.
+- A relayed agent dashboard showing part of the agent's state says why: larger than the proxy keeps of one agent's, as
+  before, the proxy's room for every agent's state (`proxy.dashboard.agentScreensMaxMBytes`) full, or the agent sending
+  its whole state again. A re-send said the state was larger than the proxy keeps, though it fit once it ended.
 
 ### Internal
 

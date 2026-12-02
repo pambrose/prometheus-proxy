@@ -24,13 +24,13 @@ import kotlin.time.Instant
  * what the copy holds, its header, settings, activity feed, and rows, as [RelayFootprint] estimates the memory they
  * take, at most [maxBytes], and at most what the proxy's total for every copy leaves it ([RelayAllowance]). A row past
  * any of them is dropped, as are the feed's oldest entries, checked whenever the feed changes, and the copy then says
- * it's [truncated], rather than the stream ended, which would have the agent send its whole state again, and again.
- * The feed gets what the held rows leave, since a held row is kept, and holds its newest entries: the agent's changes
- * index its feed from the newest, so the copy holds the start of it, counts the whole of it ([RelayLimits.FEED]
- * entries at most, each naming at most [RelayLimits.ENTRY_PATHS] paths), and still applies a change that keeps entries
- * it doesn't hold. A header that grows past what's left lets go of the feed's oldest entries, then of the last rows.
- * The header and the settings, a message's worth each at most, are always held. Each string is at most
- * [RelayLimits.TEXT] characters, whatever the proxy's settings ([RelayFieldLimits]).
+ * it's [truncated], and why ([partial]), rather than the stream ended, which would have the agent send its whole state
+ * again, and again. The feed gets what the held rows leave, since a held row is kept, and holds its newest entries: the
+ * agent's changes index its feed from the newest, so the copy holds the start of it, counts the whole of it
+ * ([RelayLimits.FEED] entries at most, each naming at most [RelayLimits.ENTRY_PATHS] paths), and still applies a change
+ * that keeps entries it doesn't hold. A header that grows past what's left lets go of the feed's oldest entries, then
+ * of the last rows. The header and the settings, a message's worth each at most, are always held. Each string is at
+ * most [RelayLimits.TEXT] characters, whatever the proxy's settings ([RelayFieldLimits]).
  *
  * A full state is built beside the one the copy shows, so a page never blanks while the agent sends it again, and the
  * two share the copy's one budget: the new one takes only what the shown one leaves, of [maxBytes] and of the proxy's
@@ -88,12 +88,16 @@ internal class RelayCopy(
     // The feed as the snapshot shows it, decoded once for each feed held rather than on every change.
     var shownActivity: List<AgentActivityEntry>? = null
 
-    // Whether a row was dropped: the state is shown in part until the next full state, as a dropped row is sent again
-    // only when it changes.
-    private var rowsDropped = false
+    // Why a row was dropped, if one was: the state is shown in part until the next full state, as a dropped row is sent
+    // again only when it changes.
+    private var rowsCut: Partial? = null
 
-    // Whether the state is shown in part: a row dropped, or the oldest of the feed's entries.
-    val truncated: Boolean get() = rowsDropped || activity.size < sentFeed
+    // Why the feed's oldest entries aren't held, if any aren't.
+    private var feedCut: Partial? = null
+
+    // Why the state is shown in part, if it is: a row dropped, or the oldest of the feed's entries, the copy's own
+    // limits named before the proxy's total when both dropped some.
+    val partial: Partial? get() = worse(rowsCut, feedCut)
 
     fun takeHeader(value: RelayHeader) {
       header = value
@@ -109,7 +113,8 @@ internal class RelayCopy(
       sizes: LongArray = sizesOf(entries),
     ) {
       val rest = bytes - feedBytes
-      val room = roomFor(this, rest + sizes.sum()) - rest
+      val wanted = rest + sizes.sum()
+      val room = roomFor(this, wanted) - rest
       var used = 0L
       var kept = 0
       while (kept < sizes.size && used + sizes[kept] <= room) {
@@ -121,6 +126,13 @@ internal class RelayCopy(
       feedBytes = used
       sentFeed = sent
       shownActivity = null
+      // A feed held whole but still short of the agent's was cut before, for the reason it was cut then.
+      feedCut =
+        when {
+          kept < sizes.size -> causeOf(this, wanted)
+          activity.size < sent -> feedCut ?: Partial.TOO_LARGE
+          else -> null
+        }
     }
 
     // Holds [head], a change's new lines, over the held feed from [tailFrom], or over none when it's negative, as the
@@ -143,12 +155,13 @@ internal class RelayCopy(
       val size = RelayFootprint.row(view)
       val replaced = held?.let(RelayFootprint::row) ?: 0L
       val counted = held != null || paths.size < maxPaths
-      if (counted && fits(this, bytes - replaced + size)) {
+      val wanted = bytes - replaced + size
+      if (counted && fits(this, wanted)) {
         paths[view.path] = view
         pathBytes += size - replaced
       } else {
         remove(view.path)
-        rowsDropped = true
+        dropRow(if (counted) causeOf(this, wanted) else Partial.TOO_LARGE)
       }
     }
 
@@ -161,11 +174,37 @@ internal class RelayCopy(
     private fun fit() {
       holdFeed(activity, sentFeed, activitySizes)
       val limit = room(this)
+      val cause = causeOf(this, bytes)
       while (bytes > limit && paths.isNotEmpty()) {
         remove(paths.lastKey())
-        rowsDropped = true
+        dropRow(cause)
       }
     }
+
+    private fun dropRow(cause: Partial) {
+      rowsCut = worse(rowsCut, cause)
+    }
+  }
+
+  /** Why a copy shows only part of its agent's state ([partial]); of two, the later one is said. */
+  enum class Partial {
+    /**
+     * Rows, or the feed's oldest entries, were dropped for the proxy's total for every agent's copy,
+     * `proxy.dashboard.agentScreensMaxMBytes`, though the copy's own budget had room for them.
+     */
+    TOTAL_FULL,
+
+    /**
+     * Rows, or the feed's oldest entries, were dropped past what the proxy keeps of one agent's state: the copy's
+     * budget, [RelayLimits.MAX_COPY_BYTES], or `proxy.internal.maxPathsPerAgent`.
+     */
+    TOO_LARGE,
+
+    /**
+     * The copy shows a full state the agent is sending again, as it comes, having let go of the state it showed for its
+     * room: it may be whole once the agent ends it.
+     */
+    RESENDING,
   }
 
   // A full state that hasn't ended, and the state the copy shows, but for while it shows the one being built.
@@ -196,12 +235,16 @@ internal class RelayCopy(
     private set
 
   /**
-   * Whether the copy shows only part of the agent's state: a row was dropped, past [maxPaths] or the room its budget
-   * and the proxy's total leave, or the oldest of the feed's entries, or it shows a full state still being sent, which
-   * took the room of the state it showed.
+   * Why the copy shows only part of the agent's state, or null when it shows the whole of it: a row was dropped, past
+   * [maxPaths] or the room its budget leaves ([Partial.TOO_LARGE]) or the proxy's total does ([Partial.TOTAL_FULL]), or
+   * the oldest of the feed's entries, or it shows a full state still being sent, which took the room of the state it
+   * showed ([Partial.RESENDING]).
    */
-  var truncated: Boolean = false
+  var partial: Partial? = null
     private set
+
+  /** Whether the copy shows only part of the agent's state, for the reason [partial] gives. */
+  val truncated: Boolean get() = partial != null
 
   /**
    * What the copy holds, the state it shows and one being built beside it, as [RelayFootprint] estimates it: at most
@@ -272,6 +315,13 @@ internal class RelayCopy(
   private fun room(state: State): Long = minOf(maxBytes, totalRoom) - otherBytes(state)
 
   private fun otherBytes(state: State): Long = (if (state === building) current else building)?.bytes ?: 0L
+
+  // Why [state] can't hold [wanted]: the copy's own budget, when that alone can't hold it, and otherwise the proxy's
+  // total.
+  private fun causeOf(
+    state: State,
+    wanted: Long,
+  ): Partial = if (wanted + otherBytes(state) > maxBytes) Partial.TOO_LARGE else Partial.TOTAL_FULL
 
   // Lets go of the state the copy shows for [state], a full state being built that needs its room, and shows [state] in
   // its place, in part, until its end, so the shown state's rows go now, not after the new state is held whole.
@@ -377,10 +427,21 @@ internal class RelayCopy(
     val activity = state.shownActivity ?: RelayDecoder.activityOf(state.activity, cut.withSkew(0L))
     state.shownActivity = activity
     snapshot = RelayDecoder.snapshotOf(state.header, state.paths.values, state.settings, activity, state.changeCount)
-    truncated = showsBuilding || state.truncated
+    partial = if (showsBuilding) Partial.RESENDING else state.partial
     stateAt = clock.now()
   }
 }
+
+// The later of [a] and [b], either of which may be none.
+private fun worse(
+  a: RelayCopy.Partial?,
+  b: RelayCopy.Partial?,
+): RelayCopy.Partial? =
+  when {
+    a == null -> b
+    b == null -> a
+    else -> maxOf(a, b)
+  }
 
 // Each of [entries]' size, as [RelayFootprint] estimates it.
 private fun sizesOf(entries: List<RelayActivityEntry>): LongArray =

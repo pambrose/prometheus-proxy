@@ -3,36 +3,39 @@ package io.prometheus.common.dashboard
 import io.ktor.http.HttpStatusCode
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.dashboard.ScrapeNowResult.Refused
-import kotlinx.coroutines.sync.Semaphore
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
  * The limits a dashboard's scrape-now runs within, the proxy's (`ScrapeNow`) and the agent's (`AgentScrapeNow`) alike,
- * so clicks can't crowd out the scrapes Prometheus makes: at most [MAX_CONCURRENT] at once, and each path at most once
- * every [COOLDOWN].
+ * so clicks can't crowd out the scrapes Prometheus makes: at most [MAX_CONCURRENT] at once in each group, and each path
+ * at most once every [COOLDOWN]. The proxy's and the agent's own buttons are one group each; the proxy's relayed agent
+ * pages (`RelayPages`) count each agent's on their own, so one agent's never refuse another's.
  *
  * @param timeSource where the cooldowns' time comes from; injectable so tests move time instead of sleeping
  */
 internal class ScrapeNowLimits(
   timeSource: TimeSource = TimeSource.Monotonic,
 ) {
-  private val permits = Semaphore(MAX_CONCURRENT)
+  // How many scrapes each group has running: a group is kept only while it has one, so a group that's done, a relayed
+  // agent's that has gone among them, leaves nothing behind.
+  private val running = HashMap<String, Int>()
 
   // Which paths may be scraped from the dashboard now: each at most once every COOLDOWN. It remembers the
   // MAX_REMEMBERED_PATHS paths asked about most recently; one asked about less recently is long past its cooldown.
   private val cooldowns = KeyedThrottle<String>(COOLDOWN, MAX_REMEMBERED_PATHS, timeSource)
 
   /**
-   * Runs [scrape] of the path keyed [key], shown as [shown], unless [MAX_CONCURRENT] scrapes are running or the path
-   * was scraped less than [COOLDOWN] ago, which it is refused for instead.
+   * Runs [scrape] of the path keyed [key], shown as [shown], unless [MAX_CONCURRENT] scrapes of its [group] are running
+   * or the path was scraped less than [COOLDOWN] ago, which it is refused for instead.
    */
   suspend fun within(
     key: String,
     shown: String,
+    group: String = "",
     scrape: suspend () -> ScrapeNowResult,
   ): ScrapeNowResult {
-    if (!permits.tryAcquire())
+    if (!claim(group))
       return Refused(HttpStatusCode.TooManyRequests, "$MAX_CONCURRENT dashboard scrapes are running")
     return try {
       if (cooldowns.tryAcquire(key))
@@ -40,7 +43,24 @@ internal class ScrapeNowLimits(
       else
         Refused(HttpStatusCode.TooManyRequests, "/$shown was scraped from the dashboard less than $COOLDOWN ago")
     } finally {
-      permits.release()
+      release(group)
+    }
+  }
+
+  /** How many groups have a scrape running. */
+  val runningGroups: Int get() = synchronized(running) { running.size }
+
+  // Takes one of [group]'s places, if it has one free.
+  private fun claim(group: String): Boolean =
+    synchronized(running) {
+      val count = running[group] ?: 0
+      (count < MAX_CONCURRENT).also { if (it) running[group] = count + 1 }
+    }
+
+  private fun release(group: String) {
+    synchronized(running) {
+      val count = running.getValue(group) - 1
+      if (count == 0) running.remove(group) else running[group] = count
     }
   }
 

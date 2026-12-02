@@ -8,6 +8,7 @@ import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.longs.shouldBeLessThanOrEqual
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
@@ -64,7 +65,7 @@ class RelayCopyResendTest : StringSpec() {
       repeat(3) { copy.feedWithin(fullState(rows, name = "agent-$it").dropLast(1), maxBytes) }
 
       // The copy let go of the state it showed for the room, and shows the newest in part, its every row held.
-      copy.truncated.shouldBeTrue()
+      copy.partial shouldBe RelayCopy.Partial.RESENDING
       copy.snapshot.shouldNotBeNull().apply {
         this shouldNotBeSameInstanceAs first
         agentName shouldBe "agent-2"
@@ -90,7 +91,7 @@ class RelayCopyResendTest : StringSpec() {
 
       // The next row needs the shown state's room: the copy shows the new state, in part, rather than drop the row.
       copy.feedWithin(again.subList(4, 5), maxBytes)
-      copy.truncated.shouldBeTrue()
+      copy.partial shouldBe RelayCopy.Partial.RESENDING
       copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly rows.take(4).map { it.path }
       copy.bytes shouldBe baseBytes + rowBytes * 4
 
@@ -99,6 +100,7 @@ class RelayCopyResendTest : StringSpec() {
 
       copy.feedWithin(again.drop(5), maxBytes)
       copy.truncated.shouldBeFalse()
+      copy.partial.shouldBeNull()
       copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly rows.map { it.path }
       copy.bytes shouldBe baseBytes + rowBytes * 6
     }
@@ -162,7 +164,7 @@ class RelayCopyResendTest : StringSpec() {
       val allowance = mockk<RelayAllowance>(relaxed = true) { every { room() } returns baseBytes + rowBytes * 3 }
       val copy = RelayCopy(relayCut(1_000), 100, maxBytes = baseBytes + rowBytes * 4)
       copy.feedWithin(fullState(rows), baseBytes + rowBytes * 3, allowance)
-      copy.truncated.shouldBeTrue()
+      copy.partial shouldBe RelayCopy.Partial.TOTAL_FULL
       copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly rows.take(3).map { it.path }
       // Each row past the third asked for the room of a fourth, which the copy's budget holds, and never more.
       verify(exactly = 3) { allowance.makeRoom(baseBytes + rowBytes * 4) }
@@ -172,7 +174,7 @@ class RelayCopyResendTest : StringSpec() {
       val ample = mockk<RelayAllowance>(relaxed = true) { every { room() } returns Long.MAX_VALUE }
       val small = RelayCopy(relayCut(1_000), 100, maxBytes = baseBytes + rowBytes * 3)
       small.feedWithin(fullState(rows), baseBytes + rowBytes * 3, ample)
-      small.truncated.shouldBeTrue()
+      small.partial shouldBe RelayCopy.Partial.TOO_LARGE
       verify(exactly = 0) { ample.makeRoom(any()) }
     }
 
@@ -191,7 +193,7 @@ class RelayCopyResendTest : StringSpec() {
 
       // The third row: the total let go of nothing, so the new state takes the shown one's room, and every row fits.
       copy.feedWithin(again.drop(3).dropLast(1), total, allowance)
-      copy.truncated.shouldBeTrue()
+      copy.partial shouldBe RelayCopy.Partial.RESENDING
       copy.snapshot.shouldNotBeNull().apply {
         agentName shouldBe "agent-2"
         paths.size shouldBe 6

@@ -83,7 +83,8 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       r.heldBytes shouldBeLessThanOrEqual total
       (1..3).forEach { r.page("L$it", rows = 20) }
       r.page("L4").shouldNotBeNull().apply {
-        truncated.shouldBeTrue()
+        // The total, not the copy's own budget, is why.
+        partial shouldBe RelayCopy.Partial.TOTAL_FULL
         released.shouldBeFalse()
         snapshot.shouldNotBeNull().paths.size.apply {
           this shouldBeGreaterThan 0
@@ -133,7 +134,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       // None left to spare: a fifth connected agent's copy is held in part, and the four shown are kept whole.
       pages.connect("aI", "LI")
       ["LE", "LF", "LG", "LH"].forAll { r.page(it, rows = 20) }
-      r.page("LI").shouldNotBeNull().truncated.shouldBeTrue()
+      r.page("LI").shouldNotBeNull().partial shouldBe RelayCopy.Partial.TOTAL_FULL
       r.heldBytes shouldBeLessThanOrEqual copyBytes * 4 + copyBytes / 2
 
       // A launch let go of says so only while disconnected: its agent's return shows its state again.
