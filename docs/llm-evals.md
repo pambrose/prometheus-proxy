@@ -75,7 +75,9 @@ The graders read what a coding agent wrote, and a model's reading misses what a 
   Boot properties, and the charts' values keys. A key the release doesn't have fails the run, and so does a settings
   file that doesn't parse.
 - It runs `docker compose config` on the Compose file, Helm's lint and template with `kubeconform` on the chart values,
-  and `promtool check config` on the Prometheus config, with the images the `Makefile` pins.
+  and `promtool check config` on the Prometheus config, with the images the `Makefile` pins. Compose and promtool run
+  in containers with no network that see only the run's files, so a file the run names outside them, a URL, or a host
+  variable reaches nothing; compose gets a placeholder for each variable the file requires.
 - It writes `build/llm-evals/<timestamp>/summary.md`: a row for each run, each case's passes in each arm, and the reason
   below each failure.
 

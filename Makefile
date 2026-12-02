@@ -142,6 +142,10 @@ TLC = cd $(TLA_DIR) && java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -worke
 # ContainerTestSupport.PROMETHEUS_IMAGE, the Prometheus the container suite scrapes through (CiHygieneTest checks).
 PROMETHEUS_IMAGE := prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
 
+# The Docker CLI image, with its compose plugin, in which `make llm-evals-check` runs `docker compose config` on a
+# compose file a coding agent wrote, with no network and only the run's files mounted.
+COMPOSE_IMAGE := docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25
+
 # Helm chart checks (charts/): lint each chart with every values file in its ci/ directory, then validate the rendered
 # manifests against the Kubernetes schemas and, for the ServiceMonitor, the Prometheus Operator CRD's.
 HELM_IMAGE := alpine/helm:3.22.0@sha256:70ed3f7b02ab2eee12aa520ad6870305db8a82516b07aff62f5656c657a26e2a
@@ -279,7 +283,7 @@ llm-evals:  ## Run the coding-agent evals of the prometheus-proxy skill, with an
 llm-evals-check:  ## Compile and check what the newest eval pass wrote (needs mvn and Docker)
 	./gradlew -q llmEvalsCheck --args="$(if $(RESULTS),--results $(RESULTS)) --helm-image $(HELM_IMAGE) \
 		--kubeconform-image $(KUBECONFORM_IMAGE) --kubernetes-version $(KUBERNETES_VERSION) \
-		--crd-schemas '$(CRD_SCHEMAS)' --prometheus-image $(PROMETHEUS_IMAGE)"
+		--crd-schemas '$(CRD_SCHEMAS)' --prometheus-image $(PROMETHEUS_IMAGE) --compose-image $(COMPOSE_IMAGE)"
 
 # Checks the jar on every run, not only after a download: as a plain file target, the jar an earlier TLA_VERSION left
 # stayed in use after TLA_VERSION and TLA_SHA256 moved on, while CI downloaded the new one. A jar that doesn't match,

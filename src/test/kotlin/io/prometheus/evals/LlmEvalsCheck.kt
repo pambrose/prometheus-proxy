@@ -237,6 +237,7 @@ fun main(args: Array<String>) {
       kubernetesVersion = option("kubernetes-version"),
       crdSchemas = option("crd-schemas"),
       prometheusImage = option("prometheus-image"),
+      composeImage = option("compose-image"),
     )
   val out = File(repoRoot, "build/llm-evals/${results.name}").apply { mkdirs() }
   val work = File(out, "work").apply { deleteRecursively() }

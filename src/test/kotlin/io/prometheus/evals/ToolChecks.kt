@@ -33,7 +33,9 @@ import kotlin.time.toJavaDuration
 
 // The checks that run a tool on the files a coding agent wrote. What a run wrote is never run: the compile reads only
 // the sources copied from src/main, `docker compose config` only parses, Helm only lints and templates, and promtool
-// only reads the file.
+// only reads the file. Compose and promtool run in containers with no network that see only the run's files, mounted
+// read-only, so a file the run names outside them, or a URL, reaches nothing of the host's, and compose sees none of
+// the host's variables.
 sealed interface Check {
   data class Compile(
     val profile: String,
@@ -74,7 +76,7 @@ val CASE_CHECKS: Map<String, List<Check>> =
 
 // What the checks need from the checkout and the Makefile: [versions] are gradle/libs.versions.toml's kotlin, ktor,
 // micrometer, and prometheus, and the images and Kubernetes settings are the Makefile's, for `make helm-lint`'s
-// commands.
+// commands; [composeImage] is the Docker CLI image, with its compose plugin, that the compose check runs in.
 data class Tools(
   val repoRoot: File,
   val release: String,
@@ -84,6 +86,7 @@ data class Tools(
   val kubernetesVersion: String,
   val crdSchemas: String,
   val prometheusImage: String,
+  val composeImage: String,
 )
 
 sealed interface Outcome {
@@ -148,7 +151,7 @@ fun Check.commands(
     }
 
     is ComposeConfig -> {
-      listOf(["docker", "compose", "-f", "${composeCopy(work)}/$file", "config", "--quiet"])
+      listOf(composeCommand(this, work, tools))
     }
 
     is HelmValues -> {
@@ -158,7 +161,8 @@ fun Check.commands(
     is Promtool -> {
       listOf(
         [
-          "docker", "run", "--rm", "--entrypoint", "promtool", "-v", "$files:/w:ro", tools.prometheusImage,
+          "docker", "run", "--rm", "--network", "none", "--entrypoint", "promtool", "-v", "$files:/w:ro",
+          tools.prometheusImage,
           "check", "config", "/w/$file",
         ],
       )
@@ -183,8 +187,7 @@ fun Check.run(
   if (problem != null) return problem
   val timeout = if (this is Compile) COMPILE_TIMEOUT else TOOL_TIMEOUT
   val pulls = images(tools).asSequence().map { pull(it, tools.repoRoot) }
-  val env = environment(work)
-  val runs = commands(files, work, tools).asSequence().map { runNamed(it, tools.repoRoot, timeout, env) }
+  val runs = commands(files, work, tools).asSequence().map { runNamed(it, tools.repoRoot, timeout) }
   return (pulls + runs).firstOrNull { it !is Passed } ?: Passed
 }
 
@@ -193,7 +196,7 @@ fun Check.run(
 internal fun Check.images(tools: Tools): List<String> =
   when (this) {
     is Compile -> []
-    is ComposeConfig -> []
+    is ComposeConfig -> [tools.composeImage]
     is HelmValues -> [tools.helmImage, tools.kubeconformImage]
     is Promtool -> [tools.prometheusImage]
   }
@@ -216,7 +219,6 @@ private fun runNamed(
   command: List<String>,
   dir: File,
   timeout: Duration,
-  env: Map<String, String>,
 ): Outcome {
   val name = "llm-evals-${UUID.randomUUID()}"
   val named =
@@ -225,7 +227,7 @@ private fun runNamed(
     } else {
       command
     }
-  return runCommand(named, dir, timeout, name, env)
+  return runCommand(named, dir, timeout, name)
 }
 
 // What a check needs in place before its commands run: a Compile's sources copied, a ComposeConfig's files copied. An
@@ -261,7 +263,6 @@ fun runCommand(
   dir: File,
   timeout: Duration,
   container: String? = null,
-  env: Map<String, String> = emptyMap(),
 ): Outcome {
   val log = File.createTempFile("llm-evals-", ".log")
   try {
@@ -271,10 +272,7 @@ fun runCommand(
           .directory(dir)
           .redirectErrorStream(true)
           .redirectOutput(log)
-          .apply {
-            environment().putAll(env)
-            if (container != null) environment()[CONTAINER_VARIABLE] = container
-          }
+          .apply { if (container != null) environment()[CONTAINER_VARIABLE] = container }
           .start()
       } catch (e: java.io.IOException) {
         return Failed("${command.first()} didn't start: ${e.message}")
@@ -311,16 +309,12 @@ private fun tail(log: File): String = log.readLines().takeLast(OUTPUT_LINES).joi
 
 private fun composeCopy(work: File) = File(work, "compose")
 
-// The variables a compose file requires from the host, `${NAME:?message}` and `${NAME?message}`, that the process
-// environment doesn't set.
-internal fun requiredVariables(
-  compose: String,
-  set: Set<String> = System.getenv().keys,
-): List<String> =
+// The variables a compose file requires from the host, `${NAME:?message}` and `${NAME?message}`, which the compose
+// container, seeing none of the host's, is given placeholders for.
+internal fun requiredVariables(compose: String): List<String> =
   REQUIRED_VARIABLE
     .findAll(compose)
     .map { it.groupValues[1] }
-    .filter { it !in set }
     .distinct()
     .toList()
 
@@ -329,14 +323,22 @@ private val REQUIRED_VARIABLE = Regex("""\$\{([A-Za-z_][A-Za-z0-9_]*):?\?""")
 // A value that passes as a string, a PEM-ish text, or a number, for a required variable the run left to the host.
 private const val PLACEHOLDER = "1"
 
-// What `docker compose config` needs in its environment: a placeholder for each variable the copied file requires.
-private fun Check.environment(work: File): Map<String, String> =
-  if (this is ComposeConfig) {
-    val text = runCatching { File(composeCopy(work), file).readText() }.getOrDefault("")
-    requiredVariables(text).associateWith { PLACEHOLDER }
-  } else {
-    emptyMap()
-  }
+// `docker compose config` on the copy, in the Docker CLI image with no network: the copy, mounted read-only, is all of
+// the host it sees, and its variables are only a placeholder for each one the copied file requires, so an `env_file`,
+// `extends`, or `include` outside the copy, or a URL, finds nothing, and no host variable reaches the file.
+private fun composeCommand(
+  check: ComposeConfig,
+  work: File,
+  tools: Tools,
+): List<String> {
+  val copy = composeCopy(work)
+  val text = runCatching { File(copy, check.file).readText() }.getOrDefault("")
+  val container: List<String> =
+    ["docker", "run", "--rm", "--network", "none", "--entrypoint", "docker", "-v", "$copy:/w:ro", "-w", "/w"]
+  val variables = requiredVariables(text).flatMap { ["-e", "$it=$PLACEHOLDER"] }
+  val compose: List<String> = [tools.composeImage, "compose", "-f", "/w/${check.file}", "config", "--quiet"]
+  return container + variables + compose
+}
 
 private fun compileCommand(
   check: Compile,

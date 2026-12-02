@@ -46,6 +46,7 @@ class ToolChecksTest : StringSpec() {
       kubernetesVersion = "1.30.0",
       crdSchemas = "https://example.com/{{.Group}}.json",
       prometheusImage = "prom:img",
+      composeImage = "compose:img",
     )
 
   private fun files(vararg entries: Pair<String, String>): File {
@@ -57,7 +58,9 @@ class ToolChecksTest : StringSpec() {
   // The checkout's own catalog and the 4.8.0 release, for the specs that run a tool.
   private fun realTools(): Tools {
     val root = File(".").canonicalFile
-    return tools.copy(repoRoot = root, release = "4.8.0", versions = catalogVersions(root))
+    val composeImage =
+      Regex("^COMPOSE_IMAGE := (.+)$", RegexOption.MULTILINE).find(File(root, "Makefile").readText())!!.groupValues[1]
+    return tools.copy(repoRoot = root, release = "4.8.0", versions = catalogVersions(root), composeImage = composeImage)
   }
 
   private fun available(vararg command: String): Boolean =
@@ -102,11 +105,11 @@ class ToolChecksTest : StringSpec() {
         ]
     }
 
-    "promtool should read the file read-only, in the Makefile's Prometheus image" {
+    "promtool should read the file read-only, with no network, in the Makefile's Prometheus image" {
       val dir = tempdir()
       Promtool("prometheus.yml").commands(dir, tempdir(), tools).single() shouldBe
         [
-          "docker", "run", "--rm", "--entrypoint", "promtool", "-v", "$dir:/w:ro", "prom:img",
+          "docker", "run", "--rm", "--network", "none", "--entrypoint", "promtool", "-v", "$dir:/w:ro", "prom:img",
           "check", "config", "/w/prometheus.yml",
         ]
     }
@@ -149,20 +152,20 @@ class ToolChecksTest : StringSpec() {
       HelmValues("prometheus-proxy", "v.yaml").images(tools) shouldBe ["helm:img", "kubeconform:img"]
       Promtool("p.yml").images(tools) shouldBe ["prom:img"]
       Compile("ktor").images(tools) shouldBe []
-      ComposeConfig("c.yaml").images(tools) shouldBe []
+      ComposeConfig("c.yaml").images(tools) shouldBe ["compose:img"]
     }
 
-    "requiredVariables should name the variables a compose file requires, and leave defaults and optional ones" {
+    "requiredVariables should name every variable a compose file requires, and leave defaults and optional ones" {
       val compose =
         """
         a: ${'$'}{AGENT_TOKEN:?set it}
         b: ${'$'}{PROXY_CA_PEM?}
         c: ${'$'}{WITH_DEFAULT:-x}
         d: ${'$'}{OPTIONAL}
-        e: ${'$'}{ALREADY_SET:?}
+        e: ${'$'}{HOME:?}
         f: ${'$'}{AGENT_TOKEN:?again}
         """.trimIndent()
-      requiredVariables(compose, setOf("ALREADY_SET")) shouldBe ["AGENT_TOKEN", "PROXY_CA_PEM"]
+      requiredVariables(compose) shouldBe ["AGENT_TOKEN", "PROXY_CA_PEM", "HOME"]
     }
 
     "ktorExtras should take the io.ktor artifacts and the serialization plugin from a build file, and nothing else" {
@@ -197,7 +200,7 @@ class ToolChecksTest : StringSpec() {
     }
 
     "a compose file that requires its secrets from the host should pass".config(
-      enabled = available("docker", "compose", "version"),
+      enabled = available("docker", "info"),
     ) {
       val dir =
         files(
@@ -212,6 +215,25 @@ class ToolChecksTest : StringSpec() {
             """.trimIndent(),
         )
       ComposeConfig("compose.yaml").run(dir, tempdir(), realTools()) shouldBe Passed
+    }
+
+    "a compose file should never read a host file it names outside the run".config(
+      enabled = available("docker", "info"),
+    ) {
+      val host = File(tempdir(), "host.env").apply { writeText("SECRET=from-the-host\n") }
+      val dir =
+        files(
+          "compose.yaml" to
+            """
+            services:
+              agent:
+                image: x
+                env_file: ${host.absolutePath}
+            """.trimIndent(),
+        )
+      val outcome = ComposeConfig("compose.yaml").run(dir, tempdir(), realTools())
+      (outcome as Failed).reason shouldContain host.absolutePath
+      outcome.reason shouldNotContain "from-the-host"
     }
 
     "a ktor app with content negotiation and kotlinx JSON should compile through the generated pom".config(
@@ -262,6 +284,27 @@ class ToolChecksTest : StringSpec() {
         [HelmValues("prometheus-proxy", "proxy-values.yaml"), HelmValues("prometheus-agent", "agent-values.yaml")]
     }
 
+    "a compose check should run in a container with no network, the copy alone mounted, and no host variable" {
+      val work = tempdir()
+      File(work, "compose").mkdirs()
+      File(work, "compose/compose.yml").writeText(
+        """
+        services:
+          agent:
+            image: x
+            environment:
+              AGENT_TOKEN: ${'$'}{AGENT_TOKEN:?set it}
+              PORT: ${'$'}{PORT:-8080}
+        """.trimIndent(),
+      )
+      ComposeConfig("compose.yml").commands(tempdir(), work, tools).single() shouldBe
+        [
+          "docker", "run", "--rm", "--network", "none", "--entrypoint", "docker",
+          "-v", "${File(work, "compose")}:/w:ro", "-w", "/w", "-e", "AGENT_TOKEN=1", "compose:img",
+          "compose", "-f", "/w/compose.yml", "config", "--quiet",
+        ]
+    }
+
     "a compose check should parse only, in a copy that has the env files the run left uncommitted" {
       val dir =
         files(
@@ -281,8 +324,6 @@ class ToolChecksTest : StringSpec() {
           "agent.env" to "A=1",
         )
       val work = tempdir()
-      val command = ComposeConfig("compose.yml").commands(dir, work, tools).single()
-      command shouldBe ["docker", "compose", "-f", "${File(work, "compose")}/compose.yml", "config", "--quiet"]
       prepareCompose(dir, File(work, "compose"), "compose.yml")
       File(work, "compose/agent.env").readText() shouldBe "A=1"
       File(work, "compose/.env").readText() shouldBe ""
