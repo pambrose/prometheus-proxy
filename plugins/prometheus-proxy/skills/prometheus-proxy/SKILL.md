@@ -66,7 +66,8 @@ Then read [references/embedding.md](references/embedding.md) for an embedded age
 - **Start and stop an embedded agent with the app.** `startIfConfigured()` returns null, logging why, when no proxy is
   set or the start fails, so the app runs on without it; `start()` throws when the start fails. Close the
   `EmbeddedAgentInfo` it returns with the app: `use { }`, `close()`, or `shutdown()`. The Ktor plugin and the Spring
-  Boot starter do both for you.
+  Boot starter do both for you. Each logs a start that fails, so an `onFailure` handler is for telling someone, as an
+  alert does. In a Ktor module, `log` is `Application.log`, which needs `import io.ktor.server.application.log`.
 - **Serve an app's metrics in-process** with `source(path, registry)`, or the plugin's or starter's registry, rather
   than opening a `/metrics` port for the agent to scrape. Serve the agent's own metrics through the proxy with
   `agentMetricsAt(path)`, or `agent.metrics.proxyPath` in a standalone agent's config.

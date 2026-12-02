@@ -10,6 +10,7 @@ import com.typesafe.config.ConfigSyntax
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import io.prometheus.agent.AgentOptions
@@ -69,6 +70,18 @@ class SettingsSchemaTest : StringSpec() {
           ConfigParseOptions.defaults().setSyntax(ConfigSyntax.PROPERTIES),
         )
       SettingsSchema.unknownKeys(properties, AGENT) shouldBe ["agent.pathConfigs[1].urll"]
+    }
+
+    // HOCON's list of numbered keys takes the keys that are indices, a number of 0 or more, and drops the others
+    "a list given as numbered keys should have its keys that aren't indices reported" {
+      val properties =
+        ConfigFactory.parseString(
+          "agent.pathConfigs.0.url = http://x\nagent.pathConfigs.url = y\nagent.pathConfigs.-1.url = z",
+          ConfigParseOptions.defaults().setSyntax(ConfigSyntax.PROPERTIES),
+        )
+      properties.getConfigList("agent.pathConfigs").map { it.getString("url") } shouldBe ["http://x"]
+      SettingsSchema.unknownKeys(properties, AGENT) shouldContainExactlyInAnyOrder
+        ["agent.pathConfigs.url", "agent.pathConfigs.-1"]
     }
 
     // A config generated from a template repeats a mistake in each entry, which one line tells

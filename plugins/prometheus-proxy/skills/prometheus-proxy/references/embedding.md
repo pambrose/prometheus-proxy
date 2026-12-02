@@ -235,6 +235,9 @@ fun Application.moduleWithFailureAlerts(alert: (String) -> Unit) {
 }
 ```
 
+The plugin logs a start that fails itself. A handler that logs as well, through Ktor's `log` in place of `alert`, needs
+`import io.ktor.server.application.log`, since `log` is an extension of `Application`.
+
 The agent's connection, for a route that always answers 200:
 
 <!-- snippet: ktor-plugin/src/test/kotlin/website/KtorPluginExample.kt:health -->
