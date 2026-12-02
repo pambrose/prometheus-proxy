@@ -17,6 +17,11 @@
   agents, write Prometheus's scrape config, and find why a scrape fails. Its examples are the documentation's, which
   the project's build compiles and tests. Another assistant that reads Agent Skills can use its directory,
   `plugins/prometheus-proxy/skills/prometheus-proxy`, as it is.
+- **See how much memory the relayed agent dashboards take.** The proxy's `proxy_agent_screens_bytes` gauge reports
+  its estimate of what the agents' dashboards on its screens page hold, and `proxy_agent_screens_max_bytes` the limit,
+  `proxy.dashboard.agentScreensMaxMBytes`. The proxy's Grafana dashboard shows them in a new Relayed Agent Dashboard
+  Memory panel. A total that stays at the limit means the proxy is letting go of gone agents' dashboards, or showing
+  some in part: raise `agentScreensMaxMBytes`, with the heap.
 
 ### Documentation
 

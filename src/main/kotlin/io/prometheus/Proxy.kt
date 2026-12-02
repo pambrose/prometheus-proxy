@@ -212,6 +212,15 @@ class Proxy(
   /** How many browsers have the dashboard open; 0 with the dashboard off. Sampled by `proxy_dashboard_sessions`. */
   internal val dashboardSessionsOpen: Int get() = dashboardService?.sessionsOpen ?: 0
 
+  /**
+   * The most the relayed agent dashboards' states may hold together, in bytes, as
+   * `proxy.dashboard.agentScreensMaxMBytes` sets it; 0 with agent screens off. Sampled by
+   * `proxy_agent_screens_max_bytes`, beside `proxy_agent_screens_bytes`, which samples what they hold
+   * ([AgentRelayRegistry.heldBytes]).
+   */
+  internal val agentScreensMaxBytes: Long
+    get() = if (options.dashboardAgentScreens) relayRegistry.maxTotalBytes else 0L
+
   private val recentReqs: EvictingQueue<String> = EvictingQueue.create(proxyConfigVals.admin.recentRequestsQueueSize)
 
   // The dashboard's activity feed: agents and paths coming, going, and refused. Null unless the dashboard is on, since

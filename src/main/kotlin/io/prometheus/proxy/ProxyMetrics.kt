@@ -286,6 +286,18 @@ internal class ProxyMetrics(
     private val DASHBOARD_SESSIONS =
       summedGauge("proxy_dashboard_sessions", "Proxy dashboard pages open") { it.dashboardSessionsOpen }
 
+    // What the relayed agent dashboards' states hold, as the proxy estimates their memory, and the most they may hold
+    // together, so a panel can show one against the other; both are 0 with agent screens off.
+    private val AGENT_SCREENS_BYTES =
+      summedGauge("proxy_agent_screens_bytes", "Proxy relayed agent dashboards' states, in estimated bytes of memory") {
+        it.relayRegistry.heldBytes
+      }
+
+    private val AGENT_SCREENS_MAX_BYTES =
+      summedGauge("proxy_agent_screens_max_bytes", "Proxy limit on relayed agent dashboards' states, in bytes") {
+        it.agentScreensMaxBytes
+      }
+
     // A size every proxy keeps, added up across the proxies in the JVM.
     private fun summedGauge(
       name: String,
@@ -325,6 +337,8 @@ internal class ProxyMetrics(
             SCRAPE_MAP_SIZE,
             CUMULATIVE_AGENT_BACKLOG_SIZE,
             DASHBOARD_SESSIONS,
+            AGENT_SCREENS_BYTES,
+            AGENT_SCREENS_MAX_BYTES,
           ],
       )
   }
