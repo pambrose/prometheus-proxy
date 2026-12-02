@@ -320,27 +320,30 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   counted at its wire size, as it once was, a hostile agent's tiny rows held 40 times the budget. Re-measure the
   allowances when a held view gains an object (`RelayFootprint`'s KDoc says how), and count what's held, never what
   was sent. A row past the budget is dropped, as are the feed's oldest entries, checked whenever the feed changes, and
-  the copy marked `truncated`, which its page says, never the stream ended, which would have the agent send its whole
-  state again, and again. The feed, which the agent's changes index from the newest, is held as the start of the
-  agent's, whose whole length the copy counts, so a change keeping entries it dropped still applies, bounded by its own
-  caps too (`RelayLimits.FEED` entries of at most `RelayLimits.ENTRY_PATHS`, the agent's
-  `AgentActivityLog.MAX_SAMPLE_PATHS`, paths each). An honest agent at the defaults, 20,000 paths of 20 scrapes and a
-  full feed, takes about 50 MiB of the 64. A full state is built beside the one shown and shares the copy's budget: it
-  takes only what the shown state leaves, and when it needs more, the copy lets go of the shown state and shows the new
-  one in part until its `end` (`RelayCopy.letGoOfShown`), so an agent that never ends a full state can't hold two, and
-  an honest re-send shows in part only until it ends. Every copy, connected or not, also counts against one total,
-  `proxy.dashboard.agentScreensMaxMBytes` (96 MiB, positive, about 1.6 times it in heap), which `AgentRelayRegistry`
-  counts under its lock after each update a copy applies (`recount`) and lets go of whenever a copy goes (`dropCopy`, the
-  only way to drop one, or the total drifts). A copy past what it leaves has the registry let go of disconnected
-  launches' copies (`spareCopies`: those nobody watches, then the watched, each the longest idle first), whose pages
-  say so (`Page.released`, `RelayPageHtml.RELEASED`), never a connected, watched one's, and is then held `truncated`;
-  only a copy's header and settings, a message's worth each, are held past it, as past a copy's own budget. Pages are at
+  the copy marked `truncated`, which its page says, with why (`RelayCopy.Partial`, `RelayPageHtml.noticeOf`), never the
+  stream ended, which would have the agent send its whole state again, and again. The feed, which the agent's changes
+  index from the newest, is held as the start of the agent's, whose whole length the copy counts, so a change keeping
+  entries it dropped still applies, bounded by its own caps too (`RelayLimits.FEED` entries of at most
+  `RelayLimits.ENTRY_PATHS`, the agent's `AgentActivityLog.MAX_SAMPLE_PATHS`, paths each). An honest agent at the
+  defaults, 20,000 paths of 20 scrapes and a full feed, takes about 50 MiB of the 64. A full state is built beside the
+  one shown and shares the copy's budget: it takes only what the shown state leaves, and when it needs more, the copy
+  lets go of the shown state and shows the new one in part until its `end` (`RelayCopy.letGoOfShown`), its page saying
+  the agent is sending it again (`RESENDING`), not that it's larger than the proxy keeps, so an agent that never ends a
+  full state can't hold two, and an honest re-send shows in part only until it ends. Every copy, connected or not, also
+  counts against one total, `proxy.dashboard.agentScreensMaxMBytes` (96 MiB, positive, about 1.6 times it in heap),
+  which `AgentRelayRegistry` counts under its lock after each update a copy applies (`recount`) and lets go of whenever
+  a copy goes (`dropCopy`, the only way to drop one, or the total drifts). A copy past what it leaves has the registry
+  let go of disconnected launches' copies (`spareCopies`: those nobody watches, then the watched, each the longest idle
+  first), whose pages say so (`Page.released`, `RelayPageHtml.RELEASED`), never a connected, watched one's, and is then
+  held `truncated`, its page saying the proxy's room is full (`TOTAL_FULL`, `RelayPageHtml.ROOM_FULL`); only a copy's
+  header and settings, a message's worth each, are held past it, as past a copy's own budget. Pages are at
   `<base>/agent-dashboard/<launch>/` (`RelayPages`), never under `<base>/agents/`, and the screens page lists them
   through its agent list route (`ScreensHtml.AGENT_LIST_SEGMENT`), which names the gone agents' launches the registry
   still keeps too (`connected` false), so a page keeps a gone agent's tab, down, until the registry drops its launch or
-  a connected agent of its name has a tab, never removing a shown one (`screens.js`'s `departed`). A link names an agent's tab by the id its agent's
-  name gives (`Screen.aliasOf`, carried as `alias` / `data-alias`), as a listed screen's by its own, since the tab's
-  own id holds the launch ID. Every demo turns `agentScreens` on, its hand-listed agent screens left commented out,
+  a connected agent of its name has a tab, never removing a shown one (`screens.js`'s `departed`). A link names an
+  agent's tab by the id its agent's name gives (`Screen.aliasOf`, carried as `alias` / `data-alias`), as a listed
+  screen's by its own, since the tab's own id holds the launch ID. Every demo turns `agentScreens` on, its hand-listed
+  agent screens left commented out,
   but for the network standby's, which keeps them, as it shows only the agents that failed over to it. Watching is an
   open socket: a screens-page frame that is hidden, or in All far from the view, closes its socket, so only shown agent
   tabs hold a session (`proxy.dashboard.maxSessions`). A relay failure never ends the agent's connection.
@@ -377,12 +380,13 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   With `proxy.dashboard.agentScreens` on, the proxy's site also serves each relayed agent's dashboard at
   `<base>/agent-dashboard/<launch>` (`RelayPages`), drawn from `AgentRelayRegistry` with the agent's renderers
   (`AgentDashboardHtml`, given the proxy's base as `homeBase`, which the assets and Log out are at), behind the proxy's
-  login and `pageGuard`, and with a Scrape now of its own limits (`ScrapeNowLimits`, by launch and path), shown only
-  while the agent's and the proxy's `scrapeNowEnabled` are both on. A session's view is a `ProxyPageView`, the proxy's
-  own `ProxyView` or a relayed page's `RelayView`, whose launch comes from the socket's route, never its query
-  (`DashboardServer`'s `routeParameters`); a relayed page's frames come from the registry's version of the agent's page,
-  so the proxy's pushes redraw none whose agent sent nothing, an agent's change pushes to its own pages alone
-  (`targetedChanges`), and the open sockets per launch are its viewers (`viewsChanged`). A page drawn before the agent's
+  login and `pageGuard`, and with a Scrape now of its own limits (`ScrapeNowLimits`: four at once for each launch, a
+  `group`, and a cooldown by launch and path), shown only while the agent's and the proxy's `scrapeNowEnabled` are both
+  on. A session's view is a `ProxyPageView`, the proxy's own `ProxyView` or a relayed page's `RelayView`, whose launch
+  comes from the socket's route, never its query (`DashboardServer`'s `routeParameters`); a relayed page's frames come
+  from the registry's version of the agent's page, so the proxy's pushes redraw none whose agent sent nothing, an
+  agent's change pushes to its own pages alone (`targetedChanges`), and the open sockets per launch are its viewers
+  (`viewsChanged`). A page drawn before the agent's
   state comes, the usual first draw, since a connected agent's state is kept only while a page of it is open, is
   `RelayPageHtml`'s waiting page, which holds every region the view's frames fill.
   A client's address, for the limit on wrong logins, their WARNs, the throttle on refused Origin and Host notices, and

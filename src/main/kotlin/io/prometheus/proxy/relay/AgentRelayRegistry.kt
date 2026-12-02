@@ -48,10 +48,10 @@ import kotlin.time.Instant
  * built beside it. A copy that would grow past what the total leaves has the registry let go of disconnected launches'
  * copies, those nobody watches first, the longest idle first, then those still watched, the longest idle first, whose
  * pages then say the proxy let go of the agent's state ([Page.released]); and past that the growing copy is held in
- * part ([RelayCopy.truncated]), as one past its own budget is. A connected agent's copy that a page shows is never let
- * go of for another's, and no stream ends for it. What the other copies hold is read from them, under the lock, as
- * each update is applied ([heldBytes]), so a copy's bytes leave the total whenever the copy is dropped, with no count
- * to keep.
+ * part, as one past its own budget is, its page saying the total is why ([RelayCopy.Partial.TOTAL_FULL]). A connected
+ * agent's copy that a page shows is never let go of for another's, and no stream ends for it. What the other copies
+ * hold is read from them, under the lock, as each update is applied ([heldBytes]), so a copy's bytes leave the total
+ * whenever the copy is dropped, with no count to keep.
  *
  * @param limits the longest each kind of agent-supplied string is kept
  * @param maxPaths the most paths a copy holds, where 0 is unlimited
@@ -80,9 +80,9 @@ internal class AgentRelayRegistry(
   )
 
   /**
-   * A launch's page: what its copy shows, whether the agent is there to update it, whether the copy holds only part
-   * of the agent's state ([RelayCopy.truncated]), and whether the registry let go of a disconnected agent's copy to
-   * make room for another's ([released]).
+   * A launch's page: what its copy shows, whether the agent is there to update it, why the copy holds only part of
+   * the agent's state, if it does ([RelayCopy.partial]), and whether the registry let go of a disconnected agent's
+   * copy to make room for another's ([released]).
    */
   data class Page(
     val title: String,
@@ -91,9 +91,12 @@ internal class AgentRelayRegistry(
     val relayUp: Boolean,
     val stateAt: Instant?,
     val version: Long,
-    val truncated: Boolean = false,
+    val partial: RelayCopy.Partial? = null,
     val released: Boolean = false,
-  )
+  ) {
+    /** Whether the copy holds only part of the agent's state, for the reason [partial] gives. */
+    val truncated: Boolean get() = partial != null
+  }
 
   private class Entry(
     val launch: String,
@@ -417,7 +420,7 @@ internal class AgentRelayRegistry(
             relayUp = it.relayUp,
             stateAt = it.copy?.stateAt,
             version = it.version,
-            truncated = it.copy?.truncated == true,
+            partial = it.copy?.partial,
             released = it.released,
           )
         }

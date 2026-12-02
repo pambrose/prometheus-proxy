@@ -12,6 +12,7 @@ import io.prometheus.common.dashboard.DashboardPage.connectionIndicator
 import io.prometheus.common.dashboard.DashboardPage.renderFilters
 import io.prometheus.common.dashboard.DashboardPage.scrapeResultPanel
 import io.prometheus.common.dashboard.SettingsHtml.SETTINGS_ID
+import io.prometheus.proxy.relay.RelayCopy
 import kotlinx.html.FlowContent
 import kotlinx.html.HTML
 import kotlinx.html.SPAN
@@ -47,11 +48,31 @@ internal object RelayPageHtml {
   /** The notice of a page whose agent is connected, but its dashboard relay down. */
   const val UNAVAILABLE = "The agent's dashboard is unavailable."
 
-  /** The notice of a page whose agent's state is larger than the proxy keeps of it. */
+  /** The notice of a page whose agent's state is larger than the proxy keeps of one agent's. */
   const val TRUNCATED = "Showing part of this agent's state: it's larger than the proxy keeps."
+
+  /**
+   * The notice of a page whose agent's state is held in part because the proxy's room for every agent's state,
+   * `proxy.dashboard.agentScreensMaxMBytes`, is full, though the proxy would keep the whole of this one's.
+   */
+  const val ROOM_FULL = "Showing part of this agent's state: the proxy's room for agents' states is full."
+
+  /**
+   * The notice of a page whose agent is sending its whole state again, shown as it comes in place of the state the
+   * proxy let go of for its room, which may be whole once the agent has sent all of it.
+   */
+  const val RESENDING = "Showing part of this agent's state while the agent sends all of it again."
 
   /** The notice of a page whose launch the proxy no longer holds. */
   const val GONE = "This agent is no longer connected to this proxy."
+
+  /** The notice of a page whose agent's state the proxy holds only part of, for the reason [partial] gives. */
+  fun noticeOf(partial: RelayCopy.Partial): String =
+    when (partial) {
+      RelayCopy.Partial.TOO_LARGE -> TRUNCATED
+      RelayCopy.Partial.TOTAL_FULL -> ROOM_FULL
+      RelayCopy.Partial.RESENDING -> RESENDING
+    }
 
   /**
    * The page before the agent's state comes: titled and branded with [relay]'s title, saying its notice, its links and

@@ -898,16 +898,16 @@ Three support helpers also live here (not test classes themselves):
   title, the links and socket at the agent's relay base and the assets, the scripts (`bar.js` and `dashboard.js`, naming
   the proxy as its socket's end), and Log out at the proxy's; the notice for an agent disconnected or whose relay is
   down, with the time of the state it shows, or whose state the proxy let go of for another's room, and, below those,
-  for a state larger than the proxy keeps; no frame for an
-  unchanged state and view, and one for a new message or state; before the first state, a page that waits, with the
-  same scripts, in its head, none in its body, holding every region each view's frames fill and the search, its live
-  region empty and outside them,
-  filled by the first frame; a socket for a launch the registry doesn't hold told so once, keeping the
-  page's title; the Scrape now button only while both the agent and the proxy allow it; Scrape now through the registry,
-  a launch ID that can't be one refused as unknown and an agent that can't be asked refused without spending a cooldown,
-  within limits of its own by launch and path; an agent's change pushing to its own pages alone; the open pages of an
-  agent counted as its viewers, and none of the proxy's own; and a socket's agent named by its route, an invalid launch
-  ID by none the registry holds
+  for a state shown in part, saying why: larger than the proxy keeps, the proxy's total full, or the agent sending it
+  again, said only until it ends; no frame for an unchanged state and view, and one for a new message or state; before
+  the first state, a page that waits, with the same scripts, in its head, none in its body, holding every region each
+  view's frames fill and the search, its live region empty and outside them, filled by the first frame; a socket for a
+  launch the registry doesn't hold told so once, keeping the page's title; the Scrape now button only while both the
+  agent and the proxy allow it; Scrape now through the registry, a launch ID that can't be one refused as unknown and an
+  agent that can't be asked refused without spending a cooldown, within limits of its own by launch and path, each
+  agent's scrapes at once counted on their own, so one agent's never refuse another's; an agent's change pushing to its
+  own pages alone; the open pages of an agent counted as its viewers, and none of the proxy's own; and a socket's agent
+  named by its route, an invalid launch ID by none the registry holds
 - **RowFilterTest** (`dashboard/`) — the Paths and Activity views' search: a query matching the path, any agent's
   name, the target URL, or the identity (the legacy token by its label, not its internal name), ignoring case, and a
   departed path's agent and identity, from its departure or its last scrape; a path matched with its slash, as its row
@@ -950,14 +950,15 @@ Three support helpers also live here (not test classes themselves):
   strings kept with limits of 0, which cut a hostile agent's strings to 4,096 characters, its feed's grown a change at a
   time included, and drop a longer path's row, and times shifted by the clock skew; a state past the copy's budget, as
   `RelayFootprint` estimates it, keeping the rows that fit, its header, feed, and settings counted beside them, with
-  every update taken and the copy marked truncated, as it is past `maxPaths`, and one within it not; an honest agent at
-  the defaults (20,000 paths of 20 scrapes and a full feed) held whole, within four fifths of the budget; a hostile
-  agent's rows of bare paths, of 100 tiny scrapes, and of 200 tiny filter patterns, within the budget on the wire,
-  ending truncated within it with limits at 0; a full state's feed past what's left keeping its newest entries; a feed
-  that grows after the rows are held losing its oldest entries, never a row, within the budget, a change keeping
-  entries of the agent's feed the copy dropped still taken, and the copy whole again once the feed fits; a header that
-  grows past what's left taking the feed's oldest entries, then the last rows; and a row's history capped at the
-  header's history size, itself at most 100, and each filter list at 100 patterns
+  every update taken and the copy marked truncated, as it is past `maxPaths`, and one within it not, each naming the
+  copy's own limits as why, before the proxy's total when both cut it, and a feed cut by the total alone naming the
+  total; an honest agent at the defaults (20,000 paths of 20 scrapes and a full feed) held whole, within four fifths of
+  the budget; a hostile agent's rows of bare paths, of 100 tiny scrapes, and of 200 tiny filter patterns, within the
+  budget on the wire, ending truncated within it with limits at 0; a full state's feed past what's left keeping its
+  newest entries; a feed that grows after the rows are held losing its oldest entries, never a row, within the budget, a
+  change keeping entries of the agent's feed the copy dropped still taken, and the copy whole again once the feed fits;
+  a header that grows past what's left taking the feed's oldest entries, then the last rows; and a row's history capped
+  at the header's history size, itself at most 100, and each filter list at 100 patterns
 - **RelayFootprintTest** (`relay/`) — the estimate of what a relay copy holds (`RelayFootprint`): a row's strings at
   their characters and an allowance for each object it holds, its failure, filter, patterns, and scrapes; an empty
   string counting nothing, and a string with a character past Latin-1 two bytes a character; a row counted as held,
@@ -979,22 +980,22 @@ Three support helpers also live here (not test classes themselves):
   list asks: a gone agent's launch listed as kept, not connected, until it's dropped 10 minutes after the agent left,
   or after its last page closed, and never among the connected tabs a page renders as it loads; and a kept launch
   titled apart from a connected namesake, with the start of its launch ID
-- **RelayCopyResendTest** (`relay/`) — a full state sent while the copy shows another, the two sharing the copy's
-  budget and what the proxy's total leaves it: a full state never ended, and restarted again and again, holding with
-  the state shown at most the copy's budget, the newest shown in part; an honest agent's state sent again showing the
-  old state while the new one fits beside it, then the new one in part, a change refused meanwhile, and the whole once
-  it ends, at the defaults' 20,000 paths of 20 scrapes too; one built within what the shown one leaves never shown in
-  part; an unfinished state let go of when its stream can't end it, but one the copy shows kept; a copy held to what
-  the total leaves, asking for room only for a row its own budget holds; and the new state taking the shown one's room
-  when the total, not the copy's budget, is full
+- **RelayCopyResendTest** (`relay/`) — a full state sent while the copy shows another, the two sharing the copy's budget
+  and what the proxy's total leaves it: a full state never ended, and restarted again and again, holding with the state
+  shown at most the copy's budget, the newest shown in part, as being sent again; an honest agent's state sent again
+  showing the old state while the new one fits beside it, then the new one in part, as being sent again, a change
+  refused meanwhile, and the whole once it ends, at the defaults' 20,000 paths of 20 scrapes too; one built within what
+  the shown one leaves never shown in part; an unfinished state let go of when its stream can't end it, but one the copy
+  shows kept; a copy held to what the total leaves, asking for room only for a row its own budget holds; and the new
+  state taking the shown one's room when the total, not the copy's budget, is full
 - **AgentRelayRegistryTotalTest** (`relay/`) — the total every copy shares, `proxy.dashboard.agentScreensMaxMBytes`:
   thirty agents coming and going held within it, the newest three whole and the rest let go of, the oldest first; a
-  connected agent's copy past it held in part, its next full state too, and no shown copy let go of for it;
-  disconnected launches' copies let go of for room in order, those nobody watches first, then the watched, each the
-  longest idle first, their pages saying so until the agent returns, and with none left, the growing copy held in part;
-  what a copy held leaving the total on every path it goes by (the last page closing, the sweep, the cap of 100, a
-  reconnect with no page open, a full state unfinished as its agent goes or registers under a new launch) and counted
-  after an update the copy refuses; a header held past a full total, and none of its rows; and a registry of the
+  connected agent's copy past it held in part, the total named as why, its next full state too, and no shown copy let go
+  of for it; disconnected launches' copies let go of for room in order, those nobody watches first, then the watched,
+  each the longest idle first, their pages saying so until the agent returns, and with none left, the growing copy held
+  in part; what a copy held leaving the total on every path it goes by (the last page closing, the sweep, the cap of
+  100, a reconnect with no page open, a full state unfinished as its agent goes or registers under a new launch) and
+  counted after an update the copy refuses; a header held past a full total, and none of its rows; and a registry of the
   proxy's settings (`AgentRelayRegistry.of`) sharing the setting's total among its copies
 
 Three support helpers also live here (not test classes themselves):
@@ -1173,6 +1174,10 @@ Three support helpers also live here (not test classes themselves):
   facts, and start of the body; a body's families and samples shown only when it is in a text format, its content type
   either way; a cut body and an EOF named; an agent's size after its filter, and a cut body as the filtered one's
   start; a failure's reason without a body; the body escaped; a refusal and why; and sizes in bytes, KB, or MB
+- **ScrapeNowLimitsTest** (`dashboard/`) — the limits a dashboard's scrape-now runs within (`ScrapeNowLimits`): a
+  group's scrapes past four at once refused while another group's, and the group no caller names, still run; the group
+  no caller names holding four at once for every scrape in it; a group that's done leaving nothing behind, its places
+  back, one whose scrape throws too; and a path at most once a cooldown, keyed whatever its group
 - **ScrapeResultsTest** — ScrapeResults data class, error code mapping, timeout handling, protobuf conversion, and
   `asDashboardScrape`, which marks results without changing any other field or what is sent to the proxy
 - **ScrapeTracingTest** — a scrape's spans, the proxy's scrape and forward spans and the agent's fetch span, form one
