@@ -32,6 +32,13 @@ internal class PathEntries {
   /** A copy of the map; the entries are immutable, so they can be shared. */
   fun toMap(): Map<String, AgentContextInfo> = entries.toMap()
 
+  /** The number of agents on each consolidated path, copying only the path and the count. */
+  fun consolidatedAgentCounts(): Map<String, Int> {
+    val counts = HashMap<String, Int>()
+    entries.forEach { (path, info) -> if (info.isConsolidated) counts[path] = info.agentContexts.size }
+    return counts
+  }
+
   /** The entries of the paths [agentId] serves. */
   fun servedBy(agentId: String): Map<String, AgentContextInfo> =
     entries.filterValues { info -> info.agentContexts.any { it.agentId == agentId } }

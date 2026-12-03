@@ -238,6 +238,7 @@ timeout, counts in `proxy_late_scrape_results_total`. The scrape itself was alre
 | `proxy_scrape_request_latency_seconds` | `path`, `outcome`  | End-to-end scrape latency                                     |
 | `proxy_scrape_queue_wait_seconds`      | —                  | Time a scrape waited before the agent's stream took it        |
 | `proxy_scrape_response_bytes`          | `path`, `encoding` | Response payload size after decompression                     |
+| `proxy_agent_connection_duration_seconds` | `reason`        | How long each agent the proxy removed was connected           |
 
 A path's series are removed when its last registration goes away, whether it is unregistered or its agent disconnects, so a retired path stops appearing on `/metrics`. A scrape still in flight when that happens is not recorded, so it cannot bring the series back.
 
@@ -254,6 +255,11 @@ The queue wait histogram has the same buckets.
 
 Response size buckets: 1KB, 10KB, 100KB, 500KB, 1MB, 5MB, 10MB
 
+`proxy_agent_connection_duration_seconds` is observed as `proxy_agent_disconnects_total` counts, with the same
+`reason`, from the agent's connect to its removal, so connections that end young, closing within seconds or minutes of
+connecting, point at a flaky link or an agent that keeps restarting. Its buckets are 5s, 15s, 30s, 1m, 90s, 2m, 5m,
+10m, 30m, 1h, 4h, 1d, and 1w.
+
 ### Gauges
 
 | Metric                                | Description                                                          |
@@ -269,6 +275,12 @@ Response size buckets: 1KB, 10KB, 100KB, 500KB, 1MB, 5MB, 10MB
 | `proxy_agent_screens_bytes`           | Estimated memory the relayed agent dashboards' states hold, in bytes |
 | `proxy_agent_screens_max_bytes`       | `proxy.dashboard.agentScreensMaxMBytes`, in bytes                    |
 | `proxy_tls_cert_expiry_timestamp_seconds` | When the first certificate in each TLS collection expires (Unix epoch), by `material`: `cert`, `trust` |
+| `proxy_identity_paths`                | The paths each auth identity's agents serve together, by `identity`  |
+| `proxy_identity_agents`               | The connected agents of each auth identity, by `identity`            |
+| `proxy_agent_paths_max`               | The paths of the agent that serves the most                          |
+| `proxy_limit`                         | Each limit on what agents hold, by `setting`: `maxPathsPerAgent`, `maxPathsPerIdentity`, `maxAgentsPerIdentity` (0 unless `transportFilterDisabled`); 0 is none |
+| `proxy_consolidated_path_agents`      | The agents serving each consolidated path, by `path`                 |
+| `proxy_agent_screens_partial`         | Relayed agent dashboards shown in part, by `reason`: `too_large`, `total_full`, `resending` |
 
 `proxy_tls_cert_expiry_timestamp_seconds` has a series for each TLS collection the proxy was given: `cert`, its
 certificate chain, and with mutual TLS `trust`, the collection it checks agents' certificates against, so with TLS off
@@ -276,11 +288,27 @@ it has none. Each is the earliest NotAfter among the collection's certificates, 
 the proxy's own certificate counts. `ProxyTlsCertExpiringSoon` in the [alerting rules](grafana.md#alerting-rules)
 warns 14 days ahead.
 
+**Limits on what agents hold:** `proxy_limit` gives each [`proxy.internal`](configuration/proxy.md#internal-settings)
+limit as the proxy enforces it, every one always, so a panel or an alert can set a count against it:
+`proxy_identity_paths` against `maxPathsPerIdentity`, `proxy_agent_paths_max` against `maxPathsPerAgent`, and
+`proxy_identity_agents` against `maxAgentsPerIdentity`. That one applies only with `transportFilterDisabled`, so its
+series is 0 unless the transport filter is disabled. An identity is the `proxy.auth` entry an agent's token names;
+agents with no auth identity, as with agent auth off, are `none`, and those on the legacy `proxy.agentToken`
+`legacy-agent-token`. An identity with no paths or agents has no series. In the
+[alerting rules](grafana.md#alerting-rules), `ProxyIdentityNearPathLimit`, `ProxyAgentNearPathLimit`, and
+`ProxyIdentityNearAgentLimit` warn past 80% of each limit, unless it's 0.
+
+**Consolidated paths:** `proxy_consolidated_path_agents` has a series for each
+[consolidated](advanced.md#consolidated-mode) path, the number of agents serving it; an exclusive path has none. A path
+at 1 has lost its redundancy, and one whose last agent leaves is unregistered, so its series goes.
+
 `proxy_agent_screens_bytes` is the proxy's estimate of the memory it holds for the
 [relayed agent dashboards](screens-page.md) on its screens page, and `proxy_agent_screens_max_bytes` the most they may
 hold together. Both are 0 with `proxy.dashboard.agentScreens` off. At the limit, the proxy lets go of gone agents'
 states and shows the rest in part, so a total that stays at it is a reason to raise `agentScreensMaxMBytes`, with the
-heap.
+heap. `proxy_agent_screens_partial` counts the agents' dashboards the proxy shows in part, by `reason`: `too_large`, an
+agent's state larger than the proxy keeps of one; `total_full`, the room for every agent's state full; `resending`, an
+agent sending its whole state again, shown as it comes until it ends. Each is 0 with agent screens off.
 
 `proxy_dashboard_logins_total` counts a sign-in on the login page as `success`, a wrong login, from the page or a
 script's Basic Auth, as `failure`, and a login refused because its address made too many wrong ones as `blocked`. A
@@ -461,10 +489,11 @@ Key panels to monitor:
 | **Latency**               | P99 creeping up indicates slow targets or network issues; queue wait climbing with it means a busy agent            |
 | **Payload**               | Unexpectedly large responses, gzip vs plain distribution                                                             |
 | **Internal State**        | Growing backlog means agents can't keep up; agents heartbeat only when idle, so zero heartbeats is normal under load |
-| **Errors & Events**       | Which error types dominate; agents disconnecting, and why; refused connects; results arriving after a timeout        |
+| **Paths & Limits**        | An identity's paths or agents, or the busiest agent's paths, nearing its limit; a consolidated path down to one agent |
+| **Errors & Events**       | Which error types dominate; agents disconnecting, and why, and connections that end young; refused connects; results arriving after a timeout |
 | **Security & Rejections** | Agents refused for their token, paths refused and why, any binding mismatch                                          |
 | **Chunk Health**          | Any chunk validation failure or abandoned transfer                                                                   |
-| **Dashboard**             | Wrong or blocked dashboard logins, how many pages are open, and relayed agent dashboards' memory against its limit   |
+| **Dashboard**             | Wrong or blocked dashboard logins, how many pages are open, and relayed agent dashboards' memory against its limit, and those shown in part |
 
 The **Job** and **Instance** pickers pick out one proxy when Prometheus scrapes more than one, such as a
 high-availability pair.

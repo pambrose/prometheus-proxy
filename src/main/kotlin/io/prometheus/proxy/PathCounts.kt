@@ -41,6 +41,18 @@ internal class PathCounts(
   /** The identity [agentId]'s paths count against, or null while it serves none. */
   fun identityOf(agentId: String): String? = countedIdentities[agentId]
 
+  /** A copy of the counts, for the gauges that report them; see [Snapshot]. */
+  fun snapshot(): Snapshot = Snapshot(identityCounts.toMap(), agentCounts.values.maxOrNull() ?: 0)
+
+  /**
+   * The counts at one moment: the paths the agents of each identity serve together, empty for agents with no auth
+   * identity, each identity with none left out, and the most paths any one agent serves, 0 with none.
+   */
+  data class Snapshot(
+    val byIdentity: Map<String, Int>,
+    val mostByAgent: Int,
+  )
+
   /**
    * Adds [delta] to the paths [agentId] serves, and to its identity's: [identity], the identity of the registration,
    * when the agent serves none yet. Warns as either count reaches 80% of its limit, once, until it falls below 70%.

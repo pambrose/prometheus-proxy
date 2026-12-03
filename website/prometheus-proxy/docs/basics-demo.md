@@ -283,7 +283,10 @@ WARN - Agent identity 'contractor' denied registration of path /payments_metrics
 ```
 
 Payments keeps coming from agent-east, untouched. With a shared token, the newer agent would have taken the path over.
-The next scenario reads the same refusal on the contractor's agent's relayed dashboard.
+In Grafana, **Paths at the proxy, by identity** gains a `contractor` line at 1, beside `east`'s and `west`'s, from
+`proxy_identity_paths`: the paths each identity's agents serve together, which
+[`proxy.internal.maxPathsPerIdentity`](configuration/proxy.md#internal-settings) limits, so one team can't fill the
+proxy with paths. The next scenario reads the same refusal on the contractor's agent's relayed dashboard.
 
 ### A Refused Path, a Lost Proxy { #an-agents-own-dashboard-shows-a-refused-path-and-a-lost-proxy }
 

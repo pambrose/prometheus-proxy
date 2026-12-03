@@ -299,13 +299,16 @@ where the proxies saw only an eviction and a new connection.
 ./demo.sh flaky       # agent-branch's link to the primary drops its connection about every 15 seconds
 ```
 
-The link closes each connection once it has carried 170 KB toward the proxy, about 15 seconds of agent-branch's
-traffic. Each time, the agent reconnects within milliseconds and stays on the primary, since a connection that
-registered and then dropped retries from the head of the list. Grafana's **Agent connects, by agent**, from
+The link closes each connection once it has carried 170 KB toward the proxy, about 15 seconds of agent-branch's traffic.
+Each time, the agent reconnects within milliseconds and stays on the primary, since a connection that registered and
+then dropped retries from the head of the list. Grafana's **Agent connects, by agent**, from
 `agent_connect_count_total`, climbs, and most scrapes succeed; the one in flight as a connection drops fails as
-`agent_disconnected`. On agent-branch's Connection view, the count of connects climbs by one with each drop, and the
-agent stays on `branch-to-proxy:50053`, with no **failed over** tag; its Activity view shows each drop as
-**disconnected**, then **connected** and **registered**.
+`agent_disconnected`. **Connection age at removal, p50 by proxy and reason**, from
+`proxy_agent_connection_duration_seconds`, shows how long those connections lasted: under half a minute each, as long as
+the link lets one carry, where a steady connection lasts until something ends it. Connections that end young, by the
+dozen, are the mark of a flaky link or an agent that keeps restarting. On agent-branch's Connection view, the count of
+connects climbs by one with each drop, and the agent stays on `branch-to-proxy:50053`, with no **failed over** tag; its
+Activity view shows each drop as **disconnected**, then **connected** and **registered**.
 
 Every proxy and agent reports a [Zipkin](advanced.md#zipkin-tracing) span for each gRPC call between them but heartbeats
 and the stream of path notices, under its service name. In Zipkin, the search is `serviceName` = `agent-branch` and

@@ -36,7 +36,13 @@ import io.prometheus.grpc.registerAgentRequest
 import io.prometheus.proxy.ProxyPathManager.PathMetadata
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.decrementAndFetch
+import kotlin.concurrent.thread
+import java.util.concurrent.ConcurrentLinkedQueue
+import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
+import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.hours
@@ -1568,6 +1574,83 @@ class ProxyPathManagerTest : StringSpec() {
       manager.identityPathCountFor("team_a") shouldBe 50
     }
 
+    // What proxy_identity_paths, proxy_agent_paths_max, and proxy_consolidated_path_agents report.
+    "the snapshots should give each identity's paths, the busiest agent's, and each consolidated path's agents" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      manager.pathCountSnapshot() shouldBe PathCounts.Snapshot(emptyMap(), 0)
+
+      val busy = createAgentContext()
+      ["a", "b", "c"].forEach { manager.addPath(it, "{}", busy, asIdentity("team_a")).shouldBeNull() }
+      manager.addPath("d", "{}", createAgentContext(), asIdentity("team_b")).shouldBeNull()
+      val first = createAgentContext(consolidated = true)
+      val second = createAgentContext(consolidated = true)
+      manager.addPath("shared", "{}", first).shouldBeNull()
+      manager.addPath("shared", "{}", second).shouldBeNull()
+
+      manager.pathCountSnapshot() shouldBe PathCounts.Snapshot(mapOf("team_a" to 3, "team_b" to 1, "" to 2), 3)
+      manager.consolidatedPathAgents() shouldBe mapOf("shared" to 2)
+      manager.removeFromPathManager(first.agentId, RemovalReason.TERMINATION)
+      manager.consolidatedPathAgents() shouldBe mapOf("shared" to 1)
+      manager.removeFromPathManager(second.agentId, RemovalReason.TERMINATION)
+      manager.consolidatedPathAgents() shouldBe emptyMap()
+      manager.removeFromPathManager(busy.agentId, RemovalReason.TERMINATION)
+      manager.pathCountSnapshot() shouldBe PathCounts.Snapshot(mapOf("team_b" to 1), 1)
+    }
+
+    // The gauges take these snapshots on each scrape while agents register. Each is copied under the path map's lock,
+    // so it never reads the counts while another thread changes them, and only grows while paths only register.
+    "the snapshots should stay whole while agents register concurrently" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      // Every consolidated agent is of one identity, as agents joining a consolidated path must be.
+      val consolidated = List(12) { createAgentContext(consolidated = true) }
+      val exclusive = List(12) { createAgentContext() }
+      val identityOf = exclusive.mapIndexed { i, agent -> agent.agentId to if (i % 2 == 0) "team_b" else "" }.toMap()
+      val registering = AtomicInt(consolidated.size + exclusive.size)
+      val failures = ConcurrentLinkedQueue<Throwable>()
+
+      // Started first, and reading at least once more after the last writer, so it reads while they register.
+      val reader =
+        thread {
+          var lastTotal = 0
+          var lastAgents = emptyMap<String, Int>()
+          runCatching {
+            do {
+              val writing = registering.load() > 0
+              val counts = manager.pathCountSnapshot()
+              val agents = manager.consolidatedPathAgents()
+              counts.byIdentity.values.sum() shouldBeGreaterThanOrEqual lastTotal
+              counts.mostByAgent shouldBeLessThanOrEqual PATHS_EACH
+              agents.forEach { (path, count) -> count shouldBeGreaterThanOrEqual (lastAgents[path] ?: 0) }
+              lastTotal = counts.byIdentity.values.sum()
+              lastAgents = agents
+            } while (writing)
+          }.onFailure { failures += it }
+        }
+      val writers =
+        consolidated.map { agent ->
+          thread {
+            repeat(PATHS_EACH) { manager.addPath("shared_$it", "{}", agent, asIdentity("team_a")) }
+            registering.decrementAndFetch()
+          }
+        } + exclusive.map { agent ->
+          thread {
+            repeat(PATHS_EACH) {
+              manager.addPath("${agent.agentId}_$it", "{}", agent, asIdentity(identityOf.getValue(agent.agentId)))
+            }
+            registering.decrementAndFetch()
+          }
+        }
+      (writers + reader).forEach { it.join() }
+
+      failures.shouldBeEmpty()
+      manager.pathCountSnapshot() shouldBe
+        PathCounts.Snapshot(
+          mapOf("team_a" to 12 * PATHS_EACH, "team_b" to 6 * PATHS_EACH, "" to 6 * PATHS_EACH),
+          PATHS_EACH,
+        )
+      manager.consolidatedPathAgents() shouldBe (0 until PATHS_EACH).associate { "shared_$it" to 12 }
+    }
+
     // So an operator hears about an identity nearing the limit before its registrations start failing, once, rather
     // than on each registration while its count hovers there.
     "an identity reaching 80% of maxPathsPerIdentity should be warned about once, until it falls below 70%" {
@@ -2756,5 +2839,10 @@ class ProxyPathManagerTest : StringSpec() {
         withClue("step $step") { checkIndex() }
       }
     }
+  }
+
+  private companion object {
+    // How many paths each agent registers in the concurrent snapshot test.
+    const val PATHS_EACH = 40
   }
 }

@@ -55,6 +55,17 @@ internal class AgentContextManager(
 
   val totalAgentScrapeRequestBacklogSize: Int get() = agentContextMap.values.sumOf { it.scrapeRequestBacklogSize }
 
+  // The connected agents of each auth identity, empty for agents with no auth identity, for proxy_identity_agents;
+  // pending contexts are left out, as in agentContextSize. Read from every context rather than agentIdsByIdentity,
+  // which only addAgentContextWithinLimit fills, with the transport filter disabled. A context bound to an identity at
+  // its connect, as one is with the filter disabled, counts under it before it registers, as maxAgentsPerIdentity
+  // counts it; any other counts under the identity it registered as.
+  fun agentCountsByIdentity(): Map<String, Int> =
+    agentContextMap.values
+      .filter { it.announced }
+      .groupingBy { it.authIdentityName.ifEmpty { it.identityName } }
+      .eachCount()
+
   // The connected agents the dashboard and health checks read; pending contexts are left out, as in agentContextSize.
   val agentContextEntries: Set<Map.Entry<String, AgentContext>>
     get() = agentContextMap.entries.filterTo(LinkedHashSet()) { it.value.announced }

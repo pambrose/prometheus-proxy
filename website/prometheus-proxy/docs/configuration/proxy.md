@@ -305,7 +305,11 @@ over a limit is refused at registration, and the agent logs the rejection once w
 or with labels too large, is refused before it is checked against the agent's
 [identity patterns](#per-agent-identities); one with too many labels, or past a path count, after. The proxy warns
 when an agent reaches 80% of `maxPathsPerAgent`, and when an identity's agents reach 80% of `maxPathsPerIdentity`, and
-warns again only once the count has fallen below 70%, so a count that hovers at the threshold is warned of once.
+warns again only once the count has fallen below 70%, so a count that hovers at the threshold is warned of once. The
+counts and limits are on the proxy's `/metrics` too, in `proxy_identity_paths`, `proxy_agent_paths_max`,
+`proxy_identity_agents`, and `proxy_limit`: the Grafana dashboard's Paths & Limits row shows them, and the
+`ProxyIdentityNearPathLimit`, `ProxyAgentNearPathLimit`, and `ProxyIdentityNearAgentLimit` alerts warn past 80% (see
+[Proxy Metrics](../monitoring.md#proxy-metrics)).
 
 `maxPathsPerAgent` counts one connection's paths, and an agent may open any number of connections, so
 `maxPathsPerIdentity` counts the paths of every agent of an [identity](#per-agent-identities) together, whether or not

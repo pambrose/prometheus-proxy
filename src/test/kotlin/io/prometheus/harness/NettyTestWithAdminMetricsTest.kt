@@ -6,6 +6,9 @@ import com.pambrose.common.dsl.KtorDsl.get
 import com.pambrose.common.dsl.KtorDsl.withHttpClient
 import com.pambrose.common.util.simpleClassName
 import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -19,6 +22,7 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.prometheus.Agent
 import io.prometheus.common.TestPorts
 import io.prometheus.common.TestPorts.HARNESS_AGENT_ADMIN_PORT
 import io.prometheus.common.TestPorts.HARNESS_AGENT_METRICS_PORT
@@ -33,6 +37,7 @@ import io.prometheus.harness.support.HarnessSetup
 import io.prometheus.harness.support.ProxyCallTestArgs
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
+import io.prometheus.harness.support.TestUtils.stopAll
 import io.prometheus.harness.support.withPrefix
 import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.seconds
@@ -48,7 +53,30 @@ class NettyTestWithAdminMetricsTest :
       )
     },
   ) {
-  companion object : HarnessSetup()
+  companion object : HarnessSetup() {
+    private const val CONSOLIDATED_PATH = "consolidated_metrics"
+
+    // A series in the text format: its name and label matchers, as written, and its value.
+    private val SERIES_LINE = Regex("""^(proxy_[a-z_]+(?:\{[^}]*})?) (\S+)$""", RegexOption.MULTILINE)
+  }
+
+  // The proxy's series on its metrics port, by name and labels as the text format writes them.
+  private suspend fun proxySeries(): Map<String, Double> {
+    var series = emptyMap<String, Double>()
+    withHttpClient {
+      get("$HARNESS_PROXY_METRICS_PORT/metrics".withPrefix()) { response ->
+        response.status shouldBe HttpStatusCode.OK
+        series =
+          SERIES_LINE.findAll(response.bodyAsText()).associate { it.groupValues[1] to it.groupValues[2].toDouble() }
+      }
+    }
+    return series
+  }
+
+  // A consolidated agent named [name], with no static paths and its ports off, connected to the proxy over Netty.
+  private fun consolidatedAgent(name: String): Agent =
+    startAgent(args = ["-Dagent.name=$name", "-Dagent.consolidated=true"], configArgs = [])
+      .also { it.awaitInitialConnection(10.seconds).shouldBeTrue() }
 
   init {
     beforeSpec {
@@ -157,6 +185,49 @@ class NettyTestWithAdminMetricsTest :
           body shouldContain "# TYPE proxy_connect_count counter"
           body.trimEnd() shouldEndWith "# EOF"
         }
+      }
+    }
+
+    // The limits, each identity's paths and agents, the consolidated paths, and the connection lifetimes, as the proxy
+    // serves them over Netty. Two consolidated agents with no auth identity, as every agent here has, join this spec's
+    // agent and share a path, then leave one at a time: the first leaves the path one agent, and its connection's
+    // lifetime recorded as a termination, and the second takes the path's series with it.
+    "metrics endpoint should serve the limits, identities, consolidated paths, and connection lifetimes" {
+      val target = "http://localhost:$HARNESS_PROXY_METRICS_PORT/metrics"
+      val first = consolidatedAgent("consolidated-a")
+      val second = consolidatedAgent("consolidated-b")
+      try {
+        first.pathManager.registerPath(CONSOLIDATED_PATH, target)
+        second.pathManager.registerPath(CONSOLIDATED_PATH, target)
+
+        proxySeries().apply {
+          get("""proxy_consolidated_path_agents{path="$CONSOLIDATED_PATH"}""") shouldBe 2.0
+          get("""proxy_identity_agents{identity="none"}""") shouldBe 3.0
+          get("""proxy_identity_paths{identity="none"}""").shouldNotBeNull() shouldBeGreaterThan 1.0
+          get("proxy_agent_paths_max").shouldNotBeNull() shouldBeGreaterThan 0.0
+          get("""proxy_limit{setting="maxPathsPerAgent"}""") shouldBe 20_000.0
+          get("""proxy_limit{setting="maxPathsPerIdentity"}""") shouldBe 100_000.0
+          // Not in force with the transport filter on, as here, so none.
+          get("""proxy_limit{setting="maxAgentsPerIdentity"}""") shouldBe 0.0
+          ["total_full", "too_large", "resending"].forEach {
+            get("""proxy_agent_screens_partial{reason="$it"}""") shouldBe 0.0
+          }
+        }
+
+        val terminations =
+          proxySeries()["""proxy_agent_connection_duration_seconds_count{reason="termination"}"""] ?: 0.0
+        stopAll(first)
+        eventually(10.seconds) {
+          proxySeries().apply {
+            get("""proxy_consolidated_path_agents{path="$CONSOLIDATED_PATH"}""") shouldBe 1.0
+            get("""proxy_agent_connection_duration_seconds_count{reason="termination"}""") shouldBe terminations + 1
+          }
+        }
+      } finally {
+        stopAll(first, second)
+      }
+      eventually(10.seconds) {
+        proxySeries().keys.filter { it.startsWith("proxy_consolidated_path_agents") }.shouldBeEmpty()
       }
     }
 

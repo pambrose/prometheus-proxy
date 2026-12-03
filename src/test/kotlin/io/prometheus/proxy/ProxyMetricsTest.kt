@@ -6,11 +6,13 @@ import io.prometheus.common.registeredCounts
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.doubles.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.longs.shouldBeGreaterThan
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.ranges.shouldBeIn
 import io.kotest.matchers.shouldBe
@@ -28,8 +30,16 @@ import io.prometheus.common.registeredSnapshot
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot
 import io.prometheus.metrics.model.snapshots.Labels
+import io.prometheus.agent.relay.RelayDiffer
+import io.prometheus.grpc.registerAgentRequest
+import io.prometheus.proxy.ProxyPathManager.PathMetadata
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import io.prometheus.proxy.relay.OpenPages
+import io.prometheus.proxy.relay.RelayCopy
+import io.prometheus.proxy.relay.RelayFootprint
+import io.prometheus.proxy.relay.feed
+import io.prometheus.proxy.relay.relayBaseBytes
+import io.prometheus.proxy.relay.relayCopyBytes
 import io.prometheus.proxy.relay.relayLimits
 import io.prometheus.proxy.relay.relaySnapshot
 import io.prometheus.proxy.relay.relayView
@@ -60,6 +70,54 @@ class ProxyMetricsTest : StringSpec() {
   // The TLS certificate expiry gauge's values, by material.
   private fun tlsExpiries(): Map<String?, Double> =
     registeredSnapshot<GaugeSnapshot>(TLS_EXPIRY).dataPoints.associate { it.labels.get("material") to it.value }
+
+  // The gauge [name]'s values, by the value of its one [label].
+  private fun gaugeBy(
+    name: String,
+    label: String,
+  ): Map<String?, Double> =
+    registeredSnapshot<GaugeSnapshot>(name).dataPoints.associate { point -> point.labels.get(label) to point.value }
+
+  // The one value of the unlabeled gauge [name].
+  private fun gaugeValue(name: String) = registeredSnapshot<GaugeSnapshot>(name).dataPoints.single().value
+
+  // A context of an agent of a launch of its own, [consolidated] or not, registered as [identity], announced as a
+  // connected agent of [proxy] unless [announce] is false, and serving [paths].
+  private fun connectAgent(
+    proxy: Proxy,
+    identity: String,
+    vararg paths: String,
+    consolidated: Boolean = false,
+    announce: Boolean = true,
+  ): AgentContext =
+    AgentContext("remote-$identity").apply {
+      assignProperties(
+        registerAgentRequest {
+          launchId = "launch-${System.nanoTime()}"
+          this.consolidated = consolidated
+        },
+        identityName = identity,
+      )
+      proxy.agentContextManager.addAgentContext(this, announce)
+      paths.forEach { proxy.pathManager.addPath(it, "", this, PathMetadata(identityName = identity)).shouldBeNull() }
+    }
+
+  // A proxy that is a mock but for its path manager's counts, which [snapshot] gives, and its connected agents'
+  // identities, [identities], each one agent.
+  private fun proxyCounting(
+    launch: String,
+    snapshot: PathCounts.Snapshot,
+    vararg identities: String,
+  ): Proxy =
+    mockProxyForMetrics().also { proxy ->
+      every { proxy.launchId } returns launch
+      every { proxy.pathManager.pathCountSnapshot() } returns snapshot
+      identities.forEach { identity ->
+        proxy.agentContextManager.addAgentContext(
+          AgentContext("remote").apply { assignProperties(registerAgentRequest { }, identityName = identity) },
+        )
+      }
+    }
 
   init {
     // Every proxy's metrics are shared in the JVM: each test's ProxyMetrics is closed, and the per-path histograms some
@@ -400,6 +458,13 @@ class ProxyMetricsTest : StringSpec() {
           "proxy_agent_screens_max_bytes",
           "proxy_build_info",
           TLS_EXPIRY,
+          IDENTITY_PATHS,
+          IDENTITY_AGENTS,
+          AGENT_PATHS_MAX,
+          LIMIT,
+          CONNECTION_DURATION,
+          CONSOLIDATED,
+          SCREENS_PARTIAL,
         ]
     }
 
@@ -522,6 +587,195 @@ class ProxyMetricsTest : StringSpec() {
       tlsExpiries() shouldBe mapOf("cert" to 200.0, "trust" to 100.0)
     }
 
+    // ==================== Limits, identities, and consolidated paths ====================
+
+    // Agents of two auth identities, and of none, as agent auth off gives every agent, which the label calls none. A
+    // connection not yet announced isn't an agent, so it isn't counted.
+    "the identity gauges should count each identity's paths and connected agents, and the busiest agent's paths" {
+      val proxy = realProxy()
+      opened(ProxyMetrics(proxy))
+      connectAgent(proxy, "team-a", "a1", "a2", "a3")
+      connectAgent(proxy, "team-a", "a4")
+      connectAgent(proxy, "team-b", "b1")
+      connectAgent(proxy, "", "n1", "n2")
+      connectAgent(proxy, "team-b", announce = false)
+
+      gaugeBy(IDENTITY_PATHS, "identity") shouldBe mapOf("team-a" to 4.0, "team-b" to 1.0, "none" to 2.0)
+      gaugeBy(IDENTITY_AGENTS, "identity") shouldBe mapOf("team-a" to 2.0, "team-b" to 1.0, "none" to 1.0)
+      gaugeValue(AGENT_PATHS_MAX) shouldBe 3.0
+    }
+
+    // With the transport filter disabled, maxAgentsPerIdentity counts a context against the identity it connected as,
+    // from the connect on, so the gauge counts it there too: a client that connects in a loop without registering
+    // shows under the identity whose limit it uses, not under none.
+    "proxy_identity_agents should count a connection that hasn't registered under the identity it connected as" {
+      val proxy = realProxy()
+      opened(ProxyMetrics(proxy))
+      val manager = proxy.agentContextManager
+      manager.addAgentContextWithinLimit(AgentContext("remote-1", authIdentityName = "team-a"), 0).shouldBeTrue()
+      AgentContext("remote-2", authIdentityName = "team-a").apply {
+        manager.addAgentContextWithinLimit(this, 0).shouldBeTrue()
+        assignProperties(registerAgentRequest { launchId = "launch-registered" }, identityName = "team-a")
+      }
+      connectAgent(proxy, "team-b")
+
+      gaugeBy(IDENTITY_AGENTS, "identity") shouldBe mapOf("team-a" to 2.0, "team-b" to 1.0)
+    }
+
+    "the identity gauges should have no series, and the busiest agent's paths be 0, with no agents" {
+      opened(ProxyMetrics(realProxy()))
+
+      gaugeBy(IDENTITY_PATHS, "identity") shouldBe emptyMap()
+      gaugeBy(IDENTITY_AGENTS, "identity") shouldBe emptyMap()
+      gaugeValue(AGENT_PATHS_MAX) shouldBe 0.0
+    }
+
+    // The series carry no launch_id, so each identity's counts add up across the JVM's proxies, and the busiest agent
+    // is the busiest of any of them.
+    "the identity gauges should add up across the proxies, and the busiest agent's paths be the most of any" {
+      opened(ProxyMetrics(proxyCounting("first", PathCounts.Snapshot(mapOf("team-a" to 3, "" to 1), 3), "team-a", "")))
+      opened(ProxyMetrics(proxyCounting("second", PathCounts.Snapshot(mapOf("team-a" to 2), 5), "team-a", "team-a")))
+
+      gaugeBy(IDENTITY_PATHS, "identity") shouldBe mapOf("team-a" to 5.0, "none" to 1.0)
+      gaugeBy(IDENTITY_AGENTS, "identity") shouldBe mapOf("team-a" to 3.0, "none" to 1.0)
+      gaugeValue(AGENT_PATHS_MAX) shouldBe 5.0
+    }
+
+    // maxAgentsPerIdentity applies only with the transport filter disabled, so with the filter on, the default, it is
+    // 0, none, whatever is set: the alert on it stays quiet, and the panel has nothing to set the agents against.
+    "proxy_limit should report each limit on what agents hold at its default, maxAgentsPerIdentity 0 with the filter" {
+      opened(ProxyMetrics(realProxy()))
+
+      gaugeBy(LIMIT, "setting") shouldBe
+        mapOf("maxPathsPerAgent" to 20_000.0, "maxPathsPerIdentity" to 100_000.0, "maxAgentsPerIdentity" to 0.0)
+    }
+
+    "proxy_limit should report each limit as set, but maxAgentsPerIdentity 0 with the transport filter on" {
+      val proxy =
+        realProxy(
+          "-Dproxy.internal.maxPathsPerAgent=50",
+          "-Dproxy.internal.maxPathsPerIdentity=0",
+          "-Dproxy.internal.maxAgentsPerIdentity=7",
+        )
+      opened(ProxyMetrics(proxy))
+
+      proxy.options.transportFilterDisabled.shouldBeFalse()
+      gaugeBy(LIMIT, "setting") shouldBe
+        mapOf("maxPathsPerAgent" to 50.0, "maxPathsPerIdentity" to 0.0, "maxAgentsPerIdentity" to 0.0)
+    }
+
+    "proxy_limit should report maxAgentsPerIdentity, at its default or as set, with the transport filter disabled" {
+      ProxyMetrics(realProxy("--tf_disabled")).use {
+        gaugeBy(LIMIT, "setting")["maxAgentsPerIdentity"] shouldBe 10_000.0
+      }
+
+      val proxy = realProxy("--tf_disabled", "-Dproxy.internal.maxAgentsPerIdentity=7")
+      opened(ProxyMetrics(proxy))
+
+      proxy.options.transportFilterDisabled.shouldBeTrue()
+      gaugeBy(LIMIT, "setting") shouldBe
+        mapOf("maxPathsPerAgent" to 20_000.0, "maxPathsPerIdentity" to 100_000.0, "maxAgentsPerIdentity" to 7.0)
+    }
+
+    "proxy_limit should report each limit's largest across the proxies" {
+      val first = mockProxyForMetrics()
+      every { first.launchId } returns "first-launch"
+      every { first.maxPathsPerAgent } returns 100
+      every { first.options.transportFilterDisabled } returns true
+      every { first.maxAgentsPerIdentity } returns 3
+      val second = mockProxyForMetrics()
+      every { second.launchId } returns "second-launch"
+      every { second.maxPathsPerAgent } returns 0
+      every { second.options.transportFilterDisabled } returns true
+      every { second.maxAgentsPerIdentity } returns 9
+      opened(ProxyMetrics(first))
+      opened(ProxyMetrics(second))
+
+      gaugeBy(LIMIT, "setting") shouldBe
+        mapOf("maxPathsPerAgent" to 100.0, "maxPathsPerIdentity" to 0.0, "maxAgentsPerIdentity" to 9.0)
+    }
+
+    // A consolidated path with one agent left serves its scrapes from that agent alone; an exclusive path never has
+    // more than one, so it has no series.
+    "proxy_consolidated_path_agents should count each consolidated path's agents as they leave, and no exclusive path" {
+      val proxy = realProxy()
+      opened(ProxyMetrics(proxy))
+      val first = connectAgent(proxy, "", "shared_metrics", consolidated = true)
+      val second = connectAgent(proxy, "", "shared_metrics", "pair_metrics", consolidated = true)
+      connectAgent(proxy, "", "own_metrics")
+
+      gaugeBy(CONSOLIDATED, "path") shouldBe mapOf("shared_metrics" to 2.0, "pair_metrics" to 1.0)
+      proxy.removeAgentContext(first.agentId, RemovalReason.TERMINATION)
+      gaugeBy(CONSOLIDATED, "path") shouldBe mapOf("shared_metrics" to 1.0, "pair_metrics" to 1.0)
+      proxy.removeAgentContext(second.agentId, RemovalReason.EVICTION)
+      gaugeBy(CONSOLIDATED, "path") shouldBe emptyMap()
+    }
+
+    "the connection duration histogram should keep its buckets, from 5 seconds to a week" {
+      val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
+      metrics.agentConnectionDuration.labelValues("termination").observe(42.0)
+
+      val buckets = metrics.agentConnectionDuration.collect().dataPoints.single().classicBuckets
+      metrics.agentConnectionDuration.clear()
+      buckets.map { it.upperBound } shouldBe
+        [
+          5.0,
+          15.0,
+          30.0,
+          60.0,
+          90.0,
+          120.0,
+          300.0,
+          600.0,
+          1_800.0,
+          3_600.0,
+          14_400.0,
+          86_400.0,
+          604_800.0,
+          Double.POSITIVE_INFINITY,
+        ]
+    }
+
+    // One registry for each reason a copy is held in part, each a proxy's: a copy past the total every copy shares, one
+    // past what the proxy keeps of one agent's state, and one shown in part while its agent sends its state again.
+    "proxy_agent_screens_partial should count the copies held in part, by reason, across the proxies" {
+      val state = relaySnapshot((1..20).map { relayView("p%05d".format(it)) })
+      val copyBytes = relayCopyBytes(state)
+      val full = AgentRelayRegistry(relayLimits(1_000), 0, maxTotalBytes = copyBytes + copyBytes / 2)
+      OpenPages(full).apply {
+        connect("a1", "L1", state)
+        connect("a2", "L2", state)
+      }
+      val large = AgentRelayRegistry(relayLimits(1_000), 5)
+      OpenPages(large).connect("b1", "L3", state)
+      // Room for one state and two of its rows beside it, never two states.
+      val rows = (1..8).map { relayView("p%03d".format(it)) }
+      val resent = relaySnapshot(rows)
+      val rowBytes = RelayFootprint.row(rows.first())
+      val resending =
+        AgentRelayRegistry(relayLimits(1_000), 0, maxCopyBytes = relayBaseBytes(resent) + rowBytes * 10)
+      val streams = OpenPages(resending).connect("c1", "L4", resent)
+      resending.feed("c1", streams.generation, RelayDiffer("c1").full(resent).dropLast(1))
+
+      [full.page("L2"), large.page("L3"), resending.page("L4")].map { it?.partial } shouldBe
+        [RelayCopy.Partial.TOTAL_FULL, RelayCopy.Partial.TOO_LARGE, RelayCopy.Partial.RESENDING]
+      [full, large, resending].forEachIndexed { i, registry ->
+        val proxy = mockProxyForMetrics()
+        every { proxy.launchId } returns "launch-$i"
+        every { proxy.relayRegistry } returns registry
+        opened(ProxyMetrics(proxy))
+      }
+
+      gaugeBy(SCREENS_PARTIAL, "reason") shouldBe mapOf("total_full" to 1.0, "too_large" to 1.0, "resending" to 1.0)
+    }
+
+    // As proxy_agent_screens_bytes is, rather than going missing.
+    "proxy_agent_screens_partial should report 0 for every reason with agent screens off" {
+      opened(ProxyMetrics(realProxy("--dashboard")))
+
+      gaugeBy(SCREENS_PARTIAL, "reason") shouldBe mapOf("total_full" to 0.0, "too_large" to 0.0, "resending" to 0.0)
+    }
+
     // A series created by its first increment starts at 1, so increase() and rate() saw nothing of a single rejection
     // or eviction, and the demo's panels and the alerts built on them stayed empty until a second one.
     "each labeled counter whose label has a known set of values should expose a series for each of them" {
@@ -590,5 +844,12 @@ class ProxyMetricsTest : StringSpec() {
 
   private companion object {
     const val TLS_EXPIRY = "proxy_tls_cert_expiry_timestamp_seconds"
+    const val IDENTITY_PATHS = "proxy_identity_paths"
+    const val IDENTITY_AGENTS = "proxy_identity_agents"
+    const val AGENT_PATHS_MAX = "proxy_agent_paths_max"
+    const val LIMIT = "proxy_limit"
+    const val CONNECTION_DURATION = "proxy_agent_connection_duration_seconds"
+    const val CONSOLIDATED = "proxy_consolidated_path_agents"
+    const val SCREENS_PARTIAL = "proxy_agent_screens_partial"
   }
 }

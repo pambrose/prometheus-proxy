@@ -27,6 +27,14 @@
   expires, by `material`: `cert`, their own certificate chain, or `trust`, the certificates they trust. Both Grafana
   dashboards show the days left in their Overview rows, and the new `ProxyTlsCertExpiringSoon` and
   `AgentTlsCertExpiringSoon` alerts warn 14 days ahead.
+- **See how close agents are to the proxy's limits, how long their connections last, and which consolidated paths
+  lost their redundancy.** `proxy_identity_paths`, `proxy_identity_agents`, and `proxy_agent_paths_max` count what each
+  identity's agents, and the busiest agent, hold, and `proxy_limit` gives each `proxy.internal` limit, so the new
+  `ProxyIdentityNearPathLimit`, `ProxyAgentNearPathLimit`, and `ProxyIdentityNearAgentLimit` alerts warn past 80%,
+  before the proxy refuses anything. `proxy_agent_connection_duration_seconds` records how long each agent the proxy
+  removed was connected, by why, `proxy_consolidated_path_agents` how many agents serve each consolidated path, and
+  `proxy_agent_screens_partial` the relayed agent dashboards shown in part. The proxy's Grafana dashboard shows them
+  in a new Paths & Limits row and beside its disconnect and relayed dashboard panels.
 
 ### Documentation
 

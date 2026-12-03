@@ -17,9 +17,12 @@ import io.prometheus.agent.HttpClientCache
 import io.prometheus.metrics.core.metrics.Counter
 import io.prometheus.metrics.core.metrics.Histogram
 import io.prometheus.proxy.AgentContextManager
+import io.prometheus.proxy.PathCounts
 import io.prometheus.proxy.ProxyMetrics
 import io.prometheus.proxy.ProxyPathManager
 import io.prometheus.proxy.ScrapeRequestManager
+import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.relayLimits
 import kotlin.concurrent.atomics.AtomicInt
 
 // Mocks that stub just what ProxyMetrics and AgentMetrics read when they are built and scraped: the members behind
@@ -31,6 +34,8 @@ internal fun mockProxyForMetrics(): Proxy {
   val mockScrapeRequestManager = ScrapeRequestManager()
 
   every { mockPathManager.pathMapSize } returns 0
+  every { mockPathManager.pathCountSnapshot() } returns PathCounts.Snapshot(emptyMap(), 0)
+  every { mockPathManager.consolidatedPathAgents() } returns emptyMap()
 
   val mockProxy = mockk<Proxy>(relaxed = true)
   every { mockProxy.agentContextManager } returns mockAgentContextManager
@@ -38,6 +43,8 @@ internal fun mockProxyForMetrics(): Proxy {
   every { mockProxy.scrapeRequestManager } returns mockScrapeRequestManager
   // A proxy without TLS, unless a spec stubs it.
   every { mockProxy.tlsExpiries } returns emptyMap()
+  // A proxy relaying no agent's dashboard, unless a spec stubs it.
+  every { mockProxy.relayRegistry } returns AgentRelayRegistry(relayLimits(0), 0)
 
   return mockProxy
 }
@@ -109,6 +116,8 @@ internal class CountingProxyMetrics : CountingMetrics<ProxyMetrics>(mockk(relaxe
   val bindingMismatches = stub({ bindingMismatchCount }, counter("binding_mismatches", "rpc"))
   val lateResults = stub({ lateScrapeResultCount }, counter("late_results"))
   val dashboardLogins = stub({ dashboardLoginCount }, counter("dashboard_logins", "outcome"))
+  val connectionDurations =
+    stub({ agentConnectionDuration }, Histogram.builder().name("connection_durations").labelNames("reason").build())
   override val queueWait: Histogram = stub({ scrapeQueueWait }, Histogram.builder().name("queue_wait").build())
 
   /** Routes [proxy]'s `metrics { }` blocks, a mock's or a spy's, to these collectors; returns [proxy]. */

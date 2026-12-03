@@ -62,9 +62,11 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.DurationUnit.SECONDS
 
 /**
  * Prometheus Proxy that enables metrics scraping across firewalls.
@@ -576,7 +578,12 @@ class Proxy(
     if (agentContext?.announced == true) {
       eventBus.emit(ProxyEvent.AgentDisconnected(agentId, reason))
       recordDeparture(agentContext, reason, servedPaths)
-      metrics { agentDisconnectCount.labelValues(reason.metricLabel).inc() }
+      metrics {
+        agentDisconnectCount.labelValues(reason.metricLabel).inc()
+        // How long it was connected, from connectTime; never negative, should the wall clock be set back.
+        val connected = (Clock.System.now() - agentContext.connectTime).coerceAtLeast(Duration.ZERO)
+        agentConnectionDuration.labelValues(reason.metricLabel).observe(connected.toDouble(SECONDS))
+      }
     }
     // Proactively reclaim any in-flight chunked-transfer buffers for this agent rather than waiting for each stream's
     // orphan sweep, and count them as abandoned (November #2). Each transfer has one remover -- this, the stream's

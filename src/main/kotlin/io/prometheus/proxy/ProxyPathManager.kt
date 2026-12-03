@@ -140,6 +140,13 @@ internal class ProxyPathManager(
   // The number of paths the agents of [identity] serve together, empty for agents with no auth identity.
   internal fun identityPathCountFor(identity: String): Int = synchronized(pathMap) { pathCounts.ofIdentity(identity) }
 
+  // Each identity's path count and the busiest agent's, for proxy_identity_paths and proxy_agent_paths_max: copied
+  // under the lock, since PathCounts isn't thread-safe, so the gauges report them once it's let go of.
+  internal fun pathCountSnapshot(): PathCounts.Snapshot = synchronized(pathMap) { pathCounts.snapshot() }
+
+  // The number of agents on each consolidated path, for proxy_consolidated_path_agents; an exclusive path has one.
+  internal fun consolidatedPathAgents(): Map<String, Int> = synchronized(pathMap) { pathMap.consolidatedAgentCounts() }
+
   // AgentContextInfo is deeply immutable and mutations replace the pathMap entry (never mutate in
   // place), so returning the stored instance is already an effective snapshot — no defensive copy.
   // Paths are keyed without a leading slash, the form the scrape route looks them up in; see pathKey.

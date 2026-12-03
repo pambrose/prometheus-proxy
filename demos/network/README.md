@@ -284,6 +284,10 @@ hears, the other what the agent tries.
 - Grafana's **Agent connects, by agent** climbs, and **Disconnects, by proxy and reason** shows each drop at the
   primary as a `termination`: the connection closed, rather than going quiet. Most scrapes succeed; the one in flight as
   a connection drops fails as `agent_disconnected` in **Scrape outcomes at the proxies**.
+- Beside it, **Connection age at removal, p50 by proxy and reason**, from `proxy_agent_connection_duration_seconds`,
+  shows how long those connections lasted: under half a minute each, as long as the link lets one carry, where a steady
+  connection lasts until something ends it. Connections that end young, by the dozen, are the mark of a flaky link or
+  an agent that keeps restarting.
 - On agent-branch's Connection view, the line under its state counts its connects, one more with each drop, and it
   stays on branch-to-proxy:50053 with no **failed over** tag. Its Activity view shows each drop as **disconnected**,
   then **connected** and **registered**.
