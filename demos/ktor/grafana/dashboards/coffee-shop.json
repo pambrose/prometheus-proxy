@@ -271,7 +271,7 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 2,
+        "w": 3,
         "x": 9,
         "y": 1
       },
@@ -348,7 +348,7 @@
       "gridPos": {
         "h": 4,
         "w": 3,
-        "x": 11,
+        "x": 12,
         "y": 1
       },
       "fieldConfig": {
@@ -423,8 +423,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 2,
-        "x": 14,
+        "w": 3,
+        "x": 15,
         "y": 1
       },
       "fieldConfig": {
@@ -500,7 +500,7 @@
       "gridPos": {
         "h": 4,
         "w": 3,
-        "x": 16,
+        "x": 18,
         "y": 1
       },
       "fieldConfig": {
@@ -569,7 +569,7 @@
     },
     {
       "type": "stat",
-      "title": "TLS certificate expires in",
+      "title": "Certificate",
       "description": "Days until the CA certificate the coffee shop's agent trusts the proxy by expires, from the agent's agent_tls_cert_expiry_timestamp_seconds, which it reports for each TLS collection it's given. The demo's test certificates last until 2126. Orange under 30 days, and red under 14.",
       "id": 18,
       "datasource": {
@@ -578,8 +578,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 5,
-        "x": 19,
+        "w": 3,
+        "x": 21,
         "y": 1
       },
       "fieldConfig": {
