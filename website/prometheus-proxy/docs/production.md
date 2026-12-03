@@ -295,6 +295,9 @@ backlog means agents can't keep up. See [Performance Tuning](advanced.md#perform
 - gRPC's log lines come out through Logback with the rest, so a config named with
   `-Dlogback.configurationFile` sets their levels too, such as `<logger name="io.grpc.netty" level="WARN"/>` to
   quiet the INFO line and stack trace that a stray connection to the agent port logs.
+- To pick up edits to that file without a restart, set `scan="true"` on its `<configuration>` element, as
+  [`logback/docker-logback.xml`](https://github.com/pambrose/prometheus-proxy/blob/master/logback/docker-logback.xml)
+  does; the config bundled in the JARs can't be watched.
 
 ## Shutdown
 
