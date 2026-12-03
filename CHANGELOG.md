@@ -142,6 +142,7 @@ All notable changes to this project are documented in this file.
   on a stdlib class 2.2 lacks. Kotlin 2.5 runs the unused-return-value checker on every source set; the build still
   runs it on main code only, now with the Kotlin Gradle plugin's `returnValueCheckerMode` and
   `returnValueCheckerModeForTests` in place of the `-Xreturn-value-checker` flag
+- Update common-utils 5.4.0 → 5.5.0, built with Kotlin 2.5.0
 - Update the docs site's Python lock (`website/uv.lock`): Markdown 3.11.3 → 3.11.4
 - Update detekt 2.0.0-alpha.6 → 2.0.0-alpha.7. `config/detekt/detekt.yml` moves the 33 rules alpha.7 put in its new
   `standard-library` rule set, drops the `processors` section alpha.7 removed, and turns on the ten rules alpha.7
