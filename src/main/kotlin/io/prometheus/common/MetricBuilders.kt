@@ -86,7 +86,9 @@ internal object MetricBuilders {
    * A gauge whose values [sample] reports on each scrape. The callback runs inside the scrape, which for an embedded
    * agent is its host's registry's, and must not fail every other metric with it: a value that throws is reported as
    * NaN, and a sample that throws outside a value, as in the copy it takes under a lock, leaves the gauge out of that
-   * scrape, with the values it reported before it threw.
+   * scrape, with the values it reported before it threw. A JVM Error, such as OutOfMemoryError, isn't caught: it fails
+   * the scrape, as it fails what else the agent runs (see [runCatchingNonFatal]), rather than leave the JVM serving
+   * metrics in the state an Error can leave it in.
    */
   fun sampledGauge(
     name: String,
@@ -100,7 +102,7 @@ internal object MetricBuilders {
       .labelNames(*labelNames)
       .callback { callback ->
         val gauge = SampledGauge(name)
-        runCatching { gauge.sample() }
+        runCatchingNonFatal { gauge.sample() }
           .onSuccess { gauge.reported.forEach { (labelValues, value) -> callback.call(value, *labelValues) } }
           .onFailure { e -> logger.warn(e) { "Sampler for metric \"$name\" threw; leaving it out" } }
       }
@@ -117,7 +119,7 @@ internal object MetricBuilders {
       value: () -> Double,
     ) {
       val sampled =
-        runCatching(value).getOrElse { e ->
+        runCatchingNonFatal(value).getOrElse { e ->
           logger.warn(e) { "Sampler for metric \"$name\" threw; reporting NaN" }
           Double.NaN
         }
