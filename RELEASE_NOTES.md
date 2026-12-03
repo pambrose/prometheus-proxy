@@ -4,7 +4,7 @@
 
 ## 4.9.0
 
-_Not yet released_
+_Released 2026-12-03_
 
 4.9.0 helps a coding assistant build with the project: a Claude Code plugin with a skill for it, and the docs served
 as Markdown, with `llms.txt` rewritten for app builders. It also shows trouble coming before a scrape fails. The proxy

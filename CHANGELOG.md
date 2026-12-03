@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 ---
 
-## [4.9.0]
+## [4.9.0] - 2026-12-03
 
 ### New Features
 
