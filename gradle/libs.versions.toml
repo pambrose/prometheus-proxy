@@ -107,7 +107,7 @@ utils = "5.5.0"
 # Misc
 annotation = "1.3.2"
 # The plain Kotlin demo's oven (demos/plain-kotlin/app) reads this catalog, and takes its orders from Redis with Jedis.
-jedis = "8.0.2"
+jedis = "8.1.0"
 
 # Testing
 # YAML parser for tests (grafana/alerts.yml). Only the tests use this version: the fat JARs keep the 0.79.0 that
