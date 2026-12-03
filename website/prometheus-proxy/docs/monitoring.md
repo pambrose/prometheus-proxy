@@ -334,6 +334,8 @@ script's right Basic Auth logs in on every request, so it isn't counted.
 | `agent_filter_fail_open_total`     | `launch_id`, `path`, `reason` | Scrapes the filter passed through unfiltered (`non_text`, `invalid_utf8`)           |
 | `agent_dashboard_scrapes_total`    | `launch_id`         | Scrapes the proxy's dashboard asked for, which the `agent_scrape_*` metrics leave out         |
 | `agent_dashboard_logins_total`     | `launch_id`, `outcome` | The direct agent dashboard's logins (`success`, `failure`, `blocked`)                      |
+| `agent_path_takeovers_total`       | `launch_id`         | Paths the proxy said another agent took over                                                  |
+| `agent_dashboard_relay_failures_total` | `launch_id`     | Failures of the relay to the proxy's screens page, each retried while connected               |
 
 The `launch_id` label identifies each agent instance: an agent gets a new one each time it starts, and each of several
 agents embedded in one JVM has a different one. `unsuccessful` means the target answered with a non-2xx status or a
@@ -350,12 +352,17 @@ shows as `agent_proxy_endpoint_index` going back to 0. A heartbeat is `evicted` 
 
 `agent_path_rejections_total` counts every refusal, retries included, while the agent's dashboard and log show a path's
 first; its `cause` is the cause the proxy gave, lowercased, or `unspecified` from a proxy that predates it.
+`agent_path_takeovers_total` counts each path the proxy said another agent [took over](glossary.md#takeover) once, as
+the agent's log and dashboard report it, and not each time the proxy names the holder again.
+`agent_dashboard_relay_failures_total` counts each failure of the relay that shows the agent's dashboard on the proxy's
+[screens page](screens-page.md#agent-screens), the repeats the agent logs at DEBUG included, but not the relay's end as
+the connection ends.
 `agent_discovery_reconciles_total` counts each poll of the discovery file, a failure keeping the paths read last, and
 `agent_filter_fail_open_total` each scrape a filter let through unfiltered, which the agent logs only the first time.
 
-The connection's counters, the heartbeats', the path rejections', and the retries' expose each value of their labels at
-zero from the start, and discovery's and the dashboard's logins' do on an agent that has them, so `increase()` and
-`rate()` see the first event.
+The connection's counters, the heartbeats', the path rejections', the takeovers', and the retries' expose each value of
+their labels at zero from the start, and discovery's, the dashboard's logins', and the relay's failures' do on an agent
+that has them (the relay's with `agent.dashboard.showOnProxy` on), so `increase()` and `rate()` see the first event.
 
 The `agent_scrape_*` counters and latency histogram count only Prometheus's scrapes. A
 [scrape from the dashboard](web-dashboard.md#scrape-now) counts in `agent_dashboard_scrapes_total` instead, whatever
@@ -391,6 +398,10 @@ histogram does.
 | `agent_scrape_backlog_size`                      | `launch_id`                        | Pending scrape requests queued                             |
 | `agent_client_cache_size`                        | `launch_id`                        | Number of cached HTTP clients                              |
 | `agent_tls_cert_expiry_timestamp_seconds`        | `launch_id`, `material`            | When the first certificate in each TLS collection expires (Unix epoch): `trust`, `cert` |
+| `agent_paths_waiting`                            | `launch_id`, `reason`              | Paths not registered with the proxy, by why: `taken_over`, `retrying` |
+| `agent_discovery_skipped_entries`                | `launch_id`                        | Discovery file entries the last read skipped as unusable, with discovery on |
+| `agent_dashboard_relay_up`                       | `launch_id`                        | 1 while the dashboard relay to the proxy's screens page is open, else 0 |
+| `agent_stuck_sources`                            | `launch_id`                        | In-process sources with a call that outlived its scrape's timeout |
 
 An agent's metrics reach Prometheus through the proxy unless it scrapes the agent directly, so a disconnected agent
 can't report `agent_connected` as 0: its job's `up` goes to 0 instead. A scraper on the agent's network can read
@@ -400,6 +411,22 @@ it from its metrics port throughout (see [Port or Proxy Path](#port-or-proxy-pat
 collection it checks the proxy's certificate against, and with mutual TLS `cert`, its own certificate chain, so with
 TLS off it has none. Each is the earliest NotAfter among the collection's certificates. An agent whose certificate has
 expired can't connect, so through the proxy it can't report it then: `AgentTlsCertExpiringSoon` warns 14 days ahead.
+
+`agent_paths_waiting` reports both reasons for every agent, 0 when no path waits: `taken_over`, a path another agent
+took over, which the agent takes back once no agent serves it, and `retrying`, a static path waiting for the retry task,
+or a discovered one for the next reconcile, after a refusal that can clear or a call the proxy never answered. A path
+refused for a cause that can't clear isn't waiting, and shows as `refused` on the agent's dashboard. The agent that
+takes a path over usually serves the displaced agent's metrics path too, as a second copy of the agent does, so
+Prometheus reads the displaced agent's `taken_over` only through its metrics port, or a metrics path the other agent
+doesn't serve. `AgentPathsWaiting` warns once a path has waited 10 minutes, and `AgentDiscoverySkippedEntries` once
+the discovery file has kept an unusable entry for 5.
+
+`agent_dashboard_relay_up` has a series only while the agent is connected to a proxy that shows it on its
+[screens page](screens-page.md#agent-screens), so an agent whose proxy has agent screens off reports none, rather than
+a 0 an alert would read as down. It's 0 for the 5 seconds the relay waits, after a failure or after the proxy ended its
+streams, before it opens them again. `agent_stuck_sources` has a series only for an agent with a path served
+[in-process](embedded-agent.md#metrics-served-in-process), and counts each source whose call ignored its scrape's
+timeout and hasn't returned: the source fails its scrapes until it does.
 
 ## Metric Flow
 
@@ -506,11 +533,11 @@ Key panels to monitor:
 |:--------------------|:--------------------------------------------------------------------------------------|
 | **Overview**          | Unexpected agent count changes; an agent not connected, or on a backup endpoint; each agent's version; a TLS certificate near its expiry, and the agent it's in |
 | **Connections**       | Failure spikes indicate proxy or network issues; a rejected connect is the proxy refusing the agent; an agent scraped through the proxy can't be read while it can't connect, so watch its job's `up` |
-| **Scrape Activity**   | Imbalanced load; unsuccessful scrapes point at a failing target; any `dropped` result; retries; a filter letting scrapes through unfiltered |
-| **Paths & Discovery** | A path the proxy keeps refusing, by cause; a discovery file that fails to read                        |
+| **Scrape Activity**   | Imbalanced load; unsuccessful scrapes point at a failing target; any `dropped` result; retries; a filter letting scrapes through unfiltered; an in-process source stuck past its scrape's timeout |
+| **Paths & Discovery** | A path the proxy keeps refusing, by cause; paths waiting, taken over or retrying, and takeovers; a discovery file that fails to read, or has entries the agent skips |
 | **Latency**           | Per-agent latency outliers point to slow targets; queue wait climbing means too few `agent.http.maxConcurrentClients` |
 | **Agent Internals**   | Growing backlog means the agent is falling behind                                                     |
-| **Dashboard**         | Wrong or blocked logins to a direct agent dashboard                                                   |
+| **Dashboard**         | Wrong or blocked logins to a direct agent dashboard; a relay to the proxy's screens page that's down or failing |
 
 Every agent panel keys on `job`, so scrape each agent in a separate job, as in
 [Scraping Internal Metrics](#scraping-internal-metrics).

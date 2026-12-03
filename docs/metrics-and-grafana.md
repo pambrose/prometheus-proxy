@@ -225,6 +225,8 @@ is 0, none, unless the transport filter is disabled (`ProxyMetrics.LIMITS`).
 | `agent_filter_lines_dropped_total` | `launch_id`, `path`           | Lines removed by the path's metric filter                              |
 | `agent_filter_bytes_saved_total`   | `launch_id`, `path`           | Bytes saved before gzip by the metric filter                           |
 | `agent_dashboard_scrapes_total`    | `launch_id`                   | Scrapes the proxy's dashboard asked for                                |
+| `agent_path_takeovers_total`       | `launch_id`                   | Paths the proxy said another agent took over                           |
+| `agent_dashboard_relay_failures_total` | `launch_id`               | Dashboard relay failures, each retried while connected                 |
 
 **`agent_scrape_request_count_total` type labels:** `success`, `unsuccessful` (the target answered with a non-2xx
 status or a response over `agent.http.maxContentLengthMBytes`), `timed_out` (the target didn't answer within the
@@ -247,6 +249,11 @@ several agents embedded in one JVM has its own, so you can tell their series apa
 
 The three `agent_filter_*` counters only create series for paths that have a metric filter configured
 (`agent.filters`), so they are absent entirely unless metric filtering is in use.
+
+`agent_path_takeovers_total` is counted in `AgentPathManager.noteTakeover`, once for each takeover the log reports at
+WARN, so a notice naming the same holder again isn't counted. `agent_dashboard_relay_failures_total` is counted in
+`AgentRelay.run` for each failure it retries, the repeats it logs at DEBUG included, but not for streams that ended, or
+that ended with the connection; it starts at zero only for an agent with `agent.dashboard.showOnProxy` on.
 
 ### Histograms
 
@@ -271,6 +278,20 @@ Same bucket boundaries as the proxy latency histogram.
 | `agent_scrape_backlog_size` | `launch_id` | Pending scrape requests queued at this agent |
 | `agent_client_cache_size`   | `launch_id` | Number of cached HTTP clients                |
 | `agent_tls_cert_expiry_timestamp_seconds` | `launch_id`, `material` | The earliest NotAfter in each TLS collection the agent was given (Unix epoch): `trust`, `cert` |
+| `agent_paths_waiting`       | `launch_id`, `reason` | Paths not registered with the proxy: `taken_over`, `retrying` |
+| `agent_discovery_skipped_entries` | `launch_id` | Discovery file entries the last read skipped as unusable, with discovery on |
+| `agent_dashboard_relay_up`  | `launch_id` | 1 while the dashboard relay's streams are open, else 0; only while connected to a proxy that granted it |
+| `agent_stuck_sources`       | `launch_id` | In-process sources with a call that outlived its scrape's timeout; only with a source |
+
+`agent_paths_waiting` reads `AgentPathManager.takenOverContexts` for `taken_over`, and for `retrying` its
+`retryingPathCount`, the failures in `pathFailures` marked retrying whose path is neither registered nor taken over: a
+static path the retry task tries again, or a discovered one the next reconcile does, as the agent's dashboard shows
+them. Both read the manager's concurrent maps, never under `pathMutex`, which a reconcile holds across its calls to the
+proxy. `agent_discovery_skipped_entries` reads `PathDiscoveryService.skippedEntries`, `agent_stuck_sources`
+`AgentHttpService.stuckSourceCount`, and `agent_dashboard_relay_up` `AgentRelay.isUp`, which is true from the start of
+each attempt to its end. The relay gauge reports only while `isConnectedToProxy` and the registration's
+`dashboard_relay` (`proxyWantsRelay`) hold, so an agent whose proxy has agent screens off has no relay series, where
+a 0 would read as a relay that's down.
 
 ---
 
@@ -357,7 +378,8 @@ Two dashboards are included in `grafana/`:
 `grafana/alerts.yml` holds Prometheus alerting rules for the same metrics: success rate, P99 latency, connected
 agents, backlogs, oversized payloads, evictions, refused agent tokens and paths, an identity's paths or agents or the
 busiest agent's paths past 80% of their limit, agent connect failures and disconnects, failing discovery, an agent off
-its primary proxy, a proxy's or an agent's TLS certificate within 14 days of expiring, and the proxy itself being down.
+its primary proxy, a proxy's or an agent's TLS certificate within 14 days of expiring, an agent's path waiting to
+register for 10 minutes, a discovery file with entries the agent skips, and the proxy itself being down.
 Add it to Prometheus' `rule_files` and tune the thresholds; `make check-rules` validates it with `promtool` and runs its
 unit tests, `etc/promtool/alerts-test.yml`.
 
@@ -407,11 +429,11 @@ Both dashboards use template variables:
 |---------------------|--------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------|
 | **Overview**        | Agent count, Connected, Not on primary, Total scrape rate, TLS certificate expires in, Uptime, Versions, and TLS certificate expiry tables | Unexpected agent count changes; an agent not connected, or on a backup endpoint; a TLS certificate under 30 days from expiring, and the agent it's in |
 | **Connections**     | Successful connections, failures and rejections, Connected by agent, Disconnects and endpoint advances, Heartbeats by outcome | Failure spikes indicate proxy or network issues; a rejected connect is the proxy refusing the agent; an agent scraped through the proxy can't be read while it can't connect, so watch its job's `up` |
-| **Scrape Activity** | Request rate by agent, Unsuccessful scrapes by agent, Result types, Retries, Filter fail-open | Imbalanced load; unsuccessful scrapes point at a failing target; any `dropped` result is a scrape lost to a closed connection |
-| **Paths & Discovery** | Registered paths by source, Path rejections by cause, Discovery reconciles, Since last discovery | A path the proxy keeps refusing; a discovery file that fails to read                                  |
+| **Scrape Activity** | Request rate by agent, Unsuccessful scrapes by agent, Result types, Retries, Filter fail-open, Stuck in-process sources | Imbalanced load; unsuccessful scrapes point at a failing target; any `dropped` result is a scrape lost to a closed connection; a stuck source fails its scrapes |
+| **Paths & Discovery** | Registered paths by source, Waiting paths by reason, Takeovers, Path rejections by cause, Discovery reconciles, Since last discovery, Skipped discovery entries | A path the proxy keeps refusing, or another agent took over; a discovery file that fails to read, or has entries the agent skips |
 | **Latency**         | P50/P90/P99 overall, Queue wait P50/P90/P99, P99 per agent         | Per-agent latency outliers point to slow targets; queue wait climbing means too few `agent.http.maxConcurrentClients`              |
 | **Agent Internals** | Backlog size, HTTP client cache size                               | Growing backlog means the agent is falling behind                                                                             |
-| **Dashboard**       | Logins by outcome, Open pages                                      | Wrong or blocked logins to an agent's dashboard                                                                               |
+| **Dashboard**       | Logins by outcome, Open pages, Dashboard relay                     | Wrong or blocked logins to an agent's dashboard; a relay to the proxy's screens page that's down or failing                   |
 
 ---
 

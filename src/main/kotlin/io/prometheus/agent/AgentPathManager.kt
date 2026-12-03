@@ -46,6 +46,20 @@ internal enum class PathSource {
 }
 
 /**
+ * How many of the agent's paths wait to be tried again after a failed registration, a refusal that can clear or a
+ * call the proxy never answered: a static path for [AgentPathManager.retryRejectedStaticPaths], a discovered one for
+ * the next reconcile. They're the paths the agent's dashboard shows retrying, but for those another agent took over,
+ * which [AgentPathManager.takenOverContexts] holds, and a registered path whose edit failed, which still serves. Read
+ * from the manager's concurrent maps, never under its lock, which a reconcile holds across its calls to the proxy, so
+ * the agent's metrics never wait on it.
+ */
+internal val AgentPathManager.retryingPathCount: Int
+  get() {
+    val served = (registeredPaths + takenOverContexts).mapTo(HashSet()) { it.path }
+    return pathFailures.count { (path, failure) -> failure.retrying && path !in served }
+  }
+
+/**
  * Manages the agent's path registration lifecycle with the proxy.
  *
  * Loads static path configurations from the agent's HOCON config, registers each path with the
@@ -477,6 +491,7 @@ internal class AgentPathManager(
         "To serve the path from both agents, set agent.consolidated = true on each"
     }
     agent.activityLog?.record(AgentActivityKind.PATH_TAKEN_OVER, path, "By $holder", holder)
+    agent.metrics { pathTakeoverCount.labelValues(agent.launchId).inc() }
   }
 
   // Tries to take back each taken-over path whose retry is due within RECLAIM_WINDOW, as a reclaim, which the proxy

@@ -58,6 +58,8 @@ internal fun mockAgentForMetrics(): Agent {
 
   val mockPathManager = mockk<AgentPathManager>(relaxed = true)
   every { mockPathManager.registeredPaths } returns []
+  every { mockPathManager.takenOverContexts } returns []
+  every { mockPathManager.pathFailures } returns emptyMap()
 
   val mockAgent = mockk<Agent>(relaxed = true)
   every { mockAgent.launchId } returns "test-launch-id"
@@ -71,6 +73,10 @@ internal fun mockAgentForMetrics(): Agent {
   every { mockAgent.dashboardService } returns null
   // An agent without TLS, unless a spec stubs it.
   every { mockAgent.grpcService.tlsExpiries } returns emptyMap()
+  // An agent that offers its dashboard to no proxy, and serves no path in-process, unless a spec stubs it.
+  every { mockAgent.showsOnProxy } returns false
+  every { mockAgent.grpcService.proxyWantsRelay } returns false
+  every { mockAgent.options.metricsSources } returns []
 
   return mockAgent
 }
@@ -145,6 +151,8 @@ internal class CountingAgentMetrics : CountingMetrics<AgentMetrics>(mockk(relaxe
   val filterBytesSaved = stub({ filterBytesSaved }, counter("filter_bytes_saved", "launch_id", "path"))
   val dashboardLogins = stub({ dashboardLoginCount }, counter("dashboard_logins", "launch_id", "outcome"))
   val dashboardScrapes = stub({ dashboardScrapeCount }, counter("dashboard_scrapes", "launch_id"))
+  val pathTakeovers = stub({ pathTakeoverCount }, counter("path_takeovers", "launch_id"))
+  val dashboardRelayFailures = stub({ dashboardRelayFailureCount }, counter("dashboard_relay_failures", "launch_id"))
   override val queueWait: Histogram =
     stub({ scrapeQueueWait }, Histogram.builder().name("queue_wait").labelNames("launch_id").build())
 

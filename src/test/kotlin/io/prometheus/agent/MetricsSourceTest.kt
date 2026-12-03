@@ -371,6 +371,30 @@ class MetricsSourceTest : StringSpec() {
       }
     }
 
+    // agent_stuck_sources reports how many sources have a call their scrape gave up on that hasn't returned: one
+    // source, however many of its calls are stuck, until the last returns.
+    "a source should count as stuck while a call its scrape gave up on hasn't returned, and not once it has" {
+      val release = CountDownLatch(1)
+      val agent = agent(scrapeTimeoutSecs = 1)
+      agent.pathManager.registerPath("metrics", IN_PROCESS_TARGET, metricsSource = stuckSource(release))
+      val service = AgentHttpService(agent)
+      try {
+        service.stuckSourceCount shouldBe 0
+
+        service.fetchScrapeUrl(request()).srStatusCode shouldBe 408
+        service.stuckSourceCount shouldBe 1
+        // Refused while stuck, so no second call is abandoned
+        service.fetchScrapeUrl(request()).srStatusCode shouldBe 503
+        service.stuckSourceCount shouldBe 1
+
+        release.countDown()
+        eventually(5.seconds) { service.stuckSourceCount shouldBe 0 }
+      } finally {
+        release.countDown()
+        service.close()
+      }
+    }
+
     // The agent's shutdown closes the service, which cancels the source's call and waits for none of it: a call that
     // ignores the interrupt holds only its own thread, so the agent stops while the call is still stuck.
     "a source that ignores the timeout's interrupt shouldn't hold the agent's shutdown" {

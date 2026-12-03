@@ -415,7 +415,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 53 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 61 },
       "id": 23,
       "title": "Latency",
       "type": "row"
@@ -425,7 +425,7 @@
       "title": "Scrape Latency P50/P90/P99",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 54 },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 62 },
       "targets": [
         {
           "expr": "histogram_quantile(0.5, sum by (le) (rate(agent_scrape_request_latency_seconds_bucket{job=~\"$agent\"}[$__rate_interval])))",
@@ -484,7 +484,7 @@
       "title": "Per-Agent P99 Latency",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 54 },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 62 },
       "targets": [
         {
           "expr": "histogram_quantile(0.99, sum by (le, agent_name) (rate(agent_scrape_request_latency_seconds_bucket{job=~\"$agent\"}[$__rate_interval])))",
@@ -530,7 +530,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 62 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 70 },
       "id": 24,
       "title": "Agent Internals",
       "type": "row"
@@ -540,7 +540,7 @@
       "title": "Scrape Backlog Size",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 63 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 71 },
       "targets": [
         {
           "expr": "agent_scrape_backlog_size{job=~\"$agent\"}",
@@ -588,7 +588,7 @@
       "title": "HTTP Client Cache Size",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 63 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 71 },
       "targets": [
         {
           "expr": "agent_client_cache_size{job=~\"$agent\"}",
@@ -1007,7 +1007,7 @@
       "title": "Scrape Retries",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 36 },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 36 },
       "targets": [
         {
           "expr": "sum by (job) (rate(agent_scrape_retries_total{job=~\"$agent\"}[$__rate_interval]))",
@@ -1057,7 +1057,7 @@
       "title": "Filter Fail-Open by Path",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 36 },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 36 },
       "targets": [
         {
           "expr": "sum by (path, reason) (rate(agent_filter_fail_open_total{job=~\"$agent\"}[$__rate_interval]))",
@@ -1101,6 +1101,56 @@
         "tooltip": { "mode": "single", "sort": "none" }
       },
       "description": "Scrapes a path's metric filter let through unfiltered: a body not text, or not valid UTF-8."
+    },
+    {
+      "id": 45,
+      "title": "Stuck In-Process Sources",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 36 },
+      "targets": [
+        {
+          "expr": "sum by (job) (agent_stuck_sources{job=~\"$agent\"})",
+          "legendFormat": "{{job}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": { "type": "linear" },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": { "group": "A", "mode": "none" },
+            "thresholdsStyle": { "mode": "off" }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "calcs": [], "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "single", "sort": "none" }
+      },
+      "description": "Each agent's in-process sources (an embedded host's source()) with a call that outlived its scrape's timeout and hasn't returned, which fail their scrapes until it does. Only an agent with such a source reports it."
     },
     {
       "collapsed": false,
@@ -1155,11 +1205,103 @@
       }
     },
     {
+      "id": 46,
+      "title": "Waiting Paths by Reason",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 6, "x": 6, "y": 45 },
+      "targets": [
+        {
+          "expr": "sum by (job, reason) (agent_paths_waiting{job=~\"$agent\"})",
+          "legendFormat": "{{job}}: {{reason}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": { "type": "linear" },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": { "group": "A", "mode": "none" },
+            "thresholdsStyle": { "mode": "off" }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "calcs": [], "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "single", "sort": "none" }
+      },
+      "description": "Each agent's paths that aren't registered with the proxy: taken_over, by another agent, which this one takes back once no agent serves them, or retrying a refusal that can clear or a call that failed. AgentPathsWaiting warns once one has waited 10 minutes. A displaced agent shows here only while Prometheus can still read its metrics: through its metrics port, or a metrics path the other agent doesn't serve too."
+    },
+    {
+      "id": 47,
+      "title": "Takeovers",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 45 },
+      "targets": [
+        {
+          "expr": "sum by (job) (increase(agent_path_takeovers_total{job=~\"$agent\"}[$__range]))",
+          "legendFormat": "{{job}}",
+          "refId": "A",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value_and_name",
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "Paths the proxy told each agent another agent took over, over the dashboard's time range."
+    },
+    {
       "id": 36,
       "title": "Path Rejections by Cause",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 6, "x": 6, "y": 45 },
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 45 },
       "targets": [
         {
           "expr": "sum by (cause) (rate(agent_path_rejections_total{job=~\"$agent\"}[$__rate_interval]))",
@@ -1209,7 +1351,7 @@
       "title": "Discovery Reconciles by Outcome",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 45 },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 53 },
       "targets": [
         {
           "expr": "sum by (outcome) (rate(agent_discovery_reconciles_total{job=~\"$agent\"}[$__rate_interval]))",
@@ -1258,7 +1400,7 @@
       "title": "Since Last Discovery",
       "type": "stat",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 45 },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 53 },
       "targets": [
         {
           "expr": "time() - max by (job) (agent_discovery_last_success_timestamp_seconds{job=~\"$agent\"})",
@@ -1295,11 +1437,61 @@
       "description": "How long since each agent's path discovery last read its file successfully. It reads it every agent.discovery.reconcileIntervalSecs, 30 seconds by default, while the agent is connected: yellow from 2 minutes, red from 5."
     },
     {
+      "id": 48,
+      "title": "Skipped Discovery Entries",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 53 },
+      "targets": [
+        {
+          "expr": "sum by (job) (agent_discovery_skipped_entries{job=~\"$agent\"})",
+          "legendFormat": "{{job}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": { "type": "linear" },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": { "group": "A", "mode": "none" },
+            "thresholdsStyle": { "mode": "off" }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "calcs": [], "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "single", "sort": "none" }
+      },
+      "description": "Entries the discovery file's last read skipped, each needing a single-segment path and a URL. The agent's dashboard and /debug page list them; AgentDiscoverySkippedEntries warns once one has stayed 5 minutes."
+    },
+    {
       "id": 39,
       "title": "Queue Wait P50/P90/P99",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 54 },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 62 },
       "targets": [
         {
           "expr": "histogram_quantile(0.5, sum by (le) (rate(agent_scrape_queue_wait_seconds_bucket{job=~\"$agent\"}[$__rate_interval])))",
@@ -1356,7 +1548,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 71 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 79 },
       "id": 40,
       "title": "Dashboard",
       "type": "row"
@@ -1366,7 +1558,7 @@
       "title": "Dashboard Logins by Outcome",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 72 },
+      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 80 },
       "targets": [
         {
           "expr": "sum by (outcome) (rate(agent_dashboard_logins_total{job=~\"$agent\"}[$__rate_interval]))",
@@ -1415,7 +1607,7 @@
       "title": "Open Dashboard Pages",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 72 },
+      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 80 },
       "targets": [
         { "expr": "sum by (job) (agent_dashboard_sessions{job=~\"$agent\"})", "legendFormat": "{{job}}", "refId": "A" }
       ],
@@ -1454,6 +1646,69 @@
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom" },
         "tooltip": { "mode": "single", "sort": "none" }
       }
+    },
+    {
+      "id": 49,
+      "title": "Dashboard Relay",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 80 },
+      "targets": [
+        {
+          "expr": "max by (job) (agent_dashboard_relay_up{job=~\"$agent\"})",
+          "legendFormat": "Up: {{job}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (job) (rate(agent_dashboard_relay_failures_total{job=~\"$agent\"}[$__rate_interval]))",
+          "legendFormat": "Failures: {{job}}",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": { "type": "linear" },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": { "group": "A", "mode": "none" },
+            "thresholdsStyle": { "mode": "off" }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byFrameRefID", "options": "B" },
+            "properties": [
+              { "id": "unit", "value": "ops" },
+              { "id": "custom.axisPlacement", "value": "right" }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": { "calcs": [], "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "single", "sort": "none" }
+      },
+      "description": "1 while each agent's relay to the proxy's screens page is open, 0 while it waits to retry after a failure, and its failures per second, on the right axis. Only an agent connected to a proxy with agent screens on reports the relay. A relay failure never ends the agent's connection."
     }
   ],
   "refresh": "30s",

@@ -155,6 +155,10 @@ defaults, the single-segment `path` rule, HOCON substitutions, and how an empty 
 | `pathConfigs` empty                              | Every path comes from the file                                                                                                                                                                                                                                                                            |
 | Proxy rejects a discovered path                  | Logged once. A rejection that can clear is retried with a backoff: on the next poll, then after one `reconcileIntervalSecs`, then after waits that double up to `agent.internal.rejectedPathRetryMaxSecs` (5 min). Any other rejection is tried again only when the entry changes or the agent reconnects |
 
+The agent's `agent_discovery_skipped_entries` gauge counts the entries the last read skipped
+([Agent Metrics](../monitoring.md#agent-metrics)), and the `AgentDiscoverySkippedEntries` alert in the project's
+[alerting rules](../grafana.md#alerting-rules) warns once one has stayed 5 minutes.
+
 ??? info "Polling, not file-watching"
 
     Discovery polls the file on the interval rather than relying on OS file-change events, which are

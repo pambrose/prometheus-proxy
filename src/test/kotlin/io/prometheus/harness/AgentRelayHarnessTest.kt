@@ -12,9 +12,12 @@ import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.response.respondText
@@ -107,6 +110,29 @@ class AgentRelayHarnessTest : StringSpec() {
       }
     }
 
+    // What Prometheus reads through the proxy at the agent's metrics path: the relay up and no failure while the
+    // proxy shows the agent, and no relay to report with agent screens off, so nothing an alert would read as down.
+    "the agent's metrics should report its relay up while the proxy shows it, and no relay while it doesn't" {
+      for (agentScreens in [true, false]) {
+        withRelay(agentScreens = agentScreens, agentArgs = ["-Dagent.metrics.proxyPath=$AGENT_METRICS_PATH"]) {
+          _,
+          agent,
+          client,
+          ->
+          val launch = """launch_id="${agent.launchId}""""
+          eventually(10.seconds) {
+            client.get("http://$LOOPBACK_HOST:$AGENT_RELAY_HTTP_PORT/$AGENT_METRICS_PATH").bodyAsText().apply {
+              this shouldContain "agent_dashboard_relay_failures_total{$launch} 0.0"
+              if (agentScreens)
+                this shouldContain "agent_dashboard_relay_up{$launch} 1.0"
+              else
+                this shouldNotContain "agent_dashboard_relay_up{"
+            }
+          }
+        }
+      }
+    }
+
     "stopping a relayed agent should mark its launch disconnected and drop its tab" {
       withRelay { proxy, agent, _ ->
         val registry = proxy.relayRegistry
@@ -173,6 +199,7 @@ class AgentRelayHarnessTest : StringSpec() {
 
   companion object {
     private const val PATH = "relay_metrics"
+    private const val AGENT_METRICS_PATH = "relay_agent_metrics"
     private val CONFIG_ARG = ["--config", "config/test-configs/path-takeover.conf"]
   }
 }

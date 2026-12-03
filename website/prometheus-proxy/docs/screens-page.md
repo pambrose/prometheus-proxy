@@ -159,7 +159,10 @@ proxy.dashboard {
 ### What You See
 
 - **A tab for each agent that allows it**, after the listed screens, named for the agent. Its dot is green while the
-  agent is connected and its relay is up.
+  agent is connected and its relay is up. The agent's `agent_dashboard_relay_up` gauge has a series only while the
+  agent is connected to a proxy that shows it here, and is 0 for the 5 seconds the relay waits, after a failure or after
+  the proxy ended its streams, before it opens them again; `agent_dashboard_relay_failures_total` counts each failure
+  ([Agent Metrics](monitoring.md#agent-metrics)).
 - **A signal glyph** before the name, which says the tab is a relayed agent dashboard. It tells the tab from a listed
   screen, a direct agent dashboard listed by its URL included. Its tooltip and a screen reader say "through the proxy",
   and each pane's picker lists such agents in a separate group.

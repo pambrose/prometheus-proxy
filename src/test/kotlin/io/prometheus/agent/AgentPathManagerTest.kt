@@ -2064,6 +2064,63 @@ class AgentPathManagerTest : StringSpec() {
       takeovers.single().detail shouldContain "agent-east-copy"
     }
 
+    // agent_path_takeovers_total counts what the WARN and the feed report: each takeover once, not each notice.
+    "a takeover should be counted once, however often it's told, and a later one by another agent again" {
+      val agent = createMockAgent()
+      val counts = CountingAgentMetrics().also { it.installOn(agent) }
+      val manager = AgentPathManager(agent)
+      manager.registerPath("metrics", METRICS_URL)
+
+      manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+      manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+      // A path this agent doesn't serve
+      manager.notePathNotice(takenNotice("other_metrics", "agent-east-copy"))
+      counts.pathTakeovers.labelValues(agent.launchId).get() shouldBe 1.0
+
+      // The holder left, so the path is free, and another agent took it before this one could.
+      manager.notePathNotice(freeNotice("metrics"))
+      counts.pathTakeovers.labelValues(agent.launchId).get() shouldBe 1.0
+      manager.notePathNotice(takenNotice("metrics", "agent-west"))
+      counts.pathTakeovers.labelValues(agent.launchId).get() shouldBe 2.0
+    }
+
+    // agent_paths_waiting's two reasons: a path another agent took over, and one waiting for the retry task, after a
+    // refusal that can clear or a call the proxy never answered. A refusal that can't clear waits for nothing.
+    "a taken-over path should wait as taken over, and a static path the retry task tries again as retrying" {
+      val clock = TestTimeSource()
+      val (agent, grpc) = agentWithStaticPaths("metrics1", "metrics2", "metrics3")
+      rejectPath(grpc, "metrics2", PathRejectionCause.HELD_BY_ANOTHER_IDENTITY)
+      rejectPath(grpc, "metrics3", PathRejectionCause.NOT_AUTHORIZED)
+      val manager = AgentPathManager(agent, clock)
+      manager.registerPaths()
+      manager.notePathNotice(takenNotice("metrics1", "agent-east-copy"))
+
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics1"]
+      manager.retryingPathCount shouldBe 1
+
+      coEvery { grpc.registerPathOnProxy("metrics2", any(), any(), any()) } throws StatusException(Status.UNAVAILABLE)
+      manager.retryRejectedStaticPaths()
+      manager.retryingPathCount shouldBe 1
+
+      acceptMetrics2(grpc)
+      clock += 10.seconds
+      manager.retryRejectedStaticPaths()
+      manager["metrics2"].shouldNotBeNull()
+      manager.retryingPathCount shouldBe 0
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics1"]
+    }
+
+    // The agent's dashboard shows a discovered path the proxy refused for a cause that can clear as retrying too, as
+    // the next reconcile tries it again, until it registers or leaves the file.
+    "a discovered path the proxy refuses for a cause that can clear should wait as retrying until it leaves the file" {
+      val (manager, _) = managerRejectingDiscovered(PathRejectionCause.HELD_BY_ANOTHER_IDENTITY)
+      manager.reconcileDiscoveredPaths(dMetrics)
+      manager.retryingPathCount shouldBe 1
+
+      manager.reconcileDiscoveredPaths([])
+      manager.retryingPathCount shouldBe 0
+    }
+
     // The holder's name is another agent's own words, so a line break in it could forge a log line.
     "a takeover should show the holder's name escaped" {
       val agent = createMockAgent()

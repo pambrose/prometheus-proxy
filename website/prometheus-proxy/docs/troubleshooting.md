@@ -324,7 +324,9 @@ The proxy's dashboard shows a `taken over` row in its Activity view, naming the 
 tells the displaced agent, which logs a WARN naming the agent that took the path, and its
 [dashboard](agent-dashboard.md) shows the path `retrying`, taken over by that agent. It takes the path back once no
 agent serves it, within seconds, without reconnecting, and never while the other agent does, even after its
-connection drops and it reconnects.
+connection drops and it reconnects. Its `agent_paths_waiting{reason="taken_over"}` gauge counts the paths it waits for,
+and `agent_path_takeovers_total` each takeover ([Agent Metrics](monitoring.md#agent-metrics)); Prometheus reads them
+through its metrics port, or a metrics path the other agent doesn't serve too.
 
 If the proxy refuses to give the path back for a cause that can't clear, such as an identity no longer allowed it, the
 agent stops waiting for it, and the dashboard shows it `refused`. An agent left with no static path served, none to

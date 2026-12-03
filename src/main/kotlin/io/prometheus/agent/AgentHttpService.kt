@@ -141,6 +141,9 @@ internal class AgentHttpService(
   // the first to return, though another was still stuck (November 26 #14).
   private val stuckSources = ConcurrentHashMap<MetricsSource, Int>()
 
+  /** How many sources have a call that outlived its scrape's timeout and hasn't returned, which fails their scrapes. */
+  val stuckSourceCount: Int get() = stuckSources.size
+
   suspend fun fetchScrapeUrl(scrapeRequest: ScrapeRequest): ScrapeResults {
     val pathContext = agent.pathManager[scrapeRequest.path]
     val span = fetchSpan(scrapeRequest, pathContext)

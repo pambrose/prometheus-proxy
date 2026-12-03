@@ -35,6 +35,13 @@
   removed was connected, by why, `proxy_consolidated_path_agents` how many agents serve each consolidated path, and
   `proxy_agent_screens_partial` the relayed agent dashboards shown in part. The proxy's Grafana dashboard shows them
   in a new Paths & Limits row and beside its disconnect and relayed dashboard panels.
+- **See which of an agent's paths it isn't serving, and why.** `agent_paths_waiting` counts an agent's paths that
+  aren't registered, by `reason`: `taken_over` by another agent, or `retrying` after a refusal or a failed call, and the
+  new `AgentPathsWaiting` alert warns once one has waited 10 minutes. `agent_path_takeovers_total` counts each takeover,
+  `agent_discovery_skipped_entries` the discovery file's unusable entries, which `AgentDiscoverySkippedEntries` warns
+  of, `agent_dashboard_relay_up` and `agent_dashboard_relay_failures_total` report the relay that shows an agent's
+  dashboard on the proxy's screens page, and `agent_stuck_sources` an embedded app's metrics source stuck past its
+  scrape's timeout. The agents' Grafana dashboard shows each.
 
 ### Documentation
 
