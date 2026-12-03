@@ -300,7 +300,9 @@ agents with no auth identity, as with agent auth off, are `none`, and those on t
 
 **Consolidated paths:** `proxy_consolidated_path_agents` has a series for each
 [consolidated](advanced.md#consolidated-mode) path, the number of agents serving it; an exclusive path has none. A path
-at 1 has lost its redundancy, and one whose last agent leaves is unregistered, so its series goes.
+at 1 has lost its redundancy, or never had it: `consolidated` covers every path an agent registers, so a consolidated
+agent's own metrics path (`agent.metrics.proxyPath`), named for that agent alone, stays at 1. One whose last agent
+leaves is unregistered, so its series goes.
 
 `proxy_agent_screens_bytes` is the proxy's estimate of the memory it holds for the
 [relayed agent dashboards](screens-page.md) on its screens page, and `proxy_agent_screens_max_bytes` the most they may

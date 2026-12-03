@@ -24,7 +24,8 @@
       "url": "/d/prometheus-proxy",
       "icon": "dashboard",
       "tooltip": "The proxy's dashboard",
-      "targetBlank": false
+      "targetBlank": false,
+      "keepTime": true
     },
     {
       "title": "Prometheus Agents",
@@ -32,7 +33,8 @@
       "url": "/d/prometheus-agents",
       "icon": "dashboard",
       "tooltip": "The agents' dashboard, the coffee shop's embedded agent included",
-      "targetBlank": false
+      "targetBlank": false,
+      "keepTime": true
     }
   ],
   "templating": {
@@ -59,6 +61,18 @@
   },
   "panels": [
     {
+      "gridPos": { "h": 2, "w": 24, "x": 0, "y": 0 },
+      "id": 19,
+      "options": {
+        "code": { "language": "plaintext", "showLineNumbers": false, "showMiniMap": false },
+        "content": "**Coffee Shop**",
+        "mode": "markdown"
+      },
+      "title": "",
+      "transparent": true,
+      "type": "text"
+    },
+    {
       "type": "row",
       "title": "The coffee shop, scraped through its embedded agent",
       "id": 1,
@@ -68,7 +82,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 0
+        "y": 2
       }
     },
     {
@@ -84,7 +98,7 @@
         "h": 4,
         "w": 3,
         "x": 0,
-        "y": 1
+        "y": 3
       },
       "fieldConfig": {
         "defaults": {
@@ -145,7 +159,7 @@
         "h": 4,
         "w": 3,
         "x": 3,
-        "y": 1
+        "y": 3
       },
       "fieldConfig": {
         "defaults": {
@@ -213,7 +227,7 @@
         "h": 4,
         "w": 3,
         "x": 6,
-        "y": 1
+        "y": 3
       },
       "fieldConfig": {
         "defaults": {
@@ -273,7 +287,7 @@
         "h": 4,
         "w": 3,
         "x": 9,
-        "y": 1
+        "y": 3
       },
       "fieldConfig": {
         "defaults": {
@@ -349,7 +363,7 @@
         "h": 4,
         "w": 3,
         "x": 12,
-        "y": 1
+        "y": 3
       },
       "fieldConfig": {
         "defaults": {
@@ -425,7 +439,7 @@
         "h": 4,
         "w": 3,
         "x": 15,
-        "y": 1
+        "y": 3
       },
       "fieldConfig": {
         "defaults": {
@@ -501,7 +515,7 @@
         "h": 4,
         "w": 3,
         "x": 18,
-        "y": 1
+        "y": 3
       },
       "fieldConfig": {
         "defaults": {
@@ -580,7 +594,7 @@
         "h": 4,
         "w": 3,
         "x": 21,
-        "y": 1
+        "y": 3
       },
       "fieldConfig": {
         "defaults": {
@@ -651,7 +665,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 5
+        "y": 7
       },
       "fieldConfig": {
         "defaults": {
@@ -710,7 +724,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 5
+        "y": 7
       },
       "fieldConfig": {
         "defaults": {
@@ -815,7 +829,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 13
+        "y": 15
       },
       "fieldConfig": {
         "defaults": {
@@ -914,7 +928,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 13
+        "y": 15
       },
       "fieldConfig": {
         "defaults": {
@@ -982,7 +996,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 13
+        "y": 15
       },
       "fieldConfig": {
         "defaults": {
@@ -1084,7 +1098,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 21
+        "y": 23
       }
     },
     {
@@ -1100,7 +1114,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 22
+        "y": 24
       },
       "fieldConfig": {
         "defaults": {
@@ -1159,7 +1173,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 22
+        "y": 24
       },
       "fieldConfig": {
         "defaults": {
@@ -1227,7 +1241,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 22
+        "y": 24
       },
       "fieldConfig": {
         "defaults": {

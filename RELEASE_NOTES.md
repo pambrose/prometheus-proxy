@@ -44,7 +44,8 @@
   scrape's timeout. The agents' Grafana dashboard shows each.
 - **The Grafana dashboards link to each other.** The proxy's and the agents' dashboards have links at the top to
   every dashboard tagged `prometheus-proxy`, which both are, so each opens the other in a click; tag a dashboard of
-  your own `prometheus-proxy` and both link to it. Import both again to pick them up.
+  your own `prometheus-proxy` and both link to it. Each also names itself in a line at its top, which shows in
+  Grafana's kiosk mode, where the dashboard's title doesn't. Import both again to pick them up.
 
 ### Documentation
 

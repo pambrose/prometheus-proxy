@@ -35,8 +35,20 @@
   ],
   "panels": [
     {
+      "gridPos": { "h": 2, "w": 24, "x": 0, "y": 0 },
+      "id": 57,
+      "options": {
+        "code": { "language": "plaintext", "showLineNumbers": false, "showMiniMap": false },
+        "content": "**Prometheus Proxy**",
+        "mode": "markdown"
+      },
+      "title": "",
+      "transparent": true,
+      "type": "text"
+    },
+    {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 2 },
       "id": 30,
       "title": "Overview",
       "type": "row"
@@ -57,7 +69,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 3, "x": 0, "y": 1 },
+      "gridPos": { "h": 4, "w": 3, "x": 0, "y": 3 },
       "id": 1,
       "options": {
         "colorMode": "value",
@@ -98,7 +110,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 3, "x": 3, "y": 1 },
+      "gridPos": { "h": 4, "w": 3, "x": 3, "y": 3 },
       "id": 2,
       "options": {
         "colorMode": "value",
@@ -138,7 +150,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 3, "x": 6, "y": 1 },
+      "gridPos": { "h": 4, "w": 3, "x": 6, "y": 3 },
       "id": 3,
       "options": {
         "colorMode": "value",
@@ -181,7 +193,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 9, "y": 1 },
+      "gridPos": { "h": 4, "w": 4, "x": 9, "y": 3 },
       "id": 4,
       "options": {
         "colorMode": "value",
@@ -223,7 +235,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 13, "y": 1 },
+      "gridPos": { "h": 4, "w": 4, "x": 13, "y": 3 },
       "id": 5,
       "options": {
         "colorMode": "value",
@@ -264,7 +276,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 3, "x": 17, "y": 1 },
+      "gridPos": { "h": 4, "w": 3, "x": 17, "y": 3 },
       "id": 37,
       "options": {
         "colorMode": "value",
@@ -313,7 +325,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 },
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 3 },
       "id": 49,
       "options": {
         "colorMode": "value",
@@ -342,7 +354,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 7 },
       "id": 31,
       "title": "Throughput",
       "type": "row"
@@ -382,7 +394,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "id": 6,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -434,7 +446,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
       "id": 7,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -459,7 +471,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 14 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 16 },
       "id": 32,
       "title": "Latency",
       "type": "row"
@@ -499,7 +511,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 15 },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 17 },
       "id": 8,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -563,7 +575,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 15 },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 17 },
       "id": 38,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -628,7 +640,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 15 },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 17 },
       "id": 9,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -647,7 +659,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 23 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 25 },
       "id": 33,
       "title": "Payload",
       "type": "row"
@@ -687,7 +699,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 26 },
       "id": 10,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -751,7 +763,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 26 },
       "id": 11,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -770,7 +782,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 32 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 34 },
       "id": 34,
       "title": "Internal State",
       "type": "row"
@@ -809,7 +821,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 33 },
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 35 },
       "id": 12,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -860,7 +872,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 33 },
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 35 },
       "id": 13,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -911,7 +923,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 33 },
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 35 },
       "id": 14,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -944,7 +956,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 33 },
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 35 },
       "id": 15,
       "options": {
         "colorMode": "value",
@@ -971,7 +983,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 39 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 41 },
       "id": 50,
       "title": "Paths & Limits",
       "type": "row"
@@ -1014,7 +1026,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 6, "x": 0, "y": 40 },
+      "gridPos": { "h": 8, "w": 6, "x": 0, "y": 42 },
       "id": 51,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1070,7 +1082,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 6, "x": 6, "y": 40 },
+      "gridPos": { "h": 8, "w": 6, "x": 6, "y": 42 },
       "id": 52,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1126,7 +1138,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 40 },
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 42 },
       "id": 53,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1149,7 +1161,7 @@
       "title": "Consolidated Paths Below Two Agents",
       "type": "table",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 40 },
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 42 },
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
@@ -1195,11 +1207,11 @@
           }
         }
       ],
-      "description": "Consolidated paths with one agent left, which have lost the redundancy consolidated mode gives (proxy_consolidated_path_agents). A path whose last agent leaves is unregistered, so it leaves the table, and Registered Paths drops. Empty while every consolidated path has two agents or more."
+      "description": "Consolidated paths with one agent (proxy_consolidated_path_agents). One that had more has lost the redundancy consolidated mode gives. One that only a single agent serves stays here: consolidated covers every path an agent registers, so a consolidated agent's own metrics path (agent.metrics.proxyPath), named for that agent alone, is one. A path whose last agent leaves is unregistered, so it leaves the table, and Registered Paths drops. Empty while every consolidated path has two agents or more."
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 48 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 50 },
       "id": 35,
       "title": "Errors & Events",
       "type": "row"
@@ -1239,7 +1251,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 49 },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 51 },
       "id": 16,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1291,7 +1303,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 49 },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 51 },
       "id": 39,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1345,7 +1357,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 49 },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 51 },
       "id": 55,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1404,7 +1416,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 57 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 59 },
       "id": 17,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1468,7 +1480,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 57 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 59 },
       "id": 40,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1488,7 +1500,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 65 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 67 },
       "id": 41,
       "title": "Security & Rejections",
       "type": "row"
@@ -1528,7 +1540,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 66 },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 68 },
       "id": 42,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1581,7 +1593,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 66 },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 68 },
       "id": 43,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1634,7 +1646,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 66 },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 68 },
       "id": 44,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1654,7 +1666,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 74 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 76 },
       "id": 36,
       "title": "Chunk Health",
       "type": "row"
@@ -1694,7 +1706,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 75 },
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 77 },
       "id": 18,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1746,7 +1758,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 75 },
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 77 },
       "id": 19,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1765,7 +1777,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 81 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 83 },
       "id": 45,
       "title": "Dashboard",
       "type": "row"
@@ -1805,7 +1817,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 82 },
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 84 },
       "id": 46,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1858,7 +1870,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 82 },
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 84 },
       "id": 47,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1920,7 +1932,7 @@
           }
         ]
       },
-      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 82 },
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 84 },
       "id": 48,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },
@@ -1981,7 +1993,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 82 },
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 84 },
       "id": 56,
       "options": {
         "legend": { "calcs": [], "displayMode": "list", "placement": "bottom", "showLegend": true },

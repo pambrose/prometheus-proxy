@@ -249,8 +249,8 @@ shoot_screens grafana "grafana/d/prometheus-proxy-demo?orgId=1&kiosk&from=now-15
 # half, where the outage, begun just before the shot, turns inventory's and payments' rows red, narrow enough that a
 # phone's column shows its text at about 10px, where the whole dashboard showed it at 5 on a desktop. Each region keeps
 # inside the panel's rounded border.
-crop_shot grafana grafana-title 852x94+162+1036
-excerpt_shot grafana grafana-health 366x860+162+1130 486x860+4462+1130
+crop_shot grafana grafana-title 852x94+162+1264
+excerpt_shot grafana grafana-health 366x860+162+1358 486x860+4462+1358
 stack_shot grafana-rows grafana-title grafana-health
 # The screens page as part 4 of the tour opens it: the proxy's failing paths beside Grafana. In Split each pane gets
 # half the window, and at WIDTH the proxy's Paths table would show little more than its paths.
