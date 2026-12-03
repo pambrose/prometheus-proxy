@@ -40,8 +40,13 @@ IMAGE_LABELS = --label org.opencontainers.image.version=$(VERSION) \
 # source is etc/homebrew/<name>.rb and installs the release jar of the same name.
 HOMEBREW_TAP_DIR ?= ../homebrew-tap
 HOMEBREW_FORMULAE := prometheus-agent prometheus-proxy
-# `make release` publishes only from a clean, up-to-date checkout of this branch whose GitHub CI has passed.
-RELEASE_BRANCH ?= master
+# `make release` publishes only from a clean, up-to-date checkout of this branch whose GitHub CI has passed: develop,
+# where pull requests go, or master for a hotfix (docs/RELEASE.md's Hotfixes).
+RELEASE_BRANCH ?= develop
+# The default branch, which holds the last release: GitHub shows it to visitors (the README, the files the docs site
+# links to, and the Claude Code plugin's marketplace), and gh-docs deploys the site from it. make release fast-forwards
+# it to the release (release-promote), and nothing else moves it but a hotfix.
+RELEASED_BRANCH := master
 # The artifacts every publish releases to Maven Central, as com.pambrose:<artifact>, at one version: the agent, the
 # Spring Boot starter (spring-boot-starter/), and the Ktor plugin (ktor-plugin/). release-check, the release's
 # confirmation, and the version checks read them from here.
@@ -173,8 +178,8 @@ CONSUMER_CHECK_VERSION := $(patsubst %-SNAPSHOT,%,$(VERSION))-consumer-check-SNA
 ZIZMOR_IMAGE := ghcr.io/zizmorcore/zizmor:1.31.1@sha256:42d409dbb851d4c5d35a058cf042b828bea1e3f2884378c526eb0974780e18d9
 
 # What codescene compares this checkout with: the merge base of HEAD and this ref, as of the last fetch, where a pull
-# request's check starts from.
-CODESCENE_BASE ?= origin/master
+# request's check starts from. Pull requests go to develop; set it to origin/master for a hotfix branch.
+CODESCENE_BASE ?= origin/develop
 # The paths codescene leaves out, as the CodeScene check does: test code.
 CODESCENE_EXCLUDE := (^|/)src/test/
 
@@ -363,14 +368,14 @@ zizmor:  ## Audit the GitHub Actions workflows and dependabot.yml with zizmor (n
 	@GH_TOKEN="$${GH_TOKEN:-$$(gh auth token 2>/dev/null)}"; export GH_TOKEN; \
 	docker run --rm -v "$(CURDIR):/workspace:ro" -w /workspace $${GH_TOKEN:+-e GH_TOKEN} $(ZIZMOR_IMAGE) .
 
-# The "CodeScene Code Health Review (master)" check comes from CodeScene's GitHub app, not a workflow: a delta analysis
-# of the pull request against master, with .codescene/code-health-rules.json. This runs that analysis with the local
-# CodeScene CLI, cs (signed in with `cs auth login`), on what this checkout adds to its merge base with CODESCENE_BASE:
-# its commits, its uncommitted changes, and its new files git doesn't track yet. cs skips a file the index doesn't
-# have, so those are added to a throwaway copy of the index, never the real one. cs prints every finding, but the
-# check's quality gates fail only on one that's new or worse (introduced or degraded) outside test code, so this fails
-# on those alone, and lists them by file as the check does.
-codescene:  ## Run CodeScene's pull request check locally with the cs CLI, on this checkout's changes since origin/master
+# The "CodeScene Code Health Review" check, named for the pull request's base, comes from CodeScene's GitHub app, not a
+# workflow: a delta analysis of the pull request against its base, with .codescene/code-health-rules.json. This runs
+# that analysis with the local CodeScene CLI, cs (signed in with `cs auth login`), on what this checkout adds to its
+# merge base with CODESCENE_BASE: its commits, its uncommitted changes, and its new files git doesn't track yet. cs
+# skips a file the index doesn't have, so those are added to a throwaway copy of the index, never the real one. cs
+# prints every finding, but the check's quality gates fail only on one that's new or worse (introduced or degraded)
+# outside test code, so this fails on those alone, and lists them by file as the check does.
+codescene:  ## Run CodeScene's pull request check locally with the cs CLI, on this checkout's changes since develop
 	@command -v cs >/dev/null || { echo "Error: the CodeScene CLI, cs, isn't installed: https://codescene.io/docs/cli/index.html" >&2; exit 1; }; \
 	command -v jq >/dev/null || { echo "Error: jq isn't installed" >&2; exit 1; }; \
 	base=$$(git merge-base $(CODESCENE_BASE) HEAD) && index=$$(git rev-parse --git-path index) && tmp=$$(mktemp) || exit 1; \
@@ -611,9 +616,10 @@ site-version:  ## Print the version the docs site advertises in its image tags a
 		|| { echo "ERROR: the docs site gives more than one version:" $$versions >&2; exit 1; }; \
 	echo "$$versions"
 
-# The only way the docs site deploys: a push to master builds it without deploying (see docs.yml), so it changes with a
-# release, which runs this once it has published. Run by hand, it deploys master as it is, unreleased pages included.
-gh-docs:  ## Build and deploy the docs site from master now (runs the docs.yml workflow)
+# The only way the docs site deploys: a push to develop or master builds it without deploying (see docs.yml), so it
+# changes with a release, which runs this once it has published and fast-forwarded master. gh runs the workflow on the
+# default branch, master, the last release, so a run by hand deploys that release with any hotfix since.
+gh-docs:  ## Build and deploy the docs site from master, the last release, now (runs the docs.yml workflow)
 	gh workflow run docs.yml
 
 gh-status:  ## Show recent docs.yml workflow runs
@@ -694,9 +700,12 @@ release-check: _require-version _check-gpg-env _check-maven-central-env _check-d
 		|| { echo "ERROR: the working tree is dirty; commit or stash first" >&2; exit 1; }
 	@branch=$$(git rev-parse --abbrev-ref HEAD); [ "$$branch" = "$(RELEASE_BRANCH)" ] \
 		|| { echo "ERROR: releases are cut from $(RELEASE_BRANCH), not $$branch" >&2; exit 1; }
-	@git fetch -q origin $(RELEASE_BRANCH) \
+	@git fetch -q origin $(sort $(RELEASE_BRANCH) $(RELEASED_BRANCH)) \
 		&& [ "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/$(RELEASE_BRANCH))" ] \
 		|| { echo "ERROR: HEAD is not origin/$(RELEASE_BRANCH); pull or push first" >&2; exit 1; }
+	@git merge-base --is-ancestor origin/$(RELEASED_BRANCH) HEAD \
+		|| { echo "ERROR: origin/$(RELEASED_BRANCH) has commits HEAD lacks, so it can't fast-forward to the release;" \
+			"merge it into $(RELEASE_BRANCH) first" >&2; exit 1; }
 	@$(MAKE) --no-print-directory _check-changelogs _check-version-files
 	@tagged=$$(git rev-parse -q --verify "refs/tags/$(VERSION)^{commit}"); \
 	[ -z "$$tagged" ] || [ "$$tagged" = "$$(git rev-parse HEAD)" ] \
@@ -743,9 +752,10 @@ _confirm-release:
 # Each step runs only if the one before it passed, so nothing is published until the checkout passes release-check, the
 # full test suite (whose container tests build the images and scrape through them), and the release build. Steps 4-8 of
 # docs/RELEASE.md. Step 8 ends by pushing the release tag, which the docs' `git clone --branch VERSION` commands check
-# out, then creating the GitHub release on it (step 7), with the JARs the Quick Start downloads, and then gh-docs: a
-# push to master doesn't deploy the docs site, so the site shows the previous release until this deploys the new one, by
-# which time its clone commands' tag and its download links' release exist. Everything is published by then, so a
+# out, then creating the GitHub release on it (step 7), with the JARs the Quick Start downloads, then fast-forwarding
+# master to the release (release-promote), and then gh-docs: a push doesn't deploy the docs site, so the site shows the
+# previous release until this deploys the new one from master, by which time its clone commands' tag and its download
+# links' release exist. Everything is published by then, so a
 # failure to start that deploy is reported without hiding the next step. gh's own lines on how to see the run it started
 # are dropped, since the summary names make gh-status. The Homebrew tap (step 9) and the skill's evals (step 10), the
 # steps left, are printed as the next steps, with the GitHub release's link: its notes are RELEASE_NOTES.md's section,
@@ -761,6 +771,7 @@ release:  ## Gate, test, build, publish VERSION to Maven Central, Docker Hub, an
 	$(MAKE) docker-verify
 	$(MAKE) release-tag
 	$(MAKE) github-release
+	$(MAKE) release-promote
 	@if $(MAKE) --no-print-directory gh-docs >/dev/null; then \
 		docs="Started the docs site deploy; make gh-status shows the run."; \
 	else \
@@ -836,6 +847,17 @@ release-tag: _require-version  ## Tag HEAD as VERSION and push the tag (make rel
 	fi; \
 	git push --quiet origin "refs/tags/$(VERSION)" \
 		&& echo "Tagged $$(git rev-parse --short HEAD) as $(VERSION) and pushed the tag"
+
+# Step 8 of docs/RELEASE.md, once the release is tagged and on GitHub: fast-forwards master, which GitHub shows
+# visitors, to the release, before gh-docs deploys the site from it. The push is never forced, so a master that moved
+# since release-check is refused, not overwritten; master's branch protection lets only an admin push to it. A hotfix,
+# released from master, has nothing to push.
+release-promote: _require-version  ## Fast-forward master to the release (make release runs it before the docs deploy)
+	@tagged=$$(git rev-parse -q --verify "refs/tags/$(VERSION)^{commit}"); \
+	[ -n "$$tagged" ] && [ "$$tagged" = "$$(git rev-parse HEAD)" ] \
+		|| { echo "ERROR: HEAD isn't tagged $(VERSION); make release-tag tags it" >&2; exit 1; }; \
+	git push --quiet origin "HEAD:refs/heads/$(RELEASED_BRANCH)" \
+		&& echo "Fast-forwarded $(RELEASED_BRANCH) to $$(git rev-parse --short HEAD), the $(VERSION) release"
 
 tree:  ## Print Gradle dependency tree (quiet)
 	$(GRADLE) -q dependencies

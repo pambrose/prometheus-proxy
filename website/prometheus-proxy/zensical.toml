@@ -13,7 +13,7 @@ repo_url = "https://github.com/pambrose/prometheus-proxy"
 repo_name = "pambrose/prometheus-proxy"
 # Where each page's edit and view-source links find it: the pages live under website/prometheus-proxy/docs, not in the
 # repository's top-level docs directory, where the default looks.
-edit_uri = "edit/master/website/prometheus-proxy/docs/"
+edit_uri = "edit/develop/website/prometheus-proxy/docs/"
 
 # The Mermaid diagrams' styles, for javascripts/diagrams.js, which overrides/main.html loads ahead of the theme's bundle,
 # then the site's own look: the dashboard's burnt orange and monospace, and the reference tables' and callouts' sizing.

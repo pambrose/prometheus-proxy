@@ -5,10 +5,15 @@ The version is defined once in `gradle.properties` (`version=…`) and read from
 `BuildConfig.BUILD_TIME` are generated from the time of the commit the build is from, so there is no release
 date to edit by hand.
 
-Steps 1-3 are edits to merge to `master`. After that, `make release` runs steps 4-8 from a clean, up-to-date `master`
-checkout. It first runs `make release-check`, which publishes nothing and fails unless:
+Pull requests go to `develop`. `master`, the default branch GitHub shows visitors, holds the last release: only
+`make release` moves it, fast-forwarding it to the release commit, and a hotfix (see [Hotfixes](#hotfixes)).
+`AGENTS.md`'s Branches section has the rules.
 
-- the working tree is clean, on `master`, and matches `origin/master`;
+Steps 1-3 are edits to merge to `develop`. After that, `make release` runs steps 4-8 from a clean, up-to-date
+`develop` checkout. It first runs `make release-check`, which publishes nothing and fails unless:
+
+- the working tree is clean, on `develop`, and matches `origin/develop`, and `origin/master` is an ancestor of it, so
+  `master` can fast-forward to the release;
 - every GitHub check for that commit has passed, and each CI job `RELEASE_REQUIRED_JOBS` in the `Makefile` lists
   ran for it and passed;
 - both changelogs have a section for the version dated the day it runs (`## [VERSION] - YYYY-MM-DD` in
@@ -29,19 +34,20 @@ It then runs `make all-tests` (every test, Lincheck, the container suite, and `m
 checks, whose slower reconnect config CI runs only when `specs/tla/` changes) and `make distro`, asks once, publishes to
 Maven Central and Docker Hub, checks the published images with `make docker-verify`, tags the commit as the version and
 pushes the tag with `make release-tag`, creates the GitHub release on the tag with the JARs (`make github-release`, step
-7), and deploys the docs site with `make gh-docs`. The tag and the GitHub release come first because the site's
+7), fast-forwards `master` to the release with `make release-promote`, and deploys the docs site from it with
+`make gh-docs`. The tag and the GitHub release come first because the site's
 `git clone --branch` commands check out the tag, and its Quick Start downloads the release's JARs. It ends by printing
 the Homebrew step (step 9) and the evals (step 10), which stay manual. Run `make release-check` on its own to see what's
 still missing. If a release stops after publishing somewhere, finish it with the remaining targets, since
-`release-check` refuses a version that is already published. `master` needs no change meanwhile: the demos build the
+`release-check` refuses a version that is already published. `develop` needs no change meanwhile: the demos build the
 proxy and agent from the checkout until the release's images are on Docker Hub (step 2).
 
 Merging doesn't deploy the site; only a release does. The docs workflow (`.github/workflows/docs.yml`) builds the
-site and the KDocs on every push to `master`, as a check `make release-check` requires, but deploys only from a
-`workflow_dispatch`, which `make release` starts with `make gh-docs` once it has published. So the live site describes
-the last release, which its visitors can install, until the next one: docs changes merged in between, steps 1-3
-included, wait for it. To deploy a fix the live site can't wait for, run `make gh-docs`, which deploys `master` as it
-is, unreleased pages included.
+site and the KDocs on every push to `develop` or `master`, as a check `make release-check` requires, but deploys only
+from a `workflow_dispatch`, which `make release` starts with `make gh-docs` once it has published and moved `master`.
+So the live site describes the last release, which its visitors can install, until the next one: docs changes merged
+in between, steps 1-3 included, wait for it. A fix the live site can't wait for is a [hotfix](#hotfixes): once it's
+merged to `master`, `make gh-docs` deploys it.
 
 1) Bump `version` in `gradle.properties` (the single source of truth).
 
@@ -97,7 +103,7 @@ is, unreleased pages included.
    the newest release that lacks what the demo shows. A demo's `make up` runs the release the docs give once that
    release is after `NEEDS_RELEASE_AFTER` and its images are on Docker Hub, and builds the proxy and agent from the
    checkout until then. So from the bump until `make release` pushes the images, however long a release that stops
-   partway takes to finish, `make up` on `master` builds from the checkout, and once they're pushed, it pulls them,
+   partway takes to finish, `make up` on `develop` builds from the checkout, and once they're pushed, it pulls them,
    with no change on release day. When a demo comes to use something no release has yet, set its value to the latest
    release on Docker Hub; `make release-check` refuses a release while any demo's value isn't below the version, since
    `make up` from the release's tag would then build from source.
@@ -154,8 +160,10 @@ is, unreleased pages included.
 8) Build and push the multi-arch Docker images: `make docker-push`. This tags both `:latest` and
    `:<version>`; it refuses to push pre-release versions (`-SNAPSHOT`/`-rc`/`-beta`/`-alpha`) as `:latest`.
    Once `make docker-verify` passes, push the release tag with `make release-tag`, which the docs' clone commands
-   check out, create the GitHub release on it with `make github-release` (step 7), then deploy the docs site with
-   `make gh-docs`, so it shows the new version; `make gh-status` lists the docs workflow's runs.
+   check out, create the GitHub release on it with `make github-release` (step 7), fast-forward `master` to the release
+   with `make release-promote`, so GitHub shows visitors its README and files, then deploy the docs site from `master`
+   with `make gh-docs`, so it shows the new version; `make gh-status` lists the docs workflow's runs. The push to
+   `master` is never forced, and its branch protection lets only an admin make it.
 
    Once its deploy has finished, check that the site serves its Markdown for LLMs, which `make build-site` writes and
    CI builds but nothing checks once deployed: `llms.txt` and `llms-full.txt`, and a page's `index.md` with its code
@@ -183,3 +191,18 @@ is, unreleased pages included.
     first pass's, with its date, the Claude Code version, the model, and the skill's version, and list what each
     with-skill failure got wrong as a follow-up for the skill or the docs. A full pass costs about $13 at list price;
     `MAX_COST` caps it (`docs/llm-evals.md` has the options).
+
+## Hotfixes
+
+A fix the last release can't wait for goes to `master`, since `develop` holds work the release doesn't have:
+
+1. Branch from `master` with a `hotfix/` name (`git switch -c hotfix/<name> origin/master`), the only branches the
+   `Base Branch` check lets into `master`, and open its pull request with `gh pr create --base master`. For a docs fix,
+   that's the whole change: once it's merged, `make gh-docs` deploys it.
+2. For a patch release, make steps 1-3 on the hotfix branch too, and once it's merged, run
+   `make release RELEASE_BRANCH=master` from an up-to-date `master` checkout. `make release-promote` then has nothing
+   to push.
+3. Merge `master` into `develop` with a merge commit, never a squash: `gh pr create --base develop --head master`,
+   then, once its checks pass, `gh pr merge <number> --merge`. `develop` then holds everything `master` does, so the
+   next release fast-forwards `master` again; `make release-check` fails one that couldn't. Where the changelogs
+   conflict, keep `develop`'s `Unreleased` section above the hotfix's.

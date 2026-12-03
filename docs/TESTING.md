@@ -1355,10 +1355,15 @@ These support helpers also live here (not test classes themselves):
   runs is the `Makefile`'s, as is every image the Kubernetes demo's manifests and kind configs (`demos/kubernetes/k8s`
   and `demos/kubernetes/kind`) name, the kind node image among them, every `astral-sh/setup-uv` step installs a pinned
   uv, the same one in each, the CRD schemas `helm-lint` validates against come from a fixed commit, `docs.yml`
-  uploads and deploys the site only from the `workflow_dispatch` `make release` starts with `make gh-docs`, and every
+  uploads and deploys the site only from the `workflow_dispatch` `make release` starts with `make gh-docs`, every
   job `RELEASE_REQUIRED_JOBS` lists is one a workflow runs, under the name `make release-check` reads (a matrix job's
-  per value), `docs.yml`'s `build` among them, so a hung job gives its check back, what CI runs changes only with a
-  diff here, a push to `master` leaves the live site alone, and a release waits for the build its deploy repeats
+  per value), `docs.yml`'s `build` among them, every workflow a push or pull request runs runs on `develop` and
+  `master`, every Dependabot update goes to `develop`, `make release` is cut from `develop`, which `master` must be
+  able to fast-forward to, and fast-forwards `master` to it, never forced, between the GitHub release and the docs
+  deploy, and the `Base Branch` check's script, run with each pair of branches, passes a pull request into `master`
+  only from a `hotfix/` branch, so a hung job gives its check back, what CI runs changes only with a diff here, a
+  push leaves the live site alone, a release waits for the build its deploy repeats, and `master` shows visitors only
+  the last release
 - **CliReferenceTest** — the CLI Reference's tables against the code: each row's options are all the names of one
   JCommander `@Parameter` of its role's options or `BaseOptions`, and every option has a row; each row's variable is
   one its role's options read (an `EnvVars` entry they import), every one they read has a row, and every `EnvVars`

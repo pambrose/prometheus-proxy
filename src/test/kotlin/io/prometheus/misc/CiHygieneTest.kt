@@ -18,9 +18,11 @@ import io.kotest.matchers.maps.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
+import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.containers.support.ContainerTestSupport
 import org.testcontainers.utility.DockerImageName
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 // What CI runs should change only with a diff in the repo, and a hung job should give its check back (October #38).
 class CiHygieneTest : StringSpec() {
@@ -246,11 +248,134 @@ class CiHygieneTest : StringSpec() {
       requiredJobs shouldContain "$DOCS_WORKFLOW/build"
     }
 
+    // Pull requests go to develop, and make release fast-forwards master, the default branch, to each release
+    // (AGENTS.md's Branches), so a workflow a push or pull request runs has to run on both: one that left out develop
+    // would check no pull request, nor the commit release-check reads.
+    "every workflow a push or pull request runs should run on develop and master" {
+      val triggers =
+        workflows.flatMap { (file, root) ->
+          val on = root.get<YamlMap>("on")
+          [PUSH, PULL_REQUEST].mapNotNull { event -> on?.get<YamlNode>(event)?.let { "$file/$event" to it } }
+        }
+      triggers.map { (name, _) -> name } shouldContainAll ["ci.yml/$PUSH", "$BASE_BRANCH_WORKFLOW/$PULL_REQUEST"]
+
+      triggers
+        .filterNot { (_, trigger) -> (trigger as? YamlMap)?.branches() == RUN_BRANCHES }
+        .map { (name, _) -> name }
+        .shouldBeEmpty()
+    }
+
+    // Dependabot's version updates go where pull requests go. Its security updates ignore target-branch and always open
+    // against master, where the Base Branch check fails them until they're retargeted.
+    "every Dependabot update should go to develop" {
+      val updates =
+        (Yaml.default.parseToYamlNode(File(DEPENDABOT).readText()) as YamlMap)
+          .get<YamlList>("updates")
+          ?.items
+          .orEmpty()
+          .map { it as YamlMap }
+      updates.shouldNotBeEmpty()
+
+      updates
+        .filterNot { it.get<YamlScalar>("target-branch")?.content == DEVELOP }
+        .map { it.get<YamlScalar>("package-ecosystem")?.content }
+        .shouldBeEmpty()
+    }
+
+    // make release cuts a release on develop and moves master to it only by a fast-forward: release-check fails a
+    // release master couldn't fast-forward to, and release-promote's push is never forced, so it can't drop a hotfix.
+    // It runs once the GitHub release has the JARs master's README links to, and before gh-docs deploys from master.
+    "a release should be cut from develop and fast-forward master to it" {
+      val makefile = File(MAKEFILE).readText()
+      makefile shouldContain Regex("""(?m)^RELEASE_BRANCH \?= $DEVELOP$""")
+      makeVars["RELEASED_BRANCH"] shouldBe MASTER
+      recipe(makefile, "release-check") shouldContain "git merge-base --is-ancestor origin/$(RELEASED_BRANCH) HEAD"
+
+      val release = recipe(makefile, "release")
+      val steps = ["$(MAKE) github-release", "$(MAKE) release-promote", "$(MAKE) --no-print-directory gh-docs"]
+      steps.filterNot { it in release }.shouldBeEmpty()
+      steps.map { release.indexOf(it) }.zipWithNext().filterNot { (before, after) -> before < after }.shouldBeEmpty()
+
+      val promote = recipe(makefile, "release-promote")
+      promote shouldContain "git push --quiet origin \"HEAD:refs/heads/$(RELEASED_BRANCH)\""
+      promote shouldNotContain FORCED_PUSH
+    }
+
+    // GitHub offers master as a new pull request's base, so the Base Branch check, which master's branch protection
+    // requires, fails one into master unless it comes from a hotfix/ branch. Its script runs here as the workflow runs
+    // it, with the event's branch names in its environment. It runs for a pull request into develop too, and for an
+    // edit, so retargeting one to develop replaces its failed run with a passing one.
+    "the Base Branch check should let only a hotfix branch's pull request into master" {
+      val workflow = workflows.getValue(BASE_BRANCH_WORKFLOW)
+      workflow
+        .get<YamlMap>("on")
+        ?.get<YamlMap>(PULL_REQUEST)
+        ?.get<YamlList>("types")
+        ?.items
+        .orEmpty()
+        .map { it.scalar() } shouldContain "edited"
+
+      val script =
+        requireNotNull(
+          jobs
+            .toMap()
+            .getValue("$BASE_BRANCH_WORKFLOW/base-branch")
+            .get<YamlList>("steps")
+            ?.items
+            ?.single()
+            ?.let { (it as YamlMap).get<YamlScalar>("run")?.content },
+        ) { "the base-branch job has no script" }
+
+      // Each case is a pull request's base, its branch, and whether the check passes it.
+      val cases =
+        [
+          Triple(DEVELOP, "show-cert-expiry", true),
+          Triple(DEVELOP, MASTER, true),
+          Triple(MASTER, "hotfix/cert-expiry", true),
+          Triple(MASTER, "show-cert-expiry", false),
+          Triple(MASTER, DEVELOP, false),
+          Triple(MASTER, "dependabot/gradle/gradle-minor-and-patch", false),
+          Triple(MASTER, "hotfix", false),
+        ]
+      cases.filterNot { (base, head, passed) -> passes(script, base, head) == passed }.shouldBeEmpty()
+    }
+
     // datreeio's main branch moves, and with it the ServiceMonitor schema that helm-lint validates against.
     "the CRD schemas should come from a fixed commit of the catalog" {
       makeVars["CRD_SCHEMAS_COMMIT"].orEmpty() shouldMatch Regex("[0-9a-f]{40}")
       makeVars["CRD_SCHEMAS"].orEmpty() shouldMatch Regex(""".*/CRDs-catalog/\$\(CRD_SCHEMAS_COMMIT\)/.*""")
     }
+  }
+
+  // The branches a push or pull_request trigger names, or null for one that names none.
+  private fun YamlMap.branches() = get<YamlList>("branches")?.items?.map { it.scalar() }?.toSet()
+
+  // A make target's recipe: its tab-indented lines.
+  private fun recipe(
+    makefile: String,
+    target: String,
+  ) = requireNotNull(Regex("""(?m)^${Regex.escape(target)}:[^\n]*\n((?:\t[^\n]*\n)+)""").find(makefile)) {
+    "no $target target in the Makefile"
+  }.groupValues[1]
+
+  // Whether the Base Branch job's script passes a pull request from head into base.
+  private fun passes(
+    script: String,
+    base: String,
+    head: String,
+  ): Boolean {
+    val process =
+      ProcessBuilder(["bash", "-c", script])
+        .redirectErrorStream(true)
+        .apply {
+          environment()["BASE_REF"] = base
+          environment()["HEAD_REF"] = head
+        }.start()
+    process.inputStream.bufferedReader().use { it.readText() }
+    withClue("the Base Branch script for $head into $base") {
+      process.waitFor(SCRIPT_TIMEOUT_SECS, TimeUnit.SECONDS) shouldBe true
+    }
+    return process.exitValue() == 0
   }
 
   private fun YamlNode.has(key: String) = (this as YamlMap).get<YamlNode>(key) != null
@@ -275,6 +400,17 @@ class CiHygieneTest : StringSpec() {
     private const val DOCS_WORKFLOW = "docs.yml"
     private const val UPLOAD_PAGES = "actions/upload-pages-artifact@"
     private const val DISPATCH_ONLY = "github.event_name == 'workflow_dispatch'"
+    private const val DEPENDABOT = ".github/dependabot.yml"
+    private const val BASE_BRANCH_WORKFLOW = "base-branch.yml"
+    private const val PUSH = "push"
+    private const val PULL_REQUEST = "pull_request"
+    private const val DEVELOP = "develop"
+    private const val MASTER = "master"
+    private val RUN_BRANCHES: Set<String> = [DEVELOP, MASTER]
+    private const val SCRIPT_TIMEOUT_SECS = 10L
+
+    // A push that could replace master's history rather than fast-forward it.
+    private val FORCED_PUSH = Regex("""--force|\s-f\b|["\s]\+""")
     private val MAKE_ASSIGNMENT = Regex("""(?m)^([A-Z][A-Z0-9_]*) :?= (.*)$""")
 
     // RELEASE_REQUIRED_JOBS' value, with the lines it continues onto, and a line's backslash-newline, which make reads

@@ -2,16 +2,17 @@ name: CI
 
 on:
   push:
-    branches: [ master ]
+    branches: [ develop, master ]
   pull_request:
-    branches: [ master ]
+    branches: [ develop, master ]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push to the same pull request supersedes a run still in progress. Runs on master are never cancelled, so
-# every merged commit keeps its own result.
+# Pull requests go to develop, and master moves only when make release fast-forwards it to a release (see AGENTS.md's
+# Branches), so a push to either runs the jobs on its commits. A newer push to the same pull request supersedes a run
+# still in progress. Runs on develop and master are never cancelled, so every merged commit keeps its own result.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -82,8 +83,9 @@ jobs:
   # downloads the pinned TLA+ tools and checks their SHA-256 before running them. It runs the quick configs, and the
   # full set, with the slower reconnect config, only when what TLC reads changes: a file under specs/tla, or the pinned
   # tools (TLA_VERSION or TLA_SHA256 in the Makefile). TLC reads nothing else, so any other change gets the same result.
-  # The checkout is the pull request's merge commit, or a squash-merged commit on master, so its first parent is the
-  # base; a manual run, or one whose base can't be read, checks the full set.
+  # The checkout is the pull request's merge commit, or a squash-merged commit on develop, so its first parent is the
+  # base; a manual run, or one whose base can't be read, checks the full set. A push to master, a release
+  # fast-forwarded there, compares only its last commit, which develop's runs checked each commit of already.
   tla:
     runs-on: ubuntu-latest
     timeout-minutes: 20

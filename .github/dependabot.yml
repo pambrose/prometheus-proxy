@@ -4,9 +4,13 @@
 # ecosystem so a routine week produces one PR each rather than one per dependency.
 # Each update waits 7 days after its release (zizmor's dependabot-cooldown audit), so a compromised release is usually
 # pulled before it reaches a PR; Dependabot security updates aren't held back.
+# Each update goes to develop, where pull requests go (see AGENTS.md's Branches). A security update ignores
+# target-branch and always opens against master, the default branch; its pull request fails the Base Branch check
+# until it's retargeted with `gh pr edit <number> --base develop`.
 version: 2
 updates:
   - package-ecosystem: github-actions
+    target-branch: develop
     directory: /
     schedule:
       interval: weekly
@@ -17,6 +21,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: gradle
+    target-branch: develop
     directory: /
     schedule:
       interval: weekly
@@ -55,6 +60,7 @@ updates:
 
   # The docs site's Python dependencies (website/pyproject.toml and uv.lock).
   - package-ecosystem: uv
+    target-branch: develop
     directory: /website
     schedule:
       interval: weekly
@@ -68,6 +74,7 @@ updates:
   # tag, so Dependabot bumps its digest, and eclipse-temurin, which supplies the JRE, whose digest and tag (within the
   # Java 25 line) it bumps. Either way, OS and Java security patches arrive as a PR.
   - package-ecosystem: docker
+    target-branch: develop
     directory: /etc/docker
     schedule:
       interval: weekly
@@ -80,6 +87,7 @@ updates:
 
   # The nginx reverse-proxy example.
   - package-ecosystem: docker
+    target-branch: develop
     directory: /nginx/docker
     schedule:
       interval: weekly
@@ -90,6 +98,7 @@ updates:
   # simulated services run on, each pinned by tag and digest. Its proxy and agent images are the latest release's or
   # built from this checkout, so there's nothing to update for them here.
   - package-ecosystem: docker-compose
+    target-branch: develop
     directory: /demos/basics/docker
     schedule:
       interval: weekly
@@ -107,6 +116,7 @@ updates:
   # Python image its simulated services run on, each pinned by tag and digest. Like the basics demo's, its proxy and
   # agent images are the latest release's or built from this checkout.
   - package-ecosystem: docker-compose
+    target-branch: develop
     directory: /demos/network/docker
     schedule:
       interval: weekly
@@ -123,6 +133,7 @@ updates:
   # services run on, each pinned by tag and digest. Its proxy image, and agent-current's, are the latest release's or
   # built from this checkout, so there's nothing to update for them here.
   - package-ecosystem: docker-compose
+    target-branch: develop
     directory: /demos/nginx/docker
     schedule:
       interval: weekly
@@ -141,6 +152,7 @@ updates:
   # load balancer, each pinned by tag and digest. Its proxy image is the latest release's or one built from this
   # checkout, and its coffee shop is built, so there's nothing to update for them here.
   - package-ecosystem: docker-compose
+    target-branch: develop
     directory: /demos/ktor/docker
     schedule:
       interval: weekly
@@ -157,6 +169,7 @@ updates:
   # JDK the runtime ships, and eclipse-temurin's JRE, both pinned by tag and digest. Its Kotlin, Ktor, and Micrometer
   # come from the repository's version catalog, which the gradle entry above keeps up to date.
   - package-ecosystem: docker
+    target-branch: develop
     directory: /demos/ktor/app
     schedule:
       interval: weekly
@@ -175,6 +188,7 @@ updates:
   # 25, and eclipse-temurin's JRE, both pinned by tag and digest. Its compose file has no third-party image but
   # Prometheus, which moves by hand, as in the other demos, so it has no entry.
   - package-ecosystem: docker
+    target-branch: develop
     directory: /demos/spring-boot/app
     schedule:
       interval: weekly
@@ -200,6 +214,7 @@ updates:
   # The Spring Boot demo's roastery's Spring Boot (demos/spring-boot/app/pom.xml), whose dependency management sets the
   # versions of the agent's libraries the roastery runs: a new release reaches make consumer-check here first.
   - package-ecosystem: maven
+    target-branch: develop
     directory: /demos/spring-boot/app
     schedule:
       interval: weekly
@@ -216,6 +231,7 @@ updates:
   # order queue and the image its counter runs on, each pinned by tag and digest. Its proxy image is the latest
   # release's or one built from this checkout, and its oven is built, so there's nothing to update for them here.
   - package-ecosystem: docker-compose
+    target-branch: develop
     directory: /demos/plain-kotlin/docker
     schedule:
       interval: weekly
@@ -232,6 +248,7 @@ updates:
   # the runtime ships, and eclipse-temurin's JRE, both pinned by tag and digest. Its Kotlin and Jedis come from the
   # repository's version catalog, which the gradle entry above keeps up to date.
   - package-ecosystem: docker
+    target-branch: develop
     directory: /demos/plain-kotlin/app
     schedule:
       interval: weekly
@@ -251,6 +268,7 @@ updates:
   # (demos/kubernetes/kind) isn't here: it moves with the kind release it was built for, by hand. Like the other demos',
   # its proxy and agent images are the latest release's, which the charts name, or built from this checkout.
   - package-ecosystem: docker
+    target-branch: develop
     directory: /demos/kubernetes/k8s
     schedule:
       interval: weekly
