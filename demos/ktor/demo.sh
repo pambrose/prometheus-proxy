@@ -479,7 +479,7 @@ cmd_tour() {
   if part 7 "The coffee shop and the proxy hold a token and TLS certificates, and neither reads them from a" \
     "file: the setup a platform that passes secrets as environment variables needs."; then
     step "Show where the coffee shop and the proxy get their secrets." -- secrets
-    instruct "Look at Grafana's 'TLS certificate expires in' stat, at the end of its top row: ${SCREENS_URL}#grafana" \
+    instruct "Look at Grafana's 'Certificate' stat, at the end of its top row: ${SCREENS_URL}#grafana" \
       "It counts the days left on the CA certificate the agent trusts the proxy by, from the agent's" \
       "agent_tls_cert_expiry_timestamp_seconds, which the agent reports for each TLS collection it's given, from a" \
       "PEM in its environment as from a file. The demo's test certificates last until 2126, so it's green. It turns" \

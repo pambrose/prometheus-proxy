@@ -348,8 +348,8 @@ stock proxy image, which has
 no shell to write a variable to a file, takes its certificate and key as base64 PEM in `CERT_CHAIN_PEM` and
 `PRIVATE_KEY_PEM`, and logs only whether each is set. On a cloud platform, they're the service's variables.
 
-Grafana's **TLS certificate expires in** stat, at the end of the Coffee Shop dashboard's top row, counts the days left
-on the CA certificate the agent trusts the proxy by, from `agent_tls_cert_expiry_timestamp_seconds`, which the agent
+Grafana's **Certificate** stat, at the end of the Coffee Shop dashboard's top row, counts the days left on the CA
+certificate the agent trusts the proxy by, from `agent_tls_cert_expiry_timestamp_seconds`, which the agent
 reports for each TLS collection it's given, from a PEM in its environment as from a file. The demo's test
 certificates last until 2126, so it's green. It turns orange under 30 days, and red under 14, when Prometheus's
 `AgentTlsCertExpiringSoon` alert warns of it.
