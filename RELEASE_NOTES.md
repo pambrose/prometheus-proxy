@@ -2,21 +2,44 @@
 
 ---
 
-## Unreleased
+## 4.9.0
+
+_Not yet released_
+
+4.9.0 helps a coding assistant build with the project: a Claude Code plugin with a skill for it, and the docs served
+as Markdown, with `llms.txt` rewritten for app builders. It also shows trouble coming before a scrape fails. The proxy
+and the agents report when their TLS certificates expire, how close each identity and agent comes to the proxy's
+limits, which of an agent's paths it isn't serving and why, the discovery file's unusable entries, the dashboard
+relay's state, and an embedded app's stuck metrics source, each on the Grafana dashboards, with alerts for the ones to
+act on. A misspelled setting is now logged at startup instead of doing nothing, and the Grafana dashboards link to each
+other.
+
+### Before you upgrade
+
+- **A Kotlin app that embeds the agent needs Kotlin 2.4 or later to compile.** 4.9.0 is built with Kotlin 2.5, and
+  Kotlin 2.3 refuses its classes on the compile classpath, from the agent, the Ktor plugin, or the Spring Boot
+  starter, even where the app's code names none of them: `module was compiled with an incompatible version of Kotlin.
+  The binary version of its metadata is 2.5.0, expected version is 2.3.0`. 4.8.0 compiled with Kotlin 2.3. A Java app
+  isn't affected.
 
 ### New Features
 
-- **A misspelled setting is no longer silent.** At startup, the agent and the proxy log a WARN for each key of their
-  config section that isn't a setting, naming the nearest one:
-  `agent.scrapeTimeoutSec isn't a setting, so it has no effect; did you mean agent.scrapeTimeoutSecs?`. It covers
-  config files, `-D` settings, and an embedded agent's settings in code, and the Ktor plugin warns about its own
-  `prometheus-proxy.agent` names the same way. A config with such a key loads as before.
 - **A skill for your coding assistant.** Claude Code installs it with
   `/plugin install prometheus-proxy --marketplace pambrose/prometheus-proxy`. It helps the assistant choose between a
   standalone and an embedded agent, embed the agent in a JVM, Ktor, or Spring Boot app, configure the proxy and its
   agents, write Prometheus's scrape config, and find why a scrape fails. Its examples are the documentation's, which
   the project's build compiles and tests. Another assistant that reads Agent Skills can use its directory,
   `plugins/prometheus-proxy/skills/prometheus-proxy`, as it is.
+- **The documentation is served as Markdown for LLMs and coding assistants.** Add `index.md` to a page's URL for its
+  Markdown, with its code examples in place, as in `https://prometheus-proxy.com/embedded-agent/index.md`;
+  `https://prometheus-proxy.com/llms.txt` links to every page's, and `https://prometheus-proxy.com/llms-full.txt` holds
+  every page but the demos' in one file. `llms.txt` now gives an assistant what it needs to write working code and
+  config: which way to run the agent, the dependency versions an embedded agent needs, and the mistakes to avoid.
+- **A misspelled setting is no longer silent.** At startup, the agent and the proxy log a WARN for each key of their
+  config section that isn't a setting, naming the nearest one:
+  `agent.scrapeTimeoutSec isn't a setting, so it has no effect; did you mean agent.scrapeTimeoutSecs?`. It covers
+  config files, `-D` settings, and an embedded agent's settings in code, and the Ktor plugin warns about its own
+  `prometheus-proxy.agent` names the same way. A config with such a key loads as before.
 - **See how much memory the relayed agent dashboards take.** The proxy's `proxy_agent_screens_bytes` gauge reports
   its estimate of what the agents' dashboards on its screens page hold, and `proxy_agent_screens_max_bytes` the limit,
   `proxy.dashboard.agentScreensMaxMBytes`. The proxy's Grafana dashboard shows them in a new Relayed Agent Dashboard
@@ -49,11 +72,6 @@
 
 ### Documentation
 
-- **The documentation is served as Markdown for LLMs and coding assistants.** Add `index.md` to a page's URL for its
-  Markdown, with its code examples in place, as in `https://prometheus-proxy.com/embedded-agent/index.md`;
-  `https://prometheus-proxy.com/llms.txt` links to every page's, and `https://prometheus-proxy.com/llms-full.txt` holds
-  every page but the demos' in one file. `llms.txt` now gives an assistant what it needs to write working code and
-  config: which way to run the agent, the dependency versions an embedded agent needs, and the mistakes to avoid.
 - **Using a Coding Agent**, a new Reference page, gathers what the project gives a coding agent that builds your app:
   the skill, for Claude Code, Codex, and others that read Agent Skills; the docs as Markdown; and a short block of
   rules to paste into your app's `AGENTS.md` or `CLAUDE.md`, which sends the coding agent to the docs first and steers

@@ -10,6 +10,17 @@ A release that changed nothing an embedding app sees isn't listed; the
 your app's agent connects to, and the standalone agents beside it, see
 [Upgrading the Proxy and Agents](upgrading.md), including which versions work together.
 
+## Upgrading from 4.8.0
+
+- An app written in Kotlin needs Kotlin 2.4 or later to compile. The agent, the Ktor plugin, and the Spring Boot
+  starter are built with Kotlin 2.5, and Kotlin 2.3 refuses their classes on the compile classpath, even where the
+  app's code names none of them: `module was compiled with an incompatible version of Kotlin. The binary version of its
+  metadata is 2.5.0, expected version is 2.3.0`. 4.8.0 compiled with Kotlin 2.3. A Java app isn't affected.
+- The agent logs a WARN at startup for each setting it's given that isn't one, naming the nearest: a key of the
+  `Config` given to `startAsyncAgent`, a `setting()` key, and the Ktor plugin's and the Spring Boot starter's
+  `settings` keys. The Ktor plugin warns the same way about a key of its `prometheus-proxy.agent` section that it
+  doesn't read. Such a setting never had an effect: fix its name.
+
 ## Upgrading from 4.7.0
 
 - The agent's relayed [dashboard](agent-dashboard.md#showing-it-on-the-proxy) shows on any proxy with

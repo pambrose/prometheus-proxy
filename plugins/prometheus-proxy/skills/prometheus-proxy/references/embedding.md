@@ -19,7 +19,7 @@ repositories {
 }
 
 dependencies {
-  implementation("com.pambrose:prometheus-proxy:4.8.0")
+  implementation("com.pambrose:prometheus-proxy:4.9.0")
 }
 ```
 
@@ -30,7 +30,7 @@ dependencies {
   <dependency>
     <groupId>com.pambrose</groupId>
     <artifactId>prometheus-proxy</artifactId>
-    <version>4.8.0</version>
+    <version>4.9.0</version>
   </dependency>
 </dependencies>
 ```
@@ -41,7 +41,7 @@ A Ktor app, with Micrometer for its registry:
 ```kotlin
 // build.gradle.kts: the plugin, and Micrometer for the app's metrics registry
 dependencies {
-  implementation("com.pambrose:prometheus-proxy-ktor:4.8.0")
+  implementation("com.pambrose:prometheus-proxy-ktor:4.9.0")
   implementation("io.ktor:ktor-server-metrics-micrometer:$ktorVersion")
   implementation("io.micrometer:micrometer-registry-prometheus:$micrometerVersion")
 }
@@ -54,16 +54,16 @@ A Spring Boot app, with Actuator, which puts the app's meters in the `Prometheus
 // build.gradle.kts, with Spring Boot's dependency management
 // (the io.spring.dependency-management plugin)
 dependencies {
-  implementation("com.pambrose:prometheus-proxy-spring-boot-starter:4.8.0")
+  implementation("com.pambrose:prometheus-proxy-spring-boot-starter:4.9.0")
   implementation("org.springframework.boot:spring-boot-starter-actuator")
 }
 ```
 
-The agent needs protobuf-java 4.36.2 or later, kotlinx-coroutines 1.11.0 or later, and the Prometheus Java client 1.7.0
-or later. A build that pins protobuf-java to 3.x fails when the agent connects, with a `NoClassDefFoundError` for
-`com.google.protobuf.RuntimeVersion`. On Spring Boot 4.0 or 4.1, set the `kotlin-coroutines.version` property to
-`1.11.0` and `prometheus-client.version` to `1.10.0` (`extra["…"] = "…"` in Gradle, `<properties>` in Maven), or the
-agent refuses to start, naming both.
+A Kotlin app compiles against the agent with Kotlin 2.4 or later. The agent needs protobuf-java 4.36.2 or later,
+kotlinx-coroutines 1.11.0 or later, and the Prometheus Java client 1.7.0 or later. A build that pins protobuf-java to
+3.x fails when the agent connects, with a `NoClassDefFoundError` for `com.google.protobuf.RuntimeVersion`. On Spring
+Boot 4.0 or 4.1, set the `kotlin-coroutines.version` property to `1.11.0` and `prometheus-client.version` to `1.10.0`
+(`extra["…"] = "…"` in Gradle, `<properties>` in Maven), or the agent refuses to start, naming both.
 
 ## A JVM App
 

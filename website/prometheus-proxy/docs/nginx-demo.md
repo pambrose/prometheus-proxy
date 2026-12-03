@@ -74,7 +74,7 @@ Clone the repository at the latest release, then run the demo's commands from it
 targets:
 
 ```bash
-git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
+git clone -c advice.detachedHead=false --depth 1 --branch 4.9.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/nginx
 make up      # pulls the images, starts everything, prints the screens page's URL
 make tour    # walks through the guided tour, pausing before each step

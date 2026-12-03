@@ -80,7 +80,7 @@ Clone the repository at the latest release, then run the demo's commands from it
 its targets:
 
 ```bash
-git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
+git clone -c advice.detachedHead=false --depth 1 --branch 4.9.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/plain-kotlin
 make up      # builds the oven, starts everything, prints the screens page's URL
 make tour    # walks through the guided tour, pausing before each step

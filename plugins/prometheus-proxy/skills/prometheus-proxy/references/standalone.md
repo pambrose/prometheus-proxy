@@ -1,7 +1,7 @@
 # Running the Proxy and a Standalone Agent
 
 The proxy and the standalone agent each run from a fat JAR (`prometheus-proxy.jar`, `prometheus-agent.jar`, on the
-GitHub release), a Docker image (`pambrose/prometheus-proxy:4.8.0`, `pambrose/prometheus-agent:4.8.0`), Homebrew
+GitHub release), a Docker image (`pambrose/prometheus-proxy:4.9.0`, `pambrose/prometheus-agent:4.9.0`), Homebrew
 (`brew install pambrose/tap/prometheus-proxy`), or the Helm charts in the repository's `charts/`. Each takes its
 settings from command-line options, environment variables, `-D` settings after the JAR, a HOCON config file
 (`--config`, a path or a URL), and built-in defaults, in that order of precedence. The pages are
@@ -26,7 +26,7 @@ docker network create prometheus-proxy-net
 docker run --rm --name prometheus-proxy --network prometheus-proxy-net \
   -p 127.0.0.1:8080:8080 \
   --env METRICS_ENABLED=true \
-  pambrose/prometheus-proxy:4.8.0
+  pambrose/prometheus-proxy:4.9.0
 ```
 
 Out of the box it authenticates neither agents nor Prometheus. Before it's reachable from other hosts, give it:
@@ -44,7 +44,7 @@ docker run --rm \
   -p 50051:50051 \
   --env CERT_CHAIN_PEM="$(base64 < server.crt | tr -d '\n')" \
   --env PRIVATE_KEY_PEM="$(base64 < server.key | tr -d '\n')" \
-  pambrose/prometheus-proxy:4.8.0
+  pambrose/prometheus-proxy:4.9.0
 
 # Agent trusting the CA that signed the proxy's certificate, given as an environment variable:
 docker run --rm \
@@ -52,7 +52,7 @@ docker run --rm \
   --env AGENT_CONFIG=agent.conf \
   --env PROXY_HOSTNAME=proxy-host:50051 \
   --env TRUST_CERT_COLLECTION_PEM="$(cat ca.crt)" \
-  pambrose/prometheus-agent:4.8.0
+  pambrose/prometheus-agent:4.9.0
 ```
 
 A file and a PEM for the same piece are refused. [TLS Setup](https://prometheus-proxy.com/security/tls/) covers mutual
@@ -91,7 +91,7 @@ Start it with the proxy's host (`--proxy`, `PROXY_HOSTNAME`, or `agent.proxy.hos
 # Or use the --proxy shorthand:
 java -jar prometheus-agent.jar \
   --proxy proxy-host.example.com \
-  --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/myapps.conf
+  --config https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.9.0/examples/myapps.conf
 ```
 
 - **Failover:** a comma-separated `--proxy` or `PROXY_HOSTNAME`, or the `agent.proxy.endpoints` list, names proxies in

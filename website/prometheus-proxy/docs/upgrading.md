@@ -39,10 +39,25 @@ and the new one, in the [release notes](https://github.com/pambrose/prometheus-p
 lists the changes you have to act on first.
 
 Look hardest for what the new release refuses at startup: a proxy that refuses its config doesn't start, and while
-it's down, no team's paths are scraped. The boxes below give what the last two releases change for a standalone proxy
-and its agents. From 4.7.0, read the first; from 4.6.x, open the second too.
+it's down, no team's paths are scraped. The boxes below give what the last three releases change for a standalone
+proxy and its agents. From 4.8.0, read the first; from 4.7.0, open the second too, and from 4.6.x, the third as well.
 
-!!! warning "Upgrading from 4.7.0"
+!!! note "Upgrading from 4.8.0"
+
+    <span id="upgrading-from-480"></span>A proxy or an agent that starts on 4.8.0 starts on 4.9.0 too. After the
+    upgrade:
+
+    - Each logs a WARN at startup for each key of its config section, `proxy` or `agent`, that isn't a setting, naming
+      the nearest one. Such a key never had an effect: fix its name, or remove it.
+    - The proxy's and the agents' Grafana dashboards, and `grafana/alerts.yml`, have panels and alerts for 4.9.0's new
+      metrics: import them again.
+    - On the [screens page](screens-page.md), give a Prometheus screen `probe = "/-/healthy"`, which stops the
+      browser's console logging an error every 5 seconds.
+
+    An app written in Kotlin that embeds the agent needs Kotlin 2.4 or later to compile
+    ([Upgrading an Embedded Agent](embedded-upgrading.md#upgrading-from-480)).
+
+??? warning "Upgrading from 4.7.0"
 
     <span id="upgrading-from-470"></span>The proxy:
 
