@@ -383,7 +383,8 @@ internal class ProxyMetrics(
         LIMITS.forEach { (setting, limit) -> report(setting) { proxies.maxOfOrNull { limit(it).toDouble() } ?: 0.0 } }
       }
 
-    // A consolidated path with one agent left has lost its redundancy. An exclusive path has no series.
+    // A consolidated path with one agent has lost its redundancy, or never had it, as a consolidated agent's own
+    // metrics path, since consolidated covers every path an agent registers. An exclusive path has no series.
     private val CONSOLIDATED_PATH_AGENTS: GaugeWithCallback =
       sampledGauge("proxy_consolidated_path_agents", "Proxy agents serving each consolidated path", "path") {
         reportSummed(SHARED.instances().map { it.pathManager.consolidatedPathAgents() }) { it }

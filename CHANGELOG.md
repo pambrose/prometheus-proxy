@@ -55,7 +55,10 @@ All notable changes to this project are documented in this file.
   Relay to its Dashboard row; `grafana/alerts.yml` adds `AgentPathsWaiting` and `AgentDiscoverySkippedEntries`
 - The proxy's and the agents' Grafana dashboards link, at the top, to every dashboard tagged `prometheus-proxy`, which
   both now are, so each links to the other, and to an app's own dashboard tagged the same. The Basics Demo's overview
-  linked to them, but neither linked back, and the Ktor and plain Kotlin demos' dashboards were a dead end the same way
+  linked to them, but neither linked back, and the Ktor and plain Kotlin demos' dashboards were a dead end the same way.
+  Each dashboard, the project's two and the demos', also names itself in a line at its top, as the buttons that lead
+  to it do, since Grafana's kiosk mode, in which the screens page shows it, hides the dashboard's title, and the
+  demos' buttons keep the time range, as the project's do
 
 ### Documentation
 
