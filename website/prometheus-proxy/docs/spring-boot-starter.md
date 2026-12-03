@@ -32,8 +32,9 @@ agent where the proxy is. The example below reads it from `PROMETHEUS_PROXY`, an
     --8<-- "EmbeddedAgentExamples.txt:starter-maven-dependency"
     ```
 
-The starter runs on Spring Boot 4.0 or later and Java 17 or later. It's released with the agent, at the agent's
-version. On Spring Boot 4.0 or 4.1, it also needs the two versions below.
+The starter runs on Spring Boot 4.0 or later and Java 17 or later, and an app written in Kotlin compiles with Kotlin 2.4
+or later. It's released with the agent, at the agent's version. On Spring Boot 4.0 or 4.1, it also needs the two
+versions below.
 
 The starter brings Micrometer's Prometheus registry. With Actuator, or with `spring-boot-starter-micrometer-metrics` in
 an app without it, Spring Boot puts the app's meters in a `PrometheusRegistry` bean, which the agent serves. Spring

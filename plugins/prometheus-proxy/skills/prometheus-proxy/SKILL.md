@@ -44,10 +44,11 @@ Then read [references/embedding.md](references/embedding.md) for an embedded age
   at startup for such a key, naming the nearest setting: `<key> isn't a setting, so it has no effect; did you mean
   <setting>?`. Take keys from the docs' configuration pages, check the log for that line, and in an embedded agent
   prefer the builder's typed methods to `setting(key, value)`, whose keys are checked only as the agent starts.
-- **Versions.** Java 17 or later. An embedded agent needs protobuf-java 4.36.2 or later, kotlinx-coroutines 1.11.0 or
-  later, and the Prometheus Java client 1.7.0 or later, and refuses to start below the last two, naming each. On Spring
-  Boot 4.0 or 4.1, set the `kotlin-coroutines.version` property to `1.11.0` and `prometheus-client.version` to `1.10.0`,
-  since their dependency management sets both lower; Spring Boot 4.2 or later needs neither.
+- **Versions.** Java 17 or later. A Kotlin app that embeds the agent compiles with Kotlin 2.4 or later. An embedded
+  agent needs protobuf-java 4.36.2 or later, kotlinx-coroutines 1.11.0 or later, and the Prometheus Java client 1.7.0 or
+  later, and refuses to start below the last two, naming each. On Spring Boot 4.0 or 4.1, set the
+  `kotlin-coroutines.version` property to `1.11.0` and `prometheus-client.version` to `1.10.0`, since their dependency
+  management sets both lower; Spring Boot 4.2 or later needs neither.
 - **A path** is one segment, such as `my_app_metrics`, with no `/` inside it, and no whitespace, control character,
   `?`, or `#`: the proxy refuses such a path, and the agent refuses to start with one in its `pathConfigs`. Give each
   app, and each replica that should be its own target, a path of its own: a second agent of the same identity that

@@ -59,11 +59,11 @@ dependencies {
 }
 ```
 
-The agent needs protobuf-java 4.36.2 or later, kotlinx-coroutines 1.11.0 or later, and the Prometheus Java client 1.7.0
-or later. A build that pins protobuf-java to 3.x fails when the agent connects, with a `NoClassDefFoundError` for
-`com.google.protobuf.RuntimeVersion`. On Spring Boot 4.0 or 4.1, set the `kotlin-coroutines.version` property to
-`1.11.0` and `prometheus-client.version` to `1.10.0` (`extra["…"] = "…"` in Gradle, `<properties>` in Maven), or the
-agent refuses to start, naming both.
+A Kotlin app compiles against the agent with Kotlin 2.4 or later. The agent needs protobuf-java 4.36.2 or later,
+kotlinx-coroutines 1.11.0 or later, and the Prometheus Java client 1.7.0 or later. A build that pins protobuf-java to
+3.x fails when the agent connects, with a `NoClassDefFoundError` for `com.google.protobuf.RuntimeVersion`. On Spring
+Boot 4.0 or 4.1, set the `kotlin-coroutines.version` property to `1.11.0` and `prometheus-client.version` to `1.10.0`
+(`extra["…"] = "…"` in Gradle, `<properties>` in Maven), or the agent refuses to start, naming both.
 
 ## A JVM App
 

@@ -31,10 +31,10 @@ the agent off without it.
     --8<-- "EmbeddedAgentExamples.txt:ktor-maven-dependency"
     ```
 
-The plugin needs Ktor 3 and Java 17 or later. It's released with the agent, at the agent's version. The agent runs Ktor
-itself, for its HTTP client and its dashboard, so the app's Ktor must be the agent's version or later. Gradle picks the
-later of the two on its own. Maven picks the version nearest the app, so in a Maven app, declare the Ktor modules, or
-import `io.ktor:ktor-bom`, at the agent's version or later.
+The plugin needs Ktor 3, Kotlin 2.4 or later, and Java 17 or later. It's released with the agent, at the agent's
+version. The agent runs Ktor itself, for its HTTP client and its dashboard, so the app's Ktor must be the agent's
+version or later. Gradle picks the later of the two on its own. Maven picks the version nearest the app, so in a Maven
+app, declare the Ktor modules, or import `io.ktor:ktor-bom`, at the agent's version or later.
 
 ## Installing
 

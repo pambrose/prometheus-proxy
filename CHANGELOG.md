@@ -8,12 +8,6 @@ All notable changes to this project are documented in this file.
 
 ### New Features
 
-- The agent and the proxy warn at startup about each key of their config section, `agent` or `proxy`, that isn't a
-  setting, which HOCON ignores, so a misspelled or made-up setting had no effect and nothing said so:
-  `agent.scrapeTimeoutSec isn't a setting, so it has no effect; did you mean agent.scrapeTimeoutSecs?`. It covers a
-  config file or URL, `-D` settings, an embedded agent's `Config` and `setting()`, and the Ktor plugin's and the Spring
-  Boot starter's `settings`, and leaves a file's other sections alone. The Ktor plugin warns the same way about a key of
-  its `prometheus-proxy.agent` section that it doesn't read
 - A Claude Code plugin with a skill for the coding assistants of apps built with the project, in
   `plugins/prometheus-proxy`, which the repository's `.claude-plugin/marketplace.json` lists:
   `/plugin install prometheus-proxy --marketplace pambrose/prometheus-proxy` installs it. The skill, in the Agent
@@ -25,6 +19,19 @@ All notable changes to this project are documented in this file.
   limits, and a plugin version other than the release the docs give, and the website's config key, default, and metric
   name specs check the skill too. Its version is bumped with the release (`RELEASE_VERSION_FILES`), and the
   stale-version check names a manifest's `"version"`
+- The docs site serves its pages as Markdown for LLMs and coding assistants: each page's `index.md` beside its HTML,
+  with its code examples in place of the snippet markers its source holds, `llms.txt`, which links to each, and
+  `llms-full.txt`, every page but the demos' in one file. `make build-site` writes them after the site with
+  `scripts/llms_export.py`, and fails on a page missing from the navigation, a broken link to a page, or a snippet left
+  unresolved. `prometheus-proxy.com/llms.txt` was a 404. A page's summary in `llms.txt` is its front matter's
+  `description`, which its search and link-preview description gives too, or its first sentence; seven pages whose
+  first sentence doesn't say what they cover, such as TLS Setup, which has none, now have a `description`
+- The agent and the proxy warn at startup about each key of their config section, `agent` or `proxy`, that isn't a
+  setting, which HOCON ignores, so a misspelled or made-up setting had no effect and nothing said so:
+  `agent.scrapeTimeoutSec isn't a setting, so it has no effect; did you mean agent.scrapeTimeoutSecs?`. It covers a
+  config file or URL, `-D` settings, an embedded agent's `Config` and `setting()`, and the Ktor plugin's and the Spring
+  Boot starter's `settings`, and leaves a file's other sections alone. The Ktor plugin warns the same way about a key of
+  its `prometheus-proxy.agent` section that it doesn't read
 - Two proxy gauges for the relayed agent dashboards on the screens page: `proxy_agent_screens_bytes`, the proxy's
   estimate of the memory their states hold, and `proxy_agent_screens_max_bytes`, `proxy.dashboard.agentScreensMaxMBytes`
   in bytes, both 0 with `proxy.dashboard.agentScreens` off. The proxy's Grafana dashboard shows them together in a
@@ -62,13 +69,6 @@ All notable changes to this project are documented in this file.
 
 ### Documentation
 
-- The docs site serves its pages as Markdown for LLMs and coding assistants: each page's `index.md` beside its HTML,
-  with its code examples in place of the snippet markers its source holds, `llms.txt`, which links to each, and
-  `llms-full.txt`, every page but the demos' in one file. `make build-site` writes them after the site with
-  `scripts/llms_export.py`, and fails on a page missing from the navigation, a broken link to a page, or a snippet left
-  unresolved. `prometheus-proxy.com/llms.txt` was a 404. A page's summary in `llms.txt` is its front matter's
-  `description`, which its search and link-preview description gives too, or its first sentence; seven pages whose
-  first sentence doesn't say what they cover, such as TLS Setup, which has none, now have a `description`
 - `llms.txt` is rewritten for people building with the project: how to choose between a standalone and an embedded
   agent, rules for writing code and config (dependency versions, settings that exist, the Prometheus scrape config,
   paths, starting and stopping an embedded agent, secrets, dashboards), and a link to each feature's page, in place of
@@ -118,6 +118,12 @@ All notable changes to this project are documented in this file.
 - A sampled gauge lets a JVM `Error`, such as `OutOfMemoryError`, through, failing the scrape, as the agent's
   connection tasks and in-process sources do. It reported the value as NaN, so a JVM in the state an `Error` can leave
   it in went on serving metrics
+
+### Behavior Changes
+
+- A Kotlin app compiles against the agent, the Ktor plugin, or the Spring Boot starter only with Kotlin 2.4 or later,
+  where 4.8.0 took 2.3: they're built with Kotlin 2.5, whose class metadata Kotlin 2.3 refuses on the compile
+  classpath, even where the app's code names none of their classes. A Java app isn't affected
 
 ### Internal
 

@@ -67,6 +67,8 @@ proxy is, or `fromEnvironment()` reads it from `PROMETHEUS_PROXY`, as the exampl
     --8<-- "EmbeddedAgentExamples.txt:maven-dependency"
     ```
 
+The agent runs on Java 17 or later, and an app written in Kotlin compiles with Kotlin 2.4 or later.
+
 ## Configuring in Code
 
 [`EmbeddedAgentConfig`](embedded-api.md#embeddedagentconfig) has a typed method for each setting. Build it with

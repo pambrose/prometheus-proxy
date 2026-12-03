@@ -92,6 +92,13 @@ scenarios.
 
 Version 4.9.0 adds:
 
+- **A skill for coding assistants** - `/plugin install prometheus-proxy --marketplace pambrose/prometheus-proxy` gives
+  Claude Code a skill that embeds the agent in a JVM, Ktor, or Spring Boot app, configures the proxy and its agents,
+  writes Prometheus's scrape config, and finds why a scrape fails; other assistants that read Agent Skills can use it
+  too
+- **Docs for LLMs** - each docs page is served as Markdown, with `index.md` added to its URL, `llms.txt` links them
+  all, and the [Using a Coding Agent](https://prometheus-proxy.com/coding-agents/) page gathers what a coding agent
+  needs to build with the project
 - **Misspelled settings flagged** - at startup, the agent and the proxy log a WARN for each key of their config section
   that isn't a setting, naming the nearest one, whether it came from a config file, a `-D` setting, or an embedded
   agent's code; the config still loads
@@ -104,16 +111,10 @@ Version 4.9.0 adds:
   discovery, the dashboard relay, stuck in-process sources, agents' connection lifetimes, and consolidated paths
 - **Linked Grafana dashboards** - the proxy's and the agents' dashboards link to each other and to any dashboard
   tagged `prometheus-proxy`, show the new metrics, and name themselves at the top, in kiosk mode too
-- **A skill for coding assistants** - `/plugin install prometheus-proxy --marketplace pambrose/prometheus-proxy` gives
-  Claude Code a skill that embeds the agent in a JVM, Ktor, or Spring Boot app, configures the proxy and its agents,
-  writes Prometheus's scrape config, and finds why a scrape fails; other assistants that read Agent Skills can use it
-  too
-- **Docs for LLMs** - each docs page is served as Markdown, with `index.md` added to its URL, `llms.txt` links them
-  all, and the [Using a Coding Agent](https://prometheus-proxy.com/coding-agents/) page gathers what a coding agent
-  needs to build with the project
 
-The [release notes](RELEASE_NOTES.md) and the [changelog](CHANGELOG.md) have the full list. From 4.8.0, nothing needs a
-change before you upgrade; import the Grafana dashboards again for their new panels.
+The [release notes](RELEASE_NOTES.md) and the [changelog](CHANGELOG.md) have the full list. Read the release notes'
+**Before you upgrade** first: a Kotlin app that embeds the agent now needs Kotlin 2.4 or later to compile. Import the
+Grafana dashboards again for their new panels.
 
 Version 4.8.0 added:
 
