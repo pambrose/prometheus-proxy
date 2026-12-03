@@ -1,0 +1,41 @@
+name: Base Branch
+
+# Pull requests go to develop, where every change waits for the next release. Master holds the last release, the
+# default branch GitHub shows visitors (the README, the files the docs site links to, and the Claude Code plugin's
+# marketplace), and moves only when make release fast-forwards it to a release (see AGENTS.md's Branches). GitHub
+# offers master as a new pull request's base, so this fails a pull request into master unless its branch is a hotfix/
+# one (docs/RELEASE.md's Hotfixes), and master's branch protection requires it. Retarget one with
+# `gh pr edit <number> --base develop`. It runs for pull requests into develop too, where it passes, so a retargeted pull
+# request's edited event replaces the failed run with a passing one. The branch names come from the event, so they're
+# read from the environment, never expanded into the script.
+on:
+  pull_request:
+    branches: [ develop, master ]
+    types: [ opened, reopened, synchronize, edited ]
+
+permissions: {}
+
+# A newer event for the same pull request supersedes a run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  base-branch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require a hotfix branch for a pull request into master
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [ "$BASE_REF" != master ]; then
+            echo "This pull request goes to $BASE_REF"
+          elif [ "${HEAD_REF#hotfix/}" != "$HEAD_REF" ]; then
+            echo "A hotfix branch may go to master"
+          else
+            echo "::error::Pull requests go to develop; master moves only with a release, or a hotfix/ branch." \
+              "Retarget this one with: gh pr edit <number> --base develop"
+            exit 1
+          fi

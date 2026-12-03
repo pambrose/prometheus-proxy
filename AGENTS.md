@@ -28,16 +28,16 @@ actions pinned to a commit SHA with the version in a trailing comment, `persist-
 `actions/checkout`, least-privilege `permissions`, and a `cooldown` on every Dependabot entry. The Makefile and the
 workflow pin the same zizmor version; update them together.
 
-The `CodeScene Code Health Review (master)` check comes from CodeScene's GitHub app, not a workflow, and isn't
+The `CodeScene Code Health Review (develop)` check comes from CodeScene's GitHub app, not a workflow, and isn't
 required. `make codescene` runs the same delta analysis with the local `cs` CLI (signed in with `cs auth login`) on the
-branch's changes since `origin/master`, uncommitted and untracked files included, and fails as the check does: on a
-code health finding that's new or worse outside `src/test/`. Both read `.codescene/code-health-rules.json`, which turns
-off, for every Kotlin source, the rules that flagged the code's intended shape rather than a problem (Primitive
-Obsession, String Heavy Function Arguments, Excess Number of Function Arguments, Global Conditionals), and the first two
-for the Spring Boot starter's `PrometheusProxyAgentProperties`, a JavaBean of the agent's settings; the function-level
-rules stay on, so split a function CodeScene rates complex or bumpy rather than working around a rule.
-It turns every rule off for the docs site's vendored third-party builds (`website/prometheus-proxy/docs/vendor`),
-which `.codacy.yml` excludes too.
+branch's changes since `origin/develop` (`CODESCENE_BASE`), uncommitted and untracked files included, and fails as the
+check does: on a code health finding that's new or worse outside `src/test/`. Both read
+`.codescene/code-health-rules.json`, which turns off, for every Kotlin source, the rules that flagged the code's
+intended shape rather than a problem (Primitive Obsession, String Heavy Function Arguments, Excess Number of Function
+Arguments, Global Conditionals), and the first two for the Spring Boot starter's `PrometheusProxyAgentProperties`, a
+JavaBean of the agent's settings; the function-level rules stay on, so split a function CodeScene rates complex or bumpy
+rather than working around a rule. It turns every rule off for the docs site's vendored third-party builds
+(`website/prometheus-proxy/docs/vendor`), which `.codacy.yml` excludes too.
 
 Always run lint and build before completing tasks:
 `./gradlew detekt && ./gradlew lintKotlinMain && ./gradlew build -x test`
@@ -159,6 +159,26 @@ changed too; its config keys, defaults, metric names, and links to the docs site
 Its `plugin.json` `version` and its coordinates are the release's, bumped with the others (`RELEASE_VERSION_FILES`).
 `claude plugin validate . --strict` checks the manifests. It has evals under `evals/`, which `make llm-evals` runs
 and `make llm-evals-check` checks, kept out of CI because they cost money; `docs/llm-evals.md` has them.
+
+## Branches
+
+Pull requests go to `develop`, never `master`: open them with `gh pr create --base develop`, since GitHub offers
+`master`, the default branch, as the base. Branch from, plan against, and rebase onto `origin/develop`. `master` holds
+the last release, which GitHub shows visitors: the README, the files the docs site's `blob/master` links name, and the
+Claude Code plugin's marketplace, which reads `plugins/prometheus-proxy` from the default branch. Only `make release`
+moves it, fast-forwarding it to the release commit on `develop` (`make release-promote`), so never squash, merge, or
+rebase `develop` into it, which would leave the two histories apart. The `Base Branch` workflow fails a pull request
+into `master` from any branch but a `hotfix/` one, and `master`'s branch protection requires it. Both branches'
+protection requires the CI checks, strictly, so a pull request goes behind when its base moves.
+
+Dependabot's version updates go to `develop` (`target-branch`), but its security updates always open against `master`,
+whatever the config says: retarget each with `gh pr edit <number> --base develop`. A fix the last release can't wait
+for goes to `master` from a `hotfix/` branch (`docs/RELEASE.md`'s Hotfixes): released from there with
+`make release RELEASE_BRANCH=master`, or, for a docs fix, deployed with `make gh-docs` alone. Then `master` is merged
+into `develop` with a merge commit (`gh pr create --base develop --head master`, then `gh pr merge --merge`), never a
+squash, so `develop` again holds everything `master` does and the next release can fast-forward it. `make
+release-check` fails a release that couldn't. `CiHygieneTest` pins the workflows' branches, Dependabot's target, and
+the release's fast-forward.
 
 ## Architecture
 
@@ -444,31 +464,32 @@ per-section `assign*` function it belongs to.
 
 `BuildConfig.APP_RELEASE_DATE` and `BuildConfig.BUILD_TIME` are the time of the commit the build is from (`git log -1 --format=%ct`, read by a `ValueSource`; the current time without git), and are not overridable. Every build of a commit therefore makes the same `BuildConfig`, so main isn't recompiled on each Gradle invocation, the configuration cache is reused, and compiled classes and test results can come from the build cache; a release shows the release commit's date. Stamped with the current time, as they once were, they defeated all three.
 
-Releases follow `docs/RELEASE.md`: after the version bump and changelogs are merged, `make release` publishes to Maven
-Central and Docker Hub, gated by `make release-check` (clean, up-to-date `master` on which every check, and each CI
-job `RELEASE_REQUIRED_JOBS` lists, passed; both changelogs' sections for the version dated the day it runs
-(`_check-changelogs`), so the last change before `make release` dates them; the version, and not the previous one, in
-every bumped file (`_check-version-files`); every demo's `NEEDS_RELEASE_AFTER` below the version
-(`_check-demos-pull-release`); not already published). `RELEASE_VERSION_FILES` in the `Makefile` mirrors step 2's list
-of hard-coded version literals, as the publishing-release skill's list does; keep the three in step (`ReleaseCheckTest`
-compares the website pages they name). A demo's `NEEDS_RELEASE_AFTER` isn't one: it's the newest release
-that lacks what the demo shows, and `make up` runs the release the docs give only once it's later and its images are on
-Docker Hub (`published`, in `bin/demo-lib.sh`, for every demo but the Kubernetes one, whose clusters pull the images, so
-its `cmd_up` asks Docker Hub alone), building from the checkout until then, so neither a bump nor a release changes it
-(`DemoReleaseGateTest`).
+Releases follow `docs/RELEASE.md`: after the version bump and changelogs are merged to `develop`, `make release`
+publishes to Maven Central and Docker Hub, gated by `make release-check` (clean, up-to-date `develop`, which `master`
+can fast-forward to, on which every check, and each CI job `RELEASE_REQUIRED_JOBS` lists, passed; both changelogs'
+sections for the version dated the day it runs (`_check-changelogs`), so the last change before `make release` dates
+them; the version, and not the previous one, in every bumped file (`_check-version-files`); every demo's
+`NEEDS_RELEASE_AFTER` below the version (`_check-demos-pull-release`); not already published). `RELEASE_VERSION_FILES`
+in the `Makefile` mirrors step 2's list of hard-coded version literals, as the publishing-release skill's list does;
+keep the three in step (`ReleaseCheckTest` compares the website pages they name). A demo's `NEEDS_RELEASE_AFTER` isn't
+one: it's the newest release that lacks what the demo shows, and `make up` runs the release the docs give only once it's
+later and its images are on Docker Hub (`published`, in `bin/demo-lib.sh`, for every demo but the Kubernetes one, whose
+clusters pull the images, so its `cmd_up` asks Docker Hub alone), building from the checkout until then, so neither a
+bump nor a release changes it (`DemoReleaseGateTest`).
 
-`make release` ends by pushing the release tag (`make release-tag`), which the docs' `git clone --branch` commands
-check out, creating the GitHub release on it with the JARs the Quick Start downloads and `RELEASE_NOTES.md`'s section
-as its notes (`make github-release`), and deploying the docs site (`make gh-docs`, a `workflow_dispatch` of
-`docs.yml`), the only run that deploys it: a push to `master` builds the site and the KDocs as a check, without
-deploying, so the live site describes the last release until the next one, docs changes merged in between included
-(`CiHygieneTest` pins this). A demo points its reader only to its page on the site (`PAGE_URL`), which describes the
-release its `make up` runs, never to a Markdown file, which isn't readable without a viewer (`DemoTourTablesTest`). `make gh-docs`
-by hand deploys `master` as it is, unreleased pages included. `make site-version` prints the version the site shows as
-its image tag and Maven coordinate, the one step 2 bumps, which `bin/docker-*.sh` and the demos run once Docker Hub has
-it; not `gradle.properties`, which can hold a `-SNAPSHOT` (`SiteVersionTest`). CI's `docs-site` job
-(`make build-site`) builds the site on every pull request; it's named so as not to share a name with the `build`
-check the branch protection requires.
+`make release` ends by pushing the release tag (`make release-tag`), which the docs' `git clone --branch` commands check
+out, creating the GitHub release on it with the JARs the Quick Start downloads and `RELEASE_NOTES.md`'s section as its
+notes (`make github-release`), fast-forwarding `master` to the release (`make release-promote`), and deploying the docs
+site from `master` (`make gh-docs`, a `workflow_dispatch` of `docs.yml`), the only run that deploys it: a push to
+`develop` or `master` builds the site and the KDocs as a check, without deploying, so the live site describes the last
+release until the next one, docs changes merged in between included (`CiHygieneTest` pins this). A demo points its
+reader only to its page on the site (`PAGE_URL`), which describes the release its `make up` runs, never to a Markdown
+file, which isn't readable without a viewer (`DemoTourTablesTest`). `make gh-docs` by hand deploys `master`, the last
+release and any hotfix since. `make site-version` prints the version the site shows as its image tag and Maven
+coordinate, the one step 2 bumps, which `bin/docker-*.sh` and the demos run once Docker Hub has it; not
+`gradle.properties`, which can hold a `-SNAPSHOT` (`SiteVersionTest`). CI's `docs-site` job (`make build-site`) builds
+the site on every pull request; it's named so as not to share a name with the `build` check the branch protection
+requires.
 
 ## Testing
 

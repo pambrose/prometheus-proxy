@@ -6,19 +6,19 @@ name: Container Tests
 # large-payload, reconnect, failover, discovery, auth, TLS/HTTPS, nginx, dashboard, and packaging
 # specs to the parameter-driven scaling one. The scaling spec runs its small default table here
 # (no SCALE_* overrides). Runs on pull requests, so a change that breaks the fat JARs,
-# the images, or the scrape path shows up before it merges, and on push to master and on demand. No untrusted
+# the images, or the scrape path shows up before it merges, and on push to develop or master and on demand. No untrusted
 # event payloads are referenced.
 on:
   push:
-    branches: [ master ]
+    branches: [ develop, master ]
   pull_request:
-    branches: [ master ]
+    branches: [ develop, master ]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# As in ci.yml: a newer push to a pull request supersedes a run still in progress; runs on master are never cancelled.
+# As in ci.yml: a newer push to a pull request supersedes a run still in progress; pushes' runs are never cancelled.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

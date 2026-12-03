@@ -2,15 +2,15 @@ name: zizmor
 
 # Audits the GitHub Actions workflows and dependabot.yml with zizmor (https://docs.zizmor.sh): template injection,
 # excessive permissions, persisted checkout credentials, unpinned or known-vulnerable actions, missing Dependabot
-# cooldowns, and more. A pull request fails on any finding, which is annotated on the diff. Pushes to master, the weekly
-# run, and manual runs upload the findings to the repository's code scanning alerts instead, so a new audit or a newly
-# vulnerable action surfaces even when no workflow changed. `make zizmor` runs the same audit locally. No untrusted
-# event payloads are referenced.
+# cooldowns, and more. A pull request fails on any finding, which is annotated on the diff. Pushes to develop or master,
+# the weekly run, and manual runs upload the findings to the repository's code scanning alerts instead, so a new audit
+# or a newly vulnerable action surfaces even when no workflow changed. `make zizmor` runs the same audit locally. No
+# untrusted event payloads are referenced.
 on:
   push:
-    branches: [ master ]
+    branches: [ develop, master ]
   pull_request:
-    branches: [ master ]
+    branches: [ develop, master ]
   schedule:
     - cron: '41 5 * * 1'
   workflow_dispatch:

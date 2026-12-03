@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Build & Tooling
+
+- Pull requests go to a new `develop` branch, and `master`, the default branch GitHub shows visitors, holds the last
+  release, so the README, the files the docs site links to, and the Claude Code plugin's marketplace no longer show
+  what isn't released. `make release` cuts a release from `develop` and, once the GitHub release is up, fast-forwards
+  `master` to it (`make release-promote`) before deploying the docs site from it; `make release-check` fails a release
+  `master` couldn't fast-forward to. The workflows run on pushes to both branches, Dependabot's updates go to
+  `develop`, the docs site's edit links open `develop`'s pages, and a new `Base Branch` check, which `master`'s
+  protection requires, fails a pull request into `master` that isn't from a `hotfix/` branch. `docs/RELEASE.md`'s new
+  Hotfixes section has the path for a fix the last release can't wait for, and `CiHygieneTest` pins the branches
+
 ## [4.9.0] - 2026-12-03
 
 ### New Features
