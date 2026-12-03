@@ -67,8 +67,9 @@ whose `/tmp` a snap's Chromium doesn't share, and each demo's `make screenshots`
 before `up-local`, so a missing tool fails before the build (`ScreenshotsLibTest`). The root `make screenshots` (`bin/screenshots-all.sh`), which `make help` leaves
 out too, takes every demo's at once: it starts the demos built from the checkout one at a time, since they share the
 `:local` images and the checkout's Gradle build, and runs each one's script in the background as soon as it's up,
-logging to `build/screenshots/<demo>.log` (`DEMOS="nginx ktor"` takes some). Its recipe gets the make that ran it
-through an exported `MAKE`, never `$(MAKE)`, which would have `make -n screenshots` take them (`DemoScreenshotsTest`).
+logging to `build/screenshots/<demo>.log` (`make screenshots DEMOS="nginx ktor"` takes some, given as an argument,
+since the `Makefile`'s own `DEMOS` overrides one from the environment). Its recipe gets the make that ran it through
+an exported `MAKE`, never `$(MAKE)`, which would have `make -n screenshots` take them (`DemoScreenshotsTest`).
 The nginx demo's `agent-legacy` runs release 4.6.0's agent image on purpose, as an agent from before the stream
 keepalives, so keep it pinned there (Dependabot ignores it).
 
