@@ -109,6 +109,9 @@ All notable changes to this project are documented in this file.
   screen's url, since Safari logs a read of such a frame's document as an error too. All's tiles take their height from
   their width (`aspect-ratio`), not from the scale the page's script sets as it measures them, which raised a
   `ResizeObserver loop completed with undelivered notifications` error each time they scaled
+- A sampled gauge lets a JVM `Error`, such as `OutOfMemoryError`, through, failing the scrape, as the agent's
+  connection tasks and in-process sources do. It reported the value as NaN, so a JVM in the state an `Error` can leave
+  it in went on serving metrics
 
 ### Internal
 
@@ -125,6 +128,8 @@ All notable changes to this project are documented in this file.
   ([mockk/mockk#1666](https://github.com/mockk/mockk/issues/1666)); a later release is proposed as usual
 - CodeQL is skipped, and `make release-check` doesn't wait for it, until a CodeQL release reads Kotlin 2.5; the
   pinned one stops below 2.4.30
+- The three Lincheck specs that stress-test with `StressOptions` suppress its deprecation in Lincheck 4.0, whose
+  replacement, `Lincheck.runConcurrentTest`, doesn't check `@Operation` calls, so the test compile prints no warnings
 
 ### Dependencies
 

@@ -52,6 +52,9 @@ class AgentPathManagerLincheckTest : StringSpec() {
         AgentPathManagerFixture.agent = agent
         // Rejected unregisters and path changes log at WARN and INFO on every one of thousands of runs.
         withLoggingOff(AgentPathManager::class.java, ProxyPathManager::class.java) {
+          // Lincheck 4.0 deprecates StressOptions for Lincheck.runConcurrentTest, which runs a block rather than
+          // checking @Operation calls against a sequential run, so this spec keeps it until Lincheck drops it.
+          @Suppress("DEPRECATION")
           StressOptions()
             .iterations(ITERATIONS)
             .invocationsPerIteration(INVOCATIONS)

@@ -28,6 +28,9 @@ class ProxyMetricsLincheckTest : StringSpec() {
     tags(Lincheck)
 
     "per-path series never outlive their path's removal under stress" {
+      // Lincheck 4.0 deprecates StressOptions for Lincheck.runConcurrentTest, which runs a block rather than
+      // checking @Operation calls against a sequential run, so this spec keeps it until Lincheck drops it.
+      @Suppress("DEPRECATION")
       StressOptions()
         .iterations(ITERATIONS)
         .invocationsPerIteration(INVOCATIONS)

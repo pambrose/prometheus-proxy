@@ -76,6 +76,9 @@ class ProxyPathManagerLincheckTest : StringSpec() {
     private fun stress(ops: KClass<*>) {
       // Rejections, displacements, and refused reclaims log at WARN and INFO, on every one of thousands of runs.
       withLoggingOff<ProxyPathManager> {
+        // Lincheck 4.0 deprecates StressOptions for Lincheck.runConcurrentTest, which runs a block rather than
+        // checking @Operation calls against a sequential run, so this spec keeps it until Lincheck drops it.
+        @Suppress("DEPRECATION")
         StressOptions()
           .iterations(ITERATIONS)
           .invocationsPerIteration(INVOCATIONS)

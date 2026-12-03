@@ -10,6 +10,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.ranges.shouldBeIn
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.prometheus.common.MetricBuilders.counter
 import io.prometheus.common.MetricBuilders.gauge
 import io.prometheus.common.MetricBuilders.histogram
@@ -109,6 +110,28 @@ class MetricBuildersTest : StringSpec() {
           "Sampler for metric \"metric_builders_test_before\" threw; leaving it out",
           "Sampler for metric \"metric_builders_test_after\" threw; leaving it out",
         )
+    }
+
+    // A JVM Error isn't a failure to leave out: as runCatchingNonFatal does for what else the agent runs, a sampled
+    // gauge lets one through, from its sampler or a value, and fails the scrape, rather than serve metrics from a JVM
+    // in the state an Error can leave it in.
+    "a sampledGauge should let a JVM Error through, from its sampler or a value" {
+      val fromSampler = PrometheusRegistry()
+      fromSampler.register(
+        sampledGauge("metric_builders_test_oom", "Throws an Error") { throw OutOfMemoryError("test") },
+      )
+      val fromValue = PrometheusRegistry()
+      fromValue.register(
+        sampledGauge("metric_builders_test_value_oom", "A value throws an Error", "id") {
+          report("broken") { throw StackOverflowError("test") }
+        },
+      )
+
+      val samplerError = runCatching { fromSampler.scrape() }.exceptionOrNull()
+      val valueError = runCatching { fromValue.scrape() }.exceptionOrNull()
+
+      samplerError.shouldBeInstanceOf<OutOfMemoryError>()
+      valueError.shouldBeInstanceOf<StackOverflowError>()
     }
 
     // The 1.x client has no setToCurrentTime(). The start-time gauges feed `time() - *_start_time_seconds` on the
