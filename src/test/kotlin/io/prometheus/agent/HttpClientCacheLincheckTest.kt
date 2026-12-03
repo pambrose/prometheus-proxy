@@ -46,6 +46,9 @@ class HttpClientCacheLincheckTest : StringSpec() {
     tags(Lincheck)
 
     "client cache never closes a client in use or leaks one under stress" {
+      // Lincheck 4.0 deprecates StressOptions for Lincheck.runConcurrentTest, which runs a block rather than
+      // checking @Operation calls against a sequential run, so this spec keeps it until Lincheck drops it.
+      @Suppress("DEPRECATION")
       StressOptions()
         .iterations(ITERATIONS)
         .invocationsPerIteration(INVOCATIONS)

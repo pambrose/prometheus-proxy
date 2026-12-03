@@ -94,7 +94,7 @@ private val COMPILE_TIMEOUT = 10.minutes
 private val TOOL_TIMEOUT = 2.minutes
 private val PULL_TIMEOUT = 5.minutes
 private const val CONTAINER_VARIABLE = "LLM_EVALS_CONTAINER"
-private const val CONTAINER_REFERENCE = "\$$CONTAINER_VARIABLE"
+private const val CONTAINER_REFERENCE = $$"$$$CONTAINER_VARIABLE"
 private const val OUTPUT_LINES = 30
 
 // The versions etc/llm-evals/pom.xml takes from the catalog, read as etc/consumer-check/check.sh does.
@@ -387,21 +387,21 @@ internal fun generatePom(
 ): String {
   val dependencies =
     extras.artifacts.joinToString("\n") {
-      """
+      $$"""
       |        <dependency>
       |          <groupId>io.ktor</groupId>
-      |          <artifactId>$it</artifactId>
-      |          <version>${'$'}{ktor.version}</version>
+      |          <artifactId>$$it</artifactId>
+      |          <version>${ktor.version}</version>
       |        </dependency>
       """.trimMargin()
     }
   val serializationDependency =
-    """
+    $$"""
     |<dependencies>
     |              <dependency>
     |                <groupId>org.jetbrains.kotlin</groupId>
     |                <artifactId>kotlin-maven-serialization</artifactId>
-    |                <version>${'$'}{kotlin.version}</version>
+    |                <version>${kotlin.version}</version>
     |              </dependency>
     |            </dependencies>
     """.trimMargin()
@@ -435,13 +435,13 @@ private fun helmCommands(
       listOf(tools.helmImage, "lint", "--strict", "/charts/${check.chart}", "-f", "/w/${check.file}"),
     [
       "sh", "-c",
-      """docker run --rm --name "${CONTAINER_REFERENCE}" "$1" "$2" "$3" "$4" "$5" """ +
+      """docker run --rm --name "$CONTAINER_REFERENCE" "$1" "$2" "$3" "$4" "$5" """ +
         """template ci /charts/${check.chart} -f /w/${check.file} > "$6"""",
       "sh", mounts[0], mounts[1], mounts[2], mounts[3], tools.helmImage, "$manifests",
     ],
     [
       "sh", "-c",
-      """docker run --rm -i --name "${CONTAINER_REFERENCE}" "$1" -strict -summary -kubernetes-version "$2" """ +
+      """docker run --rm -i --name "$CONTAINER_REFERENCE" "$1" -strict -summary -kubernetes-version "$2" """ +
         """-schema-location default -schema-location "$3" - < "$4"""",
       "sh", tools.kubeconformImage, tools.kubernetesVersion, tools.crdSchemas, "$manifests",
     ],

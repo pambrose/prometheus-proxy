@@ -17,7 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.atomics.AtomicInt
@@ -179,13 +179,13 @@ class AgentConnectionContextTest : StringSpec() {
     }
 
     // A result handed to the producer just as the connection's end cancels it is lost to kotlinx's prompt
-    // cancellation, unless the channel hands it to onUndeliveredElement. On runBlocking's one thread the reader's
-    // resumption with the result is queued behind this coroutine, which cancels the reader first.
+    // cancellation, unless the channel hands it to onUndeliveredElement. One thread at a time, the reader's resumption
+    // with the result is queued behind this coroutine, which cancels the reader first.
     "a result the reader takes just as it is cancelled should go to onUndeliveredResult" {
       val dropped = mutableListOf<Long>()
       val context = AgentConnectionContext(128) { dropped += it.srScrapeId }
 
-      runBlocking {
+      withContext(Dispatchers.Default.limitedParallelism(1)) {
         val reader = launch { for (results in context.scrapeResults()) error("read ${results.srScrapeId}") }
         yield()
         context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L)).shouldBeTrue()

@@ -17,6 +17,10 @@ import org.jetbrains.lincheck.datastructures.Validate
 // from outliving its scrape, which an agent holding its stream open could otherwise do for up to
 // maxZippedContentSizeMBytes a scrape (November #13). Checked after every run: once the handler has returned, no
 // transfer is left for its scrape.
+//
+// Lincheck 4.0 deprecates ModelCheckingOptions and StressOptions for Lincheck.runConcurrentTest, which runs a block
+// rather than checking @Operation calls against a sequential run, so this spec keeps them until Lincheck drops them.
+@Suppress("DEPRECATION")
 class ChunkedTransferLifetimeLincheckTest : StringSpec() {
   init {
     tags(Lincheck)

@@ -959,6 +959,8 @@ class AgentGrpcServiceTest : StringSpec() {
         coEvery { stub.writeDashboardUpdatesToProxy(any(), any()) } returns EMPTY_INSTANCE
 
         service.relayTransport.requests().toList().single().keepalive.shouldBeTrue()
+        // A verify block records the call, so the flow it returns goes unused.
+        @Suppress("UnusedFlow")
         verify { stub.readDashboardRequestsFromProxy(match { it.agentId == "test-agent-123" }, any()) }
 
         val updates = flowOf(dashboardUpdate { keepalive = true })
@@ -1316,6 +1318,7 @@ class AgentGrpcServiceTest : StringSpec() {
       }
 
       verify { pathManager.notePathNotice(notice) }
+      @Suppress("UnusedFlow")
       verify { mockStub.readPathNoticesFromProxy(match { it.agentId == "test-agent-123" }, any()) }
     }
 

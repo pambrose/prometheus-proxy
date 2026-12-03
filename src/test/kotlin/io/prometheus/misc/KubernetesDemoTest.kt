@@ -104,7 +104,7 @@ class KubernetesDemoTest : StringSpec() {
           [
             "01:05:50.934 WARN  [AgentGrpcService.kt:572] - Cannot connect to proxy at 172.20.0.2:32510 using " +
               "TLS (no mutual auth) - StatusException: UNAVAILABLE: ssl exception",
-            "  Caused by: io.netty.handler.ssl.ReferenceCountedOpenSslEngine\$OpenSslException: " +
+            $$"  Caused by: io.netty.handler.ssl.ReferenceCountedOpenSslEngine$OpenSslException: " +
               "error:1000045c:SSL routines:OPENSSL_internal:TLSV1_ALERT_CERTIFICATE_REQUIRED",
           ]
       }
@@ -298,15 +298,15 @@ class KubernetesDemoTest : StringSpec() {
 
     // What agent-without-cert logs when its first try fails otherwise, and a later one is refused.
     private val AGENT_LOG =
-      """
+      $$"""
       01:05:47.100 INFO  [Agent.kt:300] - Agent agent-without-cert started [Agent agent-without-cert]
       01:05:47.900 WARN  [AgentGrpcService.kt:572] - Cannot connect to proxy at 172.20.0.2:32510 using TLS (no mutual auth) - StatusException: DEADLINE_EXCEEDED: deadline exceeded [Agent agent-without-cert]
       io.grpc.StatusException: DEADLINE_EXCEEDED: deadline exceeded
       01:05:48.000 WARN  [Agent.kt:728] - Cannot connect to proxy at 172.20.0.2:32510 StatusException DEADLINE_EXCEEDED: deadline exceeded [Agent agent-without-cert]
       01:05:50.934 WARN  [AgentGrpcService.kt:572] - Cannot connect to proxy at 172.20.0.2:32510 using TLS (no mutual auth) - StatusException: UNAVAILABLE: ssl exception [Agent agent-without-cert]
       io.grpc.StatusException: UNAVAILABLE: ssl exception
-      Caused by: io.netty.handler.codec.DecoderException: io.netty.handler.ssl.ReferenceCountedOpenSslEngine${'$'}OpenSslException: error:1000045c:SSL routines:OPENSSL_internal:TLSV1_ALERT_CERTIFICATE_REQUIRED
-      Caused by: io.netty.handler.ssl.ReferenceCountedOpenSslEngine${'$'}OpenSslException: error:1000045c:SSL routines:OPENSSL_internal:TLSV1_ALERT_CERTIFICATE_REQUIRED
+      Caused by: io.netty.handler.codec.DecoderException: io.netty.handler.ssl.ReferenceCountedOpenSslEngine$OpenSslException: error:1000045c:SSL routines:OPENSSL_internal:TLSV1_ALERT_CERTIFICATE_REQUIRED
+      Caused by: io.netty.handler.ssl.ReferenceCountedOpenSslEngine$OpenSslException: error:1000045c:SSL routines:OPENSSL_internal:TLSV1_ALERT_CERTIFICATE_REQUIRED
       01:05:54.000 INFO  [Agent.kt:722] - Disconnected from proxy at 172.20.0.2:32510 - Status{code=UNAVAILABLE} [Agent agent-without-cert]
       """.trimIndent()
 

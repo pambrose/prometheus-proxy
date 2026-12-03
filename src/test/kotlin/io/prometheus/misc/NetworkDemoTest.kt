@@ -44,16 +44,16 @@ class NetworkDemoTest : StringSpec() {
 
     "heal should create a link a Ctrl-C in recreate_link left the WAN without, as config/toxiproxy.json gives it" {
       val script =
-        """
+        $$"""
         seed_all
         seed_toxic branch-to-proxy cut-hold-up slow_close
         seed_toxic hq-to-proxy far-up latency
         (WAN_CREATE_FAILS=1 recreate_link branch-to-proxy) || echo interrupted
         listed branch-to-proxy || echo missing
         reset_wan
-        grep '^create ' "${'$'}WAN_DIR/calls"
-        echo links:; cut -f1,4 "${'$'}WAN_DIR/links" | sort
-        echo toxics:; cat "${'$'}WAN_DIR"/toxics.* 2>/dev/null || true
+        grep '^create ' "$WAN_DIR/calls"
+        echo links:; cut -f1,4 "$WAN_DIR/links" | sort
+        echo toxics:; cat "$WAN_DIR"/toxics.* 2>/dev/null || true
         """.trimIndent()
       bash(script).apply {
         withClue(output) { exitCode shouldBe 0 }
@@ -86,14 +86,14 @@ class NetworkDemoTest : StringSpec() {
 
     "proxy-down should say a proxy is stopped already, and stop nothing" {
       val stubs = "COMPOSE=(echo compose); lists_agent() { return 1; }"
-      bash("$stubs; running() { [[ \$1 == wan || \$1 == proxy ]]; }; main proxy-down proxy-standby").apply {
+      bash($$"$$stubs; running() { [[ $1 == wan || $1 == proxy ]]; }; main proxy-down proxy-standby").apply {
         withClue(output) { exitCode shouldBe 0 }
         output shouldContain "proxy-standby is stopped already, so nothing changes"
         output shouldContain "bash proxy-up proxy-standby"
         output shouldNotContain "compose stop"
         output shouldNotContain "The standby had no agents"
       }
-      bash("$stubs; running() { [[ \$1 == wan ]]; }; main proxy-down").apply {
+      bash($$"$$stubs; running() { [[ $1 == wan ]]; }; main proxy-down").apply {
         withClue(output) { exitCode shouldBe 0 }
         output shouldContain "proxy is stopped already, so nothing changes"
         output shouldNotContain "compose stop"

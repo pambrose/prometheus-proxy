@@ -117,7 +117,7 @@ class ToolChecksTest : StringSpec() {
 
     "a command that runs past its limit should fail naming the limit, and take its descendants with it" {
       val pidFile = File(tempdir(), "pid")
-      val script = "sleep 31 & echo \$! > ${pidFile.path}; wait"
+      val script = $$"sleep 31 & echo $! > $${pidFile.path}; wait"
       val started = System.nanoTime()
       val outcome = runCommand(["sh", "-c", script], tempdir(), 1.seconds)
       val seconds = (System.nanoTime() - started) / NANOS_PER_SECOND
@@ -141,25 +141,25 @@ class ToolChecksTest : StringSpec() {
 
     "requiredVariables should name every variable a compose file requires, and leave defaults and optional ones" {
       val compose =
-        """
-        a: ${'$'}{AGENT_TOKEN:?set it}
-        b: ${'$'}{PROXY_CA_PEM?}
-        c: ${'$'}{WITH_DEFAULT:-x}
-        d: ${'$'}{OPTIONAL}
-        e: ${'$'}{HOME:?}
-        f: ${'$'}{AGENT_TOKEN:?again}
+        $$"""
+        a: ${AGENT_TOKEN:?set it}
+        b: ${PROXY_CA_PEM?}
+        c: ${WITH_DEFAULT:-x}
+        d: ${OPTIONAL}
+        e: ${HOME:?}
+        f: ${AGENT_TOKEN:?again}
         """.trimIndent()
       requiredVariables(compose) shouldBe ["AGENT_TOKEN", "PROXY_CA_PEM", "HOME"]
     }
 
     "ktorExtras should take the io.ktor artifacts and the serialization plugin from a build file, and nothing else" {
       val build =
-        """
+        $$"""
         plugins { kotlin("jvm") version "2.4.21"; kotlin("plugin.serialization") version "2.4.21" }
         dependencies {
-          implementation("io.ktor:ktor-server-content-negotiation:${'$'}ktorVersion")
+          implementation("io.ktor:ktor-server-content-negotiation:$ktorVersion")
           implementation("io.ktor:ktor-serialization-kotlinx-json:3.0.0")
-          implementation("io.ktor:ktor-server-netty-jvm:${'$'}ktorVersion")
+          implementation("io.ktor:ktor-server-netty-jvm:$ktorVersion")
           implementation("org.evil:ktor-server-evil:1.0")
           implementation("com.pambrose:prometheus-proxy-ktor:4.8.0")
         }
@@ -189,13 +189,13 @@ class ToolChecksTest : StringSpec() {
       val dir =
         files(
           "compose.yaml" to
-            """
+            $$"""
             services:
               agent:
                 image: x
                 environment:
-                  AGENT_TOKEN: ${'$'}{LLM_EVALS_TEST_TOKEN:?set it}
-                  CA: ${'$'}{LLM_EVALS_TEST_CA?}
+                  AGENT_TOKEN: ${LLM_EVALS_TEST_TOKEN:?set it}
+                  CA: ${LLM_EVALS_TEST_CA?}
             """.trimIndent(),
         )
       ComposeConfig("compose.yaml").run(dir, tempdir(), realTools()) shouldBe Passed
@@ -226,11 +226,11 @@ class ToolChecksTest : StringSpec() {
       val dir =
         files(
           "build.gradle.kts" to
-            """
+            $$"""
             plugins { kotlin("jvm"); kotlin("plugin.serialization") }
             dependencies {
-              implementation("io.ktor:ktor-server-content-negotiation:${'$'}ktorVersion")
-              implementation("io.ktor:ktor-serialization-kotlinx-json:${'$'}ktorVersion")
+              implementation("io.ktor:ktor-server-content-negotiation:$ktorVersion")
+              implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
             }
             """.trimIndent(),
           "src/main/kotlin/App.kt" to
@@ -272,13 +272,13 @@ class ToolChecksTest : StringSpec() {
       val work = tempdir()
       File(work, "compose").mkdirs()
       File(work, "compose/compose.yml").writeText(
-        """
+        $$"""
         services:
           agent:
             image: x
             environment:
-              AGENT_TOKEN: ${'$'}{AGENT_TOKEN:?set it}
-              PORT: ${'$'}{PORT:-8080}
+              AGENT_TOKEN: ${AGENT_TOKEN:?set it}
+              PORT: ${PORT:-8080}
         """.trimIndent(),
       )
       ComposeConfig("compose.yml").commands(tempdir(), work, tools).single() shouldBe

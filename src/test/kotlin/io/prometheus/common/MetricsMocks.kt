@@ -2,20 +2,20 @@
 
 package io.prometheus.common
 
-import io.prometheus.metrics.core.metrics.Gauge
-import io.prometheus.metrics.model.snapshots.CounterSnapshot
-import io.prometheus.agent.AgentPathManager
-import io.prometheus.agent.AgentMetrics
-import io.prometheus.metrics.model.snapshots.MetricSnapshot
-import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.Agent
 import io.prometheus.Proxy
 import io.prometheus.agent.AgentHttpService
+import io.prometheus.agent.AgentMetrics
+import io.prometheus.agent.AgentPathManager
 import io.prometheus.agent.HttpClientCache
 import io.prometheus.metrics.core.metrics.Counter
+import io.prometheus.metrics.core.metrics.Gauge
 import io.prometheus.metrics.core.metrics.Histogram
+import io.prometheus.metrics.model.registry.PrometheusRegistry
+import io.prometheus.metrics.model.snapshots.CounterSnapshot
+import io.prometheus.metrics.model.snapshots.MetricSnapshot
 import io.prometheus.proxy.AgentContextManager
 import io.prometheus.proxy.PathCounts
 import io.prometheus.proxy.ProxyMetrics
@@ -122,7 +122,7 @@ internal class CountingProxyMetrics : CountingMetrics<ProxyMetrics>(mockk(relaxe
   val bindingMismatches = stub({ bindingMismatchCount }, counter("binding_mismatches", "rpc"))
   val lateResults = stub({ lateScrapeResultCount }, counter("late_results"))
   val dashboardLogins = stub({ dashboardLoginCount }, counter("dashboard_logins", "outcome"))
-  val connectionDurations =
+  val connectionDurations: Histogram =
     stub({ agentConnectionDuration }, Histogram.builder().name("connection_durations").labelNames("reason").build())
   override val queueWait: Histogram = stub({ scrapeQueueWait }, Histogram.builder().name("queue_wait").build())
 
@@ -143,7 +143,7 @@ internal class CountingAgentMetrics : CountingMetrics<AgentMetrics>(mockk(relaxe
   val heartbeats = stub({ heartbeatCount }, counter("heartbeats", "launch_id", "outcome"))
   val pathRejections = stub({ pathRejectionCount }, counter("path_rejections", "launch_id", "cause"))
   val discoveryReconciles = stub({ discoveryReconcileCount }, counter("discovery_reconciles", "launch_id", "outcome"))
-  val discoveryLastSuccess =
+  val discoveryLastSuccess: Gauge =
     stub({ discoveryLastSuccess }, Gauge.builder().name("discovery_last_success").labelNames("launch_id").build())
   val scrapeRetries = stub({ scrapeRetryCount }, counter("scrape_retries", "launch_id"))
   val filterFailOpen = stub({ filterFailOpenCount }, counter("filter_fail_open", "launch_id", "path", "reason"))
@@ -166,8 +166,8 @@ internal class CountingAgentMetrics : CountingMetrics<AgentMetrics>(mockk(relaxe
 /** The names of the metric families registered in the default registry. */
 internal fun registeredMetricNames(): List<String> =
   PrometheusRegistry.defaultRegistry.scrape().map {
-  it.metadata.name
-}
+    it.metadata.name
+  }
 
 /** The default registry's snapshot of the [T] family named [name], which must be registered. */
 internal inline fun <reified T : MetricSnapshot> registeredSnapshot(name: String): T =

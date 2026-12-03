@@ -25,6 +25,10 @@ import java.util.IdentityHashMap
 // linearizability, validateAccounting checks after every run that each accepted request is exactly one of: read by the
 // agent's stream, completed, or still queued -- and, once invalidate() has returned and every writer is done, never
 // still queued, where an HTTP handler would wait on it until the scrape timeout.
+//
+// Lincheck 4.0 deprecates ModelCheckingOptions and StressOptions for Lincheck.runConcurrentTest, which runs a block
+// rather than checking @Operation calls against a sequential run, so this spec keeps them until Lincheck drops them.
+@Suppress("DEPRECATION")
 class AgentContextLincheckTest : StringSpec() {
   init {
     tags(Lincheck)

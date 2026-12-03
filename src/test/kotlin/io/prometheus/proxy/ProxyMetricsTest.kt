@@ -531,13 +531,10 @@ class ProxyMetricsTest : StringSpec() {
     "both agent screens gauges should be 0 with agent screens off" {
       ["-Dproxy.dashboard.agentScreensMaxMBytes=12", "-Dproxy.dashboard.agentScreens=true"].forEach { arg ->
         val proxy = realProxy(arg)
-        val metrics = ProxyMetrics(proxy)
-        try {
+        ProxyMetrics(proxy).use {
           proxy.agentScreensMaxBytes shouldBe 0L
           agentScreensGauge("proxy_agent_screens_max_bytes") shouldBe 0.0
           agentScreensGauge("proxy_agent_screens_bytes") shouldBe 0.0
-        } finally {
-          metrics.close()
         }
       }
     }
