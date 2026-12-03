@@ -26,7 +26,7 @@
       "includeVars": false,
       "keepTime": true,
       "tags": [
-        "prometheus"
+        "prometheus-proxy"
       ],
       "targetBlank": false,
       "title": "Proxy dashboards",
@@ -1748,7 +1748,8 @@
   "refresh": "5s",
   "schemaVersion": 39,
   "tags": [
-    "demo"
+    "demo",
+    "prometheus-proxy"
   ],
   "templating": {
     "list": [
@@ -1804,7 +1805,7 @@
   },
   "timepicker": {},
   "timezone": "",
-  "title": "Prometheus Proxy Demo",
+  "title": "Basics Demo",
   "uid": "prometheus-proxy-demo",
   "version": 1,
   "weekStart": ""

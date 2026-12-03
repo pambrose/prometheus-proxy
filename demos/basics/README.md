@@ -110,7 +110,7 @@ and Grafana uses its default admin password, so this setup is for a laptop, not 
 | `agent-east-copy` | Not started by default. `demo.sh duplicate-agent` starts a second copy of agent-east's config, without consolidated mode. Its dashboard is on port 8099. |
 | `demo-app` | The simulated services (`app/demo_app.py`). Traffic follows a 5-minute "day", so the graphs move. It also writes agent-east's discovery file. |
 | `prometheus` | Scrapes every path through the proxy every 5s, with no target in its config. It loads the project's alerting rules (`grafana/alerts.yml`) and the demo's fast ones (`prometheus/demo-alerts.yml`). |
-| `grafana` | Opens on the **Prometheus Proxy Demo** dashboard. The project's **Prometheus Proxy** and **Prometheus Agents** dashboards (`grafana/*.json`) are linked from its top bar. |
+| `grafana` | Opens on the **Basics Demo** dashboard. The project's **Prometheus Proxy** and **Prometheus Agents** dashboards (`grafana/*.json`) are linked from its top bar. |
 
 ## What This Demo Shows
 
@@ -168,7 +168,7 @@ Open the proxy's dashboard on the **Agents** view: <http://localhost:8094/screen
 
 ### 3. Target Health and Business Metrics in Grafana
 
-Open Grafana, which lands on the **Prometheus Proxy Demo** dashboard, every job again:
+Open Grafana, which lands on the **Basics Demo** dashboard, every job again:
 <http://localhost:8094/screens#grafana/d/prometheus-proxy-demo?kiosk>
 
 - **Through the firewall** shows the health of every target, scrape outcomes, latency, and payload size per path. Its

@@ -41,6 +41,9 @@ curl -O https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/grafan
 What each dashboard section watches is described under
 [Grafana Dashboards](monitoring.md#grafana-dashboards).
 
+Each dashboard links, at the top, to every dashboard tagged `prometheus-proxy`, which both are, so each opens the
+other; tag a dashboard of your own `prometheus-proxy` and both link to it.
+
 !!! tip "Try them without importing"
 
     `make up` in the `demos/basics` directory of a clone of the repository starts Prometheus and Grafana with both

@@ -53,6 +53,9 @@ All notable changes to this project are documented in this file.
   agent with an in-process source. The agents' Grafana dashboard adds Waiting Paths by Reason, Takeovers, and Skipped
   Discovery Entries to its Paths & Discovery row, Stuck In-Process Sources to its Scrape Activity row, and Dashboard
   Relay to its Dashboard row; `grafana/alerts.yml` adds `AgentPathsWaiting` and `AgentDiscoverySkippedEntries`
+- The proxy's and the agents' Grafana dashboards link, at the top, to every dashboard tagged `prometheus-proxy`, which
+  both now are, so each links to the other, and to an app's own dashboard tagged the same. The Basics Demo's overview
+  linked to them, but neither linked back, and the Ktor and plain Kotlin demos' dashboards were a dead end the same way
 
 ### Documentation
 
