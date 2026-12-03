@@ -368,7 +368,7 @@ cmd_tour() {
   if part 3 "Grafana shows what Prometheus collected through the proxy: the health of every target, and the" \
     "services' metrics."; then
     instruct "Open Grafana's 'Through the firewall' section: ${SCREENS_URL}#grafana/d/prometheus-proxy-demo?kiosk" \
-      "Grafana opens on the 'Prometheus Proxy Demo' dashboard, every job again, with no sign-in needed. The section" \
+      "Grafana opens on the 'Basics Demo' dashboard, every job again, with no sign-in needed. The section" \
       "shows the health of every target, the outcome of every scrape, and each path's scrape latency and payload" \
       "size."
     instruct "Look at the section titled 'Business metrics from behind the firewall'." \

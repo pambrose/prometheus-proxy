@@ -42,6 +42,9 @@
   of, `agent_dashboard_relay_up` and `agent_dashboard_relay_failures_total` report the relay that shows an agent's
   dashboard on the proxy's screens page, and `agent_stuck_sources` an embedded app's metrics source stuck past its
   scrape's timeout. The agents' Grafana dashboard shows each.
+- **The Grafana dashboards link to each other.** The proxy's and the agents' dashboards have links at the top to
+  every dashboard tagged `prometheus-proxy`, which both are, so each opens the other in a click; tag a dashboard of
+  your own `prometheus-proxy` and both link to it. Import both again to pick them up.
 
 ### Documentation
 

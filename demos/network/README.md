@@ -94,7 +94,7 @@ password, so this setup is for a laptop, not for anything shared.
 | `agent-branch` | The agent at a branch office. It scrapes the inventory service, whose payload is about 496,000 characters (about 56 KB gzipped, so the agent sends it in chunks), the shipping service, and its own metrics. Its direct dashboard is on, on port 8197, and shows the agent's side of each scenario: its connection, each proxy endpoint's last error, and what has happened, newest first. |
 | `network-app` | The simulated services (`app/network_app.py`). Traffic follows a 5-minute "day", so the graphs move. |
 | `prometheus` | Scrapes every agent's paths through whichever proxy advertises them, every 5s with a 4s timeout, and both proxies' own metrics directly, from this side of the WAN. It loads the demo's fast alerts (`prometheus/network-alerts.yml`). |
-| `grafana` | Opens on the **Prometheus Proxy Network Demo** dashboard. |
+| `grafana` | Opens on the **Network Demo** dashboard. |
 | `zipkin` | Every proxy and agent reports a span for each gRPC call between them but heartbeats and the stream of path notices, and each scrape's spans, under its name. |
 
 ## What This Demo Shows

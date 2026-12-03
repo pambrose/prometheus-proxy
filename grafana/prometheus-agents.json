@@ -19,7 +19,21 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "external link",
+      "includeVars": false,
+      "keepTime": true,
+      "tags": [
+        "prometheus-proxy"
+      ],
+      "targetBlank": false,
+      "title": "Prometheus Proxy dashboards",
+      "tooltip": "",
+      "type": "dashboards"
+    }
+  ],
   "panels": [
     {
       "collapsed": false,
@@ -1713,7 +1727,7 @@
   ],
   "refresh": "30s",
   "schemaVersion": 39,
-  "tags": ["prometheus", "agent"],
+  "tags": ["prometheus", "agent", "prometheus-proxy"],
   "templating": {
     "list": [
       {
