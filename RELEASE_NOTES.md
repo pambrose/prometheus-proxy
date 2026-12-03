@@ -2,7 +2,16 @@
 
 ---
 
-## Unreleased
+## 4.9.0
+
+_Not yet released_
+
+4.9.0 shows trouble coming before a scrape fails. The proxy and the agents report when their TLS certificates expire,
+how close each identity and agent comes to the proxy's limits, which of an agent's paths it isn't serving and why, the
+discovery file's unusable entries, the dashboard relay's state, and an embedded app's stuck metrics source, each on the
+Grafana dashboards, with alerts for the ones to act on. A misspelled setting is now logged at startup instead of doing
+nothing, and the Grafana dashboards link to each other. It also helps a coding assistant build with the project: a
+Claude Code plugin with a skill for it, and the docs served as Markdown, with `llms.txt` rewritten for app builders.
 
 ### New Features
 

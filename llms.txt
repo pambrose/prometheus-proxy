@@ -41,10 +41,10 @@ Prometheus --> proxy's scrape port (:8080) /<path> --> the agent serving <path>,
 
 | The app or service                     | Run                                                                                       | Its settings                                                        |
 |----------------------------------------|-------------------------------------------------------------------------------------------|---------------------------------------------------------------------|
-| Any service, in any language           | A standalone agent: `prometheus-agent.jar`, `pambrose/prometheus-agent:4.8.0`, Homebrew, or the `charts/prometheus-agent` Helm chart | A HOCON config file of `agent.pathConfigs`, options, and environment variables |
-| A JVM app you build                    | The embedded agent, `com.pambrose:prometheus-proxy:4.8.0`, with `embeddedAgent { }` (Kotlin) or `EmbeddedAgentConfig.builder()` (Java) | The builder's typed methods and `fromEnvironment()`                 |
-| A Ktor app                             | The Ktor plugin, `com.pambrose:prometheus-proxy-ktor:4.8.0`, `install(PrometheusProxyAgent)` | `prometheus-proxy.agent` in the app's config file, and the install block |
-| A Spring Boot app                      | The Spring Boot starter, `com.pambrose:prometheus-proxy-spring-boot-starter:4.8.0`        | The `prometheus-proxy.agent.*` properties, and a customizer bean     |
+| Any service, in any language           | A standalone agent: `prometheus-agent.jar`, `pambrose/prometheus-agent:4.9.0`, Homebrew, or the `charts/prometheus-agent` Helm chart | A HOCON config file of `agent.pathConfigs`, options, and environment variables |
+| A JVM app you build                    | The embedded agent, `com.pambrose:prometheus-proxy:4.9.0`, with `embeddedAgent { }` (Kotlin) or `EmbeddedAgentConfig.builder()` (Java) | The builder's typed methods and `fromEnvironment()`                 |
+| A Ktor app                             | The Ktor plugin, `com.pambrose:prometheus-proxy-ktor:4.9.0`, `install(PrometheusProxyAgent)` | `prometheus-proxy.agent` in the app's config file, and the install block |
+| A Spring Boot app                      | The Spring Boot starter, `com.pambrose:prometheus-proxy-spring-boot-starter:4.9.0`        | The `prometheus-proxy.agent.*` properties, and a customizer bean     |
 
 The proxy always runs standalone. Pages:
 [Embedded Agent](https://prometheus-proxy.com/embedded-agent/index.md),
@@ -133,14 +133,14 @@ docker network create prometheus-proxy-net
 docker run --rm --name prometheus-proxy --network prometheus-proxy-net \
   -p 127.0.0.1:8080:8080 \
   --env METRICS_ENABLED=true \
-  pambrose/prometheus-proxy:4.8.0
+  pambrose/prometheus-proxy:4.9.0
 
 # Start agent, in another terminal (in a real deployment, on another host, with PROXY_HOSTNAME the proxy's address,
 # and the proxy publishing 50051 with TLS and a token: https://prometheus-proxy.com/docker/#production-setup)
 docker run --rm --network prometheus-proxy-net \
   --env PROXY_HOSTNAME=prometheus-proxy \
-  --env AGENT_CONFIG='https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.8.0/examples/simple.conf' \
-  pambrose/prometheus-agent:4.8.0
+  --env AGENT_CONFIG='https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.9.0/examples/simple.conf' \
+  pambrose/prometheus-agent:4.9.0
 
 # Scrape the proxy's and the agent's own metrics through the proxy
 curl http://localhost:8080/proxy_metrics
@@ -163,7 +163,7 @@ helm install prometheus-agent ./charts/prometheus-agent -f agent-values.yaml
 ```kotlin
 // build.gradle.kts
 dependencies {
-  implementation("com.pambrose:prometheus-proxy:4.8.0")
+  implementation("com.pambrose:prometheus-proxy:4.9.0")
 }
 ```
 
@@ -307,7 +307,7 @@ clone of the release's tag, with Docker; each has a page, listed on
 [Demos](https://prometheus-proxy.com/demos/index.md).
 
 ```bash
-git clone -c advice.detachedHead=false --depth 1 --branch 4.8.0 https://github.com/pambrose/prometheus-proxy.git
+git clone -c advice.detachedHead=false --depth 1 --branch 4.9.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/basics
 make up
 ```

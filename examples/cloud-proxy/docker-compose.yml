@@ -16,7 +16,7 @@
 
 services:
   proxy:
-    image: pambrose/prometheus-proxy:4.8.0
+    image: pambrose/prometheus-proxy:4.9.0
     ports:
       - "50051:50051"           # gRPC, for the agents: TLS and the token
       - "127.0.0.1:8094:8094"   # The dashboard, on this host only: reach it with an SSH tunnel
