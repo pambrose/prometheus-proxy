@@ -78,6 +78,10 @@ All notable changes to this project are documented in this file.
   coding agents, the docs as Markdown, a block of rules to paste into an app's `AGENTS.md` or `CLAUDE.md`, and the
   checks of what a coding agent wrote. The block is a snippet section, `CodingAgent.txt:agents-md`, which the website's
   specs check. The README's section is now Building with a Coding Agent, and links to the page
+- The README is a landing page: the demos, the new features, the architecture, a Quick Start, embedding the agent, a
+  map of the docs site's pages, and security, in place of the configuration, Docker, feature, monitoring, security, and
+  troubleshooting sections it kept beside the site's, which they had drifted from. The dashboard's accessibility and
+  Logback's `scan="true"`, which only the README gave, are on the Proxy Dashboard and Running in Production pages
 
 ### Bug Fixes
 

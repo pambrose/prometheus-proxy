@@ -76,6 +76,8 @@ other.
   the skill, for Claude Code, Codex, and others that read Agent Skills; the docs as Markdown; and a short block of
   rules to paste into your app's `AGENTS.md` or `CLAUDE.md`, which sends the coding agent to the docs first and steers
   it away from the mistakes that make a setting do nothing or a scrape fail.
+- **A shorter README**, a landing page that links each topic to its page on the docs site, which is where the
+  configuration, deployment, monitoring, and security details it used to repeat are kept up to date.
 
 ### Bug Fixes
 
