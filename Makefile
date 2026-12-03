@@ -419,9 +419,10 @@ demos-down:  ## Stop every demo: remove their containers and networks, and the K
 
 # Each demo's make screenshots, all at once (bin/screenshots-all.sh): it starts the demos built from this checkout one
 # after another, as demos-up-local does, and takes each one's screenshots in the background as soon as it's up, each
-# logging to build/screenshots/<demo>.log. DEMOS="nginx ktor" takes some of them. It's for maintaining the site, as
-# each demo's is, and needs what each demo's needs, so make help leaves it out. The script runs each demo's Makefile
-# with the make that ran this one, exported, rather than passed as $(MAKE) in the recipe, which would make
+# logging to build/screenshots/<demo>.log. make screenshots DEMOS="nginx ktor" takes some of them, given as an
+# argument, since the DEMOS set here overrides one from the environment. It's for maintaining the site, as each
+# demo's is, and needs what each demo's needs, so make help leaves it out. The script runs each demo's Makefile with
+# the make that ran this one, exported, rather than passed as $(MAKE) in the recipe, which would make
 # `make -n screenshots` take them.
 screenshots: export MAKE := $(MAKE)
 screenshots:
