@@ -174,7 +174,7 @@ class DemoScenariosTest : StringSpec() {
           }
         }
       val process =
-        ProcessBuilder("bash", "-c", "set -euo pipefail; source \"\$DEMO_SH\" help >/dev/null; $script")
+        ProcessBuilder("bash", "-c", $$"set -euo pipefail; source \"$DEMO_SH\" help >/dev/null; $$script")
           .redirectErrorStream(true)
           .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
           .apply {
@@ -254,7 +254,7 @@ class DemoScenariosTest : StringSpec() {
     // The Ktor demo after finish-deploy and proxy-stop: only version 1.1 runs, and the proxy's container is stopped,
     // so ps lists it only with --all.
     private val DEPLOYED_PROXY_STOPPED =
-      $$"""
+      """
       case "$*" in
       *"ps --quiet --status running coffee-shop-next") echo next123 ;;
       *"ps --quiet --status running coffee-shop") ;;
@@ -279,13 +279,13 @@ class DemoScenariosTest : StringSpec() {
 
     // The no-proxy oven's log, with what its scenario waits for.
     private val NO_PROXY_LOG =
-      $$"""
+      """
       case "$*" in *" logs "*) printf 'No proxy is set\nBaked the first order\n' ;; esac
       """.trimIndent()
 
     // A compose that can't start the oven, which says why.
     private val NO_IMAGE =
-      $$"""
+      """
       case "$*" in
       *" up "*) echo "no such image: prometheus-proxy-demo/plain-kotlin-app:local" >&2; exit 1 ;;
       esac

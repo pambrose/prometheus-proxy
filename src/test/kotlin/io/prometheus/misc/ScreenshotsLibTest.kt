@@ -34,11 +34,11 @@ class ScreenshotsLibTest : StringSpec() {
         output shouldContain "CHROME is '/no/such/chrome', which is neither an executable file nor a program"
       }
       // A directory, such as the .app bundle around macOS's Chrome, isn't one either.
-      bash("mkdir Chrome.app; CHROME=\"\$PWD/Chrome.app\" check_tools").apply {
+      bash($$"mkdir Chrome.app; CHROME=\"$PWD/Chrome.app\" check_tools").apply {
         exitCode shouldBe 1
         output shouldContain "which is neither an executable file nor a program on the PATH"
       }
-      bash("check_tools; echo \"\$CHROME_BIN\"", env = mapOf("CHROME" to "chrome")).apply {
+      bash($$"check_tools; echo \"$CHROME_BIN\"", env = mapOf("CHROME" to "chrome")).apply {
         withClue(output) { exitCode shouldBe 0 }
         output.trim() shouldBe "chrome"
       }
@@ -93,7 +93,7 @@ class ScreenshotsLibTest : StringSpec() {
 
     // A page that never finished loading held a capture, and the run, for ever.
     "a capture that runs past CAPTURE_SECS should be stopped, and fail" {
-      bash("CAPTURE_SECS=1; capture http://x/ \"\$WORK/a.png\" dark", env = mapOf("CHROME_MODE" to "hang")).apply {
+      bash($$"CAPTURE_SECS=1; capture http://x/ \"$WORK/a.png\" dark", env = mapOf("CHROME_MODE" to "hang")).apply {
         exitCode shouldBe 1
         output shouldContain "Error: Chrome took more than 1s to capture http://x/, and was stopped"
       }
@@ -105,15 +105,15 @@ class ScreenshotsLibTest : StringSpec() {
       ["hang" to 2, "deaf" to 7].forEach { (mode, limit) ->
         withClue(mode) {
           val script =
-            """
-            export CHROME_READY="${'$'}WORK/ready"
+            $$"""
+            export CHROME_READY="$WORK/ready"
             chrome >/dev/null 2>&1 &
-            RELAY_PID=${'$'}!; pid=${'$'}RELAY_PID
-            RELAY_PROFILE="${'$'}WORK/relay-profile"; mkdir "${'$'}RELAY_PROFILE"
-            until [[ -e ${'$'}CHROME_READY ]]; do sleep 0.1; done
-            start=${'$'}SECONDS; release_relay; echo "released in ${'$'}((SECONDS - start))s"
-            if kill -0 "${'$'}pid" 2>/dev/null; then echo running; else echo gone; fi
-            [[ -z "${'$'}RELAY_PID" && ! -e "${'$'}RELAY_PROFILE" ]] && echo cleared
+            RELAY_PID=$!; pid=$RELAY_PID
+            RELAY_PROFILE="$WORK/relay-profile"; mkdir "$RELAY_PROFILE"
+            until [[ -e $CHROME_READY ]]; do sleep 0.1; done
+            start=$SECONDS; release_relay; echo "released in $((SECONDS - start))s"
+            if kill -0 "$pid" 2>/dev/null; then echo running; else echo gone; fi
+            [[ -z "$RELAY_PID" && ! -e "$RELAY_PROFILE" ]] && echo cleared
             """.trimIndent()
           bash(script, env = mapOf("CHROME_MODE" to mode)).apply {
             withClue(output) { exitCode shouldBe 0 }
@@ -214,7 +214,7 @@ class ScreenshotsLibTest : StringSpec() {
     stub(stubs, "chrome", STUB_CHROME)
     stub(stubs, "magick", "exit 0")
     stub(stubs, "cwebp", "exit 0")
-    stub(stubs, "curl", "echo \"\$@\"")
+    stub(stubs, "curl", "echo \"$@\"")
     val process =
       builder
         .redirectErrorStream(true)

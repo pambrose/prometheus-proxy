@@ -128,8 +128,9 @@ All notable changes to this project are documented in this file.
   ([mockk/mockk#1666](https://github.com/mockk/mockk/issues/1666)); a later release is proposed as usual
 - CodeQL is skipped, and `make release-check` doesn't wait for it, until a CodeQL release reads Kotlin 2.5; the
   pinned one stops below 2.4.30
-- The three Lincheck specs that stress-test with `StressOptions` suppress its deprecation in Lincheck 4.0, whose
+- The Lincheck specs suppress Lincheck 4.0's deprecation of `ModelCheckingOptions` and `StressOptions`, whose
   replacement, `Lincheck.runConcurrentTest`, doesn't check `@Operation` calls, so the test compile prints no warnings
+- Test strings that spell out a `$` use Kotlin's multi-dollar interpolation (`$$"…"`) in place of `${'$'}` and `\$`
 
 ### Dependencies
 

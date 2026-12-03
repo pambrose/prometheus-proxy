@@ -18,6 +18,10 @@ import org.slf4j.LoggerFactory
 // to, which scrape IDs from one process-wide counter let any agent aim at (October #21), and which names the owner as
 // its agentId. The owner answers and the handler untracks too. Checked after every run: only the owner's answer ever
 // completes the scrape.
+//
+// Lincheck 4.0 deprecates ModelCheckingOptions and StressOptions for Lincheck.runConcurrentTest, which runs a block
+// rather than checking @Operation calls against a sequential run, so this spec keeps them until Lincheck drops them.
+@Suppress("DEPRECATION")
 class ScrapeResultOwnershipLincheckTest : StringSpec() {
   init {
     tags(Lincheck)

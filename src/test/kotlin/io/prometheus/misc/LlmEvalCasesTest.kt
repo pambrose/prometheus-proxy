@@ -28,10 +28,10 @@ class LlmEvalCasesTest : StringSpec() {
 
     "every case should have a prompt, a judge, and the skill indicator" {
       caseDirs
-        .filterNot {
-          it.resolve("prompt.md").isFile &&
-            graders(it).any { "type: llm" in it } &&
-            graders(it).any { "tool: Skill" in it }
+        .filterNot { dir ->
+          dir.resolve("prompt.md").isFile &&
+            graders(dir).any { "type: llm" in it } &&
+            graders(dir).any { "tool: Skill" in it }
         }.map { it.name } shouldBe []
     }
 

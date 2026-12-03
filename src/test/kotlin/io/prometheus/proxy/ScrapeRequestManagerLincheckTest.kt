@@ -26,6 +26,10 @@ import kotlin.time.Duration
 //  - the tracked-request map never exceeds the limit, and the limit's counter agrees with the map once quiet;
 //  - each completed request carries one completer's result and matching proxyFailure, never a mix of two;
 //  - failAllScrapeRequests completes only the disconnecting agent's requests.
+//
+// Lincheck 4.0 deprecates ModelCheckingOptions and StressOptions for Lincheck.runConcurrentTest, which runs a block
+// rather than checking @Operation calls against a sequential run, so this spec keeps them until Lincheck drops them.
+@Suppress("DEPRECATION")
 class ScrapeRequestManagerLincheckTest : StringSpec() {
   init {
     tags(Lincheck)

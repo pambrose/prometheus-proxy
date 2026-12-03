@@ -71,7 +71,7 @@ class AgentScrapeNowTest : StringSpec() {
     val asked = mutableListOf<Pair<String, MetricFilter?>>()
     val sources = mutableListOf<MetricsSource?>()
 
-    suspend fun fetch(
+    fun fetch(
       target: ScrapeTarget,
       filter: MetricFilter?,
     ): ScrapeResults {

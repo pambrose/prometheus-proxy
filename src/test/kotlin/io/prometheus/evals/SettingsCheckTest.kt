@@ -131,8 +131,8 @@ class SettingsCheckTest : StringSpec() {
       val dir =
         files(
           "src/main/resources/application.conf" to
-            "prometheus-proxy.agent { proxy = \${PROMETHEUS_PROXY}, proxyUrl = \"x\" }",
-          "agent.conf" to "agent { proxy.hostname = \${PROXY_HOST}, scrapeTimeoutSec = 5 }",
+            $$"prometheus-proxy.agent { proxy = ${PROMETHEUS_PROXY}, proxyUrl = \"x\" }",
+          "agent.conf" to $$"agent { proxy.hostname = ${PROXY_HOST}, scrapeTimeoutSec = 5 }",
         )
       unknownSettings(dir, release) shouldBe
         [
@@ -234,7 +234,7 @@ class SettingsCheckTest : StringSpec() {
       val dir =
         files(
           "a.conf" to "prometheus-proxy.agent { settings {} }",
-          "b.conf" to "prometheus-proxy.agent = ${'$'}{AGENT_SECTION}",
+          "b.conf" to $$"prometheus-proxy.agent = ${AGENT_SECTION}",
           "c.conf" to "prometheus-proxy.agent {}",
         )
       unknownSettings(dir, release) shouldBe []

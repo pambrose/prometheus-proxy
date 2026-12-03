@@ -23,6 +23,10 @@ import java.util.concurrent.atomic.AtomicInteger
 // Lincheck's random scenarios rarely leave a request queued, and untaken, when the connection closes, so the races
 // that matter are also given as custom scenarios: close() draining a queued request, and a sender suspended on a full
 // channel as the connection closes.
+//
+// Lincheck 4.0 deprecates ModelCheckingOptions and StressOptions for Lincheck.runConcurrentTest, which runs a block
+// rather than checking @Operation calls against a sequential run, so this spec keeps them until Lincheck drops them.
+@Suppress("DEPRECATION")
 class AgentConnectionContextLincheckTest : StringSpec() {
   init {
     tags(Lincheck)

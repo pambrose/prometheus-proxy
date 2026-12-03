@@ -14,9 +14,10 @@ import io.prometheus.common.dashboard.DashboardServer.Companion.isHostAllowed
 import io.prometheus.common.dashboard.DashboardServer.Companion.isOriginAllowed
 import io.prometheus.common.dashboard.DashboardServer.Companion.safeNext
 import io.prometheus.common.dashboard.DashboardServer.Companion.spaced
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -35,10 +36,13 @@ class DashboardServerTest : StringSpec() {
   init {
     // A burst of changes, such as an agent registering two thousand paths as it connects, wakes the push loop at once
     // and then at most once an interval, with the latest, rather than once a change: a push renders and sends every
-    // open page.
+    // open page. On one thread at a time, conflate's producer hands the first value to the waiting collector before
+    // it sends the rest.
     "changes should wake the push loop at once, then at most once an interval, with the latest" {
       val woken =
-        runBlocking { (1..20).asFlow().spaced(200.milliseconds).toList() }
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+          (1..20).asFlow().spaced(200.milliseconds).toList()
+        }
 
       woken shouldBe [1, 20]
     }

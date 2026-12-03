@@ -47,7 +47,7 @@ class DemoLibTest : StringSpec() {
 
     "load_saved_ports should read a port as compose does, and leave one the environment sets" {
       val env = "A_PORT=1001\r\nexport B_PORT=\"1002\"\nC_PORT='1003' # moved\nTOKEN=secret\n# D_PORT=1004\n"
-      val script = "C_PORT=2003; load_saved_ports; echo \"\$A_PORT \$B_PORT \$C_PORT \${D_PORT:-unset}\""
+      val script = $$"C_PORT=2003; load_saved_ports; echo \"$A_PORT $B_PORT $C_PORT ${D_PORT:-unset}\""
       bash(script, files = mapOf(ENV_FILE to env)).apply {
         withClue(output) { exitCode shouldBe 0 }
         output.trim() shouldBe "1001 1002 2003 unset"
@@ -67,7 +67,7 @@ class DemoLibTest : StringSpec() {
           ENV_FILE to "export A_PORT=1\nTOKEN=secret\n",
           "docker/compose.yml" to $$"""ports: ["${A_PORT:-8080}:8080", "${B_PORT:-9090}:9090"]""" + "\n",
         )
-      bash("A_PORT=5; B_PORT=6; save_ports; cat \"\$PORTS_FILE\"", files = files).apply {
+      bash($$"A_PORT=5; B_PORT=6; save_ports; cat \"$PORTS_FILE\"", files = files).apply {
         withClue(output) { exitCode shouldBe 0 }
         output.lines().filter { it.isNotEmpty() } shouldBe ["TOKEN=secret", "A_PORT=5", "B_PORT=6"]
       }
@@ -95,10 +95,10 @@ class DemoLibTest : StringSpec() {
 
     "check_tour_from should read a part in base 10" {
       val script =
-        """
+        $$"""
         TOUR_PARTS=(1 2 3 4 5 6 7 8 9 10)
-        check_tour_from 08 && echo "${'$'}TOUR_FROM"
-        check_tour_from 010 && echo "${'$'}TOUR_FROM"
+        check_tour_from 08 && echo "$TOUR_FROM"
+        check_tour_from 010 && echo "$TOUR_FROM"
         check_tour_from 0
         """.trimIndent()
       bash(script).apply {
