@@ -215,7 +215,7 @@ Responding at http://0.0.0.0:8080
 All Proxy services healthy
 ```
 
-Embedding the agent in a JVM app? The proxy is all you need from this page: go back to your [Embed](embed/index.md)
+Embedding the agent in a JVM app? The proxy is all you need from this page: go back to your [JVM Embed](embed/index.md)
 guide, whose agent takes the place of step 3's.
 
 ## 3. Start the Agent { #start-the-agent }
@@ -603,6 +603,12 @@ Scrape now, and links from each path into other tools, such as Grafana.
 ## Next Steps
 
 <div class="pp-ways" markdown>
+
+- [Try a demo](demos/index.md)
+
+    One `make up` runs the proxy, its agents, and Prometheus on your laptop, in Docker, with a guided tour. Start with
+    the Basics Demo; the Demos page lists six more: a simulated WAN, nginx, Kubernetes, and three apps that embed the
+    agent.
 
 - [Share the dashboard](dashboard-exposure.md)
 

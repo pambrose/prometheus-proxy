@@ -16,4 +16,9 @@ agent, and Architecture explains how. To watch the whole system run on your lapt
     The proxy and the agent, the path a scrape takes from Prometheus to a target and back, and what the gRPC
     connection between them carries: chunking, compression, heartbeats, and the cleanup of stale agents.
 
+- [Using a Coding Agent](../coding-agents.md)
+
+    What the project gives a coding agent that builds an app with it: a skill to install, the docs as Markdown, and
+    rules for the app's `AGENTS.md`.
+
 </div>
