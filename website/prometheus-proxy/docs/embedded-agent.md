@@ -49,7 +49,7 @@ the builder, and [Every Setting, Every Way](#every-setting-every-way) gives each
 
 The agent connects out to a proxy, which Prometheus scrapes, so start one first. To try it on your machine, run the
 Quick Start's [steps 1 and 2](getting-started.md#installation), then come back here;
-[Embed](embed/index.md#you-need-a-proxy) gives the other ways. The builder's `proxy(...)` tells the agent where the
+[JVM Embed](embed/index.md#you-need-a-proxy) gives the other ways. The builder's `proxy(...)` tells the agent where the
 proxy is, or `fromEnvironment()` reads it from `PROMETHEUS_PROXY`, as the examples below do. Without one,
 `startIfConfigured()` leaves the agent off.
 

@@ -1,4 +1,4 @@
-; The block the Using a Coding Agent page gives for an app's AGENTS.md or CLAUDE.md. A coding agent reads it in the
+; The block the Using a Coding Agent page gives for an app's AGENTS.md. A coding agent reads it in the
 ; app's repository, so LlmsTxtTest checks that it nests under a heading, holds no fence, links to the docs site
 ; absolutely, and names no version, and the website's specs check the config keys and metric names it names.
 ; --8<-- [start:agents-md]
