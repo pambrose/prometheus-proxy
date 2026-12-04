@@ -23,30 +23,38 @@ copyright = """
 Copyright &copy; 2026 Paul Ambrose
 """
 
-# The sections follow what a reader is doing: getting started, then configuring, deploying, and operating the proxy and
-# its agents, the sections a team running a shared proxy comes back to, then the demos, each a tour taken once and
-# linked from Home and Get Started, embedding the agent in an app, which fewer readers do, and looking something up.
-# The demos came second, where their seven entries stood between a reader and Configure, Deploy, and Operate on every
-# page. A page is in the nav once: all seven demos are under Demos, the three that embed the agent last, just above
-# Embed, whose overview links those three. Every section and subsection starts with its index.md, its own page
-# (navigation.indexes),
-# so every label opens a page: where only two did, labels that looked alike behaved differently. A section's label
-# shows its page's icon, so a top-level section's page has none, and every section's label reads alike; a subsection's
-# page has one, so its label lines up with the pages beside it. A subsection keeps a level to about five entries:
-# Security holds TLS Setup, and Dashboards the four dashboard pages. Embed's debugging and upgrading entries name the
-# embedded agent, since the footer's previous and next links show a label on its own, and Operate has an Upgrading of
-# its own. The home page stands above the sections, a page with an icon like the rest: as Get Started's first entry, it
-# was that section's own page, and its label, shown as the current page, had no icon. Given with no title of its own, a
-# page takes its title from its heading, where a title like "Overview" named three pages. A page's label is its
-# heading, so the sidebar, the browser's tab, search, and the footer's links name it alike: a tab titled "Agent" didn't
-# say which of the agent's pages it was. Prometheus Service Discovery is the proxy's, named apart from the agent's
-# Dynamic Target Discovery.
+# The sections follow what a reader is doing: getting started, trying a demo, then configuring, deploying, and operating
+# the proxy and its agents, the sections a team running a shared proxy comes back to, embedding the agent in an app,
+# which fewer readers do, and looking something up. A page is in the nav once: all seven demos are under Demos, the
+# three that embed the agent last, and Embed's overview links those three. Every section and subsection starts with its
+# index.md, its own page (navigation.indexes), so every label opens a page: where only two did, labels that looked alike
+# behaved differently. A section's label shows its page's icon, so a top-level section's page has none, and every
+# section's label reads alike; a subsection's page has one, so its label lines up with the pages beside it. A subsection
+# keeps a level to about five entries: Security holds TLS Setup, and Dashboards the four dashboard pages. Embed's
+# debugging and upgrading entries name the embedded agent, since the footer's previous and next links show a label on
+# its own, and Operate has an Upgrading of its own. The home page stands above the sections, a page with an icon like
+# the rest: as Get Started's first entry, it was that section's own page, and its label, shown as the current page, had
+# no icon. Given with no title of its own, a page takes its title from its heading, where a title like "Overview" named
+# three pages. A page's label is its heading, so the sidebar, the browser's tab, search, and the footer's links name it
+# alike: a tab titled "Agent" didn't say which of the agent's pages it was. Prometheus Service Discovery is the proxy's,
+# named apart from the agent's Dynamic Target Discovery.
 nav = [
   { "Home" = "index.md" },
   { "Get Started" = [
     "get-started/index.md",
     { "Quick Start" = "getting-started.md" },
     { "Architecture" = "architecture.md" },
+    { "Using a Coding Agent" = "coding-agents.md" },
+  ]},
+  { "Demos" = [
+    "demos/index.md",
+    { "Basics Demo" = "basics-demo.md" },
+    { "Network Demo" = "network-demo.md" },
+    { "nginx Demo" = "nginx-demo.md" },
+    { "Kubernetes Demo" = "kubernetes-demo.md" },
+    { "Ktor Demo" = "ktor-demo.md" },
+    { "Spring Boot Demo" = "spring-boot-demo.md" },
+    { "Plain Kotlin Demo" = "plain-kotlin-demo.md" },
   ]},
   { "Configure" = [
     "configuration/index.md",
@@ -82,16 +90,6 @@ nav = [
     { "Grafana & Alerting" = "grafana.md" },
     { "Troubleshooting" = "troubleshooting.md" },
   ]},
-  { "Demos" = [
-    "demos/index.md",
-    { "Basics Demo" = "basics-demo.md" },
-    { "Network Demo" = "network-demo.md" },
-    { "nginx Demo" = "nginx-demo.md" },
-    { "Kubernetes Demo" = "kubernetes-demo.md" },
-    { "Ktor Demo" = "ktor-demo.md" },
-    { "Spring Boot Demo" = "spring-boot-demo.md" },
-    { "Plain Kotlin Demo" = "plain-kotlin-demo.md" },
-  ]},
   { "Embed" = [
     "embed/index.md",
     { "Embedded Agent" = "embedded-agent.md" },
@@ -105,7 +103,6 @@ nav = [
     "reference/index.md",
     { "CLI Reference" = "cli-reference.md" },
     { "Glossary" = "glossary.md" },
-    { "Using a Coding Agent" = "coding-agents.md" },
     { "KDocs" = "api.md" },
   ]},
 ]

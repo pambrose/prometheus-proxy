@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Documentation
+
+- The docs site's sidebar has Demos second, after Get Started, which now ends with Using a Coding Agent
+
 ### Build & Tooling
 
 - Pull requests go to a new `develop` branch, and `master`, the default branch GitHub shows visitors, holds the last
