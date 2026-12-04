@@ -202,7 +202,20 @@ A fix the last release can't wait for goes to `master`, since `develop` holds wo
 2. For a patch release, make steps 1-3 on the hotfix branch too, and once it's merged, run
    `make release RELEASE_BRANCH=master` from an up-to-date `master` checkout. `make release-promote` then has nothing
    to push.
-3. Merge `master` into `develop` with a merge commit, never a squash: `gh pr create --base develop --head master`,
-   then, once its checks pass, `gh pr merge <number> --merge`. `develop` then holds everything `master` does, so the
-   next release fast-forwards `master` again; `make release-check` fails one that couldn't. Where the changelogs
-   conflict, keep `develop`'s `Unreleased` section above the hotfix's.
+3. Merge `master` into `develop`, through a branch of `develop`:
+
+   ```bash
+   git fetch origin
+   git switch --no-track -c merge-master-into-develop origin/develop
+   git merge --no-ff origin/master
+   git push -u origin merge-master-into-develop
+   gh pr create --base develop
+   ```
+
+   Where the changelogs conflict, keep `develop`'s `Unreleased` section above the hotfix's. Once the pull request's
+   checks pass, merge it with a merge commit, never a squash: `gh pr merge <number> --merge`. `develop` then holds
+   everything `master` does, so the next release fast-forwards `master` again; `make release-check` fails one that
+   couldn't.
+
+   Don't open the pull request from `master` itself. `develop`'s branch protection refuses a branch that lacks any of
+   its commits, as `master` does, and GitHub's **Update branch** button would merge `develop` into `master`.

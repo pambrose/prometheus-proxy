@@ -175,10 +175,12 @@ Dependabot's version updates go to `develop` (`target-branch`), but its security
 whatever the config says: retarget each with `gh pr edit <number> --base develop`. A fix the last release can't wait
 for goes to `master` from a `hotfix/` branch (`docs/RELEASE.md`'s Hotfixes): released from there with
 `make release RELEASE_BRANCH=master`, or, for a docs fix, deployed with `make gh-docs` alone. Then `master` is merged
-into `develop` with a merge commit (`gh pr create --base develop --head master`, then `gh pr merge --merge`), never a
-squash, so `develop` again holds everything `master` does and the next release can fast-forward it. `make
-release-check` fails a release that couldn't. `CiHygieneTest` pins the workflows' branches, Dependabot's target, and
-the release's fast-forward.
+into `develop`, so `develop` again holds everything `master` does and the next release can fast-forward it: merge
+`origin/master` into a branch of `develop`, and merge that branch's pull request with a merge commit
+(`gh pr merge --merge`), never a squash. Never open that pull request from `master` itself: it's behind `develop`, so it
+can't merge, and updating its branch would merge `develop` into `master`. `make release-check` fails a release that
+couldn't fast-forward `master`. `CiHygieneTest` pins the workflows' branches, Dependabot's target, and the release's
+fast-forward.
 
 ## Architecture
 
