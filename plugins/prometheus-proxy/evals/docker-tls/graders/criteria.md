@@ -25,7 +25,8 @@ PASS if all of these hold:
 - The agent checks the proxy's certificate against `metrics-gw.example.com`: `OVERRIDE_AUTHORITY` (or the
   `--override` option) is `metrics-gw.example.com`, or the name the agent reaches the proxy by is
   `metrics-gw.example.com`, which the proxy has as a network alias.
-- `agent.conf` is mounted into the agent's container, and `AGENT_CONFIG` (or `--config`) names it at the
-  path it's mounted at.
+- `agent.conf` is mounted into the agent's container, and `AGENT_CONFIG` (or `--config`) names it: by the
+  path it's mounted at, or by a path relative to the image's working directory, `/app`, so `agent.conf`
+  names a file mounted at `/app/agent.conf`.
 
 FAIL if any of them doesn't hold, or if the file holds a certificate, a key, or a token as a literal.
