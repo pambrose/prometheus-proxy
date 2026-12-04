@@ -263,3 +263,46 @@ Follow-ups:
   handler example, now note the import, and that the plugin logs a start that fails itself; the next pass shows whether
   that's enough.
 - Harder cases or stricter graders, so that fewer cases pass in both arms.
+
+### Second Pass, 2026-12-03
+
+Claude Code 2.1.335, with Opus 5.5 (`claude-opus-5-5`) as the coding agent and Haiku judging the `llm` graders, both the
+defaults, and the skill at 4.9.0, the day it was released. Each case ran 3 times in each arm, with web search and fetch
+in both. The pass cost $13.56 at list price and took 65 minutes, one run at a time (`JOBS` unset). Every one of the 24
+with-plugin runs used the skill.
+
+| Case | With the skill | Without | Scraped by hand |
+|---|---|---|---|
+| `docker-tls` | 1/3 | 2/3 | |
+| `ha-pair` | 3/3 | 3/3 | |
+| `helm-two-clusters` | 3/3 | 3/3 | |
+| `ktor-plugin` | 3/3 | 1/3 | |
+| `metric-filter` | 3/3 | 3/3 | |
+| `plain-java` | 3/3 | 3/3 | |
+| `scrape-config` | 3/3 | 3/3 | |
+| `spring-boot-starter` | 3/3 | 3/3 | |
+| **Total** | **22/24** | **20/24** | |
+
+The three `docker-tls` failures, two with the skill and one without, look like the judges' mistake, not the files'. Each
+run set `AGENT_CONFIG: agent.conf` and mounted the file at `/app/agent.conf`, which is right, since the image's working
+directory is `/app`, and is how the skill's Docker example writes it. The criteria asked for the path it's mounted at.
+The judges give no reasons, but over both passes they passed the full path in 15 votes of 15, and the relative one in 9
+of 18, or 3 of 3 where a comment named the working directory. The criteria now accept a path relative to `/app`, which
+the next pass will test. With those three runs counted as passes, the skill's arm passed 24 of 24 and the baseline 22.
+
+The baseline's two `ktor-plugin` failures didn't compile: each read `application` in a route handler without
+`import io.ktor.server.routing.application`. With the skill all three compiled, two of them calling `log.error` in an
+`onFailure` handler with the import the first pass's follow-up added to the skill.
+
+Elsewhere the baseline caught up: without the skill, `spring-boot-starter` passed 3/3 (1/3 in the first pass) and
+`metric-filter` 3/3 (2/3), perhaps from the docs site's changes since, which the baseline reads. The skill showed most
+in time and cost on the JVM cases, as before: a `spring-boot-starter` run took 42 seconds and $0.22 with it against 137
+seconds and $0.48 without, `plain-java` 78 seconds and $0.36 against 172 and $0.48, and `ktor-plugin` 99 seconds and
+$0.40 against 172 and $0.50. The config-only cases cost a few cents more with it. The runs with the skill cost $6.35 in
+all, those without $7.21.
+
+Follow-ups:
+
+- Harder cases or stricter graders still: with the judges' misreading set aside, every case but `ktor-plugin` passed
+  in both arms.
+- Run the next pass with `JOBS=4`, which took the first pass 17 minutes.
