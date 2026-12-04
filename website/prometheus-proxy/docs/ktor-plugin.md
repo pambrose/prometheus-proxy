@@ -13,9 +13,9 @@ one, and no port for the agent to scrape. The [Ktor Demo](ktor-demo.md)'s coffee
 
 The agent connects out to a proxy, which Prometheus scrapes, so start one first. To try it on your machine, run the
 Quick Start's [steps 1 and 2](getting-started.md#installation), then come back here;
-[Embed](embed/index.md#you-need-a-proxy) gives the other ways. The `proxy` key in `application.conf`, or `proxy(...)` in
-the `agent { }` block, tells the agent where the proxy is. The examples below read it from `PROMETHEUS_PROXY`, and leave
-the agent off without it.
+[JVM Embed](embed/index.md#you-need-a-proxy) gives the other ways. The `proxy` key in `application.conf`, or
+`proxy(...)` in the `agent { }` block, tells the agent where the proxy is. The examples below read it from
+`PROMETHEUS_PROXY`, and leave the agent off without it.
 
 ## Adding the Dependency
 

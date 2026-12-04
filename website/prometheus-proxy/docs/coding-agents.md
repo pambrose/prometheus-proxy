@@ -71,10 +71,9 @@ Point a coding agent without the skill at `llms.txt` before it starts. The rules
 
 ## Rules for Your App's AGENTS.md
 
-A coding agent reads a file of instructions at the start of every session in a repository: `AGENTS.md` for Codex and
-most others, and `CLAUDE.md` for Claude Code. Paste this block into your app's, so the coding agent reads the docs
-before it writes code or config for Prometheus Proxy, and avoids the mistakes that make a setting do nothing or a
-scrape fail:
+A coding agent reads the instructions in a repository's `AGENTS.md` at the start of every session. Paste this block into
+your app's, so the coding agent reads the docs before it writes code or config for Prometheus Proxy, and avoids the
+mistakes that make a setting do nothing or a scrape fail:
 
 ```markdown
 --8<-- "CodingAgent.txt:agents-md"
@@ -82,7 +81,7 @@ scrape fail:
 
 ## Check What It Wrote
 
-Whoever wrote the code and config, three checks show that they work:
+Three checks show that the code and config work:
 
 1. **Every setting exists.** At startup, the agent and the proxy each log a WARN for every key in their config section
    that isn't a setting, naming the nearest setting when one is near. A coding agent that names a setting from memory

@@ -15,7 +15,7 @@ in a roastery app.
 
 The agent connects out to a proxy, which Prometheus scrapes, so start one first. To try it on your machine, run the
 Quick Start's [steps 1 and 2](getting-started.md#installation), then come back here;
-[Embed](embed/index.md#you-need-a-proxy) gives the other ways. The `prometheus-proxy.agent.proxy` property tells the
+[JVM Embed](embed/index.md#you-need-a-proxy) gives the other ways. The `prometheus-proxy.agent.proxy` property tells the
 agent where the proxy is. The example below reads it from `PROMETHEUS_PROXY`, and leaves the agent off without it.
 
 ## Adding the Dependency
