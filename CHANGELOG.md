@@ -8,7 +8,10 @@ All notable changes to this project are documented in this file.
 
 ### Documentation
 
-- The docs site's sidebar has Demos second, after Get Started, which now ends with Using a Coding Agent
+- The docs site's sidebar has Demos second, after Get Started, which now ends with Using a Coding Agent, and its Embed
+  section is named JVM Embed
+- The Basics Demo page has its Mermaid diagram back, the Quick Start's Next Steps begin with the demos, and Using a
+  Coding Agent no longer says Claude Code needs a `CLAUDE.md`
 
 ### Build & Tooling
 

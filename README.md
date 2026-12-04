@@ -391,7 +391,7 @@ its [llms.txt](https://prometheus-proxy.com/llms.txt) links. Where to find each 
 - [Upgrading](https://prometheus-proxy.com/upgrading/): what each release changes, and what a proxy restart interrupts
 - [Troubleshooting](https://prometheus-proxy.com/troubleshooting/): common failures, how to confirm each, and the fix
 
-**Embed**
+**JVM Embed**
 
 - [Embedded Agent](https://prometheus-proxy.com/embedded-agent/), [Ktor Plugin](https://prometheus-proxy.com/ktor-plugin/),
   and [Spring Boot Starter](https://prometheus-proxy.com/spring-boot-starter/): running the agent in an app

@@ -26,11 +26,11 @@ Copyright &copy; 2026 Paul Ambrose
 # The sections follow what a reader is doing: getting started, trying a demo, then configuring, deploying, and operating
 # the proxy and its agents, the sections a team running a shared proxy comes back to, embedding the agent in an app,
 # which fewer readers do, and looking something up. A page is in the nav once: all seven demos are under Demos, the
-# three that embed the agent last, and Embed's overview links those three. Every section and subsection starts with its
-# index.md, its own page (navigation.indexes), so every label opens a page: where only two did, labels that looked alike
-# behaved differently. A section's label shows its page's icon, so a top-level section's page has none, and every
+# three that embed the agent last, and JVM Embed's overview links those three. Every section and subsection starts with
+# its index.md, its own page (navigation.indexes), so every label opens a page: where only two did, labels that looked
+# alike behaved differently. A section's label shows its page's icon, so a top-level section's page has none, and every
 # section's label reads alike; a subsection's page has one, so its label lines up with the pages beside it. A subsection
-# keeps a level to about five entries: Security holds TLS Setup, and Dashboards the four dashboard pages. Embed's
+# keeps a level to about five entries: Security holds TLS Setup, and Dashboards the four dashboard pages. JVM Embed's
 # debugging and upgrading entries name the embedded agent, since the footer's previous and next links show a label on
 # its own, and Operate has an Upgrading of its own. The home page stands above the sections, a page with an icon like
 # the rest: as Get Started's first entry, it was that section's own page, and its label, shown as the current page, had
@@ -90,7 +90,7 @@ nav = [
     { "Grafana & Alerting" = "grafana.md" },
     { "Troubleshooting" = "troubleshooting.md" },
   ]},
-  { "Embed" = [
+  { "JVM Embed" = [
     "embed/index.md",
     { "Embedded Agent" = "embedded-agent.md" },
     { "Ktor Plugin" = "ktor-plugin.md" },

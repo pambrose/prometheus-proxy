@@ -9,28 +9,51 @@ The repository ships a demo that runs the whole system on one machine: the proxy
 simulated services, and Prometheus and Grafana in front. It is the quickest way to watch the proxy work, and every
 screenshot on this page comes from it.
 
-<!-- The demo's containers as the Quick Start's flow line: Grafana, Prometheus, and the proxy on one side of the
-     firewall, the accent's wall, and the three agents on the other, each connecting out to the proxy over gRPC and
-     fetching demo-app's simulated services. The table under Running It gives each one's port. Its outside line sits
-     on the middle agent's row, the blank lines either side of it dropped where the zones stack
-     (stylesheets/extra.css). -->
-<div class="pp-flow pp-flow--demo">
-  <div class="pp-flow__diagram" role="img" aria-label="Outside the firewall, Grafana reads Prometheus, which discovers and scrapes paths through the proxy. Inside the firewall, three agents, agent-east, agent-west-1, and agent-west-2, each connect out to the proxy over gRPC and fetch metrics over HTTP from demo-app's simulated services.">
-    <div class="pp-flow__side">
-      <span class="pp-flow__zone">outside the firewall</span>
-      <span class="pp-flow__line pp-flow__blank"> </span>
-      <span class="pp-flow__line"><b>Grafana</b> ─▶ <b>Prometheus</b> ─▶ <b>proxy</b> ◀─gRPC─</span>
-      <span class="pp-flow__line pp-flow__blank"> </span>
-    </div>
-    <div class="pp-flow__wall"></div>
-    <div class="pp-flow__side">
-      <span class="pp-flow__zone">inside the firewall</span>
-      <span class="pp-flow__line">─ <b>agent-east</b>   ─▶ <b>demo-app</b></span>
-      <span class="pp-flow__line">─ <b>agent-west-1</b> ─▶ <b>demo-app</b></span>
-      <span class="pp-flow__line">─ <b>agent-west-2</b> ─▶ <b>demo-app</b></span>
-    </div>
-  </div>
-</div>
+``` mermaid
+%%{init: {'flowchart': {'curve': 'linear'}}}%%
+graph TB
+  accTitle: The Basics Demo's containers
+  accDescr {
+    Outside the firewall, Grafana on port 3000 reads Prometheus on 9090, which discovers and scrapes paths through
+    the proxy, whose dashboard is on 8094. Inside the firewall, three agents, agent-east, agent-west-1, and
+    agent-west-2, with dashboards on 8095 to 8097, each connect out to the proxy over gRPC and fetch metrics over HTTP
+    from demo-app's simulated services.
+  }
+  G[Grafana :3000] --> P[Prometheus :9090]
+  P -->|discovery and scrapes| Proxy[Proxy, dashboard :8094]
+  %% Each agent connects out to the proxy, so its edge's one arrowhead is at the proxy. Each is written from the upper
+  %% end, which keeps the lower end below it, as a two-way edge whose other arrowhead linkStyle takes off. Written from
+  %% the lower end, an edge needed an invisible link to keep that order, and the layout bent it around the link.
+  Proxy <-->|gRPC| East[agent-east, dashboard :8095]
+  Proxy <-->|gRPC| West1[agent-west-1, dashboard :8096]
+  Proxy <-->|gRPC| West2[agent-west-2, dashboard :8097]
+  East -->|HTTP fetch| App[demo-app: simulated services]
+  West1 -->|HTTP fetch| App
+  West2 -->|HTTP fetch| App
+  linkStyle 2,3,4 marker-end:none
+
+  %% Each zone's title starts with a line break, which grows the zone to fit it, so the title stands clear of the
+  %% zone's top edge. Mermaid's subGraphTitleMargin moved the titles down without growing the zones, and moved the
+  %% edges' labels onto their arrowheads.
+  subgraph Outside ["<br>Outside Firewall"]
+    G
+    P
+    Proxy
+  end
+
+  %% agent-west-1's gRPC edge runs up the middle, where Mermaid centers a zone's title, so the title-start class
+  %% sets this title in the gap beside the edge (javascripts/diagrams.js). The firewall class draws this zone's edge,
+  %% the firewall, in the accent, and product the proxy's and the agents' boxes, as on the home page.
+  subgraph Inside ["<br>Inside Firewall"]
+    East
+    West1
+    West2
+    App
+  end
+  class Inside title-start
+  class Inside firewall
+  class Proxy,East,West1,West2 product
+```
 
 ## Running It
 

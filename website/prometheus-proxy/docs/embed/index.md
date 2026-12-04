@@ -1,4 +1,4 @@
-# Embed
+# JVM Embed
 
 For developers whose app runs on the JVM: the agent can run inside the app instead of as a separate process. It reads
 the app's metrics registry in-process, so the app needs no `/metrics` endpoint and no port for the agent to scrape. Set

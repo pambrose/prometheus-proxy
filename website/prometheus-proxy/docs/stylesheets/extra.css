@@ -743,35 +743,6 @@ html .glightbox-clean .gslide .gslide-title {
   }
 }
 
-/* The Basics Demo's flow line, its containers: one line outside the firewall, on the middle agent's row, and three
-   inside, one an agent, 64 characters across, where the Quick Start's are 55. So it stacks in a column narrower than
-   40em, and its longer half, 38 characters, shrinks with one narrower than about 340px. Stacked, the outside line
-   follows its zone's name, without the blank lines that set it on the middle row. */
-@container (width < 40em) {
-  .md-typeset .pp-flow--demo .pp-flow__diagram {
-    flex-direction: column;
-    font-size: min(0.75rem, 4.2cqi);
-  }
-
-  .md-typeset .pp-flow--demo .pp-flow__zone {
-    padding: 0;
-  }
-
-  .md-typeset .pp-flow--demo .pp-flow__side:first-child .pp-flow__zone {
-    text-align: left;
-  }
-
-  .md-typeset .pp-flow--demo .pp-flow__blank {
-    display: none;
-  }
-
-  .md-typeset .pp-flow--demo .pp-flow__wall {
-    margin: 0.5em 0;
-    border-top: 3px solid var(--md-primary-fg-color);
-    border-left: 0;
-  }
-}
-
 /* The home page's lede, a step up from the reading text and close under the title it finishes, where bold reading
    text barely told it from the intro under it, and the title's own margin set it off like a section. */
 .md-typeset h1:has(+ .pp-lede) {
