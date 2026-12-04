@@ -17,6 +17,12 @@ All notable changes to this project are documented in this file.
   protection requires, fails a pull request into `master` that isn't from a `hotfix/` branch. `docs/RELEASE.md`'s new
   Hotfixes section has the path for a fix the last release can't wait for, and `CiHygieneTest` pins the branches
 
+### Internal
+
+- The skill's evals' second pass, on 4.9.0, in `docs/llm-evals.md`'s Results, and the `docker-tls` case's criteria
+  accept an `AGENT_CONFIG` relative to the image's working directory, `/app`, as the docs write it, which the judges
+  had failed
+
 ## [4.9.0] - 2026-12-03
 
 ### New Features
