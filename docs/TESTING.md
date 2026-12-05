@@ -302,7 +302,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   error cases; a scrape the proxy's dashboard asked for is counted only in `agent_dashboard_scrapes_total`, however it
   ends, isn't timed, and has its results marked, while the same scrape from Prometheus is counted and timed; a path
   asked for with leading slashes, as a proxy older than #416 asks, served and filtered as its key is, with its
-  filter's series under the key
+  filter's series under the key; the JDK client's limits: a response whose headers pass `jdk.http.maxHeaderSize`
+  failed, a request in HTTP/1.1 with no upgrade, an HTTPS target whose certificate names another host scraped when
+  trusting all and refused for its host name when a trust store vouches for its CA
 - **AgentHttpServiceDashboardTest** — what the HTTP service keeps for the agent's dashboard: a scrape of a path the agent
   serves recorded in its history with the body's size before and after the filter, a scrape the proxy's dashboard
   asked for marked as one and left out of the filter's counts and metrics, which Prometheus's adds to (MockK), one of a
@@ -547,7 +549,8 @@ Three support helpers also live here (not test classes themselves):
 
 - **KeyStoreTestSupport** — `createTempKeyStore()`, an empty keystore in an auto-deleted temp file, with its
   password, for the `SslSettings` and `AgentHttpService` trust-store tests and `AgentSettingsTest`, whose agent
-  loads one as it's built
+  loads one as it's built; `createTempTrustStore()`, one holding a certificate; and `serverSslContext()`, the TLS
+  context of the HTTPS targets `AgentHttpServiceTest` scrapes
 - **RegistrySourceFromJava** (`src/test/java/io/prometheus/agent/`) — `MetricsSource.of` called from Java, as the
   static method of the interface it is there, which Kotlin reaches through its `Companion` instead; for
   `RegistryMetricsSourceTest`

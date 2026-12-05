@@ -214,6 +214,7 @@ dependencies {
   implementation(libs.slf4j.jul)
 
   testImplementation(libs.kaml)
+  testImplementation(libs.ktor.client.cio)
   testImplementation(libs.logback.classic)
   testImplementation(libs.kotest)
   testImplementation(libs.lincheck)
