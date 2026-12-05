@@ -7,5 +7,5 @@ dependencies = []
 
 [dependency-groups]
 dev = [
-    "zensical>=0.0.67",
+    "zensical>=0.1.4",
 ]
