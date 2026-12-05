@@ -54,9 +54,12 @@ import io.prometheus.grpc.ScrapeResponse
 import io.prometheus.grpc.agentInfo
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayHeader
+import io.prometheus.grpc.relayPath
+import io.prometheus.grpc.relayPaths
 import io.prometheus.grpc.relayStart
 import io.prometheus.grpc.scrapeNowReply
 import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.RelayUpdateLimit
 import io.prometheus.proxy.relay.relayLimits
 import kotlin.time.Clock
 import io.prometheus.grpc.chunkData
@@ -1202,6 +1205,97 @@ class ProxyServiceImplTest : StringSpec() {
         }
 
       exception.status.code shouldBe Status.Code.INVALID_ARGUMENT
+    }
+
+    // A stream the proxy granted no relay ends before gRPC parses an update (December 4 audit, #1): the flow is never
+    // collected, so no message is asked for.
+    "writeDashboardUpdatesToProxy should refuse the stream, reading no update, with agent screens off" {
+      val (proxy, context, _) = proxyWithRelay(on = false)
+      var collected = false
+
+      val exception =
+        withConnectionAgent(context.agentId) {
+          shouldThrow<StatusException> {
+            ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(flow { collected = true })
+          }
+        }
+
+      exception.status.code shouldBe Status.Code.FAILED_PRECONDITION
+      collected.shouldBeFalse()
+    }
+
+    "writeDashboardUpdatesToProxy should refuse the stream, reading no update, for an agent granted no relay" {
+      val (proxy, context, registry) = proxyWithRelay()
+      ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId, relay = false))
+      var collected = false
+
+      val exception =
+        withConnectionAgent(context.agentId) {
+          shouldThrow<StatusException> {
+            ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(flow { collected = true })
+          }
+        }
+
+      exception.status.code shouldBe Status.Code.FAILED_PRECONDITION
+      collected.shouldBeFalse()
+      registry.tabs().shouldBeEmpty()
+    }
+
+    "writeDashboardUpdatesToProxy without a transport filter should refuse an agent granted no relay" {
+      val (proxy, context, _) = proxyWithRelay(transportFilterDisabled = true)
+
+      val exception =
+        shouldThrow<StatusException> {
+          ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(
+            flowOf(
+              dashboardUpdate {
+                agentId = context.agentId
+                keepalive = true
+              },
+            ),
+          )
+        }
+
+      exception.status.code shouldBe Status.Code.FAILED_PRECONDITION
+    }
+
+    // A keepalive is skipped, so one carrying an update would have the proxy parse it for nothing, forever.
+    "writeDashboardUpdatesToProxy should refuse a keepalive that carries an update" {
+      val (proxy, context, registry) = proxyWithRelay()
+      ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
+      registry.openRequests(context.agentId)
+
+      val exception =
+        withConnectionAgent(context.agentId) {
+          shouldThrow<StatusException> {
+            ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(
+              flowOf(
+                dashboardUpdate {
+                  keepalive = true
+                  paths = relayPaths { paths += relayPath { path = "metrics" } }
+                },
+              ),
+            )
+          }
+        }
+
+      exception.status.code shouldBe Status.Code.INVALID_ARGUMENT
+      registry.page("launch-1").shouldNotBeNull().relayUp.shouldBeFalse()
+    }
+
+    "writeDashboardUpdatesToProxy should refuse an update past the relay's message limit" {
+      val (proxy, context, registry) = proxyWithRelay()
+      ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
+      registry.openRequests(context.agentId)
+
+      val exception =
+        withConnectionAgent(context.agentId) {
+          shouldThrow<StatusException> {
+            ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(flowOf(RelayUpdateLimit.OVERSIZED))
+          }
+        }
+
+      exception.status.code shouldBe Status.Code.RESOURCE_EXHAUSTED
     }
 
     // Without the filter, the first message naming the agent, a keepalive too, fixes it and brings the relay up; a

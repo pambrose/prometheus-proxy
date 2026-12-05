@@ -5,12 +5,14 @@ package io.prometheus.proxy
 import brave.Span
 import brave.Tracing
 import brave.handler.MutableSpan
+import com.google.protobuf.Empty
 import com.pambrose.common.dsl.GrpcDsl.channel
 import com.pambrose.common.service.ZipkinReporterService
 import com.pambrose.common.utils.TlsContext.Companion.PLAINTEXT_CONTEXT
 import io.grpc.ManagedChannel
 import io.grpc.Metadata
 import io.grpc.ServerBuilder
+import io.grpc.netty.NettyServerBuilder
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.grpc.reflection.v1.ServerReflectionGrpc
@@ -35,15 +37,22 @@ import io.mockk.verifyAll
 import io.prometheus.Proxy
 import io.prometheus.agent.AgentTokenClientInterceptor
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
+import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
 import io.prometheus.common.GrpcConstants.META_AGENT_ID_KEY
 import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
 import io.prometheus.common.collectInto
 import io.prometheus.common.scrapeTracingHolder
+import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.PathRejectionCause
 import io.prometheus.grpc.ProxyServiceGrpc
 import io.prometheus.grpc.RegisterPathResponse
+import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.registerPathRequest
 import io.prometheus.proxy.AgentAuthManager.AuthEntry
+import io.prometheus.proxy.ProxyGrpcService.Companion.MAX_CALLS_PER_CONNECTION
+import io.prometheus.proxy.ProxyGrpcService.Companion.MAX_RST_FRAMES_PER_WINDOW
+import io.prometheus.proxy.ProxyGrpcService.Companion.RST_FRAMES_WINDOW_SECS
+import io.prometheus.proxy.ProxyGrpcService.Companion.applyConnectionLimits
 import io.prometheus.proxy.ProxyGrpcService.Companion.applyConnectionOptions
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
@@ -115,6 +124,33 @@ class ProxyGrpcServiceTest : StringSpec() {
       channel.shutdownNow()
       service.stopAsync().awaitTerminated()
     }
+  }
+
+  // Sends [updates] on a dashboard update stream over [channel], then ends it, and returns the proxy's answer or the
+  // status the stream failed with.
+  private fun writeDashboardUpdates(
+    channel: ManagedChannel,
+    vararg updates: DashboardUpdate,
+  ): Result<Empty> {
+    val answer = CompletableFuture<Empty>()
+    val requests =
+      ProxyServiceGrpc.newStub(channel).writeDashboardUpdatesToProxy(
+        object : StreamObserver<Empty> {
+          override fun onNext(value: Empty) {
+            answer.complete(value)
+          }
+
+          override fun onError(t: Throwable) {
+            answer.completeExceptionally(t)
+          }
+
+          override fun onCompleted() {}
+        },
+      )
+    updates.forEach { requests.onNext(it) }
+    requests.onCompleted()
+    // Status.fromThrowable finds the status inside the ExecutionException get() wraps it in.
+    return runCatching { answer.get(10, TimeUnit.SECONDS) }
   }
 
   // Sends one list_services request over the reflection stream, presenting [token] through the agent's own token
@@ -276,6 +312,61 @@ class ProxyGrpcServiceTest : StringSpec() {
       builder.applyConnectionOptions(createMockProxy().options)
 
       verify { builder wasNot Called }
+    }
+
+    // With the transport filter on, a connection is one agent, so its calls and its stream resets are limited (December
+    // 4 audit, #10); with it off, a reverse proxy may carry many agents on one connection.
+    "with the transport filter on, a Netty server should limit messages, calls, and stream resets" {
+      val builder = mockk<NettyServerBuilder>(relaxed = true)
+
+      builder.applyConnectionLimits(transportFilterDisabled = false)
+
+      verifyAll {
+        builder.maxInboundMessageSize(MAX_INBOUND_MESSAGE_BYTES)
+        builder.maxConcurrentCallsPerConnection(MAX_CALLS_PER_CONNECTION)
+        builder.maxRstFramesPerWindow(MAX_RST_FRAMES_PER_WINDOW, RST_FRAMES_WINDOW_SECS)
+      }
+    }
+
+    "with the transport filter off, a Netty server should limit only its messages" {
+      val builder = mockk<NettyServerBuilder>(relaxed = true)
+
+      builder.applyConnectionLimits(transportFilterDisabled = true)
+
+      verifyAll { builder.maxInboundMessageSize(MAX_INBOUND_MESSAGE_BYTES) }
+    }
+
+    "an in-process server should limit only its messages" {
+      val builder = mockk<ServerBuilder<*>>(relaxed = true)
+
+      builder.applyConnectionLimits(transportFilterDisabled = false)
+
+      verifyAll { builder.maxInboundMessageSize(MAX_INBOUND_MESSAGE_BYTES) }
+    }
+
+    // ==================== Dashboard Relay Limit Tests ====================
+    // A dashboard update larger than any an agent sends ends its stream before it's parsed (December 4 audit, #1).
+
+    "a dashboard update past the relay's limit should end its stream with RESOURCE_EXHAUSTED" {
+      val proxy = createMockProxy()
+      val options = proxy.options
+      every { options.dashboardAgentScreens } returns true
+      withChannelTo(proxy) { channel ->
+        val oversized = dashboardUpdate { agentId = "a".repeat(1_100_000) }
+        val failure = writeDashboardUpdates(channel, oversized).exceptionOrNull().shouldNotBeNull()
+        Status.fromThrowable(failure).code shouldBe Status.Code.RESOURCE_EXHAUSTED
+      }
+    }
+
+    "a dashboard update within the relay's limit should reach the stream" {
+      val proxy = createMockProxy()
+      val options = proxy.options
+      every { options.dashboardAgentScreens } returns true
+      withChannelTo(proxy) { channel ->
+        // Without the transport filter, a keepalive naming no agent is skipped, and the stream ends as the agent ends
+        // it.
+        writeDashboardUpdates(channel, dashboardUpdate { keepalive = true }).getOrThrow() shouldBe EMPTY_INSTANCE
+      }
     }
 
     // ==================== Reflection Tests ====================

@@ -71,6 +71,12 @@ Configure the gRPC service that agents connect to:
 A gRPC setting of `-1`, which the config file has unless you set it, leaves gRPC's default, the one the table
 gives. `INT_MAX` means no limit.
 
+Whatever these settings, the proxy takes a message of at most 4 MiB from an agent, gRPC's default, and a dashboard
+relay update of at most 1 MiB, the largest an agent sends. With the [transport filter](#transport-filter) on, where
+each connection is one agent, a connection may also have at most 64 calls open at once, and one that resets more than
+200 streams in 30 seconds is closed. With the filter off, a reverse proxy may carry many agents' calls on one
+connection, so those two are left to gRPC, which doesn't limit them.
+
 ## Agent Authentication
 
 The agent gRPC port is unauthenticated by default. Set a
@@ -373,6 +379,7 @@ Each also takes [`--tf-disabled`](../cli-reference.md#proxy.transportFilterDisab
     With the filter disabled, the proxy can't tie a call to a connection, so it binds each agent's calls
     to the auth identity the agent connected with. Agents that share an identity, including every agent
     on the legacy `proxy.agentToken`, can't be told apart, so give each agent its own `proxy.auth` token.
+    The proxy warns at startup when the filter is disabled with fewer than two `proxy.auth` identities.
     See [Isolation Between Agents](../security/index.md#isolation-between-agents).
 
 !!! note "Agents per identity"

@@ -33,6 +33,7 @@ import io.prometheus.common.EnvVars.SCRAPE_MAX_RETRIES
 import io.prometheus.common.EnvVars.SCRAPE_TIMEOUT_SECS
 import io.prometheus.common.EnvVars.TRUST_ALL_X509_CERTIFICATES
 import io.prometheus.common.EnvVars.UNARY_DEADLINE_SECS
+import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
 import io.prometheus.common.Utils.parseEndpointList
 import io.prometheus.common.Utils.parseHostPort
 import io.prometheus.common.Utils.stripScheme
@@ -623,10 +624,10 @@ class AgentOptions internal constructor(
     // of the gRPC client it configures.
     internal const val DEFAULT_GRPC_PORT = 50051
 
-    // gRPC's default inbound message limit (4 MiB), which the proxy does not raise, less 64 KiB for the fields around
-    // the payload. A chunk, or an unzipped scrape at or below minGzipSizeBytes, travels as a single message; one past
-    // the limit ends the agent's write stream and drops every in-flight result on that connection.
-    internal const val MAX_GRPC_PAYLOAD_BYTES = 4 * 1024 * 1024 - 64 * 1024
+    // The proxy's inbound message limit, gRPC's default of 4 MiB, less 64 KiB for the fields around the payload. A
+    // chunk, or an unzipped scrape at or below minGzipSizeBytes, travels as a single message; one past the limit ends
+    // the agent's write stream and drops every in-flight result on that connection.
+    internal const val MAX_GRPC_PAYLOAD_BYTES = MAX_INBOUND_MESSAGE_BYTES - 64 * 1024
 
     /**
      * The proxy endpoints the agent dials, before they're parsed: [cliValue] (`--proxy`) when given, else [envValue]
