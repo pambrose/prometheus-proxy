@@ -50,6 +50,9 @@ import io.mockk.verify
 import io.prometheus.Agent
 import io.prometheus.agent.filter.MetricFilter
 import io.prometheus.common.testConfigVals
+import io.netty.handler.ssl.JdkSslContext
+import io.netty.handler.ssl.SslContextBuilder
+import io.netty.handler.ssl.SslProvider
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestCerts
 import io.prometheus.common.captureLogs
@@ -67,6 +70,7 @@ import io.prometheus.common.collectingScrapeTracing
 import brave.handler.MutableSpan
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
+import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
@@ -104,11 +108,17 @@ class AgentHttpServiceTest : StringSpec() {
     return mockAgent
   }
 
-  // An HTTPS server on the loopback address serving "up 1" at /metrics with the test server certificate, which names
-  // neither 127.0.0.1 nor localhost, from a CA the JDK doesn't trust.
+  // The test server certificate's TLS context: the certificate names neither 127.0.0.1 nor localhost, and comes from a
+  // CA the JDK doesn't trust.
+  private val httpsTargetContext by lazy {
+    val builder = SslContextBuilder.forServer(File(TestCerts.SERVER_CERT), File(TestCerts.SERVER_KEY))
+    (builder.sslProvider(SslProvider.JDK).build() as JdkSslContext).context()
+  }
+
+  // An HTTPS server on the loopback address serving "up 1" at /metrics with the test server certificate.
   private fun httpsTarget(): HttpsServer =
     HttpsServer.create(InetSocketAddress(LOOPBACK_HOST, 0), 0).apply {
-      httpsConfigurator = HttpsConfigurator(serverSslContext(TestCerts.SERVER_CERT, TestCerts.SERVER_KEY))
+      httpsConfigurator = HttpsConfigurator(httpsTargetContext)
       createContext("/metrics") { exchange ->
         val body = "up 1\n".encodeToByteArray()
         exchange.sendResponseHeaders(HttpStatusCode.OK.value, body.size.toLong())
@@ -2415,7 +2425,10 @@ class AgentHttpServiceTest : StringSpec() {
     "fetchScrapeUrl should refuse an HTTPS target whose certificate names another host, though its CA is trusted" {
       val target = httpsTarget()
       try {
-        val (storePath, storePassword) = createTempTrustStore(TestCerts.CA_CERT)
+        val (storePath, storePassword) = createTempKeyStore(
+          prefix = "agent-https-truststore-test",
+          certPath = TestCerts.CA_CERT,
+        )
         val mockAgent = createMockAgentWithPaths()
         val options = mockAgent.options
         every { options.httpsTrustStorePath } returns storePath

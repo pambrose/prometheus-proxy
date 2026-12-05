@@ -547,10 +547,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 
 Three support helpers also live here (not test classes themselves):
 
-- **KeyStoreTestSupport** — `createTempKeyStore()`, an empty keystore in an auto-deleted temp file, with its
-  password, for the `SslSettings` and `AgentHttpService` trust-store tests and `AgentSettingsTest`, whose agent
-  loads one as it's built; `createTempTrustStore()`, one holding a certificate; and `serverSslContext()`, the TLS
-  context of the HTTPS targets `AgentHttpServiceTest` scrapes
+- **KeyStoreTestSupport** — `createTempKeyStore()`, a keystore in an auto-deleted temp file, empty or holding a
+  certificate, with its password, for the `SslSettings` and `AgentHttpService` trust-store tests and
+  `AgentSettingsTest`, whose agent loads one as it's built
 - **RegistrySourceFromJava** (`src/test/java/io/prometheus/agent/`) — `MetricsSource.of` called from Java, as the
   static method of the interface it is there, which Kotlin reaches through its `Companion` instead; for
   `RegistryMetricsSourceTest`
