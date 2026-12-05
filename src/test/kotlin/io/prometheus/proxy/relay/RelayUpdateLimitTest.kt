@@ -16,6 +16,7 @@ import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.ProxyServiceGrpc
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.proxy.ProxyServiceImpl
+import java.io.ByteArrayInputStream
 
 class RelayUpdateLimitTest : StringSpec() {
   private val updatesName = ProxyServiceGrpc.getWriteDashboardUpdatesToProxyMethod().fullMethodName
@@ -34,23 +35,24 @@ class RelayUpdateLimitTest : StringSpec() {
       .first { it.serializedSize <= size }
       .also { it.serializedSize shouldBe size }
 
-  // What [method] parses [update] to, sent through its own marshaller, as the agent's channel sends it.
-  private fun MethodDescriptor<DashboardUpdate, Empty>.roundTrip(update: DashboardUpdate): DashboardUpdate =
-    parseRequest(streamRequest(update))
+  private val atLimit = updateOfSize(RelayCodec.MAX_MESSAGE_BYTES)
+  private val pastLimit = updateOfSize(RelayCodec.MAX_MESSAGE_BYTES + 1)
 
   init {
-    "an update at the limit should parse as sent, and one a byte past it to OVERSIZED" {
-      val method = RelayUpdateLimit.limited(service(), maxBytes = 64).updatesMethod()
-
-      method.roundTrip(updateOfSize(64)) shouldBe updateOfSize(64)
-      method.roundTrip(updateOfSize(65)) shouldBeSameInstanceAs RelayUpdateLimit.OVERSIZED
-    }
-
-    "the limit should default to the largest update an agent sends" {
+    // The marshaller's own stream knows its length, as gRPC's stream of an uncompressed message does.
+    "an update of the largest size an agent sends should parse as sent, and one a byte larger to OVERSIZED" {
       val method = RelayUpdateLimit.limited(service()).updatesMethod()
 
-      method.roundTrip(updateOfSize(RelayCodec.MAX_MESSAGE_BYTES)) shouldBe updateOfSize(RelayCodec.MAX_MESSAGE_BYTES)
-      method.roundTrip(updateOfSize(RelayCodec.MAX_MESSAGE_BYTES + 1)) shouldBeSameInstanceAs
+      method.parseRequest(method.streamRequest(atLimit)) shouldBe atLimit
+      method.parseRequest(method.streamRequest(pastLimit)) shouldBeSameInstanceAs RelayUpdateLimit.OVERSIZED
+    }
+
+    // As gRPC's stream of a compressed message, which only reading tells the length of.
+    "the limit should hold for a stream that doesn't know its length" {
+      val method = RelayUpdateLimit.limited(service()).updatesMethod()
+
+      method.parseRequest(ByteArrayInputStream(atLimit.toByteArray())) shouldBe atLimit
+      method.parseRequest(ByteArrayInputStream(pastLimit.toByteArray())) shouldBeSameInstanceAs
         RelayUpdateLimit.OVERSIZED
     }
 

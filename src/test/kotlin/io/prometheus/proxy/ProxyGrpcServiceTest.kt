@@ -45,6 +45,7 @@ import io.prometheus.common.scrapeTracingHolder
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.PathRejectionCause
 import io.prometheus.grpc.ProxyServiceGrpc
+import io.prometheus.grpc.ProxyServiceGrpcKt
 import io.prometheus.grpc.RegisterPathResponse
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.registerPathRequest
@@ -58,6 +59,10 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 class ProxyGrpcServiceTest : StringSpec() {
   private fun createMockProxy(
@@ -71,6 +76,7 @@ class ProxyGrpcServiceTest : StringSpec() {
     maxConnectionIdleSecs: Long = -1L,
     maxConnectionAgeSecs: Long = -1L,
     maxConnectionAgeGraceSecs: Long = -1L,
+    dashboardAgentScreens: Boolean = false,
     authManager: AgentAuthManager? = null,
   ): Proxy {
     val mockOptions = mockk<ProxyOptions>(relaxed = true)
@@ -87,6 +93,7 @@ class ProxyGrpcServiceTest : StringSpec() {
     every { mockOptions.maxConnectionIdleSecs } returns maxConnectionIdleSecs
     every { mockOptions.maxConnectionAgeSecs } returns maxConnectionAgeSecs
     every { mockOptions.maxConnectionAgeGraceSecs } returns maxConnectionAgeGraceSecs
+    every { mockOptions.dashboardAgentScreens } returns dashboardAgentScreens
 
     val mockProxy = mockk<Proxy>(relaxed = true)
     every { mockProxy.options } returns mockOptions
@@ -126,32 +133,19 @@ class ProxyGrpcServiceTest : StringSpec() {
     }
   }
 
-  // Sends [updates] on a dashboard update stream over [channel], then ends it, and returns the proxy's answer or the
-  // status the stream failed with.
+  // Sends [updates] on a dashboard update stream over [channel], as the agent does, then ends it, and returns the
+  // proxy's answer or the status the stream failed with.
   private fun writeDashboardUpdates(
     channel: ManagedChannel,
     vararg updates: DashboardUpdate,
-  ): Result<Empty> {
-    val answer = CompletableFuture<Empty>()
-    val requests =
-      ProxyServiceGrpc.newStub(channel).writeDashboardUpdatesToProxy(
-        object : StreamObserver<Empty> {
-          override fun onNext(value: Empty) {
-            answer.complete(value)
-          }
-
-          override fun onError(t: Throwable) {
-            answer.completeExceptionally(t)
-          }
-
-          override fun onCompleted() {}
-        },
-      )
-    updates.forEach { requests.onNext(it) }
-    requests.onCompleted()
-    // Status.fromThrowable finds the status inside the ExecutionException get() wraps it in.
-    return runCatching { answer.get(10, TimeUnit.SECONDS) }
-  }
+  ): Result<Empty> =
+    runCatching {
+      runBlocking {
+        withTimeout(10.seconds) {
+          ProxyServiceGrpcKt.ProxyServiceCoroutineStub(channel).writeDashboardUpdatesToProxy(updates.asFlow())
+        }
+      }
+    }
 
   // Sends one list_services request over the reflection stream, presenting [token] through the agent's own token
   // interceptor when given, and returns the listed service names or the status the call failed with.
@@ -348,10 +342,7 @@ class ProxyGrpcServiceTest : StringSpec() {
     // A dashboard update larger than any an agent sends ends its stream before it's parsed (December 4 audit, #1).
 
     "a dashboard update past the relay's limit should end its stream with RESOURCE_EXHAUSTED" {
-      val proxy = createMockProxy()
-      val options = proxy.options
-      every { options.dashboardAgentScreens } returns true
-      withChannelTo(proxy) { channel ->
+      withChannelTo(createMockProxy(dashboardAgentScreens = true)) { channel ->
         val oversized = dashboardUpdate { agentId = "a".repeat(1_100_000) }
         val failure = writeDashboardUpdates(channel, oversized).exceptionOrNull().shouldNotBeNull()
         Status.fromThrowable(failure).code shouldBe Status.Code.RESOURCE_EXHAUSTED
@@ -359,10 +350,7 @@ class ProxyGrpcServiceTest : StringSpec() {
     }
 
     "a dashboard update within the relay's limit should reach the stream" {
-      val proxy = createMockProxy()
-      val options = proxy.options
-      every { options.dashboardAgentScreens } returns true
-      withChannelTo(proxy) { channel ->
+      withChannelTo(createMockProxy(dashboardAgentScreens = true)) { channel ->
         // Without the transport filter, a keepalive naming no agent is skipped, and the stream ends as the agent ends
         // it.
         writeDashboardUpdates(channel, dashboardUpdate { keepalive = true }).getOrThrow() shouldBe EMPTY_INSTANCE

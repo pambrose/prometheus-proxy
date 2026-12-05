@@ -977,9 +977,9 @@ Three support helpers also live here (not test classes themselves):
   defaults, at 0, and past 4,096; free text kept to 4,096 whatever the settings; a path row kept only within the limit;
   and an agent's longest string kept whole
 - **RelayUpdateLimitTest** (`relay/`) — the limit on a dashboard update's size, checked before it's parsed
-  (`RelayUpdateLimit`): an update at the limit parsed as sent and one a byte past it parsed to the `OVERSIZED` mark, the
-  limit defaulting to `RelayCodec.MAX_MESSAGE_BYTES`, and every other method of the service, its handlers, and its
-  schema kept as they were
+  (`RelayUpdateLimit`): an update of `RelayCodec.MAX_MESSAGE_BYTES` parsed as sent and one a byte larger parsed to the
+  `OVERSIZED` mark, from a stream that knows its length, as an uncompressed message's does, and from one that doesn't,
+  as a compressed one's, and every other method of the service, its handlers, and its schema kept as they were
 - **RelayCopyTest** (`relay/`) — the proxy's copy of an agent's state: nothing shown until a full state ends, changes
   replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit, or with
   a feed tail past the agent's feed, paths past `maxPaths` dropped, strings cut, every row and an agent's longest

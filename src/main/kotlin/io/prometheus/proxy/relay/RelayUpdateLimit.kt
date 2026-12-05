@@ -2,6 +2,7 @@ package io.prometheus.proxy.relay
 
 import com.google.common.io.ByteStreams
 import com.google.protobuf.Empty
+import io.grpc.KnownLength
 import io.grpc.MethodDescriptor
 import io.grpc.ServerMethodDefinition
 import io.grpc.ServerServiceDefinition
@@ -18,59 +19,61 @@ import java.io.InputStream
  * gRPC parses every message it takes, up to the 4 MiB the agent port takes, before the handler sees it, and a
  * [DashboardUpdate] of empty path rows parses to some 83 times its size, so a few such messages at once could fill the
  * proxy's heap (December 4 audit, #1). No agent sends one larger than [RelayCodec.MAX_MESSAGE_BYTES]: `RelayDiffer`
- * splits its batches to fit, and [RelayCopy] refuses one past it. So the update stream's marshaller reads no further,
- * and a larger message parses to [OVERSIZED], which the stream refuses. It returns a mark rather than throwing, since
- * gRPC logs a message it can't parse at SEVERE, with a stack trace, which any caller could repeat.
+ * splits its batches to fit, and [RelayCopy] refuses one past it. So a larger message parses to [OVERSIZED], which the
+ * stream refuses. It returns a mark rather than throwing, since gRPC logs a message it can't parse at SEVERE, with a
+ * stack trace, which any caller could repeat.
  */
 internal object RelayUpdateLimit {
   /** What an update past the limit parses to: never a message an agent sent, as only this instance is it. */
   val OVERSIZED: DashboardUpdate = DashboardUpdate.newBuilder().setAgentId("(oversized)").build()
 
-  /** [definition], the proxy's service, with its dashboard update stream's messages limited to [maxBytes] each. */
-  fun limited(
-    definition: ServerServiceDefinition,
-    maxBytes: Int = RelayCodec.MAX_MESSAGE_BYTES,
-  ): ServerServiceDefinition {
+  /** [definition], the proxy's service, with its dashboard update stream's messages limited. */
+  fun limited(definition: ServerServiceDefinition): ServerServiceDefinition {
     val name = ProxyServiceGrpc.getWriteDashboardUpdatesToProxyMethod().fullMethodName
-    val original = definition.serviceDescriptor
 
     @Suppress("UNCHECKED_CAST")
-    val updates = original.methods.single { it.fullMethodName == name } as MethodDescriptor<DashboardUpdate, Empty>
+    val updates = definition.getMethod(name) as ServerMethodDefinition<DashboardUpdate, Empty>
     val limitedUpdates =
-      updates.toBuilder(LimitedMarshaller(updates.requestMarshaller, maxBytes), updates.responseMarshaller).build()
+      updates.methodDescriptor.let {
+        ServerMethodDefinition.create(
+          it.toBuilder(LimitedMarshaller(it.requestMarshaller), it.responseMarshaller).build(),
+          updates.serverCallHandler,
+        )
+      }
 
     // gRPC checks that a service's methods are the very descriptors its service descriptor lists, so the descriptor
-    // is built again, with the limited method in place of the original and the same schema, which reflection reads.
+    // is built again from the same methods, in its order, and with its schema, which reflection reads.
+    val original = definition.serviceDescriptor
+    val methods =
+      original.methods
+        .map { definition.getMethod(it.fullMethodName) }
+        .map { if (it === updates) limitedUpdates else it }
     val descriptor =
       ServiceDescriptor
         .newBuilder(original.name)
         .setSchemaDescriptor(original.schemaDescriptor)
-        .apply { original.methods.forEach { addMethod(if (it === updates) limitedUpdates else it) } }
+        .apply { methods.forEach { addMethod(it.methodDescriptor) } }
         .build()
     return ServerServiceDefinition
       .builder(descriptor)
-      .apply {
-        definition.methods.forEach { method ->
-          if (method.methodDescriptor === updates) {
-            @Suppress("UNCHECKED_CAST")
-            addMethod(limitedUpdates, (method as ServerMethodDefinition<DashboardUpdate, Empty>).serverCallHandler)
-          } else {
-            addMethod(method)
-          }
-        }
-      }.build()
+      .apply { methods.forEach { addMethod(it) } }
+      .build()
   }
 
-  // Reads at most one byte past [maxBytes] of a message, and parses it with [inner] only when it's within them.
+  // Parses a message within the limit with [inner], and any larger to [OVERSIZED]. gRPC hands over an uncompressed
+  // message, as every agent sends, as a stream that knows its length, which goes to [inner] unread, so it keeps its
+  // fast path; a compressed one is read, at most a byte past the limit, to learn its size.
   private class LimitedMarshaller(
     private val inner: MethodDescriptor.Marshaller<DashboardUpdate>,
-    private val maxBytes: Int,
   ) : MethodDescriptor.Marshaller<DashboardUpdate> {
     override fun stream(value: DashboardUpdate): InputStream = inner.stream(value)
 
-    override fun parse(stream: InputStream): DashboardUpdate {
-      val bytes = ByteStreams.toByteArray(ByteStreams.limit(stream, maxBytes + 1L))
-      return if (bytes.size > maxBytes) OVERSIZED else inner.parse(ByteArrayInputStream(bytes))
-    }
+    override fun parse(stream: InputStream): DashboardUpdate =
+      if (stream is KnownLength) {
+        if (stream.available() > RelayCodec.MAX_MESSAGE_BYTES) OVERSIZED else inner.parse(stream)
+      } else {
+        val bytes = ByteStreams.toByteArray(ByteStreams.limit(stream, RelayCodec.MAX_MESSAGE_BYTES + 1L))
+        if (bytes.size > RelayCodec.MAX_MESSAGE_BYTES) OVERSIZED else inner.parse(ByteArrayInputStream(bytes))
+      }
   }
 }

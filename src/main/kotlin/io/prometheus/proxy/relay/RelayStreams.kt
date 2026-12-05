@@ -105,12 +105,10 @@ internal class RelayStreams(
   private inner class UpdateStream(
     private val connectionAgentId: String?,
   ) {
-    var agentId: String? = connectionAgentId
-      private set
+    private var agentId: String? = connectionAgentId
 
     // With the connection's agent known, the relay is up from the stream's start, not from its first update.
-    var generation: Long = connectionAgentId?.let { grantedGeneration(it) } ?: 0L
-      private set
+    private var generation: Long = connectionAgentId?.let { grantedGeneration(it) } ?: 0L
 
     fun accept(update: DashboardUpdate) {
       refusalOf(update)?.also { throw StatusException(it) }
@@ -123,10 +121,9 @@ internal class RelayStreams(
       }
     }
 
-    // Takes the relay down, if this stream brought it up.
+    // Takes the relay down, if this stream brought it up: the registry ignores a generation that isn't current.
     fun end() {
-      val agent = agentId
-      if (agent != null && generation != 0L) proxy.relayRegistry.updatesEnded(agent, generation)
+      agentId?.let { proxy.relayRegistry.updatesEnded(it, generation) }
     }
 
     // Why [update] ends the stream before anything else is done with it, if it does: it's past the relay's message
