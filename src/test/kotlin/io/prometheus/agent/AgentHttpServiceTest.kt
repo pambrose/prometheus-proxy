@@ -699,6 +699,44 @@ class AgentHttpServiceTest : StringSpec() {
       }
     }
 
+    // A hostile proxy's CR and LF would end the request line and start another request to the target (December 4
+    // audit, #5).
+    "fetchScrapeUrl should fail a scrape whose query params aren't printable ASCII, without asking the target" {
+      var asked = false
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        routing {
+          get("/metrics") {
+            asked = true
+            call.respondText("ok")
+          }
+        }
+      }
+
+      try {
+        val port = server.startAndAwaitReady()
+        val mockAgent = createMockAgentWithPaths()
+        val service = AgentHttpService(mockAgent)
+        mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
+
+        val results =
+          service.fetchScrapeUrl(
+            scrapeRequest {
+              agentId = "agent-1"
+              scrapeId = 52L
+              path = "metrics"
+              encodedQueryParams = "a=b HTTP/1.1\r\nHost: other\r\n\r\nGET /admin HTTP/1.1\r\nX: y"
+            },
+          )
+
+        results.srValidResponse.shouldBeFalse()
+        results.srStatusCode shouldBe HttpStatusCode.ServiceUnavailable.value
+        asked.shouldBeFalse()
+        service.close()
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
     "fetchScrapeUrl should append query params to existing query" {
       var existingParam: String? = null
       var fooParam: String? = null

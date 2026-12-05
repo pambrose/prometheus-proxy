@@ -6,13 +6,16 @@ import ch.qos.logback.classic.Level
 import com.google.protobuf.Empty
 import io.grpc.Status
 import io.grpc.StatusException
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.ints.shouldBeLessThan
+import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -66,11 +69,12 @@ import io.prometheus.proxy.relay.relayView
 class AgentRelayTest : StringSpec() {
   // The first attempts' request streams are [scripted], one each; every later one reads [requests]. The first
   // [writesEnded] update streams end, as the proxy answers, after their first update. With [hold], the update stream
-  // takes nothing after a full state's end until it completes.
+  // takes nothing after a full state's end until it completes; with [stalls], it takes nothing at all.
   private class FakeTransport(
     private val scripted: List<Flow<DashboardRequest>> = [],
     private val writesEnded: Int = 0,
     private val hold: CompletableDeferred<Unit>? = null,
+    private val stalls: Boolean = false,
   ) : RelayTransport {
     val requests = Channel<DashboardRequest>(UNLIMITED)
     val written = Channel<DashboardUpdate>(UNLIMITED)
@@ -87,6 +91,8 @@ class AgentRelayTest : StringSpec() {
       }
 
     override suspend fun write(updates: Flow<DashboardUpdate>) {
+      if (stalls)
+        awaitCancellation()
       if (writes.incrementAndFetch() <= writesEnded)
         written.send(updates.first())
       else
@@ -295,6 +301,26 @@ class AgentRelayTest : StringSpec() {
         reply.scrapeNow.hasSummary().shouldBeTrue()
         reply.scrapeNow.summary.path shouldBe "p1"
         reply.scrapeNow.summary.statusCode shouldBe 200
+      }
+    }
+
+    // A proxy that asks for Scrape nows while it doesn't read the update stream gets no answer past the cap, rather
+    // than a coroutine holding each reply (December 4 audit, #7): the cap's replies wait, and one in the outbox, which
+    // released its place, if it ran before the last request came.
+    "scrape_nows the update stream doesn't take should be run no further than the cap" {
+      val transport = FakeTransport(stalls = true)
+      val scrapeNow = mockk<AgentScrapeNow>()
+      val scraped = AtomicInt(0)
+      coEvery { scrapeNow.scrape(any(), any()) } answers {
+        scraped.incrementAndFetch()
+        ScrapeNowResult.Done(summary("p1"))
+      }
+      withRelay(transport, scrapeNow = scrapeNow) {
+        repeat(AgentRelay.MAX_PENDING_REPLIES * 4) { transport.requests.send(scrapeNowOf(it.toLong(), "p1")) }
+
+        eventually(5.seconds) { scraped.load() shouldBeGreaterThanOrEqual AgentRelay.MAX_PENDING_REPLIES }
+        delay(200.milliseconds)
+        scraped.load() shouldBeLessThanOrEqual AgentRelay.MAX_PENDING_REPLIES + 1
       }
     }
 

@@ -7,6 +7,7 @@ import io.prometheus.agent.dashboard.AgentScrapeNow
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.common.AgentValues
 import io.prometheus.common.dashboard.DashboardServer.Companion.spaced
+import io.prometheus.common.dashboard.ScrapeNowLimits
 import io.prometheus.common.dashboard.ScrapeNowResult
 import io.prometheus.common.dashboard.ScrapeNowResult.Done
 import io.prometheus.common.dashboard.ScrapeNowResult.Refused
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Semaphore
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -139,6 +141,9 @@ internal class AgentRelay(
     coroutineScope {
       // One update at a time: a sender waits for the stream to take each.
       val outbox = Channel<DashboardUpdate>(1)
+      // The Scrape now replies waiting for the stream: a proxy that asks for more while it doesn't read the stream gets
+      // no answer to the rest, rather than a coroutine holding each reply (December 4 audit, #7).
+      val replies = Semaphore(MAX_PENDING_REPLIES)
       var sender: Job? = null
       val reader =
         launch {
@@ -157,7 +162,15 @@ internal class AgentRelay(
               }
 
               RequestOneOfCase.SCRAPE_NOW -> {
-                this@coroutineScope.launch { outbox.send(reply(request.scrapeNow)) }
+                if (replies.tryAcquire()) {
+                  this@coroutineScope.launch {
+                    try {
+                      outbox.send(reply(request.scrapeNow))
+                    } finally {
+                      replies.release()
+                    }
+                  }
+                }
               }
 
               // A keepalive, or a request this agent doesn't know.
@@ -234,7 +247,7 @@ internal class AgentRelay(
 
   private fun keepaliveUpdate(): DashboardUpdate = RelayCodec.update(agentId()) { keepalive = true }
 
-  private companion object {
+  companion object {
     private val logger = logger {}
 
     // How often the activity feed's writes send changes at most, after the first, which sends at once, as the agent's
@@ -242,5 +255,9 @@ internal class AgentRelay(
     private const val FEED_SPACING_MILLIS = 250L
 
     private const val SCRAPE_NOW_OFF = "Scrape now is off on this agent (agent.dashboard.scrapeNowEnabled)"
+
+    // Four times the Scrape nows the proxy runs at once for an agent (ScrapeNowLimits.MAX_CONCURRENT), so its own never
+    // meet it, even with some it gave up on still waiting for the stream.
+    internal const val MAX_PENDING_REPLIES = 4 * ScrapeNowLimits.MAX_CONCURRENT
   }
 }

@@ -635,10 +635,9 @@ class Agent(
   ) {
     // The url fetch occurs here during scrapeRequestAction.invoke()
     val scrapeResponse = scrapeRequestAction.invoke()
-    // A false return means the result was dropped because the connection closed
-    // mid-scrape; surface it as a metric so the loss is observable, not silent.
-    if (!connectionContext.sendScrapeResults(scrapeResponse))
-      updateScrapeResultCounter(scrapeResponse, AgentMetrics.RESULT_DROPPED)
+    // Waits, holding the scrape's permit, while the proxy's results are full (December 4 audit, #7). A result the
+    // connection can't send is counted as dropped by its channel (newConnectionContext), so the loss is observable.
+    val _ = connectionContext.sendScrapeResults(scrapeResponse)
   }
 
   // Blocks on the reconnect rate limiter to pace reconnect attempts, then logs the wait.

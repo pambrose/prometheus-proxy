@@ -2690,7 +2690,7 @@ class AgentGrpcServiceTest : StringSpec() {
     AgentConnectionContext(128) { agent.updateScrapeResultCounter(it, AgentMetrics.RESULT_DROPPED) }
 
   // [this] connection context with [count] non-gzipped results queued for the proxy.
-  private fun AgentConnectionContext.withResults(count: Int): AgentConnectionContext =
+  private suspend fun AgentConnectionContext.withResults(count: Int): AgentConnectionContext =
     also {
       repeat(count) { id ->
         sendScrapeResults(

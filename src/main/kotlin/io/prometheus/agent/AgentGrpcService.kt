@@ -55,7 +55,6 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.Channel.Factory.UNLIMITED
 import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.channels.consume
@@ -1032,10 +1031,15 @@ internal class AgentGrpcService(
 
     /**
      * A channel of messages for the proxy that counts what it can't deliver as dropped: what's queued when a writer's
-     * stream fails, which gRPC cancels, discarding it, and a message sent after the channel closed.
+     * stream fails, which gRPC cancels, discarding it, and a message sent after the channel closed. It holds at most
+     * [OUTGOING_CAPACITY] messages, each a chunk or a result sent whole, so a proxy that doesn't read a stream has the
+     * results wait in the scrapes that made them (December 4 audit, #7), not each result's chunks copied here.
      */
     internal fun <T> outgoingChannel(agent: Agent): Channel<Outgoing<T>> =
-      Channel(UNLIMITED, onUndeliveredElement = { it.dropped(agent) })
+      Channel(OUTGOING_CAPACITY, onUndeliveredElement = { it.dropped(agent) })
+
+    // How many messages wait for each response stream at most.
+    private const val OUTGOING_CAPACITY = 16
 
     // Max time to wait for the gRPC channel to terminate after shutdownNow() (finding 28).
     private const val CHANNEL_TERMINATION_TIMEOUT_SECS = 5L

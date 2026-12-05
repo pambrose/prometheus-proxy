@@ -68,7 +68,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.Buffer
@@ -251,10 +254,16 @@ internal class AgentHttpService(
     pathContext: AgentPathManager.PathContext,
     span: Span?,
   ): ScrapeResults {
-    val requestTimer = latencyTimer(req)
     // Add the incoming query params to the url; a source gets those it takes from the request (see fetchFromSource).
+    // Query params no proxy encodes fail the scrape before the target is asked (appendQueryParams).
     val target = pathContext.target
-    val url = if (target.source == null) appendQueryParams(target.url, req.encodedQueryParams) else target.url
+    val url =
+      try {
+        if (target.source == null) appendQueryParams(target.url, req.encodedQueryParams) else target.url
+      } catch (e: IllegalArgumentException) {
+        return failedResults(e, req, sanitizeUrl(target.url))
+      }
+    val requestTimer = latencyTimer(req)
     logger.debug { "Fetching $pathContext ${if (url.isNotBlank()) "URL: ${sanitizeUrl(url)}" else ""}" }
     return try {
       fetchGuarded(target.copy(url = url), req, pathContext.filter, span)
@@ -471,7 +480,7 @@ internal class AgentHttpService(
   private val maxContentLength: Long get() = agent.options.maxContentLengthMBytes * 1024L * 1024L
 
   // The results of a scrape that got [body] from the target at [safeUrl].
-  private fun scrapedResults(
+  private suspend fun scrapedResults(
     body: ScrapedBody,
     safeUrl: String,
     scrapeRequest: ScrapeRequest,
@@ -483,7 +492,9 @@ internal class AgentHttpService(
     // and filtering must not become a way around it. A null outcome means the filter deliberately
     // passed the payload through (unfilterable content type, or a body that is not valid UTF-8), so
     // no metrics are recorded and the raw bytes are used verbatim.
-    val outcome = filter?.let { filtered(it, contentBytes, body.contentType, scrapeRequest) }
+    // The filter stops when the scrape is cancelled, its timeout passing among the causes.
+    val job = currentCoroutineContext().job
+    val outcome = filter?.let { filtered(it, contentBytes, body.contentType, scrapeRequest) { job.ensureActive() } }
     val filteredBytes = outcome?.bytes ?: contentBytes
 
     val zipped = filteredBytes.size > agent.options.minGzipSizeBytes
@@ -527,14 +538,15 @@ internal class AgentHttpService(
     bytes: ByteArray,
     contentType: String,
     scrapeRequest: ScrapeRequest,
+    ensureActive: () -> Unit,
   ): FilterOutcome? {
     if (scrapeRequest.dashboardScrape)
-      return filter.previewBytes(bytes, contentType)
+      return filter.previewBytes(bytes, contentType, ensureActive)
     // Only paths with a filter ever create series here, so cardinality stays bounded. Labeled by the path's key, which
     // fetchScrapeUrl looked the path up by, so a path's series is the same whichever proxy asked.
     val path = AgentPathManager.requestedPathKey(scrapeRequest.path)
     val outcome =
-      filter.filterBytes(bytes, contentType) { reason ->
+      filter.filterBytes(bytes, contentType, ensureActive) { reason ->
         agent.metrics { filterFailOpenCount.labelValues(agent.launchId, path, reason.metricLabel).inc() }
       }
     outcome?.also {

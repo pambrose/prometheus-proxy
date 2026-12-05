@@ -411,7 +411,8 @@ no-op, since the `_bucket` lines take the family's decision rather than being ma
     family, as in a payload with no `TYPE` lines at all, is matched on its full name. A name outside the legacy
     character set, which Prometheus 3 targets write quoted (`# TYPE "http.requests" counter`, and
     `{"http.requests",method="GET"} 3`), is matched without its quotes or escapes, so
-    `metricNameAllow: [ "http\\.requests" ]` matches it.
+    `metricNameAllow: [ "http\\.requests" ]` matches it. A name longer than 1,024 characters, which no real metric's
+    is, is dropped without being matched, since matching it could take longer than the scrape's timeout.
 
 **An empty `metricNameAllow` allows everything.** `metricNameDeny` is applied *after* allow, so deny
 wins on overlap.
