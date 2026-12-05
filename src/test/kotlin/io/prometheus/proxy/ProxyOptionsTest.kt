@@ -564,6 +564,18 @@ class ProxyOptionsTest : StringSpec() {
         .shouldBeFalse()
     }
 
+    // Without the transport filter, agents that share an identity can name one another's agent IDs (December 4 audit,
+    // #32).
+    "agents are unisolated with the transport filter off and fewer than two identities" {
+      ProxyOptions.areAgentsUnisolated(transportFilterDisabled = true, authIdentityCount = 0).shouldBeTrue()
+      ProxyOptions.areAgentsUnisolated(transportFilterDisabled = true, authIdentityCount = 1).shouldBeTrue()
+    }
+
+    "agents are isolated with two or more identities, or with the transport filter on" {
+      ProxyOptions.areAgentsUnisolated(transportFilterDisabled = true, authIdentityCount = 2).shouldBeFalse()
+      ProxyOptions.areAgentsUnisolated(transportFilterDisabled = false, authIdentityCount = 0).shouldBeFalse()
+    }
+
     // The charts' way to keep proxy.auth tokens out of a ConfigMap is to substitute each from an environment variable
     // set from a Secret (October #27). The test's environment can't be set in-process, so HOME stands in for one.
     "a proxy.auth token should be substituted from an environment variable" {

@@ -292,6 +292,13 @@ class ProxyOptions internal constructor(
           "privateKeyFilePath, or certChainPem and privateKeyPem, to enable TLS."
       }
     }
+    if (areAgentsUnisolated(transportFilterDisabled, proxyConfigVals.auth.size)) {
+      logger.warn {
+        "transportFilterDisabled is on with fewer than two agent identities (proxy.auth), so agents share one " +
+          "identity, and the proxy can't tell them apart: any agent can read another's scrape requests, the " +
+          "Authorization headers forwarded with them included. Give each agent its own proxy.auth token."
+      }
+    }
 
     assignLogLevel("proxy", PROXY_LOG_LEVEL, proxyConfigVals.logLevel)
   }
@@ -565,5 +572,15 @@ class ProxyOptions internal constructor(
       authIdentityCount: Int,
       isTlsEnabled: Boolean,
     ): Boolean = (agentToken.isNotEmpty() || authIdentityCount > 0) && !isTlsEnabled
+
+    /**
+     * True when the transport filter is off and there are fewer than two per-agent identities. Without the filter, the
+     * proxy binds an agent's calls to its identity, not its connection, so agents that share one, as every agent does
+     * on the legacy token, mutual TLS alone, or no auth, can name one another's agent IDs.
+     */
+    internal fun areAgentsUnisolated(
+      transportFilterDisabled: Boolean,
+      authIdentityCount: Int,
+    ): Boolean = transportFilterDisabled && authIdentityCount < 2
   }
 }

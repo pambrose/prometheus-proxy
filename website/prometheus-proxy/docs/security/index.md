@@ -221,8 +221,9 @@ heartbeats, and calls count only as its own, and behind a reverse proxy, one ide
     Calls are bound only when agent authentication is configured (`proxy.auth` or `proxy.agentToken`).
     Agents that share one identity cannot be told apart when the transport filter is disabled, and
     that includes every agent on the legacy `proxy.agentToken`, which is a single allow-all identity.
-    Behind a reverse proxy, give each agent its own `proxy.auth` token. With the transport filter
-    enabled, calls are bound by connection and this limit does not apply.
+    Behind a reverse proxy, give each agent its own `proxy.auth` token; the proxy warns at startup when
+    the transport filter is disabled with fewer than two. With the transport filter enabled, calls are
+    bound by connection and this limit does not apply.
 
 ## The Dashboard on a Shared Proxy
 

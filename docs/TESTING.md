@@ -589,7 +589,10 @@ Three support helpers also live here (not test classes themselves):
   whose scrape ends before its chunk or its summary as abandoned, once; and the queue wait of Prometheus's scrapes, not
   a dashboard's
 - **ProxyGrpcServiceTest** — gRPC server configuration: each handshake, keepalive, and connection-age option reaches
-  the server builder (a MockK builder) and an unset one leaves gRPC's default, and the transport filter; reflection
+  the server builder (a MockK builder) and an unset one leaves gRPC's default, and the transport filter; the message
+  limit on every server, and with the transport filter on, a Netty server's limits on open calls and stream resets; a
+  dashboard update past the relay's limit ending its stream with `RESOURCE_EXHAUSTED`, and one within it reaching the
+  stream; reflection
   is not served when disabled, and when enabled it requires a valid agent token if agent auth is configured; with
   Zipkin on, the server is built before `zipkinReporterService` is assigned and traces once it is
 - **ProxyHttpServiceTest** — ProxyHttpService string representation, lifecycle, and idle timeout: 45s when
@@ -673,7 +676,7 @@ Three support helpers also live here (not test classes themselves):
   `proxy.internal.maxAgentInactivitySecs`
 - **ChunkedContextTest** — Chunk accumulation, CRC32 checksum validation, header/chunk/trailer sequencing
 - **ProxyOptionsTest** — CLI parsing, defaults, validation, TLS settings, gRPC options, the `proxy.internal` limits, and
-  the agent-port authentication warnings; an `http.idleTimeoutSecs` of 0 or a negative other than -1, and a configured
+  the agent-port authentication warnings, and the one for agents that share an identity with the transport filter off; an `http.idleTimeoutSecs` of 0 or a negative other than -1, and a configured
   `sdTargetPrefix` with a query or fragment, fail startup with an `Invalid configuration:` message naming the setting;
   the blitz path kept without its leading slashes, and one of slashes alone, blank, or of more than one segment failing
   startup while blitz is on; a `sdPath` that names no path, or has more than one leading slash, failing startup while
@@ -973,6 +976,10 @@ Three support helpers also live here (not test classes themselves):
   a setting of 0, a negative one, or one past it; each kind reading its own setting, and the proxy's settings at their
   defaults, at 0, and past 4,096; free text kept to 4,096 whatever the settings; a path row kept only within the limit;
   and an agent's longest string kept whole
+- **RelayUpdateLimitTest** (`relay/`) — the limit on a dashboard update's size, checked before it's parsed
+  (`RelayUpdateLimit`): an update of `RelayCodec.MAX_MESSAGE_BYTES` parsed as sent and one a byte larger parsed to the
+  `OVERSIZED` mark, from a stream that knows its length, as an uncompressed message's does, and from one that doesn't,
+  as a compressed one's, and every other method of the service, its handlers, and its schema kept as they were
 - **RelayCopyTest** (`relay/`) — the proxy's copy of an agent's state: nothing shown until a full state ends, changes
   replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit, or with
   a feed tail past the agent's feed, paths past `maxPaths` dropped, strings cut, every row and an agent's longest

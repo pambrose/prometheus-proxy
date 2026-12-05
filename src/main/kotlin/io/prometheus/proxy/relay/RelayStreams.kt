@@ -3,9 +3,11 @@ package io.prometheus.proxy.relay
 import io.grpc.Status
 import io.grpc.StatusException
 import io.prometheus.Proxy
+import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.common.receiveCatchingWithin
 import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.DashboardUpdate
+import io.prometheus.grpc.DashboardUpdate.UpdateOneOfCase.UPDATEONEOF_NOT_SET
 import io.prometheus.grpc.RegisterAgentRequest
 import io.prometheus.grpc.dashboardRequest
 import io.prometheus.proxy.AgentContext
@@ -77,39 +79,71 @@ internal class RelayStreams(
   // name another. The registry refusing an update (the stream was superseded, or the agent is gone) ends the stream. A
   // stream's end takes down the relay, not the agent's connection.
   suspend fun writeUpdates(requests: Flow<DashboardUpdate>) {
-    val stream = UpdateStream(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY.get())
+    val stream = openUpdates()
     try {
       requests.collect { stream.accept(it) }
     } finally {
       // The sweep doesn't suspend, so it is safe to run while cancelled.
-      stream.agentId?.takeIf {
-        stream.generation != 0L
-      }?.also { proxy.relayRegistry.updatesEnded(it, stream.generation) }
+      stream.end()
     }
   }
+
+  // The update stream of the call's connection, refused at once when the proxy granted no relay: with agent screens
+  // off, or to the connection's agent, when it's known (UpdateStream.generation). Refused before its first update is
+  // read, gRPC parses none (December 4 audit, #1).
+  private fun openUpdates(): UpdateStream {
+    if (!proxy.options.dashboardAgentScreens) throw relayNotGranted()
+    return UpdateStream(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY.get())
+  }
+
+  // A new generation of [agentId]'s update stream, which the relay registry gives only an agent the proxy granted the
+  // relay; a stream for any other is refused.
+  private fun grantedGeneration(agentId: String): Long =
+    proxy.relayRegistry.openUpdates(agentId).also { if (it == 0L) throw relayNotGranted() }
 
   // One update stream's agent and generation. Confined to the one coroutine that collects the stream.
   private inner class UpdateStream(
     private val connectionAgentId: String?,
   ) {
-    var agentId: String? = connectionAgentId
-      private set
+    private var agentId: String? = connectionAgentId
 
     // With the connection's agent known, the relay is up from the stream's start, not from its first update.
-    var generation: Long = connectionAgentId?.let { proxy.relayRegistry.openUpdates(it) } ?: 0L
-      private set
+    private var generation: Long = connectionAgentId?.let { grantedGeneration(it) } ?: 0L
 
     fun accept(update: DashboardUpdate) {
+      refusalOf(update)?.also { throw StatusException(it) }
       // Without the transport filter, the first message naming an agent, a keepalive too, fixes it, and the relay
       // comes up then. A keepalive naming none is skipped; a later message naming another agent ends the stream.
       if (connectionAgentId == null && namesAgent(update)) fixOrMatch(update)
       if (update.keepalive) return
-      val agent = agentId.orEmpty()
-      if (generation == 0L) generation = proxy.relayRegistry.openUpdates(agent)
-      if (!proxy.relayRegistry.apply(agent, generation, update)) {
+      if (!proxy.relayRegistry.apply(agentId.orEmpty(), generation, update)) {
         throw StatusException(Status.INVALID_ARGUMENT.withDescription("The dashboard relay refused the update"))
       }
     }
+
+    // Takes the relay down, if this stream brought it up: the registry ignores a generation that isn't current.
+    fun end() {
+      agentId?.let { proxy.relayRegistry.updatesEnded(it, generation) }
+    }
+
+    // Why [update] ends the stream before anything else is done with it, if it does: it's past the relay's message
+    // limit (RelayUpdateLimit), or it's a keepalive carrying an update, which no agent sends and the proxy would skip.
+    private fun refusalOf(update: DashboardUpdate): Status? =
+      when {
+        update === RelayUpdateLimit.OVERSIZED -> {
+          Status.RESOURCE_EXHAUSTED.withDescription(
+            "A dashboard update was larger than ${RelayCodec.MAX_MESSAGE_BYTES} bytes",
+          )
+        }
+
+        update.keepalive && update.updateOneOfCase != UPDATEONEOF_NOT_SET -> {
+          Status.INVALID_ARGUMENT.withDescription("A dashboard keepalive carried an update")
+        }
+
+        else -> {
+          null
+        }
+      }
 
     // Whether [update] fixes the stream's agent (none is fixed yet) or must match it; a keepalive naming none does
     // neither.
@@ -119,12 +153,17 @@ internal class RelayStreams(
     private fun fixOrMatch(update: DashboardUpdate) {
       if (agentId == null) {
         readableAgent(update.agentId, "writeDashboardUpdatesToProxy").also { agentId = update.agentId }
-        generation = proxy.relayRegistry.openUpdates(update.agentId)
+        generation = grantedGeneration(update.agentId)
       } else if (update.agentId != agentId) {
         throw StatusException(
           Status.PERMISSION_DENIED.withDescription("writeDashboardUpdatesToProxy() named a second agent"),
         )
       }
     }
+  }
+
+  private companion object {
+    fun relayNotGranted() =
+      StatusException(Status.FAILED_PRECONDITION.withDescription("The proxy granted this agent no dashboard relay"))
   }
 }
