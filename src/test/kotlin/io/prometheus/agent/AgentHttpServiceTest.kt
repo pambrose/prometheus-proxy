@@ -8,8 +8,10 @@ import io.kotest.inspectors.forAll
 import io.prometheus.common.CountingAgentMetrics
 import ch.qos.logback.classic.Level
 import io.kotest.assertions.fail
+import io.kotest.assertions.throwables.shouldNotThrowAny
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -48,7 +50,11 @@ import io.mockk.verify
 import io.prometheus.Agent
 import io.prometheus.agent.filter.MetricFilter
 import io.prometheus.common.testConfigVals
+import io.netty.handler.ssl.JdkSslContext
+import io.netty.handler.ssl.SslContextBuilder
+import io.netty.handler.ssl.SslProvider
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.TestCerts
 import io.prometheus.common.captureLogs
 import io.prometheus.grpc.registerPathResponse
 import io.prometheus.grpc.scrapeRequest
@@ -62,11 +68,17 @@ import io.prometheus.common.ScrapeTracing.Companion.TAG_PATH
 import io.prometheus.common.ScrapeTracing.Companion.TAG_RETRIES
 import io.prometheus.common.collectingScrapeTracing
 import brave.handler.MutableSpan
+import com.sun.net.httpserver.HttpsConfigurator
+import com.sun.net.httpserver.HttpsServer
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import java.util.zip.GZIPInputStream
+import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
@@ -95,6 +107,25 @@ class AgentHttpServiceTest : StringSpec() {
     every { mockAgent.collectsMetrics } returns false
     return mockAgent
   }
+
+  // The test server certificate's TLS context: the certificate names neither 127.0.0.1 nor localhost, and comes from a
+  // CA the JDK doesn't trust.
+  private val httpsTargetContext by lazy {
+    val builder = SslContextBuilder.forServer(File(TestCerts.SERVER_CERT), File(TestCerts.SERVER_KEY))
+    (builder.sslProvider(SslProvider.JDK).build() as JdkSslContext).context()
+  }
+
+  // An HTTPS server on the loopback address serving "up 1" at /metrics with the test server certificate.
+  private fun httpsTarget(): HttpsServer =
+    HttpsServer.create(InetSocketAddress(LOOPBACK_HOST, 0), 0).apply {
+      httpsConfigurator = HttpsConfigurator(httpsTargetContext)
+      createContext("/metrics") { exchange ->
+        val body = "up 1\n".encodeToByteArray()
+        exchange.sendResponseHeaders(HttpStatusCode.OK.value, body.size.toLong())
+        exchange.responseBody.use { it.write(body) }
+      }
+      start()
+    }
 
   // The Accept header Prometheus sends with native histograms enabled: protobuf first, then the text formats.
   private val prometheusNativeHistogramAccept =
@@ -2304,6 +2335,134 @@ class AgentHttpServiceTest : StringSpec() {
 
       shouldThrow<IllegalArgumentException> { AgentHttpService(mockAgent) }
         .message shouldContain "agent.http.trustStorePath"
+    }
+
+    // ==================== HTTP Client Tests ====================
+
+    // The JDK's client refuses a response whose headers pass jdk.http.maxHeaderSize, 384 KiB unless set; CIO, the
+    // agent's engine before, took any number of headers, which a target could fill the agent's heap with (December 4
+    // audit, #6). These are some 800 KiB.
+    "fetchScrapeUrl should fail a scrape whose response headers pass the JDK client's limit" {
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        routing {
+          get("/metrics") {
+            repeat(4_000) { call.response.headers.append("X-Pad-$it", "a".repeat(200)) }
+            call.respondText("up 1\n")
+          }
+        }
+      }
+
+      try {
+        val port = server.startAndAwaitReady()
+        val mockAgent = createMockAgentWithPaths()
+        val service = AgentHttpService(mockAgent)
+        mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
+
+        val results = service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
+
+        results.srValidResponse.shouldBeFalse()
+        results.srStatusCode shouldBe HttpStatusCode.ServiceUnavailable.value
+        service.close()
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
+    // The JDK client's default, HTTP/2, asks a plain http:// target to upgrade to h2c in headers some targets
+    // mishandle; the agent asks in HTTP/1.1, as it did with CIO.
+    "fetchScrapeUrl should ask a target in HTTP/1.1, with no upgrade" {
+      var version = ""
+      var upgrade: String? = "unread"
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        routing {
+          get("/metrics") {
+            version = call.request.local.version
+            upgrade = call.request.headers[HttpHeaders.Upgrade]
+            call.respondText("up 1\n")
+          }
+        }
+      }
+
+      try {
+        val port = server.startAndAwaitReady()
+        val mockAgent = createMockAgentWithPaths()
+        val service = AgentHttpService(mockAgent)
+        mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
+
+        service.fetchScrapeUrl(scrapeRequest { path = "metrics" }).srValidResponse.shouldBeTrue()
+
+        version shouldBe "HTTP/1.1"
+        upgrade.shouldBeNull()
+        service.close()
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
+    // agent.http.enableTrustAllX509Certificates skips verification entirely, the host name included: the target's
+    // certificate, from an untrusted CA, names neither 127.0.0.1 nor localhost.
+    "fetchScrapeUrl should scrape an HTTPS target whose certificate names another host when trusting all" {
+      val target = httpsTarget()
+      try {
+        val mockAgent = createMockAgentWithPaths()
+        // On the options mock itself: a chained stub would replace it with one of no settings.
+        val options = mockAgent.options
+        every { options.trustAllX509Certificates } returns true
+        val service = AgentHttpService(mockAgent)
+        mockAgent.pathManager.registerPath("metrics", "https://$LOOPBACK_HOST:${target.address.port}/metrics")
+
+        val results = service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
+
+        results.srValidResponse.shouldBeTrue()
+        results.srContentAsText shouldBe "up 1\n"
+        service.close()
+      } finally {
+        target.stop(0)
+      }
+    }
+
+    // A trust store vouches for the certificate's CA, not for a host the certificate doesn't name.
+    "fetchScrapeUrl should refuse an HTTPS target whose certificate names another host, though its CA is trusted" {
+      val target = httpsTarget()
+      try {
+        val (storePath, storePassword) = createTempKeyStore(
+          prefix = "agent-https-truststore-test",
+          certPath = TestCerts.CA_CERT,
+        )
+        val mockAgent = createMockAgentWithPaths()
+        val options = mockAgent.options
+        every { options.httpsTrustStorePath } returns storePath
+        every { options.httpsTrustStorePassword } returns storePassword
+        val service = AgentHttpService(mockAgent)
+        mockAgent.pathManager.registerPath("metrics", "https://$LOOPBACK_HOST:${target.address.port}/metrics")
+
+        val results = service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
+
+        results.srValidResponse.shouldBeFalse()
+        results.srStatusCode shouldBe HttpStatusCode.ServiceUnavailable.value
+        // Refused for the host name, not the chain, which the trust store vouches for.
+        results.srFailureReason shouldContain "subject alternative names"
+        service.close()
+      } finally {
+        target.stop(0)
+      }
+    }
+
+    "TrustAllX509TrustManager should trust every chain, whichever check the TLS stack calls" {
+      val engine = SSLContext.getDefault().createSSLEngine()
+      shouldNotThrowAny {
+        TrustAllX509TrustManager.run {
+          checkServerTrusted(null, "RSA")
+          checkClientTrusted(null, "RSA")
+          checkServerTrusted(null, "RSA", engine)
+          checkClientTrusted(null, "RSA", engine)
+          Socket().use { socket ->
+            checkServerTrusted(null, "RSA", socket)
+            checkClientTrusted(null, "RSA", socket)
+          }
+        }
+      }
+      TrustAllX509TrustManager.acceptedIssuers.shouldBeEmpty()
     }
 
     "resolveHttpsTrustManager returns TrustAllX509TrustManager when trust-all is enabled" {

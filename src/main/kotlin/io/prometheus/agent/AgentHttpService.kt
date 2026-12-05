@@ -17,7 +17,7 @@ import com.pambrose.common.util.zip
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.ktor.client.HttpClient
 import io.ktor.client.call.HttpClientCall
-import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.java.Java
 import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.Sender
@@ -75,11 +75,13 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
+import java.net.Proxy
 import java.io.IOException
 import java.io.OutputStream
 import java.math.BigDecimal
 import java.util.Objects
 import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -114,11 +116,12 @@ internal class AgentHttpService(
       )
     }
 
-  // Resolved once, as the agent is built: the HTTPS-scrape trust manager is fixed for the agent's lifetime, so it must
-  // not be rebuilt (re-reading the trust store from disk) on every cached-client recreation. Resolved on first use, a
-  // trust store that can't be loaded let the agent connect, then failed every scrape, HTTP targets included, with an
-  // error that named the target; it now fails the agent's startup, naming the setting.
-  private val httpsTrustManager: X509TrustManager? =
+  // The HTTPS scrapes' TLS context, around resolveHttpsTrustManager's trust manager; null for the JDK's default. Built
+  // once, as the agent is built: it's fixed for the agent's lifetime, so it must not be rebuilt (re-reading the trust
+  // store from disk) on every cached-client recreation, and every client shares it. Resolved on first use, a trust
+  // store that can't be loaded let the agent connect, then failed every scrape, HTTP targets included, with an error
+  // that named the target; it now fails the agent's startup, naming the setting.
+  private val httpsSslContext: SSLContext? =
     agent.options.run {
       runCatching {
         resolveHttpsTrustManager(
@@ -132,7 +135,7 @@ internal class AgentHttpService(
           e,
         )
       }
-    }
+    }?.let { trustManager -> SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustManager), null) } }
 
   // Where a MetricsSource is called, apart from the scrape that asks, so a call that won't return holds only its own
   // thread (see callSource); cancelled by close().
@@ -555,26 +558,30 @@ internal class AgentHttpService(
     return outcome
   }
 
+  // The client for the targets of one ClientKey: the JDK's HttpClient, through Ktor's Java engine, which refuses a
+  // response whose headers pass jdk.http.maxHeaderSize (384 KiB unless set), on JDK 17.0.11, 21.0.3, 23, and later.
+  // CIO, which the agent used before, limits each header's length but not their number, so a target, or one a proxy
+  // points the agent at, could fill the agent's heap with headers (December 4 audit, #6). Ktor doesn't close the JDK
+  // client when this one closes: its selector thread and idle connections last until it's collected.
   private fun newHttpClient(clientKey: ClientKey): HttpClient =
-    HttpClient(CIO) {
+    HttpClient(Java) {
       expectSuccess = false
       // Redirects are followed by followSameOriginRedirects, installed below, rather than by Ktor.
       followRedirects = false
       engine {
-        val timeoutSecs =
-          resolveTimeoutSecs(
-            cioTimeoutSecs = agent.configVals.agent.internal.cioTimeoutSecs,
-            httpClientTimeoutSecs = agent.options.httpClientTimeoutSecs,
-          )
-
-        requestTimeout = timeoutSecs.seconds.inWholeMilliseconds
-
-        // Trust-all (insecure, all-or-nothing) takes precedence; otherwise a custom JKS/PKCS12 trust
-        // store (e.g. a private CA); otherwise the JDK default trust store. Resolved once — see the
-        // httpsTrustManager field — rather than re-read from disk on every client (re)creation.
-        httpsTrustManager?.also { https { trustManager = it } }
+        // HTTP/1.1, for HTTPS targets too: the JDK client's default, HTTP/2, asks a plain http:// target to upgrade to
+        // h2c in headers some targets mishandle.
+        protocolVersion = java.net.http.HttpClient.Version.HTTP_1_1
+        // The JDK client otherwise takes the JVM's default proxy selector, which an embedding app may have set.
+        proxy = Proxy.NO_PROXY
+        config {
+          // Nor by the JDK client, as Ktor's engine sets by default, since followSameOriginRedirects must see each one.
+          followRedirects(java.net.http.HttpClient.Redirect.NEVER)
+          httpsSslContext?.also { sslContext(it) }
+        }
       }
 
+      // Each scrape sets its own timeout (prepareRequestHeaders).
       install(HttpTimeout)
 
       install(HttpRequestRetry) {

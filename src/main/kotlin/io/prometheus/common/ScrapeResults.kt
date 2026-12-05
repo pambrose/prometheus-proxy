@@ -141,7 +141,7 @@ internal class ScrapeResults(
 internal fun Throwable.hasTimeoutCause(): Boolean =
   causeChain().any {
     it is TimeoutCancellationException ||
-      // Ktor's CIO engine raises its own connect-timeout type, a java.net.ConnectException.
+      // Ktor's own connect-timeout type, a java.net.ConnectException, in which its Java engine wraps the JDK's.
       it is ConnectTimeoutException ||
       it is HttpConnectTimeoutException ||
       it is SocketTimeoutException ||
