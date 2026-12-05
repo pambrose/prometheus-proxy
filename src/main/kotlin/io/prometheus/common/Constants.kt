@@ -17,6 +17,10 @@ internal object GrpcConstants {
 
   const val AGENT_TOKEN = "agent-token"
   val META_AGENT_TOKEN_KEY: Metadata.Key<String> = Metadata.Key.of(AGENT_TOKEN, ASCII_STRING_MARSHALLER)
+
+  // The largest message the proxy takes from an agent: gRPC's default, set on the proxy's server, so a change of the
+  // default can't move it. The agent sizes its chunks to fit (AgentOptions.MAX_GRPC_PAYLOAD_BYTES).
+  const val MAX_INBOUND_MESSAGE_BYTES = 4 * 1024 * 1024
 }
 
 internal object DefaultObjects {

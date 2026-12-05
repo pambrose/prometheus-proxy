@@ -15,10 +15,13 @@ import io.grpc.Server
 import io.grpc.ServerBuilder
 import io.grpc.ServerInterceptor
 import io.grpc.ServerInterceptors
+import io.grpc.netty.NettyServerBuilder
 import io.grpc.protobuf.services.ProtoReflectionServiceV1
 import io.prometheus.Proxy
 import io.prometheus.common.DeferredServerInterceptor
+import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
 import io.prometheus.common.TlsMaterial
+import io.prometheus.proxy.relay.RelayUpdateLimit
 import java.util.concurrent.TimeUnit.SECONDS
 import kotlin.time.Duration.Companion.seconds
 
@@ -115,7 +118,7 @@ internal class ProxyGrpcService(
             add(DeferredServerInterceptor { checkNotNull(proxy.tracing).grpcTracing.newServerInterceptor() })
         }
 
-      addService(ServerInterceptors.intercept(proxyService.bindService(), interceptors))
+      addService(ServerInterceptors.intercept(RelayUpdateLimit.limited(proxyService.bindService()), interceptors))
 
       if (!options.transportFilterDisabled)
         addTransportFilter(ProxyServerTransportFilter(proxy))
@@ -125,6 +128,7 @@ internal class ProxyGrpcService(
       if (!options.reflectionDisabled)
         addService(ProtoReflectionServiceV1.newInstance())
 
+      applyConnectionLimits(options.transportFilterDisabled)
       applyConnectionOptions(options)
     }
 
@@ -152,6 +156,25 @@ internal class ProxyGrpcService(
 
     // Grace period for gRPC server shutdown before forcing termination (finding 28).
     private val SHUTDOWN_GRACE = 2.seconds
+
+    // The calls a connection may have open at once, and the stream resets it may send in a window, with the transport
+    // filter on. An agent holds six streams open, makes a few calls beside them, and resets streams as it reconnects.
+    internal const val MAX_CALLS_PER_CONNECTION = 64
+    internal const val MAX_RST_FRAMES_PER_WINDOW = 200
+    internal const val RST_FRAMES_WINDOW_SECS = 30
+
+    // The limits the agent port has whatever the proxy is configured with (December 4 audit, #1 and #10): the largest
+    // message, gRPC's default, set so a change of the default can't move it, and with the transport filter on, where
+    // a connection is one agent, its open calls and its stream resets (HTTP/2's rapid reset), which gRPC leaves
+    // unlimited. With the filter off, a reverse proxy may carry many agents' calls on one connection, so those two are
+    // left to gRPC. An in-process server has neither.
+    internal fun ServerBuilder<*>.applyConnectionLimits(transportFilterDisabled: Boolean) {
+      maxInboundMessageSize(MAX_INBOUND_MESSAGE_BYTES)
+      if (!transportFilterDisabled && this is NettyServerBuilder) {
+        maxConcurrentCallsPerConnection(MAX_CALLS_PER_CONNECTION)
+        maxRstFramesPerWindow(MAX_RST_FRAMES_PER_WINDOW, RST_FRAMES_WINDOW_SECS)
+      }
+    }
 
     // Sets each handshake, keepalive, and connection-age option the proxy is configured with, and leaves gRPC's
     // default for one left at -1 (or false). Its own function so a test can check that each option reaches the
