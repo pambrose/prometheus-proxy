@@ -328,7 +328,7 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   `trace_context` to the agent's `fetch` span (`AgentHttpService`). Each span's lifecycle goes through
   `ScrapeTracing.traced`, which tags how its block ended and finishes it. Pass spans explicitly, never put them in
   scope: Brave's current span is thread-local, which coroutines break.
-- **Metric filtering**: `MetricFilter` (per-path `agent.filters`) drops whole metric families in `AgentHttpService` before gzip/chunking; fails open on non-text or non-UTF-8 payloads.
+- **Metric filtering**: `MetricFilter` (per-path `agent.filters`) drops whole metric families in `AgentHttpService` before gzip/chunking; fails open on non-text or non-UTF-8 payloads. It drops a name past `MAX_MATCHED_NAME_LENGTH` unmatched and checks the scrape's cancellation at each line, since a regex can't be stopped and takes time quadratic in a long name.
 - **Agent screens**: with `proxy.dashboard.agentScreens` on (and the proxy's dashboard), an agent's dashboard is shown
   on `/screens` through its gRPC connection, so it needs no port. Both sides say so at registration (`dashboard_relay`:
   the agent's `agent.dashboard.showOnProxy`, echoed by the proxy), and the agent then opens

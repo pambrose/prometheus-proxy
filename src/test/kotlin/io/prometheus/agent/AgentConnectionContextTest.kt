@@ -14,6 +14,8 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.prometheus.common.ScrapeResults
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -166,8 +168,8 @@ class AgentConnectionContextTest : StringSpec() {
       dropped.sorted() shouldBe [2L, 3L]
     }
 
-    // sendScrapeResults reports that one to its caller, the scrape, which counts it, so it isn't counted twice.
-    "a result offered after close should not go to onUndeliveredResult" {
+    // The channel counts it, and its caller, the scrape, doesn't, so it isn't counted twice.
+    "a result sent after close should go to onUndeliveredResult, once" {
       val dropped = mutableListOf<Long>()
       val context = AgentConnectionContext(128) { dropped += it.srScrapeId }
       context.close()
@@ -175,7 +177,55 @@ class AgentConnectionContextTest : StringSpec() {
       context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L)).shouldBeFalse()
       context.dropUnsentResults()
 
-      dropped shouldBe []
+      dropped shouldBe [1L]
+    }
+
+    // A proxy that doesn't read the results has them wait in the scrapes that made them, which hold their permits, not
+    // pile up in the channel (December 4 audit, #7).
+    "sendScrapeResults should wait for room while the results are full" {
+      val context = AgentConnectionContext(backlogCapacity = 128, resultCapacity = 1)
+      context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L)).shouldBeTrue()
+
+      coroutineScope {
+        val waiting = async { context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 2L)) }
+        delay(100.milliseconds)
+        waiting.isActive.shouldBeTrue()
+
+        context.scrapeResults().receive().srScrapeId shouldBe 1L
+        waiting.await().shouldBeTrue()
+      }
+      context.scrapeResults().receive().srScrapeId shouldBe 2L
+    }
+
+    // One waiting for room when the connection ends is counted as dropped once, as a queued one is.
+    "a result waiting for room when the results are dropped should go to onUndeliveredResult, once" {
+      val dropped = mutableListOf<Long>()
+      val context = AgentConnectionContext(128, resultCapacity = 1) { dropped += it.srScrapeId }
+      context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L)).shouldBeTrue()
+
+      coroutineScope {
+        val waiting = async { context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 2L)) }
+        delay(100.milliseconds)
+        context.close()
+        context.dropUnsentResults()
+
+        waiting.await().shouldBeFalse()
+      }
+      dropped.sorted() shouldBe [1L, 2L]
+    }
+
+    // Cancelled as it waits, as the connection's scope cancels its scrapes, the result is counted as dropped.
+    "a result whose scrape is cancelled as it waits for room should go to onUndeliveredResult" {
+      val dropped = mutableListOf<Long>()
+      val context = AgentConnectionContext(128, resultCapacity = 1) { dropped += it.srScrapeId }
+      context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L)).shouldBeTrue()
+
+      coroutineScope {
+        val waiting = launch { context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 2L)) }
+        delay(100.milliseconds)
+        waiting.cancelAndJoin()
+      }
+      dropped shouldBe [2L]
     }
 
     // A result handed to the producer just as the connection's end cancels it is lost to kotlinx's prompt
@@ -208,13 +258,12 @@ class AgentConnectionContextTest : StringSpec() {
       result.isClosed.shouldBeTrue()
     }
 
-    // Item 8: sendScrapeResults reports delivery (true) vs. drop-on-closed (false) so the caller
-    // can increment a "dropped" metric instead of silently losing a computed result.
+    // Item 8: sendScrapeResults reports delivery (true) vs. drop-on-closed (false); the channel counts the dropped one.
     "sendScrapeResults should return true when open and false after close" {
       val context = AgentConnectionContext(128)
       val result = ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L, srValidResponse = true)
 
-      // While the connection is open, the result is accepted into the unbounded channel.
+      // While the connection is open, the result is accepted into the channel.
       context.sendScrapeResults(result).shouldBeTrue()
 
       // After close(), the channel is closed and a late result is dropped (reported as false).
@@ -266,15 +315,14 @@ class AgentConnectionContextTest : StringSpec() {
 
     // ==================== Bug #7: In-flight scrape results silently lost on disconnect ====================
 
-    // Bug #7: Before the fix, sendScrapeResults() used channel.send() which throws
-    // ClosedSendChannelException when the channel is closed (disconnect). This caused:
+    // Bug #7: Before the fix, sendScrapeResults() let channel.send() throw ClosedSendChannelException when the
+    // channel is closed (disconnect). This caused:
     // 1. The exception propagated from the inner launch, cancelling sibling scrape coroutines
     // 2. Successfully computed scrape results were silently dropped
     // 3. The proxy timed out waiting for results that were actually computed
     //
-    // The fix uses trySend() instead of send(). For an UNLIMITED channel, trySend() always
-    // succeeds immediately if open. If the channel is closed, it returns a failure result
-    // and logs a warning instead of throwing.
+    // The fix catches it: a result sent to a closed channel is dropped with a warning, counted as dropped by the
+    // channel, and reported as false instead of thrown.
 
     "Bug #7: sendScrapeResults on open channel should deliver result" {
       val context = AgentConnectionContext(128)

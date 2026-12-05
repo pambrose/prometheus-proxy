@@ -994,8 +994,9 @@ class AgentTest : StringSpec() {
       val maxConcurrency = 2
       val capacity = 2
       val agent = createTestAgent("--max_concurrent_clients", "$maxConcurrency")
-      val context = AgentConnectionContext(backlogCapacity = capacity)
       val floodSize = 20
+      // Room for every result, which nothing reads until the end
+      val context = AgentConnectionContext(backlogCapacity = capacity, resultCapacity = floodSize)
       // As readRequestsFromProxy counts each request it queues
       agent.scrapeRequestBacklogSize.store(floodSize)
       // Each scrape waits on the gate, so how many run is fixed until it opens
@@ -1045,6 +1046,38 @@ class AgentTest : StringSpec() {
 
       mostRunning.load() shouldBe maxConcurrency
       generateSequence { context.scrapeResults().tryReceive().getOrNull() }.count() shouldBe floodSize
+      agent.scrapeRequestBacklogSize.load() shouldBe 0
+    }
+
+    // A result that waits for room holds its scrape's permit, so a proxy that doesn't read the results stops the
+    // scrapes, and with them the requests the loop takes (December 4 audit, #7).
+    "processScrapeRequests should run no scrape while one's result waits for room" {
+      val agent = createTestAgent("--max_concurrent_clients", "1")
+      val context = AgentConnectionContext(backlogCapacity = 4, resultCapacity = 1)
+      agent.scrapeRequestBacklogSize.store(3)
+      val scraped = AtomicInt(0)
+      repeat(3) { i ->
+        context.sendScrapeRequestAction {
+          scraped.incrementAndFetch()
+          ScrapeResults(srAgentId = "agent", srScrapeId = i.toLong())
+        }
+      }
+      context.scrapeRequestActions().close()
+
+      withTimeout(10.seconds) {
+        coroutineScope {
+          val scrapes = launch(Dispatchers.Default) { with(agent) { processScrapeRequests(context) } }
+          // The first result queued, the second waiting for room with the only permit
+          eventually(5.seconds) { scraped.load() shouldBe 2 }
+          delay(200.milliseconds)
+          scraped.load() shouldBe 2
+
+          (0L..2L).forEach { context.scrapeResults().receive().srScrapeId shouldBe it }
+          scrapes.join()
+        }
+      }
+
+      scraped.load() shouldBe 3
       agent.scrapeRequestBacklogSize.load() shouldBe 0
     }
 

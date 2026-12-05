@@ -115,13 +115,15 @@ internal class MetricFilter private constructor(
    * happened to drop nothing, so a fail-open scrape never records filter metrics. What it drops is added to
    * [linesDropped] and [bytesSaved]; [previewBytes] filters alike and leaves no trace. [onFailOpen] is told why each
    * fail-open happened, every time, for agent_filter_fail_open_total; the warning is logged only the first.
+   * [ensureActive], called at each line, throws to stop the filter: the scrape's, so its timeout can.
    */
   fun filterBytes(
     bytes: ByteArray,
     contentType: String,
+    ensureActive: () -> Unit = {},
     onFailOpen: (FailOpenReason) -> Unit = {},
   ): FilterOutcome? =
-    outcome(bytes, contentType) { reason ->
+    outcome(bytes, contentType, ensureActive) { reason ->
       onFailOpen(reason)
       noteFailOpen(reason, contentType)
     }?.also {
@@ -137,7 +139,8 @@ internal class MetricFilter private constructor(
   fun previewBytes(
     bytes: ByteArray,
     contentType: String,
-  ): FilterOutcome? = outcome(bytes, contentType) {}
+    ensureActive: () -> Unit = {},
+  ): FilterOutcome? = outcome(bytes, contentType, ensureActive) {}
 
   // Logs why a scrape of Prometheus's went through unfiltered, and tells the activity feed, the first time for each
   // [reason]. A dashboard's preview latched it too, so it showed the filter failed open for good, and kept the first
@@ -169,6 +172,7 @@ internal class MetricFilter private constructor(
   private fun outcome(
     bytes: ByteArray,
     contentType: String,
+    ensureActive: () -> Unit,
     failsOpen: (FailOpenReason) -> Unit,
   ): FilterOutcome? {
     if (!isFilterableContentType(contentType)) {
@@ -192,7 +196,7 @@ internal class MetricFilter private constructor(
       return null
     }
 
-    val result = filterText(decoded)
+    val result = filterText(decoded, ensureActive)
     // filtered.size <= raw.size is a provable invariant here: filterText only removes whole lines from
     // a successfully strict-decoded string, and re-encoding a string that came from valid UTF-8
     // reproduces the exact bytes it was decoded from -- so bytesSaved can never go negative.
@@ -200,7 +204,13 @@ internal class MetricFilter private constructor(
     return FilterOutcome(filtered, result.text, result.linesDropped, bytes.size - filtered.size)
   }
 
-  fun filterText(text: String): FilterResult {
+  // [text] filtered, calling [ensureActive] at each line, which throws to stop it: a regex can't be stopped, so a
+  // payload of names each costly to match took as long as they added up to, past the scrape's timeout (December 4
+  // audit, #17).
+  fun filterText(
+    text: String,
+    ensureActive: () -> Unit = {},
+  ): FilterResult {
     if (text.isEmpty())
       return FilterResult(text, 0)
 
@@ -229,6 +239,7 @@ internal class MetricFilter private constructor(
     // materialize one String per line plus the backing List before a single line is judged.
     var start = 0
     while (start <= text.length) {
+      ensureActive()
       val newline = text.indexOf('\n', start)
       val end = if (newline < 0) text.length else newline
       // Inspect without a trailing \r, but emit the original line verbatim so CRLF survives.
@@ -284,11 +295,18 @@ internal class MetricFilter private constructor(
     return FilterResult(sb.toString(), linesDropped)
   }
 
-  // An empty allow list allows everything; deny is evaluated after allow, so deny wins on overlap.
+  // An empty allow list allows everything; deny is evaluated after allow, so deny wins on overlap. A name longer than
+  // MAX_MATCHED_NAME_LENGTH, which no real metric's is, is dropped unmatched: a regex with two wildcards takes time
+  // quadratic in a name's length, and one that can't be stopped (December 4 audit, #17).
   private fun keepFamily(family: String): Boolean =
-    (allow.isEmpty() || allow.any { it.matches(family) }) && deny.none { it.matches(family) }
+    family.length <= MAX_MATCHED_NAME_LENGTH &&
+      (allow.isEmpty() || allow.any { it.matches(family) }) &&
+      deny.none { it.matches(family) }
 
   companion object {
+    /** The longest metric name the filter's regexes are matched against; a longer one is dropped. */
+    internal const val MAX_MATCHED_NAME_LENGTH = 1024
+
     /**
      * Compiles [allow] and [deny] into a filter, or returns `null` when both are empty so that
      * "no filter" stays a distinct state rather than an identity transform.

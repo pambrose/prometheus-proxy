@@ -18,6 +18,9 @@ import java.security.MessageDigest
 internal object Utils {
   private const val REDACTED = "***"
 
+  // The characters an encoded query may hold: printable ASCII, from '!' to '~'.
+  private val PRINTABLE_ASCII = '!'..'~'
+
   // A URL's user info: from "://" to the last "@" before the authority ends, at "/", "?", "#", or a backslash, as
   // Ktor's URL parser reads it. A user name that's an email address, or a password with an "@" in it, is masked whole;
   // stopping at the first "@" showed the rest of it (November 26 #37).
@@ -94,12 +97,20 @@ internal object Utils {
    * The encoded string is appended verbatim rather than URL-decoded first: decoding the whole blob
    * would turn an encoded delimiter inside a value (e.g. `%26`, `%23`) into a real `&`/`#`, splitting
    * one parameter into several or starting a fragment.
+   *
+   * Throws [IllegalArgumentException] for a query with a character outside printable ASCII, which no encoded query
+   * has: the HTTP client writes the URL into the request line as it is, so a hostile proxy's CR and LF would end the
+   * line and start another request to the target (December 4 audit, #5). The message leaves the query out, since it
+   * may carry credentials.
    */
   fun appendQueryParams(
     baseUrl: String,
     encodedQueryParams: String,
   ): String {
     if (encodedQueryParams.isBlank()) return baseUrl
+    require(encodedQueryParams.all { it in PRINTABLE_ASCII }) {
+      "The proxy sent query parameters with a character outside printable ASCII, which no encoded query has"
+    }
     val separator =
       when {
         '?' !in baseUrl -> "?"

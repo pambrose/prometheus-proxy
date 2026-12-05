@@ -1512,6 +1512,25 @@ class AgentGrpcServiceTest : StringSpec() {
       service.shutDown()
     }
 
+    // The producer hands a chunked result over whole, so the results behind it go on to the other stream rather than
+    // wait for its chunks to be sent; the channel is bounded all the same (December 4 audit, #7).
+    "the chunked stream should have room for every message of the largest result the agent reads" {
+      val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
+      val mockOptions = agent.options
+      every { mockOptions.maxContentLengthMBytes } returns 10
+      val service = AgentGrpcService(agent, mockOptions, "test-server")
+      try {
+        // 320 chunks of 32 KiB, the header, the summary, and a last chunk partly full
+        service.chunkedCapacity() shouldBe 323
+
+        // Never less than the stream of results sent whole has
+        every { mockOptions.chunkContentSizeBytes } returns 10 * 1024 * 1024
+        service.chunkedCapacity() shouldBe 16
+      } finally {
+        service.shutDown()
+      }
+    }
+
     "processScrapeResults should route zipped large result to chunkedChannel with CRC32" {
       val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
       // Set a very small chunk size so our test data gets chunked
@@ -2690,7 +2709,7 @@ class AgentGrpcServiceTest : StringSpec() {
     AgentConnectionContext(128) { agent.updateScrapeResultCounter(it, AgentMetrics.RESULT_DROPPED) }
 
   // [this] connection context with [count] non-gzipped results queued for the proxy.
-  private fun AgentConnectionContext.withResults(count: Int): AgentConnectionContext =
+  private suspend fun AgentConnectionContext.withResults(count: Int): AgentConnectionContext =
     also {
       repeat(count) { id ->
         sendScrapeResults(

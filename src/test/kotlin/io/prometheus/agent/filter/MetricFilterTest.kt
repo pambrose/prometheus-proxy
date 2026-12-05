@@ -13,6 +13,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.captureLogs
+import kotlinx.coroutines.CancellationException
 
 class MetricFilterTest : StringSpec() {
   private fun filter(
@@ -193,6 +194,28 @@ class MetricFilterTest : StringSpec() {
       val payload = "  # TYPE go_goroutines gauge\n  go_goroutines 12\n\tup 1\n"
 
       filter(deny = ["go_goroutines"]).filterText(payload).text shouldBe "\tup 1\n"
+    }
+
+    // A regex with two wildcards takes time quadratic in a name's length, and can't be stopped (December 4 audit, #17).
+    "a metric name longer than any real one should be dropped unmatched" {
+      val longest = "a".repeat(MetricFilter.MAX_MATCHED_NAME_LENGTH)
+      val tooLong = "a".repeat(MetricFilter.MAX_MATCHED_NAME_LENGTH + 1)
+      val payload = "$longest 1\n# TYPE $tooLong gauge\n$tooLong 2\nup 3\n"
+
+      filter(deny = ["nothing"]).filterText(payload).text shouldBe "$longest 1\nup 3\n"
+    }
+
+    // The scrape's timeout stops a payload of names each costly to match, which added up past it.
+    "the filter should stop at the line where it's told to" {
+      var lines = 0
+
+      shouldThrow<CancellationException> {
+        filter(deny = ["go_.*"]).filterText("a 1\nb 2\nc 3\n") {
+          if (++lines == 2) throw CancellationException("timed out")
+        }
+      }
+
+      lines shouldBe 2
     }
 
     "createOrNull should return null when both lists are empty" {

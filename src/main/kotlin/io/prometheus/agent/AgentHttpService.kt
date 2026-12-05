@@ -68,6 +68,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
@@ -251,10 +253,16 @@ internal class AgentHttpService(
     pathContext: AgentPathManager.PathContext,
     span: Span?,
   ): ScrapeResults {
-    val requestTimer = latencyTimer(req)
     // Add the incoming query params to the url; a source gets those it takes from the request (see fetchFromSource).
+    // Query params no proxy encodes fail the scrape before the target is asked (appendQueryParams).
     val target = pathContext.target
-    val url = if (target.source == null) appendQueryParams(target.url, req.encodedQueryParams) else target.url
+    val url =
+      try {
+        if (target.source == null) appendQueryParams(target.url, req.encodedQueryParams) else target.url
+      } catch (e: IllegalArgumentException) {
+        return failedResults(e, req, sanitizeUrl(target.url))
+      }
+    val requestTimer = latencyTimer(req)
     logger.debug { "Fetching $pathContext ${if (url.isNotBlank()) "URL: ${sanitizeUrl(url)}" else ""}" }
     return try {
       fetchGuarded(target.copy(url = url), req, pathContext.filter, span)
@@ -471,7 +479,7 @@ internal class AgentHttpService(
   private val maxContentLength: Long get() = agent.options.maxContentLengthMBytes * 1024L * 1024L
 
   // The results of a scrape that got [body] from the target at [safeUrl].
-  private fun scrapedResults(
+  private suspend fun scrapedResults(
     body: ScrapedBody,
     safeUrl: String,
     scrapeRequest: ScrapeRequest,
@@ -521,20 +529,21 @@ internal class AgentHttpService(
 
   // [bytes] filtered by [filter]. What it drops is counted in the filter's counts and agent_filter_* only for a scrape
   // Prometheus asked for: a dashboard's, the proxy's or the agent's own, counts nothing, as it counts in no
-  // agent_scrape_* metric.
-  private fun filtered(
+  // agent_scrape_* metric. The filter stops when the scrape is cancelled, its timeout passing among the causes.
+  private suspend fun filtered(
     filter: MetricFilter,
     bytes: ByteArray,
     contentType: String,
     scrapeRequest: ScrapeRequest,
   ): FilterOutcome? {
+    val ensureActive = currentCoroutineContext()::ensureActive
     if (scrapeRequest.dashboardScrape)
-      return filter.previewBytes(bytes, contentType)
+      return filter.previewBytes(bytes, contentType, ensureActive)
     // Only paths with a filter ever create series here, so cardinality stays bounded. Labeled by the path's key, which
     // fetchScrapeUrl looked the path up by, so a path's series is the same whichever proxy asked.
     val path = AgentPathManager.requestedPathKey(scrapeRequest.path)
     val outcome =
-      filter.filterBytes(bytes, contentType) { reason ->
+      filter.filterBytes(bytes, contentType, ensureActive) { reason ->
         agent.metrics { filterFailOpenCount.labelValues(agent.launchId, path, reason.metricLabel).inc() }
       }
     outcome?.also {

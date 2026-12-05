@@ -132,7 +132,7 @@ class AgentConnectionContextOps {
 
   // A finished scrape offers its result; the write stream reads results until the channel is closed and empty.
   @Operation
-  fun sendResult() {
+  suspend fun sendResult() {
     if (context.sendScrapeResults(ScrapeResults(srAgentId = "agent", srScrapeId = 0)))
       resultsAccepted.incrementAndGet()
   }

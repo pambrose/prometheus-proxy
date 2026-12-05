@@ -8,7 +8,7 @@ import io.prometheus.common.ScrapeResults
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.Channel.Factory.UNLIMITED
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlin.concurrent.atomics.AtomicReference
 
 /**
@@ -28,6 +28,8 @@ internal class AgentConnectionContext(
   // No default: the sole production caller derives this from config, and a default would silently
   // diverge if a future call site forgot to pass it (finding 31).
   val backlogCapacity: Int,
+  // How many finished results wait for the agent's writer at most, which tests set lower or higher.
+  resultCapacity: Int = RESULT_CAPACITY,
   // The agent counts each one as dropped (newConnectionContext). Tests leave it out.
   onUndeliveredResult: (ScrapeResults) -> Unit = {},
 ) {
@@ -51,10 +53,11 @@ internal class AgentConnectionContext(
   private var disconnected by atomicBoolean(false)
   private val scrapeRequestActionsChannel = Channel<ScrapeRequestAction>(backlogCapacity)
 
-  // Hands onUndeliveredResult each result dropUnsentResults() finds still queued, and one the results' reader took just
-  // as it was cancelled, which kotlinx's prompt cancellation would otherwise lose. Not one sendScrapeResults offers
-  // after close(): trySend calls no onUndeliveredElement, and its caller counts the result itself.
-  private val scrapeResultsChannel = Channel<ScrapeResults>(UNLIMITED, onUndeliveredElement = onUndeliveredResult)
+  // Bounded, so results a proxy doesn't read wait in their scrapes, not here (see sendScrapeResults). Hands
+  // onUndeliveredResult each result it can't deliver: one sent after close(), or cancelled as it waited for room, one
+  // dropUnsentResults() finds still queued or waiting, and one the results' reader took just as it was cancelled, which
+  // kotlinx's prompt cancellation would otherwise lose.
+  private val scrapeResultsChannel = Channel<ScrapeResults>(resultCapacity, onUndeliveredElement = onUndeliveredResult)
   private val closeLock = Any()
 
   fun scrapeRequestActions() = scrapeRequestActionsChannel
@@ -66,24 +69,25 @@ internal class AgentConnectionContext(
   }
 
   /**
-   * Offers a computed [scrapeResults] to the outbound channel.
+   * Queues a computed [scrapeResults] for the proxy, waiting while the channel is full. Its caller, a scrape, holds one
+   * of the agent's maxConcurrentHttpClients permits as it waits, so a proxy that doesn't read the results stops the
+   * agent's scrapes, then the request stream it sends them on, rather than having results pile up in the agent's heap
+   * (December 4 audit, #7).
    *
-   * Uses `trySend()` instead of `send()` to avoid `ClosedSendChannelException` when the connection
-   * is closed while in-flight scrape coroutines are still completing. For an UNLIMITED channel,
-   * `trySend()` succeeds immediately while the channel is open. If the channel is closed (a
-   * disconnect mid-scrape), the result is dropped with a warning rather than throwing, which would
-   * otherwise cancel sibling scrape coroutines.
+   * A result the channel can't deliver goes to `onUndeliveredResult`, which counts it as dropped. One sent after the
+   * connection closed (a disconnect mid-scrape) is logged, and reported as false rather than thrown, which would cancel
+   * sibling scrapes.
    *
-   * @return `true` if the result was accepted into the channel, `false` if it was dropped because
-   *   the connection had already closed. Callers can use the return value to record a metric.
+   * @return `true` if the result was queued, `false` if it was dropped because the connection had already closed
    */
-  fun sendScrapeResults(scrapeResults: ScrapeResults): Boolean {
-    val result = scrapeResultsChannel.trySend(scrapeResults)
-    if (result.isClosed) {
+  suspend fun sendScrapeResults(scrapeResults: ScrapeResults): Boolean =
+    try {
+      scrapeResultsChannel.send(scrapeResults)
+      true
+    } catch (_: ClosedSendChannelException) {
       logger.warn { "Scrape result for scrapeId ${scrapeResults.srScrapeId} dropped: connection closed" }
+      false
     }
-    return result.isSuccess
-  }
 
   fun close(): Int {
     synchronized(closeLock) {
@@ -106,10 +110,11 @@ internal class AgentConnectionContext(
   }
 
   /**
-   * Drops the results still queued, which nothing will send, handing each to `onUndeliveredResult`, which counts it as
-   * dropped. For the results' one reader, once it stops: after [close], so no result is queued after them, since a
-   * scrape that finishes later finds the channel closed and counts its own result as dropped. Results the reader left
-   * queued when a writer's stream failed were counted neither as sent nor as dropped (November #6).
+   * Drops the results still queued or waiting for room, which nothing will send, handing each to
+   * `onUndeliveredResult`, which counts it as dropped. For the results' one reader, once it stops: after [close], so no
+   * result is queued after them, since one a scrape sends later finds the channel closed and is counted as dropped too.
+   * Results the reader left queued when a writer's stream failed were counted neither as sent nor as dropped
+   * (November #6).
    */
   fun dropUnsentResults() = scrapeResultsChannel.cancel()
 
@@ -117,6 +122,10 @@ internal class AgentConnectionContext(
 
   companion object {
     private val logger = logger {}
+
+    // The writer sends one result at a time, so more waiting would only hold more of the heap, each result at most
+    // agent.http.maxContentLengthMBytes.
+    private const val RESULT_CAPACITY = 8
   }
 }
 

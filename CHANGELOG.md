@@ -17,6 +17,13 @@ All notable changes to this project are documented in this file.
   one agent, limits a connection to 64 open calls and 200 stream resets in 30 seconds, which gRPC leaves unlimited
 - The proxy warns at startup when `transportFilterDisabled` is on with fewer than two `proxy.auth` identities, since
   agents that share an identity can then read one another's scrape requests
+- The agent fails a scrape whose query parameters from the proxy hold a character outside printable ASCII, without
+  asking the target: a CR and LF there would have ended the request line and sent the target a second request
+- A proxy that doesn't read the agent's results or relayed Scrape now replies no longer makes the agent hold them
+  without limit: the agent queues a few, then stops scraping until the proxy reads them, and answers at most 16
+  Scrape nows that wait to be read
+- A metric filter drops a metric name longer than 1,024 characters without matching it, and checks the scrape's
+  timeout at each line, since a target's long names could keep its regexes running far past it
 
 ### Documentation
 

@@ -103,6 +103,22 @@ class UtilsTest : StringSpec() {
         "http://localhost:$PROXY_HTTP_PORT/metrics?foo=bar"
     }
 
+    // The HTTP client writes the URL into the request line as it is, so CR and LF would start a second request to the
+    // target (December 4 audit, #5); no encoded query has a character outside printable ASCII.
+    "appendQueryParams should refuse a query with a character outside printable ASCII" {
+      listOf("a=b HTTP/1.1\r\nHost: other\r\n\r\nGET /admin", "a=b\nc", "a=b c", "a=\u007F", "a=\u00e9").forEach {
+        shouldThrow<IllegalArgumentException> {
+          appendQueryParams("http://localhost:$PROXY_HTTP_PORT/metrics", it)
+        }.message.shouldNotBeNull() shouldNotContain "a="
+      }
+    }
+
+    "appendQueryParams should take every printable ASCII character" {
+      val printable = ('!'..'~').joinToString("")
+      appendQueryParams("http://localhost:$PROXY_HTTP_PORT/metrics", printable) shouldBe
+        "http://localhost:$PROXY_HTTP_PORT/metrics?$printable"
+    }
+
     "appendQueryParams should return the base url unchanged for blank params" {
       appendQueryParams(
         "http://localhost:$PROXY_HTTP_PORT/metrics",
