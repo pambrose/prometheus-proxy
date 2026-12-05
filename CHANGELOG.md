@@ -26,9 +26,10 @@ All notable changes to this project are documented in this file.
   timeout at each line, since a target's long names could keep its regexes running far past it
 - The agent scrapes with the JDK's HTTP client (Ktor's Java engine) in place of Ktor's CIO engine, which limited each
   response header's length but not their number, so a target could fill the agent's heap with headers. A response
-  whose headers pass `jdk.http.maxHeaderSize` (384 KiB by default on Java 17.0.11, 21.0.3, 23, and later) now fails
-  its scrape. `agent.http.enableTrustAllX509Certificates` now skips the host name check too, as its docs say, which
-  CIO still made
+  whose headers pass `jdk.http.maxHeaderSize` (384 KiB by default on Java 17.0.13, 21.0.5, 23.0.1, and later) now
+  fails its scrape, and the agent warns at startup on a Java version without the limit, or with the property at 0 or
+  less. `agent.http.enableTrustAllX509Certificates` now skips the host name check too, as its docs say, which CIO
+  still made
 
 ### Documentation
 
