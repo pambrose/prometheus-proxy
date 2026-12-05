@@ -45,9 +45,9 @@ internal object RelayUpdateLimit {
     // is built again from the same methods, in its order, and with its schema, which reflection reads.
     val original = definition.serviceDescriptor
     val methods =
-      original.methods
-        .map { definition.getMethod(it.fullMethodName) }
-        .map { if (it === updates) limitedUpdates else it }
+      original.methods.map { method ->
+        if (method.fullMethodName == name) limitedUpdates else definition.getMethod(method.fullMethodName)
+      }
     val descriptor =
       ServiceDescriptor
         .newBuilder(original.name)
@@ -68,12 +68,13 @@ internal object RelayUpdateLimit {
   ) : MethodDescriptor.Marshaller<DashboardUpdate> {
     override fun stream(value: DashboardUpdate): InputStream = inner.stream(value)
 
-    override fun parse(stream: InputStream): DashboardUpdate =
-      if (stream is KnownLength) {
-        if (stream.available() > RelayCodec.MAX_MESSAGE_BYTES) OVERSIZED else inner.parse(stream)
-      } else {
-        val bytes = ByteStreams.toByteArray(ByteStreams.limit(stream, RelayCodec.MAX_MESSAGE_BYTES + 1L))
-        if (bytes.size > RelayCodec.MAX_MESSAGE_BYTES) OVERSIZED else inner.parse(ByteArrayInputStream(bytes))
-      }
+    override fun parse(stream: InputStream): DashboardUpdate {
+      val sized =
+        if (stream is KnownLength)
+          stream
+        else
+          ByteArrayInputStream(ByteStreams.toByteArray(ByteStreams.limit(stream, RelayCodec.MAX_MESSAGE_BYTES + 1L)))
+      return if (sized.available() > RelayCodec.MAX_MESSAGE_BYTES) OVERSIZED else inner.parse(sized)
+    }
   }
 }

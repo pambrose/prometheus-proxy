@@ -120,7 +120,7 @@ internal class RelayStreams(
       }
       // Without the transport filter, the first message fixes the agent, and the relay comes up then: every agent's
       // stream opens with a keepalive naming it. A later message naming another agent ends the stream.
-      if (connectionAgentId == null && namesAgent(update)) fixOrMatch(update)
+      if (connectionAgentId == null) fixOrMatch(update)
       if (update.keepalive) return
       if (!proxy.relayRegistry.apply(agentId.orEmpty(), generation, update)) {
         throw StatusException(Status.INVALID_ARGUMENT.withDescription("The dashboard relay refused the update"))
@@ -132,23 +132,26 @@ internal class RelayStreams(
       agentId?.let { proxy.relayRegistry.updatesEnded(it, generation) }
     }
 
-    // Whether [update] fixes the stream's agent (none is fixed yet) or must match it (it names one).
-    private fun namesAgent(update: DashboardUpdate): Boolean = agentId == null || update.agentId.isNotEmpty()
-
-    // A first message naming no agent is refused, a keepalive too, so no stream goes on unbound to a granted agent,
-    // its messages parsed for nothing (December 4 audit, #1).
+    // Fixes the stream's agent at its first message; a later one naming another ends the stream.
     private fun fixOrMatch(update: DashboardUpdate) {
       if (agentId == null) {
-        if (update.agentId.isEmpty()) {
-          throw StatusException(Status.INVALID_ARGUMENT.withDescription("The first dashboard update named no agent"))
-        }
-        readableAgent(update.agentId, "writeDashboardUpdatesToProxy").also { agentId = update.agentId }
-        generation = grantedGeneration(update.agentId)
-      } else if (update.agentId != agentId) {
+        fixAgent(update.agentId)
+      } else if (update.agentId.isNotEmpty() && update.agentId != agentId) {
         throw StatusException(
           Status.PERMISSION_DENIED.withDescription("writeDashboardUpdatesToProxy() named a second agent"),
         )
       }
+    }
+
+    // Fixes the agent [named], which the caller must be bound to and the proxy must have granted the relay. A first
+    // message naming none is refused, a keepalive too, so no stream goes on unbound to a granted agent, its messages
+    // parsed for nothing (December 4 audit, #1).
+    private fun fixAgent(named: String) {
+      if (named.isEmpty())
+        throw StatusException(Status.INVALID_ARGUMENT.withDescription("The first dashboard update named no agent"))
+      readableAgent(named, "writeDashboardUpdatesToProxy")
+      agentId = named
+      generation = grantedGeneration(named)
     }
   }
 

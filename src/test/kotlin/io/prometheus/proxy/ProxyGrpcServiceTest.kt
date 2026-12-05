@@ -5,7 +5,6 @@ package io.prometheus.proxy
 import brave.Span
 import brave.Tracing
 import brave.handler.MutableSpan
-import com.google.protobuf.Empty
 import com.pambrose.common.dsl.GrpcDsl.channel
 import com.pambrose.common.service.ZipkinReporterService
 import com.pambrose.common.utils.TlsContext.Companion.PLAINTEXT_CONTEXT
@@ -36,6 +35,7 @@ import io.mockk.verify
 import io.mockk.verifyAll
 import io.prometheus.Proxy
 import io.prometheus.agent.AgentTokenClientInterceptor
+import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
 import io.prometheus.common.GrpcConstants.META_AGENT_ID_KEY
@@ -133,19 +133,22 @@ class ProxyGrpcServiceTest : StringSpec() {
     }
   }
 
-  // Sends [updates] on a dashboard update stream over [channel], as the agent does, then ends it, and returns the
-  // proxy's answer or the status the stream failed with.
-  private fun writeDashboardUpdates(
+  // Sends [updates] on a dashboard update stream over [channel], as the agent does, then ends it, and returns the code
+  // of the status the proxy refused the stream with.
+  private fun dashboardUpdatesRefusal(
     channel: ManagedChannel,
     vararg updates: DashboardUpdate,
-  ): Result<Empty> =
-    runCatching {
-      runBlocking {
-        withTimeout(10.seconds) {
-          ProxyServiceGrpcKt.ProxyServiceCoroutineStub(channel).writeDashboardUpdatesToProxy(updates.asFlow())
+  ): Status.Code {
+    val outcome =
+      runCatching {
+        runBlocking {
+          withTimeout(10.seconds) {
+            ProxyServiceGrpcKt.ProxyServiceCoroutineStub(channel).writeDashboardUpdatesToProxy(updates.asFlow())
+          }
         }
       }
-    }
+    return Status.fromThrowable(outcome.exceptionOrNull().shouldNotBeNull()).code
+  }
 
   // Sends one list_services request over the reflection stream, presenting [token] through the agent's own token
   // interceptor when given, and returns the listed service names or the status the call failed with.
@@ -343,17 +346,15 @@ class ProxyGrpcServiceTest : StringSpec() {
 
     "a dashboard update past the relay's limit should end its stream with RESOURCE_EXHAUSTED" {
       withChannelTo(createMockProxy(dashboardAgentScreens = true)) { channel ->
-        val oversized = dashboardUpdate { agentId = "a".repeat(1_100_000) }
-        val failure = writeDashboardUpdates(channel, oversized).exceptionOrNull().shouldNotBeNull()
-        Status.fromThrowable(failure).code shouldBe Status.Code.RESOURCE_EXHAUSTED
+        val oversized = dashboardUpdate { agentId = "a".repeat(RelayCodec.MAX_MESSAGE_BYTES) }
+        dashboardUpdatesRefusal(channel, oversized) shouldBe Status.Code.RESOURCE_EXHAUSTED
       }
     }
 
     "a dashboard update within the relay's limit should reach the stream" {
       withChannelTo(createMockProxy(dashboardAgentScreens = true)) { channel ->
         // Without the transport filter, the stream itself refuses a first message naming no agent.
-        val failure = writeDashboardUpdates(channel, dashboardUpdate { keepalive = true }).exceptionOrNull()
-        Status.fromThrowable(failure.shouldNotBeNull()).code shouldBe Status.Code.INVALID_ARGUMENT
+        dashboardUpdatesRefusal(channel, dashboardUpdate { keepalive = true }) shouldBe Status.Code.INVALID_ARGUMENT
       }
     }
 
