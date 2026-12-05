@@ -11,8 +11,8 @@ All notable changes to this project are documented in this file.
 - Any client of the agent port could open a dashboard relay update stream, even with
   `proxy.dashboard.agentScreens` off, and keep it open with keepalives carrying content, each of which the proxy
   parsed at up to 83 times its size, so a few such streams could fill the proxy's heap. The proxy now refuses a relay
-  stream it granted no relay before reading from it, ends one whose keepalive carries an update, and refuses, unparsed,
-  a relay update larger than the 1 MiB an agent sends
+  stream it granted no relay before reading from it, and, with the transport filter off, one whose first message names
+  no agent, and refuses, unparsed, a relay update larger than the 1 MiB an agent sends
 - The agent port sets gRPC's 4 MiB message limit itself, and with the transport filter on, where each connection is
   one agent, limits a connection to 64 open calls and 200 stream resets in 30 seconds, which gRPC leaves unlimited
 - The proxy warns at startup when `transportFilterDisabled` is on with fewer than two `proxy.auth` identities, since

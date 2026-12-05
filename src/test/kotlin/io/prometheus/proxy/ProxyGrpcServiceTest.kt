@@ -351,9 +351,9 @@ class ProxyGrpcServiceTest : StringSpec() {
 
     "a dashboard update within the relay's limit should reach the stream" {
       withChannelTo(createMockProxy(dashboardAgentScreens = true)) { channel ->
-        // Without the transport filter, a keepalive naming no agent is skipped, and the stream ends as the agent ends
-        // it.
-        writeDashboardUpdates(channel, dashboardUpdate { keepalive = true }).getOrThrow() shouldBe EMPTY_INSTANCE
+        // Without the transport filter, the stream itself refuses a first message naming no agent.
+        val failure = writeDashboardUpdates(channel, dashboardUpdate { keepalive = true }).exceptionOrNull()
+        Status.fromThrowable(failure.shouldNotBeNull()).code shouldBe Status.Code.INVALID_ARGUMENT
       }
     }
 

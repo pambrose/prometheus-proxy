@@ -592,7 +592,7 @@ Three support helpers also live here (not test classes themselves):
   the server builder (a MockK builder) and an unset one leaves gRPC's default, and the transport filter; the message
   limit on every server, and with the transport filter on, a Netty server's limits on open calls and stream resets; a
   dashboard update past the relay's limit ending its stream with `RESOURCE_EXHAUSTED`, and one within it reaching the
-  stream; reflection
+  stream, which refuses a first message naming no agent; reflection
   is not served when disabled, and when enabled it requires a valid agent token if agent auth is configured; with
   Zipkin on, the server is built before `zipkinReporterService` is assigned and traces once it is
 - **ProxyHttpServiceTest** — ProxyHttpService string representation, lifecycle, and idle timeout: 45s when
