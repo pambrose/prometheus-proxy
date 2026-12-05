@@ -934,12 +934,21 @@ internal class AgentGrpcService(
       }
     }
 
+  // Room for every message of the largest result the agent reads, its header and summary among them: the producer,
+  // which feeds both streams, hands a chunked result over whole, so the results behind it go on to the other stream
+  // rather than wait for its chunks to be sent, as with no bound they did. Internal for its tests.
+  internal fun chunkedCapacity(): Int {
+    val largest = options.maxContentLengthMBytes * 1024L * 1024L
+    val chunks = largest / options.chunkContentSizeBytes + CHUNKED_EXTRA_MESSAGES
+    return chunks.coerceIn(OUTGOING_CAPACITY.toLong(), Int.MAX_VALUE - 1L).toInt()
+  }
+
   suspend fun writeResponsesToProxyUntilDisconnected(
     agent: Agent,
     connectionContext: AgentConnectionContext,
   ) {
     val nonChunkedChannel = outgoingChannel<ScrapeResponse>(agent)
-    val chunkedChannel = outgoingChannel<ChunkedScrapeResponse>(agent)
+    val chunkedChannel = outgoingChannel<ChunkedScrapeResponse>(agent, chunkedCapacity())
 
     fun closeAll() {
       // The response channels close first, so a connection that reads as closed forwards nothing more: a result the
@@ -1032,14 +1041,19 @@ internal class AgentGrpcService(
     /**
      * A channel of messages for the proxy that counts what it can't deliver as dropped: what's queued when a writer's
      * stream fails, which gRPC cancels, discarding it, and a message sent after the channel closed. It holds at most
-     * [OUTGOING_CAPACITY] messages, each a chunk or a result sent whole, so a proxy that doesn't read a stream has the
-     * results wait in the scrapes that made them (December 4 audit, #7), not each result's chunks copied here.
+     * [capacity] messages, each a chunk or a result sent whole, so a proxy that doesn't read a stream has the results
+     * wait in the scrapes that made them (December 4 audit, #7), not pile up here.
      */
-    internal fun <T> outgoingChannel(agent: Agent): Channel<Outgoing<T>> =
-      Channel(OUTGOING_CAPACITY, onUndeliveredElement = { it.dropped(agent) })
+    internal fun <T> outgoingChannel(
+      agent: Agent,
+      capacity: Int = OUTGOING_CAPACITY,
+    ): Channel<Outgoing<T>> = Channel(capacity, onUndeliveredElement = { it.dropped(agent) })
 
-    // How many messages wait for each response stream at most.
+    // How many messages wait for the stream of results sent whole at most.
     private const val OUTGOING_CAPACITY = 16
+
+    // A chunked result's header and summary, and its last chunk, which is partly full.
+    private const val CHUNKED_EXTRA_MESSAGES = 3L
 
     // Max time to wait for the gRPC channel to terminate after shutdownNow() (finding 28).
     private const val CHANNEL_TERMINATION_TIMEOUT_SECS = 5L

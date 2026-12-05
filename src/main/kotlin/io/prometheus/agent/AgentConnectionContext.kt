@@ -28,7 +28,7 @@ internal class AgentConnectionContext(
   // No default: the sole production caller derives this from config, and a default would silently
   // diverge if a future call site forgot to pass it (finding 31).
   val backlogCapacity: Int,
-  // How many finished results wait for the proxy at most; the agent's is the default.
+  // How many finished results wait for the agent's writer at most, which tests set lower or higher.
   resultCapacity: Int = RESULT_CAPACITY,
   // The agent counts each one as dropped (newConnectionContext). Tests leave it out.
   onUndeliveredResult: (ScrapeResults) -> Unit = {},
@@ -123,9 +123,9 @@ internal class AgentConnectionContext(
   companion object {
     private val logger = logger {}
 
-    // How many finished results wait for the agent's writer at most. It sends one at a time, so more would only hold
-    // more of the heap; each is at most agent.http.maxContentLengthMBytes.
-    internal const val RESULT_CAPACITY = 8
+    // The writer sends one result at a time, so more waiting would only hold more of the heap, each result at most
+    // agent.http.maxContentLengthMBytes.
+    private const val RESULT_CAPACITY = 8
   }
 }
 

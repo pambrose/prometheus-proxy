@@ -258,8 +258,7 @@ class AgentConnectionContextTest : StringSpec() {
       result.isClosed.shouldBeTrue()
     }
 
-    // Item 8: sendScrapeResults reports delivery (true) vs. drop-on-closed (false) so the caller
-    // can increment a "dropped" metric instead of silently losing a computed result.
+    // Item 8: sendScrapeResults reports delivery (true) vs. drop-on-closed (false); the channel counts the dropped one.
     "sendScrapeResults should return true when open and false after close" {
       val context = AgentConnectionContext(128)
       val result = ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L, srValidResponse = true)

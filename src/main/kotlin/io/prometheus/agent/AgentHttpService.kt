@@ -71,7 +71,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.job
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.Buffer
@@ -492,9 +491,7 @@ internal class AgentHttpService(
     // and filtering must not become a way around it. A null outcome means the filter deliberately
     // passed the payload through (unfilterable content type, or a body that is not valid UTF-8), so
     // no metrics are recorded and the raw bytes are used verbatim.
-    // The filter stops when the scrape is cancelled, its timeout passing among the causes.
-    val job = currentCoroutineContext().job
-    val outcome = filter?.let { filtered(it, contentBytes, body.contentType, scrapeRequest) { job.ensureActive() } }
+    val outcome = filter?.let { filtered(it, contentBytes, body.contentType, scrapeRequest) }
     val filteredBytes = outcome?.bytes ?: contentBytes
 
     val zipped = filteredBytes.size > agent.options.minGzipSizeBytes
@@ -532,14 +529,14 @@ internal class AgentHttpService(
 
   // [bytes] filtered by [filter]. What it drops is counted in the filter's counts and agent_filter_* only for a scrape
   // Prometheus asked for: a dashboard's, the proxy's or the agent's own, counts nothing, as it counts in no
-  // agent_scrape_* metric.
-  private fun filtered(
+  // agent_scrape_* metric. The filter stops when the scrape is cancelled, its timeout passing among the causes.
+  private suspend fun filtered(
     filter: MetricFilter,
     bytes: ByteArray,
     contentType: String,
     scrapeRequest: ScrapeRequest,
-    ensureActive: () -> Unit,
   ): FilterOutcome? {
+    val ensureActive = currentCoroutineContext()::ensureActive
     if (scrapeRequest.dashboardScrape)
       return filter.previewBytes(bytes, contentType, ensureActive)
     // Only paths with a filter ever create series here, so cardinality stays bounded. Labeled by the path's key, which

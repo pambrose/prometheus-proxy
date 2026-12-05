@@ -162,15 +162,8 @@ internal class AgentRelay(
               }
 
               RequestOneOfCase.SCRAPE_NOW -> {
-                if (replies.tryAcquire()) {
-                  this@coroutineScope.launch {
-                    try {
-                      outbox.send(reply(request.scrapeNow))
-                    } finally {
-                      replies.release()
-                    }
-                  }
-                }
+                if (replies.tryAcquire())
+                  this@coroutineScope.launch { answer(request.scrapeNow, outbox, replies) }
               }
 
               // A keepalive, or a request this agent doesn't know.
@@ -204,6 +197,19 @@ internal class AgentRelay(
         emit(Unit)
       }
     }
+
+  // Sends the answer to [request], then gives back its place among the [replies] waiting for the stream.
+  private suspend fun answer(
+    request: ScrapeNowRequest,
+    outbox: SendChannel<DashboardUpdate>,
+    replies: Semaphore,
+  ) {
+    try {
+      outbox.send(reply(request))
+    } finally {
+      replies.release()
+    }
+  }
 
   // The answer to a Scrape now: the agent's result, a refusal while Scrape now is off, or the scrape's failure as one,
   // which leaves the relay up.

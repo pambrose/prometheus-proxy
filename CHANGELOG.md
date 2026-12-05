@@ -22,8 +22,8 @@ All notable changes to this project are documented in this file.
 - A proxy that doesn't read the agent's results or relayed Scrape now replies no longer makes the agent hold them
   without limit: the agent queues a few, then stops scraping until the proxy reads them, and answers at most 16
   Scrape nows that wait to be read
-- A metric filter drops a metric name longer than 1,024 characters without matching it, and stops at the scrape's
-  timeout, since a target's long names could keep a regex running far past it
+- A metric filter drops a metric name longer than 1,024 characters without matching it, and checks the scrape's
+  timeout at each line, since a target's long names could keep its regexes running far past it
 
 ### Documentation
 
