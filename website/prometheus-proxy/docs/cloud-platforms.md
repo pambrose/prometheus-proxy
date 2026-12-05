@@ -120,7 +120,8 @@ environment variables. A two-stage Dockerfile, for a Gradle app named `my-app` t
       does without. Java 22 and earlier don't know it and won't start with it, so leave it out there.
 - An app built as a fat JAR starts with `java -jar`, which doesn't read `JAVA_OPTS`: give the options in
   `JDK_JAVA_OPTIONS`, which the `java` launcher reads, or on its command line.
-- Any JDK 17 or later runs the agent; the stock images run 25.
+- Any JDK 17 or later runs the agent; the stock images run 25. Before 17.0.13, 21.0.5, and 23.0.1, the JDK's HTTP
+  client puts no limit on a scraped target's response headers, and the agent warns of it at startup.
 
 The [Ktor Demo](ktor-demo.md)'s coffee shop is built the same way.
 

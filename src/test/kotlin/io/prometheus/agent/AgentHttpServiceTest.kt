@@ -9,6 +9,7 @@ import io.prometheus.common.CountingAgentMetrics
 import ch.qos.logback.classic.Level
 import io.kotest.assertions.fail
 import io.kotest.assertions.throwables.shouldNotThrowAny
+import io.kotest.assertions.withClue
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -2446,6 +2447,58 @@ class AgentHttpServiceTest : StringSpec() {
       } finally {
         target.stop(0)
       }
+    }
+
+    // JDK-8328286 gave the JDK's HTTP client its header limit in October 2024's updates of 17, 21, and 23, and every
+    // release since; 18, 19, 20, and 22 never had it.
+    "hasHeaderLimit should be true from Java 17.0.13, 21.0.5, and 23.0.1, and false before them" {
+      mapOf(
+        "17.0.12" to false,
+        "17.0.13" to true,
+        "17.0.16" to true,
+        "18.0.2" to false,
+        "20.0.2" to false,
+        "21.0.4" to false,
+        "21.0.5" to true,
+        "22.0.2" to false,
+        "23" to false,
+        "23.0.1" to true,
+        "24" to true,
+        "25.0.1" to true,
+      ).forEach { (version, limited) ->
+        withClue(version) { AgentHttpService.hasHeaderLimit(Runtime.Version.parse(version)) shouldBe limited }
+      }
+    }
+
+    "warnOfHeaderLimit should warn on a Java version without the limit, naming it" {
+      val warnings =
+        captureLogs<AgentHttpService> {
+          AgentHttpService.warnOfHeaderLimit(version = Runtime.Version.parse("21.0.4"), maxHeaderSize = null)
+        }.filter { it.level == Level.WARN }
+
+      warnings.map { it.formattedMessage }.single() shouldContain "Java 21.0.4's HTTP client puts no limit"
+    }
+
+    // The JDK reads the property with Integer.decode, and takes a value it can't parse for the default.
+    "warnOfHeaderLimit should warn when jdk.http.maxHeaderSize turns the limit off, and not otherwise" {
+      val current = Runtime.Version.parse("25.0.1")
+
+      fun warningsFor(maxHeaderSize: String?) =
+        captureLogs<AgentHttpService> {
+          AgentHttpService.warnOfHeaderLimit(version = current, maxHeaderSize = maxHeaderSize)
+        }.filter { it.level == Level.WARN }.map { it.formattedMessage }
+
+      warningsFor("0").single() shouldContain "jdk.http.maxHeaderSize is 0"
+      warningsFor("-1").single() shouldContain "jdk.http.maxHeaderSize is -1"
+      listOf(null, "1024", "0x400", "lots").forEach { value -> withClue(value) { warningsFor(value).shouldBeEmpty() } }
+    }
+
+    "AgentHttpService should not warn of the header limit on a JVM that has it" {
+      val warnings =
+        captureLogs<AgentHttpService> { AgentHttpService(createMockAgentWithPaths()).close() }
+          .filter { it.level == Level.WARN && it.formattedMessage.contains("headers") }
+
+      warnings.shouldBeEmpty()
     }
 
     "TrustAllX509TrustManager should trust every chain, whichever check the TLS stack calls" {

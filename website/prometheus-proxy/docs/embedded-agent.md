@@ -67,7 +67,9 @@ proxy is, or `fromEnvironment()` reads it from `PROMETHEUS_PROXY`, as the exampl
     --8<-- "EmbeddedAgentExamples.txt:maven-dependency"
     ```
 
-The agent runs on Java 17 or later, and an app written in Kotlin compiles with Kotlin 2.4 or later.
+The agent runs on Java 17 or later, and an app written in Kotlin compiles with Kotlin 2.4 or later. Run Java 17.0.13,
+21.0.5, 23.0.1, or a later update or release: before them, the JDK's HTTP client, which the agent scrapes with, puts no
+limit on a response's headers, and the agent warns of it at startup.
 
 ## Configuring in Code
 

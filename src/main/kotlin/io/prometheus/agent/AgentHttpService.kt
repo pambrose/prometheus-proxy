@@ -137,6 +137,10 @@ internal class AgentHttpService(
       }
     }?.let { trustManager -> SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustManager), null) } }
 
+  init {
+    warnOfHeaderLimit(version = Runtime.version(), maxHeaderSize = System.getProperty(MAX_HEADER_SIZE_PROPERTY))
+  }
+
   // Where a MetricsSource is called, apart from the scrape that asks, so a call that won't return holds only its own
   // thread (see callSource); cancelled by close().
   private val sourceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -559,7 +563,8 @@ internal class AgentHttpService(
   }
 
   // The client for the targets of one ClientKey: the JDK's HttpClient, through Ktor's Java engine, which refuses a
-  // response whose headers pass jdk.http.maxHeaderSize (384 KiB unless set), on JDK 17.0.11, 21.0.3, 23, and later.
+  // response whose headers pass jdk.http.maxHeaderSize (384 KiB unless set), on JDK 17.0.13, 21.0.5, 23.0.1, and later
+  // (warnOfHeaderLimit).
   // CIO, which the agent used before, limits each header's length but not their number, so a target, or one a proxy
   // points the agent at, could fill the agent's heap with headers (December 4 audit, #6). Ktor doesn't close the JDK
   // client when this one closes: its selector thread and idle connections last until it's collected.
@@ -662,6 +667,45 @@ internal class AgentHttpService(
 
   companion object {
     private val logger = logger {}
+
+    private const val MAX_HEADER_SIZE_PROPERTY = "jdk.http.maxHeaderSize"
+
+    // Warns, as an agent starts, when the JDK's HTTP client, which it scrapes with, puts no limit on a response's
+    // headers, so a target could fill the agent's heap with them: before Java 17.0.13, 21.0.5, and 23.0.1, which
+    // first read jdk.http.maxHeaderSize (JDK-8328286), or with it set to 0 or less, which turns the limit off. The
+    // agent never sets the property, which is the whole JVM's, an embedding app's own clients' too.
+    internal fun warnOfHeaderLimit(
+      version: Runtime.Version,
+      maxHeaderSize: String?,
+    ) {
+      // As the JDK reads it, which takes a value it can't parse for the default.
+      val size = maxHeaderSize?.let { runCatching { Integer.decode(it) }.getOrNull() }
+      when {
+        !hasHeaderLimit(version) -> {
+          logger.warn {
+            "Java $version's HTTP client puts no limit on a scrape response's headers, so a target could fill the " +
+              "agent's heap with them; Java 17.0.13, 21.0.5, 23.0.1, and later limit them ($MAX_HEADER_SIZE_PROPERTY)"
+          }
+        }
+
+        size != null && size <= 0 -> {
+          logger.warn {
+            "$MAX_HEADER_SIZE_PROPERTY is $size, which turns off the HTTP client's limit on a scrape response's " +
+              "headers, so a target could fill the agent's heap with them"
+          }
+        }
+      }
+    }
+
+    // Whether Java [version]'s HTTP client limits a response's headers: every release from 24, and the updates of 17,
+    // 21, and 23 that JDK-8328286 came to, in October 2024. Java 18, 19, 20, and 22 never had it.
+    internal fun hasHeaderLimit(version: Runtime.Version): Boolean =
+      when (version.feature()) {
+        17 -> version.update() >= 13
+        21 -> version.update() >= 5
+        23 -> version.update() >= 1
+        else -> version.feature() >= 24
+      }
 
     // On a request for Prometheus's scrape, not a dashboard's: agent_scrape_retries_total counts its retries.
     private val PROMETHEUS_SCRAPE = AttributeKey<Unit>("PrometheusScrape")

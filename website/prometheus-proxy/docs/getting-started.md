@@ -46,7 +46,8 @@ Choose how to run the proxy and the agent. Each step has a tab for each way, and
 
 === "JAR"
 
-    Needs Java 17 or newer. Download the proxy's and the agent's JARs from the
+    Needs Java 17 or newer; the agent limits a target's response headers only on 17.0.13, 21.0.5, 23.0.1, or later.
+    Download the proxy's and the agent's JARs from the
     [4.9.0 release](https://github.com/pambrose/prometheus-proxy/releases/tag/4.9.0):
 
     ```bash
