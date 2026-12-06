@@ -92,6 +92,6 @@ internal class PathBudget(
         bytes = bytes,
         identityFreed = freed.filter { it.first == identity }.sumOf { it.second },
         totalFreed = freed.sumOf { it.second },
-      )?.let { full -> "Path /$path, about ${PathBytes.shown(bytes)} of memory, refused: $full" }
+      )?.let { full -> "Path /$path, about ${IdentityBytes.shown(bytes)} of memory, refused: $full" }
   }
 }

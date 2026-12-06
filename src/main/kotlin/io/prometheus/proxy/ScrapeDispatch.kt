@@ -23,6 +23,7 @@ import io.prometheus.common.ScrapeTracing.Companion.endedAs
 import io.prometheus.common.ScrapeTracing.Companion.traced
 import io.prometheus.proxy.ProxyUtils.toDecodedContent
 import io.prometheus.proxy.ProxyUtils.unzip
+import io.prometheus.proxy.ScrapeRequestManager.Admission
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.ClosedSendChannelException
@@ -55,6 +56,7 @@ internal object ScrapeDispatch {
   // target exceeded agent.scrapeTimeoutSecs -- see upstreamErrorLabel.
   internal const val PROXY_TIMEOUT_LABEL = "timed_out"
   internal const val IN_FLIGHT_LIMIT_LABEL = "proxy_in_flight_limit"
+  internal const val IDENTITY_IN_FLIGHT_LIMIT_LABEL = "proxy_identity_in_flight_limit"
   internal const val BACKLOG_FULL_LABEL = "agent_backlog_full"
 
   // The content types a scrape response is served with; see parseContentType. Matched without parameters.
@@ -86,7 +88,7 @@ internal object ScrapeDispatch {
   // The most characters /debug keeps, or a log line shows, of an agent's per-scrape failure reason, URL, or content
   // type: what the proxy keeps of each as a result arrives, sent whole or in chunks (November #12). The scrape route's
   // /debug line uses it too.
-  internal const val MAX_SHOWN_RESULT_CHARS = ProxyServiceImpl.MAX_RESULT_FIELD_LENGTH
+  internal const val MAX_SHOWN_RESULT_CHARS = ResultFields.MAX_RESULT_FIELD_LENGTH
 
   // The most scrape requests one agent's queue holds. One chunked stream's transfers under way are capped at the same
   // number (ProxyServiceImpl's readHeader).
@@ -263,8 +265,9 @@ internal object ScrapeDispatch {
 
   // Registers the request, sends it to the agent, and awaits completion, cleaning up the request map, and any chunked
   // transfer still open for the request, in a finally. Returns a terminal ScrapeRequestResponse when the in-flight
-  // limit or the agent's backlog is full, the agent disconnected before the request was queued, or the request timed
-  // out, or null when the request completed and the caller should read scrapeRequest.scrapeResults.
+  // limit, its identity's share of it, or the agent's backlog is full, the agent disconnected before the request was
+  // queued, or the request timed out, or null when the request completed and the caller should read
+  // scrapeRequest.scrapeResults.
   private suspend fun dispatchScrapeRequest(
     agentContext: AgentContext,
     proxy: Proxy,
@@ -273,8 +276,14 @@ internal object ScrapeDispatch {
   ): ScrapeRequestResponse? {
     // Checked before the try: a refused request was never tracked, so the finally must not try to remove it.
     val maxInFlight = proxy.proxyConfigVals.internal.maxInFlightScrapeRequests
-    if (!proxy.scrapeRequestManager.tryAddToScrapeRequestMap(scrapeRequest, maxInFlight))
-      return unavailable(scrapeRequest, IN_FLIGHT_LIMIT_LABEL)
+    val refused =
+      when (proxy.scrapeRequestManager.admit(scrapeRequest, maxInFlight)) {
+        Admission.ADMITTED -> null
+        Admission.IN_FLIGHT_LIMIT -> IN_FLIGHT_LIMIT_LABEL
+        Admission.IDENTITY_LIMIT -> IDENTITY_IN_FLIGHT_LIMIT_LABEL
+      }
+    if (refused != null)
+      return unavailable(scrapeRequest, refused)
     return try {
       queueAndAwait(agentContext, proxy, scrapeRequest, timeoutTime)
     } finally {

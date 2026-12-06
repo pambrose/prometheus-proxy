@@ -1636,14 +1636,15 @@ class AgentPathManagerTest : StringSpec() {
       events[2].throwableProxy.shouldNotBeNull()
     }
 
-    // Only a rejection by a live agent holding the path clears while the agent stays connected. No other cause
-    // does, including none (a proxy predating the field) and one this agent doesn't recognize.
+    // Only a rejection by a live agent holding the path, or filling it, clears while the agent stays connected. No
+    // other cause does, including none (a proxy predating the field) and one this agent doesn't recognize.
     "registerPaths should keep a rejected static path for retrying only for a cause that can clear" {
       val clearing: Set<PathRejectionCause> =
         [
           PathRejectionCause.HELD_BY_ANOTHER_IDENTITY,
           PathRejectionCause.CONSOLIDATION_MISMATCH,
           PathRejectionCause.HELD_BY_ANOTHER_AGENT,
+          PathRejectionCause.PATH_FULL,
         ]
       for (cause in PathRejectionCause.entries) {
         val (manager, _) = managerRejectingMetrics2(cause)

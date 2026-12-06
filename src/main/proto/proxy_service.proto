@@ -108,6 +108,8 @@ enum PathRejectionCause {
   PATH_LIMIT_REACHED = 7;
   // The registration was a reclaim, and a live agent of another launch serves the path. Clears once that agent leaves.
   HELD_BY_ANOTHER_AGENT = 8;
+  // The path is consolidated and proxy.internal.maxAgentsPerPath live agents already serve it. Clears once one leaves.
+  PATH_FULL = 9;
 }
 
 message UnregisterPathRequest {

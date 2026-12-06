@@ -7,6 +7,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
@@ -307,6 +308,45 @@ class ScrapeRequestWrapperTest : StringSpec() {
         ProxyFailure.AGENT_DISCONNECTED,
       ).shouldBeFalse()
       stopped.proxyFailure shouldBe ProxyFailure.PROXY_STOPPED
+    }
+
+    // ==================== In-flight result charge (December 4 audit, #11) ====================
+
+    "chargeChunk should add to the budget until the result is given back, once, after which it charges nothing" {
+      val budget = ResultBytes(maxTotal = 100, maxPerIdentity = 100)
+      val wrapper = createWrapper()
+
+      wrapper.chargeChunk(30, budget).shouldBeNull()
+      wrapper.chargeChunk(30, budget).shouldBeNull()
+      budget.held shouldBe 60
+
+      wrapper.releaseResult(budget)
+      wrapper.releaseResult(budget)
+      budget.held shouldBe 0
+
+      wrapper.chargeChunk(30, budget).shouldBeNull()
+      budget.held shouldBe 0
+    }
+
+    "chargeResult should charge a whole result only for what its chunks didn't cover" {
+      val budget = ResultBytes(maxTotal = 100, maxPerIdentity = 100)
+      val wrapper = createWrapper()
+      wrapper.chargeChunk(30, budget).shouldBeNull()
+
+      wrapper.chargeResult(30, budget).shouldBeNull()
+      budget.held shouldBe 30
+      wrapper.chargeResult(50, budget).shouldBeNull()
+      budget.held shouldBe 50
+    }
+
+    "chargeChunk should return the refusal, charging nothing, for bytes past the budget" {
+      val budget = ResultBytes(maxTotal = 50, maxPerIdentity = 50)
+      val wrapper = createWrapper()
+
+      wrapper.chargeChunk(51, budget).shouldNotBeNull() shouldContain "maxInFlightResultMBytes"
+
+      wrapper.releaseResult(budget)
+      budget.held shouldBe 0
     }
   }
 }

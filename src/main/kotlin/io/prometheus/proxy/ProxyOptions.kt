@@ -501,6 +501,7 @@ class ProxyOptions internal constructor(
       [
         "maxPathsPerAgent" to maxPathsPerAgent,
         "maxPathsPerIdentity" to maxPathsPerIdentity,
+        "maxAgentsPerPath" to maxAgentsPerPath,
         "maxPathLength" to maxPathLength,
         "maxLabelsSizeBytes" to maxLabelsSizeBytes,
         "maxLabelsPerPath" to maxLabelsPerPath,
@@ -512,11 +513,15 @@ class ProxyOptions internal constructor(
         require(value >= 0) { "internal.$name must be >= 0 (0 = unlimited): $value" }
         logger.info { "internal.$name: ${if (value == 0) "unlimited" else value}" }
       }
-      // The path budgets: 0 derives each from the heap, which the path manager logs as it builds them.
+      // The path and in-flight result budgets: 0 derives each from the heap, and the in-flight share of one identity
+      // from maxInFlightScrapeRequests, which the path and scrape request managers log as they build them.
       [
         "maxPathMBytes" to maxPathMBytes,
         "maxPathMBytesPerIdentity" to maxPathMBytesPerIdentity,
-      ].forEach { (name, value) -> require(value >= 0) { "internal.$name must be >= 0 (0 = from the heap): $value" } }
+        "maxInFlightResultMBytes" to maxInFlightResultMBytes,
+        "maxInFlightResultMBytesPerIdentity" to maxInFlightResultMBytesPerIdentity,
+        "maxInFlightScrapeRequestsPerIdentity" to maxInFlightScrapeRequestsPerIdentity,
+      ].forEach { (name, value) -> require(value >= 0) { "internal.$name must be >= 0 (0 = derived): $value" } }
       require(streamKeepAliveSecs >= 0) { "internal.streamKeepAliveSecs must be >= 0 (0 = off): $streamKeepAliveSecs" }
       logger.info {
         "internal.streamKeepAliveSecs: ${if (streamKeepAliveSecs == 0) "off" else "${streamKeepAliveSecs}s"}"

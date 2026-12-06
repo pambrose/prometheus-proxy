@@ -155,6 +155,8 @@ class ProxyServiceImplTest : StringSpec() {
         every { it.containsScrapeRequest(any()) } returns true
         // Every scrapeId is tracked, for an agent with no bound identity, which a call with no connection agentId owns.
         every { it.getScrapeRequest(any()) } returns trackedScrape()
+        // A relaxed Boolean is false, which would read as every chunk past the in-flight result budget.
+        every { it.chargeChunk(any(), any()) } returns true
       }
 
     val configVals = testConfigVals(
@@ -3089,6 +3091,34 @@ class ProxyServiceImplTest : StringSpec() {
       contextManager.chunkedContextMapView.shouldBeEmpty()
     }
 
+    // A chunk past the in-flight result budget fails its scrape and ends its transfer, whose later chunks and summary
+    // find none (December 4 audit, #11).
+    "writeChunkedResponsesToProxy should end a transfer whose chunk doesn't fit the in-flight result budget" {
+      val contextManager = AgentContextManager(isTestMode = true)
+      val scrapeRequestManager = ScrapeRequestManager(resultBytes = ResultBytes(maxTotal = 20, maxPerIdentity = 20))
+      val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager, agentContextManager = contextManager)
+      val wrapper = victimScrape(AgentContext("agent-host"))
+      scrapeRequestManager.tryAddToScrapeRequestMap(wrapper, maxInFlight = 10) shouldBe true
+      val scrapeId = wrapper.scrapeId
+      val data = "sixteen bytes!!!".toByteArray()
+
+      ProxyServiceImpl(proxy).writeChunkedResponsesToProxy(
+        flowOf(
+          chunkedHeaderFrom(wrapper.agentContext.agentId, scrapeId),
+          chunkFor(scrapeId, data, count = 1),
+          chunkFor(scrapeId, data, count = 2),
+          summaryFor(scrapeId, data),
+        ),
+      )
+
+      wrapper.proxyFailure shouldBe ProxyFailure.RESULT_BYTES_LIMIT
+      wrapper.scrapeResults.shouldNotBeNull().srFailureReason shouldContain "maxInFlightResultMBytes"
+      contextManager.chunkedContextMapView.shouldBeEmpty()
+      scrapeRequestManager.resultBytes.held shouldBe data.size
+      scrapeRequestManager.removeFromScrapeRequestMap(scrapeId)
+      scrapeRequestManager.resultBytes.held shouldBe 0
+    }
+
     "writeChunkedResponsesToProxy should not apply a chunk to a transfer for another agent's scrape" {
       val proxy = createMockProxy()
       val contextManager = proxy.agentContextManager
@@ -3497,7 +3527,7 @@ class ProxyServiceImplTest : StringSpec() {
           scrapeRequestManager = scrapeRequestManager,
           agentContextManager = AgentContextManager(isTestMode = true),
         )
-      val limit = ProxyServiceImpl.MAX_RESULT_FIELD_LENGTH
+      val limit = ResultFields.MAX_RESULT_FIELD_LENGTH
       val long = "x".repeat(1_000_000)
       val data = "metric 1".toByteArray()
       val crc = CRC32().apply { update(data) }
@@ -3539,7 +3569,7 @@ class ProxyServiceImplTest : StringSpec() {
       val scrape = ScrapeRequestWrapper(owner, "metrics", "", "", null, false)
       val scrapeRequestManager = ScrapeRequestManager().apply { tryAddToScrapeRequestMap(scrape, Int.MAX_VALUE) }
       val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager)
-      val limit = ProxyServiceImpl.MAX_RESULT_FIELD_LENGTH
+      val limit = ResultFields.MAX_RESULT_FIELD_LENGTH
       val long = "x".repeat(1_000_000)
       val response = scrapeResponse {
         agentId = "agent-$long"
