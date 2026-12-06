@@ -272,7 +272,7 @@ class RelayPagesTest : StringSpec() {
       first.text shouldContain """${DashboardPage.TITLE_ATTR}="agent-1""""
       val version = relayed.registry.page(LAUNCH).shouldNotBeNull().version
 
-      relayed.registry.register("2", "L2", "agent-1", "").shouldBeTrue()
+      relayed.registry.register("2", "L2", "agent-1", "").shouldBeNull()
       relayed.registry.page(LAUNCH).shouldNotBeNull().version shouldBe version
       val renamed = pages.frame(view, first.sent, BASE)
       renamed.text shouldContain """${DashboardPage.TITLE_ATTR}="agent-1 (L1)""""

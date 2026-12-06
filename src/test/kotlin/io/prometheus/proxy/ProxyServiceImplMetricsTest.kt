@@ -2,6 +2,7 @@
 
 package io.prometheus.proxy
 
+import io.grpc.Status
 import io.grpc.StatusException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
@@ -15,8 +16,11 @@ import io.prometheus.common.CountingProxyMetrics
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.common.testConfigVals
 import io.prometheus.grpc.agentInfo
+import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.heartBeatRequest
 import io.prometheus.grpc.registerPathRequest
+import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.relayLimits
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -174,6 +178,32 @@ class ProxyServiceImplMetricsTest : StringSpec() {
 
       fixture.counts.bindingMismatches.labelValues("writeResponsesToProxy").get() shouldBe 1.0
       fixture.counts.lateResults.get() shouldBe 0.0
+    }
+
+    // Refused at once, it was logged nowhere and counted nowhere (December 4 audit, #23).
+    "a dashboard update stream naming a second agent should count a binding mismatch" {
+      val fixture = Fixture(transportFilterDisabled = true)
+      val registry = AgentRelayRegistry(relayLimits(0), 0)
+      every { fixture.proxy.relayRegistry } returns registry
+      every { fixture.proxy.options.dashboardAgentScreens } returns true
+      val agent = fixture.connectedAgent()
+      registry.register(agent.agentId, "launch-1", "relay-agent", "")
+      val updates =
+        flowOf(
+          dashboardUpdate {
+            agentId = agent.agentId
+            keepalive = true
+          },
+          dashboardUpdate {
+            agentId = "other-agent"
+            keepalive = true
+          },
+        )
+
+      val refused = shouldThrow<StatusException> { fixture.service.writeDashboardUpdatesToProxy(updates) }
+
+      refused.status.code shouldBe Status.Code.PERMISSION_DENIED
+      fixture.counts.bindingMismatches.labelValues("writeDashboardUpdatesToProxy").get() shouldBe 1.0
     }
 
     // ==================== late results and abandoned transfers ====================

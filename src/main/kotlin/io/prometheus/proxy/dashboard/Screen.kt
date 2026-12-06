@@ -30,6 +30,12 @@ internal data class Screen(
    * names it by, since its [id] holds the launch ID, new each time the agent starts; empty for a listed screen.
    */
   val alias: String = "",
+  /**
+   * For an agent's screen, the auth identity its agent registered as, as the dashboard names one ([identityLabel]),
+   * which its tooltip and frame title give, and which a new launch of its agent must have to take it over; empty for a
+   * listed screen, and with agent auth off.
+   */
+  val identity: String = "",
 ) {
   /**
    * Where the screen opens: its [url] and its [start] with one slash between, which the page loads first and its Open

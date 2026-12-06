@@ -73,6 +73,18 @@ internal object RelayLimits {
    * estimates the memory they take: the heap they hold stays under 1.6 times the estimate.
    */
   const val MAX_COPY_BYTES: Long = 64L * 1024 * 1024
+
+  /**
+   * The messages an update stream sends at once before [RelayPacer] paces it: more than the batches of an honest
+   * agent's full state at the defaults, 20,000 paths of 20 scrapes, each batch at most `RelayCodec.MAX_MESSAGE_BYTES`.
+   */
+  const val UPDATE_BURST = 200
+
+  /**
+   * The messages a second an update stream sends past its burst: an honest agent sends a change a few times a second,
+   * spaced at least 250 ms apart, with its rows in as few batches as fit.
+   */
+  const val UPDATES_PER_SECOND = 50
 }
 
 /**

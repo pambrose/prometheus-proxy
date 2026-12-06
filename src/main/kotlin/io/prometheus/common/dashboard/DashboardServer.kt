@@ -56,6 +56,7 @@ import io.prometheus.common.dashboard.StaticAsset.Companion.respondAsset
 import io.prometheus.proxy.ProxyHttpConfig.configureKtorServer
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -79,6 +80,7 @@ import kotlin.concurrent.atomics.minusAssign
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.onEach
@@ -320,7 +322,9 @@ internal class DashboardServer<V : Any, S : Any>(
     // The login session the page's socket was opened with, which the push loop ends it with; null without a login, or
     // for a script's socket, which logs in with Basic Auth on every request rather than keeping a session.
     val login: String?,
-    val send: suspend (String) -> Unit,
+    // Queues a frame for the browser, never waiting on it; false when the frames it hasn't taken leave no room
+    // (SessionOutbox.offer).
+    val offer: (String) -> Boolean,
     // Closes the socket, with a close frame when given a reason, and drops its connection when not, or when the
     // browser doesn't take the frame in time (see closer). Can wait that long, so called only through end().
     val close: suspend (CloseReason?) -> Unit,
@@ -696,15 +700,15 @@ internal class DashboardServer<V : Any, S : Any>(
       settings.login?.also { install(authCheck(it)) }
       install(WebSockets) {
         // Ktor's defaults send no pings and buffer outgoing frames without limit, so a client that stops reading
-        // would pile up a frame per push until the process ran out of memory. Pings find a dead peer, and a full
-        // buffer closes the session's channel instead of growing -- so a send never waits on a slow client, and the
-        // next push to it fails, which drops it (see push). Ktor's pinger doesn't: once the buffer has overflowed, it
-        // stops without closing the session.
+        // would pile up a frame per push until the process ran out of memory. Pings find a dead peer. A session's
+        // frames wait in its own SessionOutbox, bounded by their size, whose writer sends them through a buffer of
+        // one, waiting on the browser, so the frames Ktor holds are a few, and a push never waits: one that finds the
+        // outbox full drops the session (see push). A ping waiting on a full buffer past its timeout closes it too.
         pingPeriodMillis = PING_PERIOD_MILLIS
         timeoutMillis = PING_TIMEOUT_MILLIS
         // A browser message is a few dozen bytes; the default accepts, and buffers whole, a frame of any size.
         maxFrameSize = MAX_INCOMING_FRAME_BYTES
-        channels { outgoing = bounded(OUTGOING_FRAME_BUFFER, ChannelOverflow.CLOSE) }
+        channels { outgoing = bounded(1, ChannelOverflow.SUSPEND) }
       }
       install(CachingHeaders) {
         // The served asset URLs carry a version of their content (ASSET_DIR and ICON_DIR, their WebJars' versions;
@@ -822,10 +826,11 @@ internal class DashboardServer<V : Any, S : Any>(
             close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Too many dashboard sessions"))
             return@webSocket
           }
+          val outbox = SessionOutbox()
           val session =
             Session(
               login = if (loginEnabled) call.request.cookies[sessionCookie] else null,
-              send = { text -> outgoing.send(Frame.Text(text)) },
+              offer = outbox::offer,
               // This handler's own coroutine is the connection's: Ktor runs it in a child of the socket's job.
               close = closer(this, currentCoroutineContext().job),
               initialView = initialView,
@@ -833,11 +838,16 @@ internal class DashboardServer<V : Any, S : Any>(
           sessions.add(session)
           viewChanges.trySend(Unit)
           try {
-            // A frame at once, rather than making the browser wait for the first change or tick. The regions that
-            // depend on what the page shows follow its first message (see readViews).
-            push(session, snapshots.recent())
-            readViews(session)
+            coroutineScope {
+              val writer = launch { write(session, outbox) }
+              // A frame at once, rather than making the browser wait for the first change or tick. The regions that
+              // depend on what the page shows follow its first message (see readViews).
+              push(session, snapshots.recent())
+              readViews(session)
+              writer.cancel()
+            }
           } finally {
+            outbox.close()
             sessions.remove(session)
             sessionCount -= 1
             viewChanges.trySend(Unit)
@@ -845,6 +855,21 @@ internal class DashboardServer<V : Any, S : Any>(
         }
       }
     }
+  }
+
+  // Writes [session]'s frames to its socket as its browser takes them. A write fails when the browser has gone, and the
+  // session is ended then. Only this coroutine's own cancellation, as the socket ends, is passed on: a gone browser's
+  // cancelled channel fails a send with a CancellationException too.
+  private suspend fun DefaultWebSocketServerSession.write(
+    session: Session<V>,
+    outbox: SessionOutbox,
+  ) {
+    runCatching { outbox.drain { text -> outgoing.send(Frame.Text(text)) } }
+      .onFailure {
+        currentCoroutineContext().ensureActive()
+        logger.debug { "Dashboard frame not written, so its session is ended: ${it.simpleClassName}" }
+        end(session, reason = null)
+      }
   }
 
   // A socket route's own parameters, such as the proxy's agent pages' launch, never its query's, which Ktor's
@@ -1015,19 +1040,15 @@ internal class DashboardServer<V : Any, S : Any>(
       // Nothing new for the page, as the site says with an empty frame: nothing is sent, and what the last frame kept
       // stays for the next to compare with.
       if (frame.text.isEmpty()) return
-      // A send fails when the browser has gone, or has stopped reading and filled its buffer, which closes the
-      // session's channel. Either way the session is ended now, rather than left to Ktor's pinger, which doesn't close
-      // one whose buffer overflowed: left open, it held a slot of maxSessions and was rendered for on every push. Only
-      // this coroutine's own cancellation, as the server stops, is passed on: a gone browser's cancelled channel fails
-      // a send with a CancellationException too, and passing that on would end the loop that pushes to every other
-      // session.
-      runCatching { session.send(frame.text) }
-        .onSuccess { session.sent = frame.sent }
-        .onFailure {
-          currentCoroutineContext().ensureActive()
-          logger.debug { "Dashboard push not sent, so its session is ended: ${it.simpleClassName}" }
-          end(session, reason = null)
-        }
+      // Queued, never waiting on the browser. A browser that has stopped reading, its frames filling its outbox, is
+      // ended now, rather than left open, holding a slot of maxSessions and rendered for on every push. A frame
+      // refused for a closed outbox is a session ending already.
+      if (session.offer(frame.text)) {
+        session.sent = frame.sent
+      } else {
+        logger.debug { "Dashboard push not queued, its browser not taking its frames, so its session is ended" }
+        end(session, reason = null)
+      }
     }
   }
 
@@ -1075,8 +1096,8 @@ internal class DashboardServer<V : Any, S : Any>(
     }.toMap()
 
   companion object {
-    // How often a burst of changes wakes the push loop at most, after the first change, which wakes it at once.
-    private val CHANGE_PUSH_INTERVAL = 250.milliseconds
+    /** How often a burst of changes pushes at most, after the first change, which pushes at once. */
+    internal val CHANGE_PUSH_INTERVAL = 250.milliseconds
 
     // How often a burst of a page's messages pushes to it at most, after the first, which pushes at once: well under
     // what a viewer notices, since a message is a click or a filter's change.
@@ -1091,6 +1112,37 @@ internal class DashboardServer<V : Any, S : Any>(
       conflate().transform {
         emit(it)
         delay(interval)
+      }
+
+    /**
+     * [this]'s values gathered into sets spaced at least [interval] apart: the first value's at once, then, after each
+     * interval, every distinct value that came during it, once each. Never blocks the emitter, as [spaced] doesn't, and
+     * drops none, so a site's targeted change can say which pages to push to, however many changed in a burst. It
+     * collects [this] from the moment it's collected, so it misses nothing a hot flow emits after.
+     */
+    internal fun <T> Flow<T>.batched(interval: Duration): Flow<Set<T>> =
+      flow {
+        coroutineScope {
+          val gathered = LinkedHashSet<T>()
+          val ready = Channel<Unit>(Channel.CONFLATED)
+          launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+              this@batched.collect { value ->
+                synchronized(gathered) { gathered += value }
+                ready.trySend(Unit)
+              }
+            } finally {
+              ready.close()
+            }
+          }
+          while (ready.receiveCatching().isSuccess) {
+            val batch = synchronized(gathered) { gathered.toSet().also { gathered.clear() } }
+            if (batch.isNotEmpty()) {
+              emit(batch)
+              delay(interval)
+            }
+          }
+        }
       }
 
     private val logger = logger {}
@@ -1143,9 +1195,6 @@ internal class DashboardServer<V : Any, S : Any>(
     private const val PING_PERIOD_MILLIS = 15_000L
     private const val PING_TIMEOUT_MILLIS = 15_000L
     private const val MAX_INCOMING_FRAME_BYTES = 64L * 1024
-
-    // Frames a session may have waiting before it is closed. A reading browser drains each push long before the next.
-    private const val OUTGOING_FRAME_BUFFER = 32
 
     // How long a session's close frame may wait to be written, before its connection is dropped instead. A reading
     // browser takes it at once.

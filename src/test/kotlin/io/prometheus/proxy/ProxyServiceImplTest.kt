@@ -59,6 +59,8 @@ import io.prometheus.grpc.relayPaths
 import io.prometheus.grpc.relayStart
 import io.prometheus.grpc.scrapeNowReply
 import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.RelayPacer
+import io.prometheus.proxy.relay.RelayStreams
 import io.prometheus.proxy.relay.RelayUpdateLimit
 import io.prometheus.proxy.relay.relayLimits
 import kotlin.time.Clock
@@ -1167,6 +1169,27 @@ class ProxyServiceImplTest : StringSpec() {
       registry.page("launch-1").shouldNotBeNull().stateAt.shouldNotBeNull()
       // The stream's end took the relay down.
       registry.page("launch-1")!!.relayUp.shouldBeFalse()
+    }
+
+    // Paced, a stream past its burst waits for its rate, holding its next message unread, so gRPC slows the agent
+    // (December 4 audit, #2); its keepalives count, each a parse.
+    "a dashboard update stream should be paced, keepalives and all" {
+      val (proxy, context, _) = proxyWithRelay()
+      ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
+      val clock = TestTimeSource()
+      val waits = mutableListOf<Duration>()
+      val pacer =
+        RelayPacer(perSecond = 10, burst = 2, timeSource = clock) {
+          waits += it
+          clock += it
+        }
+      val streams = RelayStreams(proxy, 30.seconds, { _, _ -> context }, { "" })
+
+      withConnectionAgent(context.agentId) {
+        streams.writeUpdates(List(4) { dashboardUpdate { keepalive = true } }.asFlow(), pacer)
+      }
+
+      waits shouldBe [100.milliseconds, 100.milliseconds]
     }
 
     "writeDashboardUpdatesToProxy should bring the relay up when the stream opens, before any update" {

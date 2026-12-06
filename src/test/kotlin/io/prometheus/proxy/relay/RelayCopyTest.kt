@@ -17,6 +17,7 @@ import io.kotest.matchers.longs.shouldBeLessThanOrEqual
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.kotest.matchers.types.shouldNotBeSameInstanceAs
 import io.mockk.every
 import io.mockk.mockk
@@ -562,6 +563,32 @@ class RelayCopyTest : StringSpec() {
       val row = RelayCodec.path(relayView("a").copy(history = [relayScrape()]))
       copy.feed(fullStateUpdates(header, [row]))
       copy.snapshot.shouldNotBeNull().paths.single().history.single().at shouldBeGreaterThan Clock.System.now()
+    }
+
+    // An agent sending changes in a loop had the copy build a snapshot of all its paths at each one, and every page of
+    // it pushed (December 4 audit, #2): a change that changes nothing shows nothing new, and a snapshot is built once
+    // for each change shown, when it's read.
+    "a change that changes nothing should show nothing new, and a snapshot be built only when read" {
+      val differ = RelayDiffer("a1")
+      val copy = RelayCopy(relayCut(1_000), 10)
+      copy.feed(differ.full(relaySnapshot(views("a", "b"))))
+      val shown = copy.snapshot.shouldNotBeNull()
+      val revision = copy.revision
+      val same = relayPath { path = "a" }
+
+      copy.apply(dashboardUpdate { change = relayChange { } }).shouldBeTrue()
+      copy.apply(dashboardUpdate { change = relayChange { removedPaths += "nowhere" } }).shouldBeTrue()
+      copy.apply(dashboardUpdate { change = relayChange { paths += same } }).shouldBeTrue()
+      copy.apply(dashboardUpdate { change = relayChange { paths += same } }).shouldBeTrue()
+      copy.revision shouldBe revision + 1
+      val changed = copy.snapshot.shouldNotBeNull()
+      changed shouldNotBeSameInstanceAs shown
+      changed.paths.first().url shouldBe ""
+      copy.snapshot shouldBeSameInstanceAs changed
+
+      copy.apply(dashboardUpdate { change = relayChange { removedPaths += "b" } }).shouldBeTrue()
+      copy.revision shouldBe revision + 2
+      copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly ["a"]
     }
 
     "a change without a header should keep the last header, and still apply its paths" {

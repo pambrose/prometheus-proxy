@@ -165,12 +165,17 @@ proxy.dashboard {
   ([Agent Metrics](monitoring.md#agent-metrics)).
 - **A signal glyph** before the name, which says the tab is a relayed agent dashboard. It tells the tab from a listed
   screen, a direct agent dashboard listed by its URL included. Its tooltip and a screen reader say "through the proxy",
-  and each pane's picker lists such agents in a separate group.
+  and each pane's picker lists such agents in a separate group. With
+  [per-agent identities](security/index.md#per-agent-identities-and-path-authorization), the tooltip and the frame's
+  title also name the agent's identity, so two agents of one name can be told apart.
 - **The agent's views**, Paths, Connection, Activity, and Settings, in the same panes and layouts as any screen,
   and its Scrape now while both the agent's and the proxy's `scrapeNowEnabled` are on. Each agent's Scrape now runs
-  up to four scrapes at once, apart from every other agent's and the proxy's own.
+  up to four scrapes at once, apart from every other agent's and the proxy's own. The proxy logs each one at INFO, with
+  the viewer's address, and shows a refusal from the agent as a 502 with the agent's reason.
 - **The agent's state, not a second view of it.** The agent sends its state over the connection in batches when a
-  page opens, and its changes after that.
+  page opens, and its changes after that. The proxy pushes each agent's changes to its pages at most four times a
+  second, and reads at most 50 of its messages a second after the first 200, which slows an agent that sends more
+  rather than refusing it.
 
 The proxy serves each agent's page at `/dashboard/agent-dashboard/<launch>/`, under the dashboard's base path, behind
 the dashboard's login.
@@ -206,12 +211,16 @@ A link names an agent's tab by the agent's name, as it names a listed screen by 
   ([Agent Can't Connect to the Proxy](troubleshooting.md#agent-cant-connect-to-the-proxy)).
 - **A page already open keeps a gone agent's tab** for a while, shown down, with the last state it showed. A restarted
   agent is a new launch, which takes that tab over where it is, green again, its frame reloaded on the new launch's
-  page. A second agent of the same name that connects while the first is still connected gets a separate tab, the
-  two named with the start of their launch IDs while both are connected.
+  page, if it has the same identity. An agent of another identity that takes the name gets a tab of its own. A second
+  agent of the same name that connects while the first is still connected gets a separate tab, the two named with the
+  start of their launch IDs while both are connected.
 - **A gone agent's tab goes** once the proxy drops the agent's launch, 10 minutes after the agent left or after the
-  last page showing it closed, whichever is later, or as soon as a connected agent of the same name has a tab of its
-  own, so the page holds one tab per name. A tab that's on screen stays until you leave it: the tab shown alone,
-  either pane in **Split**, or a tile in or near the view in **All**. A listed screen never goes.
+  last page showing it closed, whichever is later, or as soon as a connected agent of the same name and identity has a
+  tab of its own, so the page holds one tab per name and identity. A tab that's on screen stays until you leave it: the
+  tab shown alone, either pane in **Split**, or a tile in or near the view in **All**. A listed screen never goes.
+- **A launch keeps its agent.** A launch is held by the identity that registered it, so an agent of another identity
+  can't show its dashboard in that launch's tab. With agent auth off, where no agent has an identity, a second
+  connection naming a launch whose agent is still connected gets no relay for it, and the proxy logs a warning.
 
 ### What the Proxy Keeps
 

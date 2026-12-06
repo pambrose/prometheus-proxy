@@ -31,6 +31,7 @@ import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayActivityEntry
 import io.prometheus.grpc.relayScrapeSummary
 import io.prometheus.grpc.scrapeNowReply
+import io.prometheus.proxy.relay.AgentRelayRegistry.Refusal
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -88,35 +89,54 @@ class AgentRelayRegistryTest : StringSpec() {
               }
           }
       }
-    r.apply("1", generation, reply).shouldBeTrue()
+    r.apply("1", generation, reply).shouldBeNull()
     return result.await().shouldBeInstanceOf<ScrapeNowResult.Done>().summary
   }
 
   init {
     "a registered agent should get a tab, and a removed one lose it" {
       val r = registry()
-      r.register("1", "L1", "a", "").shouldBeTrue()
+      r.register("1", "L1", "a", "").shouldBeNull()
       r.tabs() shouldBe [AgentRelayRegistry.Tab("L1", "a", relayUp = false, name = "a")]
       r.removed("1")
       r.tabs().shouldBeEmpty()
     }
 
     "a launch ID outside the pattern should be refused" {
-      registry().register("1", "bad id!", "a", "").shouldBeFalse()
-      registry().register("1", "", "a", "").shouldBeFalse()
-      registry().register("1", "x".repeat(65), "a", "").shouldBeFalse()
+      registry().register("1", "bad id!", "a", "") shouldBe Refusal.INVALID_LAUNCH
+      registry().register("1", "", "a", "") shouldBe Refusal.INVALID_LAUNCH
+      registry().register("1", "x".repeat(65), "a", "") shouldBe Refusal.INVALID_LAUNCH
     }
 
     "a launch held by an agent of another identity should be refused" {
       val r = registry().apply { register("1", "L1", "a", "team-a") }
-      r.register("2", "L1", "a", "team-b").shouldBeFalse()
-      r.register("3", "L1", "a", "").shouldBeFalse()
+      r.register("2", "L1", "a", "team-b") shouldBe Refusal.OTHER_IDENTITY
+      r.register("3", "L1", "a", "") shouldBe Refusal.OTHER_IDENTITY
+    }
+
+    // With agent auth off, anyone who reaches the agent port could otherwise take a connected agent's tab.
+    "with agent auth off, a launch should be refused to another agent while its agent is connected" {
+      val r = registry().apply { register("1", "L1", "a", "") }
+      r.register("2", "L1", "a", "") shouldBe Refusal.CONNECTED
+      r.openRequests("2").shouldBeNull()
+      r.openRequests("1").shouldNotBeNull()
+      // Its own agent registering again keeps it.
+      r.register("1", "L1", "a", "").shouldBeNull()
+      r.removed("1")
+      r.register("2", "L1", "a", "").shouldBeNull()
+      r.openRequests("2").shouldNotBeNull()
+    }
+
+    "a tab should carry the identity its agent registered as" {
+      val r = registry().apply { register("1", "L1", "a", "team-a") }
+      r.register("2", "L2", "b", "")
+      r.tabs().associate { it.launch to it.identity } shouldBe mapOf("L1" to "team-a", "L2" to "")
     }
 
     "a launch held by an agent of the same identity should move to the new agent" {
       val r = registry().apply { register("1", "L1", "a", "team-a") }
       val old = r.openRequests("1")!!
-      r.register("2", "L1", "a2", "team-a").shouldBeTrue()
+      r.register("2", "L1", "a2", "team-a").shouldBeNull()
       old.tryReceive().isClosed.shouldBeTrue()
       r.tabs().map { it.title } shouldBe ["a2"]
       r.openRequests("1").shouldBeNull()
@@ -138,7 +158,7 @@ class AgentRelayRegistryTest : StringSpec() {
       val r = registry()
       // As after a proxy restart, a page's socket reconnects before its agent does.
       r.viewers(mapOf("L1" to 1))
-      r.register("1", "L1", "a", "").shouldBeTrue()
+      r.register("1", "L1", "a", "").shouldBeNull()
       val requests = r.openRequests("1")!!
       requests.next().hasWatch().shouldBeTrue()
       r.feed("1", r.openUpdates("1"), fullState())
@@ -150,7 +170,7 @@ class AgentRelayRegistryTest : StringSpec() {
       val other = registry()
       other.viewers(mapOf("L2" to 1))
       other.viewers(emptyMap())
-      other.register("2", "L2", "b", "").shouldBeTrue()
+      other.register("2", "L2", "b", "").shouldBeNull()
       other.openRequests("2")!!.tryReceive().isFailure.shouldBeTrue()
     }
 
@@ -205,9 +225,9 @@ class AgentRelayRegistryTest : StringSpec() {
       val g1 = r.openUpdates("1")
       val g2 = r.openUpdates("1")
       g2 shouldBeGreaterThan g1
-      r.apply("1", g1, u).shouldBeFalse()
-      r.apply("1", g2, u).shouldBeTrue()
-      r.apply("nobody", r.openUpdates("nobody"), u).shouldBeFalse()
+      r.apply("1", g1, u) shouldBe Refusal.SUPERSEDED
+      r.apply("1", g2, u).shouldBeNull()
+      r.apply("nobody", r.openUpdates("nobody"), u) shouldBe Refusal.NOT_REGISTERED
     }
 
     "an update the copy refuses should end the stream" {
@@ -215,16 +235,16 @@ class AgentRelayRegistryTest : StringSpec() {
       r.viewers(mapOf("L1" to 1))
       val g = r.openUpdates("1")
       // Without a copy anything but a start is ignored; a change in the middle of a full state is refused.
-      r.apply("1", g, dashboardUpdate { end = com.google.protobuf.Empty.getDefaultInstance() }).shouldBeTrue()
-      r.apply("1", g, fullState().first()).shouldBeTrue()
-      r.apply("1", g, dashboardUpdate { change = io.prometheus.grpc.relayChange { } }).shouldBeFalse()
+      r.apply("1", g, dashboardUpdate { end = com.google.protobuf.Empty.getDefaultInstance() }).shouldBeNull()
+      r.apply("1", g, fullState().first()).shouldBeNull()
+      r.apply("1", g, dashboardUpdate { change = io.prometheus.grpc.relayChange { } }) shouldBe Refusal.INVALID_UPDATE
     }
 
     "a launch whose disconnected entry is still kept should be refused to another identity" {
       val r = registry().apply { register("1", "L1", "a", "team-a") }
       r.removed("1")
-      r.register("2", "L1", "a", "team-b").shouldBeFalse()
-      r.register("2", "L1", "a", "team-a").shouldBeTrue()
+      r.register("2", "L1", "a", "team-b") shouldBe Refusal.OTHER_IDENTITY
+      r.register("2", "L1", "a", "team-a").shouldBeNull()
     }
 
     "a restarted agent's new launch should get its own tab, the old one kept, disconnected, while a page shows it" {
@@ -242,7 +262,7 @@ class AgentRelayRegistryTest : StringSpec() {
 
     "an agent registering under a new launch should let go of its old one" {
       val r = registry().apply { register("1", "L1", "a", "") }
-      r.register("1", "L2", "a", "").shouldBeTrue()
+      r.register("1", "L2", "a", "").shouldBeNull()
       r.page("L1")!!.connected.shouldBeFalse()
       r.tabs().map { it.launch } shouldBe ["L2"]
     }
@@ -282,12 +302,13 @@ class AgentRelayRegistryTest : StringSpec() {
               }
             }
         }
-      r.apply("1", g, reply).shouldBeTrue()
+      r.apply("1", g, reply).shouldBeNull()
       val done = result.await().shouldBeInstanceOf<ScrapeNowResult.Done>()
       done.summary.path shouldBe "/p"
     }
 
-    "a refusal from the agent should come back as the refusal" {
+    // Passed through, an agent's 401 had the viewer's page reload, as for a login that ended.
+    "an agent's refusal should come back as a 502 with its reason, whatever status it sent" {
       val r = registry().apply { register("1", "L1", "a", "") }
       val requests = r.openRequests("1")!!
       val g = r.openUpdates("1")
@@ -301,12 +322,12 @@ class AgentRelayRegistryTest : StringSpec() {
           scrapeNow =
             scrapeNowReply {
               requestId = id
-              refusedStatus = 404
+              refusedStatus = 401
               refusedReason = "no path"
             }
         },
       )
-      result.await() shouldBe ScrapeNowResult.Refused(HttpStatusCode.NotFound, "no path")
+      result.await() shouldBe ScrapeNowResult.Refused(HttpStatusCode.BadGateway, "no path")
     }
 
     "a Scrape now reply from another agent should be ignored" {
@@ -327,7 +348,7 @@ class AgentRelayRegistryTest : StringSpec() {
               refusedStatus = 404
             }
         }
-      r.apply("2", g2, stray).shouldBeTrue()
+      r.apply("2", g2, stray).shouldBeNull()
       result.await().shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe HttpStatusCode.GatewayTimeout
     }
 
@@ -439,14 +460,14 @@ class AgentRelayRegistryTest : StringSpec() {
         clock.at += 1.seconds
       }
       r.page("PINNED").shouldBeNull()
-      r.register("x", "PINNED", "a", "team-b").shouldBeFalse()
-      r.register("y", "PINNED", "a", "team-a").shouldBeTrue()
+      r.register("x", "PINNED", "a", "team-b") shouldBe Refusal.OTHER_IDENTITY
+      r.register("y", "PINNED", "a", "team-a").shouldBeNull()
       r.removed("y")
       clock.at += 11.minutes
       r.page("PINNED").shouldBeNull()
-      r.register("x", "PINNED", "a", "team-b").shouldBeFalse()
+      r.register("x", "PINNED", "a", "team-b") shouldBe Refusal.OTHER_IDENTITY
       clock.at += 11.minutes
-      r.register("x", "PINNED", "a", "team-b").shouldBeTrue()
+      r.register("x", "PINNED", "a", "team-b").shouldBeNull()
     }
 
     "a launch watched while disconnected should outlive 10 minutes, and go 10 minutes after its last socket" {
@@ -523,7 +544,7 @@ class AgentRelayRegistryTest : StringSpec() {
       r.removed("1")
       val g = r.openUpdates("1")
       g shouldBe 0L
-      r.apply("1", g, fullState().first()).shouldBeFalse()
+      r.apply("1", g, fullState().first()).shouldNotBeNull()
     }
 
     "a reopened request stream should fail the Scrape nows waiting on the old one" {
@@ -560,9 +581,9 @@ class AgentRelayRegistryTest : StringSpec() {
       clock.at += 5.minutes
       r.page("A-LAUNCH").shouldBeNull()
       // The cap of 100 pushed the entry out, and its tombstone still holds the launch.
-      r.register("x", "A-LAUNCH", "n", "team-b").shouldBeFalse()
+      r.register("x", "A-LAUNCH", "n", "team-b") shouldBe Refusal.OTHER_IDENTITY
       // B's quota dropped its oldest tombstones, so its first launch is free to anyone.
-      r.register("y", "B0", "n", "team-c").shouldBeTrue()
+      r.register("y", "B0", "n", "team-c").shouldBeNull()
     }
 
     "a registry of the proxy's settings at 0 should keep names, paths, URLs, and every row" {

@@ -18,6 +18,7 @@ import io.prometheus.common.dashboard.LoginHtml
 import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.inlineScripts
 import io.prometheus.common.dashboard.scriptTags
+import io.prometheus.proxy.AgentAuthManager.Companion.LEGACY_IDENTITY_NAME
 import io.prometheus.proxy.dashboard.DashboardFixtures.PROXY_NAME
 import io.prometheus.proxy.dashboard.ScreensHtml.renderScreens
 import io.prometheus.proxy.relay.AgentRelayRegistry
@@ -283,6 +284,26 @@ class ScreensHtmlTest : StringSpec() {
       ScreensHtml.agentList([unnamed], "") shouldContain """"alias":"","""
     }
 
+    // Two agents of one name, of different identities, as an agent of another identity taking a gone agent's name
+    // would be, are told apart by their tooltips and frame titles; each pane carries its identity, which a new launch
+    // must have to take its tab over (screens.js's goneNamesake). With agent auth off, there's none to show.
+    "an agent's screen should carry its identity, as the proxy's dashboard names it, and show it in its titles" {
+      val east =
+        AgentRelayRegistry.Tab(launch = "LaunchE", title = "ops", relayUp = true, name = "ops", identity = "east")
+      val shared = east.copy(launch = "LaunchS", identity = LEGACY_IDENTITY_NAME)
+      page(agents = [east, shared] + agents, agentScreens = true).apply {
+        attributeValues("section", "pane", "data-identity").drop(3) shouldBe ["east", "shared token", "", ""]
+        attributeValues("a", "screen", "title").drop(3) shouldBe
+          [
+            "ops, through the proxy, identity east",
+            "ops, through the proxy, identity shared token",
+            "alpha, through the proxy",
+            "beta, through the proxy",
+          ]
+        attributeValues("iframe", "frame", "title").drop(3) shouldBe attributeValues("a", "screen", "title").drop(3)
+      }
+    }
+
     // With agent screens off, the page has no agent list to ask for agents that connect.
     "with agent screens off, the page should name no agent list" {
       page().apply {
@@ -295,36 +316,42 @@ class ScreensHtmlTest : StringSpec() {
     // What the page's script reads to add a tab for an agent that connects, to set each agent's dot, and to keep a gone
     // agent's tab only while the proxy keeps its launch: the same id, name, and url the page renders an agent's screen
     // with, whether its relay is up, and whether its agent is connected.
-    "the agent list should give each agent's id, name, alias, url, and whether its relay is up and it's connected" {
+    "the agent list should give each agent's id, name, alias, url, whether it's up and connected, and its identity" {
       ScreensHtml.agentList(agents, "/dashboard") shouldBe
         """[{"id":"agent.LaunchA","name":"alpha","alias":"alpha","url":"/dashboard/agent-dashboard/LaunchA",""" +
-        """"up":true,"connected":true},{"id":"agent.LaunchB","name":"beta","alias":"beta",""" +
-        """"url":"/dashboard/agent-dashboard/LaunchB","up":false,"connected":true}]"""
+        """"up":true,"connected":true,"identity":""},{"id":"agent.LaunchB","name":"beta","alias":"beta",""" +
+        """"url":"/dashboard/agent-dashboard/LaunchB","up":false,"connected":true,"identity":""}]"""
       ScreensHtml.agentList([], "/dashboard") shouldBe "[]"
       val quoted = AgentRelayRegistry.Tab(launch = "L1", title = "a \"b\" <c>", relayUp = true, name = "a \"b\" <c>")
       ScreensHtml.agentList([quoted], "") shouldBe
         """[{"id":"agent.L1","name":"a \"b\" <c>","alias":"a-b-c","url":"/agent-dashboard/L1","up":true,""" +
-        """"connected":true}]"""
+        """"connected":true,"identity":""}]"""
       // A gone agent's launch the proxy still keeps.
       val gone =
         AgentRelayRegistry.Tab(launch = "L0", title = "alpha (L0)", relayUp = false, name = "alpha", connected = false)
       ScreensHtml.agentList([gone], "") shouldBe
         """[{"id":"agent.L0","name":"alpha (L0)","alias":"alpha","url":"/agent-dashboard/L0","up":false,""" +
-        """"connected":false}]"""
+        """"connected":false,"identity":""}]"""
+      // An agent's identity as the proxy's dashboard names it: the legacy token's as what it is.
+      val identified =
+        AgentRelayRegistry.Tab(launch = "L2", title = "a", relayUp = true, name = "a", identity = "team-a")
+      val legacy = identified.copy(launch = "L3", identity = LEGACY_IDENTITY_NAME)
+      Regex(""""identity":"([^"]*)"""").findAll(ScreensHtml.agentList([identified, legacy], ""))
+        .map { it.groupValues[1] }.toList() shouldBe ["team-a", "shared token"]
       ScreensHtml.agentListPath("/dashboard") shouldBe "/dashboard/agent-screens"
       ScreensHtml.agentListPath("") shouldBe "/agent-screens"
     }
 
     // The demos' screenshot scripts keep an agent's page, as the proxy shows it, open while they shoot its tab
     // (hold_relay in bin/screenshots-lib.sh): they find its address in the agent list by its alias, which comes just
-    // before its url, then whether its relay is up and its agent connected, taking only a connected launch's, and wait
-    // until the proxy draws it from the agent's state rather than as its waiting page.
+    // before its url, then whether its relay is up and its agent connected, before its identity, taking only a
+    // connected launch's, and wait until the proxy draws it from the agent's state rather than as its waiting page.
     "the screenshot scripts should read the agent list and the waiting page as the proxy writes them" {
       val lib = File("bin/screenshots-lib.sh").readText()
       lib shouldContain
         $$"""grep -oE "\"alias\":\"$1\",\"url\":\"[^\"]+\",\"up\":(true|false),\"connected\":true""""
       ScreensHtml.agentList(agents, "") shouldContain
-        """"alias":"alpha","url":"/agent-dashboard/LaunchA","up":true,"connected":true}"""
+        """"alias":"alpha","url":"/agent-dashboard/LaunchA","up":true,"connected":true,"""
       val waiting = Regex("""\*"([^"]+)"\*""").find(lib.substringAfter("relay_has_state() {"))?.groupValues?.get(1)
       waiting.shouldNotBeNull()
       RelayPageHtml.WAITING shouldStartWith waiting

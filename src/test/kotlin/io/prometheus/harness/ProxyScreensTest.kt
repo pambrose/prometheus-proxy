@@ -311,7 +311,7 @@ class ProxyScreensTest : StringSpec() {
           eventually(15.seconds) {
             agentList(token).bodyAsText() shouldBe
               """[{"id":"agent.$launch","name":"$AGENT_NAME","alias":"$AGENT_NAME","url":"$url","up":true,""" +
-              """"connected":true}]"""
+              """"connected":true,"identity":""}]"""
           }
           agentList(token).apply {
             status shouldBe HttpStatusCode.OK

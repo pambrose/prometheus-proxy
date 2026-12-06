@@ -88,6 +88,9 @@ internal object ScreensHtml {
    */
   const val THROUGH_PROXY = "through the proxy"
 
+  /** What comes between an agent's screen's words and its identity, which the script spells too. */
+  const val IDENTITY_WORDS = ", identity "
+
   /** The label of the group of agents' screens in each pane's picker. `screens.js` spells it too. */
   const val THROUGH_PROXY_GROUP = "Through the proxy"
 
@@ -120,7 +123,8 @@ internal object ScreensHtml {
   /**
    * The agent list the page's script polls, as JSON: for each of [tabs], in order, its screen's id, name, alias, and
    * url, as the page renders them, under [routeBase], whether its agent is connected with its relay up, which its tab's
-   * dot shows, and whether its agent is connected at all, or gone and its launch still kept, whose tab a page may keep.
+   * dot shows, whether its agent is connected at all, or gone and its launch still kept, whose tab a page may keep, and
+   * its agent's identity, last, after what the demos' screenshot scripts read in order (`bin/screenshots-lib.sh`).
    */
   fun agentList(
     tabs: List<AgentRelayRegistry.Tab>,
@@ -136,12 +140,14 @@ internal object ScreensHtml {
           put("url", screen.url)
           put("up", tab.relayUp)
           put("connected", tab.connected)
+          put("identity", screen.identity)
         }
       }
     }.toString()
 
   // An agent's screen: its tab's id, the launch ID after a prefix no listed screen's id can have, its title, its
-  // pages on the proxy, at its relay base, where it opens, and the id its agent's name gives, which a link names it by.
+  // pages on the proxy, at its relay base, where it opens, the id its agent's name gives, which a link names it by, and
+  // its agent's identity, as the dashboard names it.
   private fun agentScreen(
     tab: AgentRelayRegistry.Tab,
     routeBase: String,
@@ -151,6 +157,7 @@ internal object ScreensHtml {
     url = RelayPages.relayBase(routeBase, tab.launch),
     start = "",
     alias = Screen.aliasOf(tab.name),
+    identity = identityLabel(tab.identity).orEmpty(),
   )
 
   /** The page [page] describes. */
@@ -315,7 +322,8 @@ internal object ScreensHtml {
   // isn't answering, where the script checks it, at [probe]. An agent's, with no probe, takes its state from the agent
   // list, and has no such notice: its page keeps showing the agent's last state, with a notice of its own. An agent's
   // shown through the proxy has the relay glyph before its name, and the words in its frame's title, and carries the
-  // id its agent's name gives, which a link names it by.
+  // id its agent's name gives, which a link names it by, and its agent's identity, which a new launch must have to
+  // take it over.
   private fun FlowContent.pane(
     screen: Screen,
     probe: String?,
@@ -325,6 +333,7 @@ internal object ScreensHtml {
       attributes["data-screen"] = screen.id
       if (probe == null) attributes["data-agent"] = ""
       if (screen.alias.isNotEmpty()) attributes["data-alias"] = screen.alias
+      if (screen.identity.isNotEmpty()) attributes["data-identity"] = screen.identity
       div("pane-bar") {
         if (screen.relayed) relayGlyph()
         span("name") { +screen.name }
@@ -383,7 +392,11 @@ internal object ScreensHtml {
   private val Screen.relayed: Boolean
     get() = id.startsWith(Screen.AGENT_ID_PREFIX)
 
-  // The screen's name, and for an agent's, how it's shown: its tab's tooltip and its frame's title.
+  // The screen's name, and for an agent's, how it's shown and its agent's identity, if any, so a viewer can tell two
+  // agents of one name apart: its tab's tooltip and its frame's title.
   private val Screen.fullName: String
-    get() = if (relayed) "$name, $THROUGH_PROXY" else name
+    get() = if (relayed) "$name, $THROUGH_PROXY${identityWords(identity)}" else name
+
+  /** The words after an agent's name and [THROUGH_PROXY] that name its [identity]: none for none. */
+  fun identityWords(identity: String) = if (identity.isEmpty()) "" else "$IDENTITY_WORDS$identity"
 }

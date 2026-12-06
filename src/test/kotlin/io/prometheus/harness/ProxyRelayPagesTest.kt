@@ -225,8 +225,8 @@ class ProxyRelayPagesTest : StringSpec() {
         }
         // A link or form on another site can't send the header, so it can't make the agent scrape.
         client.scrape(launch, fromPage = false).status shouldBe HttpStatusCode.Forbidden
-        // The agent knows no such path.
-        client.scrape(launch, path = "nope").status shouldBe HttpStatusCode.NotFound
+        // The agent knows no such path, a refusal the proxy shows as a 502, whatever status the agent sent.
+        client.scrape(launch, path = "nope").status shouldBe HttpStatusCode.BadGateway
       }
     }
 

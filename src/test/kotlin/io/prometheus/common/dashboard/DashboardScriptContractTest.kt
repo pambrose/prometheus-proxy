@@ -78,6 +78,7 @@ class DashboardScriptContractTest : StringSpec() {
           "? '$ALL_ID' :",
           "var AGENT_ID_PREFIX = '$AGENT_ID_PREFIX';",
           "var RELAYED_WORDS = '${ScreensHtml.THROUGH_PROXY}';",
+          "var IDENTITY_WORDS = '${ScreensHtml.IDENTITY_WORDS}';",
           "var RELAYED_GROUP = '${ScreensHtml.THROUGH_PROXY_GROUP}';",
           "element('span', '${ScreensHtml.RELAY_GLYPH_CLASS}')",
           "$SCREENS_SHOWN:",
