@@ -285,28 +285,32 @@ variable: set them in the config file, or with `-D`, as `-Dproxy.internal.maxAge
 --8<-- "AdvancedExamples.txt:stale-agent-config"
 ```
 
-| Setting                                            | Default | Description                                                                                             |
-|:---------------------------------------------------|:--------|:--------------------------------------------------------------------------------------------------------|
-| `proxy.internal.staleAgentCheckEnabled`            | true    | Enable periodic stale agent cleanup                                                                     |
-| `proxy.internal.maxAgentInactivitySecs`            | 60      | Seconds an agent may go without contacting the proxy before the proxy evicts it                         |
-| `proxy.internal.staleAgentCheckPauseSecs`          | 10      | Interval between cleanup checks                                                                         |
-| `proxy.internal.scrapeRequestTimeoutSecs`          | 90      | Timeout for individual scrape requests                                                                  |
-| `proxy.internal.scrapeRequestBacklogUnhealthySize` | 25      | Backlog that marks the proxy unhealthy; each agent's queue is capped at twice this                      |
-| `proxy.internal.maxInFlightScrapeRequests`         | 1000    | Max scrapes in flight across all agents; more get a 503                                                 |
-| `proxy.internal.scrapeRequestMapUnhealthySize`     | 0       | Scrapes in flight that mark the proxy unhealthy (0 = 80% of `proxy.internal.maxInFlightScrapeRequests`) |
-| `proxy.internal.chunkContextMapUnhealthySize`      | 0       | Chunked transfers in progress that mark the proxy unhealthy (0 = 80% of the same)                       |
-| `proxy.internal.maxPathsPerAgent`                  | 20000   | Max paths one agent connection may register; more are refused (0 = unlimited)                           |
-| `proxy.internal.maxPathsPerIdentity`               | 100000  | Max paths the agents of one auth identity may register together; more are refused (0 = unlimited)       |
-| `proxy.internal.maxPathMBytes`                     | 0       | Max estimated memory, in MiB, every path may hold together (0 = half the JVM's max heap)                |
-| `proxy.internal.maxPathMBytesPerIdentity`          | 0       | Max estimated memory, in MiB, one identity's paths may hold (0 = half the total with 2+ identities)     |
-| `proxy.internal.maxPathLength`                     | 512     | Max characters in a registered path (0 = unlimited)                                                     |
-| `proxy.internal.maxLabelsSizeBytes`                | 8192    | Max size of a path's labels JSON, in bytes (0 = unlimited)                                              |
-| `proxy.internal.maxLabelsPerPath`                  | 64      | Max labels in a path's labels JSON object (0 = unlimited)                                               |
-| `proxy.internal.maxAgentFieldLength`               | 256     | Max characters of an agent's name, host, launch ID, or endpoint (0 = unlimited)                         |
-| `proxy.internal.maxAgentProxyEndpoints`            | 16      | Max entries of an agent's proxy endpoint list (0 = unlimited)                                           |
-| `proxy.internal.maxTargetUrlLength`                | 2048    | Max characters of a path's target URL, as the agent reports it (0 = unlimited)                          |
-| `proxy.internal.maxAgentsPerIdentity`              | 10000   | Max agents connected as one identity with `transportFilterDisabled` (0 = unlimited)                     |
-| `proxy.internal.streamKeepAliveSecs`               | 30      | Seconds a stream to or from an agent goes quiet before a keepalive, both ways (0 = off)                 |
+| Setting                                               | Default | Description                                                                                                            |
+|:------------------------------------------------------|:--------|:-----------------------------------------------------------------------------------------------------------------------|
+| `proxy.internal.staleAgentCheckEnabled`               | true    | Enable periodic stale agent cleanup                                                                                    |
+| `proxy.internal.maxAgentInactivitySecs`               | 60      | Seconds an agent may go without contacting the proxy before the proxy evicts it                                        |
+| `proxy.internal.staleAgentCheckPauseSecs`             | 10      | Interval between cleanup checks                                                                                        |
+| `proxy.internal.scrapeRequestTimeoutSecs`             | 90      | Timeout for individual scrape requests                                                                                 |
+| `proxy.internal.scrapeRequestBacklogUnhealthySize`    | 25      | Backlog that marks the proxy unhealthy; each agent's queue is capped at twice this                                     |
+| `proxy.internal.maxInFlightScrapeRequests`            | 1000    | Max scrapes in flight across all agents; more get a 503                                                                |
+| `proxy.internal.maxInFlightScrapeRequestsPerIdentity` | 0       | Max scrapes in flight to one identity's agents; more get a 503 (0 = half the total with 2+ identities)                 |
+| `proxy.internal.maxInFlightResultMBytes`              | 0       | Max MiB the in-flight scrapes' results may hold, chunks included; more fail with a 503 (0 = a quarter of the max heap) |
+| `proxy.internal.maxInFlightResultMBytesPerIdentity`   | 0       | Max MiB the in-flight results of one identity's agents may hold (0 = half the total with 2+ identities)                |
+| `proxy.internal.scrapeRequestMapUnhealthySize`        | 0       | Scrapes in flight that mark the proxy unhealthy (0 = 80% of `proxy.internal.maxInFlightScrapeRequests`)                |
+| `proxy.internal.chunkContextMapUnhealthySize`         | 0       | Chunked transfers in progress that mark the proxy unhealthy (0 = 80% of the same)                                      |
+| `proxy.internal.maxPathsPerAgent`                     | 20000   | Max paths one agent connection may register; more are refused (0 = unlimited)                                          |
+| `proxy.internal.maxPathsPerIdentity`                  | 100000  | Max paths the agents of one auth identity may register together; more are refused (0 = unlimited)                      |
+| `proxy.internal.maxAgentsPerPath`                     | 100     | Max agents on one consolidated path; more are refused until one leaves (0 = unlimited)                                 |
+| `proxy.internal.maxPathMBytes`                        | 0       | Max estimated memory, in MiB, every path may hold together (0 = half the JVM's max heap)                               |
+| `proxy.internal.maxPathMBytesPerIdentity`             | 0       | Max estimated memory, in MiB, one identity's paths may hold (0 = half the total with 2+ identities)                    |
+| `proxy.internal.maxPathLength`                        | 512     | Max characters in a registered path (0 = unlimited)                                                                    |
+| `proxy.internal.maxLabelsSizeBytes`                   | 8192    | Max size of a path's labels JSON, in bytes (0 = unlimited)                                                             |
+| `proxy.internal.maxLabelsPerPath`                     | 64      | Max labels in a path's labels JSON object (0 = unlimited)                                                              |
+| `proxy.internal.maxAgentFieldLength`                  | 256     | Max characters of an agent's name, host, launch ID, or endpoint (0 = unlimited)                                        |
+| `proxy.internal.maxAgentProxyEndpoints`               | 16      | Max entries of an agent's proxy endpoint list (0 = unlimited)                                                          |
+| `proxy.internal.maxTargetUrlLength`                   | 2048    | Max characters of a path's target URL, as the agent reports it (0 = unlimited)                                         |
+| `proxy.internal.maxAgentsPerIdentity`                 | 10000   | Max agents connected as one identity with `transportFilterDisabled` (0 = unlimited)                                    |
+| `proxy.internal.streamKeepAliveSecs`                  | 30      | Seconds a stream to or from an agent goes quiet before a keepalive, both ways (0 = off)                                |
 
 The five path limits are safety nets against a runaway or misbehaving agent, set well above normal use. A path
 over a limit is refused at registration, and the agent logs the rejection once without retrying it. A path too long,
@@ -345,6 +349,22 @@ agent set. Past a budget, a path's new metric series aren't recorded, though its
 warns of that once a minute for each identity. It warns as the paths reach 80% of either budget, and reports them in
 `proxy_identity_path_bytes`, `proxy_path_max_bytes`, and `proxy_identity_path_max_bytes`, which the Grafana
 dashboard's Paths & Limits row shows and the `ProxyIdentityNearPathBudget` and `ProxyNearPathBudget` alerts watch.
+
+Each scrape the proxy sends an agent holds an in-flight slot until the agent answers or the scrape times out, and holds
+its result as it arrives, a chunked one up to `maxZippedContentSizeMBytes`. So one identity's agents may hold at most
+`maxInFlightScrapeRequestsPerIdentity` of the `maxInFlightScrapeRequests` slots, by default half of them with two
+identities or more, and a scrape past that share gets a 503 `proxy_identity_in_flight_limit`. The results in flight may
+hold at most `maxInFlightResultMBytes`, by default a quarter of the JVM's max heap, about 96 MiB in the Helm chart's
+384 MiB heap, and one identity's agents' results at most `maxInFlightResultMBytesPerIdentity`, by default half that
+with two identities or more. A result, or a chunk of one, past either budget fails its scrape with a 503
+`proxy_result_bytes_limit`, and the proxy warns of that once a minute for each identity. With agent auth off, or only
+the legacy `agentToken`, every agent has one identity, so its share is the whole. The proxy logs the share and both
+budgets at startup.
+
+A scrape of a [consolidated](../advanced.md#consolidated-mode) path goes to each of its agents and takes a slot for
+each, so `maxAgentsPerPath` bounds how many may serve one: an agent that would join a path that many live agents serve
+is refused as `PATH_FULL`, and the agent retries, as it does a path another identity holds, registering it once one of
+them leaves.
 
 The agent limits bound what an agent reports about itself and its targets. The proxy only displays these values, in
 its logs, service discovery labels, dashboard, and `/debug` page, but it keeps them, and repeats some of them for

@@ -8,6 +8,8 @@ import io.kotest.core.spec.style.StringSpec
 import io.ktor.http.HttpStatusCode
 import io.prometheus.common.Lincheck
 import io.prometheus.common.ScrapeResults
+import io.prometheus.grpc.registerAgentRequest
+import io.prometheus.proxy.ScrapeRequestManager.Admission
 import org.jetbrains.lincheck.datastructures.IntGen
 import org.jetbrains.lincheck.datastructures.ModelCheckingOptions
 import org.jetbrains.lincheck.datastructures.Operation
@@ -21,9 +23,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
 
 // Lincheck races the proxy's in-flight scrape tracking: HTTP handlers admitting requests under the in-flight limit and
-// untracking them when done, against an agent's answer, a single failure, and failAllScrapeRequests on disconnect, all
-// completing the same requests. Checked after every step or run:
-//  - the tracked-request map never exceeds the limit, and the limit's counter agrees with the map once quiet;
+// their identity's share of it, and untracking them when done, against an agent's answer, a chunk of its result charged
+// against the in-flight result budgets, a single failure, and failAllScrapeRequests on disconnect, all completing the
+// same requests. Checked after every step or run:
+//  - the tracked-request map never exceeds the limit, nor an identity's requests its share, nor what the results hold
+//    their budgets, and the counters agree with the map once quiet;
+//  - once every request is untracked, the results hold nothing and no identity has a request counted;
 //  - each completed request carries one completer's result and matching proxyFailure, never a mix of two;
 //  - failAllScrapeRequests completes only the disconnecting agent's requests.
 //
@@ -83,9 +88,9 @@ class ScrapeRequestManagerLincheckTest : StringSpec() {
 // Operations pick a request by its index in admission order; an index not yet admitted is a no-op.
 @Param(name = "request", gen = IntGen::class, conf = "0:3")
 class ScrapeRequestManagerOps {
-  private val manager = ScrapeRequestManager()
-  private val agentA = AgentContext("agent-a")
-  private val agentB = AgentContext("agent-b")
+  private val manager = ScrapeRequestManager(ResultBytes(MAX_RESULT_BYTES, MAX_IDENTITY_RESULT_BYTES))
+  private val agentA = agentOf("agent-a", IDENTITY_A)
+  private val agentB = agentOf("agent-b", IDENTITY_B)
 
   // Requests admitted, in order, and the ones whose handler has finished.
   private val admitted = CopyOnWriteArrayList<ScrapeRequestWrapper>()
@@ -99,8 +104,18 @@ class ScrapeRequestManagerOps {
   @Operation
   fun admit(toAgentB: Boolean) {
     val wrapper = newWrapper(if (toAgentB) agentB else agentA)
-    if (manager.tryAddToScrapeRequestMap(wrapper, MAX_IN_FLIGHT))
+    if (manager.admit(wrapper, MAX_IN_FLIGHT, MAX_PER_IDENTITY) == Admission.ADMITTED)
       admitted += wrapper
+    checkLimit()
+  }
+
+  // A chunk of the request's result, charged before it's kept, as readChunk does, on the connection of its agent.
+  @Operation
+  fun chunk(
+    @Param(name = "request") index: Int,
+  ) {
+    val wrapper = admitted.getOrNull(index) ?: return
+    manager.chargeResult(wrapper.scrapeId, CHUNK_BYTES) { it.agentContext === wrapper.agentContext }
     checkLimit()
   }
 
@@ -154,6 +169,17 @@ class ScrapeRequestManagerOps {
     val size = manager.scrapeMapSize
     if (size > MAX_IN_FLIGHT)
       violations += "$size requests tracked, over the in-flight limit of $MAX_IN_FLIGHT"
+    for (identity in [IDENTITY_A, IDENTITY_B]) {
+      val tracked = manager.scrapeRequestMapView.values.count { it.identity == identity }
+      if (tracked > MAX_PER_IDENTITY)
+        violations += "$tracked requests of identity $identity tracked, over its share of $MAX_PER_IDENTITY"
+      val held = manager.resultBytes.heldBy(identity)
+      if (held > MAX_IDENTITY_RESULT_BYTES)
+        violations += "Identity $identity's results hold $held bytes, over its budget of $MAX_IDENTITY_RESULT_BYTES"
+    }
+    val held = manager.resultBytes.held
+    if (held > MAX_RESULT_BYTES)
+      violations += "The results hold $held bytes, over the budget of $MAX_RESULT_BYTES"
   }
 
   @Validate
@@ -173,7 +199,12 @@ class ScrapeRequestManagerOps {
           "Request ${wrapper.scrapeId} has the proxy's failure results without its proxyFailure"
         }
       } else {
-        check(results.srStatusCode == failure.statusCode.value && results.srFailureReason in [FAIL_ONE, FAIL_ALL]) {
+        val reasonFits =
+          if (failure == ProxyFailure.RESULT_BYTES_LIMIT)
+            results.srFailureReason.startsWith(RESULT_REFUSED)
+          else
+            results.srFailureReason in [FAIL_ONE, FAIL_ALL]
+        check(results.srStatusCode == failure.statusCode.value && reasonFits) {
           "Request ${wrapper.scrapeId} has proxyFailure $failure with results from another completion"
         }
       }
@@ -188,11 +219,40 @@ class ScrapeRequestManagerOps {
       .toList()
     extra.forEach { manager.removeFromScrapeRequestMap(it.scrapeId) }
     check(extra.size == free) { "${extra.size} requests admitted into $free free in-flight slots" }
+
+    // Each identity's counter must agree with the map, and once every request is untracked, nothing may be left held.
+    for (identity in [IDENTITY_A, IDENTITY_B]) {
+      val tracked = manager.scrapeRequestMapView.values.count { it.identity == identity }
+      check(manager.inFlightFor(identity) == tracked) {
+        "Identity $identity has ${manager.inFlightFor(identity)} requests counted and $tracked tracked"
+      }
+    }
+    admitted.forEach { manager.removeFromScrapeRequestMap(it.scrapeId) }
+    check(manager.resultBytes.held == 0L) { "The results hold ${manager.resultBytes.held} bytes once none is tracked" }
+    for (identity in [IDENTITY_A, IDENTITY_B]) {
+      check(manager.inFlightFor(identity) == 0) { "Identity $identity has requests counted once none is tracked" }
+    }
   }
 
   companion object {
-    private const val MAX_IN_FLIGHT = 2
+    // Three slots, at most two for one identity, so an identity's share refuses before the limit does.
+    private const val MAX_IN_FLIGHT = 3
+    private const val MAX_PER_IDENTITY = 2
+    private const val IDENTITY_A = "a"
+    private const val IDENTITY_B = "b"
+
+    // A request's second chunk takes its identity past its budget once another of its requests holds one.
+    private const val CHUNK_BYTES = 10L
+    private const val MAX_IDENTITY_RESULT_BYTES = 25L
+    private const val MAX_RESULT_BYTES = 40L
+    private const val RESULT_REFUSED = "The result isn't kept"
+
     private const val FAIL_ONE = "failed"
     private const val FAIL_ALL = "agent disconnected"
+
+    private fun agentOf(
+      remote: String,
+      identity: String,
+    ) = AgentContext(remote).apply { assignProperties(registerAgentRequest { }, identity) }
   }
 }

@@ -370,6 +370,7 @@ class DashboardMetricNamesTest : StringSpec() {
       buildSet {
         addAll(ProxyFailure.entries.map { it.label }.toSet())
         add(ScrapeDispatch.IN_FLIGHT_LIMIT_LABEL)
+        add(ScrapeDispatch.IDENTITY_IN_FLIGHT_LIMIT_LABEL)
         add(ScrapeDispatch.BACKLOG_FULL_LABEL)
         add("agent_name")
         addAll(["proxy_pass", "proxy_set_header"])

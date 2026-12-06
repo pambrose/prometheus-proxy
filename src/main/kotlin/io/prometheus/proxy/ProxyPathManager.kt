@@ -14,6 +14,7 @@ import io.prometheus.grpc.PathRejectionCause.HELD_BY_ANOTHER_AGENT
 import io.prometheus.grpc.PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
 import io.prometheus.grpc.PathRejectionCause.INVALID_AGENT
 import io.prometheus.grpc.PathRejectionCause.INVALID_PATH
+import io.prometheus.grpc.PathRejectionCause.PATH_FULL
 import io.prometheus.grpc.PathRejectionCause.PATH_LIMIT_REACHED
 import io.prometheus.grpc.UnregisterPathResponse
 import io.prometheus.grpc.pathNotice
@@ -410,6 +411,25 @@ internal class ProxyPathManager(
     return rejectPath(agentContext, path, reason, PATH_LIMIT_REACHED)
   }
 
+  // Rejects [agentContext]'s joining [agentInfo], the entry of the consolidated path [path], while
+  // proxy.internal.maxAgentsPerPath live agents serve it (0 = unlimited): each scrape of the path goes to every one of
+  // them, and takes a slot of maxInFlightScrapeRequests each, so an identity putting many agents on a path, which then
+  // withheld their answers, took many slots a scrape (December 4 audit, #11). Callers MUST hold pathMap.
+  private fun agentsPerPathRejection(
+    path: String,
+    agentContext: AgentContext,
+    agentInfo: AgentContextInfo?,
+  ): PathRejection? {
+    val max = proxy.maxAgentsPerPath
+    val count = agentInfo?.takeIf { it.isConsolidated }?.agentContexts?.count { it.isValid() } ?: 0
+    if (max !in 1..count)
+      return null
+    val reason =
+      "Path /$path already has $count agents, the proxy.internal.maxAgentsPerPath limit ($max); agent " +
+        "${agentContext.agentId} refused"
+    return rejectPath(agentContext, path, reason, PATH_FULL)
+  }
+
   // Rejects a path [agentContext] doesn't serve yet once the agents of [identity], the identity its paths count
   // against, serve proxy.internal.maxPathsPerIdentity paths together (0 = unlimited). maxPathsPerAgent counts one
   // connection, and an identity may open any number, each with a quota of its own. With agent auth off, or only the
@@ -529,9 +549,9 @@ internal class ProxyPathManager(
   }
 
   // Why [agentContext]'s registration of [path], which it doesn't serve yet and [agentInfo] holds, as [entry], would
-  // take it past maxPathsPerAgent, or the agents of its identity past maxPathsPerIdentity, or null. Taking an exclusive
-  // path from an agent whose paths count against the same identity leaves that identity's count as it was, so an
-  // identity at its limit can still redeploy. Callers MUST hold pathMap.
+  // take it past maxPathsPerAgent, the path past maxAgentsPerPath, or the agents of its identity past
+  // maxPathsPerIdentity, or null. Taking an exclusive path from an agent whose paths count against the same identity
+  // leaves that identity's count as it was, so an identity at its limit can still redeploy. Callers MUST hold pathMap.
   private fun quotaRejection(
     path: String,
     agentContext: AgentContext,
@@ -539,6 +559,7 @@ internal class ProxyPathManager(
     entry: AgentContextInfo,
   ): PathRejection? {
     pathLimitRejection(agentContext, path)?.let { return it }
+    agentsPerPathRejection(path, agentContext, agentInfo)?.let { return it }
     // The identity the agent's paths count against: its first path's.
     val identity = pathCounts.identityOf(agentContext.agentId) ?: entry.identityName
     val replacesOwn =

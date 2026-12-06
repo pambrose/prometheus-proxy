@@ -6,13 +6,13 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.grpc.Status
 import io.grpc.StatusException
 import io.prometheus.Proxy
+import io.prometheus.common.AgentValues.truncate
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.common.Messages.BLANK_PATH_MSG
 import io.prometheus.common.MetricBuilders.rejectionCauseLabel
 import io.prometheus.common.ScrapeResults.Companion.toScrapeResults
 import io.prometheus.common.ScrapeTracing.Companion.SENT_TO_AGENT
 import io.prometheus.common.ScrapeTracing.Companion.TAG_QUEUE_WAIT
-import io.prometheus.common.AgentValues.truncate
 import io.prometheus.grpc.AgentInfo
 import io.prometheus.grpc.ChunkData
 import io.prometheus.grpc.DashboardRequest
@@ -32,6 +32,8 @@ import io.prometheus.grpc.RegisterPathRequest
 import io.prometheus.grpc.RegisterPathResponse
 import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.grpc.ScrapeResponse
+import io.prometheus.proxy.ResultFields.boundedHeader
+import io.prometheus.proxy.ResultFields.boundedResponse
 import io.prometheus.grpc.SummaryData
 import io.prometheus.grpc.UnregisterPathRequest
 import io.prometheus.grpc.UnregisterPathResponse
@@ -637,7 +639,8 @@ internal class ProxyServiceImpl(
         // Whatever becomes of the result: one whose scrape is no longer tracked still proves the agent is alive.
         sender.markActive(response.agentId)
         try {
-          if (!proxy.scrapeRequestManager.assignScrapeResults(boundedResponse(response).toScrapeResults(), isOwner))
+          val results = boundedResponse(response).toScrapeResults()
+          if (!proxy.scrapeRequestManager.assignScrapeResults(results, whole = true, isOwner = isOwner))
             proxy.metrics { lateScrapeResultCount.inc() }
         } catch (e: CancellationException) {
           throw e
@@ -831,6 +834,20 @@ internal class ProxyServiceImpl(
         }
       }
 
+    // Whether [bytes], a chunk of [scrapeId]'s result, fit the in-flight result budgets, charged before the chunk is
+    // kept. A chunk past them has failed the scrape, so [context], its transfer, goes (December 4 audit, #11).
+    private fun isCharged(
+      scrapeId: Long,
+      context: ChunkedContext,
+      bytes: Int,
+    ): Boolean =
+      proxy.scrapeRequestManager.chargeResult(scrapeId, bytes.toLong(), isOwner).also { charged ->
+        if (!charged) {
+          transfers -= scrapeId
+          contextManager.removeChunkedContext(scrapeId, context)
+        }
+      }
+
     // with(...) rather than apply { }: this block consumes the chunk, it doesn't configure it (finding 36).
     private fun readChunk(chunk: ChunkData) {
       with(chunk) {
@@ -848,7 +865,7 @@ internal class ProxyServiceImpl(
         }
         if (!owns(context, chunkScrapeId))
           return
-        if (!isStillTracked(chunkScrapeId, context)) {
+        if (!isStillTracked(chunkScrapeId, context) || !isCharged(chunkScrapeId, context, chunkBytes.size())) {
           // The rest of this transfer's chunks will find no transfer; that needn't be logged too.
           lastMissingChunkScrapeId = chunkScrapeId
           return
@@ -897,7 +914,7 @@ internal class ProxyServiceImpl(
         try {
           val scrapeResults = context.applySummary(summaryChunkCount, summaryByteCount, summaryChecksum)
           // The scrape can end between the check above and here; its transfer, already removed, was then abandoned.
-          if (!proxy.scrapeRequestManager.assignScrapeResults(scrapeResults, isOwner))
+          if (!proxy.scrapeRequestManager.assignScrapeResults(scrapeResults, isOwner = isOwner))
             countAbandonedTransfer()
         } catch (e: ChunkValidationException) {
           logger.error(e) { "Summary validation failed for scrapeId: $summaryScrapeId" }
@@ -948,55 +965,6 @@ internal class ProxyServiceImpl(
     private val KEEPALIVE_NOTICE: PathNotice = PathNotice.getDefaultInstance()
     private val KEEPALIVE_REQUEST: ScrapeRequest = scrapeRequest { keepalive = true }
     internal const val UNKNOWN_ADDRESS = "Unknown"
-
-    // The most characters the proxy keeps of each string in a scrape result, sent whole or in chunks: its agent ID,
-    // URL, failure reason, and content type; see boundedResponse and boundedHeader. A fixed bound, not
-    // proxy.internal.maxTargetUrlLength: it caps what a transfer holds while it lasts (November #13), so a limit an
-    // operator can turn off mustn't lift it. A result's strings are cut again where they're shown; see ScrapeDispatch.
-    internal const val MAX_RESULT_FIELD_LENGTH = 4096
-
-    // Whether any of [fields] is longer than MAX_RESULT_FIELD_LENGTH characters.
-    private fun anyTooLong(vararg fields: String) = fields.any { it.length > MAX_RESULT_FIELD_LENGTH }
-
-    private fun cut(value: String) = truncate(value, MAX_RESULT_FIELD_LENGTH)
-
-    // [response] with each of its strings but its body cut to MAX_RESULT_FIELD_LENGTH characters, as a chunked
-    // transfer's header is. gRPC's 4 MiB message limit was their only bound, so an agent's content type of megabytes
-    // reached the scrape's response header (November 26 #38).
-    private fun boundedResponse(response: ScrapeResponse): ScrapeResponse {
-      if (!anyTooLong(response.agentId, response.url, response.failureReason, response.contentType))
-        return response
-      logger.debug {
-        "Cut the scrape result for scrapeId: ${response.scrapeId} to $MAX_RESULT_FIELD_LENGTH characters a field"
-      }
-      return response.toBuilder()
-        .setAgentId(cut(response.agentId))
-        .setUrl(cut(response.url))
-        .setFailureReason(cut(response.failureReason))
-        .setContentType(cut(response.contentType))
-        .build()
-    }
-
-    // [response] with each string in its header cut to MAX_RESULT_FIELD_LENGTH characters. A transfer keeps
-    // its header until it ends, and gRPC's 4 MiB message limit was the only other bound on them, so each transfer could
-    // hold up to 4 MiB of header besides its chunks (November #13). A real agent ID, URL, failure reason, or content
-    // type is far shorter, so they are cut rather than refused.
-    private fun boundedHeader(response: ChunkedScrapeResponse): ChunkedScrapeResponse {
-      val header = response.header
-      if (!anyTooLong(header.headerAgentId, header.headerUrl, header.headerFailureReason, header.headerContentType))
-        return response
-      logger.debug {
-        "Cut the chunked header for scrapeId: ${header.headerScrapeId} to $MAX_RESULT_FIELD_LENGTH characters a field"
-      }
-      return response.toBuilder()
-        .setHeader(
-          header.toBuilder()
-            .setHeaderAgentId(cut(header.headerAgentId))
-            .setHeaderUrl(cut(header.headerUrl))
-            .setHeaderFailureReason(cut(header.headerFailureReason))
-            .setHeaderContentType(cut(header.headerContentType)),
-        ).build()
-    }
 
     // [agentId] as a log line or a reason shows it, cut as a rejected path is. The proxy assigns agentIds, so a real
     // one is short, but request.agentId is caller-supplied, up to gRPC's 4 MiB message limit, until it's matched to a

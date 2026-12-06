@@ -88,7 +88,9 @@ context.
   unaffected; but with agent auth off, or on the legacy token, every agent has one identity, so such a peer fills the
   whole fleet's limit. The count is a ceiling, not a share; `proxy.internal.maxPathMBytesPerIdentity` is the share,
   by default half of `maxPathMBytes` with two identities or more, so one identity's paths can't fill the proxy's path
-  budget, though one identity's agents still compete with each other.
+  budget, though one identity's agents still compete with each other. Its agents' scrapes in flight, and what their
+  results hold, have shares too, `maxInFlightScrapeRequestsPerIdentity` and `maxInFlightResultMBytesPerIdentity`, half
+  of each total by default with two identities or more.
 - **Path takeover within one identity.** A non-consolidated registration still replaces a live owner that
   connected with the same identity, which keeps redeploys working. Unauthenticated agents, and every holder of the
   legacy token, share one identity, so any of them can still take over another's path. See remediation item 4.

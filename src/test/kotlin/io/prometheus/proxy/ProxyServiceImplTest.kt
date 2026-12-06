@@ -155,6 +155,8 @@ class ProxyServiceImplTest : StringSpec() {
         every { it.containsScrapeRequest(any()) } returns true
         // Every scrapeId is tracked, for an agent with no bound identity, which a call with no connection agentId owns.
         every { it.getScrapeRequest(any()) } returns trackedScrape()
+        // A relaxed Boolean is false, which would read as every chunk past the in-flight result budget.
+        every { it.chargeResult(any(), any(), any()) } returns true
       }
 
     val configVals = testConfigVals(
@@ -1481,7 +1483,7 @@ class ProxyServiceImplTest : StringSpec() {
 
       ProxyServiceImpl(proxy).writeResponsesToProxy(flowOf(scrapeResponse { keepalive = true }))
 
-      verify(exactly = 0) { proxy.scrapeRequestManager.assignScrapeResults(any(), any()) }
+      verify(exactly = 0) { proxy.scrapeRequestManager.assignScrapeResults(any(), any(), any()) }
     }
 
     "writeChunkedResponsesToProxy should ignore a keepalive, without warning about a message with no part" {
@@ -2310,7 +2312,7 @@ class ProxyServiceImplTest : StringSpec() {
 
       // Make assignScrapeResults throw on the first call, succeed on the second
       var callCount = 0
-      every { scrapeRequestManager.assignScrapeResults(any(), any()) } answers {
+      every { scrapeRequestManager.assignScrapeResults(any(), any(), any()) } answers {
         callCount++
         if (callCount == 1) error("Simulated processing failure")
         true
@@ -2321,7 +2323,7 @@ class ProxyServiceImplTest : StringSpec() {
 
       result shouldBe EMPTY_INSTANCE
       // Both messages should have been attempted (stream not killed by first failure)
-      verify(exactly = 2) { scrapeRequestManager.assignScrapeResults(any(), any()) }
+      verify(exactly = 2) { scrapeRequestManager.assignScrapeResults(any(), any(), any()) }
     }
 
     // M2: Previously, writeChunkedResponsesToProxy used string-based dispatch on
@@ -2391,7 +2393,7 @@ class ProxyServiceImplTest : StringSpec() {
       result shouldBe EMPTY_INSTANCE
       // The valid sequence should still be processed despite the NOT_SET message
       verify(exactly = 1) { contextManager.putChunkedContext(scrapeId, any()) }
-      verify(exactly = 1) { scrapeRequestManager.assignScrapeResults(any(), any()) }
+      verify(exactly = 1) { scrapeRequestManager.assignScrapeResults(any(), any(), any()) }
     }
 
     // ==================== writeChunkedResponsesToProxy Error Handling Tests ====================
@@ -2602,7 +2604,7 @@ class ProxyServiceImplTest : StringSpec() {
 
       // Completed context was removed by summary processing (assignScrapeResults called), and not again by the sweep
       verify(exactly = 1) { contextManager.removeChunkedContext(completedScrapeId, any()) }
-      verify(exactly = 1) { scrapeRequestManager.assignScrapeResults(any(), any()) }
+      verify(exactly = 1) { scrapeRequestManager.assignScrapeResults(any(), any(), any()) }
       // Orphaned context should be cleaned up and failed during cleanup phase
       verify { contextManager.removeChunkedContext(orphanedScrapeId, any()) }
       // Bug #4: Only the orphaned scrape should be failed, not the completed one
@@ -2802,7 +2804,7 @@ class ProxyServiceImplTest : StringSpec() {
 
       service.writeResponsesToProxy(flowOf(response1, response2))
 
-      verify(exactly = 2) { scrapeRequestManager.assignScrapeResults(any(), any()) }
+      verify(exactly = 2) { scrapeRequestManager.assignScrapeResults(any(), any(), any()) }
     }
 
     // Item 7: a per-response processing error must fail the in-flight request immediately so the
@@ -2811,7 +2813,8 @@ class ProxyServiceImplTest : StringSpec() {
     "Item 7: writeResponsesToProxy should fail the scrape request when processing throws" {
       val proxy = createMockProxy()
       val scrapeRequestManager = proxy.scrapeRequestManager
-      every { scrapeRequestManager.assignScrapeResults(any(), any()) } answers { error("Simulated processing failure") }
+      every { scrapeRequestManager.assignScrapeResults(any(), any(), any()) } answers
+        { error("Simulated processing failure") }
 
       val response = scrapeResponse {
         agentId = "agent-1"
@@ -2920,7 +2923,8 @@ class ProxyServiceImplTest : StringSpec() {
     "writeResponsesToProxy should not fail a scrape sent to another agent when processing its result throws" {
       val victim = victimScrape()
       val scrapeRequestManager = spyk(ScrapeRequestManager()).apply { tryAddToScrapeRequestMap(victim, Int.MAX_VALUE) }
-      every { scrapeRequestManager.assignScrapeResults(any(), any()) } answers { error("Simulated processing failure") }
+      every { scrapeRequestManager.assignScrapeResults(any(), any(), any()) } answers
+        { error("Simulated processing failure") }
       val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager)
 
       val malformed = scrapeResponse {
@@ -3089,6 +3093,65 @@ class ProxyServiceImplTest : StringSpec() {
       contextManager.chunkedContextMapView.shouldBeEmpty()
     }
 
+    // A chunk past the in-flight result budget fails its scrape and ends its transfer, whose later chunks and summary
+    // find none (December 4 audit, #11).
+    "writeChunkedResponsesToProxy should end a transfer whose chunk doesn't fit the in-flight result budget" {
+      val contextManager = AgentContextManager(isTestMode = true)
+      val scrapeRequestManager = ScrapeRequestManager(ResultBytes(maxTotal = 20, maxPerIdentity = 20))
+      val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager, agentContextManager = contextManager)
+      val wrapper =
+        ScrapeRequestWrapper(
+          agentContext = AgentContext("agent-host"),
+          pathVal = "metrics",
+          encodedQueryParamsVal = "",
+          authHeaderVal = "",
+          acceptVal = null,
+          debugEnabledVal = false,
+        )
+      scrapeRequestManager.tryAddToScrapeRequestMap(wrapper, maxInFlight = 10) shouldBe true
+      val scrapeId = wrapper.scrapeId
+      val data = "sixteen bytes!!!".toByteArray()
+      val crc = CRC32().apply { update(data) }
+
+      fun chunkOf(count: Int) =
+        chunkedScrapeResponse {
+          chunk = chunkData {
+            chunkScrapeId = scrapeId
+            chunkCount = count
+            chunkByteCount = data.size
+            chunkChecksum = crc.value
+            chunkBytes = ByteString.copyFrom(data)
+          }
+        }
+
+      val header = chunkedScrapeResponse {
+        header = headerData {
+          headerValidResponse = true
+          headerScrapeId = scrapeId
+          headerAgentId = wrapper.agentContext.agentId
+          headerStatusCode = 200
+          headerContentType = "text/plain"
+        }
+      }
+      val summary = chunkedScrapeResponse {
+        summary = summaryData {
+          summaryScrapeId = scrapeId
+          summaryChunkCount = 2
+          summaryByteCount = data.size * 2
+          summaryChecksum = crc.value
+        }
+      }
+
+      ProxyServiceImpl(proxy).writeChunkedResponsesToProxy(flowOf(header, chunkOf(1), chunkOf(2), summary))
+
+      wrapper.proxyFailure shouldBe ProxyFailure.RESULT_BYTES_LIMIT
+      wrapper.scrapeResults.shouldNotBeNull().srFailureReason shouldContain "maxInFlightResultMBytes"
+      contextManager.chunkedContextMapView.shouldBeEmpty()
+      scrapeRequestManager.resultBytes.held shouldBe data.size
+      scrapeRequestManager.removeFromScrapeRequestMap(scrapeId)
+      scrapeRequestManager.resultBytes.held shouldBe 0
+    }
+
     "writeChunkedResponsesToProxy should not apply a chunk to a transfer for another agent's scrape" {
       val proxy = createMockProxy()
       val contextManager = proxy.agentContextManager
@@ -3159,7 +3222,7 @@ class ProxyServiceImplTest : StringSpec() {
 
       // The victim's transfer must be left intact, and its scrape not completed.
       verify(exactly = 0) { contextManager.removeChunkedContext(905L, any()) }
-      verify(exactly = 0) { scrapeRequestManager.assignScrapeResults(any(), any()) }
+      verify(exactly = 0) { scrapeRequestManager.assignScrapeResults(any(), any(), any()) }
     }
 
     // ==================== ownership checked on the scrape the result completes ====================
@@ -3173,7 +3236,10 @@ class ProxyServiceImplTest : StringSpec() {
     "writeResponsesToProxy should not let a non-owner complete a scrape tracked just before its result is applied" {
       val victim = victimScrape()
       val scrapeRequestManager = spyk(ScrapeRequestManager())
-      every { scrapeRequestManager.assignScrapeResults(match { it.srScrapeId == victim.scrapeId }, any()) } answers {
+      every {
+        scrapeRequestManager.assignScrapeResults(match { it.srScrapeId == victim.scrapeId }, any(), any())
+      } answers
+        {
         scrapeRequestManager.tryAddToScrapeRequestMap(victim, Int.MAX_VALUE)
         callOriginal()
       }
@@ -3270,7 +3336,8 @@ class ProxyServiceImplTest : StringSpec() {
     "writeResponsesToProxy should not fail a scrape when a result naming its agent from another connection throws" {
       val victim = victimScrape()
       val scrapeRequestManager = spyk(ScrapeRequestManager()).apply { tryAddToScrapeRequestMap(victim, Int.MAX_VALUE) }
-      every { scrapeRequestManager.assignScrapeResults(any(), any()) } answers { error("Simulated processing failure") }
+      every { scrapeRequestManager.assignScrapeResults(any(), any(), any()) } answers
+        { error("Simulated processing failure") }
       val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager)
 
       val malformed = scrapeResponse {
@@ -3497,7 +3564,7 @@ class ProxyServiceImplTest : StringSpec() {
           scrapeRequestManager = scrapeRequestManager,
           agentContextManager = AgentContextManager(isTestMode = true),
         )
-      val limit = ProxyServiceImpl.MAX_RESULT_FIELD_LENGTH
+      val limit = ResultFields.MAX_RESULT_FIELD_LENGTH
       val long = "x".repeat(1_000_000)
       val data = "metric 1".toByteArray()
       val crc = CRC32().apply { update(data) }
@@ -3539,7 +3606,7 @@ class ProxyServiceImplTest : StringSpec() {
       val scrape = ScrapeRequestWrapper(owner, "metrics", "", "", null, false)
       val scrapeRequestManager = ScrapeRequestManager().apply { tryAddToScrapeRequestMap(scrape, Int.MAX_VALUE) }
       val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager)
-      val limit = ProxyServiceImpl.MAX_RESULT_FIELD_LENGTH
+      val limit = ResultFields.MAX_RESULT_FIELD_LENGTH
       val long = "x".repeat(1_000_000)
       val response = scrapeResponse {
         agentId = "agent-$long"

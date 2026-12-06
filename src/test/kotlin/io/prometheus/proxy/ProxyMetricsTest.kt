@@ -884,6 +884,7 @@ class ProxyMetricsTest : StringSpec() {
           "binding_mismatch",
           "path_limit_reached",
           "held_by_another_agent",
+          "path_full",
         ]
       labels("proxy_binding_mismatches", "rpc") shouldContainAll
         [

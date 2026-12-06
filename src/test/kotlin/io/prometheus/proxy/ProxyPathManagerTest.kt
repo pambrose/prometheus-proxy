@@ -67,6 +67,7 @@ class ProxyPathManagerTest : StringSpec() {
     maxAgentFieldLength: Int = 0,
     maxPathsPerIdentity: Int = 0,
     maxLabelsPerPath: Int = 0,
+    maxAgentsPerPath: Int = 0,
   ): Proxy =
     createMockProxy().also { proxy ->
       every { proxy.maxPathsPerAgent } returns maxPathsPerAgent
@@ -76,6 +77,7 @@ class ProxyPathManagerTest : StringSpec() {
       every { proxy.maxAgentFieldLength } returns maxAgentFieldLength
       every { proxy.maxPathsPerIdentity } returns maxPathsPerIdentity
       every { proxy.maxLabelsPerPath } returns maxLabelsPerPath
+      every { proxy.maxAgentsPerPath } returns maxAgentsPerPath
     }
 
   // Registration metadata presenting the auth identity [identity].
@@ -1480,6 +1482,41 @@ class ProxyPathManagerTest : StringSpec() {
       // /debug prints the labels once.
       info.toString() shouldContain """labels={"team":"web","env":"prod"}"""
       info.toString() shouldNotContain "sdLabels"
+    }
+
+    // ==================== Agents per path ====================
+
+    // Each scrape of a consolidated path goes to every agent on it, and takes an in-flight slot for each (December 4
+    // audit, #11).
+    "a consolidated path with maxAgentsPerPath live agents should refuse another, as PATH_FULL, until one leaves" {
+      val manager = ProxyPathManager(createLimitedProxy(maxAgentsPerPath = 2), isTestMode = true)
+      val first = createAgentContext(consolidated = true)
+      val second = createAgentContext(consolidated = true)
+      manager.addPath("shared", "{}", first).shouldBeNull()
+      manager.addPath("shared", "{}", second).shouldBeNull()
+
+      val third = createAgentContext(consolidated = true)
+      val rejection = manager.addPath("shared", "{}", third)
+
+      rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.PATH_FULL
+      rejection.reason shouldContain "Path /shared already has 2 agents"
+      rejection.reason shouldContain "maxAgentsPerPath limit (2)"
+      manager.getAgentContextInfo("shared").shouldNotBeNull().agentContexts shouldBe [first, second]
+      // An agent already on the path registers it again, and a gone agent leaves room before it's swept.
+      manager.addPath("shared", "{}", second).shouldBeNull()
+      first.invalidate()
+      manager.addPath("shared", "{}", third).shouldBeNull()
+      manager.getAgentContextInfo("shared").shouldNotBeNull().agentContexts shouldBe [second, third]
+    }
+
+    "maxAgentsPerPath should leave an exclusive path's takeover alone, and 0 should mean no limit" {
+      val limited = ProxyPathManager(createLimitedProxy(maxAgentsPerPath = 1), isTestMode = true)
+      limited.addPath("solo", "{}", createAgentContext()).shouldBeNull()
+      limited.addPath("solo", "{}", createAgentContext()).shouldBeNull()
+
+      val unlimited = ProxyPathManager(createLimitedProxy(maxAgentsPerPath = 0), isTestMode = true)
+      repeat(5) { unlimited.addPath("shared", "{}", createAgentContext(consolidated = true)).shouldBeNull() }
+      unlimited.getAgentContextInfo("shared").shouldNotBeNull().agentContexts shouldHaveSize 5
     }
 
     // ==================== Paths per identity ====================

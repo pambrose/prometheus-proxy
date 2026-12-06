@@ -14,7 +14,9 @@ import io.prometheus.common.dashboard.SettingText.limit
 import io.prometheus.common.dashboard.SettingText.onOff
 import io.prometheus.common.dashboard.SettingText.secs
 import io.prometheus.common.dashboard.SettingsGroup
+import io.prometheus.proxy.PathBytes
 import io.prometheus.proxy.ProxyOptions
+import io.prometheus.proxy.ResultBytes
 import io.prometheus.proxy.ScrapeDispatch
 
 /**
@@ -122,6 +124,10 @@ internal object ProxySettings {
     return if (warning.isEmpty()) mode else "$mode; $warning"
   }
 
+  // The most the in-flight results may hold, all of them and one identity's.
+  private fun inFlightResults(budget: ResultBytes): String =
+    "${PathBytes.shown(budget.maxTotal)}, ${PathBytes.shown(budget.maxPerIdentity)} for one identity's"
+
   // What the proxy allows a scrape: its time, how many at once, and how large.
   private fun scrapes(proxy: Proxy): SettingsGroup {
     val internal = proxy.proxyConfigVals.internal
@@ -132,6 +138,8 @@ internal object ProxySettings {
       [
         Setting("Scrape timeout", secs(internal.scrapeRequestTimeoutSecs)),
         Setting("Max in flight", "${internal.maxInFlightScrapeRequests} scrapes"),
+        Setting("Max in flight per identity", "${proxy.maxInFlightPerIdentity} scrapes"),
+        Setting("In-flight results", inFlightResults(proxy.scrapeRequestManager.resultBytes)),
         Setting("Agent backlog", "unhealthy at ${internal.scrapeRequestBacklogUnhealthySize}, full at $backlogFull"),
         Setting("Scrapes in flight", "unhealthy at ${options.scrapeRequestMapUnhealthySize}"),
         Setting("Chunked transfers", "unhealthy at ${options.chunkContextMapUnhealthySize}"),
@@ -157,6 +165,7 @@ internal object ProxySettings {
         ),
         Setting("Paths per agent", limit(internal.maxPathsPerAgent)),
         Setting("Paths per identity", limit(internal.maxPathsPerIdentity)),
+        Setting("Agents per path", limit(internal.maxAgentsPerPath)),
         Setting("Path length", limit(internal.maxPathLength, "characters")),
         Setting("Labels size", limit(internal.maxLabelsSizeBytes, "bytes")),
         Setting("Labels per path", limit(internal.maxLabelsPerPath)),

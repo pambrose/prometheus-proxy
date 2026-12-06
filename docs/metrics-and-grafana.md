@@ -110,6 +110,8 @@ Three more groups are off by default:
 | `agent_disconnected`    | Agent disconnected, was evicted, or was displaced before it answered (503)   |
 | `agent_backlog_full`    | Agent's queue was full (2 × `scrapeRequestBacklogUnhealthySize`)             |
 | `proxy_in_flight_limit` | In-flight scrapes across agents hit `maxInFlightScrapeRequests`              |
+| `proxy_identity_in_flight_limit` | In-flight scrapes to one identity's agents hit `maxInFlightScrapeRequestsPerIdentity` |
+| `proxy_result_bytes_limit` | The result didn't fit `maxInFlightResultMBytes` or its identity's share (503) |
 | `client_cancelled`      | Prometheus hung up before the agent answered                                 |
 | `missing_results`       | Internal error: results object was null                                      |
 | `path_not_found`        | The agent doesn't serve the path, or the target answered 404                 |
