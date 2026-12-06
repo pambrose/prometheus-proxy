@@ -82,9 +82,13 @@ internal class AgentRelayRegistry(
     val identity: String = "",
   )
 
-  /** Why the registry refused an agent's launch ([register]) or an update ([apply]), in words for its log line. */
+  /**
+   * Why the registry refused an agent's launch ([register]) or an update ([apply]), in words for its log line, and
+   * whether it's [routine], an update stream's end that a reconnect brings about, which isn't worth a WARN.
+   */
   enum class Refusal(
     val reason: String,
+    val routine: Boolean = false,
   ) {
     /** The launch ID isn't one: [LAUNCH_ID]. */
     INVALID_LAUNCH("its launch ID isn't one the proxy accepts"),
@@ -96,10 +100,10 @@ internal class AgentRelayRegistry(
     CONNECTED("the launch's agent is still connected, and agent auth is off"),
 
     /** The agent isn't registered for the relay, or has gone. */
-    NOT_REGISTERED("the agent isn't registered for the relay"),
+    NOT_REGISTERED("the agent isn't registered for the relay", routine = true),
 
     /** A newer update stream of the agent took this one's place. */
-    SUPERSEDED("a newer update stream took its place"),
+    SUPERSEDED("a newer update stream took its place", routine = true),
 
     /** The update was one the agent's copy can't apply. */
     INVALID_UPDATE("the update was invalid"),
@@ -212,8 +216,9 @@ internal class AgentRelayRegistry(
       synchronized(lock) {
         sweep(fx)
         val held = byLaunch[launch]
-        refusalOf(held, tombstones[launch], agentId, identity)
-          ?: null.also { takeLaunch(held, agentId, launch, name, identity, fx) }
+        refusalOf(held, tombstones[launch], agentId, identity).also {
+          if (it == null) takeLaunch(held, agentId, launch, name, identity, fx)
+        }
       }
     flush(fx)
     return refusal

@@ -36,6 +36,12 @@ internal data class Screen(
    * listed screen, and with agent auth off.
    */
   val identity: String = "",
+  /**
+   * For an agent's screen, what a new launch of its agent must share to take it over: its [alias] and the name of its
+   * agent's identity, a space between, which an alias never holds; empty with no alias, and for a listed screen. Made
+   * from the identity's own name, not [identity], its label, which the shared token shares with an identity named so.
+   */
+  val namesake: String = "",
 ) {
   /**
    * Where the screen opens: its [url] and its [start] with one slash between, which the page loads first and its Open

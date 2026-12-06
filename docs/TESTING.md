@@ -584,7 +584,8 @@ Three support helpers also live here (not test classes themselves):
   neither streams nor removes the context another identity then connects with under it, and 10,000 connects by one
   identity leave at most `maxAgentsPerIdentity` agents; a forward span is tagged with its request's queue wait before
   the send, so a scrape that ends while the send waits keeps it, and is annotated as sent only while its scrape still
-  awaits the result; and a dashboard update stream paced (`RelayPacer`), its keepalives counted
+  awaits the result; and a dashboard update stream paced by its agent's pacer (`AgentContext.relayPacer`), its opening
+  and keepalives counted, and a stream opened again starting no new burst
 - **ProxyServiceImplMetricsTest** — what each RPC counts, read from real collectors (`CountingProxyMetrics`): a
   connect only once accepted, and a refused one as a refusal by reason (a `transportFilterDisabled` mismatch, the
   `maxAgentsPerIdentity` limit); a heartbeat only once accepted; every path rejection by its cause, not only a path's
@@ -874,7 +875,9 @@ Three support helpers also live here (not test classes themselves):
   tooltip and frame title, a hostile agent name escaped with them, its picker's option in the "Through the proxy"
   group, none of it on a listed screen, the agent list's `connected` beside `up`, a kept launch's `false`, and the
   demos' screenshot scripts taking only a connected launch's address from it; each agent's identity, as the proxy's
-  dashboard names it, last in the agent list, on its pane, and in its tooltip and frame title; and the glyph's mask,
+  dashboard names it, and its namesake, its alias and its identity's own name, so an identity named as the shared
+  token's label is never the shared token's, last in the agent list and on its pane, and its identity in its tooltip
+  and frame title; and the glyph's mask,
   its hover, and its forced-colours paint; the More button, inside the nav, hidden, named by its text alone until the script names it;
   the More menu after the nav, a popover and a dialog named "All screens", with its labelled search, an entry per
   screen in order, and its no-match line after the entries, hidden, with no live region inside the menu; the menu a
@@ -905,15 +908,16 @@ Three support helpers also live here (not test classes themselves):
   only an entry with an `agent.` id applied, each connected agent added once and a launch listed only as kept added
   never, each listed agent's dot set by its relay and one the list doesn't name connected marked down, a listed
   screen's new name taken wherever the page shows it (`nameScreen`), and the tabs measured only when a screen was
-  added, taken over, renamed, or removed (`screensChanged`); a new launch taking over the screen of its alias and
-  identity whose agent isn't connected, a kept one's included, and never a connected namesake's or one of another
-  identity; a departed screen removed (`departed`, `removeScreen`) once the proxy no longer keeps its launch or a
-  connected agent's screen has its alias and identity, never while it's shown (`isShown`: alone, Split's right one, or
+  added, taken over, renamed, or removed (`screensChanged`); a new launch taking over the screen of its namesake, its
+  alias and identity, whose agent isn't connected, a kept one's included, and never a connected namesake's or one of
+  another identity; a departed screen removed (`departed`, `removeScreen`) once the proxy no longer keeps its launch or
+  a connected agent's screen has its namesake, never while it's shown (`isShown`: alone, Split's right one, or
   near All's view), out of every place `rekey` moves it, with focus
   moved off it and nothing else taken out; each pane's picker filled with every screen as it's about to open
   (`fillPicker`, on `pointerdown`, `focusin`, and `keydown`), only after the screens changed, and no add, takeover, or
   removal walking the pickers; a new agent's screen built from text, never markup, matching the page's own markup, with
-  the relay glyph (`relayGlyph`), the words, its identity in its titles (`relayedTitle`) and on its pane, and its own
+  the relay glyph (`relayGlyph`), the words, its identity in its titles (`relayedTitle`) and on its pane, its namesake
+  on its pane, and its own
   option in its picker's group, made only where the picker has none (`addOption`), and put after every other screen
 - **ActivityHtmlTest** (`dashboard/`) — the Activity view: each line's time, event, agent, path, and detail, newest
   first; problems as crit tags and take-overs as warn tags; a burst's count and first paths, its "and N more" counting
@@ -1008,10 +1012,10 @@ Three support helpers also live here (not test classes themselves):
   a header that grows past what's left taking the feed's oldest entries, then the last rows; a row's history capped
   at the header's history size, itself at most 100, and each filter list at 100 patterns; and a change that changes
   nothing showing nothing new, its snapshot built once for each change shown, when it's read
-- **RelayPacerTest** (`relay/`) — the pace of a dashboard update stream (`RelayPacer`): messages up to the burst
-  passing at once, each past it waiting its share of a second, a stream under its rate never waiting, a quiet one
-  earning back its burst and no more, a rate or burst that isn't positive refused, and an honest agent's full state at
-  the defaults passing within half the burst
+- **RelayPacerTest** (`relay/`) — the pace of an agent's dashboard update streams (`RelayPacer`): messages up to the
+  burst passing at once, each past it waiting its share of a second, a stream under its rate never waiting, a quiet one
+  earning back its burst and no more, streams sharing a pacer taking turns, a rate or burst that isn't positive
+  refused, and an honest agent's full state at the defaults passing within half the burst
 - **RelayFootprintTest** (`relay/`) — the estimate of what a relay copy holds (`RelayFootprint`): a row's strings at
   their characters and an allowance for each object it holds, its failure, filter, patterns, and scrapes; an empty
   string counting nothing, and a string with a character past Latin-1 two bytes a character; a row counted as held,

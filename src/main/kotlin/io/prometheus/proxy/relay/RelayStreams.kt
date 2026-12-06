@@ -13,6 +13,7 @@ import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.RegisterAgentRequest
 import io.prometheus.grpc.dashboardRequest
 import io.prometheus.proxy.AgentContext
+import io.prometheus.proxy.ProxyPathManager
 import io.prometheus.proxy.ProxyServerInterceptor
 import io.prometheus.proxy.relay.AgentRelayRegistry.Refusal
 import kotlinx.coroutines.flow.Flow
@@ -66,10 +67,11 @@ internal class RelayStreams(
     val identity = callerIdentity()
     val refusal = proxy.relayRegistry.register(agentId, registration.launchId, registration.agentName, identity)
     if (refusal != null) {
-      warn("launch/${refusal.name}", identity) {
-        "Agent $agentId's launch ${shownValue(registration.launchId, SHOWN_LAUNCH_CHARS)} gets no dashboard relay: " +
-          refusal.reason
-      }
+      warn(
+        "launch/${refusal.name}",
+        identity,
+        "Agent $agentId's launch ${shownValue(registration.launchId)} gets no dashboard relay: ${refusal.reason}",
+      )
     }
     return refusal == null
   }
@@ -78,9 +80,9 @@ internal class RelayStreams(
   private fun warn(
     kind: String,
     identity: String,
-    message: () -> String,
+    message: String,
   ) {
-    val line = "${message()}${identityOf(identity)}"
+    val line = "$message${identityOf(identity)}"
     if (warnings.tryAcquire("$kind/$identity"))
       logger.warn { line }
     else
@@ -112,15 +114,13 @@ internal class RelayStreams(
     }
   }
 
-  // Applies the dashboard updates of one agent's stream to the relay registry, paced (RelayPacer). The agent is the
-  // connection's; with the transport filter disabled, it is the one the first update names, which the caller must be
-  // bound to, and no later update may name another. The registry refusing an update (the stream was superseded, or the
-  // agent is gone) ends the stream. A stream's end takes down the relay, not the agent's connection.
-  suspend fun writeUpdates(
-    requests: Flow<DashboardUpdate>,
-    pacer: RelayPacer = RelayPacer(),
-  ) {
-    val stream = openUpdates(pacer)
+  // Applies the dashboard updates of one agent's stream to the relay registry, paced by the agent's pacer, which all
+  // its streams share (AgentContext.relayPacer). The agent is the connection's; with the transport filter disabled, it
+  // is the one the first update names, which the caller must be bound to, and no later update may name another. The
+  // registry refusing an update (the stream was superseded, or the agent is gone) ends the stream. A stream's end takes
+  // down the relay, not the agent's connection.
+  suspend fun writeUpdates(requests: Flow<DashboardUpdate>) {
+    val stream = openUpdates()
     try {
       requests.collect { stream.accept(it) }
     } finally {
@@ -130,11 +130,12 @@ internal class RelayStreams(
   }
 
   // The update stream of the call's connection, refused at once when the proxy granted no relay: with agent screens
-  // off, or to the connection's agent, when it's known (UpdateStream.generation). Refused before its first update is
-  // read, gRPC parses none (December 4 audit, #1).
-  private fun openUpdates(pacer: RelayPacer): UpdateStream {
+  // off, or to the connection's agent, when it's known (UpdateStream.bind), so the relay is up from the stream's start,
+  // not from its first update. Refused before its first update is read, gRPC parses none (December 4 audit, #1).
+  private suspend fun openUpdates(): UpdateStream {
     if (!proxy.options.dashboardAgentScreens) throw relayNotGranted()
-    return UpdateStream(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY.get(), pacer)
+    val connectionAgentId = ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY.get()
+    return UpdateStream(connectionAgentId).apply { connectionAgentId?.let { bind(it) } }
   }
 
   // A new generation of [agentId]'s update stream, which the relay registry gives only an agent the proxy granted the
@@ -142,18 +143,17 @@ internal class RelayStreams(
   private fun grantedGeneration(agentId: String): Long =
     proxy.relayRegistry.openUpdates(agentId).also { if (it == 0L) throw relayNotGranted() }
 
-  // One update stream's agent and generation. Confined to the one coroutine that collects the stream.
+  // One update stream's agent, generation, and pacer, each set once the stream is bound to its agent. Confined to the
+  // one coroutine that collects the stream.
   private inner class UpdateStream(
     private val connectionAgentId: String?,
-    private val pacer: RelayPacer,
   ) {
-    private var agentId: String? = connectionAgentId
-
-    // With the connection's agent known, the relay is up from the stream's start, not from its first update.
-    private var generation: Long = connectionAgentId?.let { grantedGeneration(it) } ?: 0L
+    private var agentId: String? = null
+    private var generation = 0L
+    private var pacer: RelayPacer? = null
 
     suspend fun accept(update: DashboardUpdate) {
-      pacer.admit()
+      pacer?.admit()
       // An update past the relay's limit, which RelayUpdateLimit parses to its mark, unparsed.
       if (update === RelayUpdateLimit.OVERSIZED) {
         throw StatusException(
@@ -162,21 +162,21 @@ internal class RelayStreams(
           ),
         )
       }
-      // Without the transport filter, the first message fixes the agent, and the relay comes up then: every agent's
-      // stream opens with a keepalive naming it. A later message naming another agent ends the stream.
+      // Without the transport filter, the first message binds the stream to its agent, and the relay comes up then:
+      // every agent's stream opens with a keepalive naming it. A later message naming another agent ends the stream.
       if (connectionAgentId == null) fixOrMatch(update)
       if (update.keepalive) return
       proxy.relayRegistry.apply(agentId.orEmpty(), generation, update)?.also { refused(it) }
     }
 
-    // Ends the stream the registry refused an update of, logging why: at WARN for an update it couldn't apply, and at
-    // DEBUG for a stream superseded or whose agent went, which a reconnect brings about.
+    // Ends the stream the registry refused an update of, logging why: at DEBUG for a routine end, a stream superseded
+    // or whose agent went, which a reconnect brings about, and at WARN for any other.
     private fun refused(refusal: Refusal): Nothing {
-      val message = { "Agent ${agentId.orEmpty()}'s dashboard update stream ended: ${refusal.reason}" }
-      if (refusal == Refusal.INVALID_UPDATE)
-        warn("update/${refusal.name}", callerIdentity(), message)
+      val message = "Agent ${agentId.orEmpty()}'s dashboard update stream ended: ${refusal.reason}"
+      if (refusal.routine)
+        logger.debug { message }
       else
-        logger.debug(message)
+        warn("update/${refusal.name}", callerIdentity(), message)
       throw StatusException(Status.INVALID_ARGUMENT.withDescription("The dashboard relay refused the update"))
     }
 
@@ -185,29 +185,39 @@ internal class RelayStreams(
       agentId?.let { proxy.relayRegistry.updatesEnded(it, generation) }
     }
 
-    // Fixes the stream's agent at its first message; a later one naming another ends the stream.
-    private fun fixOrMatch(update: DashboardUpdate) {
+    // Binds the stream to [boundAgentId], which the caller must be bound to and the proxy must have granted the relay,
+    // as a new generation of its updates, paced by its agent's pacer: its opening counts as a message, so an agent
+    // opening streams in a loop is held to its rate too.
+    suspend fun bind(boundAgentId: String) {
+      val agentPacer = readableAgent(boundAgentId, WRITE_UPDATES).relayPacer
+      agentPacer.admit()
+      generation = grantedGeneration(boundAgentId)
+      agentId = boundAgentId
+      pacer = agentPacer
+    }
+
+    // Binds the stream to its agent at its first message; a later one naming another ends the stream.
+    private suspend fun fixOrMatch(update: DashboardUpdate) {
       if (agentId == null) {
         fixAgent(update.agentId)
       } else if (update.agentId.isNotEmpty() && update.agentId != agentId) {
-        warn("second-agent", callerIdentity()) {
-          "Agent $agentId's dashboard update stream named agentId ${shownValue(update.agentId, SHOWN_LAUNCH_CHARS)}; " +
-            "rejecting"
-        }
+        warn(
+          "second-agent",
+          callerIdentity(),
+          "Agent $agentId's dashboard update stream named agentId ${ProxyPathManager.shownPath(update.agentId)}; " +
+            "rejecting",
+        )
         proxy.metrics { bindingMismatchCount.labelValues(WRITE_UPDATES).inc() }
         throw StatusException(Status.PERMISSION_DENIED.withDescription("$WRITE_UPDATES() named a second agent"))
       }
     }
 
-    // Fixes the agent [named], which the caller must be bound to and the proxy must have granted the relay. A first
-    // message naming none is refused, a keepalive too, so no stream goes on unbound to a granted agent, its messages
-    // parsed for nothing (December 4 audit, #1).
-    private fun fixAgent(named: String) {
+    // Binds the stream to the agent [named]. A first message naming none is refused, a keepalive too, so no stream goes
+    // on unbound to a granted agent, its messages parsed for nothing (December 4 audit, #1).
+    private suspend fun fixAgent(named: String) {
       if (named.isEmpty())
         throw StatusException(Status.INVALID_ARGUMENT.withDescription("The first dashboard update named no agent"))
-      readableAgent(named, WRITE_UPDATES)
-      agentId = named
-      generation = grantedGeneration(named)
+      bind(named)
     }
   }
 
@@ -221,9 +231,6 @@ internal class RelayStreams(
 
     // The kinds and identities remembered: every kind for each of many identities, which come from the proxy's config.
     const val MAX_WARNING_KEYS = 1_000
-
-    // As much of an agent-supplied ID as a log line shows, as ProxyPathManager.shownPath shows an agentId.
-    const val SHOWN_LAUNCH_CHARS = 64
 
     fun identityOf(identity: String) = if (identity.isEmpty()) "" else " (identity '${shownValue(identity)}')"
 

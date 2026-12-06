@@ -732,7 +732,7 @@
     var changed = false;
     if (!panes[entry.id]) {
       if (!connected[entry.id]) return false;
-      var gone = goneNamesake(aliasOf(entry), identityOf(entry), connected);
+      var gone = goneNamesake(namesakeOf(entry), connected);
       if (gone) relaunch(gone, entry); else addScreen(entry);
       changed = true;
     } else if (nameOf(entry.id) !== String(entry.name)) {
@@ -758,19 +758,23 @@
   function identityOf(entry) {
     return typeof entry.identity === 'string' ? entry.identity : '';
   }
+  // An entry's namesake, what a new launch of its agent shares with the screen it takes over; empty for none.
+  function namesakeOf(entry) {
+    return typeof entry.namesake === 'string' ? entry.namesake : '';
+  }
   // A screen's identity, as its pane carries it.
   function paneIdentity(id) {
     return panes[id].getAttribute('data-identity') || '';
   }
-  // The screen a new launch of an agent takes over (relaunch): the last agent's screen of its alias and identity whose
-  // agent the list doesn't name connected, its launch gone or only kept, or null. A namesake connected beside it keeps
-  // its screen, and so does one of another identity, which an agent of another identity can't take over by taking its
-  // name: the new launch gets one of its own.
-  function goneNamesake(alias, identity, connected) {
+  // The screen a new launch of an agent takes over (relaunch): the last agent's screen of its namesake, its alias and
+  // identity, whose agent the list doesn't name connected, its launch gone or only kept, or null. A namesake connected
+  // beside it keeps its screen, and so does one of another identity, which an agent of another identity can't take over
+  // by taking its name: the new launch gets one of its own.
+  function goneNamesake(namesake, connected) {
     var gone = ids.filter(function (id) {
-      return isGone(id, connected) && panes[id].getAttribute('data-alias') === alias && paneIdentity(id) === identity;
+      return isGone(id, connected) && namesakeKey(id) === namesake;
     });
-    return alias && gone.length ? gone[gone.length - 1] : null;
+    return namesake && gone.length ? gone[gone.length - 1] : null;
   }
   // The agents' screens that departed: each whose agent the list doesn't name connected, once the proxy no longer
   // keeps its launch, which it drops 10 minutes after the agent left and no page of it was open, or once a connected
@@ -787,11 +791,10 @@
       return !kept[id] || hasLiveNamesake(id, live);
     });
   }
-  // What a screen's namesakes share, its alias and its identity, a space between, which an alias never holds; empty
-  // for a screen with no alias.
+  // What a screen's namesakes share, its alias and the name of its agent's identity, as its pane carries it (Screen's
+  // namesake); empty for a screen with no alias.
   function namesakeKey(id) {
-    var alias = panes[id].getAttribute('data-alias');
-    return alias ? alias + ' ' + paneIdentity(id) : '';
+    return panes[id].getAttribute('data-namesake') || '';
   }
   // Whether a connected agent's screen has a screen's alias and identity (live, by namesakeKey).
   function hasLiveNamesake(id, live) {
@@ -861,8 +864,9 @@
     [tabs[id], menuItems[id], panes[id].querySelector('.pane-bar')].forEach(function (el) {
       el.querySelector('.name').textContent = name;
     });
-    tabs[id].setAttribute('title', relayedTitle(name, paneIdentity(id)));
-    frameOf(id).setAttribute('title', relayedTitle(name, paneIdentity(id)));
+    var title = relayedTitle(name, paneIdentity(id));
+    tabs[id].setAttribute('title', title);
+    frameOf(id).setAttribute('title', title);
     resetPicker(id);
   }
   // A pane's picker holding its own screen alone, selected, as the page renders one (ScreensHtml), until it's about to
@@ -960,8 +964,8 @@
   // A new agent's pane, as the page renders one (ScreensHtml): its bar, with the relay glyph, its name, a picker
   // holding its own screen until it's about to open (fillPicker), and Open in a tab, and its view, holding its frame
   // with no src, which the load rule gives it the first time it shows, titled with how it's shown; the id its agent's
-  // name gives, if any, which a link names it by; and its agent's identity, if any. Of screen, as addScreen reads it
-  // from the agent list's entry.
+  // name gives, if any, which a link names it by; its agent's identity, if any; and its namesake (namesakeKey). Of
+  // screen, as addScreen reads it from the agent list's entry.
   function newPane(screen) {
     var id = screen.id;
     var name = screen.name;
@@ -971,6 +975,7 @@
     pane.setAttribute('data-agent', '');
     if (screen.alias) pane.setAttribute('data-alias', screen.alias);
     if (screen.identity) pane.setAttribute('data-identity', screen.identity);
+    if (screen.namesake) pane.setAttribute('data-namesake', screen.namesake);
     var bar = pane.appendChild(element('div', 'pane-bar'));
     bar.appendChild(relayGlyph());
     bar.appendChild(element('span', 'name', name));
@@ -996,7 +1001,14 @@
     var id = entry.id;
     var name = String(entry.name);
     var identity = identityOf(entry);
-    var pane = newPane({ id: id, name: name, url: String(entry.url), alias: aliasOf(entry), identity: identity });
+    var pane = newPane({
+      id: id,
+      name: name,
+      url: String(entry.url),
+      alias: aliasOf(entry),
+      identity: identity,
+      namesake: namesakeOf(entry),
+    });
     var tab = newLink(id, name, 'screen');
     var item = newLink(id, name, 'entry');
     tab.setAttribute('title', relayedTitle(name, identity));

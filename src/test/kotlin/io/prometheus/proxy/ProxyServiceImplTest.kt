@@ -221,6 +221,21 @@ class ProxyServiceImplTest : StringSpec() {
     return proxy to agentContext
   }
 
+  // An agent context whose relay pacer lets two messages through at once, then ten a second, recording each wait.
+  private class PacedAgent {
+    private val clock = TestTimeSource()
+    val waits = mutableListOf<Duration>()
+    val context =
+      AgentContext(
+        remoteAddr = "paced",
+        relayPacer =
+          RelayPacer(perSecond = 10, burst = 2, timeSource = clock) {
+            waits += it
+            clock += it
+          },
+      )
+  }
+
   // A mocked proxy with agent screens [on], a real relay registry, and a real context it can find, which is registered
   // with the registry as an agent that offers the relay.
   private fun proxyWithRelay(
@@ -1173,23 +1188,36 @@ class ProxyServiceImplTest : StringSpec() {
 
     // Paced, a stream past its burst waits for its rate, holding its next message unread, so gRPC slows the agent
     // (December 4 audit, #2); its keepalives count, each a parse.
-    "a dashboard update stream should be paced, keepalives and all" {
+    // The pacer is the agent's (AgentContext.relayPacer), given here through a context of its own that the streams'
+    // lookup returns, with a burst of two at ten a second, its waits recorded.
+    "a dashboard update stream should be paced, its opening and keepalives and all" {
       val (proxy, context, _) = proxyWithRelay()
       ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
-      val clock = TestTimeSource()
-      val waits = mutableListOf<Duration>()
-      val pacer =
-        RelayPacer(perSecond = 10, burst = 2, timeSource = clock) {
-          waits += it
-          clock += it
-        }
-      val streams = RelayStreams(proxy, 30.seconds, { _, _ -> context }, { "" })
+      val paced = PacedAgent()
+      val streams = RelayStreams(proxy, 30.seconds, { _, _ -> paced.context }, { "" })
 
       withConnectionAgent(context.agentId) {
-        streams.writeUpdates(List(4) { dashboardUpdate { keepalive = true } }.asFlow(), pacer)
+        streams.writeUpdates(List(4) { dashboardUpdate { keepalive = true } }.asFlow())
       }
 
-      waits shouldBe [100.milliseconds, 100.milliseconds]
+      // The opening and the first keepalive take the burst; each keepalive after waits its tenth of a second.
+      paced.waits shouldBe [100.milliseconds, 100.milliseconds, 100.milliseconds]
+    }
+
+    // An agent closing its stream and opening another, in a loop, would otherwise have a fresh burst each time.
+    "an update stream opened again should start no new burst, the agent's streams sharing its pacer" {
+      val (proxy, context, _) = proxyWithRelay()
+      ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
+      val paced = PacedAgent()
+      val streams = RelayStreams(proxy, 30.seconds, { _, _ -> paced.context }, { "" })
+
+      withConnectionAgent(context.agentId) {
+        streams.writeUpdates(flowOf(dashboardUpdate { keepalive = true }))
+        paced.waits.shouldBeEmpty()
+        streams.writeUpdates(flowOf(dashboardUpdate { keepalive = true }))
+      }
+
+      paced.waits shouldBe [100.milliseconds, 100.milliseconds]
     }
 
     "writeDashboardUpdatesToProxy should bring the relay up when the stream opens, before any update" {

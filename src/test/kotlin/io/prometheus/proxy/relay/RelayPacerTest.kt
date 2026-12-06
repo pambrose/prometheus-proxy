@@ -9,6 +9,10 @@ import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.prometheus.agent.relay.RelayDiffer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -17,9 +21,9 @@ import kotlin.time.TimeSource
 import kotlin.time.measureTime
 
 /**
- * [RelayPacer]: an update stream's messages pass at once up to its burst, and past it at its rate, the rest waiting,
- * which holds the stream's next message unread, so gRPC's flow control slows the agent (December 4 audit, #2). How the
- * relay streams use it is `ProxyServiceImplTest`'s.
+ * [RelayPacer]: an agent's update stream messages pass at once up to its burst, and past it at its rate, the rest
+ * waiting, which holds the stream's next message unread, so gRPC's flow control slows the agent (December 4 audit, #2),
+ * and streams sharing it take turns. How the relay streams use it is `ProxyServiceImplTest`'s.
  */
 class RelayPacerTest : StringSpec() {
   // A pacer whose waits are recorded, each moving [clock] on as a wait would.
@@ -77,6 +81,25 @@ class RelayPacerTest : StringSpec() {
       pacer.admit()
       val waited = TimeSource.Monotonic.measureTime { pacer.admit() }
       waited shouldBeGreaterThanOrEqualTo 40.milliseconds
+    }
+
+    // Every update stream of an agent's connection shares its pacer, so a superseded stream still reading and the one
+    // that replaced it admit at once: the one waiting holds the pacer, so the other can't take what its wait earned.
+    "streams sharing a pacer should take turns, neither passing while the other waits" {
+      val clock = TestTimeSource()
+      val waits = mutableListOf<Duration>()
+      val pacer =
+        RelayPacer(perSecond = 10, burst = 1, timeSource = clock) {
+          waits += it
+          clock += it
+          yield()
+        }
+      pacer.admit()
+      withContext(Dispatchers.Default.limitedParallelism(1)) {
+        launch { pacer.admit() }
+        launch { pacer.admit() }
+      }
+      waits shouldBe [100.milliseconds, 100.milliseconds]
     }
 
     "a pacer should refuse a rate or a burst that isn't positive" {

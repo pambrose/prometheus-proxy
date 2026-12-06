@@ -137,8 +137,9 @@ class AgentScreensScriptTest : StringSpec() {
       }
       body("nameScreen").apply {
         this shouldContain "el.querySelector('.name').textContent = name;"
-        this shouldContain "tabs[id].setAttribute('title', relayedTitle(name, paneIdentity(id)));"
-        this shouldContain "frameOf(id).setAttribute('title', relayedTitle(name, paneIdentity(id)));"
+        this shouldContain "var title = relayedTitle(name, paneIdentity(id));"
+        this shouldContain "tabs[id].setAttribute('title', title);"
+        this shouldContain "frameOf(id).setAttribute('title', title);"
         this shouldContain "resetPicker(id);"
         this shouldNotContain "innerHTML"
       }
@@ -163,7 +164,7 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldContain "if (!isGone(id, connected) || isShown(id)) return false;"
         this shouldContain "return !kept[id] || hasLiveNamesake(id, live);"
       }
-      body("namesakeKey") shouldContain "return alias ? alias + ' ' + paneIdentity(id) : '';"
+      body("namesakeKey") shouldContain "return panes[id].getAttribute('data-namesake') || '';"
       body("hasLiveNamesake") shouldContain "return !!key && live[key] === true;"
       body("paneIdentity") shouldContain "return panes[id].getAttribute('data-identity') || '';"
       body("isShown").apply {
@@ -241,13 +242,13 @@ class AgentScreensScriptTest : StringSpec() {
     // it would see the other agent's dashboard where the first one's was.
     "a new launch of an agent should take over its gone namesake's screen of its identity, never a connected one's" {
       body("goneNamesake").apply {
-        this shouldContain "return isGone(id, connected) && panes[id].getAttribute('data-alias') === alias &&"
-        this shouldContain "&& paneIdentity(id) === identity;"
-        this shouldContain "return alias && gone.length ? gone[gone.length - 1] : null;"
+        this shouldContain "return isGone(id, connected) && namesakeKey(id) === namesake;"
+        this shouldContain "return namesake && gone.length ? gone[gone.length - 1] : null;"
         // Not whether the list names it, which it does while the proxy keeps the launch.
         this shouldNotContain "kept["
       }
-      body("applyEntry") shouldContain "var gone = goneNamesake(aliasOf(entry), identityOf(entry), connected);"
+      body("applyEntry") shouldContain "var gone = goneNamesake(namesakeOf(entry), connected);"
+      body("namesakeOf") shouldContain "return typeof entry.namesake === 'string' ? entry.namesake : '';"
       body("identityOf") shouldContain "return typeof entry.identity === 'string' ? entry.identity : '';"
       // The launches the list names connected are known before any entry is applied, so a launch that left in this
       // same round can be taken over, and one still connected can't.
@@ -315,10 +316,14 @@ class AgentScreensScriptTest : StringSpec() {
 
     // A new agent's pane carries the id its agent's name gives, which a link names it by, as the page renders an
     // agent's (ScreensHtml), and only in the form Screen.idOf gives one, since the hash is built from it.
-    "a new agent's pane should carry its alias, only in an id's characters, and its identity" {
-      body("addScreen") shouldContain
-        "var pane = newPane({ id: id, name: name, url: String(entry.url), alias: aliasOf(entry), identity: identity });"
+    "a new agent's pane should carry its alias, only in an id's characters, its identity, and its namesake" {
+      body("addScreen").apply {
+        this shouldContain "alias: aliasOf(entry),"
+        this shouldContain "identity: identity,"
+        this shouldContain "namesake: namesakeOf(entry),"
+      }
       body("newPane") shouldContain "if (screen.identity) pane.setAttribute('data-identity', screen.identity);"
+      body("newPane") shouldContain "if (screen.namesake) pane.setAttribute('data-namesake', screen.namesake);"
       body("aliasOf") shouldContain
         "return typeof entry.alias === 'string' && ALIAS.test(entry.alias) ? entry.alias : '';"
       body("newPane") shouldContain "if (screen.alias) pane.setAttribute('data-alias', screen.alias);"
@@ -356,7 +361,8 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldNotContain "'down'"
         this shouldNotContain ".src"
       }
-      page shouldContain """<section class="pane" data-screen="agent.LaunchA" data-agent="" data-alias="alpha">"""
+      page shouldContain
+        """<section class="pane" data-screen="agent.LaunchA" data-agent="" data-alias="alpha" data-namesake="alpha ">"""
       [
         "Screen in this pane",
         "Open in a tab ↗",
@@ -378,7 +384,7 @@ class AgentScreensScriptTest : StringSpec() {
     // is.
     "a new agent's screen should go after every other, never moving a frame" {
       body("addScreen").apply {
-        this shouldContain "var pane = newPane({ id: id, name: name, url: String(entry.url), alias: aliasOf(entry),"
+        this shouldContain "var pane = newPane({"
         this shouldContain "stage.appendChild(pane);"
         this shouldContain "nav.insertBefore(tab, more);"
         this shouldContain "menu.querySelector('.entries').appendChild(element('li')).appendChild(item);"

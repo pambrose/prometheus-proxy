@@ -406,7 +406,7 @@ internal class RelayCopy(
     val rowCut = takeHeader(state, change)
     feed?.also { takeFeed(state, it, rowCut) }
     val held = put(state, change.pathsList, rowCut)
-    return true in [removed, held, change.hasHeader(), feed != null]
+    return removed || held || change.hasHeader() || feed != null
   }
 
   // Holds the change's header, and returns the cut its rows are shifted with. A change without a header keeps the last
@@ -440,14 +440,10 @@ internal class RelayCopy(
     state: State,
     rows: List<RelayPath>,
     rowCut: RelayCut = state.rowCut,
-  ): Boolean {
-    var changed = false
-    for (row in rows) {
-      val view = RelayDecoder.pathOf(row, rowCut, state.header.pathHistorySize) ?: continue
-      if (state.hold(view)) changed = true
-    }
-    return changed
-  }
+  ): Boolean =
+    rows.count { row ->
+      RelayDecoder.pathOf(row, rowCut, state.header.pathHistorySize)?.let(state::hold) == true
+    } > 0
 
   // Shows [state] as it is now; its snapshot is built when it's next read.
   private fun publish(state: State) {

@@ -218,11 +218,13 @@ internal interface DashboardSite<V : Any, S : Any> {
   fun unstamped(view: V): Any
 
   /**
-   * The changes that push to some pages only, at once: each value picks the pages whose view it matches, which are sent
-   * a frame from the recent snapshot, without collecting one unless none is usable, and without waking the push loop.
-   * Read once, as the server starts. A predicate that throws costs its own change, and is logged.
+   * The changes that push to some pages only: each value picks the pages whose view it matches, which are sent a frame
+   * from the recent snapshot, without collecting one unless none is usable, and without waking the push loop. The first
+   * pushes at once, and a burst's rest are gathered at most once a `DashboardServer.CHANGE_PUSH_INTERVAL`, equal values
+   * once, each page any picks pushed once; so a value that picks the same pages as another should equal it, as a data
+   * class does. Read once, as the server starts. A predicate that throws costs only itself, and is logged.
    *
-   * The server collects it on one coroutine, which renders and sends each change's frames before it takes the next, so
+   * The server collects it on one coroutine, which renders and queues each batch's frames before it takes the next, so
    * the site must never wait on it: it emits with `tryEmit` into a flow with a buffer, never with a suspending `emit`,
    * which would hold the emitter, as the relay's stream, for as long as the pushes take. A change a full buffer drops
    * reaches its pages at the push loop's next tick.
@@ -283,7 +285,8 @@ internal interface DashboardSite<V : Any, S : Any> {
  * - **A second kind of page.** A site's [DashboardSite.eventPaths], such as the proxy's agent pages', are WebSockets
  *   beside the base's, whose sessions share its set, cap, login checks, and push loop; each page shows the site's
  *   initial view of its route until it says, and its messages are read with its route's parameters. A site's
- *   [DashboardSite.targetedChanges], such as an agent's update, push to the pages they match at once, and to no other,
+ *   [DashboardSite.targetedChanges], such as an agent's update, push to the pages they match, and to no other, the
+ *   first at once and a burst's rest gathered at most once a [CHANGE_PUSH_INTERVAL], each page pushed once for them,
  *   and the site is told every open page's view as they change ([DashboardSite.viewsChanged]), to do only the work a
  *   page watches.
  */
@@ -322,9 +325,8 @@ internal class DashboardServer<V : Any, S : Any>(
     // The login session the page's socket was opened with, which the push loop ends it with; null without a login, or
     // for a script's socket, which logs in with Basic Auth on every request rather than keeping a session.
     val login: String?,
-    // Queues a frame for the browser, never waiting on it; false when the frames it hasn't taken leave no room
-    // (SessionOutbox.offer).
-    val offer: (String) -> Boolean,
+    // The frames waiting for the browser, which a push queues without waiting on it, and the socket's writer takes.
+    val outbox: SessionOutbox,
     // Closes the socket, with a close frame when given a reason, and drops its connection when not, or when the
     // browser doesn't take the frame in time (see closer). Can wait that long, so called only through end().
     val close: suspend (CloseReason?) -> Unit,
@@ -826,11 +828,10 @@ internal class DashboardServer<V : Any, S : Any>(
             close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "Too many dashboard sessions"))
             return@webSocket
           }
-          val outbox = SessionOutbox()
           val session =
             Session(
               login = if (loginEnabled) call.request.cookies[sessionCookie] else null,
-              offer = outbox::offer,
+              outbox = SessionOutbox(),
               // This handler's own coroutine is the connection's: Ktor runs it in a child of the socket's job.
               close = closer(this, currentCoroutineContext().job),
               initialView = initialView,
@@ -839,7 +840,7 @@ internal class DashboardServer<V : Any, S : Any>(
           viewChanges.trySend(Unit)
           try {
             coroutineScope {
-              val writer = launch { write(session, outbox) }
+              val writer = launch { write(session) }
               // A frame at once, rather than making the browser wait for the first change or tick. The regions that
               // depend on what the page shows follow its first message (see readViews).
               push(session, snapshots.recent())
@@ -847,7 +848,7 @@ internal class DashboardServer<V : Any, S : Any>(
               writer.cancel()
             }
           } finally {
-            outbox.close()
+            session.outbox.close()
             sessions.remove(session)
             sessionCount -= 1
             viewChanges.trySend(Unit)
@@ -860,11 +861,8 @@ internal class DashboardServer<V : Any, S : Any>(
   // Writes [session]'s frames to its socket as its browser takes them. A write fails when the browser has gone, and the
   // session is ended then. Only this coroutine's own cancellation, as the socket ends, is passed on: a gone browser's
   // cancelled channel fails a send with a CancellationException too.
-  private suspend fun DefaultWebSocketServerSession.write(
-    session: Session<V>,
-    outbox: SessionOutbox,
-  ) {
-    runCatching { outbox.drain { text -> outgoing.send(Frame.Text(text)) } }
+  private suspend fun DefaultWebSocketServerSession.write(session: Session<V>) {
+    runCatching { session.outbox.drain { text -> outgoing.send(Frame.Text(text)) } }
       .onFailure {
         currentCoroutineContext().ensureActive()
         logger.debug { "Dashboard frame not written, so its session is ended: ${it.simpleClassName}" }
@@ -953,7 +951,11 @@ internal class DashboardServer<V : Any, S : Any>(
   fun start() {
     server.start()
     scope.launch { pushLoop() }
-    scope.launch { site.targetedChanges.collect { pushToMatching(it) } }
+    // A burst of targeted changes, as an agent sending its changes in a loop, pushes each page they match at most once
+    // an interval, as the push loop's wakes are spaced (December 4 audit, #2).
+    scope.launch {
+      site.targetedChanges.batched(CHANGE_PUSH_INTERVAL).collect { pushToMatching(it) }
+    }
     // A burst, as a reader's clicks or a socket's messages, is told at once and then at most once an interval.
     scope.launch {
       viewChanges.receiveAsFlow().spaced(VIEW_PUSH_INTERVAL).collect {
@@ -1003,15 +1005,17 @@ internal class DashboardServer<V : Any, S : Any>(
     }
   }
 
-  // Pushes the recent snapshot at once to the open pages whose view [matches], and to no other, for one of the site's
-  // targeted changes, without waking the push loop. A predicate that throws, or a collect that throws when no snapshot
-  // is usable, costs this push alone; the push loop logs its own collects.
-  private suspend fun pushToMatching(matches: (V) -> Boolean) {
-    val targets =
+  // Pushes the recent snapshot at once to the open pages whose view any of [picks] matches, each once, and to no other,
+  // for a batch of the site's targeted changes, without waking the push loop. A pick that throws costs only itself, and
+  // a collect that throws when no snapshot is usable this push alone; the push loop logs its own collects.
+  private suspend fun pushToMatching(picks: Set<(V) -> Boolean>) {
+    val targets = LinkedHashSet<Session<V>>()
+    picks.forEach { matches ->
       runCatchingNonFatal { sessions.filter { session -> session.view?.let(matches) == true } }
         .onSuccess { matchFailures.succeeded() }
         .onFailure { matchFailures.failed(it) }
-        .getOrDefault([])
+        .onSuccess { targets += it }
+    }
     if (targets.isNotEmpty())
       runCatchingNonFatal { snapshots.recent() }
         .onSuccess { snapshot -> targets.forEach { push(it, snapshot) } }
@@ -1043,7 +1047,7 @@ internal class DashboardServer<V : Any, S : Any>(
       // Queued, never waiting on the browser. A browser that has stopped reading, its frames filling its outbox, is
       // ended now, rather than left open, holding a slot of maxSessions and rendered for on every push. A frame
       // refused for a closed outbox is a session ending already.
-      if (session.offer(frame.text)) {
+      if (session.outbox.offer(frame.text)) {
         session.sent = frame.sent
       } else {
         logger.debug { "Dashboard push not queued, its browser not taking its frames, so its session is ended" }
@@ -1117,18 +1121,20 @@ internal class DashboardServer<V : Any, S : Any>(
     /**
      * [this]'s values gathered into sets spaced at least [interval] apart: the first value's at once, then, after each
      * interval, every distinct value that came during it, once each. Never blocks the emitter, as [spaced] doesn't, and
-     * drops none, so a site's targeted change can say which pages to push to, however many changed in a burst. It
-     * collects [this] from the moment it's collected, so it misses nothing a hot flow emits after.
+     * drops none, so every page a burst of a site's targeted changes picks is pushed, each once, however many changes
+     * picked it. It collects [this] from the moment it's collected, so it misses nothing a hot flow emits after.
      */
     internal fun <T> Flow<T>.batched(interval: Duration): Flow<Set<T>> =
       flow {
         coroutineScope {
-          val gathered = LinkedHashSet<T>()
+          // The values since the last batch, swapped for an empty set as each batch is taken. Guarded by lock.
+          val lock = Any()
+          var gathered = LinkedHashSet<T>()
           val ready = Channel<Unit>(Channel.CONFLATED)
           launch(start = CoroutineStart.UNDISPATCHED) {
             try {
               this@batched.collect { value ->
-                synchronized(gathered) { gathered += value }
+                synchronized(lock) { gathered += value }
                 ready.trySend(Unit)
               }
             } finally {
@@ -1136,7 +1142,7 @@ internal class DashboardServer<V : Any, S : Any>(
             }
           }
           while (ready.receiveCatching().isSuccess) {
-            val batch = synchronized(gathered) { gathered.toSet().also { gathered.clear() } }
+            val batch: Set<T> = synchronized(lock) { gathered.also { gathered = LinkedHashSet() } }
             if (batch.isNotEmpty()) {
               emit(batch)
               delay(interval)

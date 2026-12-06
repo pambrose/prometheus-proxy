@@ -19,8 +19,6 @@ import io.prometheus.agent.dashboard.agentViewOf
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.dashboard.DashboardFrame
 import io.prometheus.common.dashboard.DashboardServer
-import io.prometheus.common.dashboard.DashboardServer.Companion.CHANGE_PUSH_INTERVAL
-import io.prometheus.common.dashboard.DashboardServer.Companion.batched
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.ScrapeNowLimits
 import io.prometheus.common.dashboard.ScrapeNowResult
@@ -57,14 +55,11 @@ internal class RelayPages(
   private val limits = ScrapeNowLimits()
 
   /**
-   * The agents that changed, which push to the pages of those agents alone: the first change at once, and the rest of
-   * a burst at most once a `CHANGE_PUSH_INTERVAL`, each agent's pages once, so an agent sending changes in a loop has
-   * its pages rendered no more often than the proxy's own are (December 4 audit, #2).
+   * The agents that changed, each picking its own pages alone ([LaunchPages]), equal for the same agent, so the server,
+   * which gathers a burst's changes, pushes an agent sending changes in a loop to its pages no more often than the
+   * proxy's own are (December 4 audit, #2).
    */
-  val targetedChanges: Flow<(ProxyPageView) -> Boolean> =
-    registry.changes.batched(CHANGE_PUSH_INTERVAL).map { launches ->
-      { view -> view is RelayView && view.launch in launches }
-    }
+  val targetedChanges: Flow<(ProxyPageView) -> Boolean> = registry.changes.map(::LaunchPages)
 
   /** The page a socket of [parameters]' route shows before it says: an agent's, on a relayed page's route. */
   fun initialView(parameters: Parameters): RelayView? = socketLaunch(parameters)?.let { RelayView(it, null) }
@@ -188,18 +183,18 @@ internal class RelayPages(
     client: String,
     result: ScrapeNowResult,
   ) {
-    val outcome =
-      when (result) {
-        is ScrapeNowResult.Done -> {
-          val summary = result.summary
-          "${summary.statusCode.value} ${shownValue(summary.outcome)} in ${summary.durationMillis} ms"
-        }
-
-        is ScrapeNowResult.Refused -> {
-          "refused, ${result.status.value} ${shownValue(result.reason)}"
-        }
-      }
     logger.info {
+      val outcome =
+        when (result) {
+          is ScrapeNowResult.Done -> {
+            val summary = result.summary
+            "${summary.statusCode.value} ${shownValue(summary.outcome)} in ${summary.durationMillis} ms"
+          }
+
+          is ScrapeNowResult.Refused -> {
+            "refused, ${result.status.value} ${shownValue(result.reason)}"
+          }
+        }
       "Relayed dashboard scrape of /${ProxyPathManager.shownPath(key)} on launch $launch from $client: $outcome"
     }
   }
@@ -284,6 +279,13 @@ internal class RelayPages(
   // agent the registry holds; null for a socket of the proxy's own pages.
   private fun socketLaunch(parameters: Parameters): String? =
     parameters[LAUNCH_PARAM]?.let { if (LAUNCH_ID.matches(it)) it else "" }
+
+  // Picks the relayed pages of [launch]'s agent. Equal for the same launch, so a burst of its changes pushes once.
+  private data class LaunchPages(
+    val launch: String,
+  ) : (ProxyPageView) -> Boolean {
+    override fun invoke(view: ProxyPageView) = view is RelayView && view.launch == launch
+  }
 
   companion object {
     private val logger = logger {}
