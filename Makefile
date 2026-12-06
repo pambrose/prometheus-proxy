@@ -198,16 +198,15 @@ SCALE_VARS = SCALE_AGENTS SCALE_ENDPOINTS_PER_AGENT SCALE_SERIES_PER_ENDPOINT \
              SCALE_CONSOLIDATED_AGENTS SCALE_CONCURRENT SCALE_CONCURRENCY_LIMIT TEST_MAX_HEAP_SIZE
 SCALE_SETTINGS = $(strip $(foreach v,$(SCALE_VARS),$(if $($(v)),$(v)=$($(v)))))
 
-# The fingerprint of the key that signs every release, GPG_SIGNING_KEY_ID's, which _check-gpg-env requires: the one
-# Maven Central's signatures and the GitHub release's SHA256SUMS.asc are made with, and the security guide's Verifying a
-# Release section gives, which ReleaseCheckTest compares with this.
+# The key that signs every release, by its fingerprint: Maven Central's signatures and the GitHub release's
+# SHA256SUMS.asc are made with it, and the security guide's Verifying a Release section gives it (ReleaseCheckTest).
 RELEASE_KEY_FINGERPRINT := D2785BD75B11AC5F2C3CE3A4B91796202183BA57
 
-# The publishing builds sign with gpg itself, as their signing.gnupg.executable: bin/release-gpg.sh, which hands gpg the
-# key's passphrase from the keychain entry gradle-signing-password (account gpg-signing). So the build, and the
-# third-party plugins that run in it, are given only the key's ID, never the key or its passphrase (December 4 audit,
-# #9). With no key named, as for publish-local, a build publishes unsigned.
-GPG_SIGNING = -Psigning.gnupg.keyName="$$GPG_SIGNING_KEY_ID" -Psigning.gnupg.executable="$(CURDIR)/bin/release-gpg.sh"
+# The publishing builds sign every publication (signAllPublications, which the Maven publish plugin reads) with gpg
+# itself, bin/release-gpg.sh, so they're given only the key's fingerprint, never the key or its passphrase (December 4
+# audit, #9). Without these, as for publish-local, a build publishes unsigned.
+GPG_SIGNING := -PsignAllPublications=true -Psigning.gnupg.keyName=$(RELEASE_KEY_FINGERPRINT) \
+	-Psigning.gnupg.executable="$(CURDIR)/bin/release-gpg.sh"
 
 # A shell test of whether $(2) is a good signature of $(1) by the release key: the last field of gpg's VALIDSIG status
 # line is the signing key's primary fingerprint, so any other key in the keyring fails it.
@@ -669,8 +668,8 @@ docker-push: _require-version jars  ## Build and push multi-arch agent/proxy ima
 	docker buildx build --platform $(PLATFORMS) $(IMAGE_LABELS) $(IMAGE_ATTESTATIONS) -f ./etc/docker/agent.Dockerfile --push -t $(IMAGE_PREFIX)-agent:latest -t $(IMAGE_PREFIX)-agent:$(VERSION) .
 
 # Hashes the jars attached to the GitHub release rather than build/libs, since those are the files brew downloads, and
-# checks them against the release's SHA256SUMS, once its SHA256SUMS.asc shows the release key signed it. Both jars are
-# downloaded and checked before any formula is written, so a missing or altered jar leaves the tap untouched.
+# checks them against the release's SHA256SUMS, once its SHA256SUMS.asc shows the release key signed it. Both formulae
+# are made before either is written into the tap, so a missing or altered jar leaves the tap untouched.
 homebrew-formulae: _require-version  ## Write the agent and proxy Homebrew formulae for the published release into HOMEBREW_TAP_DIR
 	@[ -e "$(HOMEBREW_TAP_DIR)/.git" ] || { \
 		echo "ERROR: $(HOMEBREW_TAP_DIR) is not a clone of pambrose/homebrew-tap; clone it there or set HOMEBREW_TAP_DIR" >&2; \
@@ -681,36 +680,37 @@ homebrew-formulae: _require-version  ## Write the agent and proxy Homebrew formu
 		curl -fsSL -o "$$tmp/$$file" "$$base/$$file" \
 			|| { echo "ERROR: could not download $$base/$$file; publish the $(VERSION) release first" >&2; exit 1; }; \
 	done; \
-	$(call release_signature_ok,"$$tmp/SHA256SUMS","$$tmp/SHA256SUMS.asc") \
-		|| { echo "ERROR: the release's SHA256SUMS.asc isn't the release key's signature of its SHA256SUMS" >&2; exit 1; }; \
+	sums="$$tmp/$(notdir $(RELEASE_SUMS))"; \
+	$(call release_signature_ok,"$$sums","$$tmp/$(notdir $(RELEASE_SUMS_SIGNATURE))") \
+		|| { echo "ERROR: the release's $(notdir $(RELEASE_SUMS_SIGNATURE)) isn't the release key's signature" >&2; exit 1; }; \
 	for name in $(HOMEBREW_FORMULAE); do \
 		sha="$$(shasum -a 256 "$$tmp/$$name.jar" | cut -d' ' -f1)"; \
-		[ "$$sha" = "$$(awk -v f="$$name.jar" '$$2 == f { print $$1 }' "$$tmp/SHA256SUMS")" ] \
-			|| { echo "ERROR: the release's $$name.jar isn't the one its SHA256SUMS gives" >&2; exit 1; }; \
+		[ "$$sha" = "$$(awk -v f="$$name.jar" '$$2 == f { print $$1 }' "$$sums")" ] \
+			|| { echo "ERROR: the release's $$name.jar isn't the one its $(notdir $(RELEASE_SUMS)) gives" >&2; exit 1; }; \
+		sed -e 's/@VERSION@/$(VERSION)/g' -e "s/@SHA256@/$$sha/g" "etc/homebrew/$$name.rb" > "$$tmp/$$name.rb"; \
 	done; \
 	mkdir -p "$(HOMEBREW_TAP_DIR)/Formula"; \
 	for name in $(HOMEBREW_FORMULAE); do \
-		sha="$$(shasum -a 256 "$$tmp/$$name.jar" | cut -d' ' -f1)"; \
-		sed -e 's/@VERSION@/$(VERSION)/g' -e "s/@SHA256@/$$sha/g" "etc/homebrew/$$name.rb" \
-			> "$(HOMEBREW_TAP_DIR)/Formula/$$name.rb"; \
-		echo "Wrote $(HOMEBREW_TAP_DIR)/Formula/$$name.rb for $(VERSION) (sha256 $$sha)"; \
+		cp "$$tmp/$$name.rb" "$(HOMEBREW_TAP_DIR)/Formula/" && echo "Wrote $(HOMEBREW_TAP_DIR)/Formula/$$name.rb for $(VERSION)"; \
 	done
+
+# What docker-verify reads of an image, in one inspection: its platforms, the platforms it has an SBOM and provenance
+# for, each as <part>:<platform> between spaces, and its digest, last.
+IMAGE_INSPECTION := {{range .Manifest.Manifests}}image:{{.Platform.OS}}/{{.Platform.Architecture}}{{with \
+	.Platform.Variant}}/{{.}}{{end}} {{end}}{{range $$p, $$s := .SBOM}}SBOM:{{$$p}} {{end}}{{range $$p, $$s := \
+	.Provenance}}provenance:{{$$p}} {{end}} digest:{{.Manifest.Digest}}
 
 docker-verify: _require-version  ## Check both published VERSION images carry every platform in PLATFORMS, with an SBOM and provenance, and latest matches
 	@for c in proxy agent; do \
 		image=$(IMAGE_PREFIX)-$$c; \
-		out=$$(docker buildx imagetools inspect $$image:$(VERSION)) || exit 1; \
-		sboms=" $$(docker buildx imagetools inspect $$image:$(VERSION) --format '{{range $$p, $$s := .SBOM}}{{$$p}} {{end}}')"; \
-		provenances=" $$(docker buildx imagetools inspect $$image:$(VERSION) --format '{{range $$p, $$s := .Provenance}}{{$$p}} {{end}}')"; \
+		out=" $$(docker buildx imagetools inspect $$image:$(VERSION) --format '$(IMAGE_INSPECTION)')" || exit 1; \
 		for platform in $$(echo $(PLATFORMS) | tr ',' ' '); do \
-			echo "$$out" | grep -q "Platform: *$$platform" \
-				|| { echo "ERROR: $$image:$(VERSION) is missing $$platform" >&2; exit 1; }; \
-			case "$$sboms" in *" $$platform "*) ;; *) echo "ERROR: $$image:$(VERSION) has no SBOM for $$platform" >&2; exit 1;; esac; \
-			case "$$provenances" in *" $$platform "*) ;; \
-				*) echo "ERROR: $$image:$(VERSION) has no provenance for $$platform" >&2; exit 1;; esac; \
+			for part in image SBOM provenance; do \
+				case "$$out" in *" $$part:$$platform "*) ;; \
+					*) echo "ERROR: $$image:$(VERSION) has no $$part for $$platform" >&2; exit 1;; esac; \
+			done; \
 		done; \
-		latest=$$(docker buildx imagetools inspect $$image:latest | grep -m1 '^Digest:'); \
-		[ "$$latest" = "$$(echo "$$out" | grep -m1 '^Digest:')" ] \
+		[ "$$(docker buildx imagetools inspect $$image:latest --format '{{.Manifest.Digest}}')" = "$${out##* digest:}" ] \
 			|| { echo "ERROR: $$image:latest is not $$image:$(VERSION)" >&2; exit 1; }; \
 		echo "$$image:$(VERSION) (and :latest) published for $(PLATFORMS), with an SBOM and provenance"; \
 	done
@@ -816,64 +816,69 @@ release:  ## Gate, test, build, publish VERSION to Maven Central, Docker Hub, an
 GITHUB_RELEASE_ASSETS = build/libs/prometheus-agent.jar build/libs/prometheus-proxy.jar \
 	build/libs/prometheus-proxy-$(VERSION)-sources.jar
 
-# The GitHub release's checksums and their signature, which it carries beside the JARs, and the security guide's
-# Verifying a Release section checks (December 4 audit, #8). SHA256SUMS gives each JAR's SHA-256, as sha256sum --check
-# reads it, then each published VERSION image's digest, under its tag, which that check skips as a file it doesn't
-# have; SHA256SUMS.asc is the release key's signature of it.
+# What the GitHub release carries beside the JARs, which the security guide's Verifying a Release section checks
+# (December 4 audit, #8): IMAGE_DIGESTS names each published VERSION image by its digest, as docker pull takes it;
+# SHA256SUMS gives the SHA-256 of the JARs and IMAGE_DIGESTS, as sha256sum --check reads it; and SHA256SUMS.asc is the
+# release key's signature of it.
+RELEASE_IMAGES := build/libs/IMAGE_DIGESTS
 RELEASE_SUMS := build/libs/SHA256SUMS
 RELEASE_SUMS_SIGNATURE := $(RELEASE_SUMS).asc
 
 # The notes github-release gives the GitHub release, written beside the JARs.
 GITHUB_RELEASE_NOTES := build/github-release-notes.md
 
-# Writes and signs SHA256SUMS for the JARs and the images docker-push published. github-release runs it, after
-# docker-verify, so the digests are the images' that release checked.
+# Writes IMAGE_DIGESTS for the images docker-push published, and SHA256SUMS for it and the JARs, and signs it.
+# github-release runs it, after docker-verify, so the digests are the images' that release checked.
 release-sums: _require-version _check-gpg-env  ## Write and sign SHA256SUMS for VERSION's JARs and images (github-release runs it)
 	@for f in $(GITHUB_RELEASE_ASSETS); do \
 		[ -f "$$f" ] || { echo "ERROR: $$f is missing; make distro builds it" >&2; exit 1; }; \
 	done
-	@{ (cd $(dir $(RELEASE_SUMS)) && shasum -a 256 $(notdir $(GITHUB_RELEASE_ASSETS))) || exit 1; \
-	for c in proxy agent; do \
+	@for c in proxy agent; do \
 		image=$(IMAGE_PREFIX)-$$c:$(VERSION); \
 		digest=$$(docker buildx imagetools inspect "$$image" --format '{{.Manifest.Digest}}' 2>/dev/null) \
 			|| { echo "ERROR: $$image isn't on Docker Hub; make docker-push publishes it" >&2; exit 1; }; \
-		echo "$${digest#sha256:}  $$image"; \
-	done; } > $(RELEASE_SUMS).tmp && mv $(RELEASE_SUMS).tmp $(RELEASE_SUMS)
-	@bin/release-gpg.sh --local-user "$$GPG_SIGNING_KEY_ID" --armor --detach-sign --yes --output $(RELEASE_SUMS_SIGNATURE) \
-		$(RELEASE_SUMS)
-	@$(call release_signature_ok,$(RELEASE_SUMS),$(RELEASE_SUMS_SIGNATURE)) \
-		|| { echo "ERROR: $(RELEASE_SUMS_SIGNATURE) isn't the release key's signature of $(RELEASE_SUMS)" >&2; exit 1; }
-	@echo "Wrote $(RELEASE_SUMS), signed in $(RELEASE_SUMS_SIGNATURE)"
+		echo "$$image@$$digest"; \
+	done > $(RELEASE_IMAGES).tmp && mv $(RELEASE_IMAGES).tmp $(RELEASE_IMAGES)
+	@(cd $(dir $(RELEASE_SUMS)) && shasum -a 256 $(notdir $(GITHUB_RELEASE_ASSETS) $(RELEASE_IMAGES))) > $(RELEASE_SUMS).tmp \
+		&& mv $(RELEASE_SUMS).tmp $(RELEASE_SUMS)
+	@bin/release-gpg.sh --local-user $(RELEASE_KEY_FINGERPRINT) --armor --detach-sign --yes \
+		--output $(RELEASE_SUMS_SIGNATURE) $(RELEASE_SUMS)
+	@echo "Wrote $(RELEASE_IMAGES) and $(RELEASE_SUMS), signed in $(RELEASE_SUMS_SIGNATURE)"
 
 # Step 7 of docs/RELEASE.md: VERSION's GitHub release, on the tag release-tag pushed, titled vVERSION, with
-# github-release-notes' notes, the JARs, and release-sums' SHA256SUMS and its signature. make release runs it before
-# gh-docs, so the deployed Quick Start's download links work from the start. The notes are written on a line of their
-# own, since make -n runs a line that names $(MAKE), and a dry run mustn't reach gh.
+# github-release-notes' notes, the JARs, and release-sums' IMAGE_DIGESTS, SHA256SUMS, and its signature. make release
+# runs it before gh-docs, so the deployed Quick Start's download links work from the start. The notes are written on a
+# line of their own, since make -n runs a line that names $(MAKE), and a dry run mustn't reach gh.
 #
 # Releases are immutable once published, so a run that finds one there can't change it. gh release create uploads the
 # files to a draft and publishes it once they're all there, so a run that stopped partway leaves a draft, which this
-# finishes: it uploads the files again and publishes it. A published release is checked instead: every file must be
-# there, and each but the signature, which signing again changes, the same as this checkout's.
+# finishes: it uploads the files again and publishes it. A published release is checked instead: every file but the
+# signature, which signing again changes, must be there and the same as this checkout's, and its signature must be the
+# release key's of SHA256SUMS.
 github-release: _require-version release-sums  ## Create VERSION's GitHub release, with its notes, JARs, and signed SHA256SUMS (make release runs it)
 	@mkdir -p $(dir $(GITHUB_RELEASE_NOTES)) && $(MAKE) -s --no-print-directory github-release-notes >$(GITHUB_RELEASE_NOTES)
-	@assets="$(GITHUB_RELEASE_ASSETS) $(RELEASE_SUMS) $(RELEASE_SUMS_SIGNATURE)"; \
+	@files="$(GITHUB_RELEASE_ASSETS) $(RELEASE_IMAGES) $(RELEASE_SUMS)"; \
 	draft=$$(gh release view '$(VERSION)' --json isDraft --jq .isDraft 2>/dev/null); \
 	if [ -z "$$draft" ]; then \
-		gh release create '$(VERSION)' --verify-tag --title 'v$(VERSION)' --notes-file $(GITHUB_RELEASE_NOTES) $$assets \
-			&& echo "Created the GitHub release $(VERSION)"; \
+		gh release create '$(VERSION)' --verify-tag --title 'v$(VERSION)' --notes-file $(GITHUB_RELEASE_NOTES) \
+			$$files $(RELEASE_SUMS_SIGNATURE) && echo "Created the GitHub release $(VERSION)"; \
 	elif [ "$$draft" = true ]; then \
-		gh release upload '$(VERSION)' --clobber $$assets && gh release edit '$(VERSION)' --draft=false \
+		gh release upload '$(VERSION)' --clobber $$files $(RELEASE_SUMS_SIGNATURE) && gh release edit '$(VERSION)' --draft=false \
 			&& echo "Published the GitHub release $(VERSION), a draft until now, with its files"; \
 	else \
 		published=$$(gh release view '$(VERSION)' --json assets --jq '.assets[] | "\(.name) \(.digest)"') || exit 1; \
-		for f in $$assets; do \
+		for f in $$files; do \
 			name=$$(basename "$$f"); \
 			digest=$$(echo "$$published" | awk -v n="$$name" '$$1 == n { print $$2 }'); \
 			[ -n "$$digest" ] \
 				|| { echo "ERROR: the published GitHub release $(VERSION) has no $$name, and can't be given one" >&2; exit 1; }; \
-			[ "$$f" = "$(RELEASE_SUMS_SIGNATURE)" ] || [ "$$digest" = "sha256:$$(shasum -a 256 "$$f" | cut -d' ' -f1)" ] \
+			[ "$$digest" = "sha256:$$(shasum -a 256 "$$f" | cut -d' ' -f1)" ] \
 				|| { echo "ERROR: the published GitHub release $(VERSION) has another $$name than $$f" >&2; exit 1; }; \
 		done; \
+		tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+		{ gh release download '$(VERSION)' --pattern '$(notdir $(RELEASE_SUMS_SIGNATURE))' --dir "$$tmp" \
+			&& $(call release_signature_ok,$(RELEASE_SUMS),"$$tmp/$(notdir $(RELEASE_SUMS_SIGNATURE))"); } \
+			|| { echo "ERROR: the published GitHub release $(VERSION) has no release key's signature of $(RELEASE_SUMS)" >&2; exit 1; }; \
 		echo "The GitHub release $(VERSION) was published already, with these files"; \
 	fi
 
@@ -996,25 +1001,21 @@ publish-maven-central: _require-version _check-gpg-env _check-maven-central-env 
 # Gradle's site, which the wrapper keeps as distributionSha256Sum, so it refuses a distribution that isn't the one
 # upgraded to (December 4 audit, #9).
 upgrade-wrapper: _require-gradle-version  ## Upgrade the Gradle wrapper to the catalog version
-	sum=$$(curl -fsSL "https://services.gradle.org/distributions/gradle-$(GRADLE_VERSION)-bin.zip.sha256") \
-		&& $(GRADLE) wrapper --gradle-version=$(GRADLE_VERSION) --distribution-type=bin --gradle-distribution-sha256-sum="$$sum" \
-		&& $(GRADLE) wrapper --gradle-version=$(GRADLE_VERSION) --distribution-type=bin --gradle-distribution-sha256-sum="$$sum"
+	sum=$$(curl -fsSL "https://services.gradle.org/distributions/gradle-$(GRADLE_VERSION)-bin.zip.sha256") || exit 1; \
+	for run in first second; do \
+		$(GRADLE) wrapper --gradle-version=$(GRADLE_VERSION) --distribution-type=bin --gradle-distribution-sha256-sum="$$sum" \
+			|| exit 1; \
+	done
 
 _check-gpg-env:
-	@if [ -z "$$GPG_SIGNING_KEY_ID" ]; then \
-		echo "ERROR: GPG_SIGNING_KEY_ID is not set" >&2; exit 1; \
-	fi
-	@if ! gpg --list-secret-keys "$$GPG_SIGNING_KEY_ID" >/dev/null 2>&1; then \
-		echo "ERROR: no GPG secret key found for GPG_SIGNING_KEY_ID=$$GPG_SIGNING_KEY_ID" >&2; exit 1; \
+	@if ! gpg --list-secret-keys $(RELEASE_KEY_FINGERPRINT) >/dev/null 2>&1; then \
+		echo "ERROR: GPG has no secret key for the release key, $(RELEASE_KEY_FINGERPRINT)" >&2; exit 1; \
 	fi
 	@if [ -z "$$(security find-generic-password -a 'gpg-signing' -s 'gradle-signing-password' -w 2>/dev/null)" ]; then \
 		echo "ERROR: keychain entry 'gradle-signing-password' (account 'gpg-signing') is missing or empty" >&2; exit 1; \
 	fi
-	@fpr=$$(gpg --with-colons --fingerprint "$$GPG_SIGNING_KEY_ID" 2>/dev/null | awk -F: '$$1 == "fpr" { print $$10; exit }'); \
-	[ "$$fpr" = "$(RELEASE_KEY_FINGERPRINT)" ] \
-		|| { echo "ERROR: GPG_SIGNING_KEY_ID is the key $$fpr, not the release key $(RELEASE_KEY_FINGERPRINT)" >&2; exit 1; }
-	@printf 'check' | bin/release-gpg.sh --local-user "$$GPG_SIGNING_KEY_ID" --detach-sign >/dev/null 2>&1 \
-		|| { echo "ERROR: bin/release-gpg.sh can't sign with GPG_SIGNING_KEY_ID; is the keychain's passphrase the key's?" >&2; exit 1; }
+	@printf 'check' | bin/release-gpg.sh --local-user $(RELEASE_KEY_FINGERPRINT) --detach-sign >/dev/null 2>&1 \
+		|| { echo "ERROR: bin/release-gpg.sh can't sign with the release key; is the keychain's passphrase the key's?" >&2; exit 1; }
 
 # Fails, naming the keychain entry and never its value, when either of Maven Central's credentials is missing or empty
 _check-maven-central-env:

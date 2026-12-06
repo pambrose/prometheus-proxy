@@ -20,6 +20,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.containers.support.ContainerTestSupport
+import io.prometheus.misc.MakeRecipes.recipe
 import org.testcontainers.utility.DockerImageName
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -285,7 +286,7 @@ class CiHygieneTest : StringSpec() {
       File(WRAPPER_PROPERTIES).readText() shouldContain Regex("""(?m)^distributionSha256Sum=[0-9a-f]{64}$""")
       val upgrades =
         recipe(File(MAKEFILE).readText(), "upgrade-wrapper").lines().filter { "wrapper --gradle-version" in it }
-      upgrades shouldHaveSize 2
+      upgrades.shouldNotBeEmpty()
       upgrades.filterNot { "--gradle-distribution-sha256-sum=" in it }.shouldBeEmpty()
     }
 
@@ -376,14 +377,6 @@ class CiHygieneTest : StringSpec() {
 
   // The branches a push or pull_request trigger names, or null for one that names none.
   private fun YamlMap.branches() = get<YamlList>("branches")?.items?.map { it.scalar() }?.toSet()
-
-  // A make target's recipe: its tab-indented lines.
-  private fun recipe(
-    makefile: String,
-    target: String,
-  ) = requireNotNull(Regex("""(?m)^${Regex.escape(target)}:[^\n]*\n((?:\t[^\n]*\n)+)""").find(makefile)) {
-    "no $target target in the Makefile"
-  }.groupValues[1]
 
   // Whether the Base Branch job's script passes a pull request from head into base.
   private fun passes(

@@ -14,6 +14,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.misc.MakeRecipes.recipe
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
@@ -107,7 +108,7 @@ class ReleaseCheckTest : StringSpec() {
     }
 
     // The security guide gives users the fingerprint to check Maven Central's signatures and the GitHub release's
-    // SHA256SUMS.asc by, and _check-gpg-env requires GPG_SIGNING_KEY_ID to be that key.
+    // SHA256SUMS.asc by, the key the release targets sign with.
     "the security guide should give the fingerprint of the key a release is signed with" {
       val fingerprint = makeVariable("RELEASE_KEY_FINGERPRINT")
       fingerprint shouldMatch Regex("[0-9A-F]{40}")
@@ -117,28 +118,26 @@ class ReleaseCheckTest : StringSpec() {
     }
 
     // gpg signs, through bin/release-gpg.sh, which reads the key's passphrase from the keychain, so the Gradle build
-    // that publishes, and the third-party plugins in it, are given only the key's ID. The build runs without a daemon,
-    // so the Maven Central credentials it's given leave with it.
+    // that publishes, and the third-party plugins in it, are given only the key's fingerprint. The build runs without a
+    // daemon, so the Maven Central credentials it's given leave with it.
     "a release should be signed by gpg, never giving the build the key or its passphrase" {
       val makefile = File(MAKEFILE).readText()
       makefile shouldNotContain "export-secret-keys"
       makefile shouldNotContain IN_MEMORY_KEY
-      makefile shouldContain GPG_SIGNING
+      val signing = makeVariable("GPG_SIGNING")
+      signing shouldContain "-PsignAllPublications=true"
+      signing shouldContain "-Psigning.gnupg.keyName=${makeVariable("RELEASE_KEY_FINGERPRINT")}"
+      signing shouldContain Regex("""-Psigning\.gnupg\.executable="[^"]*/bin/release-gpg\.sh"""")
       ["publish-maven-central", "publish-snapshot"].forEach { target ->
         withClue(target) { recipe(makefile, target) shouldContain "--no-daemon $(GPG_SIGNING)" }
       }
-      PUBLISHING_SCRIPTS.forEach { path ->
-        withClue(path) {
-          val script = File(path).readText()
-          script shouldContain "signAllPublications()"
-          script shouldContain "useGpgCmd()"
-          script shouldNotContain IN_MEMORY_KEY
-        }
-      }
+      File(BUILD_SCRIPT).readText() shouldContain GPG_EVERYWHERE
+      PUBLISHING_SCRIPTS.forEach { path -> withClue(path) { File(path).readText() shouldNotContain IN_MEMORY_KEY } }
     }
 
     // What the security guide's Verifying a Release section checks: each image's SBOM and provenance, which its digest
-    // covers, and the GitHub release's SHA256SUMS, of the JARs and the images' digests, and its signature.
+    // covers, and the GitHub release's IMAGE_DIGESTS, its SHA256SUMS, of the JARs and IMAGE_DIGESTS, and its signature,
+    // which github-release checks on a release published already.
     "a release should publish its images' attestations and its signed SHA256SUMS" {
       val makefile = File(MAKEFILE).readText()
       makeVariable("IMAGE_ATTESTATIONS") shouldBe "--sbom=true --provenance=mode=max"
@@ -147,10 +146,13 @@ class ReleaseCheckTest : StringSpec() {
       builds.filterNot { "$(IMAGE_ATTESTATIONS)" in it }.shouldBeEmpty()
 
       makefile shouldContain Regex("""(?m)^github-release: [^#\n]*\brelease-sums\b""")
-      recipe(makefile, "github-release") shouldContain RELEASE_ASSETS
+      val release = recipe(makefile, "github-release")
+      release shouldContain RELEASE_FILES
+      Regex.fromLiteral(SIGNED_UPLOAD).findAll(release).count() shouldBe 2
+      release shouldContain "$(call release_signature_ok,"
       val sums = recipe(makefile, "release-sums")
-      sums shouldContain "bin/release-gpg.sh"
-      sums shouldContain "$(call release_signature_ok,"
+      sums shouldContain "> $(RELEASE_IMAGES).tmp"
+      sums shouldContain "bin/release-gpg.sh --local-user $(RELEASE_KEY_FINGERPRINT)"
     }
 
     "the stale-version check should pass a tree bumped to the version" {
@@ -344,14 +346,6 @@ class ReleaseCheckTest : StringSpec() {
     }
   }
 
-  // A make target's recipe: its tab-indented lines.
-  private fun recipe(
-    makefile: String,
-    target: String,
-  ) = requireNotNull(Regex("""(?m)^${Regex.escape(target)}:[^\n]*\n((?:\t[^\n]*\n)+)""").find(makefile)) {
-    "no $target target in the Makefile"
-  }.groupValues[1]
-
   // A Makefile variable's value, as make expands it.
   private fun makeVariable(name: String): String {
     val result = make("-p", "-n", "_require-version")
@@ -391,10 +385,11 @@ class ReleaseCheckTest : StringSpec() {
     private val PUBLISHING_SCRIPTS =
       ["build.gradle.kts", "spring-boot-starter/build.gradle.kts", "ktor-plugin/build.gradle.kts"]
 
-    // The publishing builds' signing executable, and the files github-release gives the GitHub release.
-    private val GPG_SIGNING =
-      Regex("""(?m)^GPG_SIGNING = .*-Psigning\.gnupg\.executable="\$\(CURDIR\)/bin/release-gpg\.sh"$""")
-    private const val RELEASE_ASSETS = "$(GITHUB_RELEASE_ASSETS) $(RELEASE_SUMS) $(RELEASE_SUMS_SIGNATURE)"
+    // The root build script's signing of every project with gpg, and the files github-release gives the GitHub
+    // release, at its create and at a draft's upload.
+    private val GPG_EVERYWHERE = Regex("""allprojects \{[^\n]*\buseGpgCmd\(\)""")
+    private const val RELEASE_FILES = "files=\"$(GITHUB_RELEASE_ASSETS) $(RELEASE_IMAGES) $(RELEASE_SUMS)\""
+    private const val SIGNED_UPLOAD = "\$\$files $(RELEASE_SUMS_SIGNATURE)"
     private const val RELEASE_GUIDE = "docs/RELEASE.md"
     private const val SKILL = ".claude/skills/publishing-release/SKILL.md"
     private const val WEBSITE_DOCS = "website/prometheus-proxy/docs/"

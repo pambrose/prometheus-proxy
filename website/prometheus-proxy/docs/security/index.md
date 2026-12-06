@@ -395,11 +395,11 @@ As a last resort, you can disable SSL verification entirely:
 Every release is signed with the release key, whose fingerprint is `D2785BD75B11AC5F2C3CE3A4B91796202183BA57`:
 
 - Its artifacts on Maven Central each have their signature, the `.asc` file beside them.
-- Its GitHub release has `SHA256SUMS`, the SHA-256 of each of its JARs and the digest of each of its Docker images, and
-  `SHA256SUMS.asc`, the release key's signature of it.
+- Its GitHub release has `IMAGE_DIGESTS`, which names each of its Docker images by its digest, `SHA256SUMS`, the
+  SHA-256 of each of its JARs and of `IMAGE_DIGESTS`, and `SHA256SUMS.asc`, the release key's signature of it.
 
-To check the JARs you downloaded from a release, download those two files from the same release into the same
-directory, then check the signature, and then the JARs. `BASE` is the release's download URL, as in the
+To check what you downloaded from a release, download `SHA256SUMS` and `SHA256SUMS.asc` from the same release into the
+same directory, then check the signature, and then the files. `BASE` is the release's download URL, as in the
 [Quick Start](../getting-started.md#installation):
 
 ```bash
@@ -412,16 +412,14 @@ sha256sum --ignore-missing --check SHA256SUMS
 
 `gpg --verify` must report a good signature by the key with that fingerprint. It also warns that the key isn't
 certified, which only you can do, so compare the fingerprint it prints instead. The last command, `shasum -a 256
---ignore-missing --check SHA256SUMS` on macOS, must print `OK` for each JAR you downloaded; it skips the files you didn't
-download and the images' lines.
+--ignore-missing --check SHA256SUMS` on macOS, must print `OK` for each file you downloaded; it skips the ones you
+didn't.
 
-For a Docker image, the line with its tag gives the digest the release published. Compare it with the digest the tag
-has on Docker Hub, then pull or run the image by that digest:
+For a Docker image, download `IMAGE_DIGESTS` with the other two, so the last command checks it too. Its line for the
+image names it by the digest the release published, which you can pull or run as it's written:
 
 ```bash
-grep 'prometheus-proxy:' SHA256SUMS
-docker buildx imagetools inspect pambrose/prometheus-proxy:<version> --format '{{.Manifest.Digest}}'
-docker pull pambrose/prometheus-proxy@sha256:<digest>
+docker pull "$(grep 'prometheus-proxy:' IMAGE_DIGESTS)"
 ```
 
 Each image has an SBOM of what it holds and the provenance of its build, which

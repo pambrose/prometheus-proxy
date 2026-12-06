@@ -128,14 +128,14 @@ merged to `master`, `make gh-docs` deploys it.
    snapshot instead, use
    `make publish-snapshot`, which needs the same setup. Each target's prerequisites, which `make release-check`
    runs too, check that setup first and name what's missing:
-   - `_check-gpg-env`, the signing key: `GPG_SIGNING_KEY_ID` is set and is the release key, the one whose
-     fingerprint the security guide's Verifying a Release section gives (`RELEASE_KEY_FINGERPRINT`), GPG holds its
-     secret key, and the keychain entry `gradle-signing-password` (account `gpg-signing`) holds its passphrase, which
-     it checks by signing with `bin/release-gpg.sh`.
+   - `_check-gpg-env`, the signing key: GPG holds the secret key of the release key, the one whose fingerprint the
+     security guide's Verifying a Release section gives (`RELEASE_KEY_FINGERPRINT`), and the keychain entry
+     `gradle-signing-password` (account `gpg-signing`) holds its passphrase, which it checks by signing with
+     `bin/release-gpg.sh`.
 
    Gradle signs with gpg itself, through `bin/release-gpg.sh`, which hands gpg the passphrase from that keychain
-   entry. The build, and the third-party plugins that run in it, are given only the key's ID, never the key or its
-   passphrase, and the publishing targets run it without a daemon, so the Maven Central credentials, which it is
+   entry. The build, and the third-party plugins that run in it, are given only the key's fingerprint, never the key
+   or its passphrase, and the publishing targets run it without a daemon, so the Maven Central credentials, which it is
    given, leave with it.
    - `_check-maven-central-env`, the Maven Central credentials: the keychain entries `maven-central-username` and
      `maven-central-password` (account `maven-central`) hold a user token's name and password from
@@ -159,15 +159,16 @@ merged to `master`, `make gh-docs` deploys it.
      `make github-release-notes` prints it. To correct a published release's notes, fix `RELEASE_NOTES.md`, then
      replace them with `make github-release-notes > notes.md` and `gh release edit <version> --notes-file notes.md`.
    - **Assets**: `build/libs/prometheus-agent.jar`, `build/libs/prometheus-proxy.jar`, and
-     `build/libs/prometheus-proxy-<version>-sources.jar`, which `make distro` builds, and `SHA256SUMS` and its
-     signature, `SHA256SUMS.asc`, which `make release-sums` writes beside them. `SHA256SUMS` gives each JAR's SHA-256
-     and each image's digest, under its tag, so it needs the images on Docker Hub (step 8); the security guide's
-     Verifying a Release section shows how to check them.
+     `build/libs/prometheus-proxy-<version>-sources.jar`, which `make distro` builds, and `IMAGE_DIGESTS`,
+     `SHA256SUMS`, and its signature, `SHA256SUMS.asc`, which `make release-sums` writes beside them.
+     `IMAGE_DIGESTS` names each image by its digest, so it needs the images on Docker Hub (step 8), and `SHA256SUMS`
+     gives the SHA-256 of the JARs and `IMAGE_DIGESTS`; the security guide's Verifying a Release section shows how to
+     check them.
 
    The repository's releases are immutable: once published, a release's files can't change. `gh release create`
    uploads them to a draft and publishes it once they're all there, so a run that stopped partway leaves a draft, which
    `make github-release` finishes. A release it finds published is checked instead, and the target fails if one of
-   its files is missing or isn't this build's.
+   its files is missing or isn't this build's, or its `SHA256SUMS.asc` isn't the release key's signature.
 
 8) Build and push the multi-arch Docker images: `make docker-push`. This tags both `:latest` and
    `:<version>`, and gives each platform an SBOM and the full provenance of its build; it refuses to push pre-release

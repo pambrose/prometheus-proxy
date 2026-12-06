@@ -1608,9 +1608,9 @@ These support helpers also live here (not test classes themselves):
   list item on one line, its headings a level up, and the full changelog's link last. Step 2 of `docs/RELEASE.md` and
   the publishing-release skill name the website pages `RELEASE_VERSION_FILES` lists, no more and no fewer. The
   security guide gives the release key's fingerprint, `RELEASE_KEY_FINGERPRINT`; the publish targets sign through
-  `bin/release-gpg.sh` and run Gradle without a daemon, the publishing build scripts sign with gpg, and nothing gives a
-  build the key; `docker-push` gives each image an SBOM and provenance; and `github-release` gives the GitHub release
-  `release-sums`' signed `SHA256SUMS`. Every file these checks read is an input of `unitTest` (`checkedFiles()` in
+  `bin/release-gpg.sh` and run Gradle without a daemon, the root build script has every project sign with gpg, and
+  nothing gives a build the key; `docker-push` gives each image an SBOM and provenance; and `github-release` gives the
+  GitHub release `release-sums`' `IMAGE_DIGESTS` and signed `SHA256SUMS`, and checks a published one's signature. Every file these checks read is an input of `unitTest` (`checkedFiles()` in
   `build.gradle.kts`), so an edit to one reruns them
 - **ScreenshotsLibTest** — `bin/screenshots-lib.sh`, the code every demo's `bin/screenshots.sh` sources, run in bash
   in a copy of the repository's layout with stubs on the `PATH`: a `CHROME` that names no program, or names a
@@ -1643,8 +1643,9 @@ These support helpers also live here (not test classes themselves):
   the startup log and the dashboard are gRPC's. A list's or an object's default isn't checked, nor the `logLevel` the
   CLI Reference gives
 
-One support helper also lives here (not a test class itself):
+Two support helpers also live here (not test classes themselves):
 
+- **MakeRecipes** — a `Makefile` target's recipe, for `CiHygieneTest` and `ReleaseCheckTest`
 - **WebsitePages** — the docs site's pages, the plugin's skill files, and the Using a Coding Agent page's block for an
   app's `AGENTS.md` with their fenced code blocks removed, and the inline code in them, for `DashboardMetricNamesTest`
   and `WebsiteConfigKeysTest`; the skill's files, for `AgentSkillTest` and `ConfigFileKeysTest`; the block, for
