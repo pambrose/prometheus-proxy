@@ -8,8 +8,9 @@ A Spring Boot app can run the [embedded agent](embedded-agent.md) with a depende
 `com.pambrose:prometheus-proxy-spring-boot-starter`, starts the agent with the app, serves the app's metrics to
 Prometheus through the proxy, and reports the agent's connection in Actuator's health. The agent reads the app's
 metrics registry in-process. The app needs no `/actuator/prometheus` endpoint, no credentials for one, and no web server
-at all: a worker that consumes a queue is scraped as a web app is. The [Spring Boot Demo](spring-boot-demo.md) runs it
-in a roastery app.
+at all: a worker that consumes a queue is scraped as a web app is. It can keep `/actuator/prometheus` exposed for
+debugging, which the agent doesn't use ([Metrics Served In-Process](embedded-agent.md#metrics-served-in-process)). The
+[Spring Boot Demo](spring-boot-demo.md) runs it in a roastery app.
 
 ## You Need a Proxy
 

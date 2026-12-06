@@ -144,8 +144,9 @@ Prometheus Proxy has two parts:
 * `proxy`: runs outside the firewall, next to Prometheus. Prometheus scrapes it on its HTTP port (8080), and agents
   connect to it on its gRPC port (50051).
 * `agent`: runs inside the firewall, next to the services it monitors, as a standalone server or embedded in a JVM
-  app. It dials out to the proxy, registers the paths it serves, and fetches each path's `/metrics` endpoint when
-  Prometheus scrapes that path on the proxy.
+  app. It dials out to the proxy, registers the paths it serves, and, when Prometheus scrapes a path on the proxy,
+  fetches the path's `/metrics` endpoint or, embedded, reads the app's metrics registry in-process, so the app needs no
+  `/metrics` endpoint.
 
 The agent holds one persistent connection, opened from inside the firewall, so nothing outside reaches in. One proxy
 works with one or many agents.
@@ -172,7 +173,8 @@ The docs site's [Architecture](https://prometheus-proxy.com/architecture/) page 
 - ✅ **Built for the WAN link** - Agents drop unwanted metric families before they cross it. They also fail over across
   an ordered list of proxies, and go back to a recovered primary when they next reconnect
 - ✅ **Inside your app, if you want** - The agent can run inside a JVM app, by hand or through the Ktor plugin or the
-  Spring Boot starter, with its settings in code, so an app on a cloud platform needs no secret files
+  Spring Boot starter. It reads the app's metrics registry in-process, so the app needs no `/metrics` endpoint, and
+  takes its settings in code, so an app on a cloud platform needs no secret files
 
 
 ## 🚀 Quick Start

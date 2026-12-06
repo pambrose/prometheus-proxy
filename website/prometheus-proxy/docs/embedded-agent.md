@@ -160,6 +160,10 @@ then needs no metrics endpoint, port, or credentials for the agent, and the agen
 with no HTTP server at all, such as a worker that consumes a queue, is scraped as a web app is, as the
 [Plain Kotlin Demo](plain-kotlin-demo.md)'s ovens are.
 
+An app can still keep a `/metrics` endpoint of its own, to read its metrics directly while debugging, but the agent
+never uses it: turning it off changes nothing Prometheus gets through the proxy. Keep it reachable only from where you
+debug, such as `localhost`, since nothing else needs it.
+
 - **The agent writes the format Prometheus asks for:** the Prometheus text format or OpenMetrics, as Prometheus's
   `Accept` header allows, without the protobuf it can't carry, and only the metric families Prometheus names with
   `name[]` parameters, if it names any. It brings the Prometheus client's text formats itself, so the app declares
