@@ -20,9 +20,11 @@ endpoints, for health checks and its operational metrics.
 
 ### Agent
 
-The agent runs inside the firewall, beside the services it monitors. It opens an *outbound* gRPC connection to the
-proxy and keeps it open, registers its configured paths with the proxy, and scrapes each path's metrics endpoint when
-the proxy asks, on Prometheus's behalf. While the connection is quiet, it sends heartbeats to keep it alive.
+The agent runs inside the firewall, beside the services it monitors, or [inside a JVM app](embedded-agent.md). It opens
+an *outbound* gRPC connection to the proxy and keeps it open, registers its configured paths with the proxy, and gets
+each path's metrics when the proxy asks, on Prometheus's behalf: it scrapes the path's metrics endpoint, or, embedded,
+reads the app's metrics registry [in-process](embedded-agent.md#metrics-served-in-process), so the app needs no
+`/metrics` endpoint. While the connection is quiet, it sends heartbeats to keep it alive.
 
 ## Request Flow
 
@@ -65,6 +67,9 @@ sequenceDiagram
     gRPC-->>Proxy: Route response
     Proxy-->>P: Return metrics
 ```
+
+An embedded agent that reads the app's registry in-process skips the `GET /metrics`: it reads the registry when the
+scrape request comes, and sends the response back over the stream the same way.
 
 ## gRPC Protocol
 

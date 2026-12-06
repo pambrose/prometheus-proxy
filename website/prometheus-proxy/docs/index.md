@@ -110,8 +110,9 @@ its target URL, and how its recent scrapes went.
   they cross it. They also [fail over](production.md#high-availability) across an ordered list of proxies, and go back
   to a recovered primary when they next reconnect.
 - **Inside your app, if you want.** The agent can [run inside a JVM app](embedded-agent.md), by hand or through the
-  [Ktor plugin](ktor-plugin.md) or the [Spring Boot starter](spring-boot-starter.md). Its settings are then in code, so
-  an app on a [cloud platform](cloud-platforms.md) needs no secret files.
+  [Ktor plugin](ktor-plugin.md) or the [Spring Boot starter](spring-boot-starter.md). It reads the app's metrics
+  registry [in-process](embedded-agent.md#metrics-served-in-process), so the app needs no `/metrics` endpoint, and
+  takes its settings in code, so an app on a [cloud platform](cloud-platforms.md) needs no secret files.
 
 ## Next Steps
 
