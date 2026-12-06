@@ -8,6 +8,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.prometheus.common.dashboard.DashboardServer.Companion.batched
 import io.prometheus.common.dashboard.DashboardServer.Companion.cookieName
 import io.prometheus.common.dashboard.DashboardServer.Companion.hostAllowlist
 import io.prometheus.common.dashboard.DashboardServer.Companion.isHostAllowed
@@ -15,7 +16,9 @@ import io.prometheus.common.dashboard.DashboardServer.Companion.isOriginAllowed
 import io.prometheus.common.dashboard.DashboardServer.Companion.safeNext
 import io.prometheus.common.dashboard.DashboardServer.Companion.spaced
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
@@ -45,6 +48,23 @@ class DashboardServerTest : StringSpec() {
         }
 
       woken shouldBe [1, 20]
+    }
+
+    // A targeted change names the pages to push to, so none is dropped: an agent's changes in a burst push to its
+    // pages once, with every other agent's that changed in the interval (December 4 audit, #2).
+    "targeted changes should be gathered, the first at once, then every distinct one at most once an interval" {
+      val changes =
+        flow {
+          emit("a")
+          delay(50.milliseconds)
+          ["b", "a"].forEach { emit(it) }
+          delay(50.milliseconds)
+          ["c", "b"].forEach { emit(it) }
+        }
+      val batches =
+        withContext(Dispatchers.Default.limitedParallelism(1)) { changes.batched(200.milliseconds).toList() }
+
+      batches shouldBe [setOf("a"), setOf("a", "b", "c")]
     }
 
     // Where a successful login goes: the page it was asked for, but only a page of this dashboard, so a link to the

@@ -38,7 +38,8 @@ import kotlin.time.Instant
  * leaves a tombstone for [KEEP], at most [MAX_TOMBSTONES_PER_IDENTITY] for each identity, the identity's own oldest
  * dropped first, so no other identity can take its launch by pushing it out. An entry's identity is pinned for its
  * whole life, so a launch ID can't be taken over by an agent of another identity, as long as the entry or its
- * tombstone is kept.
+ * tombstone is kept. With agent auth off, where every agent's identity is empty, a launch whose agent is still
+ * connected can't be taken over at all, since anyone who reaches the agent port could take it (December 4 audit, #22).
  *
  * The relay is up while the agent has a current request channel ([openRequests]) and a current update generation
  * ([openUpdates]), and neither has ended. A generation is never 0, which marks none.
@@ -68,8 +69,9 @@ internal class AgentRelayRegistry(
 ) {
   /**
    * A launch's tab on the screens page: its [title], which adds the start of the launch ID to the agent's [name] while
-   * another connected tab has the same name, the [name], which a link into the page names it by, and whether its agent
-   * is [connected], or gone and its launch still kept (see [tabs]).
+   * another connected tab has the same name, the [name], which a link into the page names it by, whether its agent is
+   * [connected], or gone and its launch still kept (see [tabs]), and the auth [identity] its agent registered as, empty
+   * with agent auth off.
    */
   data class Tab(
     val launch: String,
@@ -77,7 +79,35 @@ internal class AgentRelayRegistry(
     val relayUp: Boolean,
     val name: String,
     val connected: Boolean = true,
+    val identity: String = "",
   )
+
+  /**
+   * Why the registry refused an agent's launch ([register]) or an update ([apply]), in words for its log line, and
+   * whether it's [routine], an update stream's end that a reconnect brings about, which isn't worth a WARN.
+   */
+  enum class Refusal(
+    val reason: String,
+    val routine: Boolean = false,
+  ) {
+    /** The launch ID isn't one: [LAUNCH_ID]. */
+    INVALID_LAUNCH("its launch ID isn't one the proxy accepts"),
+
+    /** An entry, or the tombstone of one, of another identity holds the launch. */
+    OTHER_IDENTITY("an agent of another identity holds the launch"),
+
+    /** With agent auth off, the launch's agent is still connected. */
+    CONNECTED("the launch's agent is still connected, and agent auth is off"),
+
+    /** The agent isn't registered for the relay, or has gone. */
+    NOT_REGISTERED("the agent isn't registered for the relay", routine = true),
+
+    /** A newer update stream of the agent took this one's place. */
+    SUPERSEDED("a newer update stream took its place", routine = true),
+
+    /** The update was one the agent's copy can't apply. */
+    INVALID_UPDATE("the update was invalid"),
+  }
 
   /**
    * A launch's page: what its copy shows, whether the agent is there to update it, why the copy holds only part of
@@ -170,44 +200,43 @@ internal class AgentRelayRegistry(
     get() = synchronized(lock) { byLaunch.values.mapNotNull { it.copy?.partial }.groupingBy { it }.eachCount() }
 
   /**
-   * Registers [agentId] as the agent serving [launch]; false when the launch ID isn't one, or an entry (or the
-   * tombstone of one) of another identity holds it. An agent of the same identity takes the launch over: the newest
-   * context wins.
+   * Registers [agentId] as the agent serving [launch], or says why not: the launch ID isn't one, an entry (or the
+   * tombstone of one) of another identity holds it, or, with agent auth off, its agent is still connected. An agent of
+   * the same identity takes the launch over: the newest context wins.
    */
   fun register(
     agentId: String,
     launch: String,
     name: String,
     identity: String,
-  ): Boolean {
-    if (!LAUNCH_ID.matches(launch)) return false
+  ): Refusal? {
+    if (!LAUNCH_ID.matches(launch)) return Refusal.INVALID_LAUNCH
     val fx = Effects()
-    val accepted =
+    val refusal =
       synchronized(lock) {
         sweep(fx)
         val held = byLaunch[launch]
-        val tomb = tombstones[launch]
-        if (heldByAnother(held, tomb, identity)) {
-          false
-        } else {
-          takeLaunch(held, agentId, launch, name, identity, fx)
-          true
+        refusalOf(held, tombstones[launch], agentId, identity).also {
+          if (it == null) takeLaunch(held, agentId, launch, name, identity, fx)
         }
       }
     flush(fx)
-    return accepted
+    return refusal
   }
 
-  // Whether the launch is held, or was held until lately, by an identity other than the one registering.
-  private fun heldByAnother(
+  // Why the launch can't go to [agentId] of [identity]: it's held, or was held until lately, by another identity, or,
+  // with agent auth off, where every identity is empty, its agent is another that's still connected.
+  private fun refusalOf(
     held: Entry?,
     tomb: Tombstone?,
+    agentId: String,
     identity: String,
-  ): Boolean =
-    if (held != null) {
-      held.identity.isNotEmpty() && held.identity != identity
-    } else {
-      tomb != null && tomb.identity != identity
+  ): Refusal? =
+    when {
+      held == null -> if (tomb != null && tomb.identity != identity) Refusal.OTHER_IDENTITY else null
+      held.identity.isNotEmpty() && held.identity != identity -> Refusal.OTHER_IDENTITY
+      identity.isEmpty() && held.connected && held.agentId != agentId -> Refusal.CONNECTED
+      else -> null
     }
 
   private fun takeLaunch(
@@ -285,26 +314,28 @@ internal class AgentRelayRegistry(
 
   /**
    * Applies what [agentId]'s update stream of [generation] sent: a Scrape now's reply to the one waiting for it, or a
-   * state's part to the launch's copy. False when the stream should end: it was superseded, the agent is gone, or the
-   * copy refuses the update.
+   * state's part to the launch's copy. When the stream should end, says why: the agent is gone or was never granted the
+   * relay, the stream was superseded, or the copy refuses the update.
    */
   fun apply(
     agentId: String,
     generation: Long,
     update: DashboardUpdate,
-  ): Boolean {
+  ): Refusal? {
     val fx = Effects()
-    val accepted =
+    val refusal =
       synchronized(lock) {
         val entry = byAgent[agentId]
         when {
-          entry == null || generation == 0L || entry.generation != generation -> false
-          update.hasScrapeNow() -> answer(agentId, update.scrapeNow, fx)
-          else -> applyState(entry, update, fx)
+          entry == null || generation == 0L -> Refusal.NOT_REGISTERED
+          entry.generation != generation -> Refusal.SUPERSEDED
+          update.hasScrapeNow() -> null.also { answer(agentId, update.scrapeNow, fx) }
+          applyState(entry, update, fx) -> null
+          else -> Refusal.INVALID_UPDATE
         }
       }
     flush(fx)
-    return accepted
+    return refusal
   }
 
   /**
@@ -406,6 +437,7 @@ internal class AgentRelayRegistry(
               relayUp = it.relayUp,
               name = agentLabel(it.name),
               connected = it.connected,
+              identity = it.identity,
             )
           }.sortedBy { it.title }
       }
@@ -543,10 +575,10 @@ internal class AgentRelayRegistry(
   ): Boolean {
     if (isStale(entry, update)) return true
     val copy = entry.copy ?: RelayCopy(cut, maxPaths, clock, maxCopyBytes).also { entry.copy = it }
-    val before = copy.snapshot
+    val before = copy.revision
     val accepted = copy.apply(update, Allowance(entry, fx))
-    // Each change the copy shows is a new snapshot.
-    if (accepted && copy.snapshot !== before) bump(entry, fx)
+    // Only a change the copy shows: its snapshot isn't built until a page reads it.
+    if (accepted && copy.revision != before) bump(entry, fx)
     return accepted
   }
 
@@ -586,26 +618,22 @@ internal class AgentRelayRegistry(
     agentId: String,
     reply: ScrapeNowReply,
     fx: Effects,
-  ): Boolean {
+  ) {
     pending[reply.requestId]?.takeIf { it.agentId == agentId }?.also {
       // The result first, so one that throws leaves the waiter to its timeout with nothing half done.
       val result = resultOf(reply)
       pending.remove(reply.requestId)
       fx.done += it.reply to result
     }
-    return true
   }
 
+  // An agent's refusal is a 502 whatever status it sent, with its reason: passed through, a 401 had the viewer's page
+  // reload, as for a login that ended (December 4 audit, #35).
   private fun resultOf(reply: ScrapeNowReply): ScrapeNowResult =
-    if (reply.hasSummary()) {
+    if (reply.hasSummary())
       ScrapeNowResult.Done(RelayDecoder.summaryOf(reply.summary, cut))
-    } else {
-      val status = reply.refusedStatus
-      ScrapeNowResult.Refused(
-        if (status in MIN_REFUSED..MAX_REFUSED) HttpStatusCode.fromValue(status) else HttpStatusCode.BadGateway,
-        cut.text(reply.refusedReason),
-      )
-    }
+    else
+      ScrapeNowResult.Refused(HttpStatusCode.BadGateway, cut.text(reply.refusedReason))
 
   // Sends the request, and returns its ID, or the refusal when it can't be sent.
   private fun enqueue(
@@ -713,8 +741,6 @@ internal class AgentRelayRegistry(
     private const val REQUEST_CAPACITY = 64
     private const val CHANGE_BUFFER = 256
     private const val SHORT_LAUNCH = 6
-    private const val MIN_REFUSED = 400
-    private const val MAX_REFUSED = 599
     private const val BYTES_PER_MBYTE = 1024L * 1024L
   }
 }

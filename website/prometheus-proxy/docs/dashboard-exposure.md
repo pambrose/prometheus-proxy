@@ -231,8 +231,9 @@ A login doesn't replace these checks, so the dashboard keeps them with a login s
 and Log out forms as well.
 
 Open pages, one WebSocket each, are capped at `proxy.dashboard.maxSessions` (default 50). A client that sends an
-oversized message is disconnected. So is one that stops reading, once 32 updates are waiting for it, which frees its
-place under the cap, so no one client can hold up the others' updates.
+oversized message is disconnected. So is one that stops reading, once 32 updates, or 4 MiB of them, are waiting for
+it, the first always sent whatever its size. That frees its place under the cap, so no one client can hold up the
+others' updates, or have the proxy hold many copies of a large page.
 
 A page's messages, which say what it shows, update it only when they change that, and at most once every 100
 milliseconds, the first at once. So a client sending them in a loop can't have the proxy render its pages as fast as

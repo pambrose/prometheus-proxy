@@ -36,6 +36,7 @@ import kotlin.time.TimeSource
 import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.nulls.shouldBeNull
 
 internal val relayAt: Instant = Instant.fromEpochMilliseconds(1_700_000_000_000L)
 
@@ -219,7 +220,7 @@ internal fun AgentRelayRegistry.feed(
   agentId: String,
   generation: Long,
   updates: List<DashboardUpdate>,
-) = updates.forEach { apply(agentId, generation, it).shouldBeTrue() }
+) = updates.forEach { apply(agentId, generation, it).shouldBeNull() }
 
 /** The streams an agent opened to relay its dashboard: the requests the registry sends, and its updates' generation. */
 internal class AgentStreams(
@@ -256,7 +257,7 @@ internal class OpenPages(
     snapshot: AgentSnapshot,
     updates: List<DashboardUpdate> = RelayDiffer(agentId).full(snapshot),
   ): AgentStreams {
-    registry.register(agentId, launch, snapshot.agentName, "").shouldBeTrue()
+    registry.register(agentId, launch, snapshot.agentName, "").shouldBeNull()
     val requests = registry.openRequests(agentId).shouldNotBeNull()
     val generation = registry.openUpdates(agentId)
     open(launch)

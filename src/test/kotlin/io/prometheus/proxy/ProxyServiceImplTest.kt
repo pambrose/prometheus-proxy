@@ -59,6 +59,8 @@ import io.prometheus.grpc.relayPaths
 import io.prometheus.grpc.relayStart
 import io.prometheus.grpc.scrapeNowReply
 import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.RelayPacer
+import io.prometheus.proxy.relay.RelayStreams
 import io.prometheus.proxy.relay.RelayUpdateLimit
 import io.prometheus.proxy.relay.relayLimits
 import kotlin.time.Clock
@@ -217,6 +219,21 @@ class ProxyServiceImplTest : StringSpec() {
     val agentContext = AgentContext("remote-addr")
     every { proxy.agentContextManager.getAgentContext(agentContext.agentId) } returns agentContext
     return proxy to agentContext
+  }
+
+  // An agent context whose relay pacer lets two messages through at once, then ten a second, recording each wait.
+  private class PacedAgent {
+    private val clock = TestTimeSource()
+    val waits = mutableListOf<Duration>()
+    val context =
+      AgentContext(
+        remoteAddr = "paced",
+        relayPacer =
+          RelayPacer(perSecond = 10, burst = 2, timeSource = clock) {
+            waits += it
+            clock += it
+          },
+      )
   }
 
   // A mocked proxy with agent screens [on], a real relay registry, and a real context it can find, which is registered
@@ -1167,6 +1184,40 @@ class ProxyServiceImplTest : StringSpec() {
       registry.page("launch-1").shouldNotBeNull().stateAt.shouldNotBeNull()
       // The stream's end took the relay down.
       registry.page("launch-1")!!.relayUp.shouldBeFalse()
+    }
+
+    // Paced, a stream past its burst waits for its rate, holding its next message unread, so gRPC slows the agent
+    // (December 4 audit, #2); its keepalives count, each a parse.
+    // The pacer is the agent's (AgentContext.relayPacer), given here through a context of its own that the streams'
+    // lookup returns, with a burst of two at ten a second, its waits recorded.
+    "a dashboard update stream should be paced, its opening and keepalives and all" {
+      val (proxy, context, _) = proxyWithRelay()
+      ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
+      val paced = PacedAgent()
+      val streams = RelayStreams(proxy, 30.seconds, { _, _ -> paced.context }, { "" })
+
+      withConnectionAgent(context.agentId) {
+        streams.writeUpdates(List(4) { dashboardUpdate { keepalive = true } }.asFlow())
+      }
+
+      // The opening and the first keepalive take the burst; each keepalive after waits its tenth of a second.
+      paced.waits shouldBe [100.milliseconds, 100.milliseconds, 100.milliseconds]
+    }
+
+    // An agent closing its stream and opening another, in a loop, would otherwise have a fresh burst each time.
+    "an update stream opened again should start no new burst, the agent's streams sharing its pacer" {
+      val (proxy, context, _) = proxyWithRelay()
+      ProxyServiceImpl(proxy).registerAgent(relayRequest(context.agentId))
+      val paced = PacedAgent()
+      val streams = RelayStreams(proxy, 30.seconds, { _, _ -> paced.context }, { "" })
+
+      withConnectionAgent(context.agentId) {
+        streams.writeUpdates(flowOf(dashboardUpdate { keepalive = true }))
+        paced.waits.shouldBeEmpty()
+        streams.writeUpdates(flowOf(dashboardUpdate { keepalive = true }))
+      }
+
+      paced.waits shouldBe [100.milliseconds, 100.milliseconds]
     }
 
     "writeDashboardUpdatesToProxy should bring the relay up when the stream opens, before any update" {

@@ -43,6 +43,17 @@ All notable changes to this project are documented in this file.
 - The dashboards log each sign-in and Log out at INFO, with the client's address
 - The proxy's scrape port and the dashboards no longer send a `Server` header naming Ktor and its version, or
   `X-Engine: Ktor`
+- An agent sending relayed dashboard changes in a loop no longer has the proxy rebuild its whole page at each one and
+  push it to every viewer: the proxy shows only changes that change something, pushes each agent's pages at most four
+  times a second, and reads at most 50 of an agent's relay messages a second after the first 200, slowing a faster
+  agent. A dashboard page that stops reading is closed once 4 MiB of updates wait for it, as well as 32 updates
+- On the screens page, a restarted agent's new launch takes over its old tab only if it has the same identity, and a
+  relayed agent's tooltip and frame title name its identity. With agent auth off, a second connection naming a launch
+  whose agent is still connected gets no relay
+- The proxy logs each relayed Scrape now at INFO, with the viewer's address, and warns, at most once a minute for each
+  kind and identity, when it refuses an agent's relay launch or update; a relay update stream naming a second agent
+  counts in `proxy_binding_mismatches_total`. An agent's Scrape now refusal shows as a 502, so an agent answering 401
+  no longer reloads the viewer's page
 
 ### Documentation
 

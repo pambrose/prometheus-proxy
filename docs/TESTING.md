@@ -584,12 +584,13 @@ Three support helpers also live here (not test classes themselves):
   neither streams nor removes the context another identity then connects with under it, and 10,000 connects by one
   identity leave at most `maxAgentsPerIdentity` agents; a forward span is tagged with its request's queue wait before
   the send, so a scrape that ends while the send waits keeps it, and is annotated as sent only while its scrape still
-  awaits the result
+  awaits the result; and a dashboard update stream paced by its agent's pacer (`AgentContext.relayPacer`), its opening
+  and keepalives counted, and a stream opened again starting no new burst
 - **ProxyServiceImplMetricsTest** — what each RPC counts, read from real collectors (`CountingProxyMetrics`): a
   connect only once accepted, and a refused one as a refusal by reason (a `transportFilterDisabled` mismatch, the
   `maxAgentsPerIdentity` limit); a heartbeat only once accepted; every path rejection by its cause, not only a path's
-  first; a call naming another connection's agentId, or a result for a scrape sent to another agent, as a binding
-  mismatch for its RPC; a result, or a chunked transfer's header, for a scrape no longer tracked as late; a transfer
+  first; a call naming another connection's agentId, a result for a scrape sent to another agent, or a dashboard update
+  stream naming a second agent, as a binding mismatch for its RPC; a result, or a chunked transfer's header, for a scrape no longer tracked as late; a transfer
   whose scrape ends before its chunk or its summary as abandoned, once; and the queue wait of Prometheus's scrapes, not
   a dashboard's
 - **ProxyGrpcServiceTest** — gRPC server configuration: each handshake, keepalive, and connection-age option reaches
@@ -873,8 +874,11 @@ Three support helpers also live here (not test classes themselves):
   the proxy: the relay glyph on its tab, entry, and pane bar, the words after its name, outside the name, and in its
   tooltip and frame title, a hostile agent name escaped with them, its picker's option in the "Through the proxy"
   group, none of it on a listed screen, the agent list's `connected` beside `up`, a kept launch's `false`, and the
-  demos' screenshot scripts taking only a connected launch's address from it, and the glyph's mask, its hover, and its
-  forced-colours paint; the More button, inside the nav, hidden, named by its text alone until the script names it;
+  demos' screenshot scripts taking only a connected launch's address from it; each agent's identity, as the proxy's
+  dashboard names it, and its namesake, its alias and its identity's own name, so an identity named as the shared
+  token's label is never the shared token's, last in the agent list and on its pane, and its identity in its tooltip
+  and frame title; and the glyph's mask,
+  its hover, and its forced-colours paint; the More button, inside the nav, hidden, named by its text alone until the script names it;
   the More menu after the nav, a popover and a dialog named "All screens", with its labelled search, an entry per
   screen in order, and its no-match line after the entries, hidden, with no live region inside the menu; the menu a
   clipped column whose list alone scrolls, the no-match line's quiet style, and, under forced colours, the entries'
@@ -904,15 +908,17 @@ Three support helpers also live here (not test classes themselves):
   only an entry with an `agent.` id applied, each connected agent added once and a launch listed only as kept added
   never, each listed agent's dot set by its relay and one the list doesn't name connected marked down, a listed
   screen's new name taken wherever the page shows it (`nameScreen`), and the tabs measured only when a screen was
-  added, taken over, renamed, or removed (`screensChanged`); a new launch taking over the screen of its alias whose
-  agent isn't connected, a kept one's included, and never a connected namesake's; a departed screen removed (`departed`,
-  `removeScreen`) once the proxy no longer keeps its launch or a connected agent's screen has its alias, never while
-  it's shown (`isShown`: alone, Split's right one, or near All's view), out of every place `rekey` moves it, with focus
+  added, taken over, renamed, or removed (`screensChanged`); a new launch taking over the screen of its namesake, its
+  alias and identity, whose agent isn't connected, a kept one's included, and never a connected namesake's or one of
+  another identity; a departed screen removed (`departed`, `removeScreen`) once the proxy no longer keeps its launch or
+  a connected agent's screen has its namesake, never while it's shown (`isShown`: alone, Split's right one, or
+  near All's view), out of every place `rekey` moves it, with focus
   moved off it and nothing else taken out; each pane's picker filled with every screen as it's about to open
   (`fillPicker`, on `pointerdown`, `focusin`, and `keydown`), only after the screens changed, and no add, takeover, or
   removal walking the pickers; a new agent's screen built from text, never markup, matching the page's own markup, with
-  the relay glyph (`relayGlyph`), the words, and its own option in its picker's group, made only where the picker has
-  none (`addOption`), and put after every other screen
+  the relay glyph (`relayGlyph`), the words, its identity in its titles (`relayedTitle`) and on its pane, its namesake
+  on its pane, and its own
+  option in its picker's group, made only where the picker has none (`addOption`), and put after every other screen
 - **ActivityHtmlTest** (`dashboard/`) — the Activity view: each line's time, event, agent, path, and detail, newest
   first; problems as crit tags and take-overs as warn tags; a burst's count and first paths, its "and N more" counting
   paths rather than events; dashes for a line with no agent, and an agent not yet registered named by `agentLabel`; the
@@ -1003,21 +1009,29 @@ Three support helpers also live here (not test classes themselves):
   budget on the wire, ending truncated within it with limits at 0; a full state's feed past what's left keeping its
   newest entries; a feed that grows after the rows are held losing its oldest entries, never a row, within the budget, a
   change keeping entries of the agent's feed the copy dropped still taken, and the copy whole again once the feed fits;
-  a header that grows past what's left taking the feed's oldest entries, then the last rows; and a row's history capped
-  at the header's history size, itself at most 100, and each filter list at 100 patterns
+  a header that grows past what's left taking the feed's oldest entries, then the last rows; a row's history capped
+  at the header's history size, itself at most 100, and each filter list at 100 patterns; and a change that changes
+  nothing showing nothing new, its snapshot built once for each change shown, when it's read
+- **RelayPacerTest** (`relay/`) — the pace of an agent's dashboard update streams (`RelayPacer`): messages up to the
+  burst passing at once, each past it waiting its share of a second, a stream under its rate never waiting, a quiet one
+  earning back its burst and no more, streams sharing a pacer taking turns, a rate or burst that isn't positive
+  refused, and an honest agent's full state at the defaults passing within half the burst
 - **RelayFootprintTest** (`relay/`) — the estimate of what a relay copy holds (`RelayFootprint`): a row's strings at
   their characters and an allowance for each object it holds, its failure, filter, patterns, and scrapes; an empty
   string counting nothing, and a string with a character past Latin-1 two bytes a character; a row counted as held,
   its history only as kept and a URL a redaction lengthened at its held length; a feed entry's strings and its paths'
   slots; settings' groups and rows; and a header's encoded size and its lists' elements
 - **AgentRelayRegistryTest** (`relay/`) — the proxy's registry of relaying agents: tabs for connected agents and titles
-  told apart, launch IDs outside the pattern and launches of another identity refused (a disconnected entry's included),
+  told apart, each carrying its agent's identity, launch IDs outside the pattern and launches of another identity
+  refused, each saying why (a disconnected entry's included), and with agent auth off a launch refused to another
+  agent while its agent is connected,
   `watch` and `unwatch` following the open sockets and again on a reopened stream, and an agent that registers while its
   page is open told to watch, as after a proxy restart, a connected agent's copy dropped on unwatch, disconnected
   launches kept 10 minutes and at most 100, updates of a superseded stream refused, `changes` emitted, a superseded
   stream's end leaving its successor up, a pinned launch's tombstone outliving its eviction and another identity's
   churn, the relay up only with both streams, stale updates after a re-watch ignored, and Scrape now answered, refused,
-  timed out, cancelled, or failed when its agent goes or replies from another agent; and a registry of the proxy's
+  an agent's refusal as a 502 whatever status it sent, timed out, cancelled, or failed when its agent goes or replies
+  from another agent; and a registry of the proxy's
   `proxy.internal` settings (`AgentRelayRegistry.of`) keeping names, paths, URLs, and every row with each at 0, which
   cuts a hostile agent's feed entry to 4,096 characters a string, an agent's longest strings whole with each past
   4,096, and no more, and at the defaults each kind of field to its own limit, and a Scrape now's excerpt whole within
@@ -1099,7 +1113,8 @@ Three support helpers also live here (not test classes themselves):
   port, so a proxy's and an agent's on one host differ, the WebSocket Origin check (own host, over http or https,
   `allowedOrigins`, an entry pinning the scheme of the host it names, foreign or malformed origins refused, and one of
   another scheme, or with a path, a query, a fragment, or user info), and the opt-in `allowedHosts` Host check against
-  DNS rebinding; and changes waking the push loop at once, then at most once an interval, with the latest
+  DNS rebinding; changes waking the push loop at once, then at most once an interval, with the latest; and targeted
+  changes gathered, the first at once, then every distinct one at most once an interval (`batched`)
 - **DashboardPushTest** (`dashboard/`) — `DashboardServer`'s push loop over real sockets, serving a site the spec
   stands in for, with no proxy or agent, and ticking once an hour, so a frame comes only from the wake each case tests,
   within 5 seconds: a change pushing a fresh snapshot to every page at once; a collect that throws logged once at ERROR,
@@ -1211,6 +1226,10 @@ Three support helpers also live here (not test classes themselves):
   username kept, and the password focused, and without one neither; the alert for too many wrong logins; the next path
   and the username escaped; a root mount posting to `/login`; nothing loaded from anywhere; and the dashboard's color
   tokens, in both themes; and the dashboard's stored theme applied in its head, its one, inline, script
+- **SessionOutboxTest** (`dashboard/`) — the frames a dashboard session has waiting (`SessionOutbox`): one always
+  queued when none waits, whatever its size; one refused once the waiting frames' characters would pass the limit, or
+  the most frames wait; frames written in order, each counted until its write returns; and a closed outbox refusing a
+  frame and ending its drain once the queued ones are written
 - **LoginLimiterTest** (`dashboard/`) — a dashboard's limit on wrong logins: an address under it let in, one at it
   refused and no other, let in again once its oldest wrong login is a minute old; every address refused at the overall
   limit, until its oldest is a minute old, but for one that logged in rightly within the week, which still meets its

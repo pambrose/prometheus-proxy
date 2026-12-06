@@ -167,7 +167,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       r.removed("a3")
       pages.close("L3")
       r.heldBytes shouldBe copyBytes
-      r.register("a3-next", "L3", "agent-1", "").shouldBeTrue()
+      r.register("a3-next", "L3", "agent-1", "").shouldBeNull()
       r.heldBytes shouldBe 0L
       r.removed("a3-next")
 
@@ -182,13 +182,13 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       val g5 = pages.connect("a5", "L5").generation
       r.feed("a5", g5, RelayDiffer("a5").full(state()).dropLast(1))
       r.heldBytes shouldBe copyBytes * 3
-      r.register("a5", "L6", "agent-1", "").shouldBeTrue()
+      r.register("a5", "L6", "agent-1", "").shouldBeNull()
       r.heldBytes shouldBe copyBytes * 2
 
       // A copy whose stream ends on an update it refuses is still counted as it is.
       val g7 = pages.connect("a7", "L7").generation
-      r.apply("a7", g7, RelayDiffer("a7").full(state()).first()).shouldBeTrue()
-      r.apply("a7", g7, dashboardUpdate { change = relayChange { } }).shouldBeFalse()
+      r.apply("a7", g7, RelayDiffer("a7").full(state()).first()).shouldBeNull()
+      r.apply("a7", g7, dashboardUpdate { change = relayChange { } }).shouldNotBeNull()
       r.heldBytes shouldBe copyBytes * 3 + relayBaseBytes(state())
 
       // The rest, as their agents go, their pages close, and the sweep drops them.

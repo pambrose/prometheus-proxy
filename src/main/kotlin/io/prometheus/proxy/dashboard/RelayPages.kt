@@ -1,5 +1,6 @@
 package io.prometheus.proxy.dashboard
 
+import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Parameters
@@ -15,6 +16,7 @@ import io.prometheus.agent.dashboard.AgentLayout
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.RelayChrome
 import io.prometheus.agent.dashboard.agentViewOf
+import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.dashboard.DashboardFrame
 import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.RowFilter
@@ -52,9 +54,12 @@ internal class RelayPages(
   // so one agent's never refuse another's, and keyed by launch and path, so one agent's cooldown never holds another's.
   private val limits = ScrapeNowLimits()
 
-  /** Each agent's change, which pushes at once to the pages of that agent alone. */
-  val targetedChanges: Flow<(ProxyPageView) -> Boolean> =
-    registry.changes.map { launch -> { view -> view is RelayView && view.launch == launch } }
+  /**
+   * The agents that changed, each picking its own pages alone ([LaunchPages]), equal for the same agent, so the server,
+   * which gathers a burst's changes, pushes an agent sending changes in a loop to its pages no more often than the
+   * proxy's own are (December 4 audit, #2).
+   */
+  val targetedChanges: Flow<(ProxyPageView) -> Boolean> = registry.changes.map(::LaunchPages)
 
   /** The page a socket of [parameters]' route shows before it says: an agent's, on a relayed page's route. */
   fun initialView(parameters: Parameters): RelayView? = socketLaunch(parameters)?.let { RelayView(it, null) }
@@ -166,7 +171,31 @@ internal class RelayPages(
     return when {
       !LAUNCH_ID.matches(launch) -> ScrapeNowResult.Refused(HttpStatusCode.NotFound, "No such agent")
       !registry.isRelayed(launch) -> registry.scrapeNow(launch, key, client)
-      else -> scrapeWithinLimits(launch, key, client)
+      else -> scrapeWithinLimits(launch, key, client).also { logScrape(launch, key, client, it) }
+    }
+  }
+
+  // The proxy's record of a scrape it relayed, beside the agent's own, which a hostile agent could leave out or forge
+  // (December 4 audit, #23).
+  private fun logScrape(
+    launch: String,
+    key: String,
+    client: String,
+    result: ScrapeNowResult,
+  ) {
+    logger.info {
+      val outcome =
+        when (result) {
+          is ScrapeNowResult.Done -> {
+            val summary = result.summary
+            "${summary.statusCode.value} ${shownValue(summary.outcome)} in ${summary.durationMillis} ms"
+          }
+
+          is ScrapeNowResult.Refused -> {
+            "refused, ${result.status.value} ${shownValue(result.reason)}"
+          }
+        }
+      "Relayed dashboard scrape of /${ProxyPathManager.shownPath(key)} on launch $launch from $client: $outcome"
     }
   }
 
@@ -251,7 +280,16 @@ internal class RelayPages(
   private fun socketLaunch(parameters: Parameters): String? =
     parameters[LAUNCH_PARAM]?.let { if (LAUNCH_ID.matches(it)) it else "" }
 
+  // Picks the relayed pages of [launch]'s agent. Equal for the same launch, so a burst of its changes pushes once.
+  private data class LaunchPages(
+    val launch: String,
+  ) : (ProxyPageView) -> Boolean {
+    override fun invoke(view: ProxyPageView) = view is RelayView && view.launch == launch
+  }
+
   companion object {
+    private val logger = logger {}
+
     /** The base of [launch]'s pages under [routeBase], the dashboard's. */
     fun relayBase(
       routeBase: String,

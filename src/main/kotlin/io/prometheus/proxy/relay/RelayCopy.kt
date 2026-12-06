@@ -39,6 +39,10 @@ import kotlin.time.Instant
  * agent leaves a full state unended, and an honest agent sending a large state again shows part of it only until its
  * end. Not thread safe: its owner, [AgentRelayRegistry], reads and writes it under its lock.
  *
+ * What it shows is published on each change that changes it, and its [snapshot] built from that only when it's read,
+ * once for each publish: a change that changes nothing, as a `change {}` with nothing in it, publishes nothing, and a
+ * burst of changes with no page reading in between builds no snapshot (December 4 audit, #2).
+ *
  * @param maxPaths the most paths held, `proxy.internal.maxPathsPerAgent`, where 0 is unlimited
  * @param clock the proxy's clock, which the agent's send time is compared to for the skew between them
  * @param maxBytes the most the copy holds, as [RelayFootprint] estimates it: [RelayLimits.MAX_COPY_BYTES]
@@ -149,9 +153,10 @@ internal class RelayCopy(
     }
 
     // Holds [view] when there's room for it, and otherwise lets go of the row it would replace, which no longer shows
-    // the agent's state.
-    fun hold(view: AgentPathView) {
+    // the agent's state; false when the row held is [view] already, which changes nothing.
+    fun hold(view: AgentPathView): Boolean {
       val held = paths[view.path]
+      if (held == view) return false
       val size = RelayFootprint.row(view)
       val replaced = held?.let(RelayFootprint::row) ?: 0L
       val counted = held != null || paths.size < maxPaths
@@ -163,11 +168,11 @@ internal class RelayCopy(
         remove(view.path)
         dropRow(if (counted) causeOf(this, wanted) else Partial.TOO_LARGE)
       }
+      return true
     }
 
-    fun remove(path: String) {
-      paths.remove(path)?.also { pathBytes -= RelayFootprint.row(it) }
-    }
+    // False when no row of [path] was held.
+    fun remove(path: String): Boolean = paths.remove(path)?.also { pathBytes -= RelayFootprint.row(it) } != null
 
     // Lets go of the feed's oldest entries, then of the last rows, until what's held is within its room again, as
     // after the header grew.
@@ -211,9 +216,15 @@ internal class RelayCopy(
   private var building: State? = null
   private var current: State? = null
 
+  // The state the copy shows, as last published: null until a full state ends, or it shows one still being sent.
+  private var published: State? = null
+
+  // [snapshot], built from [published] when it's first read after a publish.
+  private var built: AgentSnapshot? = null
+
   // Whether the copy shows [building], in part, having let go of [current] for its room, until its end: only that lets
   // go of a state once one was shown.
-  private val showsBuilding: Boolean get() = current == null && snapshot != null
+  private val showsBuilding: Boolean get() = current == null && published != null
 
   // What the proxy's total leaves the copy, for the update it applies; none for a copy on its own.
   private var allowance: RelayAllowance? = null
@@ -225,9 +236,13 @@ internal class RelayCopy(
 
   /**
    * What the copy shows: null until a full state ends, or it shows one still being sent in place of the state it let
-   * go of, and a new one on every change it shows.
+   * go of, and a new one after every change it shows, built as it's read.
    */
-  var snapshot: AgentSnapshot? = null
+  val snapshot: AgentSnapshot?
+    get() = built ?: published?.let(::snapshotOf)?.also { built = it }
+
+  /** How many times what the copy shows has changed: the same until the next change [snapshot] shows. */
+  var revision = 0L
     private set
 
   /** When [snapshot] last changed, by the proxy's clock. */
@@ -376,13 +391,22 @@ internal class RelayCopy(
     // A change needs a finished full state, and a feed tail that exists.
     if (state == null || building != null) return false
     if (feed != null && feed.tailFrom > state.sentFeed) return false
-    // The paths it removes first, so their room is there for the rest.
-    change.removedPathsList.forEach { state.remove(it) }
+    if (takeChange(state, change, feed)) publish(state)
+    return true
+  }
+
+  // Takes every part of [change] into [state], the paths it removes first, so their room is there for the rest; whether
+  // any changed what the state holds, as a header or a feed always does.
+  private fun takeChange(
+    state: State,
+    change: RelayChange,
+    feed: RelayActivityChange?,
+  ): Boolean {
+    val removed = change.removedPathsList.count { state.remove(it) } > 0
     val rowCut = takeHeader(state, change)
     feed?.also { takeFeed(state, it, rowCut) }
-    put(state, change.pathsList, rowCut)
-    publish(state)
-    return true
+    val held = put(state, change.pathsList, rowCut)
+    return removed || held || change.hasHeader() || feed != null
   }
 
   // Holds the change's header, and returns the cut its rows are shifted with. A change without a header keeps the last
@@ -410,25 +434,31 @@ internal class RelayCopy(
     state.changeCount = feed.changeCount
   }
 
-  // Holds each row there's room for, with at most the header's history size of its scrapes.
+  // Holds each row there's room for, with at most the header's history size of its scrapes; whether any changed what
+  // the state holds.
   private fun put(
     state: State,
     rows: List<RelayPath>,
     rowCut: RelayCut = state.rowCut,
-  ) {
-    for (row in rows) {
-      val view = RelayDecoder.pathOf(row, rowCut, state.header.pathHistorySize) ?: continue
-      state.hold(view)
-    }
+  ): Boolean =
+    rows.count { row ->
+      RelayDecoder.pathOf(row, rowCut, state.header.pathHistorySize)?.let(state::hold) == true
+    } > 0
+
+  // Shows [state] as it is now; its snapshot is built when it's next read.
+  private fun publish(state: State) {
+    published = state
+    built = null
+    revision += 1
+    partial = if (showsBuilding) Partial.RESENDING else state.partial
+    stateAt = clock.now()
   }
 
-  private fun publish(state: State) {
+  private fun snapshotOf(state: State): AgentSnapshot {
     // Already cut and shifted when held.
     val activity = state.shownActivity ?: RelayDecoder.activityOf(state.activity, cut.withSkew(0L))
     state.shownActivity = activity
-    snapshot = RelayDecoder.snapshotOf(state.header, state.paths.values, state.settings, activity, state.changeCount)
-    partial = if (showsBuilding) Partial.RESENDING else state.partial
-    stateAt = clock.now()
+    return RelayDecoder.snapshotOf(state.header, state.paths.values, state.settings, activity, state.changeCount)
   }
 }
 

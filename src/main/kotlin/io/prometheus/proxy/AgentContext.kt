@@ -12,6 +12,7 @@ import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.grpc.PathNotice
 import io.prometheus.grpc.PathRejectionCause
 import io.prometheus.grpc.RegisterAgentRequest
+import io.prometheus.proxy.relay.RelayPacer
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
@@ -56,6 +57,9 @@ internal class AgentContext(
   // Where activity and request times are measured; injectable so tests advance time instead of sleeping, as
   // HttpClientCache and AgentPathManager do.
   private val clock: TimeSource = Monotonic,
+  // Paces every dashboard update stream the agent opens, together, so a stream opened again starts no new burst
+  // (RelayStreams). Injectable so a spec can record its waits.
+  val relayPacer: RelayPacer = RelayPacer(),
 ) {
   val agentId = AGENT_ID_GENERATOR.incrementAndFetch().toString()
 
