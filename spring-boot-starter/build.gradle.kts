@@ -1,6 +1,7 @@
 import com.vanniktech.maven.publish.JavaLibrary
 import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.SourcesJar
+import org.gradle.plugins.signing.SigningExtension
 
 // The Spring Boot starter: auto-configuration that runs an embedded agent with a Spring Boot app and serves the app's
 // metrics registry in-process. It's in Java, so Spring Boot's configuration processor writes the metadata IDEs
@@ -165,8 +166,9 @@ mavenPublishing {
   }
 
   publishToMavenCentral(automaticRelease = true)
-  // As the root project does: unsigned when no GPG key is given, as for a local publish
-  if (project.findProperty("signingInMemoryKey") != null) {
+  // As the root project does: signed by gpg, given only the key's ID, and unsigned when no key is named
+  if (project.findProperty("signing.gnupg.keyName") != null) {
     signAllPublications()
+    project.extensions.configure<SigningExtension> { useGpgCmd() }
   }
 }

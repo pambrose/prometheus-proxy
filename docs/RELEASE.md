@@ -33,8 +33,8 @@ Steps 1-3 are edits to merge to `develop`. After that, `make release` runs steps
 It then runs `make all-tests` (every test, Lincheck, the container suite, and `make tla-checks-full`, the full TLA+
 checks, whose slower reconnect config CI runs only when `specs/tla/` changes) and `make distro`, asks once, publishes to
 Maven Central and Docker Hub, checks the published images with `make docker-verify`, tags the commit as the version and
-pushes the tag with `make release-tag`, creates the GitHub release on the tag with the JARs (`make github-release`, step
-7), fast-forwards `master` to the release with `make release-promote`, and deploys the docs site from it with
+pushes the tag with `make release-tag`, creates the GitHub release on the tag with the JARs and their signed checksums
+(`make github-release`, step 7), fast-forwards `master` to the release with `make release-promote`, and deploys the docs site from it with
 `make gh-docs`. The tag and the GitHub release come first because the site's
 `git clone --branch` commands check out the tag, and its Quick Start downloads the release's JARs. It ends by printing
 the Homebrew step (step 9) and the evals (step 10), which stay manual. Run `make release-check` on its own to see what's
@@ -128,8 +128,15 @@ merged to `master`, `make gh-docs` deploys it.
    snapshot instead, use
    `make publish-snapshot`, which needs the same setup. Each target's prerequisites, which `make release-check`
    runs too, check that setup first and name what's missing:
-   - `_check-gpg-env`, the signing key: `GPG_SIGNING_KEY_ID` is set, GPG holds its secret key, and the keychain
-     entry `gradle-signing-password` (account `gpg-signing`) holds its passphrase.
+   - `_check-gpg-env`, the signing key: `GPG_SIGNING_KEY_ID` is set and is the release key, the one whose
+     fingerprint the security guide's Verifying a Release section gives (`RELEASE_KEY_FINGERPRINT`), GPG holds its
+     secret key, and the keychain entry `gradle-signing-password` (account `gpg-signing`) holds its passphrase, which
+     it checks by signing with `bin/release-gpg.sh`.
+
+   Gradle signs with gpg itself, through `bin/release-gpg.sh`, which hands gpg the passphrase from that keychain
+   entry. The build, and the third-party plugins that run in it, are given only the key's ID, never the key or its
+   passphrase, and the publishing targets run it without a daemon, so the Maven Central credentials, which it is
+   given, leave with it.
    - `_check-maven-central-env`, the Maven Central credentials: the keychain entries `maven-central-username` and
      `maven-central-password` (account `maven-central`) hold a user token's name and password from
      central.sonatype.com. The targets pass them to Gradle in the publishing command's environment only, so keep
@@ -152,14 +159,20 @@ merged to `master`, `make gh-docs` deploys it.
      `make github-release-notes` prints it. To correct a published release's notes, fix `RELEASE_NOTES.md`, then
      replace them with `make github-release-notes > notes.md` and `gh release edit <version> --notes-file notes.md`.
    - **Assets**: `build/libs/prometheus-agent.jar`, `build/libs/prometheus-proxy.jar`, and
-     `build/libs/prometheus-proxy-<version>-sources.jar`, which `make distro` builds.
+     `build/libs/prometheus-proxy-<version>-sources.jar`, which `make distro` builds, and `SHA256SUMS` and its
+     signature, `SHA256SUMS.asc`, which `make release-sums` writes beside them. `SHA256SUMS` gives each JAR's SHA-256
+     and each image's digest, under its tag, so it needs the images on Docker Hub (step 8); the security guide's
+     Verifying a Release section shows how to check them.
 
-   A release already there, made by hand or by a run that stopped partway, keeps its description and gets the JARs
-   again.
+   The repository's releases are immutable: once published, a release's files can't change. `gh release create`
+   uploads them to a draft and publishes it once they're all there, so a run that stopped partway leaves a draft, which
+   `make github-release` finishes. A release it finds published is checked instead, and the target fails if one of
+   its files is missing or isn't this build's.
 
 8) Build and push the multi-arch Docker images: `make docker-push`. This tags both `:latest` and
-   `:<version>`; it refuses to push pre-release versions (`-SNAPSHOT`/`-rc`/`-beta`/`-alpha`) as `:latest`.
-   Once `make docker-verify` passes, push the release tag with `make release-tag`, which the docs' clone commands
+   `:<version>`, and gives each platform an SBOM and the full provenance of its build; it refuses to push pre-release
+   versions (`-SNAPSHOT`/`-rc`/`-beta`/`-alpha`) as `:latest`. `make docker-verify` checks every platform is there,
+   with both. Once it passes, push the release tag with `make release-tag`, which the docs' clone commands
    check out, create the GitHub release on it with `make github-release` (step 7), fast-forward `master` to the release
    with `make release-promote`, so GitHub shows visitors its README and files, then deploy the docs site from `master`
    with `make gh-docs`, so it shows the new version; `make gh-status` lists the docs workflow's runs. The push to
@@ -178,8 +191,8 @@ merged to `master`, `make gh-docs` deploys it.
    ```
 
 9) Update the Homebrew formulae once the GitHub release is published: `make homebrew-formulae`, then commit and
-   push the tap. The target downloads the release's `prometheus-proxy.jar` and `prometheus-agent.jar`, hashes
-   them, and writes `Formula/prometheus-proxy.rb` and `Formula/prometheus-agent.rb` into a clone of
+   push the tap. The target downloads the release's `prometheus-proxy.jar` and `prometheus-agent.jar`, checks them
+   against its `SHA256SUMS` once `SHA256SUMS.asc` shows the release key signed it, and writes `Formula/prometheus-proxy.rb` and `Formula/prometheus-agent.rb` into a clone of
    [pambrose/homebrew-tap](https://github.com/pambrose/homebrew-tap) at `../homebrew-tap` (set `HOMEBREW_TAP_DIR`
    to use another path). The formulae's sources are in `etc/homebrew/` in this repository; change them there, not
    in the tap. The push starts the tap's CI, which audits both formulae, installs and tests them on macOS and Linux,

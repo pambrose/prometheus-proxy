@@ -48,8 +48,9 @@ read are inputs of the tasks that run them (`testConfigFiles()` and `checkedFile
 them, a change that edited only a workflow, the `Makefile`, or this document passed on the result of the run before
 it, up to date, or from the build cache after a clean. Every `Test` task takes the configs in `config/test-configs`
 and the certificates in `testing`. `unitTest` (and `test`) also takes what the specs that check the docs, CI, and demos
-read: the top-level `Makefile`, `README.md`, `AGENTS.md`, changelogs, `llms.txt`, `gradle.properties`, and
-`settings.gradle.kts`; `config/config.conf`; the publishing-release skill
+read: the top-level `Makefile`, `README.md`, `AGENTS.md`, changelogs, `llms.txt`, `gradle.properties`,
+`settings.gradle.kts`, the build scripts (`build.gradle.kts` and both subprojects'), and the Gradle wrapper's
+properties; `config/config.conf`; the publishing-release skill
 (`.claude/skills/publishing-release/SKILL.md`); `.github`; `docs` (not the code reviews); the docs site's pages and
 `zensical.toml`; `demos` (not what a demo's build, its Python, or `demo.sh` writes); `plugins` (not the evals'
 results, which `make llm-evals` writes); `charts`; `examples`, `etc`, `grafana`, `bin`, `logback`, and
@@ -1437,8 +1438,9 @@ These support helpers also live here (not test classes themselves):
   uploads and deploys the site only from the `workflow_dispatch` `make release` starts with `make gh-docs`, every
   job `RELEASE_REQUIRED_JOBS` lists is one a workflow runs, under the name `make release-check` reads (a matrix job's
   per value), `docs.yml`'s `build` among them, every workflow a push or pull request runs runs on `develop` and
-  `master`, every Dependabot update goes to `develop`, `make release` is cut from `develop`, which `master` must be
-  able to fast-forward to, and fast-forwards `master` to it, never forced, between the GitHub release and the docs
+  `master`, every Dependabot update goes to `develop`, Dependabot ignores no Gradle dependency outright, the Gradle
+  wrapper pins its distribution's SHA-256, which `make upgrade-wrapper` writes, `make release` is cut from `develop`,
+  which `master` must be able to fast-forward to, and fast-forwards `master` to it, never forced, between the GitHub release and the docs
   deploy, and the `Base Branch` check's script, run with each pair of branches, passes a pull request into `master`
   only from a `hotfix/` branch, so a hung job gives its check back, what CI runs changes only with a diff here, a
   push leaves the live site alone, a release waits for the build its deploy repeats, and `master` shows visitors only
@@ -1604,8 +1606,12 @@ These support helpers also live here (not test classes themselves):
   refuses a release at or below a demo's `NEEDS_RELEASE_AFTER`, or a demo whose value it can't read (in a temporary
   copy of the demos). `make github-release-notes` gives a release's `RELEASE_NOTES.md` section with each paragraph and
   list item on one line, its headings a level up, and the full changelog's link last. Step 2 of `docs/RELEASE.md` and
-  the publishing-release skill name the website pages `RELEASE_VERSION_FILES` lists, no more and no fewer. Every file
-  these checks read is an input of `unitTest` (`checkedFiles()` in `build.gradle.kts`), so an edit to one reruns them
+  the publishing-release skill name the website pages `RELEASE_VERSION_FILES` lists, no more and no fewer. The
+  security guide gives the release key's fingerprint, `RELEASE_KEY_FINGERPRINT`; the publish targets sign through
+  `bin/release-gpg.sh` and run Gradle without a daemon, the publishing build scripts sign with gpg, and nothing gives a
+  build the key; `docker-push` gives each image an SBOM and provenance; and `github-release` gives the GitHub release
+  `release-sums`' signed `SHA256SUMS`. Every file these checks read is an input of `unitTest` (`checkedFiles()` in
+  `build.gradle.kts`), so an edit to one reruns them
 - **ScreenshotsLibTest** — `bin/screenshots-lib.sh`, the code every demo's `bin/screenshots.sh` sources, run in bash
   in a copy of the repository's layout with stubs on the `PATH`: a `CHROME` that names no program, or names a
   directory, fails rather than being passed over, and `check_tools` fails a caller with no `set -e`; every `curl` has a

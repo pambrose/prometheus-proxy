@@ -7,10 +7,12 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.ints.shouldNotBeZero
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -18,7 +20,8 @@ import kotlin.io.path.createTempDirectory
 
 // The parts of make release-check that read the checkout, run as make runs them (November 23 #25, #61, #62): the
 // bumped files' stale-version check, the changelogs' release date, and the demos' NEEDS_RELEASE_AFTER; the notes make
-// github-release gives the GitHub release; and the bumped files the release docs list, against the check's (#70).
+// github-release gives the GitHub release; the bumped files the release docs list, against the check's (#70); and how
+// a release is signed and what it publishes to be verified by (December 4 audit, #8 and #9).
 class ReleaseCheckTest : StringSpec() {
   private class MakeResult(
     val exitCode: Int,
@@ -101,6 +104,53 @@ class ReleaseCheckTest : StringSpec() {
           .map { (i, _) -> "$GETTING_STARTED:${i + 1}" }
       jarLines.size shouldBe 2
       STALE_LINE.findAll(result.errors).map { it.groupValues[1] }.toList() shouldContainAll jarLines
+    }
+
+    // The security guide gives users the fingerprint to check Maven Central's signatures and the GitHub release's
+    // SHA256SUMS.asc by, and _check-gpg-env requires GPG_SIGNING_KEY_ID to be that key.
+    "the security guide should give the fingerprint of the key a release is signed with" {
+      val fingerprint = makeVariable("RELEASE_KEY_FINGERPRINT")
+      fingerprint shouldMatch Regex("[0-9A-F]{40}")
+      val guide = File(SECURITY_GUIDE).readText()
+      guide shouldContain "fingerprint is `$fingerprint`"
+      guide shouldContain "--recv-keys $fingerprint"
+    }
+
+    // gpg signs, through bin/release-gpg.sh, which reads the key's passphrase from the keychain, so the Gradle build
+    // that publishes, and the third-party plugins in it, are given only the key's ID. The build runs without a daemon,
+    // so the Maven Central credentials it's given leave with it.
+    "a release should be signed by gpg, never giving the build the key or its passphrase" {
+      val makefile = File(MAKEFILE).readText()
+      makefile shouldNotContain "export-secret-keys"
+      makefile shouldNotContain IN_MEMORY_KEY
+      makefile shouldContain GPG_SIGNING
+      ["publish-maven-central", "publish-snapshot"].forEach { target ->
+        withClue(target) { recipe(makefile, target) shouldContain "--no-daemon $(GPG_SIGNING)" }
+      }
+      PUBLISHING_SCRIPTS.forEach { path ->
+        withClue(path) {
+          val script = File(path).readText()
+          script shouldContain "signAllPublications()"
+          script shouldContain "useGpgCmd()"
+          script shouldNotContain IN_MEMORY_KEY
+        }
+      }
+    }
+
+    // What the security guide's Verifying a Release section checks: each image's SBOM and provenance, which its digest
+    // covers, and the GitHub release's SHA256SUMS, of the JARs and the images' digests, and its signature.
+    "a release should publish its images' attestations and its signed SHA256SUMS" {
+      val makefile = File(MAKEFILE).readText()
+      makeVariable("IMAGE_ATTESTATIONS") shouldBe "--sbom=true --provenance=mode=max"
+      val builds = recipe(makefile, "docker-push").lines().filter { "docker buildx build" in it }
+      builds shouldHaveSize 2
+      builds.filterNot { "$(IMAGE_ATTESTATIONS)" in it }.shouldBeEmpty()
+
+      makefile shouldContain Regex("""(?m)^github-release: [^#\n]*\brelease-sums\b""")
+      recipe(makefile, "github-release") shouldContain RELEASE_ASSETS
+      val sums = recipe(makefile, "release-sums")
+      sums shouldContain "bin/release-gpg.sh"
+      sums shouldContain "$(call release_signature_ok,"
     }
 
     "the stale-version check should pass a tree bumped to the version" {
@@ -294,6 +344,14 @@ class ReleaseCheckTest : StringSpec() {
     }
   }
 
+  // A make target's recipe: its tab-indented lines.
+  private fun recipe(
+    makefile: String,
+    target: String,
+  ) = requireNotNull(Regex("""(?m)^${Regex.escape(target)}:[^\n]*\n((?:\t[^\n]*\n)+)""").find(makefile)) {
+    "no $target target in the Makefile"
+  }.groupValues[1]
+
   // A Makefile variable's value, as make expands it.
   private fun makeVariable(name: String): String {
     val result = make("-p", "-n", "_require-version")
@@ -328,6 +386,15 @@ class ReleaseCheckTest : StringSpec() {
     private const val RELEASE_NOTES = "RELEASE_NOTES.md"
     private const val GRADLE_PROPERTIES = "gradle.properties"
     private const val GETTING_STARTED = "website/prometheus-proxy/docs/getting-started.md"
+    private const val SECURITY_GUIDE = "website/prometheus-proxy/docs/security/index.md"
+    private const val IN_MEMORY_KEY = "signingInMemoryKey"
+    private val PUBLISHING_SCRIPTS =
+      ["build.gradle.kts", "spring-boot-starter/build.gradle.kts", "ktor-plugin/build.gradle.kts"]
+
+    // The publishing builds' signing executable, and the files github-release gives the GitHub release.
+    private val GPG_SIGNING =
+      Regex("""(?m)^GPG_SIGNING = .*-Psigning\.gnupg\.executable="\$\(CURDIR\)/bin/release-gpg\.sh"$""")
+    private const val RELEASE_ASSETS = "$(GITHUB_RELEASE_ASSETS) $(RELEASE_SUMS) $(RELEASE_SUMS_SIGNATURE)"
     private const val RELEASE_GUIDE = "docs/RELEASE.md"
     private const val SKILL = ".claude/skills/publishing-release/SKILL.md"
     private const val WEBSITE_DOCS = "website/prometheus-proxy/docs/"
