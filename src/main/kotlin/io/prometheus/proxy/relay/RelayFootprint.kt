@@ -122,9 +122,11 @@ internal object RelayFootprint {
 
   private fun strings(values: List<String>): Long = values.sumOf { ELEMENT + text(it) }
 
-  // A string's characters, two bytes each for one with a character past Latin-1, and its objects; nothing for an empty
-  // one, which is the one "" every message shares.
-  private fun text(value: String): Long {
+  /**
+   * A string's characters, two bytes each for one with a character past Latin-1, and its objects; nothing for an empty
+   * one, which is the one "" every message shares. `PathFootprint` counts a path's strings with it too.
+   */
+  internal fun text(value: String): Long {
     if (value.isEmpty()) return 0L
     val charBytes = if (value.all { it.code <= LATIN_1 }) 1L else 2L
     return STRING + value.length * charBytes

@@ -81,6 +81,16 @@ class ProxyPathManagerTest : StringSpec() {
   // Registration metadata presenting the auth identity [identity].
   private fun asIdentity(identity: String) = PathMetadata(identityName = identity)
 
+  // What one agent's registration of [path] with [labels] holds, as a manager with the default budgets counts it.
+  private fun chargeOf(
+    path: String,
+    labels: String = "{}",
+  ): Long {
+    val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+    manager.addPath(path, labels, createMockAgentContext()).shouldBeNull()
+    return manager.pathBytes.held
+  }
+
   // A manager whose proxy records into a real activity feed, which it returns beside it.
   private fun managerWithActivity(): Pair<ProxyPathManager, ActivityLog> {
     val log = ActivityLog(100)
@@ -1269,7 +1279,7 @@ class ProxyPathManagerTest : StringSpec() {
 
       manager.addPath("metrics", "{}", createMockAgentContext())
 
-      verify(exactly = 1) { metrics.pathRegistered("metrics") }
+      verify(exactly = 1) { metrics.pathRegistered("metrics", "", manager.pathBytes) }
     }
 
     "a rejected addPath should not start recording metric series" {
@@ -1280,7 +1290,7 @@ class ProxyPathManagerTest : StringSpec() {
 
       manager.addPath("app/metrics", "{}", createMockAgentContext()).shouldNotBeNull()
 
-      verify(exactly = 0) { metrics.pathRegistered(any()) }
+      verify(exactly = 0) { metrics.pathRegistered(any(), any(), any()) }
     }
 
     // addPath strips one leading slash and multiSegmentPathError then stripped another, so "//foo" passed as "foo" and
@@ -1572,6 +1582,142 @@ class ProxyPathManagerTest : StringSpec() {
 
       repeat(50) { manager.addPath("p$it", "{}", createMockAgentContext(), asIdentity("team_a")).shouldBeNull() }
       manager.identityPathCountFor("team_a") shouldBe 50
+    }
+
+    // ==================== Path budgets ====================
+
+    // The path limits count paths, while a path's labels alone can take 18 KiB, so the proxy also bounds what the paths
+    // hold, in bytes, as PathFootprint estimates it (December 4 audit, #4).
+    "an identity's registrations past maxPathMBytesPerIdentity should be refused as PATH_LIMIT_REACHED" {
+      val one = chargeOf("a")
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = 10 * one to 2 * one + one / 2)
+      val agent = createMockAgentContext()
+      manager.addPath("a", "{}", agent, asIdentity("team_a")).shouldBeNull()
+      manager.addPath("b", "{}", agent, asIdentity("team_a")).shouldBeNull()
+
+      val rejection = manager.addPath("c", "{}", agent, asIdentity("team_a"))
+
+      rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.PATH_LIMIT_REACHED
+      rejection.reason shouldContain "/c"
+      rejection.reason shouldContain "identity 'team_a'"
+      rejection.reason shouldContain "maxPathMBytesPerIdentity"
+      manager.pathBytes.heldBy("team_a") shouldBe 2 * one
+      manager.identityPathCountFor("team_a") shouldBe 2
+      // Another identity has a budget of its own.
+      manager.addPath("c", "{}", createMockAgentContext(), asIdentity("team_b")).shouldBeNull()
+    }
+
+    "registrations past maxPathMBytes should be refused, whatever the identity" {
+      val one = chargeOf("a")
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = 2 * one + one / 2 to 10 * one)
+      manager.addPath("a", "{}", createMockAgentContext(), asIdentity("team_a")).shouldBeNull()
+      manager.addPath("b", "{}", createMockAgentContext(), asIdentity("team_b")).shouldBeNull()
+
+      val rejection = manager.addPath("c", "{}", createMockAgentContext(), asIdentity("team_c"))
+
+      rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.PATH_LIMIT_REACHED
+      rejection.reason shouldContain "proxy.internal.maxPathMBytes allows"
+      manager.pathBytes.held shouldBe 2 * one
+      manager.pathMapSize shouldBe 2
+    }
+
+    // Re-registering a path it serves doesn't count against an agent's path limits, but registering every path with no
+    // labels, and then again with many, mustn't get past the budgets.
+    "a re-registration holding more than before should be refused past the budget, and one holding as much accepted" {
+      val one = chargeOf("a")
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = one to one)
+      val agent = createMockAgentContext()
+      manager.addPath("a", "{}", agent).shouldBeNull()
+
+      val labeled = """{"team":"${"x".repeat(200)}"}"""
+      val rejection = manager.addPath("a", labeled, agent)
+
+      rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.PATH_LIMIT_REACHED
+      manager.pathBytes.held shouldBe one
+      manager.getAgentContextInfo("a").shouldNotBeNull().labels shouldBe Proxy.NO_LABELS
+      manager.addPath("a", "{}", agent).shouldBeNull()
+      manager.pathBytes.held shouldBe one
+    }
+
+    "a re-registration should change what the path holds by what its new registration holds past its old one" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val agent = createMockAgentContext()
+      val labeled = """{"team":"${"x".repeat(200)}"}"""
+
+      manager.addPath("a", labeled, agent).shouldBeNull()
+      manager.pathBytes.held shouldBe chargeOf("a", labeled)
+      manager.addPath("a", "{}", agent).shouldBeNull()
+      manager.pathBytes.held shouldBe chargeOf("a")
+    }
+
+    // A redeploy at its budget takes over its own exclusive paths: each takeover gives back what the old agent's
+    // registration held.
+    "an identity at maxPathMBytesPerIdentity should still take over its own exclusive paths" {
+      val one = chargeOf("a")
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = 10 * one to 2 * one)
+      val old = createMockAgentContext()
+      manager.addPath("a", "{}", old, asIdentity("team_a")).shouldBeNull()
+      manager.addPath("b", "{}", old, asIdentity("team_a")).shouldBeNull()
+
+      val redeployed = createMockAgentContext()
+      manager.addPath("a", "{}", redeployed, asIdentity("team_a")).shouldBeNull()
+      manager.addPath("b", "{}", redeployed, asIdentity("team_a")).shouldBeNull()
+
+      manager.pathBytes.heldBy("team_a") shouldBe 2 * one
+      manager.addPath("c", "{}", redeployed, asIdentity("team_a")).shouldNotBeNull().cause shouldBe
+        PathRejectionCause.PATH_LIMIT_REACHED
+    }
+
+    // A consolidated path keeps its first agent's labels, whatever a joining agent sends, and keeps them after that
+    // agent leaves. Charged for its own labels, a joiner with none would leave the labels uncounted once it was alone.
+    "an agent joining a consolidated path should be charged for the labels the path keeps" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val labeled = """{"team":"${"x".repeat(200)}"}"""
+      val first = createMockAgentContext(consolidated = true)
+      val joiner = createMockAgentContext(consolidated = true)
+      manager.addPath("shared", labeled, first).shouldBeNull()
+      val held = manager.pathBytes.held
+
+      manager.addPath("shared", "{}", joiner).shouldBeNull()
+      manager.pathBytes.held shouldBe 2 * held
+      manager.removePath("shared", first.agentId)
+
+      manager.getAgentContextInfo("shared").shouldNotBeNull().labels.keys shouldBe setOf("team")
+      manager.pathBytes.held shouldBe held
+    }
+
+    // What a path holds follows every way it leaves an agent, or a full budget could never take a registration again.
+    "a path that leaves an agent by unregister, displacement, or disconnect should give back what it held" {
+      val one = chargeOf("a")
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val agent = createMockAgentContext()
+      manager.addPath("a", "{}", agent, asIdentity("team_a")).shouldBeNull()
+      manager.addPath("b", "{}", agent, asIdentity("team_a")).shouldBeNull()
+      manager.pathBytes.heldBy("team_a") shouldBe 2 * one
+
+      manager.removePath("a", agent.agentId)
+      manager.pathBytes.heldBy("team_a") shouldBe one
+
+      val other = createMockAgentContext()
+      manager.addPath("b", "{}", other, asIdentity("team_a")).shouldBeNull()
+      manager.pathBytes.heldBy("team_a") shouldBe one
+
+      manager.removeFromPathManager(agent.agentId, RemovalReason.TERMINATION)
+      manager.pathBytes.heldBy("team_a") shouldBe one
+      manager.removeFromPathManager(other.agentId, RemovalReason.TERMINATION)
+      manager.pathBytes.held shouldBe 0
+      manager.pathBytes.snapshot() shouldBe emptyMap()
+    }
+
+    // A registration's ring of recent scrapes, kept with the dashboard on, counts as the path registers.
+    "a path should be charged for its ring of recent scrapes with the dashboard on" {
+      val proxy = createMockProxy()
+      every { proxy.pathHistory } returns mockk<PathHistory>(relaxed = true) { every { historySize } returns 20 }
+      val manager = ProxyPathManager(proxy, isTestMode = true)
+
+      manager.addPath("a", "{}", createMockAgentContext()).shouldBeNull()
+
+      manager.pathBytes.held shouldBe chargeOf("a") + PathFootprint.RING + 20 * PathFootprint.RECORD
     }
 
     // What proxy_identity_paths, proxy_agent_paths_max, and proxy_consolidated_path_agents report.

@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal class NearLimitWarnings<K : Any> {
   // The keys warned of, each with the limit it was warned of, until its count falls below 70% of that limit.
-  private val warned = ConcurrentHashMap<K, Int>()
+  private val warned = ConcurrentHashMap<K, Long>()
 
   /**
    * Notes that [key]'s count rose to [count], of a limit of [max] (0 or less for none), and returns whether to warn of
@@ -23,15 +23,21 @@ internal class NearLimitWarnings<K : Any> {
    */
   fun rose(
     key: K,
-    count: Int,
-    max: Int,
-  ): Boolean = max > 0 && count.toLong() * 5 >= max.toLong() * 4 && warned.putIfAbsent(key, max) == null
+    count: Long,
+    max: Long,
+  ): Boolean = max > 0 && count >= eightyPercent(max) && warned.putIfAbsent(key, max) == null
 
   /** Notes that [key]'s count fell to [count]: below 70% of the limit it was warned of, it may be warned of again. */
   fun fell(
     key: K,
-    count: Int,
+    count: Long,
   ) {
-    warned.computeIfPresent(key) { _, max -> max.takeUnless { count.toLong() * 10 < max.toLong() * 7 } }
+    warned.computeIfPresent(key) { _, max -> max.takeUnless { count < seventyPercent(max) } }
   }
+
+  // The least count that is 80% of [max] or more, worked out without a product, which a byte budget would overflow.
+  private fun eightyPercent(max: Long) = max - max / 5
+
+  // The least count that is 70% of [max] or more, likewise.
+  private fun seventyPercent(max: Long) = max - (max / 10 * 3 + max % 10 * 3 / 10)
 }

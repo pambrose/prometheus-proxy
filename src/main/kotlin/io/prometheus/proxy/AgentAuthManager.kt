@@ -49,6 +49,9 @@ internal class AgentAuthManager private constructor(
   /** True when at least one identity is configured; drives interceptor installation. */
   val isEnabled: Boolean get() = identities.isNotEmpty()
 
+  /** How many identities agents may connect as, the legacy token's included; 0 with agent auth off. */
+  val identityCount: Int get() = identities.size
+
   /**
    * Returns the identity whose token digest matches [presentedToken], or null if none does.
    *

@@ -54,6 +54,14 @@ All notable changes to this project are documented in this file.
   kind and identity, when it refuses an agent's relay launch or update; a relay update stream naming a second agent
   counts in `proxy_binding_mismatches_total`. An agent's Scrape now refusal shows as a 502, so an agent answering 401
   no longer reloads the viewer's page
+- The proxy bounds the memory its paths hold, as it estimates it, since the path limits count paths and a path's
+  labels and metric series can take tens of KiB: past `proxy.internal.maxPathMBytes`, half the JVM's max heap by
+  default, or `maxPathMBytesPerIdentity`, half that for one identity when two or more can connect, it refuses a
+  registration as `PATH_LIMIT_REACHED`, and stops recording paths' new metric series, warning once a minute. New gauges
+  `proxy_identity_path_bytes`, `proxy_path_max_bytes`, and `proxy_identity_path_max_bytes`, Grafana panels, and the
+  `ProxyIdentityNearPathBudget` and `ProxyNearPathBudget` alerts follow them
+- Service discovery builds its response again only once the paths change, rather than for every request, each of which
+  took about 9 KB a path
 
 ### Documentation
 

@@ -25,9 +25,9 @@ RELEASED_IMAGES=(pambrose/prometheus-proxy pambrose/prometheus-agent)
 # The newest release that lacks something the demo shows. up runs the release the docs give (make site-version)
 # once it's later than this and its images are on Docker Hub, and otherwise builds the proxy and agent from this
 # checkout, as up-local does, so nothing here changes with a release. When the demo comes to use something no
-# release has yet, set this to the latest release on Docker Hub. 4.8.0 lacks the proxy's count of each identity's
-# paths, which Grafana's 'Paths at the proxy, by identity' shows, and which comes after it.
-NEEDS_RELEASE_AFTER=4.8.0
+# release has yet, set this to the latest release on Docker Hub. 4.9.0 lacks the proxy's estimate of what each
+# identity's paths hold, which Grafana's 'Path memory at the proxy, by identity' shows, and which comes after it.
+NEEDS_RELEASE_AFTER=4.9.0
 # The dashboard password the login scenario gives the proxy. A demo's, in a public file, as Grafana's admin password
 # is: never use it anywhere else.
 LOGIN_PASSWORD="admin"
@@ -681,6 +681,9 @@ main() {
     point "Grafana's 'Paths at the proxy, by identity' gains a contractor line at 1, beside east's and west's: the" \
       "proxy counts the paths each identity's agents serve together, which proxy.internal.maxPathsPerIdentity" \
       "limits, so one team can't fill the proxy with paths."
+    point "Grafana's 'Path memory at the proxy, by identity' gains a contractor line too: what each identity's paths" \
+      "hold, as the proxy estimates their memory, which proxy.internal.maxPathMBytesPerIdentity limits, so one team" \
+      "can't fill the proxy's memory with large labels either."
     follow_up "To remove it, run" "$0 rogue-agent-stop"
     proxy_said "denied registration of path /payments_metrics"
     ;;

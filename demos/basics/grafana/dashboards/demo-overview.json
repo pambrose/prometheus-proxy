@@ -1106,7 +1106,7 @@
       },
       "gridPos": {
         "h": 6,
-        "w": 12,
+        "w": 8,
         "x": 0,
         "y": 39
       },
@@ -1179,8 +1179,8 @@
       },
       "gridPos": {
         "h": 6,
-        "w": 12,
-        "x": 12,
+        "w": 8,
+        "x": 8,
         "y": 39
       },
       "id": 24,
@@ -1208,6 +1208,78 @@
         }
       ],
       "title": "Paths at the proxy, by identity",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "What each identity's paths hold, as the proxy estimates their memory: their labels, their rings of recent scrapes on the proxy's dashboard, and their metric series. proxy.internal.maxPathMBytesPerIdentity limits it, by default half of maxPathMBytes, itself half the proxy's max heap, when two identities or more connect, as here, so one team can't fill the proxy's memory with paths. contractor gets a line once part 8 of the tour starts agent-rogue.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 40,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "axisPlacement": "auto",
+            "gradientMode": "none"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 8,
+        "x": 16,
+        "y": 39
+      },
+      "id": 26,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (identity) (proxy_identity_path_bytes)",
+          "legendFormat": "{{identity}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Path memory at the proxy, by identity",
       "type": "timeseries"
     },
     {

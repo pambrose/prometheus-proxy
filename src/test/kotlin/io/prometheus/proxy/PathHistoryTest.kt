@@ -3,6 +3,7 @@
 package io.prometheus.proxy
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.maps.shouldBeEmpty
@@ -95,6 +96,16 @@ class PathHistoryTest : StringSpec() {
       records.forEach(f.history::record)
 
       f.scrapes(["app"])["app"]!!.map { it.durationMillis } shouldContainExactly [5L, 4L, 3L]
+    }
+
+    // Each scrape's record names its path with a string of its own, which the ring kept 20 times over, up to
+    // maxPathLength characters each, where the path budget counts the path once (December 4 audit, #4).
+    "a path's records should share one path string" {
+      val f = Fixture(historySize = 3)
+      (1..3).forEach { f.history.record(record(StringBuilder("app").toString(), it.seconds)) }
+
+      val paths = f.scrapes(["app"])["app"]!!.map { it.path }
+      paths.forEach { it shouldBeSameInstanceAs paths.first() }
     }
 
     // The bug this class exists to fix: one queue shared by every path let a busy path push a quiet one out within

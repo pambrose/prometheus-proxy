@@ -136,6 +136,30 @@ tests:
           - exp_labels: { severity: warning, job: prometheus-proxy, instance: "proxy:8082", identity: none }
             exp_annotations:
               summary: "9 agents are connected as identity none, over 80% of proxy.internal.maxAgentsPerIdentity"
+  # team-a's paths hold 900 of the 1,024 MiB one identity's may; none's 100 don't warn. Together they hold 1,000 of the
+  # 1,200 MiB every path may, over 80%.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_identity_path_bytes{job="prometheus-proxy", instance="proxy:8082", identity="team-a"}'
+        values: '943718400x20'
+      - series: 'proxy_identity_path_bytes{job="prometheus-proxy", instance="proxy:8082", identity="none"}'
+        values: '104857600x20'
+      - series: 'proxy_identity_path_max_bytes{job="prometheus-proxy", instance="proxy:8082"}'
+        values: '1073741824x20'
+      - series: 'proxy_path_max_bytes{job="prometheus-proxy", instance="proxy:8082"}'
+        values: '1258291200x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ProxyIdentityNearPathBudget
+        exp_alerts:
+          - exp_labels: { severity: warning, job: prometheus-proxy, instance: "proxy:8082", identity: team-a }
+            exp_annotations:
+              summary: "The paths of identity team-a hold 900MiB, over 80% of proxy.internal.maxPathMBytesPerIdentity"
+      - eval_time: 15m
+        alertname: ProxyNearPathBudget
+        exp_alerts:
+          - exp_labels: { severity: warning, job: prometheus-proxy, instance: "proxy:8082" }
+            exp_annotations: { summary: "The proxy's paths hold 1000MiB, over 80% of proxy.internal.maxPathMBytes" }
   # An agent's two paths taken over for 15 minutes warn, naming the reason; a path retrying for the last 5 doesn't yet.
   - interval: 1m
     input_series:

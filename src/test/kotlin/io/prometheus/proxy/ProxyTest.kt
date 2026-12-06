@@ -11,6 +11,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.prometheus.common.captureLogs
 import ch.qos.logback.classic.Level
 import io.mockk.every
@@ -194,6 +195,28 @@ class ProxyTest : StringSpec() {
 
       labels["__scheme__"].shouldBeNull()
       labels["__metrics_path__"]!!.jsonPrimitive.content shouldBe "/app1_metrics"
+    }
+
+    // Built on every request, service discovery's response took about 9 KB a path for each of the scrape port's
+    // unauthenticated requests (December 4 audit, #4). It's built again only once the paths, or an agent's name,
+    // change.
+    "serviceDiscoveryText should be built again only once the path map or an agent on it changes" {
+      val proxy = createTestProxy("-Dproxy.service.discovery.targetPrefix=proxy:$PROXY_HTTP_PORT")
+      val agentContext = createAgentContext(name = "before")
+      proxy.agentContextManager.addAgentContext(agentContext)
+      proxy.pathManager.addPath("a", "", agentContext)
+
+      val first = proxy.serviceDiscoveryText()
+      proxy.serviceDiscoveryText() shouldBeSameInstanceAs first
+
+      proxy.pathManager.addPath("b", "", agentContext)
+      proxy.serviceDiscoveryText() shouldContain "/b"
+      proxy.pathManager.removePath("b", agentContext.agentId)
+      proxy.serviceDiscoveryText() shouldBe first
+
+      agentContext.assignProperties(registerAgentRequest { agentName = "after" })
+      proxy.pathManager.noteAgentChanged()
+      proxy.serviceDiscoveryText() shouldContain "after"
     }
 
     "buildServiceDiscoveryJson should produce multiple entries for multiple paths" {

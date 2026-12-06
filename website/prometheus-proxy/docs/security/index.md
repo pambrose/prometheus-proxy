@@ -130,9 +130,11 @@ registering a path that would forge lines in the proxy's log.
 However many paths its patterns match, an identity's agents may hold at most `proxy.internal.maxPathsPerIdentity`
 (100,000) paths together, and each connection at most `maxPathsPerAgent` (20,000), so an identity can't register
 without limit by opening more connections. A path past either limit, or with more than `maxLabelsPerPath` (64)
-labels, is refused once the patterns have passed it. With agent auth off, or only the legacy `agentToken`, every
-agent shares one identity, and the limit counts them all; see
-[Internal Settings](../configuration/proxy.md#internal-settings).
+labels, is refused once the patterns have passed it. Nor can its paths hold more of the proxy's memory, as the proxy
+estimates it, than `proxy.internal.maxPathMBytesPerIdentity`, by default half of `maxPathMBytes`, itself half the heap,
+when two identities or more can connect, so large labels, or scrapes that leave a path a metric series for every
+outcome, can't fill the heap either. With agent auth off, or only the legacy `agentToken`, every agent shares one
+identity, and the limits count them all; see [Internal Settings](../configuration/proxy.md#internal-settings).
 
 A path also belongs to the identity whose agent serves it: while a live agent serves a path in
 [consolidated mode](../advanced.md#consolidated-mode) (multiple agents serving one path), only an agent of the same

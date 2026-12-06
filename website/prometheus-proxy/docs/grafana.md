@@ -65,6 +65,8 @@ before a certificate the proxy or an agent uses expires, while the agent can sti
 `ProxyIdentityNearPathLimit`, `ProxyAgentNearPathLimit`, and `ProxyIdentityNearAgentLimit` warn once an identity's
 paths, the busiest agent's paths, or an identity's agents pass 80% of their
 [limit](configuration/proxy.md#internal-settings), before the proxy refuses any; a limit of 0, none, never warns.
+`ProxyIdentityNearPathBudget` and `ProxyNearPathBudget` warn once an identity's paths, or every path, hold 80% of
+their [budget](configuration/proxy.md#internal-settings) of memory.
 `AgentPathsWaiting` warns once an agent's path has waited 10 minutes to register, taken over by another agent or
 retrying, naming the reason, and `AgentDiscoverySkippedEntries` once an agent's discovery file has kept an entry it
 skips for 5.

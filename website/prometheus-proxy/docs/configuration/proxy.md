@@ -297,6 +297,8 @@ variable: set them in the config file, or with `-D`, as `-Dproxy.internal.maxAge
 | `proxy.internal.chunkContextMapUnhealthySize`      | 0       | Chunked transfers in progress that mark the proxy unhealthy (0 = 80% of the same)                       |
 | `proxy.internal.maxPathsPerAgent`                  | 20000   | Max paths one agent connection may register; more are refused (0 = unlimited)                           |
 | `proxy.internal.maxPathsPerIdentity`               | 100000  | Max paths the agents of one auth identity may register together; more are refused (0 = unlimited)       |
+| `proxy.internal.maxPathMBytes`                     | 0       | Max estimated memory, in MiB, every path may hold together (0 = half the JVM's max heap)                |
+| `proxy.internal.maxPathMBytesPerIdentity`          | 0       | Max estimated memory, in MiB, one identity's paths may hold (0 = half the total with 2+ identities)     |
 | `proxy.internal.maxPathLength`                     | 512     | Max characters in a registered path (0 = unlimited)                                                     |
 | `proxy.internal.maxLabelsSizeBytes`                | 8192    | Max size of a path's labels JSON, in bytes (0 = unlimited)                                              |
 | `proxy.internal.maxLabelsPerPath`                  | 64      | Max labels in a path's labels JSON object (0 = unlimited)                                               |
@@ -324,9 +326,25 @@ identity, and the limit counts the paths of the whole fleet. An agent that takes
 identity leaves the count as it was, so a redeploy at the limit still registers, but an agent that joins a consolidated
 path adds to it, and one that rejoins before the proxy has dropped its old connection counts twice until the proxy does.
 
-What the proxy keeps of a path is what these limits bound: a path with no labels costs at most about 3 KiB, with
+The path counts don't bound memory on their own: a path with no labels costs at most about 3 KiB, with
 `maxPathLength` and `maxTargetUrlLength` at their defaults, and one with 64 labels filling `maxLabelsSizeBytes` about
-20 KiB, or 28 KiB with non-Latin text. Lower `maxPathsPerIdentity` to keep one identity's paths within your heap.
+20 KiB, or 28 KiB with non-Latin text. Each metric series a path's scrapes record costs about 2 KiB more: a path that's
+scraped has two, and up to 17, one for each way a scrape can end and each encoding of its body. So `maxPathMBytes` and
+`maxPathMBytesPerIdentity` bound what the paths hold, as the proxy estimates their memory: each path's entry, labels,
+and target, its metric series, and, with the [dashboard](../web-dashboard.md) on, its ring of
+`proxy.dashboard.pathHistorySize` recent scrapes. By default every path together may hold half the JVM's max heap,
+about 192 MiB in the Helm chart's 384 MiB heap, room for about 30,000 scraped paths with the dashboard on; with two
+identities or more, one identity's paths may hold half that, so no one of them can fill it. The proxy logs both budgets
+at startup.
+
+A registration that would take its identity's paths, or every path, past its budget is refused as
+`PATH_LIMIT_REACHED`. A re-registration is checked only on what it holds past its last one, and a takeover within an
+identity gives back what the displaced agent's registration held, so a redeploy at its budget still registers. An
+agent that joins a [consolidated](../advanced.md#consolidated-mode) path counts the path's labels, which its first
+agent set. Past a budget, a path's new metric series aren't recorded, though its scrapes still succeed, and the proxy
+warns of that once a minute for each identity. It warns as the paths reach 80% of either budget, and reports them in
+`proxy_identity_path_bytes`, `proxy_path_max_bytes`, and `proxy_identity_path_max_bytes`, which the Grafana
+dashboard's Paths & Limits row shows and the `ProxyIdentityNearPathBudget` and `ProxyNearPathBudget` alerts watch.
 
 The agent limits bound what an agent reports about itself and its targets. The proxy only displays these values, in
 its logs, service discovery labels, dashboard, and `/debug` page, but it keeps them, and repeats some of them for

@@ -5,7 +5,8 @@ import io.prometheus.Proxy
 
 /**
  * How many paths each agent serves, by agentId, and the agents of each auth identity together, for
- * `proxy.internal.maxPathsPerAgent` and `maxPathsPerIdentity`, and the warnings as either count nears its limit.
+ * `proxy.internal.maxPathsPerAgent` and `maxPathsPerIdentity`, and the warnings as either count nears its limit; and,
+ * in [bytes], what the paths of each identity hold, as each agent's registrations add to it and give it back.
  *
  * [ProxyPathManager] keeps the counts in step with every change to its path map, so enforcing the limits, and finding
  * an agent left with no paths, needs no scan of the map. An agent's paths count against the identity its first one
@@ -17,10 +18,13 @@ import io.prometheus.Proxy
  *
  * @param proxy where the limits are read, as each count changes
  * @param logger the path manager's, which the warnings go to
+ * @param bytes what the paths hold, which each agent's registrations add to and give back against the identity its
+ *   paths count against
  */
 internal class PathCounts(
   private val proxy: Proxy,
   private val logger: KLogger,
+  private val bytes: PathBytes,
 ) {
   private val agentCounts = HashMap<String, Int>()
 
@@ -55,14 +59,17 @@ internal class PathCounts(
 
   /**
    * Adds [delta] to the paths [agentId] serves, and to its identity's: [identity], the identity of the registration,
-   * when the agent serves none yet. Warns as either count reaches 80% of its limit, once, until it falls below 70%.
+   * when the agent serves none yet; and [heldDelta] to what that identity's paths hold. Warns as either count reaches
+   * 80% of its limit, once, until it falls below 70%.
    */
   fun add(
     agentId: String,
     delta: Int,
     identity: String,
+    heldDelta: Long,
   ) {
     val counted = countedIdentities[agentId] ?: identity
+    if (heldDelta > 0) bytes.add(counted, heldDelta) else bytes.release(counted, -heldDelta)
     val agentCount = agentCounts.addTo(agentId, delta)
     if (agentCount > 0)
       countedIdentities[agentId] = counted
@@ -78,8 +85,8 @@ internal class PathCounts(
           "proxy.internal.maxPathsPerIdentity"
       }
     } else {
-      agentsNearLimit.fell(agentId, agentCount)
-      identitiesNearLimit.fell(counted, identityCount)
+      agentsNearLimit.fell(agentId, agentCount.toLong())
+      identitiesNearLimit.fell(counted, identityCount.toLong())
     }
   }
 
@@ -93,7 +100,7 @@ internal class PathCounts(
     max: Int,
     warning: (Int) -> String,
   ) {
-    if (warnings.rose(key, count, max))
+    if (warnings.rose(key, count.toLong(), max.toLong()))
       logger.warn { warning(max) }
   }
 

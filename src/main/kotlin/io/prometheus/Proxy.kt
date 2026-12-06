@@ -51,6 +51,7 @@ import io.prometheus.proxy.ScrapeRequestManager
 import io.prometheus.proxy.dashboard.ProxyDashboardService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -317,6 +318,10 @@ class Proxy(
   internal val maxPathLength: Int get() = proxyConfigVals.internal.maxPathLength
   internal val maxLabelsSizeBytes: Int get() = proxyConfigVals.internal.maxLabelsSizeBytes
   internal val maxLabelsPerPath: Int get() = proxyConfigVals.internal.maxLabelsPerPath
+
+  // The path budgets, in MiB of estimated memory, 0 to derive each from the heap. See PathBytes.budgets.
+  internal val maxPathMBytes: Int get() = proxyConfigVals.internal.maxPathMBytes
+  internal val maxPathMBytesPerIdentity: Int get() = proxyConfigVals.internal.maxPathMBytesPerIdentity
 
   // How much of what an agent reports about itself the proxy keeps; 0 means all. See ProxyServiceImpl.registerAgent.
   internal val maxAgentFieldLength: Int get() = proxyConfigVals.internal.maxAgentFieldLength
@@ -732,6 +737,34 @@ class Proxy(
     }
   }
 
+  // Service discovery's response as last built, with the path map's version it was built at; see serviceDiscoveryText.
+  private class SdResponse(
+    val version: Long,
+    val text: String,
+  )
+
+  @Volatile
+  private var sdResponse: SdResponse? = null
+
+  // Held while building a response, so concurrent requests after a change build it once.
+  private val sdBuildLock = Any()
+
+  /**
+   * Service discovery's response, [buildServiceDiscoveryJson] pretty-printed, built again only once the path map, or an
+   * agent on it, has changed since the last build, and by one request at a time. Built on every request, as it was,
+   * each of the scrape port's unauthenticated requests took about 9 KB a path, close to 1 GB at 100,000 paths
+   * (December 4 audit, #4). The version is read before the paths, so a change made during a build has the next request
+   * build again.
+   */
+  internal fun serviceDiscoveryText(): String {
+    sdResponse?.takeIf { it.version == pathManager.pathMapVersion }?.also { return it.text }
+    synchronized(sdBuildLock) {
+      val version = pathManager.pathMapVersion
+      sdResponse?.takeIf { it.version == version }?.also { return it.text }
+      return SD_FORMAT.encodeToString(buildServiceDiscoveryJson()).also { sdResponse = SdResponse(version, it) }
+    }
+  }
+
   override fun toString() =
     toStringElements {
       add("proxyPort", httpService.httpPort)
@@ -758,6 +791,9 @@ class Proxy(
 
   companion object {
     private val logger = logger {}
+
+    // Service discovery's response is pretty-printed.
+    private val SD_FORMAT = Json { prettyPrint = true }
 
     // Idle pause of the proxy's run loop, which just parks the service thread until shutdown (finding 28).
     private val RUN_LOOP_PAUSE = 500.milliseconds
