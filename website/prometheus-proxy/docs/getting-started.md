@@ -56,6 +56,8 @@ Choose how to run the proxy and the agent. Each step has a tab for each way, and
     curl -fLO "$BASE/prometheus-agent.jar"
     ```
 
+    To check that they're the release's JARs, see [Verifying a Release](security/index.md#verifying-a-release).
+
     Or build them from source, into `build/libs/prometheus-proxy.jar` and `build/libs/prometheus-agent.jar`:
 
     ```bash

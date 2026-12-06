@@ -69,6 +69,9 @@ All notable changes to this project are documented in this file.
   `maxInFlightResultMBytesPerIdentity`, half that, past which a scrape fails with a 503 `proxy_result_bytes_limit`.
   `proxy.internal.maxAgentsPerPath` (100) bounds the agents on a consolidated path, each of which a scrape of it goes
   to; another is refused as `PATH_FULL`, which the agent retries
+- Each GitHub release has its Docker images' digests (`IMAGE_DIGESTS`) and a `SHA256SUMS` of them and its JARs,
+  signed with the release key, and each image an SBOM and the full provenance of its build; the security guide's
+  Verifying a Release section shows how to check them
 
 ### Documentation
 
@@ -79,6 +82,11 @@ All notable changes to this project are documented in this file.
 
 ### Build & Tooling
 
+- The release signs with gpg itself, through `bin/release-gpg.sh`, so the Gradle build that publishes, and its
+  plugins, are given only the key's fingerprint, never the key or its passphrase; the publish targets run Gradle
+  without a daemon, and the Gradle wrapper pins its distribution's SHA-256. `make github-release` finishes a release a
+  stopped run left as a draft, and checks one already published rather than changing it, since releases are immutable
+- Dependabot proposes netty-tcnative updates, which it used to ignore
 - Pull requests go to a new `develop` branch, and `master`, the default branch GitHub shows visitors, holds the last
   release, so the README, the files the docs site links to, and the Claude Code plugin's marketplace no longer show
   what isn't released. `make release` cuts a release from `develop` and, once the GitHub release is up, fast-forwards

@@ -16,6 +16,7 @@ import org.gradle.api.provider.ValueSourceParameters
 import org.gradle.api.specs.Spec
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.kotlin.dsl.withType
+import org.gradle.plugins.signing.SigningExtension
 import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
@@ -453,6 +454,11 @@ fun Project.checkedFiles(): FileCollection =
     "llms.txt",
     "gradle.properties",
     "settings.gradle.kts",
+    // The build scripts, whose signing ReleaseCheckTest checks, and the wrapper's checksum, which CiHygieneTest does
+    "build.gradle.kts",
+    "spring-boot-starter/build.gradle.kts",
+    "ktor-plugin/build.gradle.kts",
+    "gradle/wrapper/gradle-wrapper.properties",
     "config/config.conf",
     // The release skill, which release-check reads for the version, and ReleaseCheckTest for its list of bumped files.
     ".claude/skills/publishing-release/SKILL.md",
@@ -785,11 +791,12 @@ fun Project.configurePublishing() {
     }
 
     publishToMavenCentral(automaticRelease = true)
-    // Skip signing when no GPG key is provided (e.g., local publishing)
-    if (project.findProperty("signingInMemoryKey") != null) {
-      signAllPublications()
-    }
   }
+
+  // Every published project signs with gpg itself, the executable make's publish targets name (bin/release-gpg.sh), so
+  // a build is given only the key's fingerprint, never the key or its passphrase. Those targets also turn signing on
+  // (signAllPublications, which the Maven publish plugin reads); without it, as for a local publish, nothing is signed.
+  allprojects { pluginManager.withPlugin("signing") { extensions.configure<SigningExtension> { useGpgCmd() } } }
 
   // A variant of the published Gradle module with no files resolves to nothing for a consumer that selects it, as the
   // Shadow plugin's did (see configureJars), so every publish, local or to Maven Central, fails on one.

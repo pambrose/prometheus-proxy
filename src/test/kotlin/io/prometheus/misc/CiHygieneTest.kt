@@ -20,6 +20,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.containers.support.ContainerTestSupport
+import io.prometheus.misc.MakeRecipes.recipe
 import org.testcontainers.utility.DockerImageName
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -265,15 +266,34 @@ class CiHygieneTest : StringSpec() {
         .shouldBeEmpty()
     }
 
+    // A Gradle dependency Dependabot ignores outright gets no update, a security fix's included, unless someone tracks
+    // it by hand, as netty-tcnative's were (December 4 audit, #29). Each Gradle ignore names the update types or
+    // versions it skips, so the others still come.
+    "Dependabot should ignore no Gradle dependency outright" {
+      val gradle =
+        dependabotUpdates().single { it.get<YamlScalar>("package-ecosystem")?.content == GRADLE_ECOSYSTEM }
+      val ignores = gradle.get<YamlList>("ignore")?.items.orEmpty().map { it as YamlMap }
+      ignores.shouldNotBeEmpty()
+      ignores
+        .filterNot { it.has("update-types") || it.has("versions") }
+        .map { it.get<YamlScalar>("dependency-name")?.content }
+        .shouldBeEmpty()
+    }
+
+    // The wrapper checks the distribution it downloads against the checksum it pins, so a swapped distribution fails
+    // rather than runs. make upgrade-wrapper writes it from Gradle's site, at both of its runs (December 4 audit, #9).
+    "the Gradle wrapper should pin its distribution's SHA-256" {
+      File(WRAPPER_PROPERTIES).readText() shouldContain Regex("""(?m)^distributionSha256Sum=[0-9a-f]{64}$""")
+      val upgrades =
+        recipe(File(MAKEFILE).readText(), "upgrade-wrapper").lines().filter { "wrapper --gradle-version" in it }
+      upgrades.shouldNotBeEmpty()
+      upgrades.filterNot { "--gradle-distribution-sha256-sum=" in it }.shouldBeEmpty()
+    }
+
     // Dependabot's version updates go where pull requests go. Its security updates ignore target-branch and always open
     // against master, where the Base Branch check fails them until they're retargeted.
     "every Dependabot update should go to develop" {
-      val updates =
-        (Yaml.default.parseToYamlNode(File(DEPENDABOT).readText()) as YamlMap)
-          .get<YamlList>("updates")
-          ?.items
-          .orEmpty()
-          .map { it as YamlMap }
+      val updates = dependabotUpdates()
       updates.shouldNotBeEmpty()
 
       updates
@@ -347,16 +367,16 @@ class CiHygieneTest : StringSpec() {
     }
   }
 
+  // Dependabot's update entries.
+  private fun dependabotUpdates() =
+    (Yaml.default.parseToYamlNode(File(DEPENDABOT).readText()) as YamlMap)
+      .get<YamlList>("updates")
+      ?.items
+      .orEmpty()
+      .map { it as YamlMap }
+
   // The branches a push or pull_request trigger names, or null for one that names none.
   private fun YamlMap.branches() = get<YamlList>("branches")?.items?.map { it.scalar() }?.toSet()
-
-  // A make target's recipe: its tab-indented lines.
-  private fun recipe(
-    makefile: String,
-    target: String,
-  ) = requireNotNull(Regex("""(?m)^${Regex.escape(target)}:[^\n]*\n((?:\t[^\n]*\n)+)""").find(makefile)) {
-    "no $target target in the Makefile"
-  }.groupValues[1]
 
   // Whether the Base Branch job's script passes a pull request from head into base.
   private fun passes(
@@ -401,6 +421,8 @@ class CiHygieneTest : StringSpec() {
     private const val UPLOAD_PAGES = "actions/upload-pages-artifact@"
     private const val DISPATCH_ONLY = "github.event_name == 'workflow_dispatch'"
     private const val DEPENDABOT = ".github/dependabot.yml"
+    private const val GRADLE_ECOSYSTEM = "gradle"
+    private const val WRAPPER_PROPERTIES = "gradle/wrapper/gradle-wrapper.properties"
     private const val BASE_BRANCH_WORKFLOW = "base-branch.yml"
     private const val PUSH = "push"
     private const val PULL_REQUEST = "pull_request"

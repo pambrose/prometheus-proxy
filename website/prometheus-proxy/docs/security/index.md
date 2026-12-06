@@ -390,6 +390,42 @@ As a last resort, you can disable SSL verification entirely:
     production, configure a trust store, or give your metrics endpoints certificates the JDK
     already trusts, instead.
 
+## Verifying a Release
+
+Every release is signed with the release key, whose fingerprint is `D2785BD75B11AC5F2C3CE3A4B91796202183BA57`:
+
+- Its artifacts on Maven Central each have their signature, the `.asc` file beside them.
+- Its GitHub release has `IMAGE_DIGESTS`, which names each of its Docker images by its digest, `SHA256SUMS`, the
+  SHA-256 of each of its JARs and of `IMAGE_DIGESTS`, and `SHA256SUMS.asc`, the release key's signature of it.
+
+To check what you downloaded from a release, download `SHA256SUMS` and `SHA256SUMS.asc` from the same release into the
+same directory, then check the signature, and then the files. `BASE` is the release's download URL, as in the
+[Quick Start](../getting-started.md#installation):
+
+```bash
+curl -fLO "$BASE/SHA256SUMS"
+curl -fLO "$BASE/SHA256SUMS.asc"
+gpg --keyserver keyserver.ubuntu.com --recv-keys D2785BD75B11AC5F2C3CE3A4B91796202183BA57
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum --ignore-missing --check SHA256SUMS
+```
+
+`gpg --verify` must report a good signature by the key with that fingerprint. It also warns that the key isn't
+certified, which only you can do, so compare the fingerprint it prints instead. The last command, `shasum -a 256
+--ignore-missing --check SHA256SUMS` on macOS, must print `OK` for each file you downloaded; it skips the ones you
+didn't.
+
+For a Docker image, download `IMAGE_DIGESTS` with the other two, so the last command checks it too. Its line for the
+image names it by the digest the release published, which you can pull or run as it's written:
+
+```bash
+docker pull "$(grep 'prometheus-proxy:' IMAGE_DIGESTS)"
+```
+
+Each image has an SBOM of what it holds and the provenance of its build, which
+`docker buildx imagetools inspect pambrose/prometheus-proxy@sha256:<digest> --format '{{json .SBOM}}'` prints (or
+`'{{json .Provenance}}'`). The digest covers both, so once it matches the signed one, they're the release's too.
+
 ## Reporting a Vulnerability
 
 Report a security problem privately, not in a public issue, pull request, or discussion: use GitHub's

@@ -43,9 +43,6 @@ updates:
       # changes that API and needs a planned upgrade, not a routine bump.
       - dependency-name: "org.webjars.npm:htmx*"
         update-types: ["version-update:semver-major"]
-      # netty-tcnative is updated by hand, not on tcnative's own releases. libs.versions.toml pins it, currently ahead of
-      # the version grpc-java is built and tested with for BoringSSL fixes, and says when to return to grpc's version.
-      - dependency-name: "io.netty:netty-tcnative*"
       # spring-boot-oldest, the oldest Spring Boot the starter's tests run under, which takes its dependency management
       # through this artifact so that only its patch releases arrive here: moving it to a later line drops that line's
       # support, a decision, not a routine bump. The roastery's pom takes its Spring Boot from the same artifact, through
