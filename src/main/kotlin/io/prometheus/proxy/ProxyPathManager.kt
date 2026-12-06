@@ -32,12 +32,21 @@ import kotlinx.serialization.json.JsonObject
  *
  * @param proxy the parent [Proxy] instance
  * @param isTestMode when true, suppresses verbose logging during tests
+ * @param budgets the path budgets, in bytes, every path's and one identity's, as [PathBytes.budgets] works them out
+ *   from the proxy's settings; given by tests, for budgets smaller than a MiB
  * @see AgentContext
  * @see AgentContextManager
  */
 internal class ProxyPathManager(
   private val proxy: Proxy,
   private val isTestMode: Boolean,
+  budgets: Pair<Long, Long> =
+    PathBytes.budgets(
+      totalMBytes = proxy.maxPathMBytes,
+      identityMBytes = proxy.maxPathMBytesPerIdentity,
+      identityCount = proxy.agentAuthManager.identityCount,
+      maxHeap = Runtime.getRuntime().maxMemory(),
+    ),
 ) {
   data class AgentContextInfo(
     val isConsolidated: Boolean,
@@ -74,6 +83,9 @@ internal class ProxyPathManager(
     // Whether [agentContext] is among the path's agents.
     fun serves(agentContext: AgentContext) = agentContexts.any { it.agentId == agentContext.agentId }
 
+    // What [agentId]'s registration of this path holds, as PathFootprint estimated it, or 0 when it isn't on it.
+    fun bytesOf(agentId: String): Long = agentTargets[agentId]?.bytes ?: 0L
+
     // This entry without [agentId] among the agents waiting on it, or this entry when it isn't.
     fun withoutWaiter(agentId: String): AgentContextInfo {
       if (waiting.none { it.agentId == agentId })
@@ -97,10 +109,12 @@ internal class ProxyPathManager(
     }
   }
 
-  // One agent's target URL and path source for a path, as its registration reported them, after bounding.
+  // One agent's target URL and path source for a path, as its registration reported them, after bounding, and what its
+  // registration holds, as PathFootprint estimated it when it registered, which its removal gives back.
   data class PathTarget(
     val targetUrl: String,
     val pathSource: String,
+    val bytes: Long = 0L,
   )
 
   // Why addPath refused a path: the reason, for people, and the cause, which the agent decides from whether to retry.
@@ -122,17 +136,32 @@ internal class ProxyPathManager(
   // Changed only through its store, which keeps the index in step.
   private val pathMap = PathEntries()
 
+  // What the paths of each identity, and all of them, hold, against the path budgets (December 4 audit, #4). Each
+  // agent's registrations add to it through pathCounts, and each path's metric series through ProxyMetrics.
+  internal val pathBytes: PathBytes = PathBytes(budgets.first, budgets.second, logger)
+
   // How many paths each agent, and the agents of each identity, serve; guarded by pathMap, and changed only in
   // countPaths, with every change to pathMap.
-  private val pathCounts = PathCounts(proxy, logger)
+  private val pathCounts = PathCounts(proxy, logger, pathBytes)
 
   // Adds [delta] to the paths [agentId] serves, and to its identity's: [identity], the identity of the registration,
-  // when the agent serves none yet. Callers MUST hold pathMap.
+  // when the agent serves none yet; and [heldDelta] to what its identity's paths hold. Callers MUST hold pathMap.
   private fun countPaths(
     agentId: String,
     delta: Int,
+    heldDelta: Long,
     identity: String = "",
-  ) = pathCounts.add(agentId, delta, identity)
+  ) = pathCounts.add(agentId, delta, identity, heldDelta)
+
+  // What each registration holds, and whether it fits the budgets; guarded by pathMap, as pathCounts is.
+  private val budget = PathBudget(pathBytes, pathCounts, proxy.pathHistory?.historySize ?: 0)
+
+  init {
+    logger.info {
+      "Path budgets: ${PathBytes.shown(pathBytes.maxTotal)} for every path (proxy.internal.maxPathMBytes), " +
+        "${PathBytes.shown(pathBytes.maxPerIdentity)} for one identity's (maxPathMBytesPerIdentity)"
+    }
+  }
 
   // The number of paths [agentId] serves. Callers that already hold pathMap take it again, which the JVM allows.
   internal fun pathCountFor(agentId: String): Int = synchronized(pathMap) { pathCounts.of(agentId) }
@@ -154,6 +183,15 @@ internal class ProxyPathManager(
 
   val pathMapSize: Int
     get() = synchronized(pathMap) { pathMap.size }
+
+  // How many times the path map, or an agent on it, has changed; see PathEntries.version.
+  internal val pathMapVersion: Long
+    get() = pathMap.version
+
+  // Notes that [agentId]'s name or host name, which service discovery shows for each of its paths, may have changed:
+  // only when it serves a path, as a fresh connection, which registers before its paths, doesn't.
+  internal fun noteAgentChanged(agentId: String): Unit =
+    synchronized(pathMap) { if (pathCounts.of(agentId) > 0) pathMap.touch() }
 
   // The paths [agentId] waits on, as the index has them.
   internal fun waitedPathsOf(agentId: String): Set<String> = synchronized(pathMap) { pathMap.waitedOnBy(agentId) }
@@ -180,6 +218,7 @@ internal class ProxyPathManager(
     // What boundedMetadata cut, for the warning: field names and sizes, never the values.
     val cut = mutableListOf<String>()
     val bounded = boundedMetadata(metadata, cut)
+    val bytes = budget.charge(key, pathLabels.kept, pathLabels.served, bounded.targetUrl, bounded.pathSource)
     val entry =
       AgentContextInfo(
         isConsolidated = agentContext.consolidated,
@@ -189,7 +228,7 @@ internal class ProxyPathManager(
         pathSource = bounded.pathSource,
         identityName = bounded.identityName,
         sdLabels = pathLabels.served,
-        agentTargets = mapOf(agentContext.agentId to PathTarget(bounded.targetUrl, bounded.pathSource)),
+        agentTargets = mapOf(agentContext.agentId to PathTarget(bounded.targetUrl, bounded.pathSource, bytes)),
       )
     val orphans = mutableListOf<AgentContext>()
     return addValidatedPath(key, agentContext, entry, bounded.reclaim, orphans).also { rejection ->
@@ -420,20 +459,23 @@ internal class ProxyPathManager(
       if (news) proxy.activityLog?.record(ActivityKind.PATH_REJECTED, agentContext, path, reason, group = cause.name)
     }
 
-  // Registers [path] for [agentContext] unless a check made under the lock refuses it. [entry] is what addPath built
-  // from the registration: the path's entry when the agent is its only one. [reclaim] is the registration's flag. Adds
-  // to [orphans] each context the registration leaves orphaned, for addPath to remove once it lets go of the lock.
+  // Registers [path] for [agentContext] unless a check made under the lock refuses it. [registration] is what addPath
+  // built from the registration: the path's entry when the agent is its only one. [reclaim] is the registration's flag.
+  // Adds to [orphans] each context the registration leaves orphaned, for addPath to remove once it lets go of the lock.
   private fun addValidatedPath(
     path: String,
     agentContext: AgentContext,
-    entry: AgentContextInfo,
+    registration: AgentContextInfo,
     reclaim: Boolean,
     orphans: MutableList<AgentContext>,
   ): PathRejection? {
     synchronized(pathMap) {
       val agentInfo = pathMap[path]
-      // A path the agent already serves is a re-registration, which neither counts against its limit nor adds to it.
+      val entry = budget.charged(path, agentContext.agentId, agentInfo, registration)
+      // A path the agent already serves is a re-registration, which neither counts against its limit nor adds to it,
+      // but for what its new registration holds past its old one's.
       val alreadyServes = agentInfo?.serves(agentContext) == true
+      val heldDelta = entry.bytesOf(agentContext.agentId) - (agentInfo?.bytesOf(agentContext.agentId) ?: 0L)
       val rejection = lockedRejection(path, agentContext, entry, reclaim)
       if (rejection == null) {
         val displaced =
@@ -443,7 +485,7 @@ internal class ProxyPathManager(
           } else {
             takeOverPath(path, agentContext, agentInfo, entry, orphans)
           }
-        recordRegistration(path, agentContext, entry.identityName, alreadyServes, displaced)
+        recordRegistration(path, agentContext, entry.identityName, alreadyServes, heldDelta, displaced)
       }
       return rejection
     }
@@ -459,7 +501,7 @@ internal class ProxyPathManager(
     val (gone, live) = agentInfo.agentContexts.partition { it.isNotValid() }
     if (gone.isEmpty())
       return agentInfo
-    gone.forEach { countPaths(it.agentId, -1) }
+    gone.forEach { countPaths(it.agentId, -1, -agentInfo.bytesOf(it.agentId)) }
     if (live.isEmpty())
       return null
     val goneIds = gone.mapTo(HashSet()) { it.agentId }
@@ -467,7 +509,7 @@ internal class ProxyPathManager(
   }
 
   // Why a check that must hold the lock refuses [agentContext]'s registration of [path] as [entry], a [reclaim] or not,
-  // or null. Callers MUST hold pathMap.
+  // or null: the path limits for a path it doesn't serve yet, and the path budgets for any. Callers MUST hold pathMap.
   private fun lockedRejection(
     path: String,
     agentContext: AgentContext,
@@ -480,7 +522,10 @@ internal class ProxyPathManager(
         conflictRejection(path, agentContext, it, entry)
           ?: if (reclaim) reclaimRejection(path, agentContext, it, entry) else null
       }
-      ?: if (agentInfo?.serves(agentContext) == true) null else quotaRejection(path, agentContext, agentInfo, entry)
+      ?: (if (agentInfo?.serves(agentContext) == true) null else quotaRejection(path, agentContext, agentInfo, entry))
+      ?: budget.rejection(path, agentContext.agentId, agentInfo, entry)?.let {
+        rejectPath(agentContext, path, it, PATH_LIMIT_REACHED)
+      }
   }
 
   // Why [agentContext]'s registration of [path], which it doesn't serve yet and [agentInfo] holds, as [entry], would
@@ -638,7 +683,8 @@ internal class ProxyPathManager(
     // tellHolder kept only agents that can wait: valid, of another launch, and reading notices.
     pathMap.store(path, if (told.isEmpty()) entry else entry.copy(waiting = told.takeLast(MAX_WAITERS_PER_PATH)))
     displacedContexts.forEach { displacedContext ->
-      if (settleDisplaced(path, agentContext, displacedContext, told = displacedContext in told))
+      val bytes = agentInfo?.bytesOf(displacedContext.agentId) ?: 0L
+      if (settleDisplaced(path, agentContext, displacedContext, bytes, told = displacedContext in told))
         orphans += displacedContext
     }
     return displaced
@@ -667,23 +713,24 @@ internal class ProxyPathManager(
     return told
   }
 
-  // Takes [path], which [agentContext] took, off [displacedContext]'s count, and returns whether that left it orphaned.
-  // A displaced context left with no paths is orphaned only when it is a stale copy of the agent that took the path:
-  // an agent keeps its launch id across reconnects, so a context of the same launch is one the agent has already left.
-  // It is invalidated here, under the lock, and removed once the registration lets go of it, as a disconnect removes a
-  // context: invalidated alone, it stayed in the context manager, and a scrape it had already been sent, or a chunked
-  // transfer it had begun, waited for its eviction or its timeout. An agent of another launch stays connected without
-  // paths, [told] or not. Invalidating it freed nothing, since it reconnected within seconds, registered its paths
-  // again, and displaced this agent in turn: two agents configured with the same exclusive path displaced each other
-  // every few seconds without end. A dead context of another launch is evicted for inactivity. Callers MUST hold
-  // pathMap.
+  // Takes [path], which [agentContext] took, off [displacedContext]'s count, with the [bytes] its registration held,
+  // and returns whether that left it orphaned. A displaced context left with no paths is orphaned only when it is a
+  // stale copy of the agent that took the path: an agent keeps its launch id across reconnects, so a context of the
+  // same launch is one the agent has already left. It is invalidated here, under the lock, and removed once the
+  // registration lets go of it, as a disconnect removes a context: invalidated alone, it stayed in the context manager,
+  // and a scrape it had already been sent, or a chunked transfer it had begun, waited for its eviction or its timeout.
+  // An agent of another launch stays connected without paths, [told] or not. Invalidating it freed nothing, since it
+  // reconnected within seconds, registered its paths again, and displaced this agent in turn: two agents configured
+  // with the same exclusive path displaced each other every few seconds without end. A dead context of another launch
+  // is evicted for inactivity. Callers MUST hold pathMap.
   private fun settleDisplaced(
     path: String,
     agentContext: AgentContext,
     displacedContext: AgentContext,
+    bytes: Long,
     told: Boolean,
   ): Boolean {
-    countPaths(displacedContext.agentId, -1)
+    countPaths(displacedContext.agentId, -1, -bytes)
     if (pathCountFor(displacedContext.agentId) > 0)
       return false
     if (displacedContext.launchId == agentContext.launchId) {
@@ -700,18 +747,18 @@ internal class ProxyPathManager(
     return false
   }
 
-  // Counts, reports, and announces [agentContext]'s registration of [path], as [identity], once pathMap holds it. The
-  // activity feed has it as a take-over when it [displaced] another agent, and as a registration when it is new.
-  // Callers MUST hold pathMap.
+  // Counts, reports, and announces [agentContext]'s registration of [path], as [identity], once pathMap holds it, with
+  // [heldDelta] more than the agent's registration of it held before. The activity feed has it as a take-over when it
+  // [displaced] another agent, and as a registration when it is new. Callers MUST hold pathMap.
   private fun recordRegistration(
     path: String,
     agentContext: AgentContext,
     identity: String,
     alreadyServes: Boolean,
+    heldDelta: Long,
     displaced: AgentContext?,
   ) {
-    if (!alreadyServes)
-      countPaths(agentContext.agentId, 1, identity)
+    countPaths(agentContext.agentId, if (alreadyServes) 0 else 1, heldDelta, identity)
     proxy.activityLog?.also { log ->
       when {
         displaced != null -> log.record(ActivityKind.PATH_TAKEN_OVER, agentContext, path, "From ${displaced.agentName}")
@@ -723,7 +770,9 @@ internal class ProxyPathManager(
     agentContext.forgetPathNotice(path)
     // A path that comes back is live again, no longer one the dashboard shows as gone.
     proxy.pathHistory?.forgetDeparture(path)
-    proxy.metrics { pathRegistered(path) }
+    // The path's metric series count against the identity the agent's paths count against.
+    val counted = pathCounts.identityOf(agentContext.agentId) ?: identity
+    proxy.metrics { pathRegistered(path, counted, pathBytes) }
     // The agentId, not the context, whose name and host name the agent reports: this is logged for every path.
     if (!isTestMode) logger.info { "Added path /$path for agentId ${agentContext.agentId}" }
     // Inside synchronized(pathMap) on purpose: tryEmit never suspends or blocks, so publishing here
@@ -775,7 +824,7 @@ internal class ProxyPathManager(
           }
 
           else -> {
-            countPaths(agentId, -1)
+            countPaths(agentId, -1, -agentInfo.bytesOf(agentId))
             dropAgentFromPath(key, agentInfo, agentId)
             proxy.activityLog?.record(ActivityKind.PATH_UNREGISTERED, agentContext, key)
             null
@@ -817,9 +866,9 @@ internal class ProxyPathManager(
         served.forEach { dropAgentFromPath(it.key, it.value, agentId) }
         // Nor does it wait on any path now: a waiting list kept it, and all it holds, until the path's entry changed.
         pathMap.forgetWaiter(agentId)
-        // The sweep took every path the agent served, off its count and its identity's.
+        // The sweep took every path the agent served, off its count and its identity's, and what each held.
         if (count > 0)
-          countPaths(agentId, -count)
+          countPaths(agentId, -count, -served.values.sumOf { it.bytesOf(agentId) })
         served.size to served.keys.count { it !in pathMap }
       }
 

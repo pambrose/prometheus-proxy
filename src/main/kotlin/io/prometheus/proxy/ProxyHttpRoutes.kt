@@ -29,7 +29,6 @@ import io.prometheus.proxy.ProxyUtils.respondWith
 import io.prometheus.proxy.ScrapeDispatch.MAX_SHOWN_RESULT_CHARS
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.Json
 import kotlin.time.Duration
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
@@ -51,7 +50,6 @@ import kotlin.time.TimeSource
  */
 internal object ProxyHttpRoutes {
   private val logger = logger {}
-  private val format = Json { prettyPrint = true }
 
   // Prometheus hung up before the agent answered, usually because its scrape timeout is shorter than the proxy's.
   internal const val CLIENT_CANCELLED_LABEL = "client_cancelled"
@@ -72,9 +70,7 @@ internal object ProxyHttpRoutes {
       val sdPath = proxy.options.sdPath.ensureLeadingSlash()
       logger.info { "Adding $sdPath service discovery endpoint" }
       get(sdPath) {
-        val json = proxy.buildServiceDiscoveryJson()
-        val prettyPrint = format.encodeToString(json)
-        call.respondWith(prettyPrint, ContentType.Application.Json.withCharset(Charsets.UTF_8))
+        call.respondWith(proxy.serviceDiscoveryText(), ContentType.Application.Json.withCharset(Charsets.UTF_8))
       }
     } else {
       logger.info { "Not adding ${proxy.options.sdPath.ensureLeadingSlash()} service discovery endpoint" }

@@ -205,6 +205,9 @@ class NettyTestWithAdminMetricsTest :
           get("""proxy_identity_agents{identity="none"}""") shouldBe 3.0
           get("""proxy_identity_paths{identity="none"}""").shouldNotBeNull() shouldBeGreaterThan 1.0
           get("proxy_agent_paths_max").shouldNotBeNull() shouldBeGreaterThan 0.0
+          get("""proxy_identity_path_bytes{identity="none"}""").shouldNotBeNull() shouldBeGreaterThan 0.0
+          get("proxy_path_max_bytes").shouldNotBeNull() shouldBeGreaterThan 0.0
+          get("proxy_identity_path_max_bytes").shouldNotBeNull() shouldBeGreaterThan 0.0
           get("""proxy_limit{setting="maxPathsPerAgent"}""") shouldBe 20_000.0
           get("""proxy_limit{setting="maxPathsPerIdentity"}""") shouldBe 100_000.0
           // Not in force with the transport filter on, as here, so none.

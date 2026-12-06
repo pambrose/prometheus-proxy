@@ -735,6 +735,18 @@ class ProxyOptionsTest : StringSpec() {
       exception.message shouldContain "streamKeepAliveSecs"
     }
 
+    // 0, the default, derives each path budget from the heap (PathBytes.budgets); a negative one is a mistake.
+    "the path budgets should default to 0, from the heap, and reject a negative value" {
+      val internal = proxyOptions([]).configVals.proxy.internal
+      internal.maxPathMBytes shouldBe 0
+      internal.maxPathMBytesPerIdentity shouldBe 0
+      ["maxPathMBytes", "maxPathMBytesPerIdentity"].forEach { key ->
+        val exception = shouldThrow<IllegalArgumentException> { proxyOptions(["-Dproxy.internal.$key=-1"]) }
+        exception.message shouldContain "internal.$key must be >= 0"
+      }
+      proxyOptions(["-Dproxy.internal.maxPathMBytes=64"]).configVals.proxy.internal.maxPathMBytes shouldBe 64
+    }
+
     // A blank bind address would fail only when the scrape server starts, with an opaque Ktor error.
     "a blank proxy.http.host should be rejected" {
       val exception = shouldThrow<IllegalArgumentException> { proxyOptions(["-Dproxy.http.host="]) }

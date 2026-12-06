@@ -177,6 +177,9 @@ buckets are `5, 15, 30, 60, 90, 120, 300, 600, 1800, 3600, 14400, 86400, 604800`
 | `proxy_agent_screens_max_bytes`       | `proxy.dashboard.agentScreensMaxMBytes`, in bytes                    |
 | `proxy_tls_cert_expiry_timestamp_seconds` | The earliest NotAfter in each TLS collection the proxy was given (Unix epoch), by `material`: `cert`, `trust` |
 | `proxy_identity_paths`                | The paths each auth identity's agents serve together, by `identity` (`none` for no auth identity) |
+| `proxy_identity_path_bytes`           | Estimated memory the paths of each auth identity's agents hold, in bytes, by `identity` |
+| `proxy_path_max_bytes`                | `proxy.internal.maxPathMBytes`, in bytes, as the proxy works it out |
+| `proxy_identity_path_max_bytes`       | `proxy.internal.maxPathMBytesPerIdentity`, in bytes, as the proxy works it out |
 | `proxy_identity_agents`               | The connected agents of each auth identity, by `identity`            |
 | `proxy_agent_paths_max`               | The paths of the agent that serves the most                          |
 | `proxy_limit`                         | Each `proxy.internal` limit on what agents hold, by `setting`: `maxPathsPerAgent`, `maxPathsPerIdentity`, `maxAgentsPerIdentity` (0 unless `transportFilterDisabled`); 0 is none |
@@ -188,7 +191,7 @@ that reads its value from live data structures on each Prometheus scrape, rather
 change. The sizes add up across the proxies in a JVM; `proxy_tls_cert_expiry_timestamp_seconds` gives each
 material's soonest instead, from the expiries each proxy read from its TLS material once, as it was built
 (`TlsMaterial.expiries`). It has no series for a collection the proxy wasn't given, so none with TLS off.
-`proxy_agent_paths_max` and `proxy_limit` give the most of any proxy's.
+`proxy_agent_paths_max`, `proxy_limit`, and `proxy_identity_path_max_bytes` give the most of any proxy's.
 
 The path counts come from `ProxyPathManager.pathCountSnapshot()`, a copy of `PathCounts` taken under the path map's
 lock, and the consolidated paths' agents from `consolidatedPathAgents()`, the path and count alone, copied under it too,

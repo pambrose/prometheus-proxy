@@ -570,7 +570,8 @@ Three support helpers also live here (not test classes themselves):
   is removed at once, its scrape failed as agent_disconnected, and its departure in the activity feed as replaced; a
   failed startup stops what started, invalidates the agent contexts, closes the tracing, and throws its own failure,
   the sub-service that failed to start left alone; and a gRPC shutdown that throws (MockK) still lets the scrape and
-  metrics servers stop, the Zipkin reporter stop, the tracing close, and the proxy leave the shared metrics
+  metrics servers stop, the Zipkin reporter stop, the tracing close, and the proxy leave the shared metrics; and service
+  discovery's response built again only once the path map or an agent on it changes
 - **ProxyServiceImplTest** — gRPC implementation: registerAgent (recording the identity the call authenticated as for
   the dashboard, without binding the context to it, and the connect in the activity feed), registerPath (a path the
   identity may not register noted as a rejection), unregisterPath (a blank path refused with a reason, not thrown on),
@@ -649,10 +650,25 @@ Three support helpers also live here (not test classes themselves):
   map; the index of the paths each agent waits on agrees with the waiting lists through random takeovers,
   reclaims, unregisters, and disconnects; and the snapshots the gauges read give each identity's paths, the busiest
   agent's, and each consolidated path's agents as they leave, and stay whole, only growing, while agents register on
-  many threads
+  many threads; an identity's paths refused past `maxPathMBytesPerIdentity`, and every path past `maxPathMBytes`, as
+  `PATH_LIMIT_REACHED`, a re-registration holding more than before refused past them and one holding as much accepted,
+  a redeploy at its budget still taking over its own paths, a consolidated joiner charged for the labels the path
+  keeps, what a path held given back by unregister, displacement, and disconnect, and its ring of recent scrapes
+  charged with the dashboard on; and an agent's registration moving the path map's version, for service discovery,
+  only while it serves a path
 - **NearLimitWarningsTest** — when the proxy warns that a count nears its limit: as it reaches 80%, and again only
   once it has fallen below 70%, for each key on its own; the first whole count past 80% of a small limit, never for a
-  limit of 0, and without overflow near `Int.MAX_VALUE`
+  limit of 0, without overflow near `Long.MAX_VALUE`, and each threshold rounding as 80% and 70% of every small limit
+  do
+- **PathBytesTest** — the path budgets: a setting above 0 taken in MiB, and 0 giving half the max heap for every path
+  and, with two identities or more, half that for one; what each identity's paths hold added up, an identity holding
+  none dropped; a registration past an identity's budget or the total refused, naming its setting, what a takeover or
+  re-registration gives back counted first, and the total the only budget with a per-identity one no smaller; a metric
+  series refused past a budget without being added, warned of once a minute for each identity; the 80% warning coming
+  once until the paths fall below 70%; and sizes shown as the dashboards show them
+- **PathFootprintTest** — the memory estimate the path budgets count: a path's entry, key, target, source, and each
+  label, service discovery's copy only when it isn't the labels, the ring of recent scrapes with the dashboard on, two
+  bytes a character for text past Latin-1, and a metric series by its buckets
 - **ProxyPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): path registration, reclaims,
   unregistration, and agent removal race on the real code the TLA+ `ProxyRegistry` spec models, among agents of
   several launches, one of them reconnected and one predating path notices, twice: once with every path-map change
@@ -686,7 +702,8 @@ Three support helpers also live here (not test classes themselves):
   `sdTargetPrefix` with a query or fragment, fail startup with an `Invalid configuration:` message naming the setting;
   the blitz path kept without its leading slashes, and one of slashes alone, blank, or of more than one segment failing
   startup while blitz is on; a `sdPath` that names no path, or has more than one leading slash, failing startup while
-  service discovery is on, and one of several segments accepted. The dashboard's options are ProxyDashboardOptionsTest's
+  service discovery is on, and one of several segments accepted; the path budgets 0 by default and a negative one
+  refused. The dashboard's options are ProxyDashboardOptionsTest's
 - **ProxyDashboardOptionsTest** — the dashboard's options, split from ProxyOptionsTest: off by default, on a port
   apart from the admin port, set by its flags; its port refused out of range, and its path, host, session cap,
   refresh interval, path history, and activity log size refused when unusable while the dashboard is on, and logged
@@ -723,7 +740,10 @@ Three support helpers also live here (not test classes themselves):
   registered counted under the identity it connected as, none with no agents, and added up, or the most, across two
   proxies; `proxy_limit` at its defaults, as set, and the largest across two proxies, its `maxAgentsPerIdentity` 0 with
   the transport filter on, whatever is set, and the setting's value with the filter disabled;
-  `proxy_consolidated_path_agents` going from 2 to 1 to none as the agents leave, with no exclusive path; the connection
+  `proxy_identity_path_bytes` from a real proxy's paths, and `proxy_path_max_bytes` and `proxy_identity_path_max_bytes`
+  as set, or half the heap at 0; a path's metric series counted against its identity's budget once each and given back
+  with the path, a series past the budget not recorded, and a path registered again as another identity moving its
+  series' bytes to it (a MockK spy's); `proxy_consolidated_path_agents` going from 2 to 1 to none as the agents leave, with no exclusive path; the connection
   duration histogram's buckets; `proxy_agent_screens_partial` by `reason` from registries holding a copy in part for
   each, and 0 for each with agent screens off; and the labeled counters' known labels exposed at zero before anything is
   counted
@@ -742,9 +762,10 @@ Three support helpers also live here (not test classes themselves):
   once; a path that comes back keeps its history, a `//path` scrape keys under the path map's key, and a snapshot is a
   copy; a departure keeps what the path's entry showed, though the path was never scraped, recording alone holds
   departures to the cap, earliest dropped first, a path that departs again counts as the latest, a registration forgets
-  its departure, and a path the snapshot reads as registered keeps it
+  its departure, and a path the snapshot reads as registered keeps it; and a path's records share one path string
 - **ProxyMetricsLincheckTest** — Lincheck, stress only (tagged `Lincheck`): a path registering, scrapes recording its
-  latency and response size, and its removal race; no per-path histogram series outlives the path's removal
+  latency and response size, and its removal race; no per-path histogram series outlives the path's removal, and the
+  path budget their series counted against holds nothing once every path is removed
 - **RecentReqsSynchronizationTest** — Synchronized access to recentReqs EvictingQueue (prevents
   ConcurrentModificationException)
 - **ScrapeRequestManagerTest** — Add/remove scrape requests (a replaced scrapeId gives back its in-flight slot),

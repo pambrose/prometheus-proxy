@@ -276,6 +276,9 @@ connecting, point at a flaky link or an agent that keeps restarting. Its buckets
 | `proxy_agent_screens_max_bytes`       | `proxy.dashboard.agentScreensMaxMBytes`, in bytes                    |
 | `proxy_tls_cert_expiry_timestamp_seconds` | When the first certificate in each TLS collection expires (Unix epoch), by `material`: `cert`, `trust` |
 | `proxy_identity_paths`                | The paths each auth identity's agents serve together, by `identity`  |
+| `proxy_identity_path_bytes`           | Estimated memory the paths of each auth identity's agents hold, in bytes, by `identity` |
+| `proxy_path_max_bytes`                | `proxy.internal.maxPathMBytes`, in bytes, as the proxy works it out |
+| `proxy_identity_path_max_bytes`       | `proxy.internal.maxPathMBytesPerIdentity`, in bytes, as the proxy works it out |
 | `proxy_identity_agents`               | The connected agents of each auth identity, by `identity`            |
 | `proxy_agent_paths_max`               | The paths of the agent that serves the most                          |
 | `proxy_limit`                         | Each limit on what agents hold, by `setting`: `maxPathsPerAgent`, `maxPathsPerIdentity`, `maxAgentsPerIdentity` (0 unless `transportFilterDisabled`); 0 is none |
@@ -297,6 +300,11 @@ agents with no auth identity, as with agent auth off, are `none`, and those on t
 `legacy-agent-token`. An identity with no paths or agents has no series. In the
 [alerting rules](grafana.md#alerting-rules), `ProxyIdentityNearPathLimit`, `ProxyAgentNearPathLimit`, and
 `ProxyIdentityNearAgentLimit` warn past 80% of each limit, unless it's 0.
+
+**Path budgets:** the [path budgets](configuration/proxy.md#internal-settings) are in bytes, of memory as the proxy
+estimates it: `proxy_identity_path_bytes` against `proxy_identity_path_max_bytes`, and, added up, against
+`proxy_path_max_bytes`, each budget as the proxy works it out from the heap when its setting is 0. Agents with no auth
+identity are `none`, as for the path counts. `ProxyIdentityNearPathBudget` and `ProxyNearPathBudget` warn past 80%.
 
 **Consolidated paths:** `proxy_consolidated_path_agents` has a series for each
 [consolidated](advanced.md#consolidated-mode) path, the number of agents serving it; an exclusive path has none. A path

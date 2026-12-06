@@ -114,6 +114,29 @@ groups:
         annotations:
           summary: "{{ $value }} agents are connected as identity {{ $labels.identity }}, over 80% of proxy.internal.maxAgentsPerIdentity"
 
+      # Past each path budget, the proxy refuses registrations and paths' new metric series, so these warn while there's
+      # room left. Each counts what the paths hold, as the proxy estimates their memory: by default half the heap for
+      # every path, and half that for one identity's when two identities or more can connect.
+      - alert: ProxyIdentityNearPathBudget
+        expr: |
+          proxy_identity_path_bytes
+            > on (job, instance) group_left ()
+              (0.8 * proxy_identity_path_max_bytes)
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "The paths of identity {{ $labels.identity }} hold {{ $value | humanize1024 }}B, over 80% of proxy.internal.maxPathMBytesPerIdentity"
+
+      - alert: ProxyNearPathBudget
+        expr: |
+          sum by (job, instance) (proxy_identity_path_bytes)
+            > on (job, instance)
+              (0.8 * proxy_path_max_bytes)
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "The proxy's paths hold {{ $value | humanize1024 }}B, over 80% of proxy.internal.maxPathMBytes"
+
       # Past its NotAfter, a certificate in the proxy's chain fails every agent's handshake, and one in the collection
       # it trusts agents by fails each mutual-TLS agent's. The series is the first of each collection's certificates to
       # expire, so an intermediate that expires before the proxy's own certificate counts.

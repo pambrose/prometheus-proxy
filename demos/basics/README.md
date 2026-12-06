@@ -285,6 +285,9 @@ register only the paths its patterns allow.
 - Grafana's **Paths at the proxy, by identity** gains a `contractor` line at 1, beside `east`'s and `west`'s, from
   `proxy_identity_paths`: the paths each identity's agents serve together, which `proxy.internal.maxPathsPerIdentity`
   limits, so one team can't fill the proxy with paths.
+- Grafana's **Path memory at the proxy, by identity** gains a `contractor` line too, from `proxy_identity_path_bytes`:
+  what each identity's paths hold, as the proxy estimates their memory, which
+  `proxy.internal.maxPathMBytesPerIdentity` limits, so one team can't fill the proxy's memory with large labels either.
 
 ### 9. A Refused Path, a Lost Proxy
 

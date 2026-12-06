@@ -120,7 +120,7 @@ internal class AgentContextManager(
         if (maxPerIdentity !in 1..size) {
           add(agentContext.agentId)
           count = size
-          nearLimit = identitiesNearLimit.rose(identity, size, maxPerIdentity)
+          nearLimit = identitiesNearLimit.rose(identity, size.toLong(), maxPerIdentity.toLong())
         }
       }.ifEmpty { null }
     }
@@ -273,7 +273,7 @@ internal class AgentContextManager(
     agentIdsByIdentity.computeIfPresent(agentContext.authIdentityName) { identity, agentIds ->
       agentIds.apply {
         remove(agentId)
-        identitiesNearLimit.fell(identity, size)
+        identitiesNearLimit.fell(identity, size.toLong())
       }.ifEmpty { null }
     }
   }

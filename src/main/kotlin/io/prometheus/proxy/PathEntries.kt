@@ -25,6 +25,19 @@ internal class PathEntries {
   val keys: Set<String>
     get() = entries.keys
 
+  /**
+   * How many times the map has changed, or an agent on it has: service discovery builds its response again only once
+   * this has moved since it last built it. Changed under the path map's lock, and read without it.
+   */
+  @Volatile
+  var version: Long = 0L
+    private set
+
+  /** Notes a change to what the entries show that [store] didn't make: an agent's name or host name. */
+  fun touch() {
+    version += 1
+  }
+
   operator fun get(path: String): AgentContextInfo? = entries[path]
 
   operator fun contains(path: String): Boolean = path in entries
@@ -51,6 +64,7 @@ internal class PathEntries {
     path: String,
     info: AgentContextInfo?,
   ) {
+    touch()
     val old = if (info == null) entries.remove(path) else entries.put(path, info)
     val before = old?.waiting.orEmpty()
     val after = info?.waiting.orEmpty()

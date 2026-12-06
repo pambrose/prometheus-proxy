@@ -2,6 +2,7 @@
 
 package io.prometheus.proxy
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import io.prometheus.common.registeredCounts
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.inspectors.forAll
@@ -17,6 +18,8 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.ranges.shouldBeIn
 import io.kotest.matchers.shouldBe
 import io.mockk.every
+import io.mockk.spyk
+import io.mockk.verify
 import io.prometheus.BuildConfig
 import io.prometheus.Proxy
 import io.prometheus.common.TestCerts.CA_CERT
@@ -48,6 +51,7 @@ import kotlin.time.Clock
 // Tests for ProxyMetrics which manages Prometheus metrics for the proxy component.
 // Metrics include counters for scrape requests, connects, evictions, heartbeats,
 // and gauges for various map sizes.
+@Suppress("LargeClass")
 class ProxyMetricsTest : StringSpec() {
   // Every path label value across the per-path histograms' series.
   private fun seriesPaths(metrics: ProxyMetrics): Set<String> =
@@ -57,6 +61,14 @@ class ProxyMetricsTest : StringSpec() {
       .toSet()
 
   private val openMetrics = mutableListOf<ProxyMetrics>()
+
+  // What one series of each per-path histogram counts against its path's budget: 15 latency buckets and +Inf, and 7
+  // response-size buckets and +Inf.
+  private val latencySeries = PathFootprint.series(16)
+  private val bytesSeries = PathFootprint.series(8)
+
+  // A path budget nothing in these specs reaches.
+  private val roomy = PathBytes(Long.MAX_VALUE / 4, Long.MAX_VALUE / 4, KotlinLogging.logger {})
 
   private fun opened(metrics: ProxyMetrics): ProxyMetrics = metrics.also { openMetrics += it }
 
@@ -183,8 +195,8 @@ class ProxyMetricsTest : StringSpec() {
     // path, whatever its outcome or encoding, and leave other paths alone.
     "removePathSeries should drop every series for the path and keep other paths" {
       val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
-      metrics.pathRegistered("retired")
-      metrics.pathRegistered("kept")
+      metrics.pathRegistered("retired", "", roomy)
+      metrics.pathRegistered("kept", "", roomy)
       metrics.observeLatency("retired", "success", 0.1)
       metrics.observeLatency("retired", "timed_out", 0.2)
       metrics.observeLatency("kept", "success", 0.1)
@@ -201,7 +213,7 @@ class ProxyMetricsTest : StringSpec() {
     // recorded, so a series created some other way -- which a scan of the histogram would have found -- is untouched.
     "removePathSeries should remove only the series the path recorded, without scanning the histograms" {
       val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
-      metrics.pathRegistered("retired")
+      metrics.pathRegistered("retired", "", roomy)
       metrics.observeLatency("retired", "success", 0.1)
       metrics.scrapeRequestLatency.labelValues("retired", "unrecorded").observe(0.1)
 
@@ -217,7 +229,7 @@ class ProxyMetricsTest : StringSpec() {
     // series of a path that was gone, and nothing removed them again.
     "a scrape finishing after its path is removed should not bring the path's series back" {
       val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
-      metrics.pathRegistered("retired")
+      metrics.pathRegistered("retired", "", roomy)
       metrics.observeLatency("retired", "success", 0.1)
 
       metrics.removePathSeries("retired")
@@ -229,20 +241,70 @@ class ProxyMetricsTest : StringSpec() {
 
     "a path registered again after removal should record its series again" {
       val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
-      metrics.pathRegistered("returning")
+      metrics.pathRegistered("returning", "", roomy)
       metrics.removePathSeries("returning")
 
-      metrics.pathRegistered("returning")
+      metrics.pathRegistered("returning", "", roomy)
       metrics.observeLatency("returning", "success", 0.1)
 
       seriesPaths(metrics) shouldBe ["returning"]
+    }
+
+    // ==================== Per-path Series Budget Tests ====================
+
+    // A path can record a series for each outcome and encoding, 17 of about 2 KiB each, which an agent and a client can
+    // make every path hold, so each series counts against its path's identity's budget as it is first recorded.
+    "a path's series should count against its identity's budget once each, and its removal give them back" {
+      val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
+      val budget = PathBytes(Long.MAX_VALUE / 4, Long.MAX_VALUE / 4, KotlinLogging.logger {})
+      metrics.pathRegistered("p", "team_a", budget)
+
+      metrics.observeLatency("p", "success", 0.1)
+      metrics.observeLatency("p", "success", 0.2)
+      metrics.observeResponseBytes("p", ProxyMetrics.ENCODING_PLAIN, 1_000.0)
+
+      budget.heldBy("team_a") shouldBe latencySeries + bytesSeries
+      metrics.removePathSeries("p")
+      budget.held shouldBe 0
+    }
+
+    // Past the budget, a path's new series aren't recorded, rather than the proxy holding more than it allows.
+    "a series past the budget should not be recorded, and a recorded one should still be observed" {
+      val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
+      val budget = PathBytes(latencySeries, latencySeries, KotlinLogging.logger {})
+      metrics.pathRegistered("p", "", budget)
+
+      metrics.observeLatency("p", "success", 0.1)
+      metrics.observeLatency("p", "timed_out", 0.1)
+      metrics.observeLatency("p", "success", 0.1)
+
+      val points = metrics.scrapeRequestLatency.collect().dataPoints.filter { it.labels.get("path") == "p" }
+      points.map { it.labels.get("outcome") } shouldBe ["success"]
+      points.single().count shouldBe 2
+      budget.held shouldBe latencySeries
+    }
+
+    // A path a takeover gives to an agent of another identity keeps its series, which then count against that one's.
+    "a path registered again as another identity should move its series' bytes to that identity" {
+      val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
+      val budget = spyk(PathBytes(Long.MAX_VALUE / 4, Long.MAX_VALUE / 4, KotlinLogging.logger {}))
+      metrics.pathRegistered("p", "team_a", budget)
+      metrics.observeLatency("p", "success", 0.1)
+
+      metrics.pathRegistered("p", "team_b", budget)
+      metrics.pathRegistered("p", "team_b", budget)
+
+      budget.heldBy("team_a") shouldBe 0
+      budget.heldBy("team_b") shouldBe latencySeries
+      verify(exactly = 1) { budget.release("team_a", latencySeries) }
+      verify(exactly = 1) { budget.add("team_b", latencySeries) }
     }
 
     // The agent's default scrape timeout is 15s and the proxy's 90s, so with buckets ending at 10s every timeout
     // landed in +Inf and the slow tail had no resolution.
     "latency buckets should reach the proxy's default scrape request timeout" {
       val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
-      metrics.pathRegistered("slow")
+      metrics.pathRegistered("slow", "", roomy)
       metrics.observeLatency("slow", "timed_out", 90.0)
 
       val buckets = metrics.scrapeRequestLatency.collect().dataPoints.single().classicBuckets
@@ -252,7 +314,7 @@ class ProxyMetricsTest : StringSpec() {
 
     "scrapeResponseBytes should keep its bucket layout" {
       val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
-      metrics.pathRegistered("p")
+      metrics.pathRegistered("p", "", roomy)
       metrics.observeResponseBytes("p", ProxyMetrics.ENCODING_PLAIN, 1_024.0)
 
       val buckets = metrics.scrapeResponseBytes.collect().dataPoints.single().classicBuckets
@@ -272,7 +334,7 @@ class ProxyMetricsTest : StringSpec() {
     // Built through MetricBuilders, which keeps histograms classic-only (see its KDoc for why).
     "per-path histograms should keep classic buckets only" {
       val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
-      metrics.pathRegistered("p")
+      metrics.pathRegistered("p", "", roomy)
       metrics.observeLatency("p", "success", 0.1)
       metrics.observeResponseBytes("p", ProxyMetrics.ENCODING_PLAIN, 1_024.0)
 
@@ -638,6 +700,30 @@ class ProxyMetricsTest : StringSpec() {
       gaugeValue(AGENT_PATHS_MAX) shouldBe 5.0
     }
 
+    // What each identity's paths hold, against the path budgets, as set, or, at 0, worked out from the heap.
+    "the path budget gauges should report what each identity's paths hold and both budgets" {
+      val proxy =
+        realProxy("-Dproxy.internal.maxPathMBytes=64", "-Dproxy.internal.maxPathMBytesPerIdentity=16")
+      opened(ProxyMetrics(proxy))
+      connectAgent(proxy, "team-a", "a1", "a2")
+      connectAgent(proxy, "", "n1")
+      val bytes = proxy.pathManager.pathBytes
+
+      gaugeBy(IDENTITY_PATH_BYTES, "identity") shouldBe
+        mapOf("team-a" to bytes.heldBy("team-a").toDouble(), "none" to bytes.heldBy("").toDouble())
+      bytes.heldBy("team-a") shouldBeGreaterThan bytes.heldBy("")
+      gaugeValue(PATH_MAX_BYTES) shouldBe 64.0 * MIB
+      gaugeValue(IDENTITY_PATH_MAX_BYTES) shouldBe 16.0 * MIB
+    }
+
+    "the path budget gauges should report budgets from the heap at 0, and no identity's bytes with no paths" {
+      opened(ProxyMetrics(realProxy()))
+
+      gaugeBy(IDENTITY_PATH_BYTES, "identity") shouldBe emptyMap()
+      gaugeValue(PATH_MAX_BYTES) shouldBe (Runtime.getRuntime().maxMemory() / 2).toDouble()
+      gaugeValue(IDENTITY_PATH_MAX_BYTES) shouldBe (Runtime.getRuntime().maxMemory() / 2).toDouble()
+    }
+
     // maxAgentsPerIdentity applies only with the transport filter disabled, so with the filter on, the default, it is
     // 0, none, whatever is set: the alert on it stays quiet, and the panel has nothing to set the agents against.
     "proxy_limit should report each limit on what agents hold at its default, maxAgentsPerIdentity 0 with the filter" {
@@ -845,6 +931,10 @@ class ProxyMetricsTest : StringSpec() {
     const val IDENTITY_AGENTS = "proxy_identity_agents"
     const val AGENT_PATHS_MAX = "proxy_agent_paths_max"
     const val LIMIT = "proxy_limit"
+    const val IDENTITY_PATH_BYTES = "proxy_identity_path_bytes"
+    const val PATH_MAX_BYTES = "proxy_path_max_bytes"
+    const val IDENTITY_PATH_MAX_BYTES = "proxy_identity_path_max_bytes"
+    const val MIB = 1024.0 * 1024.0
     const val CONNECTION_DURATION = "proxy_agent_connection_duration_seconds"
     const val CONSOLIDATED = "proxy_consolidated_path_agents"
     const val SCREENS_PARTIAL = "proxy_agent_screens_partial"

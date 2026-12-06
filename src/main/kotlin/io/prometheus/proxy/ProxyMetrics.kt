@@ -64,15 +64,42 @@ internal class ProxyMetrics(
     SHARED.release(launchId)
   }
 
-  // The per-path histogram series each registered path has recorded, as (histogram, second label value) pairs. A
-  // path is a key exactly while it is registered. Observing and removing both run inside the map's per-key compute, so
-  // a scrape that finishes after its path's removal finds no key and records nothing, instead of re-creating series
-  // that nothing would remove again.
-  private val pathSeries = ConcurrentHashMap<String, MutableSet<Pair<Histogram, String>>>()
+  // The per-path histogram series each registered path has recorded. A path is a key exactly while it is registered.
+  // Observing and removing both run inside the map's per-key compute, so a scrape that finishes after its path's
+  // removal finds no key and records nothing, instead of re-creating series that nothing would remove again.
+  private val pathSeries = ConcurrentHashMap<String, PathSeries>()
 
-  /** Starts recording [path]'s per-path series; called when the path registers. A path already recording is kept. */
-  fun pathRegistered(path: String) {
-    pathSeries.putIfAbsent(path, ConcurrentHashMap.newKeySet())
+  // A path's recorded series, as (histogram, second label value) pairs, and the identity whose path budget they count
+  // against in [budget]: one series for each outcome and encoding, up to 17 of about 2 KiB each, which an agent and a
+  // client can have every path record. Guarded by the path's compute in pathSeries.
+  private class PathSeries(
+    var identity: String,
+    val budget: PathBytes,
+  ) {
+    val series = HashSet<Pair<Histogram, String>>()
+
+    fun bytes(): Long = series.sumOf { (histogram, _) -> seriesBytes(histogram) }
+  }
+
+  /**
+   * Starts recording [path]'s per-path series, which count against the budget of [identity] in [budget]; called when
+   * the path registers. A path already recording is kept, its series moved to [identity] when it is another's.
+   */
+  fun pathRegistered(
+    path: String,
+    identity: String,
+    budget: PathBytes,
+  ) {
+    pathSeries.compute(path) { _, held ->
+      held?.apply {
+        if (this.identity != identity) {
+          val bytes = bytes()
+          this.budget.release(this.identity, bytes)
+          this.budget.add(identity, bytes)
+          this.identity = identity
+        }
+      } ?: PathSeries(identity, budget)
+    }
   }
 
   /** Records a scrape of [path] with [outcome] taking [seconds], if [path] is still registered. */
@@ -95,10 +122,19 @@ internal class ProxyMetrics(
     label: String,
     value: Double,
   ) {
-    pathSeries.computeIfPresent(path) { _, series ->
-      series += histogram to label
-      histogram.labelValues(path, label).observe(value)
-      series
+    pathSeries.computeIfPresent(path) { registered, held ->
+      // A new series is recorded only while the path's identity, and every path, are within their budgets.
+      val series = histogram to label
+      val recorded =
+        series in held.series ||
+          held.budget.tryAdd(held.identity, seriesBytes(histogram)) {
+            "A metric series of path /${ProxyPathManager.shownPath(path)}, for $label, isn't recorded"
+          }.also { if (it) held.series += series }
+      // Labelled with the path as it registered, which the map keeps, so a new series keeps that string rather than
+      // the scrape's copy of it.
+      if (recorded)
+        histogram.labelValues(registered, label).observe(value)
+      held
     }
   }
 
@@ -111,8 +147,11 @@ internal class ProxyMetrics(
    * scrape takes.
    */
   fun removePathSeries(path: String) {
-    pathSeries.compute(path) { _, series ->
-      series?.forEach { (histogram, label) -> histogram.remove(path, label) }
+    pathSeries.compute(path) { _, held ->
+      held?.apply {
+        series.forEach { (histogram, label) -> histogram.remove(path, label) }
+        budget.release(identity, bytes())
+      }
       null
     }
   }
@@ -175,13 +214,25 @@ internal class ProxyMetrics(
         classicUpperBounds(*SCRAPE_LATENCY_BUCKETS)
       }
 
+    private val RESPONSE_SIZE_BUCKETS =
+      doubleArrayOf(1_024.0, 10_240.0, 102_400.0, 512_000.0, 1_048_576.0, 5_242_880.0, 10_485_760.0)
+
     private val SCRAPE_RESPONSE_BYTES: Histogram =
       histogram {
         name("proxy_scrape_response_bytes")
         help("Proxy scrape response size in bytes")
         labelNames("path", "encoding")
-        classicUpperBounds(1_024.0, 10_240.0, 102_400.0, 512_000.0, 1_048_576.0, 5_242_880.0, 10_485_760.0)
+        classicUpperBounds(*RESPONSE_SIZE_BUCKETS)
       }
+
+    // What one series of each per-path histogram holds, its +Inf bucket included, as its path's budget counts it.
+    private val SERIES_BYTES: Map<Histogram, Long> =
+      mapOf(
+        SCRAPE_REQUEST_LATENCY to PathFootprint.series(SCRAPE_LATENCY_BUCKETS.size + 1),
+        SCRAPE_RESPONSE_BYTES to PathFootprint.series(RESPONSE_SIZE_BUCKETS.size + 1),
+      )
+
+    private fun seriesBytes(histogram: Histogram): Long = SERIES_BYTES.getValue(histogram)
 
     private val CHUNK_VALIDATION_FAILURES =
       counter(startingAtZero = [STAGE_CHUNK, STAGE_SUMMARY]) {
@@ -365,6 +416,27 @@ internal class ProxyMetrics(
         reportSummed(SHARED.instances().map { it.agentContextManager.agentCountsByIdentity() }, ::identityLabel)
       }
 
+    // What the paths of each auth identity hold, as their budget counts it, added up across the proxies in the JVM, and
+    // each budget: the whole, added up, and one identity's, the largest of the proxies'.
+    private val IDENTITY_PATH_BYTES: GaugeWithCallback =
+      sampledGauge(
+        "proxy_identity_path_bytes",
+        "Proxy paths of each auth identity's agents, in estimated bytes of memory",
+        "identity",
+      ) {
+        reportSummed(SHARED.instances().map { it.pathManager.pathBytes.snapshot() }, ::identityLabel)
+      }
+
+    private val PATH_MAX_BYTES =
+      summedGauge("proxy_path_max_bytes", "Proxy limit on what every path holds, in bytes") {
+        it.pathManager.pathBytes.maxTotal
+      }
+
+    private val IDENTITY_PATH_MAX_BYTES: GaugeWithCallback =
+      sampledGauge("proxy_identity_path_max_bytes", "Proxy limit on what one auth identity's paths hold, in bytes") {
+        report { SHARED.instances().maxOfOrNull { it.pathManager.pathBytes.maxPerIdentity.toDouble() } ?: 0.0 }
+      }
+
     // The paths of the agent that serves the most, which maxPathsPerAgent limits: the most of any of the JVM's proxies.
     private val AGENT_PATHS_MAX: GaugeWithCallback =
       sampledGauge("proxy_agent_paths_max", "Proxy paths served by the agent that serves the most") {
@@ -405,12 +477,12 @@ internal class ProxyMetrics(
 
     // Reports each key of [counts], one map from each proxy, under its [label], with its counts added up.
     private fun SampledGauge.reportSummed(
-      counts: List<Map<String, Int>>,
+      counts: List<Map<String, Number>>,
       label: (String) -> String,
     ) = counts
       .flatMap { it.entries }
       .groupBy({ it.key }, { it.value })
-      .forEach { (key, values) -> report(label(key)) { values.sum().toDouble() } }
+      .forEach { (key, values) -> report(label(key)) { values.sumOf { it.toDouble() } } }
 
     // A size every proxy keeps, added up across the proxies in the JVM.
     private fun summedGauge(
@@ -457,6 +529,9 @@ internal class ProxyMetrics(
             AGENT_SCREENS_MAX_BYTES,
             TLS_CERT_EXPIRY,
             IDENTITY_PATHS,
+            IDENTITY_PATH_BYTES,
+            PATH_MAX_BYTES,
+            IDENTITY_PATH_MAX_BYTES,
             IDENTITY_AGENTS,
             AGENT_PATHS_MAX,
             LIMIT,

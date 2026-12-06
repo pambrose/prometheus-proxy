@@ -41,7 +41,8 @@ deployment.
 2. **Path authorization.** `registerPath` rejects a path that matches none of the caller identity's glob patterns.
    An identity with an empty `paths` list — and the legacy shared token — may register any path. However many paths
    its globs match, an identity's agents may hold at most `proxy.internal.maxPathsPerIdentity` (100,000) together, and
-   each connection at most `maxPathsPerAgent` (20,000).
+   each connection at most `maxPathsPerAgent` (20,000), and its paths at most `maxPathMBytesPerIdentity` of the
+   proxy's memory, as the proxy estimates it.
 3. **Binding calls to the agent they name.** Agent calls carry a caller-supplied `agentId`, and agentIds are
    sequential, so the proxy checks that the caller is the agent it names:
    - **Transport filter enabled (the default).** `ProxyServerTransportFilter` assigns an agentId to each connection
@@ -85,7 +86,9 @@ context.
   identity's agents hold together, however many connections they open, so one of them can register paths until the
   identity's other agents are refused new ones, until it gives them up or disconnects. Other identities are
   unaffected; but with agent auth off, or on the legacy token, every agent has one identity, so such a peer fills the
-  whole fleet's limit. The limit is a ceiling on the proxy's memory, not a share of it.
+  whole fleet's limit. The count is a ceiling, not a share; `proxy.internal.maxPathMBytesPerIdentity` is the share,
+  by default half of `maxPathMBytes` with two identities or more, so one identity's paths can't fill the proxy's path
+  budget, though one identity's agents still compete with each other.
 - **Path takeover within one identity.** A non-consolidated registration still replaces a live owner that
   connected with the same identity, which keeps redeploys working. Unauthenticated agents, and every holder of the
   legacy token, share one identity, so any of them can still take over another's path. See remediation item 4.
@@ -272,7 +275,9 @@ In rough priority order:
   the transport filter is on, and refuses more as `PATH_LIMIT_REACHED`; with agent auth off, or on the legacy token,
   every agent shares one identity, so the limit is a total. The defaults are set above normal use, not to fit a small
   heap: a connection at `maxPathsPerAgent` with paths at every other limit still holds about 400 MiB, more than the
-  chart's 384 MiB heap, so on a heap that small lower the path limits too.
+  chart's 384 MiB heap. Since then, `proxy.internal.maxPathMBytes`, half the heap by default, and
+  `maxPathMBytesPerIdentity` bound what the paths hold in bytes, metric series and dashboard history included, and
+  refuse more as `PATH_LIMIT_REACHED`.
 
 ## References
 

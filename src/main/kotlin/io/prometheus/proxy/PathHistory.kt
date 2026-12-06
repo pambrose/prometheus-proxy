@@ -47,7 +47,7 @@ import kotlin.time.Instant
  * @param maxDepartedPaths the most gone paths kept at once
  */
 internal class PathHistory(
-  private val historySize: Int,
+  val historySize: Int,
   private val departedRetention: Duration,
   private val livePathCount: () -> Int,
   private val clock: Clock = Clock.System,
@@ -105,8 +105,8 @@ internal class PathHistory(
     // back.
     val key = pathKey(record.path)
     synchronized(rings) {
-      rings[key]?.also {
-        it.add(record)
+      rings[key]?.also { ring ->
+        ring.add(sharingPath(ring, record))
         return
       }
     }
@@ -115,7 +115,8 @@ internal class PathHistory(
     // stays a leaf.
     val maxPaths = livePathCount() + maxDepartedPaths
     synchronized(rings) {
-      rings.getOrPut(key) { EvictingQueue.create(historySize) }.add(record)
+      // Another scrape of the path may have made its ring in between.
+      rings.getOrPut(key) { EvictingQueue.create(historySize) }.also { ring -> ring.add(sharingPath(ring, record)) }
       // The path just recorded is at the back, so it is never the one evicted.
       val leastRecent = rings.keys.iterator()
       while (rings.size > maxPaths) {
@@ -123,6 +124,16 @@ internal class PathHistory(
         leastRecent.remove()
       }
     }
+  }
+
+  // [record], or a copy holding the path its ring's records hold, which an equal path from another request would
+  // otherwise repeat in each: a path of up to maxPathLength characters, 20 times, where PathFootprint counts it once.
+  private fun sharingPath(
+    ring: EvictingQueue<ScrapeRecord>,
+    record: ScrapeRecord,
+  ): ScrapeRecord {
+    val path = ring.peek()?.path ?: return record
+    return if (path !== record.path && path == record.path) record.copy(path = path) else record
   }
 
   /**
