@@ -22,8 +22,8 @@ internal sealed interface ProxyPageView
  * the previous selection can reach the browser after the click's own swap, and without the stamp it put the previous
  * agent back in the detail pane until the next frame.
  *
- * A data class, as the agent's view is, so a message that repeats what the page shows pushes nothing (see
- * DashboardServer.readViews).
+ * A data class, as the agent's view is, so a message that repeats what the page shows pushes nothing, nor does one
+ * that changes only [seq], which the next frame carries (see DashboardServer.readViews and DashboardSite.unstamped).
  */
 internal data class ProxyView(
   val layout: DashboardLayout,

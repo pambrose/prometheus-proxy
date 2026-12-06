@@ -102,6 +102,9 @@ class DashboardResponsesTest : StringSpec() {
       parameters: Parameters,
     ) = message
 
+    // Its views carry no count.
+    override fun unstamped(view: String): Any = view
+
     override fun viewsChanged(views: List<String?>) = Unit
 
     override fun frame(
@@ -140,14 +143,19 @@ class DashboardResponsesTest : StringSpec() {
         }
       }
 
-    // A sign-in on the login page with the right login, returning to [next].
-    suspend fun signIn(next: String): HttpResponse =
+    // A sign-in on the login page with the right login, or with [password], returning to [next].
+    suspend fun signIn(
+      next: String,
+      password: String = PASSWORD,
+      block: HttpRequestBuilder.() -> Unit = {},
+    ): HttpResponse =
       post("$routeBase/login") {
+        block()
         setBody(
           FormDataContent(
             parameters {
               append(LoginHtml.USERNAME_FIELD, USERNAME)
-              append(LoginHtml.PASSWORD_FIELD, PASSWORD)
+              append(LoginHtml.PASSWORD_FIELD, password)
               append(LoginHtml.NEXT_FIELD, next)
             },
           ),
@@ -167,14 +175,16 @@ class DashboardResponsesTest : StringSpec() {
       }
   }
 
-  // A server at [path], with a login when [login], refusing a Host not in [allowedHosts] when it has any, and framed as
-  // [framing] allows, for [block]; stopped after it.
+  // A server at [path], with a login when [login], refusing a Host not in [allowedHosts] when it has any, framed as
+  // [framing] allows, and taking a client's address from the X-Forwarded-For of a peer in [trustedProxies], for
+  // [block]; stopped after it.
   private suspend fun withServer(
     port: Int,
     login: Boolean = false,
     allowedHosts: List<String> = [],
     framing: Framing = Framing.NONE,
     path: String = "dashboard",
+    trustedProxies: List<String> = [],
     block: suspend Fixture.() -> Unit,
   ) {
     val settings =
@@ -191,6 +201,7 @@ class DashboardResponsesTest : StringSpec() {
         login = if (login) DashboardLogin(USERNAME, PASSWORD) else null,
         loginHeading = "Responses test",
         icons = mapOf(ICON.fileName to ICON.resource),
+        trustedProxies = TrustedProxies.parse("trustedProxies", trustedProxies),
       )
     val server = DashboardServer(settings, PlainSite())
     val client = HttpClient(CIO) { followRedirects = false }
@@ -208,8 +219,10 @@ class DashboardResponsesTest : StringSpec() {
 
   init {
     // Only the login page refused framing, so a page on another site could frame the rest, the dashboard's own
-    // WebSocket and actions passing the Origin check, and steer a viewer's clicks to Scrape now or Log out.
-    "every response should refuse framing, the refusals and error pages included" {
+    // WebSocket and actions passing the Origin check, and steer a viewer's clicks to Scrape now or Log out. And only
+    // the framing rule was sent: no policy refused a script a page was handed, nor nosniff or a referrer policy but on
+    // an icon (refusesFraming checks them all, as allowsFraming and framedBySelfOnly do below).
+    "every response should refuse framing, and carry the script policy, the refusals and error pages included" {
       withServer(TestPorts.DASHBOARD_RESPONSES_FRAMING_PORT, allowedHosts = ["dash.internal"]) {
         val responses =
           mapOf(
@@ -248,7 +261,7 @@ class DashboardResponsesTest : StringSpec() {
           )
         responses.filterValues { !it.refusesFraming() }.keys.shouldBeEmpty()
 
-        // A brand mark keeps its own policy, which runs it sandboxed when opened directly, beside the framing one.
+        // A brand mark keeps its own policy, which runs it sandboxed when opened directly, beside the dashboard's.
         responses.getValue("icon").headers.getAll(CSP).orEmpty() shouldContain "sandbox"
 
         // Without a login the pages say nothing of caching, and the versioned assets keep their year, immutable.
@@ -643,6 +656,46 @@ class DashboardResponsesTest : StringSpec() {
       }
     }
 
+    // A login, and a Log out, were only counted in a metric, so the log said nothing of who used the dashboard, or
+    // when. A Log out needs no login, so one naming no session, which anyone can post in a loop, logs nothing.
+    "a login and a Log out should each be logged at INFO with their address, a Log out naming no session not at all" {
+      withServer(TestPorts.DASHBOARD_RESPONSES_LOGIN_LOG_PORT, login = true) {
+        val logged =
+          captureLogs<DashboardServer<*, *>>(Level.INFO) {
+            val signedIn = signIn(routeBase)
+            signedIn.status shouldBe HttpStatusCode.SeeOther
+            val cookie = signedIn.sessionCookies().first().substringBefore(';')
+            post("$routeBase/logout").status shouldBe HttpStatusCode.SeeOther
+            post("$routeBase/logout") { header(HttpHeaders.Cookie, cookie) }.status shouldBe HttpStatusCode.SeeOther
+          }
+
+        logged.map { it.formattedMessage }.filter { it.startsWith("Logged ") } shouldBe
+          [
+            "Logged in to the $ROLE dashboard from $LOOPBACK_HOST",
+            "Logged out of the $ROLE dashboard from $LOOPBACK_HOST",
+          ]
+      }
+    }
+
+    // Ten addresses' wrong logins, ten each within a minute, as one IPv6 /64 or the clients behind an untrusted reverse
+    // proxy give, refused every login, the right ones included. An address that logged in rightly within the week isn't
+    // a guesser's, so the overall limit lets it log in again, and refuses every other.
+    "past the overall limit on wrong logins, only an address that logged in rightly of late should log in" {
+      withServer(TestPorts.DASHBOARD_RESPONSES_KNOWN_ADDRESS_PORT, login = true, trustedProxies = [LOOPBACK_HOST]) {
+        fun from(client: String): HttpRequestBuilder.() -> Unit = { header(HttpHeaders.XForwardedFor, client) }
+
+        signIn(routeBase, block = from(KNOWN_CLIENT)).status shouldBe HttpStatusCode.SeeOther
+        (1..GUESSING_CLIENTS).forEach { n ->
+          repeat(DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS) {
+            signIn(routeBase, "wrong", from("10.0.1.$n")).status shouldBe HttpStatusCode.Unauthorized
+          }
+        }
+
+        signIn(routeBase, block = from("10.0.2.1")).status shouldBe HttpStatusCode.TooManyRequests
+        signIn(routeBase, block = from(KNOWN_CLIENT)).status shouldBe HttpStatusCode.SeeOther
+      }
+    }
+
     "a refused Host should be logged cut and escaped, and at INFO once a minute for each address" {
       withServer(TestPorts.DASHBOARD_RESPONSES_HOST_LOG_PORT, allowedHosts = ["dash.internal"]) {
         val request = "GET /dashboard HTTP/1.1\r\nHost: $HOSTILE_VALUE\r\nConnection: close\r\n\r\n"
@@ -667,6 +720,10 @@ class DashboardResponsesTest : StringSpec() {
     private const val OUTSIDE = "/outside"
     private const val SOCKET_TIMEOUT_MILLIS = 10_000
     private const val CSP = "Content-Security-Policy"
+
+    // A client that logged in rightly, and the count of clients that guess, as many as fill the overall limit.
+    private const val KNOWN_CLIENT = "10.0.0.7"
+    private const val GUESSING_CLIENTS = 10
     private const val X_FRAME_OPTIONS = "X-Frame-Options"
     private val NO_STORE = ["no-store"]
     private const val JS_TYPE = "application/javascript"
@@ -690,17 +747,20 @@ class DashboardResponsesTest : StringSpec() {
     // A header a terminal would clear its screen at, and 5,000 characters more, which the server's parser takes.
     private val HOSTILE_VALUE = "$ESC[2J" + "x".repeat(5_000)
 
-    // Once each: a header added twice, as for a response answered twice, would be a sign of the rule applied twice.
-    private fun HttpResponse.refusesFraming() =
-      headers.getAll(CSP).orEmpty().filter { it.contains("frame-ancestors") } == ["frame-ancestors 'none'"] &&
-        headers.getAll(X_FRAME_OPTIONS) == ["DENY"]
+    // Whether the response carries every header SecurityHeaders adds for [framing], each once: a header added twice, as
+    // for a response answered twice, would be a sign of the rule applied twice. A brand mark's own policy, which runs
+    // it sandboxed when opened directly, is beside the dashboard's.
+    private fun HttpResponse.protects(framing: Framing) =
+      headers.getAll(CSP).orEmpty().filter { it != "sandbox" } == [SecurityHeaders.policy(framing)] &&
+        headers.getAll(X_FRAME_OPTIONS).orEmpty() == listOfNotNull(framing.xFrameOptions) &&
+        headers.getAll("X-Content-Type-Options") == ["nosniff"] &&
+        headers.getAll("Referrer-Policy") == ["same-origin"]
 
-    private fun HttpResponse.framedBySelfOnly() =
-      headers.getAll(CSP).orEmpty().filter { it.contains("frame-ancestors") } == ["frame-ancestors 'self'"] &&
-        headers.getAll(X_FRAME_OPTIONS) == ["SAMEORIGIN"]
+    private fun HttpResponse.refusesFraming() = protects(Framing.NONE)
 
-    private fun HttpResponse.allowsFraming() =
-      headers.getAll(CSP).orEmpty().none { it.contains("frame-ancestors") } && headers[X_FRAME_OPTIONS] == null
+    private fun HttpResponse.framedBySelfOnly() = protects(Framing.SAME_ORIGIN)
+
+    private fun HttpResponse.allowsFraming() = protects(Framing.ANY)
 
     // The session cookies a response sets, each whole, in the order it sets them.
     private fun HttpResponse.sessionCookies() =

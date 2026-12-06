@@ -119,6 +119,9 @@ class DashboardServerSecondPageTest : StringSpec() {
       parameters: Parameters,
     ) = parameters["name"]?.let { "$message@$it" } ?: message
 
+    // Its views carry no count.
+    override fun unstamped(view: String): Any = view
+
     override fun viewsChanged(views: List<String?>) {
       if (viewsFailures > 0) {
         viewsFailures -= 1

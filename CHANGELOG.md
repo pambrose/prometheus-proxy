@@ -30,6 +30,19 @@ All notable changes to this project are documented in this file.
   fails its scrape, and the agent warns at startup on a Java version without the limit, or with the property at 0 or
   less. `agent.http.enableTrustAllX509Certificates` now skips the host name check too, as its docs say, which CIO
   still made
+- Every dashboard response carries a `Content-Security-Policy` that runs scripts only from the dashboard's own files
+  and its pages' two inline scripts, by their hashes, and refuses plugins, `<base>`, and forms posting elsewhere, so
+  markup slipped into a page, such as a relayed agent's text, can't run a script; and `X-Content-Type-Options: nosniff`
+  and `Referrer-Policy: same-origin`, so the Links column doesn't tell another site the page's address
+- A dashboard page's message that changes only its message count no longer re-renders the page, so a client sending
+  them in a loop can't have the proxy render it every 100 milliseconds; the Paths view draws at most 500 rows, as an
+  agent's list does, and a page is sent its table only when it changed
+- The limit on wrong dashboard logins from every address together no longer refuses an address that logged in rightly
+  within the last week, so a guesser with many addresses can't lock everyone out, and the addresses of one IPv6 /64
+  share a per-address limit
+- The dashboards log each sign-in and Log out at INFO, with the client's address
+- The proxy's scrape port and the dashboards no longer send a `Server` header naming Ktor and its version, or
+  `X-Engine: Ktor`
 
 ### Documentation
 

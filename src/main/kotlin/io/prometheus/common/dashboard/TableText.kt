@@ -64,7 +64,8 @@ internal fun THEAD.columnHeaders(columns: List<TableColumn>) {
 /**
  * The start of a filtered table's region, which every filtered table shares: the match count, which the page's
  * script says aloud once per change of filter, then the empty state when no row is left, or the "Showing N of M" line
- * when a filter hides some. Returns whether there are rows for the caller to render below it.
+ * when a filter hides some, or when the table draws only the first [drawn] of the [shown] rows the filter leaves, with
+ * a word that the search narrows it. Returns whether there are rows for the caller to render below it.
  *
  * Call it once the region's id is set and before any of its children: the attribute it sets must come before them,
  * since the HTML streams out as it is built.
@@ -74,8 +75,9 @@ internal fun DIV.filteredTableStart(
   filter: RowFilter,
   shown: Int,
   total: Int,
+  drawn: Int = shown,
 ): Boolean {
-  val matchCount = "Showing $shown of $total ${text.noun}"
+  val matchCount = "Showing $drawn of $total ${text.noun}"
   attributes[MATCH_COUNT_ATTR] = matchCount
   val emptyState =
     when {
@@ -88,6 +90,9 @@ internal fun DIV.filteredTableStart(
     div("empty pad") { +emptyState }
     return false
   }
-  if (filter.isActive) div("match-count") { +matchCount }
+  when {
+    drawn < shown -> div("match-count") { +"Showing $drawn of $shown ${text.noun}; search to narrow" }
+    filter.isActive -> div("match-count") { +matchCount }
+  }
   return true
 }

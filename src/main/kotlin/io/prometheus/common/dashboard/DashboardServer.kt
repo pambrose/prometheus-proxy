@@ -93,8 +93,8 @@ import kotlin.time.Duration.Companion.milliseconds
  *   a log line points to (`<role>.dashboard.allowedOrigins`)
  * @param path the base path, normalized here once (see [DashboardServer.routeBase])
  * @param framing which pages may show the dashboard in a frame, from `<role>.dashboard.framingEnabled` ([Framing.of]):
- *   [Framing.ANY] adds no header, [Framing.SAME_ORIGIN] lets only the dashboard's own origin frame it, as the proxy's
- *   `/screens` page does, and [Framing.NONE] refuses framing on every response
+ *   [Framing.ANY] adds no framing header, [Framing.SAME_ORIGIN] lets only the dashboard's own origin frame it, as the
+ *   proxy's `/screens` page does, and [Framing.NONE] refuses framing on every response
  * @param login the login every request must carry once a password is set; null leaves the dashboard open
  * @param loginHeading the login page's heading, the dashboard's name
  * @param icons the brand marks served under [DashboardServer.ICON_DIR], by file name, with their classpath resources
@@ -207,6 +207,15 @@ internal interface DashboardSite<V : Any, S : Any> {
   ): V
 
   /**
+   * [view] without the count of messages its page has sent, for a site whose views carry one to stamp their frames
+   * with: a message that changes the count alone changes nothing a frame draws, so the server records it, for the next
+   * frame's stamp, and pushes nothing for it. Pushing for it let a page stepping its count in a loop have the process
+   * render its whole frame once a push interval. A site whose views carry no count returns the view itself. Abstract,
+   * as a default would leave the interface a `DefaultImpls` copy of it that nothing calls.
+   */
+  fun unstamped(view: V): Any
+
+  /**
    * The changes that push to some pages only, at once: each value picks the pages whose view it matches, which are sent
    * a frame from the recent snapshot, without collecting one unless none is usable, and without waking the push loop.
    * Read once, as the server starts. A predicate that throws costs its own change, and is logged.
@@ -250,11 +259,14 @@ internal interface DashboardSite<V : Any, S : Any> {
  *   buffered for, a page request or a browser message renders the recent snapshot rather than collecting one (see
  *   [SnapshotCache]), and a browser's messages push to its page at most once an interval, and only as they change
  *   what it shows. Setting `allowedHosts` also refuses a request naming an unknown host, which stops DNS rebinding.
- *   With `framingEnabled` false, no response may be framed by another page, and with a password set, none but the
+ *   Every response refuses a script but the dashboard's own and leaks no URL to another site ([SecurityHeaders]),
+ *   with `framingEnabled` false, no response may be framed by another page, and with a password set, none but the
  *   versioned assets may be kept in a browser's cache. The root's redirect to the site's [DashboardSite.home] and a
  *   HEAD asking whether the dashboard is up need no login. A refused Origin or Host, which needs no login, is logged
  *   cut and escaped, at INFO at most once a minute for each address. A client's address is its TCP peer's, or, from a
- *   reverse proxy listed in `trustedProxies`, the one its `X-Forwarded-For` gives (see [clientAddress]).
+ *   reverse proxy listed in `trustedProxies`, the one its `X-Forwarded-For` gives (see [clientAddress]). Past the
+ *   limit on wrong logins, only an address that logged in rightly of late may log in ([LoginLimiter]), and each login
+ *   and Log out is logged at INFO with its address.
  * - **Assets.** htmx and its WebSocket extension, the dashboards' own scripts, and the site's brand marks, from the
  *   classpath, under URLs that carry a version of their content, so a year-long cache, which a reload doesn't
  *   revalidate (`immutable`), can never run an old script against new markup. Each is read and gzipped once, never
@@ -476,8 +488,8 @@ internal class DashboardServer<V : Any, S : Any>(
   // Which addresses' wrong logins may be logged at WARN now.
   private val badLoginWarnings = KeyedThrottle<String>(NOTICE_INTERVAL, MAX_NOTICED_ADDRESSES)
 
-  // The limit on wrong logins, which refuses every login from an address past it, or from any past the overall one,
-  // before its password is looked at, from the form or as Basic Auth.
+  // The limit on wrong logins, which refuses every login from an address past it, or from any but those that logged in
+  // rightly of late past the overall one, before its password is looked at, from the form or as Basic Auth.
   private val limiter = LoginLimiter(MAX_BAD_LOGINS_PER_ADDRESS, MAX_BAD_LOGINS_OVERALL)
 
   // Application-wide, like hostCheck, and installed after it, so it runs before routing and covers every page, asset,
@@ -543,8 +555,12 @@ internal class DashboardServer<V : Any, S : Any>(
       call.respondText(LoginHtml.LIMITED, ContentType.Text.Plain, HttpStatusCode.TooManyRequests)
       return true
     }
-    if (login.accepts(header))
+    if (login.accepts(header)) {
+      // Not logged, nor counted as a login (DashboardLoginOutcome.SUCCESS): a script's Basic login comes with every
+      // request it makes.
+      limiter.recordSuccess(address)
       return true
+    }
     recordBadLogin(address)
     return false
   }
@@ -558,7 +574,8 @@ internal class DashboardServer<V : Any, S : Any>(
   }
 
   // The login page, for a page asked for without a session or after a wrong login. Like every response with a login
-  // set, never cached, and like every response, never framed while framingEnabled is false (see noFraming and caching).
+  // set, never cached, and like every response, never framed while framingEnabled is false (see SecurityHeaders and
+  // caching).
   private suspend fun ApplicationCall.respondLogin(
     next: String,
     username: String = "",
@@ -586,6 +603,8 @@ internal class DashboardServer<V : Any, S : Any>(
       val secure = request.headers[HttpHeaders.Origin]?.startsWith("https://", ignoreCase = true) == true
       setSessionCookie(logins.create(), secure)
       onLogin(DashboardLoginOutcome.SUCCESS)
+      limiter.recordSuccess(address)
+      logger.info { "Logged in to the ${settings.role} dashboard from $address" }
       seeOther(next)
     } else {
       recordBadLogin(address)
@@ -635,7 +654,8 @@ internal class DashboardServer<V : Any, S : Any>(
     if (limited)
       logger.warn {
         "Too many wrong dashboard logins, from $address or in all: refusing them for up to a minute " +
-          "($MAX_BAD_LOGINS_PER_ADDRESS from one address, or $MAX_BAD_LOGINS_OVERALL in all, within a minute)"
+          "($MAX_BAD_LOGINS_PER_ADDRESS from one address, or $MAX_BAD_LOGINS_OVERALL in all, within a minute; " +
+          "past the second, but for addresses that logged in rightly within the week)"
       }
   }
 
@@ -654,27 +674,6 @@ internal class DashboardServer<V : Any, S : Any>(
     }
   }
 
-  // Installed unless settings.framing is ANY, the default, where any page can frame the dashboard. Then
-  // application-wide, on every response: a page, a fragment, an action's result, an asset, a refusal, a redirect, an
-  // error page, and the WebSocket's handshake. With NONE no page may frame the dashboard (frame-ancestors 'none',
-  // X-Frame-Options DENY), and with SAME_ORIGIN, for the proxy's /screens, only a page of its own origin may
-  // (frame-ancestors 'self', SAMEORIGIN), so another site's page can't lay itself over the dashboard's and steer a
-  // viewer's clicks, the WebSocket and the actions passing the Origin check as the dashboard's own. X-Frame-Options is
-  // the same rule for a browser that predates frame-ancestors. A response with a policy of its own, as a brand mark's,
-  // gets this one beside it, since a browser enforces every policy a response carries. Each header is added once,
-  // however many times the response is answered: StatusPages answers a bare 404 again.
-  private val noFraming =
-    createApplicationPlugin("DashboardNoFraming") {
-      val framing = settings.framing
-      onCallRespond { call ->
-        val headers = call.response.headers
-        if (headers.values(CONTENT_SECURITY_POLICY).none { it.contains(FRAME_ANCESTORS) })
-          framing.frameAncestors?.also { call.response.header(CONTENT_SECURITY_POLICY, it) }
-        if (X_FRAME_OPTIONS !in headers)
-          framing.xFrameOptions?.also { call.response.header(X_FRAME_OPTIONS, it) }
-      }
-    }
-
   private val server = buildServer()
 
   private fun buildServer() =
@@ -689,11 +688,10 @@ internal class DashboardServer<V : Any, S : Any>(
     ) {
       // Shares the proxy's own Ktor configuration: compression, for the pages (the assets are gzipped once, at load,
       // and keep it off: see StaticAsset.respondAsset), StatusPages so a failure returns a logged 500 rather than a
-      // bare one, and DefaultHeaders. Request logging is off -- a dashboard polling its own socket would drown the
+      // bare one, and the Date header. Request logging is off -- a dashboard polling its own socket would drown the
       // process's logs.
       configureKtorServer(isLoggingEnabled = false)
-      if (settings.framing != Framing.ANY)
-        install(noFraming)
+      install(SecurityHeaders.plugin(settings.framing))
       install(hostCheck)
       settings.login?.also { install(authCheck(it)) }
       install(WebSockets) {
@@ -767,7 +765,8 @@ internal class DashboardServer<V : Any, S : Any>(
     route(logoutPath) {
       install(originGuard)
       post {
-        endLogin(call.request.cookies[sessionCookie])
+        if (endLogin(call.request.cookies[sessionCookie]))
+          logger.info { "Logged out of the ${settings.role} dashboard from ${clientAddress(call.request)}" }
         call.setSessionCookie(null)
         call.seeOther(loginPath)
       }
@@ -775,11 +774,14 @@ internal class DashboardServer<V : Any, S : Any>(
   }
 
   // Ends [token]'s login, and closes its open pages now, rather than at the push loop's next tick, without waking the
-  // loop. Log out needs no login, so anyone can post it in a loop: one naming no session costs a lookup and nothing
-  // more, and a page's token is compared only with a token that named a session, by the client that holds it.
-  private fun endLogin(token: String?) {
-    if (logins.remove(token))
+  // loop; true when it named a session. Log out needs no login, so anyone can post it in a loop: one naming no session
+  // costs a lookup and nothing more, and isn't logged, and a page's token is compared only with a token that named a
+  // session, by the client that holds it.
+  private fun endLogin(token: String?): Boolean {
+    val ended = logins.remove(token)
+    if (ended)
       sessions.filter { it.login == token }.forEach { end(it, SESSION_ENDED) }
+    return ended
   }
 
   // Explicit allowlists rather than staticResources: the WebJar layout embeds a version in the path, and an allowlist
@@ -797,14 +799,11 @@ internal class DashboardServer<V : Any, S : Any>(
     }
 
     // The site's brand marks, the same way. An SVG is a document that can run script, so one opened directly runs
-    // sandboxed, with no access to the dashboard's origin, and a browser may not take it for another type; as a mask
-    // image, a page's only use of one, neither header changes anything.
+    // sandboxed, with no access to the dashboard's origin, beside the policy every response carries (SecurityHeaders);
+    // as a mask image, a page's only use of one, it changes nothing.
     get("$routeBase/$ICON_DIR/{file}") {
       val asset = iconAssets[call.parameters["file"]]
-      if (asset != null) {
-        call.response.header("X-Content-Type-Options", "nosniff")
-        call.response.header(CONTENT_SECURITY_POLICY, "sandbox")
-      }
+      if (asset != null) call.response.header(SecurityHeaders.CONTENT_SECURITY_POLICY, "sandbox")
       call.respondAsset(asset, ContentType.Image.SVG)
     }
   }
@@ -858,7 +857,8 @@ internal class DashboardServer<V : Any, S : Any>(
   // Reads what [session]'s page shows from its messages, and pushes it a frame for each change: the first at once, and
   // the rest of a burst at most once a VIEW_PUSH_INTERVAL, the latest last. A message is a few bytes, and its frame can
   // be the page's whole table, so a push for every message would let a client sending them in a loop have the process
-  // render as fast as it sends; a message that changes nothing pushes nothing. The view is recorded as it comes, so a
+  // render as fast as it sends; a message that changes nothing pushes nothing, nor does one that changes only the
+  // page's message count (DashboardSite.unstamped), which the next push stamps. The view is recorded as it comes, so a
   // push from the loop in between renders it too.
   private suspend fun DefaultWebSocketServerSession.readViews(session: Session<V>) =
     coroutineScope {
@@ -873,9 +873,12 @@ internal class DashboardServer<V : Any, S : Any>(
         for (frame in incoming) {
           val view = (frame as? Frame.Text)?.let { site.parseView(it.readText(), parameters) }
           if (view != null && view != session.view) {
+            val redraws = session.view?.let(site::unstamped) != site.unstamped(view)
             session.view = view
-            viewChanges.trySend(Unit)
-            changed.trySend(Unit)
+            if (redraws) {
+              viewChanges.trySend(Unit)
+              changed.trySend(Unit)
+            }
           }
         }
       } finally {
@@ -1162,10 +1165,6 @@ internal class DashboardServer<V : Any, S : Any>(
 
     // A refused request's Origin or Host as its log line shows it: cut and escaped (see AgentValues.shownValue).
     private fun shownHeader(value: String?) = shownValue(value.orEmpty(), SHOWN_HEADER_CHARS)
-
-    private const val CONTENT_SECURITY_POLICY = "Content-Security-Policy"
-    private const val FRAME_ANCESTORS = "frame-ancestors"
-    private const val X_FRAME_OPTIONS = "X-Frame-Options"
 
     /** The largest login form the login route reads; a browser's is a few hundred bytes. */
     internal const val MAX_LOGIN_BODY_BYTES = 4_096

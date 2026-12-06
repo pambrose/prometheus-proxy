@@ -479,7 +479,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   with it off, no history, and Scrape now as its setting says
 - **AgentDashboardServiceTest** (`dashboard/`) — the agent dashboard's site as the push loop reads it, from an agent
   built but never started: a write to the activity feed one of its changes, which wake the loop, and the feed's count
-  at the start not one
+  at the start not one; and a page's views compared without their message count (`unstamped`), a change of layout,
+  path, or search still a change
 - **AgentDashboardHtmlTest** (`dashboard/`) — the agent dashboard's markup: a path, a reason, and a URL escaped; a
   refused path's reason and "not until the agent reconnects"; a retry's wait as a countdown, and one already due as the
   next retry; an en dash for missing labels; the empty and gone detail panes; a failing connection's endpoints, each
@@ -600,7 +601,8 @@ Three support helpers also live here (not test classes themselves):
   Zipkin on, the server is built before `zipkinReporterService` is assigned and traces once it is
 - **ProxyHttpServiceTest** — ProxyHttpService string representation, lifecycle, and idle timeout: 45s when
   `http.idleTimeoutSecs` is -1, otherwise the configured value
-- **ProxyHttpConfigTest** — HTTP server config: Ktor compression, status pages, CORS; the status line given as the body
+- **ProxyHttpConfigTest** — HTTP server config: Ktor compression, status pages, CORS; a `Date` header and no `Server`
+  or `X-Engine` on every response, a 404 and a 500 included; the status line given as the body
   of a 404 without one, an unknown route's or an empty one, and a 404 with a body of its own keeping it; a call
   cancelled by a client disconnect, or a write to one that has gone, is logged at DEBUG, while an unexpected exception
   still logs at WARN; the call log and the disconnect's line show the request's method and path escaped, a long path
@@ -834,7 +836,8 @@ Three support helpers also live here (not test classes themselves):
   and the tool, a dash for a row with none, a departed row keeping the links that use no label, no extra status pill,
   and the links' quiet style and focus ring; an icon link's mark alone, named in its `title` and `aria-label`, its 24px
   target and forced-colours paint, a separator only between two names, and a departed row dropping an icon link that
-  needs a label), the failing count and the tab's title, a departed row's identity
+  needs a label), at most 500 rows drawn, the table saying how many it left out, with a filter or without, the failing
+  count and the tab's title, a departed row's identity
   and target, with en dashes for the scrape cells of one never scraped, and the column guide both tables share (a
   name and an explanation for every header, in its order, Identity and Links exactly when the table has them, the
   button at the search's end, the panel hidden after the form and outside every push, and none on the Agents page)
@@ -917,7 +920,8 @@ Three support helpers also live here (not test classes themselves):
   matched with its slash and an agent by its label; the form at the view's own route; the column guide (every header
   explained in its order, Identity only while agent auth is on, every problem kind named in Event's explanation, and the
   panel outside every push); and the push carrying the status bar and the table, out of band, or the status bar alone,
-  still the frame's first tag, when the page already shows the table
+  still the frame's first tag, when the page already shows the table, as the Paths view's push does, while the Agents
+  view's carries its regions whatever it is told
 - **ScrapeSummaryTest** (`dashboard/`) — a scrape-now's summary: status, outcome, time, size, content type, families,
   samples, and `# EOF`; families and samples counted as the agent's metric filter reads them: a quoted name whole, a
   tab after the keyword, a HELP or UNIT line with no TYPE, an indented comment, and lines split at line feeds alone; an
@@ -951,10 +955,14 @@ Three support helpers also live here (not test classes themselves):
   trimmed and cut, never inside a surrogate pair; a filter read from a URL's query; an activity line matched by its
   event, agent, identity, paths, or detail, its paths with their slashes and its agent by its label, and its problems
   kept; and identity labels
-- **ProxyDashboardServiceTest** (`dashboard/`) — the value a push compares to leave out an Activity table the page
-  already shows (`ActivityTable`): equal for an unchanged feed and the same message, different on a change of the
-  feed, the search, "Problems only", or the message, and none for another layout; and the settings, sent once a message
-  (`SettingsShown`), whatever the feed, and never mistaken for that message's Activity table
+- **ProxyDashboardServiceTest** (`dashboard/`) — how the proxy's site compares a page's views, from a proxy built but
+  never started: without their message count (`unstamped`), a relayed page's agent view's included, a change of
+  layout or launch still a change; the value a push compares to leave out a table the page already shows: the Paths
+  view's frame (`proxyFrame`) carrying its table for the first push, not for the same table and
+  message, and again for a new message or a changed table (`PathTableShown`); the Activity table (`ActivityTable`),
+  equal for an unchanged feed and the same message, different on a change of the feed, the search, "Problems only", or
+  the message, and none for another layout; and the settings, sent once a message (`SettingsShown`), whatever the feed,
+  and never mistaken for that message's Activity table
 - **ProxySettingsTest** (`dashboard/`) — the proxy's Settings view (`ProxySettings`), from a proxy built but never
   started: its groups in order; what it resolved, each identity and its globs, its TLS files, a stale-agent check the
   disabled transport filter forces on, and its links; the defaults, warning of an open agent port; the authentication
@@ -1097,7 +1105,8 @@ Three support helpers also live here (not test classes themselves):
   stands in for, with no proxy or agent, and ticking once an hour, so a frame comes only from the wake each case tests,
   within 5 seconds: a change pushing a fresh snapshot to every page at once; a collect that throws logged once at ERROR,
   the loop pushing at its next wake; a render that throws logged at ERROR once a run and at DEBUG for the rest of it, a
-  render between two runs ending the first; a page's message that repeats what it shows rendering nothing, and a burst
+  render between two runs ending the first; a page's message that repeats what it shows rendering nothing, as does a
+  run of messages that change only their count, the next frame carrying the latest count, and a burst
   of 50 messages rendering a few times at most, the latest last; a Log out naming no session, 100 of them, collecting
   and pushing nothing, and one naming a session closing its page (`VIOLATED_POLICY`) and no other; a page whose socket
   never reads, after a frame larger than every buffer, holding up no other page's pushes when Log out or the push loop
@@ -1105,9 +1114,10 @@ Three support helpers also live here (not test classes themselves):
   `maxSessions` slot
 - **DashboardResponsesTest** (`dashboard/`) — what `DashboardServer` answers over real sockets, serving a site the spec
   stands in for, with no proxy or agent: with framing refused (`framingEnabled = false`), every response refusing it
-  once (`frame-ancestors 'none'` and `X-Frame-Options: DENY`), a page, a fragment, an action, an asset, a brand mark
-  beside its own `sandbox` policy, the root's redirect, `/session`, a foreign Origin's and a foreign Host's 403, a 404,
-  and a 500 included; without a login, no `Cache-Control` on a page, and the assets' year-long one, `immutable`; with a
+  and carrying the script policy, `nosniff`, and `Referrer-Policy: same-origin`, each once (`SecurityHeaders`, with
+  `frame-ancestors 'none'` and `X-Frame-Options: DENY`), a page, a fragment, an action, an asset, a brand mark beside
+  its own `sandbox` policy, the root's redirect, `/session`, a foreign Origin's and a foreign Host's 403, a 404, and a
+  500 included; without a login, no `Cache-Control` on a page, and the assets' year-long one, `immutable`; with a
   login, `no-store` once on every response but the assets, the login page, a 303 to it, a 401, a 404, and a 500
   included, and the assets' year, the scripts' served gzipped to the session too; every versioned asset, htmx, its
   WebSocket extension, each script, and a brand mark, kept for good, its bytes to a client that takes no gzip, and
@@ -1125,9 +1135,11 @@ Three support helpers also live here (not test classes themselves):
   return to; a browser's saved Basic login ignored without `Sec-Fetch-Mode`, as over plain http, a navigation, the
   page's fetch, its action, and its WebSocket handshake refused, while a script's is read, with `HX-Request` too; the
   root sending a browser to the site's home before any login, and at a root mount, where the root is the
-  dashboard's page, to the login page; and with
-  framing enabled, the default, no response with either header,
-  a login's `no-store` and a brand mark's `sandbox` policy kept
+  dashboard's page, to the login page; a sign-in and a Log out each logged at INFO with the client's address, and a Log
+  out naming no session not logged; past the limit on wrong logins from every address, an address that logged in
+  rightly let in again, through a trusted proxy's `X-Forwarded-For`, and any other refused; and with framing enabled,
+  the default, no response with either framing header, but every one with the script policy, `nosniff`, and the
+  referrer policy, a login's `no-store` and a brand mark's `sandbox` policy kept
 - **DashboardServerSecondPageTest** (`dashboard/`) — `DashboardServer` serving a second kind of page over real
   sockets, as the proxy's agent pages, for a site the spec stands in for, with no proxy or agent, ticking once an
   hour: a socket on one of the site's extra event paths shown the site's initial view of its route, and its messages
@@ -1202,7 +1214,10 @@ Three support helpers also live here (not test classes themselves):
   tokens, in both themes; and the dashboard's stored theme applied in its head, its one, inline, script
 - **LoginLimiterTest** (`dashboard/`) — a dashboard's limit on wrong logins: an address under it let in, one at it
   refused and no other, let in again once its oldest wrong login is a minute old; every address refused at the overall
-  limit, until its oldest is a minute old; and at most so many addresses remembered, the least recent going first
+  limit, until its oldest is a minute old, but for one that logged in rightly within the week, which still meets its
+  own limit, and is refused once its login is a week old; the addresses of one IPv6 /64 sharing a limit, and no other
+  /64's; an IPv6 address keyed by its /64 and anything else, an IPv4-mapped address or text that is no address, as it
+  is; and at most so many addresses remembered, the least recent going first
 - **MetricBuildersTest** — the metric builders keep no exemplars and only classic histogram buckets; a `sampledGauge`
   value that throws is reported as NaN instead of failing the scrape, and a sampler that throws outside a value is left
   out of the scrape, with what it reported, while the registry's other metrics are still scraped; and `setToCurrentTime`
@@ -1229,6 +1244,11 @@ Three support helpers also live here (not test classes themselves):
   outcome, status, and error tags; `traced`
   finishing its span with what the block returned, a cancellation, or the error it threw, and running the block alone
   without a span; and closing closes the process's tracing
+- **SecurityHeadersTest** (`dashboard/`) — the policy every dashboard response carries (`SecurityHeaders`): the hash of
+  each inline script the pages render, the theme script and the login page's, named in its `script-src` beside
+  `'self'`, computed apart; `object-src`, `base-uri`, and `form-action` refused but for `'self'`, and each `Framing`'s
+  `frame-ancestors` added to it, or none; and no dashboard source or script using an htmx feature that needs eval
+  (`hx-on`, a `js:` or `javascript:` value, or a trigger's filter), which the policy would refuse
 - **SharedCollectorsTest** — the collectors every agent (or proxy) in a JVM shares register on the first acquire
   and unregister, with their series cleared, on the last release; register again after a registry clear; create a
   counter's series that start at zero again at each registration, after a release cleared them; and, when the registry

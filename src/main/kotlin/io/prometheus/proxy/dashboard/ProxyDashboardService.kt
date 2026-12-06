@@ -104,7 +104,8 @@ internal class ProxyDashboardService(
   // The relayed agents' pages, at <base>/agent-dashboard/<launch>, with Scrape now while the proxy's is on.
   private val relayPages = RelayPages(proxy.relayRegistry, dashboardConfig.scrapeNowEnabled)
 
-  private val site =
+  // Internal for ProxyDashboardServiceTest, which checks how it compares a page's views.
+  internal val site =
     object : DashboardSite<ProxyPageView, ProxySnapshot> {
       // Topology changes wake the loop; scrape completions do not -- see the class KDoc.
       override val changes: Flow<Any?> = proxy.eventBus.flow.filter { it !is ProxyEvent.ScrapeCompleted }
@@ -142,6 +143,13 @@ internal class ProxyDashboardService(
             DashboardMessage.seq(message),
             RowFilter.fromMessage(message),
           )
+
+      // The view but for the page's message count, a relayed page's agent view's included, which the next frame stamps.
+      override fun unstamped(view: ProxyPageView): Any =
+        when (view) {
+          is ProxyView -> view.copy(seq = 0L)
+          is RelayView -> view.copy(agent = view.agent?.copy(seq = 0L))
+        }
 
       override fun frame(
         snapshot: ProxySnapshot,
@@ -188,30 +196,6 @@ internal class ProxyDashboardService(
     ) { outcome -> proxy.metrics { dashboardLoginCount.labelValues(outcome.metricLabel).inc() } }
 
   // The frame for a page of the proxy's own showing [view], or nothing yet when it is null.
-  private fun proxyFrame(
-    snapshot: ProxySnapshot,
-    view: ProxyView?,
-    sent: Any?,
-    routeBase: String,
-  ): DashboardFrame {
-    val seq = view?.seq ?: 0L
-    val filter = view?.filter ?: RowFilter.NONE
-    // The Activity table goes only when it differs from the one the page shows, see ActivityTable, and the settings
-    // only to a page not yet sent them, see SettingsShown. For another layout neither flag changes anything.
-    val shown = shownRegion(snapshot, view?.layout, seq, filter)
-    val text =
-      ProxyDashboardHtml.pushFragment(
-        snapshot,
-        view?.selectedId,
-        routeBase,
-        view?.layout,
-        seq,
-        filter,
-        changed = shown != sent,
-      )
-    return DashboardFrame(text, shown)
-  }
-
   // The proxy's pages: the four layouts, an agent's detail, scrape-now, and the screens page.
   private fun Route.pageRoutes(server: DashboardServer<ProxyPageView, ProxySnapshot>) {
     val routeBase = server.routeBase
@@ -310,8 +294,41 @@ internal class ProxyDashboardService(
       DashboardMessage.layout(text, DashboardLayout.entries, DashboardLayout.AGENT)
 
     /**
+     * The frame for a page of the proxy's own showing [view], or nothing yet when it is null, given what the last frame
+     * sent to the page kept, [sent].
+     */
+    internal fun proxyFrame(
+      snapshot: ProxySnapshot,
+      view: ProxyView?,
+      sent: Any?,
+      routeBase: String,
+    ): DashboardFrame {
+      val seq = view?.seq ?: 0L
+      val filter = view?.filter ?: RowFilter.NONE
+      // The Paths table goes only when it differs from the one the page shows, or the page has sent a message since,
+      // see PathTableShown; the Activity table likewise, see ActivityTable; and the settings only to a page not yet
+      // sent them, see SettingsShown. For another layout the flag changes nothing.
+      val pathTable =
+        if (view?.layout == DashboardLayout.PATH) PathTableHtml.pathTableMarkup(snapshot, filter) else null
+      val shown = pathTable?.let { PathTableShown(seq, it) } ?: shownRegion(snapshot, view?.layout, seq, filter)
+      val text =
+        ProxyDashboardHtml.pushFragment(
+          snapshot,
+          view?.selectedId,
+          routeBase,
+          view?.layout,
+          seq,
+          filter,
+          changed = shown != sent,
+          pathTable = pathTable,
+        )
+      return DashboardFrame(text, shown)
+    }
+
+    /**
      * What a push for [layout] keeps for the next to compare with (DashboardFrame.sent): the Activity table it renders
-     * from [snapshot], that the Settings view was sent its settings, or null for a layout with neither.
+     * from [snapshot], that the Settings view was sent its settings, or null for a layout with neither. The Paths view
+     * keeps its table itself ([PathTableShown]), which proxyFrame renders once, to compare and to send.
      */
     internal fun shownRegion(
       snapshot: ProxySnapshot,

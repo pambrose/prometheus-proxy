@@ -8,9 +8,11 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.content.TextContent
+import io.ktor.http.toHttpDate
 import io.ktor.http.withCharset
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.application.install
 import io.ktor.server.http.HttpRequestLifecycle
 import io.ktor.server.plugins.calllogging.CallLogging
@@ -20,15 +22,16 @@ import io.ktor.server.plugins.compression.CompressionConfig
 import io.ktor.server.plugins.compression.deflate
 import io.ktor.server.plugins.compression.gzip
 import io.ktor.server.plugins.compression.minimumSize
-import io.ktor.server.plugins.defaultheaders.DefaultHeaders
 import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.plugins.statuspages.StatusPagesConfig
 import io.ktor.server.request.ApplicationRequest
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.util.cio.ChannelIOException
+import io.ktor.util.date.GMTDate
 import io.prometheus.Proxy
 import io.prometheus.common.AgentValues.shownValue
 import kotlinx.coroutines.CancellationException
@@ -43,9 +46,7 @@ internal object ProxyHttpConfig {
   ) = configureKtorServer(!isTestMode && proxy.options.configVals.proxy.http.requestLoggingEnabled)
 
   fun Application.configureKtorServer(isLoggingEnabled: Boolean = true) {
-    install(DefaultHeaders) {
-      header("X-Engine", "Ktor")
-    }
+    install(DateHeader)
 
     if (isLoggingEnabled)
       install(CallLogging) {
@@ -64,6 +65,16 @@ internal object ProxyHttpConfig {
       cancelCallOnClose = true
     }
   }
+
+  // The Date every response should carry (RFC 9110), and nothing else: Ktor's DefaultHeaders always adds a Server
+  // header naming Ktor and its version too, which a client has no use for and a scanner reads as the server's version.
+  private val DateHeader =
+    createApplicationPlugin("DateHeader") {
+      onCallRespond { call ->
+        if (!call.response.headers.contains(HttpHeaders.Date))
+          call.response.header(HttpHeaders.Date, GMTDate().toHttpDate())
+      }
+    }
 
   fun CallLoggingConfig.configureCallLogging() {
     // Log per-request call lines at DEBUG, not INFO. A proxy fronting many targets is scraped every

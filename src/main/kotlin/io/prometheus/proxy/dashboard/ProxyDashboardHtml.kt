@@ -24,6 +24,7 @@ import io.prometheus.proxy.dashboard.ActivityHtml.activityTable
 import io.prometheus.proxy.dashboard.ActivityHtml.renderActivity
 import io.prometheus.proxy.dashboard.PathTableHtml.linkIconStyle
 import io.prometheus.proxy.dashboard.PathTableHtml.pathTable
+import io.prometheus.proxy.dashboard.PathTableHtml.pathTableMarkup
 import io.prometheus.proxy.dashboard.PathTableHtml.renderPathTable
 import io.prometheus.proxy.dashboard.ProxyDashboardService.Companion.SCREENS_PATH
 import kotlinx.html.HTML
@@ -426,10 +427,12 @@ internal object ProxyDashboardHtml {
    * page it no longer shows. The status region goes first, so the stamp is on the frame's first tag: the
    * page matches it there, anchored at the start, which no agent-supplied value can reach.
    *
-   * [changed] false leaves the Activity table out of an Activity frame, and the settings out of a Settings frame, which
-   * then carries the status bar alone: the push loop passes it when the session's page already shows what this frame
-   * would render (see io.prometheus.common.dashboard.ActivityTable and io.prometheus.common.dashboard.SettingsShown).
-   * Every other region is rendered whatever it says.
+   * [changed] false leaves the Paths table out of a Paths frame, the Activity table out of an Activity frame, and the
+   * settings out of a Settings frame, which then carries the status bar alone: the push loop passes it when the
+   * session's page already shows what this frame would render (see PathTableShown,
+   * io.prometheus.common.dashboard.ActivityTable, and io.prometheus.common.dashboard.SettingsShown). [pathTable] is the
+   * Paths table's region when the caller has rendered it already, to compare with the page's. Every other region is
+   * rendered whatever [changed] says.
    */
   fun pushFragment(
     snapshot: ProxySnapshot,
@@ -439,6 +442,7 @@ internal object ProxyDashboardHtml {
     viewSeq: Long = 0L,
     filter: RowFilter = RowFilter.NONE,
     changed: Boolean = true,
+    pathTable: String? = null,
   ): String =
     buildString {
       append(createHTML().span("bar-right") { statusInner(snapshot, oob = true, viewSeq) })
@@ -450,7 +454,7 @@ internal object ProxyDashboardHtml {
 
         DashboardLayout.PATH -> {
           // The region alone, not its scroller, which stays on the page with its scroll position.
-          append(createHTML().div { pathTable(snapshot, filter, oob = true) })
+          if (changed) append(pathTable ?: pathTableMarkup(snapshot, filter))
         }
 
         DashboardLayout.ACTIVITY -> {

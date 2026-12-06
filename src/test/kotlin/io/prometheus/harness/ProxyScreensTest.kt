@@ -144,9 +144,11 @@ class ProxyScreensTest : StringSpec() {
   private fun String.tabIds() =
     Regex("""<a href="#([^"]+)" class="screen""").findAll(this).map { it.groupValues[1] }.toList()
 
-  // The response's Content-Security-Policy values that hold frame-ancestors.
+  // The frame-ancestors directives of the response's Content-Security-Policy, which holds the script policy too.
   private fun HttpResponse.frameAncestors() =
-    headers.getAll("Content-Security-Policy").orEmpty().filter { "frame-ancestors" in it }
+    headers.getAll("Content-Security-Policy").orEmpty().flatMap { it.split("; ") }.filter {
+      it.startsWith("frame-ancestors")
+    }
 
   init {
     "with no screens listed, /screens should answer 404, the root lead to the dashboard, and the bar have no link" {

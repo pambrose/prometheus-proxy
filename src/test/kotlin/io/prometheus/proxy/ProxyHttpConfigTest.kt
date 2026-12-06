@@ -9,6 +9,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -456,7 +457,9 @@ class ProxyHttpConfigTest : StringSpec() {
     // These tests verify the full configureKtorServer() function by running an embedded server
     // with every plugin but CallLogging, which test mode leaves out, then making HTTP requests to verify behavior.
 
-    "configureKtorServer should add X-Engine default header to responses" {
+    // Ktor's DefaultHeaders named Ktor and its version in a Server header, and the proxy added X-Engine: Ktor, on every
+    // response, which told a scanner which server and version answered. Only the Date stays.
+    "configureKtorServer should send a Date header, and no Server or X-Engine header" {
       val proxy = createTestProxy()
       val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
         val app = this
@@ -472,7 +475,9 @@ class ProxyHttpConfigTest : StringSpec() {
 
         val response = client.get("http://localhost:$port/test")
         response.status shouldBe HttpStatusCode.OK
-        response.headers["X-Engine"] shouldBe "Ktor"
+        response.headers[HttpHeaders.Date].shouldNotBeNull()
+        response.headers[HttpHeaders.Server].shouldBeNull()
+        response.headers["X-Engine"].shouldBeNull()
         response.bodyAsText() shouldBe "hello"
 
         client.close()
@@ -497,7 +502,7 @@ class ProxyHttpConfigTest : StringSpec() {
         response.status shouldBe HttpStatusCode.NotFound
         response.bodyAsText() shouldContain "404"
         response.bodyAsText() shouldContain "Not Found"
-        response.headers["X-Engine"] shouldBe "Ktor"
+        response.headers[HttpHeaders.Server].shouldBeNull()
 
         client.close()
       } finally {
@@ -524,7 +529,7 @@ class ProxyHttpConfigTest : StringSpec() {
         captureProxyHttpConfigLogs { client, baseUrl ->
           val response = client.get("$baseUrl/throw")
           response.status shouldBe HttpStatusCode.InternalServerError
-          response.headers["X-Engine"] shouldBe "Ktor"
+          response.headers[HttpHeaders.Server].shouldBeNull()
         }
 
       events.filter { it.level == LogbackLevel.WARN }.map { it.throwableProxy?.className } shouldContain

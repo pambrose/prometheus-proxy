@@ -6,13 +6,20 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.Proxy
+import io.prometheus.agent.dashboard.AgentLayout
+import io.prometheus.agent.dashboard.AgentView
+import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.SettingsShown
+import io.prometheus.common.proxyOptionsFromConfig
 
 /**
- * The value a push compares to leave out an Activity table, or the settings, the page already shows. The rules every
- * dashboard shares are covered in `DashboardServerTest` and `SnapshotCacheTest`, and the live routes in
- * `ProxyWebDashboardTest`.
+ * The value a push compares to leave out a Paths or an Activity table, or the settings, the page already shows, and how
+ * the site compares a page's views. The rules every dashboard shares are covered in `DashboardServerTest` and
+ * `SnapshotCacheTest`, and the live routes in `ProxyWebDashboardTest`.
  */
 class ProxyDashboardServiceTest : StringSpec() {
   // The table an Activity push renders from a snapshot whose activity log had taken [changeCount] writes, for the page
@@ -40,7 +47,65 @@ class ProxyDashboardServiceTest : StringSpec() {
     RowFilter.NONE,
   )
 
+  // The frame for a page showing the Paths view with the page message [seq], from [snapshot], after a frame that kept
+  // [sent].
+  private fun pathFrame(
+    snapshot: ProxySnapshot,
+    seq: Long,
+    sent: Any?,
+  ) = ProxyDashboardService.proxyFrame(snapshot, ProxyView(DashboardLayout.PATH, null, seq, RowFilter.NONE), sent, "")
+
   init {
+    // ==================== The Paths table a push sends ====================
+
+    // The Paths table went to every Paths page on every push, the same table or not, so a thousand paths sent a
+    // megabyte a page a refresh, and as fast as a page's messages pushed. It goes only when its markup changed or the
+    // page has sent a message since, as the Activity table does.
+    "a Paths push should carry the table only when it changed or the page has sent a message since" {
+      val snapshot = DashboardFixtures.snapshot(paths = [DashboardFixtures.pathView(path = "app_metrics")])
+      val first = pathFrame(snapshot, seq = 3, sent = null)
+      first.text shouldContain ProxyDashboardHtml.PATH_TABLE_ID
+      first.text shouldContain "/app_metrics"
+
+      // The same table for the same message: the status bar alone.
+      val again = pathFrame(snapshot, seq = 3, first.sent)
+      again.text shouldNotContain ProxyDashboardHtml.PATH_TABLE_ID
+      again.sent shouldBe first.sent
+
+      // A new message, which may have dropped the frame that carried the table, or a table that changed.
+      pathFrame(snapshot, seq = 4, first.sent).text shouldContain ProxyDashboardHtml.PATH_TABLE_ID
+      val changed = DashboardFixtures.snapshot(paths = [DashboardFixtures.pathView(path = "node_metrics")])
+      pathFrame(changed, seq = 3, first.sent).text shouldContain "/node_metrics"
+    }
+
+    // ==================== Comparing a page's views ====================
+
+    // Every message carries the page's count of messages, so compared whole, a page sending a new count in a loop had
+    // the proxy render its whole frame every interval, though the page showed the same thing. A relayed page's agent
+    // view carries the count too.
+    "a page's views should be compared without its message count, a relayed page's included" {
+      val proxy =
+        Proxy(proxyOptionsFromConfig(""), inProcessServerName = "proxy-dashboard-${System.nanoTime()}", testMode = true)
+      val site = ProxyDashboardService(proxy, LOOPBACK_HOST, 0, "dashboard").site
+
+      fun proxyView(
+        seq: Long,
+        layout: DashboardLayout = DashboardLayout.PATH,
+      ) = site.unstamped(ProxyView(layout, null, seq, RowFilter.NONE))
+
+      fun relayView(
+        seq: Long,
+        layout: AgentLayout = AgentLayout.PATHS,
+      ) = site.unstamped(RelayView("launch-1", AgentView(layout = layout, seq = seq)))
+
+      proxyView(seq = 4) shouldBe proxyView(seq = 3)
+      proxyView(seq = 3, DashboardLayout.ACTIVITY) shouldNotBe proxyView(seq = 3)
+      relayView(seq = 4) shouldBe relayView(seq = 3)
+      relayView(seq = 3, AgentLayout.ACTIVITY) shouldNotBe relayView(seq = 3)
+      site.unstamped(RelayView("launch-2", AgentView(seq = 3))) shouldNotBe relayView(seq = 3)
+      site.unstamped(RelayView("launch-1", null)) shouldBe site.unstamped(RelayView("launch-1", null))
+    }
+
     // ==================== The Activity table a push sends ====================
 
     // A push leaves the table out when its ActivityTable equals the one in the last frame the page was sent, so equal

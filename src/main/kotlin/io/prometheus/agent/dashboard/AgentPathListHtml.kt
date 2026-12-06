@@ -11,6 +11,7 @@ import io.prometheus.agent.dashboard.AgentDashboardHtml.stateTag
 import io.prometheus.agent.dashboard.AgentScrapesHtml.scrapesLine
 import io.prometheus.common.dashboard.DashboardPage.DASH
 import io.prometheus.common.dashboard.DashboardPage.MATCH_COUNT_ATTR
+import io.prometheus.common.dashboard.DashboardPage.MAX_PATH_ROWS
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.RowFilter.Companion.pathAsShown
 import io.prometheus.common.dashboard.TableColumn
@@ -21,14 +22,11 @@ import kotlinx.html.span
 import kotlinx.html.stream.createHTML
 
 /**
- * The agent dashboard's Paths view list: a row for each path matching the search, at most [MAX_PATH_ROWS], so an
- * agent with thousands of discovered paths doesn't draw them all on every push, and a "Showing N of M" line when more
- * match than are drawn.
+ * The agent dashboard's Paths view list: a row for each path matching the search, at most [MAX_PATH_ROWS], so an agent
+ * with thousands of discovered paths doesn't draw them all on every push, and a "Showing N of M" line when more match
+ * than are drawn.
  */
 internal object AgentPathListHtml {
-  /** The most path rows the Paths view draws; a longer list says so and is narrowed by the search. */
-  const val MAX_PATH_ROWS = 500
-
   /** The Paths view's list region as a push carries it. */
   fun pathListMarkup(
     snapshot: AgentSnapshot,
