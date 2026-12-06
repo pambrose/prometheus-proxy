@@ -593,7 +593,8 @@ class ProxyWebDashboardTest : StringSpec() {
     // A browser message used to run a full snapshot collect, which takes the path-map lock every scrape takes, so a
     // client looping messages coupled scrape latency to the dashboard. A message now re-renders the recent snapshot.
     // No agent connects and the refresh interval outlasts the spec, so nothing may collect while the spy counts. Each
-    // message carries its own seq, as a page's do, since one that repeats what the page shows renders nothing.
+    // message changes the layout, and carries its own seq, as a page's do, since one that changes only its seq, or
+    // repeats what the page shows, renders nothing.
     "messages over the WebSocket should re-render without collecting a snapshot each" {
       withDashboard(
         CACHE_HTTP_PORT,
@@ -613,7 +614,7 @@ class ProxyWebDashboardTest : StringSpec() {
           mockkObject(ProxySnapshot.Companion)
           try {
             (1..MESSAGE_COUNT).forEach { seq ->
-              send(Frame.Text("""{"layout":"AGENT","seq":$seq}"""))
+              send(Frame.Text("""{"layout":"${if (seq % 2 == 0) "AGENT" else "ACTIVITY"}","seq":$seq}"""))
               nextText() shouldContain """${DashboardPage.VIEW_ATTR}="$seq""""
             }
             verify(exactly = 0) { ProxySnapshot.collect(any(), any()) }
@@ -627,7 +628,8 @@ class ProxyWebDashboardTest : StringSpec() {
     // A send fails when the browser has gone, which is routine, but a render that throws is a bug in the page. Caught
     // with the sends, it froze the page with nothing logged above DEBUG. It is logged now, apart from the send, and the
     // session stays open, so the next push that renders reaches it. Two failures, so the second takes the path that has
-    // already logged. The refresh interval outlasts the spec, so only the messages render.
+    // already logged. The refresh interval outlasts the spec, so only the messages render, each changing the layout,
+    // since one that changes only its seq renders nothing.
     "a push that fails to render should leave the session open for the next one" {
       withDashboard(
         RENDER_FAILURE_HTTP_PORT,
@@ -646,12 +648,12 @@ class ProxyWebDashboardTest : StringSpec() {
 
           mockkObject(ProxyDashboardHtml)
           try {
-            every { ProxyDashboardHtml.pushFragment(any(), any(), any(), any(), any(), any(), any()) } throws
+            every { ProxyDashboardHtml.pushFragment(any(), any(), any(), any(), any(), any(), any(), any()) } throws
               IllegalStateException("a render bug")
             send(Frame.Text("""{"layout":"AGENT","seq":1}"""))
-            send(Frame.Text("""{"layout":"AGENT","seq":2}"""))
+            send(Frame.Text("""{"layout":"ACTIVITY","seq":2}"""))
             verify(timeout = 10_000, atLeast = 2) {
-              ProxyDashboardHtml.pushFragment(any(), any(), any(), any(), any(), any(), any())
+              ProxyDashboardHtml.pushFragment(any(), any(), any(), any(), any(), any(), any(), any())
             }
           } finally {
             unmockkObject(ProxyDashboardHtml)

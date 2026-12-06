@@ -171,6 +171,12 @@ internal object DashboardPage {
   // rendering bug rather than as absent data.
   const val DASH = "\u2013"
 
+  /**
+   * The most path rows a Paths view draws, the proxy's table or the agent's list, so a process with thousands of paths
+   * doesn't render, and send, them all on every push; a longer one says so, and the search narrows it.
+   */
+  const val MAX_PATH_ROWS = 500
+
   // The filter's URL parameters, which a search form submits and the page's script writes.
   const val QUERY_PARAM = "q"
   const val PROBLEMS_PARAM = "problems"

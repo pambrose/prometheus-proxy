@@ -305,6 +305,7 @@ object TestPorts {
   const val DASHBOARD_PUSH_OVERFLOW_PORT = 11415
   const val DASHBOARD_PUSH_RENDER_FAILURE_PORT = 11416
   const val DASHBOARD_PUSH_VIEW_BURST_PORT = 11417
+  const val DASHBOARD_PUSH_VIEW_COUNT_PORT = 11418
 
   // DashboardResponsesTest: a DashboardServer per case, serving a site the spec stands in for, with no proxy or agent.
   const val DASHBOARD_RESPONSES_FRAMING_PORT = 11430
@@ -324,6 +325,8 @@ object TestPorts {
 
   // Not 11434, Ollama's default port: on a machine running Ollama, the spec failed with a BindException.
   const val DASHBOARD_RESPONSES_FRAMING_SELF_PORT = 11445
+  const val DASHBOARD_RESPONSES_LOGIN_LOG_PORT = 11446
+  const val DASHBOARD_RESPONSES_KNOWN_ADDRESS_PORT = 11447
 
   // DashboardServerSecondPageTest: a DashboardServer per case, serving a site with a second kind of page that the spec
   // stands in for, with no proxy or agent.

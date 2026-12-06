@@ -174,6 +174,17 @@ class TrustedProxiesTest : StringSpec() {
       TrustedProxies.NONE.clientAddress(request) shouldBe PROXY
       verify(exactly = 0) { request.headers }
     }
+
+    // ==================== A client's key ====================
+
+    // A client given a /64 can take a fresh address from it for every guess, so a per-address limit counts the /64.
+    "an IPv6 client should be keyed by its /64, and anything else as it is" {
+      TrustedProxies.clientKey("2001:db8:1:2:3:4:5:6") shouldBe "2001:db8:1:2::/64"
+      TrustedProxies.clientKey("2001:DB8:1:2::") shouldBe "2001:db8:1:2::/64"
+      TrustedProxies.clientKey(CLIENT) shouldBe CLIENT
+      TrustedProxies.clientKey("::ffff:10.0.0.1") shouldBe "::ffff:10.0.0.1"
+      TrustedProxies.clientKey("not an address") shouldBe "not an address"
+    }
   }
 
   private companion object {

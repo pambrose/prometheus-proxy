@@ -175,14 +175,17 @@ curl -u admin:'<the password>' http://proxy-host:8094/dashboard/paths
 
 After 10 wrong logins from one address within a minute, or 100 from all of them together, the dashboard refuses every
 login from that address, or from any, with a 429, the right password included. It refuses them until the oldest of
-those wrong logins is a minute old, so a guesser can't try passwords in parallel. Behind a reverse proxy, every login
-comes from the proxy's address, so the first limit is everyone's, and during an attack the real users wait out the
-minute too. List the reverse proxy in `proxy.dashboard.trustedProxies` to fix that; see
+those wrong logins is a minute old, so a guesser can't try passwords in parallel. An IPv6 address counts as its /64,
+since a client given one can take a fresh address from it for every guess. The limit on all of them together doesn't
+refuse an address that logged in rightly within the last week, so a guesser with many addresses can't lock out the
+people who use the dashboard, though each address keeps its own limit. Behind a reverse proxy, every login comes from
+the proxy's address, so the first limit is everyone's, and during an attack the real users wait out the minute too.
+List the reverse proxy in `proxy.dashboard.trustedProxies` to fix that; see
 [Client Addresses](dashboard-exposure.md#client-addresses).
 
-The proxy logs the username and that a password is set, never the password. It logs a wrong login at WARN, with the
-[client's address](dashboard-exposure.md#client-addresses), at most once a minute for each address, and logs reaching
-the limit. It refuses to start with an empty username, a colon in it (where Basic Auth splits the username from the
+The proxy logs the username and that a password is set, never the password. It logs each sign-in on the login page,
+and each Log out, at INFO, with the [client's address](dashboard-exposure.md#client-addresses). It logs a wrong login
+at WARN, with the address, at most once a minute for each address, and logs reaching the limit. It refuses to start with an empty username, a colon in it (where Basic Auth splits the username from the
 password), or a control character in either, such as the trailing newline of a password read from a file.
 
 !!! warning "Put TLS in front of it"
@@ -331,7 +334,8 @@ Troubleshooting section that says why, and what to do:
 A search box above the table keeps only the rows whose path, agent, target URL or identity contains what you type, as
 the row shows it, ignoring case, so `team-a` shows one team's paths, and `/payments_metrics`, copied from Prometheus,
 finds that path. **Problems only** keeps the paths whose last scrape failed or whose agent has gone. Both apply as you
-type, and while either is on, the table says how many of the paths it is showing.
+type, and while either is on, the table says how many of the paths it is showing. The table draws at most 500 rows,
+and past that says how many it left out, so search to narrow a proxy with more paths.
 
 The search goes into the page's URL, as `/dashboard/paths?q=team-a&problems=1`, so a filtered view is a link you can
 bookmark or send. Pressing Enter in the box does the same as typing, and the form works as a plain link without the

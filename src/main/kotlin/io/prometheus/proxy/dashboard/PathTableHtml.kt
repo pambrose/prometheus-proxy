@@ -1,8 +1,10 @@
 package io.prometheus.proxy.dashboard
 
+import com.google.common.hash.Hashing
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardPage.COPY_ATTR
 import io.prometheus.common.dashboard.DashboardPage.DASH
+import io.prometheus.common.dashboard.DashboardPage.MAX_PATH_ROWS
 import io.prometheus.common.dashboard.DashboardPage.PROXY_PATH_ATTR
 import io.prometheus.common.dashboard.DashboardPage.historyStrip
 import io.prometheus.common.dashboard.DashboardPage.scrapeNowButton
@@ -27,6 +29,7 @@ import kotlinx.html.button
 import kotlinx.html.caption
 import kotlinx.html.div
 import kotlinx.html.span
+import kotlinx.html.stream.createHTML
 import kotlinx.html.style
 import kotlinx.html.table
 import kotlinx.html.tbody
@@ -79,7 +82,11 @@ internal object PathTableHtml {
     if (icons.isNotEmpty()) style { unsafe { raw(ProxyDashboardCss.linkIconCss(routeBase, icons)) } }
   }
 
-  /** The table region, `#path-table`, which every push for the Paths view replaces. */
+  /**
+   * The table region, `#path-table`, which a push for the Paths view replaces whenever it differs from the one the page
+   * last got (see [PathTableShown]): a row for each path matching the search, at most [MAX_PATH_ROWS], so a proxy with
+   * thousands of paths doesn't render them all for every page on every push, with a line saying so when more match.
+   */
   fun DIV.pathTable(
     snapshot: ProxySnapshot,
     filter: RowFilter,
@@ -88,8 +95,15 @@ internal object PathTableHtml {
     attributes["id"] = PATH_TABLE_ID
     if (oob) attributes["hx-swap-oob"] = "true"
     val rows = if (filter.isActive) snapshot.paths.filter(filter::matches) else snapshot.paths
-    if (filteredTableStart(TEXT, filter, rows.size, snapshot.paths.size)) pathRows(snapshot, rows)
+    val drawn = rows.take(MAX_PATH_ROWS)
+    if (filteredTableStart(TEXT, filter, rows.size, snapshot.paths.size, drawn.size)) pathRows(snapshot, drawn)
   }
+
+  /** The table region as a push carries it. */
+  fun pathTableMarkup(
+    snapshot: ProxySnapshot,
+    filter: RowFilter,
+  ): String = createHTML().div { pathTable(snapshot, filter, oob = true) }
 
   private val TEXT =
     TableText(
@@ -370,4 +384,25 @@ internal object PathTableHtml {
       "" -> DASH
       else -> source.lowercase()
     }
+}
+
+/**
+ * What a push for the Paths view keeps for the next to compare with (DashboardFrame.sent): a digest of the table region
+ * as it was rendered, and the count of the message the page's view came from. A frame carries the table only when
+ * either differs, so a page left on the view isn't sent the same table at every tick, and a page that has sent a
+ * message since is sent it again, as the Activity view's is (see io.prometheus.common.dashboard.ActivityTable's seq).
+ * A digest rather than the markup, which each open page would hold between pushes, a megabyte or so at 500 rows; two
+ * tables of one 64-bit digest, which none is likely to meet, would leave a page on the first until the next change.
+ */
+internal data class PathTableShown(
+  val seq: Long,
+  val digest: Long,
+) {
+  companion object {
+    /** What a push of [markup], the table region, for the page message [seq] keeps. */
+    fun of(
+      seq: Long,
+      markup: String,
+    ) = PathTableShown(seq, Hashing.murmur3_128().hashUnencodedChars(markup).asLong())
+  }
 }

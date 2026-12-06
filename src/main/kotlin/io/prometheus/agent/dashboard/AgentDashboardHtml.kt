@@ -78,7 +78,10 @@ internal data class AgentView(
   val selectedPath: String? = null,
   val seq: Long = 0L,
   val filter: RowFilter = RowFilter.NONE,
-)
+) {
+  /** The view without [seq], which the server compares (DashboardSite.unstamped). */
+  fun unstamped() = copy(seq = 0L)
+}
 
 /**
  * What a page of the agent's dashboard shows when the proxy serves it for the agent (the agent screens relay): the

@@ -123,6 +123,9 @@ class DashboardPushTest : StringSpec() {
       parameters: Parameters,
     ) = message
 
+    // A view's message count follows its #, as in a#2, the view a.
+    override fun unstamped(view: String): Any = view.substringBefore('#')
+
     override fun viewsChanged(views: List<String?>) = Unit
 
     override fun frame(
@@ -369,6 +372,33 @@ class DashboardPushTest : StringSpec() {
         }
         site.rendered.count { it.orEmpty().startsWith("c") } shouldBeLessThan MESSAGE_BURST / 5
         site.collectCount shouldBe 1
+      }
+    }
+
+    // Every message carries the page's count of messages, which the server stamps each frame with, so a message that
+    // stepped the count changed the view and pushed: a page sending a#1, a#2, ... in a loop had the process render its
+    // whole frame once an interval, unthrottled by "changes nothing". Such a message pushes nothing now, and the next
+    // frame, whatever brings it, carries its count.
+    "a message that changes only its count should render nothing, and the next frame should carry the count" {
+      withServer(TestPorts.DASHBOARD_PUSH_VIEW_COUNT_PORT) {
+        val page = page()
+        page.nextText() shouldBe "snapshot 1"
+        page.send(Frame.Text("a#1"))
+        page.nextText() shouldBe "snapshot 1 for a#1"
+
+        (2..MESSAGE_BURST).forEach { page.send(Frame.Text("a#$it")) }
+        page.send(Frame.Text("b#${MESSAGE_BURST + 1}"))
+        page.nextText() shouldBe "snapshot 1 for b#${MESSAGE_BURST + 1}"
+        site.rendered.count { it.orEmpty().startsWith("a#") } shouldBe 1
+
+        // A change the server may take before the message it follows: each brings a frame, until one for the count.
+        val counted = "b#${MESSAGE_BURST + 2}"
+        page.send(Frame.Text(counted))
+        withTimeout(PATIENCE) {
+          do {
+            change()
+          } while (!page.nextText().endsWith(" for $counted"))
+        }
       }
     }
 

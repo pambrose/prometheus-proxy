@@ -378,6 +378,27 @@ class PathTableHtmlTest : StringSpec() {
       html shouldContain """${DashboardPage.MATCH_COUNT_ATTR}="Showing 1 of 3 paths""""
     }
 
+    // A proxy with thousands of paths rendered, and sent, every row to every Paths page on every push, as the agent's
+    // list, which draws its first 500, didn't.
+    "the table should draw at most 500 rows, and say so, with or without a filter" {
+      val paths = (1..DashboardPage.MAX_PATH_ROWS + 100).map { path("path_%04d".format(it)) }
+      val rows = { html: String -> Regex("""<tr\b""").findAll(html.substringAfter("<tbody>")).count() }
+
+      pathPush(paths).apply {
+        rows(this) shouldBe DashboardPage.MAX_PATH_ROWS
+        this shouldContain "/path_0500"
+        this shouldNotContain "/path_0501"
+        this shouldContain """<div class="match-count">Showing 500 of 600 paths; search to narrow</div>"""
+        this shouldContain """${DashboardPage.MATCH_COUNT_ATTR}="Showing 500 of 600 paths""""
+      }
+      pathPush(paths.drop(50), RowFilter.of("path_", problemsOnly = false)).apply {
+        rows(this) shouldBe DashboardPage.MAX_PATH_ROWS
+        this shouldContain """<div class="match-count">Showing 500 of 550 paths; search to narrow</div>"""
+      }
+      pathPush(paths, RowFilter.of("path_01", problemsOnly = false)) shouldContain
+        """<div class="match-count">Showing 100 of 600 paths</div>"""
+    }
+
     "an unfiltered table should not say how many it shows" {
       pathPush() shouldNotContain """class="match-count""""
     }

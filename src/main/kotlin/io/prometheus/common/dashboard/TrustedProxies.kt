@@ -5,6 +5,7 @@ import com.google.common.net.InetAddresses
 import io.ktor.http.HttpHeaders
 import io.ktor.server.plugins.origin
 import io.ktor.server.request.ApplicationRequest
+import java.net.Inet6Address
 import java.net.InetAddress
 
 /**
@@ -85,6 +86,20 @@ internal class TrustedProxies private constructor(
 
     private const val MAX_PREFIX_DIGITS = 3
     private const val BYTE_MASK = 0xFF
+
+    // The prefix of an IPv6 address a single client is commonly given whole.
+    private const val IPV6_CLIENT_PREFIX = 64
+
+    /**
+     * What a per-address limit counts [address], a client's, by: an IPv6 address's /64, which a single client is
+     * commonly given whole and can take a fresh address from at will, so counted by the address one client had every
+     * guess it liked; anything else as it is, an IPv4 address or text that isn't an IP address.
+     */
+    fun clientKey(address: String): String {
+      val parsed = parsed(address) as? Inet6Address ?: return address
+      val network = InetAddress.getByAddress(masked(parsed.address, IPV6_CLIENT_PREFIX))
+      return "${InetAddresses.toAddrString(network)}/$IPV6_CLIENT_PREFIX"
+    }
 
     /**
      * The proxies [entries] lists, each an IP address or a CIDR range. Throws an [IllegalArgumentException] naming

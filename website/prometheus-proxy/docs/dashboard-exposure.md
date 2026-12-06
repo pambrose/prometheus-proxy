@@ -201,6 +201,15 @@ add_header Content-Security-Policy "frame-ancestors 'none'" always;
 add_header X-Frame-Options DENY always;
 ```
 
+<span id="script-policy"></span>Whatever `framingEnabled` says, every response carries a `Content-Security-Policy`
+that lets a script run only from the dashboard's own files, and the two short scripts its pages carry inline, by their
+hashes. So markup slipped into a page, such as an agent's text on a
+[relayed agent dashboard](screens-page.md#agent-screens), can't run a script. The policy also refuses plugins, a `<base>`
+element, and a form that posts to another site, and holds the `frame-ancestors` rule above while framing is refused.
+Every response also carries `X-Content-Type-Options: nosniff`, and `Referrer-Policy: same-origin`, so a link in the
+Paths view's Links column doesn't tell another site the page's address, with its agent, path, and search. A
+`Content-Security-Policy` a reverse proxy adds is a second policy, which the browser enforces beside the dashboard's.
+
 The dashboard logs a request it refuses for its `Origin` or `Host` at INFO, naming the setting that would allow it. It
 does so at most once a minute for each address the requests come from, and logs the rest at DEBUG. It cuts the header
 to 270 characters, the longest a real one can be, and escapes its control characters, since a client sends it before
@@ -227,7 +236,7 @@ place under the cap, so no one client can hold up the others' updates.
 
 A page's messages, which say what it shows, update it only when they change that, and at most once every 100
 milliseconds, the first at once. So a client sending them in a loop can't have the proxy render its pages as fast as
-it sends.
+it sends. A page is sent the Paths view's table only when it changed, at most 500 rows of it.
 
 ## Why It Is on a Separate Port { #why-it-is-on-its-own-port }
 

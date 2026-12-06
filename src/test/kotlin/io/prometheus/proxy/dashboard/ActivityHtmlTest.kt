@@ -240,19 +240,23 @@ class ActivityHtmlTest : StringSpec() {
     // The push loop leaves the table out when the page already shows it. The frame is then the status bar alone, still
     // its first tag, so the page's stale-frame filter reads its stamp as before; the other layouts' regions don't
     // depend on the flag.
-    "a push without the activity table should carry the status bar alone, and leave the other layouts' regions" {
+    "a push without its table should carry the status bar alone, and leave the agent layout's regions" {
       val snap = snapshot()
-      val bare =
-        ProxyDashboardHtml.pushFragment(snap, null, "/dashboard", DashboardLayout.ACTIVITY, 7, changed = false)
+      val tables =
+        [
+          DashboardLayout.ACTIVITY to ProxyDashboardHtml.ACTIVITY_ID,
+          DashboardLayout.PATH to ProxyDashboardHtml.PATH_TABLE_ID,
+        ]
+      tables.forEach { (layout, table) ->
+        val bare = ProxyDashboardHtml.pushFragment(snap, null, "/dashboard", layout, 7, changed = false)
 
-      bare shouldStartWith """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true" """
-      bare shouldContain """${DashboardPage.VIEW_ATTR}="7""""
-      bare shouldNotContain ProxyDashboardHtml.ACTIVITY_ID
-      bare shouldEndWith "</span>"
-      [DashboardLayout.AGENT, DashboardLayout.PATH].forEach { layout ->
-        ProxyDashboardHtml.pushFragment(snap, null, "/dashboard", layout, changed = false) shouldBe
-          ProxyDashboardHtml.pushFragment(snap, null, "/dashboard", layout)
+        bare shouldStartWith """<span class="bar-right" id="${DashboardPage.STATUS_ID}" hx-swap-oob="true" """
+        bare shouldContain """${DashboardPage.VIEW_ATTR}="7""""
+        bare shouldNotContain table
+        bare shouldEndWith "</span>"
       }
+      ProxyDashboardHtml.pushFragment(snap, null, "/dashboard", DashboardLayout.AGENT, changed = false) shouldBe
+        ProxyDashboardHtml.pushFragment(snap, null, "/dashboard", DashboardLayout.AGENT)
     }
 
     "the stylesheet should let a wrap cell wrap where the rest of the row doesn't" {

@@ -7,9 +7,11 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.prometheus.Agent
 import io.prometheus.agent.AgentActivityKind
 import io.prometheus.common.agentOptionsFromConfig
+import io.prometheus.common.dashboard.RowFilter
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -19,8 +21,9 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * [AgentDashboardService]'s site as the push loop reads it: a write to the agent's activity feed is one of its changes,
- * each of which wakes the loop and retires the cached snapshot, and the feed's count at the start is not. How a change
- * reaches the pages is `DashboardPushTest`'s, and the pages a real agent serves `AgentWebDashboardTest`'s.
+ * each of which wakes the loop and retires the cached snapshot, and the feed's count at the start is not; and a page's
+ * views compared without their message count. How a change reaches the pages is `DashboardPushTest`'s, and the pages a
+ * real agent serves `AgentWebDashboardTest`'s.
  */
 class AgentDashboardServiceTest : StringSpec() {
   init {
@@ -48,6 +51,18 @@ class AgentDashboardServiceTest : StringSpec() {
         runCatching { agent.grpcService.shutDown() }
         runCatchingCancellable { agent.agentHttpService.close() }
       }
+    }
+
+    // Every message carries the page's count of messages, so compared whole, a page sending a new count in a loop had
+    // the agent render its whole frame every interval, though the page showed the same thing. The site compares views
+    // as unstamped() gives them.
+    "a page's views should be compared without its message count" {
+      val shown = AgentView(seq = 3).unstamped()
+
+      AgentView(seq = 4).unstamped() shouldBe shown
+      AgentView(layout = AgentLayout.ACTIVITY, seq = 3).unstamped() shouldNotBe shown
+      AgentView(selectedPath = "app_metrics", seq = 3).unstamped() shouldNotBe shown
+      AgentView(filter = RowFilter.of("east", problemsOnly = false), seq = 3).unstamped() shouldNotBe shown
     }
   }
 }

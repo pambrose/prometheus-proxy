@@ -89,6 +89,8 @@ internal class AgentDashboardService(
         parameters: Parameters,
       ): AgentView = agentViewOf(message)
 
+      override fun unstamped(view: AgentView): Any = view.unstamped()
+
       // See AgentDashboardHtml.agentFrame.
       override fun frame(
         snapshot: AgentSnapshot,
