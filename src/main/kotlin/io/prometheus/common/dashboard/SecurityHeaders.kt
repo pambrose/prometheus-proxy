@@ -2,7 +2,7 @@ package io.prometheus.common.dashboard
 
 import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.response.header
-import java.security.MessageDigest
+import io.prometheus.common.Utils.sha256
 import java.util.Base64
 
 /**
@@ -45,28 +45,27 @@ internal object SecurityHeaders {
    */
   fun plugin(framing: Framing) =
     createApplicationPlugin("DashboardSecurityHeaders") {
-      val policy = policy(framing)
       val headers =
-        [X_FRAME_OPTIONS to framing.xFrameOptions, CONTENT_TYPE_OPTIONS to NOSNIFF, REFERRER_POLICY to SAME_ORIGIN]
-          .mapNotNull { (name, value) -> value?.let { name to it } }
+        listOfNotNull(
+          CONTENT_SECURITY_POLICY to policy(framing),
+          framing.xFrameOptions?.let { X_FRAME_OPTIONS to it },
+          CONTENT_TYPE_OPTIONS to NOSNIFF,
+          REFERRER_POLICY to SAME_ORIGIN,
+        )
       onCallRespond { call ->
-        val sent = call.response.headers
-        if (policy !in sent.values(CONTENT_SECURITY_POLICY))
-          call.response.header(CONTENT_SECURITY_POLICY, policy)
-        headers.forEach { (name, value) -> if (name !in sent) call.response.header(name, value) }
+        headers.forEach { (name, value) ->
+          if (value !in call.response.headers.values(name)) call.response.header(name, value)
+        }
       }
     }
 
   // A CSP source that lets the inline script [script] run, by its SHA-256.
-  private fun hashSource(script: String): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(script.toByteArray(Charsets.UTF_8))
-    return "'sha256-${Base64.getEncoder().encodeToString(digest)}'"
-  }
+  private fun hashSource(script: String) = "'sha256-${Base64.getEncoder().encodeToString(sha256(script))}'"
 
-  internal const val CONTENT_SECURITY_POLICY = "Content-Security-Policy"
-  internal const val X_FRAME_OPTIONS = "X-Frame-Options"
-  internal const val CONTENT_TYPE_OPTIONS = "X-Content-Type-Options"
-  internal const val REFERRER_POLICY = "Referrer-Policy"
+  const val CONTENT_SECURITY_POLICY = "Content-Security-Policy"
+  private const val X_FRAME_OPTIONS = "X-Frame-Options"
+  private const val CONTENT_TYPE_OPTIONS = "X-Content-Type-Options"
+  private const val REFERRER_POLICY = "Referrer-Policy"
   private const val NOSNIFF = "nosniff"
   private const val SAME_ORIGIN = "same-origin"
 }

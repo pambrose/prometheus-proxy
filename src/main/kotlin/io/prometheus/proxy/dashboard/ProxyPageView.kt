@@ -7,7 +7,10 @@ import io.prometheus.agent.dashboard.AgentView as AgentPageView
  * What a page of the proxy's dashboard shows: one of the proxy's own views ([ProxyView]), or a relayed agent's page
  * ([RelayView]), which the proxy's dashboard serves for the agent at `<base>/agent-dashboard/<launch>`.
  */
-internal sealed interface ProxyPageView
+internal sealed interface ProxyPageView {
+  /** The view without the count of messages its page has sent, which the server compares (DashboardSite.unstamped). */
+  fun unstamped(): ProxyPageView
+}
 
 /**
  * What a session's page shows: its layout and the agent selected in it, from the browser's latest message, and that
@@ -30,7 +33,9 @@ internal data class ProxyView(
   val selectedId: String?,
   val seq: Long,
   val filter: RowFilter,
-) : ProxyPageView
+) : ProxyPageView {
+  override fun unstamped() = copy(seq = 0L)
+}
 
 /**
  * A relayed agent's page on the proxy's dashboard: the agent's [launch], from the page's route, never its messages,
@@ -40,4 +45,7 @@ internal data class ProxyView(
 internal data class RelayView(
   val launch: String,
   val agent: AgentPageView?,
-) : ProxyPageView
+) : ProxyPageView {
+  // The agent's view carries the page's count.
+  override fun unstamped() = copy(agent = agent?.unstamped())
+}

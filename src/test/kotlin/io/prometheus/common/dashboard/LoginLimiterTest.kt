@@ -5,7 +5,6 @@ package io.prometheus.common.dashboard
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
-import io.kotest.matchers.shouldBe
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -95,14 +94,6 @@ class LoginLimiterTest : StringSpec() {
         isBlocked("2001:db8:1:3::1").shouldBeFalse()
         isBlocked(A).shouldBeFalse()
       }
-    }
-
-    "an IPv6 address should be counted by its /64, and anything else as it is" {
-      LoginLimiter.keyOf("2001:db8:1:2:3:4:5:6") shouldBe "2001:db8:1:2::/64"
-      LoginLimiter.keyOf("2001:DB8:1:2::") shouldBe "2001:db8:1:2::/64"
-      LoginLimiter.keyOf(A) shouldBe A
-      LoginLimiter.keyOf("::ffff:10.0.0.1") shouldBe "::ffff:10.0.0.1"
-      LoginLimiter.keyOf("not an address") shouldBe "not an address"
     }
 
     "it should remember at most so many addresses, the least recent going first" {

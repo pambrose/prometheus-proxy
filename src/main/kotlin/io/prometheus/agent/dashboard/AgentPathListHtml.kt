@@ -15,6 +15,7 @@ import io.prometheus.common.dashboard.DashboardPage.MAX_PATH_ROWS
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.RowFilter.Companion.pathAsShown
 import io.prometheus.common.dashboard.TableColumn
+import io.prometheus.common.dashboard.rowCapNotice
 import kotlinx.html.DIV
 import kotlinx.html.button
 import kotlinx.html.div
@@ -78,9 +79,7 @@ internal object AgentPathListHtml {
       div("empty") { +notice }
       return
     }
-    if (matching.size > shown.size) {
-      div("match-count") { +"Showing ${shown.size} of ${matching.size} paths; search to narrow" }
-    }
+    if (matching.size > shown.size) rowCapNotice(shown.size, matching.size, "paths")
     shown.forEach { pathRow(it, snapshot.pathHistorySize, selectedPath, routeBase) }
   }
 

@@ -1172,8 +1172,11 @@ internal class DashboardServer<V : Any, S : Any>(
     /** The most wrong logins one address may make in a minute; past it, its logins are refused for the minute. */
     internal const val MAX_BAD_LOGINS_PER_ADDRESS = 10
 
-    // The most from every address together, past which every login is refused for the minute.
-    private const val MAX_BAD_LOGINS_OVERALL = 100
+    /**
+     * The most wrong logins from every address together in a minute; past it, every login is refused for the minute,
+     * but from an address that logged in rightly within the week.
+     */
+    internal const val MAX_BAD_LOGINS_OVERALL = 100
 
     // How long a refused login is told to wait, the limit's window, in seconds.
     private const val RETRY_AFTER_SECS = "60"

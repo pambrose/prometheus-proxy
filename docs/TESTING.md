@@ -955,11 +955,10 @@ Three support helpers also live here (not test classes themselves):
   trimmed and cut, never inside a surrogate pair; a filter read from a URL's query; an activity line matched by its
   event, agent, identity, paths, or detail, its paths with their slashes and its agent by its label, and its problems
   kept; and identity labels
-- **ProxyDashboardServiceTest** (`dashboard/`) — how the proxy's site compares a page's views, from a proxy built but
-  never started: without their message count (`unstamped`), a relayed page's agent view's included, a change of
-  layout or launch still a change; the value a push compares to leave out a table the page already shows: the Paths
+- **ProxyDashboardServiceTest** (`dashboard/`) — how the proxy's site compares a page's views: without their message
+  count (`unstamped`), a relayed page's agent view's included, a change of layout or launch still a change; the value a push compares to leave out a table the page already shows: the Paths
   view's frame (`proxyFrame`) carrying its table for the first push, not for the same table and
-  message, and again for a new message or a changed table (`PathTableShown`); the Activity table (`ActivityTable`),
+  message, and again for a new message or a changed table (`PathTableShown`, a digest of the table); the Activity table (`ActivityTable`),
   equal for an unchanged feed and the same message, different on a change of the feed, the search, "Problems only", or
   the message, and none for another layout; and the settings, sent once a message (`SettingsShown`), whatever the feed,
   and never mistaken for that message's Activity table
@@ -1216,8 +1215,7 @@ Three support helpers also live here (not test classes themselves):
   refused and no other, let in again once its oldest wrong login is a minute old; every address refused at the overall
   limit, until its oldest is a minute old, but for one that logged in rightly within the week, which still meets its
   own limit, and is refused once its login is a week old; the addresses of one IPv6 /64 sharing a limit, and no other
-  /64's; an IPv6 address keyed by its /64 and anything else, an IPv4-mapped address or text that is no address, as it
-  is; and at most so many addresses remembered, the least recent going first
+  /64's; and at most so many addresses remembered, the least recent going first
 - **MetricBuildersTest** — the metric builders keep no exemplars and only classic histogram buckets; a `sampledGauge`
   value that throws is reported as NaN instead of failing the scrape, and a sampler that throws outside a value is left
   out of the scrape, with what it reported, while the registry's other metrics are still scraped; and `setToCurrentTime`
@@ -1306,8 +1304,9 @@ Three support helpers also live here (not test classes themselves):
   and the peer for a header that's empty or holds something other than an IP address before the client; an entry's
   port or brackets dropped and its address shown canonical; a range's prefix boundaries, IPv4 against IPv6, and a
   mapped address; startup's refusals, naming the setting and the entry (not an address or a range, a prefix too long,
-  bits set past it, a range that holds every address); and a request's peer and header lines read, and with none
-  listed, its header not read at all (MockK)
+  bits set past it, a range that holds every address); a request's peer and header lines read, and with none
+  listed, its header not read at all (MockK); and a client's key for a per-address limit (`clientKey`), an IPv6
+  address's /64 and anything else, an IPv4-mapped address or text that is no address, as it is
 - **UtilsTest** — Utility functions: parseHostPort, parseEndpointList, sanitizeUrl, appendQueryParams, toJsonElement,
   setLogLevel, exceptionDetails; an endpoint with no host, or with anything but `:port` after a bracketed IPv6
   address, refused; failureKey, which keys a failure by its gRPC status code, wrapped or not, and one

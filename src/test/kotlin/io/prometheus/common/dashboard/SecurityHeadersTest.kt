@@ -5,7 +5,6 @@ package io.prometheus.common.dashboard
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.prometheus.common.dashboard.LoginHtml.renderLogin
 import kotlinx.html.html
@@ -56,9 +55,7 @@ class SecurityHeadersTest : StringSpec() {
           // The policy's own file, which names what it refuses.
           .filter { it.name != "SecurityHeaders.kt" }
           .associate { it.path to it.readText() } +
-          DashboardAssets.FILES.associateWith { file ->
-            javaClass.classLoader.getResource("io/prometheus/dashboard/$file").shouldNotBeNull().readText()
-          }
+          DashboardAssets.FILES.associateWith(::scriptText)
 
       sources.keys.shouldNotBeEmpty()
       sources.filterValues { EVAL_FEATURES.containsMatchIn(it) }.keys.shouldBeEmpty()

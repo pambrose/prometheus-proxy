@@ -89,8 +89,7 @@ internal class AgentDashboardService(
         parameters: Parameters,
       ): AgentView = agentViewOf(message)
 
-      // The view but for the page's message count, which the next frame stamps.
-      override fun unstamped(view: AgentView): Any = view.copy(seq = 0L)
+      override fun unstamped(view: AgentView): Any = view.unstamped()
 
       // See AgentDashboardHtml.agentFrame.
       override fun frame(

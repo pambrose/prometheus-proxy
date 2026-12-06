@@ -26,27 +26,17 @@ import kotlin.time.Duration.Companion.seconds
  * real agent serves `AgentWebDashboardTest`'s.
  */
 class AgentDashboardServiceTest : StringSpec() {
-  // An agent with its dashboard, built and never started, for [block]; its services closed after it.
-  private suspend fun withAgent(block: suspend (Agent) -> Unit) {
-    val agent =
-      Agent(
-        agentOptionsFromConfig("agent.dashboard.enabled = true"),
-        inProcessServerName = "agent-dashboard-service-${System.nanoTime()}",
-        testMode = true,
-      )
-    try {
-      block(agent)
-    } finally {
-      runCatching { agent.grpcService.shutDown() }
-      runCatchingCancellable { agent.agentHttpService.close() }
-    }
-  }
-
   init {
     // Replaced with no changes at all, the agent's pages were pushed to on the tick alone, and its page GETs rendered a
     // snapshot up to an interval old, with no test failing.
     "a write to the activity feed should be one of the site's changes, and the feed's count at the start none" {
-      withAgent { agent ->
+      val agent =
+        Agent(
+          agentOptionsFromConfig("agent.dashboard.enabled = true"),
+          inProcessServerName = "agent-dashboard-service-${System.nanoTime()}",
+          testMode = true,
+        )
+      try {
         val changes = agent.dashboardService.shouldNotBeNull().site.changes
         coroutineScope {
           // Started at once, so it has read the feed's count at the start, and is waiting, before anything is recorded.
@@ -57,22 +47,22 @@ class AgentDashboardServiceTest : StringSpec() {
 
           withTimeout(5.seconds) { first.await() } shouldBe 1L
         }
+      } finally {
+        runCatching { agent.grpcService.shutDown() }
+        runCatchingCancellable { agent.agentHttpService.close() }
       }
     }
 
     // Every message carries the page's count of messages, so compared whole, a page sending a new count in a loop had
-    // the agent render its whole frame every interval, though the page showed the same thing.
+    // the agent render its whole frame every interval, though the page showed the same thing. The site compares views
+    // as unstamped() gives them.
     "a page's views should be compared without its message count" {
-      withAgent { agent ->
-        val site = agent.dashboardService.shouldNotBeNull().site
-        val shown = AgentView(seq = 3)
+      val shown = AgentView(seq = 3).unstamped()
 
-        site.unstamped(AgentView(seq = 4)) shouldBe site.unstamped(shown)
-        site.unstamped(AgentView(layout = AgentLayout.ACTIVITY, seq = 3)) shouldNotBe site.unstamped(shown)
-        site.unstamped(AgentView(selectedPath = "app_metrics", seq = 3)) shouldNotBe site.unstamped(shown)
-        site.unstamped(AgentView(filter = RowFilter.of("east", problemsOnly = false), seq = 3)) shouldNotBe
-          site.unstamped(shown)
-      }
+      AgentView(seq = 4).unstamped() shouldBe shown
+      AgentView(layout = AgentLayout.ACTIVITY, seq = 3).unstamped() shouldNotBe shown
+      AgentView(selectedPath = "app_metrics", seq = 3).unstamped() shouldNotBe shown
+      AgentView(filter = RowFilter.of("east", problemsOnly = false), seq = 3).unstamped() shouldNotBe shown
     }
   }
 }

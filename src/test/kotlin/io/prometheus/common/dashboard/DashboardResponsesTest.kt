@@ -221,7 +221,7 @@ class DashboardResponsesTest : StringSpec() {
     // Only the login page refused framing, so a page on another site could frame the rest, the dashboard's own
     // WebSocket and actions passing the Origin check, and steer a viewer's clicks to Scrape now or Log out. And only
     // the framing rule was sent: no policy refused a script a page was handed, nor nosniff or a referrer policy but on
-    // an icon (refusesFraming checks them all, as allowsFraming and framedBySelfOnly do below).
+    // an icon.
     "every response should refuse framing, and carry the script policy, the refusals and error pages included" {
       withServer(TestPorts.DASHBOARD_RESPONSES_FRAMING_PORT, allowedHosts = ["dash.internal"]) {
         val responses =
@@ -259,7 +259,7 @@ class DashboardResponsesTest : StringSpec() {
             "unknown" to 404,
             "broken" to 500,
           )
-        responses.filterValues { !it.refusesFraming() }.keys.shouldBeEmpty()
+        responses.filterValues { !it.protects(Framing.NONE) }.keys.shouldBeEmpty()
 
         // A brand mark keeps its own policy, which runs it sandboxed when opened directly, beside the dashboard's.
         responses.getValue("icon").headers.getAll(CSP).orEmpty() shouldContain "sandbox"
@@ -352,12 +352,12 @@ class DashboardResponsesTest : StringSpec() {
             "broken" to 500,
           )
         responses.filterValues { it.headers.getAll(HttpHeaders.CacheControl) != NO_STORE }.keys.shouldBeEmpty()
-        responses.filterValues { !it.refusesFraming() }.keys.shouldBeEmpty()
+        responses.filterValues { !it.protects(Framing.NONE) }.keys.shouldBeEmpty()
 
         assets.forEach { asset ->
           asset.status shouldBe HttpStatusCode.OK
           asset.headers.getAll(HttpHeaders.CacheControl) shouldBe [YEAR_CACHED]
-          asset.refusesFraming() shouldBe true
+          asset.protects(Framing.NONE) shouldBe true
         }
       }
     }
@@ -400,7 +400,7 @@ class DashboardResponsesTest : StringSpec() {
             "broken" to 500,
           )
         (responses + mapOf("asset" to asset, "script" to script, "icon" to icon))
-          .filterValues { !it.allowsFraming() }
+          .filterValues { !it.protects(Framing.ANY) }
           .keys
           .shouldBeEmpty()
         responses.filterValues { it.headers.getAll(HttpHeaders.CacheControl) != NO_STORE }.keys.shouldBeEmpty()
@@ -447,7 +447,7 @@ class DashboardResponsesTest : StringSpec() {
             "unknown" to 404,
             "broken" to 500,
           )
-        responses.filterValues { !it.framedBySelfOnly() }.keys.shouldBeEmpty()
+        responses.filterValues { !it.protects(Framing.SAME_ORIGIN) }.keys.shouldBeEmpty()
         responses.getValue("icon").headers.getAll(CSP).orEmpty() shouldContain "sandbox"
       }
     }
@@ -720,12 +720,13 @@ class DashboardResponsesTest : StringSpec() {
     private const val OUTSIDE = "/outside"
     private const val SOCKET_TIMEOUT_MILLIS = 10_000
     private const val CSP = "Content-Security-Policy"
+    private const val X_FRAME_OPTIONS = "X-Frame-Options"
+    private val NO_STORE = ["no-store"]
 
     // A client that logged in rightly, and the count of clients that guess, as many as fill the overall limit.
     private const val KNOWN_CLIENT = "10.0.0.7"
-    private const val GUESSING_CLIENTS = 10
-    private const val X_FRAME_OPTIONS = "X-Frame-Options"
-    private val NO_STORE = ["no-store"]
+    private const val GUESSING_CLIENTS =
+      DashboardServer.MAX_BAD_LOGINS_OVERALL / DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS
     private const val JS_TYPE = "application/javascript"
     private const val SVG_TYPE = "image/svg+xml"
 
@@ -755,12 +756,6 @@ class DashboardResponsesTest : StringSpec() {
         headers.getAll(X_FRAME_OPTIONS).orEmpty() == listOfNotNull(framing.xFrameOptions) &&
         headers.getAll("X-Content-Type-Options") == ["nosniff"] &&
         headers.getAll("Referrer-Policy") == ["same-origin"]
-
-    private fun HttpResponse.refusesFraming() = protects(Framing.NONE)
-
-    private fun HttpResponse.framedBySelfOnly() = protects(Framing.SAME_ORIGIN)
-
-    private fun HttpResponse.allowsFraming() = protects(Framing.ANY)
 
     // The session cookies a response sets, each whole, in the order it sets them.
     private fun HttpResponse.sessionCookies() =

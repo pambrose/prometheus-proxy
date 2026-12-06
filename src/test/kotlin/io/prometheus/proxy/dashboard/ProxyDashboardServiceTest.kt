@@ -8,13 +8,10 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
-import io.prometheus.Proxy
 import io.prometheus.agent.dashboard.AgentLayout
 import io.prometheus.agent.dashboard.AgentView
-import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.SettingsShown
-import io.prometheus.common.proxyOptionsFromConfig
 
 /**
  * The value a push compares to leave out a Paths or an Activity table, or the settings, the page already shows, and how
@@ -82,28 +79,25 @@ class ProxyDashboardServiceTest : StringSpec() {
 
     // Every message carries the page's count of messages, so compared whole, a page sending a new count in a loop had
     // the proxy render its whole frame every interval, though the page showed the same thing. A relayed page's agent
-    // view carries the count too.
+    // view carries the count too. The site compares views as unstamped() gives them.
     "a page's views should be compared without its message count, a relayed page's included" {
-      val proxy =
-        Proxy(proxyOptionsFromConfig(""), inProcessServerName = "proxy-dashboard-${System.nanoTime()}", testMode = true)
-      val site = ProxyDashboardService(proxy, LOOPBACK_HOST, 0, "dashboard").site
-
       fun proxyView(
         seq: Long,
         layout: DashboardLayout = DashboardLayout.PATH,
-      ) = site.unstamped(ProxyView(layout, null, seq, RowFilter.NONE))
+      ) = ProxyView(layout, null, seq, RowFilter.NONE).unstamped()
 
       fun relayView(
         seq: Long,
         layout: AgentLayout = AgentLayout.PATHS,
-      ) = site.unstamped(RelayView("launch-1", AgentView(layout = layout, seq = seq)))
+        launch: String = "launch-1",
+      ) = RelayView(launch, AgentView(layout = layout, seq = seq)).unstamped()
 
       proxyView(seq = 4) shouldBe proxyView(seq = 3)
       proxyView(seq = 3, DashboardLayout.ACTIVITY) shouldNotBe proxyView(seq = 3)
       relayView(seq = 4) shouldBe relayView(seq = 3)
       relayView(seq = 3, AgentLayout.ACTIVITY) shouldNotBe relayView(seq = 3)
-      site.unstamped(RelayView("launch-2", AgentView(seq = 3))) shouldNotBe relayView(seq = 3)
-      site.unstamped(RelayView("launch-1", null)) shouldBe site.unstamped(RelayView("launch-1", null))
+      relayView(seq = 3, launch = "launch-2") shouldNotBe relayView(seq = 3)
+      RelayView("launch-1", null).unstamped() shouldBe RelayView("launch-1", null)
     }
 
     // ==================== The Activity table a push sends ====================

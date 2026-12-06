@@ -2,9 +2,9 @@ package io.prometheus.common.dashboard
 
 /**
  * Which pages may show a dashboard in a frame, from `<role>.dashboard.framingEnabled` and whether the proxy's
- * `/screens` page needs to: the headers [DashboardServer] adds to every response, or none.
+ * `/screens` page needs to: what [SecurityHeaders] adds to every response for it, or nothing.
  *
- * @param frameAncestors the `Content-Security-Policy` it sends, or null for none
+ * @param frameAncestors the `frame-ancestors` directive the policy carries, or null for none
  * @param xFrameOptions the `X-Frame-Options` it sends, the same rule for a browser that predates `frame-ancestors`, or
  *   null for none
  */
@@ -12,7 +12,7 @@ internal enum class Framing(
   val frameAncestors: String?,
   val xFrameOptions: String?,
 ) {
-  /** Any page may frame the dashboard: `framingEnabled`, the default. No header. */
+  /** Any page may frame the dashboard: `framingEnabled`, the default. No directive or header. */
   ANY(null, null),
 
   /**

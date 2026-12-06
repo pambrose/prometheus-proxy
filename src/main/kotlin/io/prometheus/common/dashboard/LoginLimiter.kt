@@ -1,8 +1,5 @@
 package io.prometheus.common.dashboard
 
-import com.google.common.net.InetAddresses
-import java.net.Inet6Address
-import java.net.InetAddress
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -17,9 +14,9 @@ import kotlin.time.TimeSource
  * addresses can't lock out the users who logged in before, nor the scripts whose Basic login is right on every request.
  *
  * An address is the one [DashboardServer.clientAddress] gives, and an IPv6 address is counted by its /64, which one
- * client can hold whole ([keyOf]). Behind a reverse proxy that isn't listed in `trustedProxies`, every login comes from
- * the proxy's address, so the per-address limit is everyone's, and during an attack it refuses the real users' logins
- * too, for at most [window]: the price of refusing the guesser's.
+ * client can hold whole ([TrustedProxies.clientKey]). Behind a reverse proxy that isn't listed in `trustedProxies`,
+ * every login comes from the proxy's address, so the per-address limit is everyone's, and during an attack it refuses
+ * the real users' logins too, for at most [window]: the price of refusing the guesser's.
  *
  * Bounded however many addresses it sees: it remembers the wrong logins of at most [maxAddresses], and as many that
  * logged in rightly, the one it heard from least recently going first. Thread-safe: every access takes its monitor,
@@ -54,9 +51,10 @@ internal class LoginLimiter(
   /** Whether a login from [address] is refused now, before its password is looked at. */
   @Synchronized
   fun isBlocked(address: String): Boolean {
-    val key = keyOf(address)
+    val key = TrustedProxies.clientKey(address)
     val addressFull = byAddress[key]?.let { isFull(it, perAddress) } == true
-    return addressFull || (isFull(all, overall) && !isKnown(key))
+    val knownOfLate = known[key]?.let { it.elapsedNow() < knownFor } == true
+    return addressFull || (isFull(all, overall) && !knownOfLate)
   }
 
   /** Records a wrong login from [address]. True when it's the one that reaches a limit, so the refusing begins. */
@@ -64,23 +62,14 @@ internal class LoginLimiter(
   fun recordFailure(address: String): Boolean {
     val now = timeSource.markNow()
     val reachedOverall = add(all, now, overall)
-    val reachedAddress = add(byAddress.getOrPut(keyOf(address)) { ArrayDeque() }, now, perAddress)
+    val reachedAddress = add(byAddress.getOrPut(TrustedProxies.clientKey(address)) { ArrayDeque() }, now, perAddress)
     return reachedOverall || reachedAddress
   }
 
   /** Records a right login from [address], which the overall limit then lets through for [knownFor]. */
   @Synchronized
   fun recordSuccess(address: String) {
-    known[keyOf(address)] = timeSource.markNow()
-  }
-
-  // Whether the address of [key] logged in rightly within knownFor.
-  private fun isKnown(key: String): Boolean {
-    val since = known[key] ?: return false
-    if (since.elapsedNow() < knownFor)
-      return true
-    known.remove(key)
-    return false
+    known[TrustedProxies.clientKey(address)] = timeSource.markNow()
   }
 
   // Whether [marks], once those older than the window are dropped, has [limit] of them.
@@ -108,23 +97,9 @@ internal class LoginLimiter(
     return !wasFull && marks.size >= limit
   }
 
-  companion object {
-    private const val MAX_ADDRESSES = 1_000
-    private const val INITIAL_CAPACITY = 16
-    private const val LOAD_FACTOR = 0.75f
-
-    // The bytes of an IPv6 address that name its /64.
-    private const val IPV6_NETWORK_BYTES = 8
-
-    /**
-     * What [address] is counted by: an IPv6 address's /64, which a single client is commonly given whole and can take
-     * a fresh address from at will, so counted by the address one client had every guess it liked; anything else as it
-     * is, an IPv4 address or text that isn't an IP address.
-     */
-    internal fun keyOf(address: String): String {
-      val parsed = runCatching { InetAddresses.forString(address) }.getOrNull() as? Inet6Address ?: return address
-      val network = parsed.address.copyOf().apply { fill(0, IPV6_NETWORK_BYTES, size) }
-      return "${InetAddresses.toAddrString(InetAddress.getByAddress(network))}/64"
-    }
+  private companion object {
+    const val MAX_ADDRESSES = 1_000
+    const val INITIAL_CAPACITY = 16
+    const val LOAD_FACTOR = 0.75f
   }
 }
