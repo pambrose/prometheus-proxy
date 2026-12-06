@@ -53,8 +53,8 @@ class PathBytesTest : StringSpec() {
 
     // A path holds about a KB, a budget hundreds of MB.
     "shown should give a size as the dashboards do, in bytes below a KB, and else in KB or MB" {
-      PathBytes.shown(1_023) shouldBe "1023 bytes"
-      PathBytes.shown(MIB * 3 / 2) shouldBe "1.5 MB"
+      IdentityBytes.shown(1_023) shouldBe "1023 bytes"
+      IdentityBytes.shown(MIB * 3 / 2) shouldBe "1.5 MB"
     }
 
     // ==================== Counting ====================

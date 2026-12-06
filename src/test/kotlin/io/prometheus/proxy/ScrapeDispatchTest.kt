@@ -114,7 +114,6 @@ class ScrapeDispatchTest : StringSpec() {
             srContentAsText = body,
             srUrl = "http://target/metrics",
           ),
-          whole = true,
         ) { true }
       }
       ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))

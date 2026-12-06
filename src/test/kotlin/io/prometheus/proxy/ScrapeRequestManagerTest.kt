@@ -28,6 +28,8 @@ class ScrapeRequestManagerTest : StringSpec() {
     every { wrapper.scrapeId } returns scrapeId
     every { wrapper.agentContext } returns mockAgentContext
     every { wrapper.scrapeResults = any() } answers { nothing }
+    // A relaxed String? is "", which would read as every result refused by the in-flight result budgets.
+    every { wrapper.chargeResult(any(), any()) } returns null
     return wrapper
   }
 
@@ -42,7 +44,7 @@ class ScrapeRequestManagerTest : StringSpec() {
       debugEnabledVal = false,
     )
 
-  // A whole result of [bytes] characters answering [wrapper]'s scrape.
+  // A whole result of [bytes] gzipped bytes answering [wrapper]'s scrape.
   private fun resultOf(
     wrapper: ScrapeRequestWrapper,
     bytes: Int,
@@ -51,7 +53,7 @@ class ScrapeRequestManagerTest : StringSpec() {
     srScrapeId = wrapper.scrapeId,
     srValidResponse = true,
     srStatusCode = 200,
-    srContentAsText = "x".repeat(bytes),
+    srContentAsZipped = ByteArray(bytes),
   )
 
   init {
@@ -547,33 +549,34 @@ class ScrapeRequestManagerTest : StringSpec() {
     // ==================== Identity share (December 4 audit, #11) ====================
 
     "admit should refuse a request past its identity's share, giving back the in-flight slot it claimed" {
-      val manager = ScrapeRequestManager()
-      manager.admit(wrapperOf("team_a"), maxInFlight = 3, maxPerIdentity = 2) shouldBe Admission.ADMITTED
-      manager.admit(wrapperOf("team_a"), maxInFlight = 3, maxPerIdentity = 2) shouldBe Admission.ADMITTED
+      val manager = ScrapeRequestManager(maxInFlightPerIdentity = 2)
+      manager.admit(wrapperOf("team_a"), maxInFlight = 3) shouldBe Admission.ADMITTED
+      manager.admit(wrapperOf("team_a"), maxInFlight = 3) shouldBe Admission.ADMITTED
 
-      manager.admit(wrapperOf("team_a"), maxInFlight = 3, maxPerIdentity = 2) shouldBe Admission.IDENTITY_LIMIT
+      manager.admit(wrapperOf("team_a"), maxInFlight = 3) shouldBe Admission.IDENTITY_LIMIT
 
       manager.inFlightFor("team_a") shouldBe 2
       manager.scrapeMapSize shouldBe 2
       // The refused request's slot went back, so another identity takes the last one.
-      manager.admit(wrapperOf("team_b"), maxInFlight = 3, maxPerIdentity = 2) shouldBe Admission.ADMITTED
-      manager.admit(wrapperOf("team_b"), maxInFlight = 3, maxPerIdentity = 2) shouldBe Admission.IN_FLIGHT_LIMIT
+      manager.admit(wrapperOf("team_b"), maxInFlight = 3) shouldBe Admission.ADMITTED
+      manager.admit(wrapperOf("team_b"), maxInFlight = 3) shouldBe Admission.IN_FLIGHT_LIMIT
       manager.inFlightFor("team_b") shouldBe 1
     }
 
     "a request that ends, or is replaced, should give back its identity's slot" {
-      val manager = ScrapeRequestManager()
+      val manager = ScrapeRequestManager(maxInFlightPerIdentity = 1)
       val first = wrapperOf("team_a")
-      manager.admit(first, maxInFlight = 10, maxPerIdentity = 1) shouldBe Admission.ADMITTED
+      manager.admit(first, maxInFlight = 10) shouldBe Admission.ADMITTED
 
       manager.removeFromScrapeRequestMap(first.scrapeId).shouldNotBeNull()
       manager.inFlightFor("team_a") shouldBe 0
-      manager.admit(wrapperOf("team_a"), maxInFlight = 10, maxPerIdentity = 1) shouldBe Admission.ADMITTED
+      manager.admit(wrapperOf("team_a"), maxInFlight = 10) shouldBe Admission.ADMITTED
 
       // Mocks of one scrapeId, with no identity: the second replaces the first, and holds the one slot.
-      manager.admit(createMockWrapper(7L), maxInFlight = 10, maxPerIdentity = 2) shouldBe Admission.ADMITTED
-      manager.admit(createMockWrapper(7L), maxInFlight = 10, maxPerIdentity = 2) shouldBe Admission.ADMITTED
-      manager.inFlightFor("") shouldBe 1
+      val replacing = ScrapeRequestManager(maxInFlightPerIdentity = 2)
+      replacing.admit(createMockWrapper(7L), maxInFlight = 10) shouldBe Admission.ADMITTED
+      replacing.admit(createMockWrapper(7L), maxInFlight = 10) shouldBe Admission.ADMITTED
+      replacing.inFlightFor("") shouldBe 1
     }
 
     "perIdentityLimit should take the setting, else half the in-flight limit with two identities or more" {
@@ -586,13 +589,13 @@ class ScrapeRequestManagerTest : StringSpec() {
 
     // ==================== In-flight results (December 4 audit, #11) ====================
 
-    "chargeResult should fail the scrape once its chunks would take its identity past its budget" {
-      val manager = ScrapeRequestManager(ResultBytes(maxTotal = 1000, maxPerIdentity = 100))
+    "chargeChunk should fail the scrape once its chunks would take its identity past its budget" {
+      val manager = ScrapeRequestManager(resultBytes = ResultBytes(maxTotal = 1000, maxPerIdentity = 100))
       val wrapper = wrapperOf("team_a")
-      manager.admit(wrapper, maxInFlight = 10, maxPerIdentity = 10) shouldBe Admission.ADMITTED
+      manager.admit(wrapper, maxInFlight = 10) shouldBe Admission.ADMITTED
 
-      manager.chargeResult(wrapper.scrapeId, 60) { true } shouldBe true
-      manager.chargeResult(wrapper.scrapeId, 60) { true } shouldBe false
+      manager.chargeChunk(wrapper, 60) shouldBe true
+      manager.chargeChunk(wrapper, 60) shouldBe false
 
       wrapper.proxyFailure shouldBe ProxyFailure.RESULT_BYTES_LIMIT
       val results = wrapper.scrapeResults.shouldNotBeNull()
@@ -605,27 +608,27 @@ class ScrapeRequestManagerTest : StringSpec() {
       manager.resultBytes.held shouldBe 0
     }
 
-    "chargeResult should charge nothing for a scrape that isn't tracked, or isn't the caller's" {
-      val manager = ScrapeRequestManager(ResultBytes(maxTotal = 10, maxPerIdentity = 10))
+    "chargeChunk should charge nothing for a scrape that has ended" {
+      val manager = ScrapeRequestManager(resultBytes = ResultBytes(maxTotal = 10, maxPerIdentity = 10))
       val wrapper = wrapperOf("team_a")
-      manager.admit(wrapper, maxInFlight = 10, maxPerIdentity = 10)
+      manager.admit(wrapper, maxInFlight = 10)
+      manager.removeFromScrapeRequestMap(wrapper.scrapeId)
 
-      manager.chargeResult(scrapeId = -1L, bytes = 100) { true } shouldBe true
-      manager.chargeResult(wrapper.scrapeId, 100) { false } shouldBe true
+      manager.chargeChunk(wrapper, 100) shouldBe true
 
       manager.resultBytes.held shouldBe 0
       wrapper.scrapeResults.shouldBeNull()
     }
 
     "assignScrapeResults should charge a whole result, and fail its scrape when it doesn't fit" {
-      val manager = ScrapeRequestManager(ResultBytes(maxTotal = 100, maxPerIdentity = 100))
+      val manager = ScrapeRequestManager(resultBytes = ResultBytes(maxTotal = 100, maxPerIdentity = 100))
       val big = wrapperOf("team_a")
       val small = wrapperOf("team_a")
-      manager.admit(big, maxInFlight = 10, maxPerIdentity = 10)
-      manager.admit(small, maxInFlight = 10, maxPerIdentity = 10)
+      manager.admit(big, maxInFlight = 10)
+      manager.admit(small, maxInFlight = 10)
 
-      manager.assignScrapeResults(resultOf(big, 101), whole = true) { true } shouldBe true
-      manager.assignScrapeResults(resultOf(small, 40), whole = true) { true } shouldBe true
+      manager.assignScrapeResults(resultOf(big, 101)) { true } shouldBe true
+      manager.assignScrapeResults(resultOf(small, 40)) { true } shouldBe true
 
       big.proxyFailure shouldBe ProxyFailure.RESULT_BYTES_LIMIT
       small.proxyFailure.shouldBeNull()
@@ -633,26 +636,33 @@ class ScrapeRequestManagerTest : StringSpec() {
       manager.resultBytes.held shouldBe 40
     }
 
-    // A chunked result's chunks were charged as they came, so its summary's result charges nothing more.
-    "assignScrapeResults should charge nothing for a chunked result's assembled body" {
-      val manager = ScrapeRequestManager(ResultBytes(maxTotal = 10, maxPerIdentity = 10))
-      val wrapper = wrapperOf("team_a")
-      manager.admit(wrapper, maxInFlight = 10, maxPerIdentity = 10)
+    // A chunked result's chunks were charged as they came, so its summary's result, their assembled body, charges
+    // nothing more; a result charges only what its chunks didn't cover.
+    "assignScrapeResults should charge only what a result's chunks didn't cover" {
+      val manager = ScrapeRequestManager(resultBytes = ResultBytes(maxTotal = 100, maxPerIdentity = 100))
+      val chunked = wrapperOf("team_a")
+      val more = wrapperOf("team_a")
+      manager.admit(chunked, maxInFlight = 10)
+      manager.admit(more, maxInFlight = 10)
+      manager.chargeChunk(chunked, 60) shouldBe true
+      manager.chargeChunk(more, 10) shouldBe true
 
-      manager.assignScrapeResults(resultOf(wrapper, 100)) { true } shouldBe true
+      manager.assignScrapeResults(resultOf(chunked, 60)) { true } shouldBe true
+      manager.assignScrapeResults(resultOf(more, 30)) { true } shouldBe true
 
-      wrapper.proxyFailure.shouldBeNull()
-      manager.resultBytes.held shouldBe 0
+      chunked.proxyFailure.shouldBeNull()
+      more.proxyFailure.shouldBeNull()
+      manager.resultBytes.held shouldBe 90
     }
 
     "a refused result should be warned of once a minute for each identity" {
-      val manager = ScrapeRequestManager(ResultBytes(maxTotal = 10, maxPerIdentity = 10))
+      val manager = ScrapeRequestManager(resultBytes = ResultBytes(maxTotal = 10, maxPerIdentity = 10))
       val wrappers = [wrapperOf("team_a"), wrapperOf("team_a"), wrapperOf("team_b")]
-      wrappers.forEach { manager.admit(it, maxInFlight = 10, maxPerIdentity = 10) }
+      wrappers.forEach { manager.admit(it, maxInFlight = 10) }
 
       val warnings =
-        captureLogs<ScrapeRequestManager>(Level.WARN) {
-          wrappers.forEach { manager.chargeResult(it.scrapeId, 11) { true } shouldBe false }
+        captureLogs<ResultBytes>(Level.WARN) {
+          wrappers.forEach { manager.chargeChunk(it, 11) shouldBe false }
         }
 
       warnings shouldHaveSize 2

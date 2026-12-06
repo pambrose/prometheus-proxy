@@ -324,10 +324,12 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   `store` and the registration of an agent serving paths (`noteAgentChanged`) move.
 - **In-flight fairness**: `ScrapeRequestManager.admit` claims a scrape's global in-flight slot, then its identity's
   (`AgentContext.identityName`, taken once by `ScrapeRequestWrapper.identity`), giving the first back when the second
-  refuses; `Proxy.maxInFlightPerIdentity` is `perIdentityLimit`. Each result is charged to `ResultBytes` through its
-  wrapper, a chunk in `readChunk` before it's kept and a whole result in `assignScrapeResults(whole = true)`, never a
-  chunked result's assembled body again; a refusal fails the scrape as `ProxyFailure.RESULT_BYTES_LIMIT`, and the
-  wrapper gives back what it held, once, as `removeFromScrapeRequestMap` untracks it. `maxAgentsPerPath` refuses a
+  refuses; the manager's `maxInFlightPerIdentity` is `perIdentityLimit`. Each result is charged to `ResultBytes`
+  through its wrapper, a chunk in `readChunk` before it's kept (`chargeChunk`) and every result in
+  `assignScrapeResults` for what its chunks didn't cover (`chargeResult`), so a chunked result's assembled body costs
+  nothing more; a refusal fails the scrape as `ProxyFailure.RESULT_BYTES_LIMIT`, and the wrapper gives back what it
+  held, once, as `removeFromScrapeRequestMap` untracks it. `ResultBytes` and `PathBytes` share their two-level budget,
+  its refusals, and the per-identity share at 0 (`IdentityBytes`). `maxAgentsPerPath` refuses a
   consolidated joiner as `PATH_FULL`, which the agent's `RETRYABLE_CAUSES` retries.
 - **Shared metrics**: `AgentMetrics` / `ProxyMetrics` build their collectors once per JVM in their companion objects and share them through `SharedCollectors`, since the default registry rejects a second collector with the same name and label names, which kept a second agent in a JVM from connecting. Add a new metric to its companion's `SHARED` list (the agent's `COLLECTORS`, whose names `agent.metrics.proxyPath` serves and a registry source of the default registry leaves out); an agent metric takes `launch_id` as its first label and goes in `PER_LAUNCH`, which `COLLECTORS` includes, so a stopped agent's series are removed (and, given the label values, start at zero).
 - **TLS material**: each certificate, key, or trust collection is a file (`tls.*FilePath`) or PEM text or its base64

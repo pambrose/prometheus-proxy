@@ -312,27 +312,38 @@ class ScrapeRequestWrapperTest : StringSpec() {
 
     // ==================== In-flight result charge (December 4 audit, #11) ====================
 
-    "chargeResult should add to the budget until the result is given back, once, after which it charges nothing" {
+    "chargeChunk should add to the budget until the result is given back, once, after which it charges nothing" {
       val budget = ResultBytes(maxTotal = 100, maxPerIdentity = 100)
       val wrapper = createWrapper()
 
-      wrapper.chargeResult(30, budget).shouldBeNull()
-      wrapper.chargeResult(30, budget).shouldBeNull()
+      wrapper.chargeChunk(30, budget).shouldBeNull()
+      wrapper.chargeChunk(30, budget).shouldBeNull()
       budget.held shouldBe 60
 
       wrapper.releaseResult(budget)
       wrapper.releaseResult(budget)
       budget.held shouldBe 0
 
-      wrapper.chargeResult(30, budget).shouldBeNull()
+      wrapper.chargeChunk(30, budget).shouldBeNull()
       budget.held shouldBe 0
     }
 
-    "chargeResult should return the refusal, charging nothing, for bytes past the budget" {
+    "chargeResult should charge a whole result only for what its chunks didn't cover" {
+      val budget = ResultBytes(maxTotal = 100, maxPerIdentity = 100)
+      val wrapper = createWrapper()
+      wrapper.chargeChunk(30, budget).shouldBeNull()
+
+      wrapper.chargeResult(30, budget).shouldBeNull()
+      budget.held shouldBe 30
+      wrapper.chargeResult(50, budget).shouldBeNull()
+      budget.held shouldBe 50
+    }
+
+    "chargeChunk should return the refusal, charging nothing, for bytes past the budget" {
       val budget = ResultBytes(maxTotal = 50, maxPerIdentity = 50)
       val wrapper = createWrapper()
 
-      wrapper.chargeResult(51, budget).shouldNotBeNull() shouldContain "maxInFlightResultMBytes"
+      wrapper.chargeChunk(51, budget).shouldNotBeNull() shouldContain "maxInFlightResultMBytes"
 
       wrapper.releaseResult(budget)
       budget.held shouldBe 0

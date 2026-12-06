@@ -63,7 +63,7 @@ internal class ScrapeRequestWrapper(
   val scrapeId: Long
     get() = scrapeRequest.scrapeId
 
-  // The auth identity the scrape's agent connected as, which its slot and its result count against; empty for agents
+  // The auth identity the scrape's agent registered as, which its slot and its result count against; empty for agents
   // with no auth identity. Taken once, as the scrape starts, so what it charged goes back to the same identity.
   val identity: String = agentContext.identityName
 
@@ -74,15 +74,35 @@ internal class ScrapeRequestWrapper(
   private var resultReleased = false
 
   /**
-   * Charges [bytes] more of this scrape's result to [budget], and returns null; or, charging nothing, why they'd take
-   * it past a budget. A scrape already ended charges nothing, as its result is held by nobody.
+   * Charges [bytes], a chunk of this scrape's result, to [budget], and returns null; or, charging nothing, why they'd
+   * take it past a budget. A scrape already ended charges nothing, as its result is held by nobody.
+   */
+  fun chargeChunk(
+    bytes: Long,
+    budget: ResultBytes,
+  ): String? = synchronized(resultLock) { charge(bytes, budget) }
+
+  /**
+   * Charges [budget] for this scrape's whole result, which holds [bytes], less what its chunks were charged, so a
+   * chunked result's assembled body costs nothing more; returns null, or, charging nothing, why it doesn't fit.
    */
   fun chargeResult(
     bytes: Long,
     budget: ResultBytes,
+  ): String? = synchronized(resultLock) { charge(bytes - resultBytes, budget) }
+
+  // Charges [bytes] more, when positive and the scrape hasn't ended. Callers MUST hold resultLock.
+  private fun charge(
+    bytes: Long,
+    budget: ResultBytes,
   ): String? =
-    synchronized(resultLock) {
-      if (resultReleased) null else budget.tryAdd(identity, bytes).also { if (it == null) resultBytes += bytes }
+    if (resultReleased || bytes <= 0) {
+      null
+    } else {
+      budget
+        .tryAdd(identity, bytes) {
+          "The result of scrapeId: $scrapeId, of path /${ProxyPathManager.shownPath(scrapeRequest.path)}, isn't kept"
+        }.also { if (it == null) resultBytes += bytes }
     }
 
   /** Gives back to [budget] what this scrape's result held, once, as the scrape ends. */

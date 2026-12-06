@@ -159,8 +159,8 @@ internal class ProxyPathManager(
 
   init {
     logger.info {
-      "Path budgets: ${PathBytes.shown(pathBytes.maxTotal)} for every path (proxy.internal.maxPathMBytes), " +
-        "${PathBytes.shown(pathBytes.maxPerIdentity)} for one identity's (maxPathMBytesPerIdentity)"
+      "Path budgets: ${IdentityBytes.shown(pathBytes.maxTotal)} for every path (proxy.internal.maxPathMBytes), " +
+        "${IdentityBytes.shown(pathBytes.maxPerIdentity)} for one identity's (maxPathMBytesPerIdentity)"
     }
   }
 
@@ -421,7 +421,7 @@ internal class ProxyPathManager(
     agentInfo: AgentContextInfo?,
   ): PathRejection? {
     val max = proxy.maxAgentsPerPath
-    val count = agentInfo?.takeIf { it.isConsolidated }?.agentContexts?.count { it.isValid() } ?: 0
+    val count = agentInfo?.takeIf { max > 0 && it.isConsolidated }?.agentContexts?.count { it.isValid() } ?: 0
     if (max !in 1..count)
       return null
     val reason =

@@ -640,7 +640,7 @@ internal class ProxyServiceImpl(
         sender.markActive(response.agentId)
         try {
           val results = boundedResponse(response).toScrapeResults()
-          if (!proxy.scrapeRequestManager.assignScrapeResults(results, whole = true, isOwner = isOwner))
+          if (!proxy.scrapeRequestManager.assignScrapeResults(results, isOwner))
             proxy.metrics { lateScrapeResultCount.inc() }
         } catch (e: CancellationException) {
           throw e
@@ -818,35 +818,25 @@ internal class ProxyServiceImpl(
       return transfers.size < maxTransfers
     }
 
-    // Whether [scrapeId]'s scrape is still tracked. When it isn't, its handler has returned and nobody awaits the
-    // result, so [context], its transfer, is dropped, unless the handler got to it first (November #13).
-    private fun isStillTracked(
-      scrapeId: Long,
-      context: ChunkedContext,
-    ): Boolean =
-      proxy.scrapeRequestManager.containsScrapeRequest(scrapeId).also { tracked ->
-        if (!tracked) {
-          transfers -= scrapeId
-          if (contextManager.removeChunkedContext(scrapeId, context)) {
-            logger.debug { "Dropped the chunked transfer for scrapeId: $scrapeId, whose scrape has ended" }
-            countAbandonedTransfer()
-          }
-        }
-      }
-
-    // Whether [bytes], a chunk of [scrapeId]'s result, fit the in-flight result budgets, charged before the chunk is
-    // kept. A chunk past them has failed the scrape, so [context], its transfer, goes (December 4 audit, #11).
-    private fun isCharged(
+    // Whether [scrapeId]'s scrape is still tracked and [bytes], a chunk of its result, fit the in-flight result
+    // budgets, charged before the chunk is kept. When the scrape isn't tracked, its handler has returned and nobody
+    // awaits the result (November #13); when the chunk doesn't fit, the scrape has failed (December 4 audit, #11).
+    // Either way [context], its transfer, is dropped, unless the handler got to it first.
+    private fun isKept(
       scrapeId: Long,
       context: ChunkedContext,
       bytes: Int,
-    ): Boolean =
-      proxy.scrapeRequestManager.chargeResult(scrapeId, bytes.toLong(), isOwner).also { charged ->
-        if (!charged) {
-          transfers -= scrapeId
-          contextManager.removeChunkedContext(scrapeId, context)
-        }
+    ): Boolean {
+      val wrapper = proxy.scrapeRequestManager.getScrapeRequest(scrapeId)
+      if (wrapper != null && proxy.scrapeRequestManager.chargeChunk(wrapper, bytes.toLong()))
+        return true
+      transfers -= scrapeId
+      if (contextManager.removeChunkedContext(scrapeId, context) && wrapper == null) {
+        logger.debug { "Dropped the chunked transfer for scrapeId: $scrapeId, whose scrape has ended" }
+        countAbandonedTransfer()
       }
+      return false
+    }
 
     // with(...) rather than apply { }: this block consumes the chunk, it doesn't configure it (finding 36).
     private fun readChunk(chunk: ChunkData) {
@@ -865,7 +855,7 @@ internal class ProxyServiceImpl(
         }
         if (!owns(context, chunkScrapeId))
           return
-        if (!isStillTracked(chunkScrapeId, context) || !isCharged(chunkScrapeId, context, chunkBytes.size())) {
+        if (!isKept(chunkScrapeId, context, chunkBytes.size())) {
           // The rest of this transfer's chunks will find no transfer; that needn't be logged too.
           lastMissingChunkScrapeId = chunkScrapeId
           return
@@ -914,7 +904,7 @@ internal class ProxyServiceImpl(
         try {
           val scrapeResults = context.applySummary(summaryChunkCount, summaryByteCount, summaryChecksum)
           // The scrape can end between the check above and here; its transfer, already removed, was then abandoned.
-          if (!proxy.scrapeRequestManager.assignScrapeResults(scrapeResults, isOwner = isOwner))
+          if (!proxy.scrapeRequestManager.assignScrapeResults(scrapeResults, isOwner))
             countAbandonedTransfer()
         } catch (e: ChunkValidationException) {
           logger.error(e) { "Summary validation failed for scrapeId: $summaryScrapeId" }

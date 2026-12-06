@@ -513,8 +513,8 @@ class ProxyOptions internal constructor(
         require(value >= 0) { "internal.$name must be >= 0 (0 = unlimited): $value" }
         logger.info { "internal.$name: ${if (value == 0) "unlimited" else value}" }
       }
-      // The path and in-flight result budgets: 0 derives each from the heap, which the path manager logs as it builds
-      // them, and the in-flight share of one identity from maxInFlightScrapeRequests.
+      // The path and in-flight result budgets: 0 derives each from the heap, and the in-flight share of one identity
+      // from maxInFlightScrapeRequests, which the path and scrape request managers log as they build them.
       [
         "maxPathMBytes" to maxPathMBytes,
         "maxPathMBytesPerIdentity" to maxPathMBytesPerIdentity,

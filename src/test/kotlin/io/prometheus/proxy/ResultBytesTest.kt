@@ -15,8 +15,8 @@ class ResultBytesTest : StringSpec() {
     "tryAdd should hold bytes that fit both budgets, for their identity and in all" {
       val budget = ResultBytes(maxTotal = 100, maxPerIdentity = 60)
 
-      budget.tryAdd("team_a", 40).shouldBeNull()
-      budget.tryAdd("team_b", 50).shouldBeNull()
+      budget.tryAdd("team_a", 40) { REFUSED }.shouldBeNull()
+      budget.tryAdd("team_b", 50) { REFUSED }.shouldBeNull()
 
       budget.heldBy("team_a") shouldBe 40
       budget.heldBy("team_b") shouldBe 50
@@ -25,24 +25,24 @@ class ResultBytesTest : StringSpec() {
 
     "tryAdd should refuse bytes past an identity's budget, naming it, and add nothing" {
       val budget = ResultBytes(maxTotal = 100, maxPerIdentity = 60)
-      budget.tryAdd("team_a", 50).shouldBeNull()
+      budget.tryAdd("team_a", 50) { REFUSED }.shouldBeNull()
 
-      val refusal = budget.tryAdd("team_a", 20)
+      val refusal = budget.tryAdd("team_a", 20) { REFUSED }
 
       refusal.shouldNotBeNull() shouldContain "identity 'team_a' hold 50 bytes"
       refusal shouldContain "maxInFlightResultMBytesPerIdentity"
       budget.heldBy("team_a") shouldBe 50
       budget.held shouldBe 50
       // Another identity has a budget of its own.
-      budget.tryAdd("team_b", 20).shouldBeNull()
+      budget.tryAdd("team_b", 20) { REFUSED }.shouldBeNull()
     }
 
     "tryAdd should refuse bytes past the whole budget once the identities fill it together" {
       val budget = ResultBytes(maxTotal = 100, maxPerIdentity = 60)
-      budget.tryAdd("team_a", 60).shouldBeNull()
-      budget.tryAdd("team_b", 30).shouldBeNull()
+      budget.tryAdd("team_a", 60) { REFUSED }.shouldBeNull()
+      budget.tryAdd("team_b", 30) { REFUSED }.shouldBeNull()
 
-      val refusal = budget.tryAdd("team_c", 20)
+      val refusal = budget.tryAdd("team_c", 20) { REFUSED }
 
       refusal.shouldNotBeNull() shouldContain "the in-flight results hold 90 bytes"
       refusal shouldContain "proxy.internal.maxInFlightResultMBytes allows"
@@ -54,14 +54,14 @@ class ResultBytesTest : StringSpec() {
     "with an identity budget no smaller than the whole, only the whole should be checked" {
       val budget = ResultBytes(maxTotal = 100, maxPerIdentity = 100)
 
-      budget.tryAdd("", 100).shouldBeNull()
+      budget.tryAdd("", 100) { REFUSED }.shouldBeNull()
 
-      budget.tryAdd("", 1).shouldNotBeNull() shouldContain "maxInFlightResultMBytes allows"
+      budget.tryAdd("", 1) { REFUSED }.shouldNotBeNull() shouldContain "maxInFlightResultMBytes allows"
     }
 
     "release should give back an identity's bytes, forgetting it at none, and make room again" {
       val budget = ResultBytes(maxTotal = 100, maxPerIdentity = 60)
-      budget.tryAdd("team_a", 60).shouldBeNull()
+      budget.tryAdd("team_a", 60) { REFUSED }.shouldBeNull()
 
       budget.release("team_a", 25)
       budget.heldBy("team_a") shouldBe 35
@@ -70,7 +70,7 @@ class ResultBytesTest : StringSpec() {
 
       budget.heldBy("team_a") shouldBe 0
       budget.held shouldBe 0
-      budget.tryAdd("team_a", 60).shouldBeNull()
+      budget.tryAdd("team_a", 60) { REFUSED }.shouldBeNull()
     }
 
     "of should take the settings in MiB, and else a quarter of the heap, half of it for one of two identities or more" {
@@ -89,5 +89,6 @@ class ResultBytesTest : StringSpec() {
 
   private companion object {
     const val MIB = 1024L * 1024L
+    const val REFUSED = "A result isn't kept"
   }
 }

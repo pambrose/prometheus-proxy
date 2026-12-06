@@ -88,7 +88,7 @@ class ScrapeRequestManagerLincheckTest : StringSpec() {
 // Operations pick a request by its index in admission order; an index not yet admitted is a no-op.
 @Param(name = "request", gen = IntGen::class, conf = "0:3")
 class ScrapeRequestManagerOps {
-  private val manager = ScrapeRequestManager(ResultBytes(MAX_RESULT_BYTES, MAX_IDENTITY_RESULT_BYTES))
+  private val manager = ScrapeRequestManager(MAX_PER_IDENTITY, ResultBytes(MAX_RESULT_BYTES, MAX_IDENTITY_RESULT_BYTES))
   private val agentA = agentOf("agent-a", IDENTITY_A)
   private val agentB = agentOf("agent-b", IDENTITY_B)
 
@@ -104,18 +104,18 @@ class ScrapeRequestManagerOps {
   @Operation
   fun admit(toAgentB: Boolean) {
     val wrapper = newWrapper(if (toAgentB) agentB else agentA)
-    if (manager.admit(wrapper, MAX_IN_FLIGHT, MAX_PER_IDENTITY) == Admission.ADMITTED)
+    if (manager.admit(wrapper, MAX_IN_FLIGHT) == Admission.ADMITTED)
       admitted += wrapper
     checkLimit()
   }
 
-  // A chunk of the request's result, charged before it's kept, as readChunk does, on the connection of its agent.
+  // A chunk of the request's result, charged before it's kept, as readChunk does: to the scrape it finds tracked.
   @Operation
   fun chunk(
     @Param(name = "request") index: Int,
   ) {
     val wrapper = admitted.getOrNull(index) ?: return
-    manager.chargeResult(wrapper.scrapeId, CHUNK_BYTES) { it.agentContext === wrapper.agentContext }
+    manager.getScrapeRequest(wrapper.scrapeId)?.let { manager.chargeChunk(it, CHUNK_BYTES) }
     checkLimit()
   }
 
@@ -212,11 +212,15 @@ class ScrapeRequestManagerOps {
         check(wrapper.agentContext === agentA) { "Disconnecting agent A failed agent B's request ${wrapper.scrapeId}" }
     }
 
-    // The limit's counter must agree with the map: exactly the free slots admit a new request.
+    // The limit's counter must agree with the map: exactly the free slots admit a new request, to the agent of either
+    // identity whose share has room. The two shares together exceed the limit, so they never leave a free slot unused.
     val free = MAX_IN_FLIGHT - manager.scrapeMapSize
-    val extra = generateSequence { newWrapper(agentB).takeIf { manager.tryAddToScrapeRequestMap(it, MAX_IN_FLIGHT) } }
-      .take(MAX_IN_FLIGHT + 1)
-      .toList()
+    val extra =
+      generateSequence {
+        [agentB, agentA].firstNotNullOfOrNull { agent ->
+          newWrapper(agent).takeIf { manager.tryAddToScrapeRequestMap(it, MAX_IN_FLIGHT) }
+        }
+      }.take(MAX_IN_FLIGHT + 1).toList()
     extra.forEach { manager.removeFromScrapeRequestMap(it.scrapeId) }
     check(extra.size == free) { "${extra.size} requests admitted into $free free in-flight slots" }
 

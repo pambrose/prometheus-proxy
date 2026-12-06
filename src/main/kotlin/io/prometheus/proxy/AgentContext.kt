@@ -134,11 +134,14 @@ internal class AgentContext(
     private set
 
   /**
-   * The auth identity the agent registered as, for the dashboard; empty with agent auth off.
+   * The auth identity the agent registered as, which the dashboard shows and the agent's scrapes count against for
+   * their identity's share of the in-flight slots and result budgets (`ScrapeRequestWrapper.identity`); empty with
+   * agent auth off.
    *
-   * Display only, and separate from [authIdentityName]: that one is set only with the transport filter disabled, and a
-   * non-empty value there binds the context to the identity, which a filter-enabled context must not be. This one is
-   * recorded at `registerAgent` in either mode, from the identity that call authenticated as.
+   * Separate from [authIdentityName]: that one is set only with the transport filter disabled, and a non-empty value
+   * there binds the context to the identity, which a filter-enabled context must not be. This one is recorded at
+   * `registerAgent` in either mode, from the identity that call authenticated as, which a bound context's
+   * `registerAgent` requires to be the one it's bound to.
    */
   var identityName: String by nonNullableReference("")
     private set

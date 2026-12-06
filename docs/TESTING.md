@@ -776,8 +776,8 @@ Three support helpers also live here (not test classes themselves):
   timeout handling, concurrent access; a request past its identity's share of the in-flight slots refused, giving back
   the slot it claimed, and an ended or replaced one giving back its identity's; the share from its setting, else half
   the limit with two identities or more; a chunk or whole result past the in-flight result budgets failing its scrape
-  with `RESULT_BYTES_LIMIT`, warned of once a minute for each identity, nothing charged for an untracked or another
-  agent's scrape or a chunked result's assembled body, and what a scrape's result held given back as it ends
+  with `RESULT_BYTES_LIMIT`, warned of once a minute for each identity, nothing charged for an ended scrape, a result
+  charged only for what its chunks didn't cover, and what a scrape's result held given back as it ends
 - **ScrapeRequestManagerLincheckTest** — Lincheck (tagged `Lincheck`): handlers admitting and untracking requests under
   the in-flight limit race an agent's answer, a single failure, and `failAllScrapeRequests`; the limit holds and its
   counter matches the map, each request keeps one completer's result and matching `proxyFailure`, and a disconnect fails
@@ -791,7 +791,8 @@ Three support helpers also live here (not test classes themselves):
   `finish()` before it or after it would hide the race
 - **ScrapeRequestWrapperTest** — Scrape request lifecycle, timeout behavior, response delivery, and whether the
   request tells the agent the dashboard asked for the scrape; its result's charge against the in-flight result
-  budgets, refused past them, and given back once, after which nothing more is charged
+  budgets, a whole result's only for what its chunks didn't cover, refused past them, and given back once, after which
+  nothing more is charged
 - **AgentAuthManagerTest** — Per-agent auth: path-glob matching, token resolution (including the legacy allow-all
   token), `isEnabled`, and fail-fast rejection of empty, duplicate or colliding identities and of the reserved name
   `legacy-agent-token`, with or without the legacy token set (a name that only resembles it is accepted); read from a

@@ -276,17 +276,14 @@ internal object ScrapeDispatch {
   ): ScrapeRequestResponse? {
     // Checked before the try: a refused request was never tracked, so the finally must not try to remove it.
     val maxInFlight = proxy.proxyConfigVals.internal.maxInFlightScrapeRequests
-    when (proxy.scrapeRequestManager.admit(scrapeRequest, maxInFlight, proxy.maxInFlightPerIdentity)) {
-      Admission.IN_FLIGHT_LIMIT -> {
-        return unavailable(scrapeRequest, IN_FLIGHT_LIMIT_LABEL)
+    val refused =
+      when (proxy.scrapeRequestManager.admit(scrapeRequest, maxInFlight)) {
+        Admission.ADMITTED -> null
+        Admission.IN_FLIGHT_LIMIT -> IN_FLIGHT_LIMIT_LABEL
+        Admission.IDENTITY_LIMIT -> IDENTITY_IN_FLIGHT_LIMIT_LABEL
       }
-
-      Admission.IDENTITY_LIMIT -> {
-        return unavailable(scrapeRequest, IDENTITY_IN_FLIGHT_LIMIT_LABEL)
-      }
-
-      Admission.ADMITTED -> {}
-    }
+    if (refused != null)
+      return unavailable(scrapeRequest, refused)
     return try {
       queueAndAwait(agentContext, proxy, scrapeRequest, timeoutTime)
     } finally {
