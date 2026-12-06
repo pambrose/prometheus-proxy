@@ -1720,6 +1720,22 @@ class ProxyPathManagerTest : StringSpec() {
       manager.pathBytes.held shouldBe chargeOf("a") + PathFootprint.RING + 20 * PathFootprint.RECORD
     }
 
+    // Service discovery shows an agent's name only for its paths: a fresh connection, which registers before its paths,
+    // has it build nothing again.
+    "noteAgentChanged should move the path map's version only for an agent serving a path" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val agentContext = createAgentContext()
+      val fresh = manager.pathMapVersion
+
+      manager.noteAgentChanged(agentContext.agentId)
+      manager.pathMapVersion shouldBe fresh
+
+      manager.addPath("a", "{}", agentContext).shouldBeNull()
+      val serving = manager.pathMapVersion
+      manager.noteAgentChanged(agentContext.agentId)
+      manager.pathMapVersion shouldBe serving + 1
+    }
+
     // What proxy_identity_paths, proxy_agent_paths_max, and proxy_consolidated_path_agents report.
     "the snapshots should give each identity's paths, the busiest agent's, and each consolidated path's agents" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)

@@ -154,7 +154,7 @@ internal class ProxyPathManager(
   ) = pathCounts.add(agentId, delta, identity, heldDelta)
 
   // What each registration holds, and whether it fits the budgets; guarded by pathMap, as pathCounts is.
-  private val budget = PathBudget(pathBytes, pathCounts) { proxy.pathHistory?.historySize ?: 0 }
+  private val budget = PathBudget(pathBytes, pathCounts, proxy.pathHistory?.historySize ?: 0)
 
   init {
     logger.info {
@@ -186,10 +186,12 @@ internal class ProxyPathManager(
 
   // How many times the path map, or an agent on it, has changed; see PathEntries.version.
   internal val pathMapVersion: Long
-    get() = synchronized(pathMap) { pathMap.version }
+    get() = pathMap.version
 
-  // Notes that an agent's name or host name, which service discovery shows for each of its paths, may have changed.
-  internal fun noteAgentChanged(): Unit = synchronized(pathMap) { pathMap.touch() }
+  // Notes that [agentId]'s name or host name, which service discovery shows for each of its paths, may have changed:
+  // only when it serves a path, as a fresh connection, which registers before its paths, doesn't.
+  internal fun noteAgentChanged(agentId: String): Unit =
+    synchronized(pathMap) { if (pathCounts.of(agentId) > 0) pathMap.touch() }
 
   // The paths [agentId] waits on, as the index has them.
   internal fun waitedPathsOf(agentId: String): Set<String> = synchronized(pathMap) { pathMap.waitedOnBy(agentId) }
@@ -507,7 +509,7 @@ internal class ProxyPathManager(
   }
 
   // Why a check that must hold the lock refuses [agentContext]'s registration of [path] as [entry], a [reclaim] or not,
-  // or null. Callers MUST hold pathMap.
+  // or null: the path limits for a path it doesn't serve yet, and the path budgets for any. Callers MUST hold pathMap.
   private fun lockedRejection(
     path: String,
     agentContext: AgentContext,
@@ -520,12 +522,10 @@ internal class ProxyPathManager(
         conflictRejection(path, agentContext, it, entry)
           ?: if (reclaim) reclaimRejection(path, agentContext, it, entry) else null
       }
-      ?: if (agentInfo?.serves(agentContext) == true)
-        budget.growthRejection(path, agentContext.agentId, agentInfo, entry)?.let {
-          budgetRejection(agentContext, path, it)
-        }
-      else
-        quotaRejection(path, agentContext, agentInfo, entry)
+      ?: (if (agentInfo?.serves(agentContext) == true) null else quotaRejection(path, agentContext, agentInfo, entry))
+      ?: budget.rejection(path, agentContext.agentId, agentInfo, entry)?.let {
+        rejectPath(agentContext, path, it, PATH_LIMIT_REACHED)
+      }
   }
 
   // Why [agentContext]'s registration of [path], which it doesn't serve yet and [agentInfo] holds, as [entry], would
@@ -544,18 +544,8 @@ internal class ProxyPathManager(
     val replacesOwn =
       !entry.isConsolidated &&
         agentInfo?.agentContexts.orEmpty().any { pathCounts.identityOf(it.agentId) == identity }
-    if (!replacesOwn)
-      identityPathLimitRejection(agentContext, path, identity)?.let { return it }
-    return budget.newPathRejection(path, agentContext.agentId, identity, agentInfo, entry)
-      ?.let { budgetRejection(agentContext, path, it) }
+    return if (replacesOwn) null else identityPathLimitRejection(agentContext, path, identity)
   }
-
-  // Refuses [agentContext]'s registration of [path] for [reason], a path budget's. Callers MUST hold pathMap.
-  private fun budgetRejection(
-    agentContext: AgentContext,
-    path: String,
-    reason: String,
-  ) = rejectPath(agentContext, path, reason, PATH_LIMIT_REACHED)
 
   // Re-checks validity inside the lock: agent removal (transportTerminated / cleanup eviction / the scrape-request
   // stream ending, with the transport filter disabled) can interleave between the caller's out-of-lock

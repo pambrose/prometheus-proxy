@@ -51,6 +51,8 @@ import io.prometheus.proxy.ScrapeRequestManager
 import io.prometheus.proxy.dashboard.ProxyDashboardService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -746,8 +748,9 @@ class Proxy(
   @Volatile
   private var sdResponse: SdResponse? = null
 
-  // Held while building a response, so concurrent requests after a change build it once.
-  private val sdBuildLock = Any()
+  // Held while building a response, so concurrent requests after a change build it once, the others suspended, not
+  // holding a thread, until it's built.
+  private val sdBuilding = Mutex()
 
   /**
    * Service discovery's response, [buildServiceDiscoveryJson] pretty-printed, built again only once the path map, or an
@@ -756,12 +759,12 @@ class Proxy(
    * (December 4 audit, #4). The version is read before the paths, so a change made during a build has the next request
    * build again.
    */
-  internal fun serviceDiscoveryText(): String {
+  internal suspend fun serviceDiscoveryText(): String {
     sdResponse?.takeIf { it.version == pathManager.pathMapVersion }?.also { return it.text }
-    synchronized(sdBuildLock) {
+    return sdBuilding.withLock {
       val version = pathManager.pathMapVersion
-      sdResponse?.takeIf { it.version == version }?.also { return it.text }
-      return SD_FORMAT.encodeToString(buildServiceDiscoveryJson()).also { sdResponse = SdResponse(version, it) }
+      sdResponse?.takeIf { it.version == version }?.text
+        ?: SD_FORMAT.encodeToString(buildServiceDiscoveryJson()).also { sdResponse = SdResponse(version, it) }
     }
   }
 

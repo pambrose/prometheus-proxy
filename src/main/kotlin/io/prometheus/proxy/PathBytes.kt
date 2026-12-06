@@ -2,7 +2,7 @@ package io.prometheus.proxy
 
 import io.github.oshai.kotlinlogging.KLogger
 import io.prometheus.common.KeyedThrottle
-import java.util.Locale
+import io.prometheus.common.dashboard.DashboardPage
 import kotlin.time.Duration.Companion.minutes
 
 /**
@@ -62,21 +62,7 @@ internal class PathBytes(
     totalFreed: Long = 0L,
   ): String? =
     synchronized(this) {
-      val identityHeld = byIdentity[identity] ?: 0L
-      when {
-        perIdentity && identityHeld - identityFreed + bytes > maxPerIdentity -> {
-          "the paths of the agents ${PathCounts.identityDesc(identity)} hold ${shown(identityHeld)} of the " +
-            "${shown(maxPerIdentity)} proxy.internal.maxPathMBytesPerIdentity allows"
-        }
-
-        total - totalFreed + bytes > maxTotal -> {
-          "the proxy's paths hold ${shown(total)} of the ${shown(maxTotal)} proxy.internal.maxPathMBytes allows"
-        }
-
-        else -> {
-          null
-        }
-      }
+      fullBudget(identity, bytes, identityFreed, totalFreed)?.let { holds(it, identity) }
     }
 
   /** Adds [bytes] to what the paths of [identity] hold, as a registration [rejection] passed does. */
@@ -87,20 +73,21 @@ internal class PathBytes(
 
   /**
    * Adds [bytes] for the paths of [identity] if they fit both budgets, and returns whether they did; when they don't,
-   * warns, at most once a minute for each identity, that [what] won't be kept.
+   * warns, at most once a minute for each identity, with [refused], the line's start, and the budget that is full. A
+   * scrape of a full identity's path calls this each time, so the line is built only when it is logged.
    */
   fun tryAdd(
     identity: String,
     bytes: Long,
-    what: () -> String,
+    refused: () -> String,
   ): Boolean =
     synchronized(this) {
-      val rejection = rejection(identity, bytes)
-      if (rejection == null)
+      val full = fullBudget(identity, bytes, 0L, 0L)
+      if (full == null)
         change(identity, bytes)
       else if (refusalWarnings.tryAcquire(identity))
-        logger.warn { "${what()} isn't recorded: $rejection" }
-      rejection == null
+        logger.warn { "${refused()}: ${holds(full, identity)}" }
+      full == null
     }
 
   /** Takes [bytes] off what the paths of [identity] hold. */
@@ -126,19 +113,47 @@ internal class PathBytes(
       return
     }
     if (perIdentity && identitiesNearLimit.rose(identity, identityHeld, maxPerIdentity))
-      logger.warn {
-        "The paths of the agents ${PathCounts.identityDesc(identity)} hold ${shown(identityHeld)} of the " +
-          "${shown(maxPerIdentity)} proxy.internal.maxPathMBytesPerIdentity allows"
-      }
+      logger.warn { holds(Budget.IDENTITY, identity).replaceFirstChar(Char::uppercaseChar) }
     if (totalNearLimit.rose(Unit, total, maxTotal))
-      logger.warn {
-        "The proxy's paths hold ${shown(total)} of the ${shown(maxTotal)} proxy.internal.maxPathMBytes allows"
-      }
+      logger.warn { holds(Budget.TOTAL, identity).replaceFirstChar(Char::uppercaseChar) }
   }
 
+  // The budget [bytes] more for the paths of [identity] would go past, when the same change gives back [identityFreed]
+  // of the identity's and [totalFreed] in all, or null when they fit. Callers MUST hold the monitor.
+  private fun fullBudget(
+    identity: String,
+    bytes: Long,
+    identityFreed: Long,
+    totalFreed: Long,
+  ): Budget? =
+    when {
+      perIdentity && (byIdentity[identity] ?: 0L) - identityFreed + bytes > maxPerIdentity -> Budget.IDENTITY
+      total - totalFreed + bytes > maxTotal -> Budget.TOTAL
+      else -> null
+    }
+
+  // What the paths [budget] bounds hold of it, those of [identity] for an identity's, for a refusal or a warning.
+  // Callers MUST hold the monitor.
+  private fun holds(
+    budget: Budget,
+    identity: String,
+  ): String =
+    when (budget) {
+      Budget.IDENTITY -> {
+        "the paths of the agents ${PathCounts.identityDesc(identity)} hold ${shown(byIdentity[identity] ?: 0L)} " +
+          "of the ${shown(maxPerIdentity)} proxy.internal.maxPathMBytesPerIdentity allows"
+      }
+
+      Budget.TOTAL -> {
+        "the proxy's paths hold ${shown(total)} of the ${shown(maxTotal)} proxy.internal.maxPathMBytes allows"
+      }
+    }
+
+  // The two budgets: one identity's paths', and every path's.
+  private enum class Budget { IDENTITY, TOTAL }
+
   companion object {
-    private const val BYTES_PER_KIB = 1024L
-    private const val BYTES_PER_MIB = BYTES_PER_KIB * BYTES_PER_KIB
+    private const val BYTES_PER_MIB = 1024L * 1024L
 
     // How often an identity's refused metric series are warned of, and how many identities the throttle remembers.
     private val REFUSAL_WARNING_INTERVAL = 1.minutes
@@ -167,12 +182,7 @@ internal class PathBytes(
       return total to perIdentity
     }
 
-    /** [bytes] as the warnings and refusals give it: in bytes below a KiB, else in KiB or MiB, to one decimal place. */
-    fun shown(bytes: Long): String =
-      when {
-        bytes < BYTES_PER_KIB -> "$bytes bytes"
-        bytes < BYTES_PER_MIB -> String.format(Locale.ROOT, "%.1f KiB", bytes.toDouble() / BYTES_PER_KIB)
-        else -> String.format(Locale.ROOT, "%.1f MiB", bytes.toDouble() / BYTES_PER_MIB)
-      }
+    /** [bytes] as the warnings and refusals give it, as the dashboards give a size. */
+    fun shown(bytes: Long): String = DashboardPage.size(bytes)
   }
 }

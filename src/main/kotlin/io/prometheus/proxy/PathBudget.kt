@@ -16,11 +16,13 @@ import kotlinx.serialization.json.JsonObject
 internal class PathBudget(
   private val pathBytes: PathBytes,
   private val counts: PathCounts,
-  private val historySize: () -> Int,
+  private val historySize: Int,
 ) {
   /**
    * What a registration of the path [key] holds when the path keeps [labels], of which service discovery serves
-   * [served], for an agent that reported [targetUrl] and [pathSource].
+   * [served], for an agent that reported [targetUrl] and [pathSource]. Worked out before the path map's lock is taken,
+   * from the registration's own labels; [charged] works it out again, under the lock, only for an agent joining a
+   * consolidated path, which keeps the labels it has.
    */
   fun charge(
     key: String,
@@ -35,7 +37,7 @@ internal class PathBudget(
       served = served,
       targetUrl = targetUrl,
       pathSource = pathSource,
-      historySize = historySize(),
+      historySize = historySize,
     )
 
   /**
@@ -63,62 +65,33 @@ internal class PathBudget(
   ) = registration.isConsolidated && !held.isNotValid()
 
   /**
-   * Why [agentId]'s registration of [path] as [entry], which the path's entry, [held], doesn't have it on yet, would
-   * take the paths of [identity], those its paths count against, or every path, past its budget; or null. An exclusive
-   * registration displaces every agent on the path, so what each one's registration held counts as given back.
+   * Why [agentId]'s registration of [path] as [entry] would take the paths of its identity, those its paths count
+   * against, or every path, past its budget, given what the registration gives back of [held], the path's entry; or
+   * null. An exclusive registration displaces every agent on the path, itself included when it registers again, and a
+   * consolidated one gives back only its own registration before, so a re-registration is checked on what it grows by:
+   * registering paths with no labels, and then again with many, can't get past the budgets.
    */
-  fun newPathRejection(
+  fun rejection(
     path: String,
     agentId: String,
-    identity: String,
     held: AgentContextInfo?,
     entry: AgentContextInfo,
   ): String? {
-    val displaced = if (entry.isConsolidated || held == null) emptyList() else held.agentContexts
-    val freed = displaced.map { counts.identityOf(it.agentId) to held?.bytesOf(it.agentId).orZero() }
-    return rejection(
-      path = path,
-      identity = identity,
-      bytes = entry.bytesOf(agentId),
-      identityFreed = freed.filter { it.first == identity }.sumOf { it.second },
-      totalFreed = freed.sumOf { it.second },
-    )
+    val identity = counts.identityOf(agentId) ?: entry.identityName
+    val freed =
+      held
+        ?.let { info ->
+          info.agentContexts
+            .filter { !entry.isConsolidated || it.agentId == agentId }
+            .map { counts.identityOf(it.agentId) to info.bytesOf(it.agentId) }
+        }.orEmpty()
+    val bytes = entry.bytesOf(agentId)
+    return pathBytes
+      .rejection(
+        identity = identity,
+        bytes = bytes,
+        identityFreed = freed.filter { it.first == identity }.sumOf { it.second },
+        totalFreed = freed.sumOf { it.second },
+      )?.let { full -> "Path /$path, about ${PathBytes.shown(bytes)} of memory, refused: $full" }
   }
-
-  /**
-   * Why [agentId]'s registration again of [path] as [entry], which the path's entry, [held], has it on, would take the
-   * paths of its identity, or every path, past its budget, when it holds more than its registration before; or null.
-   * Checked so that registering paths with no labels, and then again with many, can't get past the budgets.
-   */
-  fun growthRejection(
-    path: String,
-    agentId: String,
-    held: AgentContextInfo,
-    entry: AgentContextInfo,
-  ): String? {
-    val before = held.bytesOf(agentId)
-    return rejection(
-      path = path,
-      identity = counts.identityOf(agentId) ?: entry.identityName,
-      bytes = entry.bytesOf(agentId),
-      identityFreed = before,
-      totalFreed = before,
-    )
-  }
-
-  // Why a registration of [path] holding [bytes], which gives back [identityFreed] of what the paths of [identity] hold
-  // and [totalFreed] in all, takes them past proxy.internal.maxPathMBytesPerIdentity, or every path past maxPathMBytes;
-  // or null. See PathBytes.
-  private fun rejection(
-    path: String,
-    identity: String,
-    bytes: Long,
-    identityFreed: Long,
-    totalFreed: Long,
-  ): String? =
-    pathBytes.rejection(identity, bytes, identityFreed, totalFreed)?.let { full ->
-      "Path /$path, about ${PathBytes.shown(bytes)} of memory, refused: $full"
-    }
-
-  private fun Long?.orZero(): Long = this ?: 0L
 }

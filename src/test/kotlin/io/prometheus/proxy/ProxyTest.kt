@@ -215,7 +215,7 @@ class ProxyTest : StringSpec() {
       proxy.serviceDiscoveryText() shouldBe first
 
       agentContext.assignProperties(registerAgentRequest { agentName = "after" })
-      proxy.pathManager.noteAgentChanged()
+      proxy.pathManager.noteAgentChanged(agentContext.agentId)
       proxy.serviceDiscoveryText() shouldContain "after"
     }
 

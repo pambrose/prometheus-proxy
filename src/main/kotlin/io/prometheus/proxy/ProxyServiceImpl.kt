@@ -201,7 +201,7 @@ internal class ProxyServiceImpl(
             val registration = boundedRegistration(request, agentContext.agentId)
             agentContext.assignProperties(registration, callerIdentityName())
             // An agent registering again, on a connection that already serves paths, may name itself otherwise.
-            proxy.pathManager.noteAgentChanged()
+            proxy.pathManager.noteAgentChanged(agentContext.agentId)
             relayGranted = relayStreams.grantRelay(agentContext, registration)
             agentContext.markActivityTime(false)
             logger.info { "Connected to $agentContext" }

@@ -122,16 +122,18 @@ internal class ProxyMetrics(
     label: String,
     value: Double,
   ) {
-    pathSeries.computeIfPresent(path) { _, held ->
+    pathSeries.computeIfPresent(path) { registered, held ->
       // A new series is recorded only while the path's identity, and every path, are within their budgets.
       val series = histogram to label
       val recorded =
         series in held.series ||
           held.budget.tryAdd(held.identity, seriesBytes(histogram)) {
-            "A metric series of path /${ProxyPathManager.shownPath(path)}, for $label,"
+            "A metric series of path /${ProxyPathManager.shownPath(path)}, for $label, isn't recorded"
           }.also { if (it) held.series += series }
+      // Labelled with the path as it registered, which the map keeps, so a new series keeps that string rather than
+      // the scrape's copy of it.
       if (recorded)
-        histogram.labelValues(path, label).observe(value)
+        histogram.labelValues(registered, label).observe(value)
       held
     }
   }

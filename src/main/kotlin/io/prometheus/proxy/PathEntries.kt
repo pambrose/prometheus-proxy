@@ -27,8 +27,9 @@ internal class PathEntries {
 
   /**
    * How many times the map has changed, or an agent on it has: service discovery builds its response again only once
-   * this has moved since it last built it.
+   * this has moved since it last built it. Changed under the path map's lock, and read without it.
    */
+  @Volatile
   var version: Long = 0L
     private set
 

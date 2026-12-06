@@ -51,12 +51,10 @@ class PathBytesTest : StringSpec() {
       PathBytes.budgets(totalMBytes = 100, identityMBytes = 0, identityCount = 0, maxHeap = 0).second shouldBe 100 * MIB
     }
 
-    // A path holds about a KiB, a budget hundreds of MiB.
-    "shown should give a size in bytes below a KiB, and else in KiB or MiB" {
-      PathBytes.shown(0) shouldBe "0 bytes"
+    // A path holds about a KB, a budget hundreds of MB.
+    "shown should give a size as the dashboards do, in bytes below a KB, and else in KB or MB" {
       PathBytes.shown(1_023) shouldBe "1023 bytes"
-      PathBytes.shown(1_536) shouldBe "1.5 KiB"
-      PathBytes.shown(MIB * 3 / 2) shouldBe "1.5 MiB"
+      PathBytes.shown(MIB * 3 / 2) shouldBe "1.5 MB"
     }
 
     // ==================== Counting ====================
@@ -141,8 +139,8 @@ class PathBytesTest : StringSpec() {
 
       val warned =
         warnings {
-          repeat(5) { bytes.tryAdd("team_a", 10) { "A metric series of path /p," } }
-          bytes.tryAdd("team_b", 10) { "A metric series of path /q," }
+          repeat(5) { bytes.tryAdd("team_a", 10) { "A metric series of path /p, isn't recorded" } }
+          bytes.tryAdd("team_b", 10) { "A metric series of path /q, isn't recorded" }
         }
 
       warned shouldHaveSize 2

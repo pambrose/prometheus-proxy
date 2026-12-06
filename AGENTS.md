@@ -321,7 +321,7 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   given back through `countPaths` with every change to the counts; `ProxyMetrics` charges each per-path series as a
   scrape first records it, refusing one past a budget. Re-measure `PathFootprint`'s allowances when a path's entry,
   ring, or series gains an object. Service discovery's response is rebuilt only once `PathEntries.version` moves, which
-  `store` and an agent's registration (`noteAgentChanged`) move.
+  `store` and the registration of an agent serving paths (`noteAgentChanged`) move.
 - **Shared metrics**: `AgentMetrics` / `ProxyMetrics` build their collectors once per JVM in their companion objects and share them through `SharedCollectors`, since the default registry rejects a second collector with the same name and label names, which kept a second agent in a JVM from connecting. Add a new metric to its companion's `SHARED` list (the agent's `COLLECTORS`, whose names `agent.metrics.proxyPath` serves and a registry source of the default registry leaves out); an agent metric takes `launch_id` as its first label and goes in `PER_LAUNCH`, which `COLLECTORS` includes, so a stopped agent's series are removed (and, given the label values, start at zero).
 - **TLS material**: each certificate, key, or trust collection is a file (`tls.*FilePath`) or PEM text or its base64
   (`tls.*Pem`, `*_PEM` env vars, no CLI flags), never both (`TlsSource.requireOneSource`); `TlsMaterial` builds the

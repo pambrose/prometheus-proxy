@@ -654,7 +654,8 @@ Three support helpers also live here (not test classes themselves):
   `PATH_LIMIT_REACHED`, a re-registration holding more than before refused past them and one holding as much accepted,
   a redeploy at its budget still taking over its own paths, a consolidated joiner charged for the labels the path
   keeps, what a path held given back by unregister, displacement, and disconnect, and its ring of recent scrapes
-  charged with the dashboard on
+  charged with the dashboard on; and an agent's registration moving the path map's version, for service discovery,
+  only while it serves a path
 - **NearLimitWarningsTest** — when the proxy warns that a count nears its limit: as it reaches 80%, and again only
   once it has fallen below 70%, for each key on its own; the first whole count past 80% of a small limit, never for a
   limit of 0, without overflow near `Long.MAX_VALUE`, and each threshold rounding as 80% and 70% of every small limit
@@ -664,7 +665,7 @@ Three support helpers also live here (not test classes themselves):
   none dropped; a registration past an identity's budget or the total refused, naming its setting, what a takeover or
   re-registration gives back counted first, and the total the only budget with a per-identity one no smaller; a metric
   series refused past a budget without being added, warned of once a minute for each identity; the 80% warning coming
-  once until the paths fall below 70%; and sizes shown in bytes, KiB, or MiB
+  once until the paths fall below 70%; and sizes shown as the dashboards show them
 - **PathFootprintTest** — the memory estimate the path budgets count: a path's entry, key, target, source, and each
   label, service discovery's copy only when it isn't the labels, the ring of recent scrapes with the dashboard on, two
   bytes a character for text past Latin-1, and a metric series by its buckets
