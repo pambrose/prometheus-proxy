@@ -96,6 +96,8 @@ class ProxySettingsTest : StringSpec() {
       settings.value("gRPC server", "Stream keepalive") shouldBe "off"
       settings.value("Agent limits", "Paths per agent") shouldBe "unlimited"
       settings.value("Agent limits", "Path length") shouldBe "300 characters"
+      // With two identities, each one's agents may hold half the scrapes in flight.
+      settings.value("Scrapes", "Max in flight per identity") shouldBe "500 scrapes"
       // Off in the config, but forced on by the disabled transport filter, as the proxy runs it.
       settings.value("Agent limits", "Stale agent check") shouldBe
         "on, every 10s, evicting after 45s idle, forced on by the disabled transport filter"
@@ -122,11 +124,14 @@ class ProxySettingsTest : StringSpec() {
       settings.value("Listeners", "Blitz") shouldBe "off"
       settings.value("Scrapes", "Agent backlog") shouldBe "unhealthy at 25, full at 50"
       settings.value("Scrapes", "Scrapes in flight") shouldBe "unhealthy at 800"
+      settings.value("Scrapes", "Max in flight per identity") shouldBe "1000 scrapes"
+      settings.value("Scrapes", "In-flight results") shouldContain "for one identity's"
       settings.value("gRPC server", "Handshake timeout") shouldBe "gRPC default (120s)"
       settings.value("gRPC server", "Max connection age") shouldBe "gRPC default (no limit)"
       settings.value("gRPC server", "Stream keepalive") shouldBe "on, after 30s without a message"
       settings.value("Agent limits", "Stale agent check") shouldBe "on, every 10s, evicting after 60s idle"
       settings.value("Agent limits", "Paths per identity") shouldBe "100000"
+      settings.value("Agent limits", "Agents per path") shouldBe "100"
       settings.value("Agent limits", "Labels per path") shouldBe "64"
       settings.value("Service discovery", "Service discovery") shouldBe "off"
       settings.value("Dashboard", "Login") shouldBe "off"

@@ -114,6 +114,7 @@ class ScrapeDispatchTest : StringSpec() {
             srContentAsText = body,
             srUrl = "http://target/metrics",
           ),
+          whole = true,
         ) { true }
       }
       ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
@@ -377,6 +378,44 @@ class ScrapeDispatchTest : StringSpec() {
       proxy.scrapeRequestManager.scrapeMapSize shouldBe 1
       agentContext.invalidate()
       first.await()
+    }
+
+    // One identity's agents may hold only their share of the in-flight slots, so others' scrapes still go (December 4
+    // audit, #11).
+    "submitScrapeRequest should return 503 when its identity's share of the in-flight scrapes is reached" {
+      val proxy =
+        createSpyProxyForSubmit(timeoutSecs = 5, args = ["-Dproxy.internal.maxInFlightScrapeRequestsPerIdentity=1"])
+
+      fun agentOf(identity: String) =
+        AgentContext("test-remote").apply { assignProperties(registerAgentRequest { }, identity) }
+      val teamA = agentOf("team_a")
+      val teamB = agentOf("team_b")
+
+      val first = async { ScrapeDispatch.submitScrapeRequest(teamA, proxy, ScrapeSpec("metrics")) }
+      eventually(2.seconds) { proxy.scrapeRequestManager.scrapeMapSize shouldBe 1 }
+
+      val refused = ScrapeDispatch.submitScrapeRequest(teamA, proxy, ScrapeSpec("metrics"))
+      val other = async { ScrapeDispatch.submitScrapeRequest(teamB, proxy, ScrapeSpec("metrics")) }
+
+      refused.statusCode shouldBe HttpStatusCode.ServiceUnavailable
+      refused.updateMsg shouldBe ScrapeDispatch.IDENTITY_IN_FLIGHT_LIMIT_LABEL
+      eventually(2.seconds) { proxy.scrapeRequestManager.scrapeMapSize shouldBe 2 }
+      proxy.scrapeRequestManager.inFlightFor("team_a") shouldBe 1
+      teamA.invalidate()
+      teamB.invalidate()
+      first.await()
+      other.await()
+      proxy.scrapeRequestManager.inFlightFor("team_a") shouldBe 0
+    }
+
+    // A result past the in-flight result budget fails its scrape with a 503 of its own label.
+    "submitScrapeRequest should return 503 when the agent's result doesn't fit the in-flight result budget" {
+      val response =
+        submitPlainResult(body = "x".repeat(2 * 1024 * 1024), args = ["-Dproxy.internal.maxInFlightResultMBytes=1"])
+
+      response.statusCode shouldBe HttpStatusCode.ServiceUnavailable
+      response.updateMsg shouldBe "proxy_result_bytes_limit"
+      response.failureReason shouldContain "maxInFlightResultMBytes"
     }
 
     // Each agent's queue is capped at twice scrapeRequestBacklogUnhealthySize; here that is 2.

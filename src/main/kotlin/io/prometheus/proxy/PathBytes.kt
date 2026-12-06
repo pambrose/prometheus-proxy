@@ -161,18 +161,20 @@ internal class PathBytes(
 
     /**
      * The budgets, in bytes, the most every path may hold and the paths of one identity, from [totalMBytes] and
-     * [identityMBytes], `maxPathMBytes` and `maxPathMBytesPerIdentity`, when positive. Otherwise, half of [maxHeap],
-     * the JVM's max heap, for every path, so the budget fits whatever heap the proxy has, and for one identity, half
-     * the whole when [identityCount] identities, two or more, can connect, so no one of them can fill it, and else the
-     * whole, the one identity's that every agent shares.
+     * [identityMBytes], `maxPathMBytes` and `maxPathMBytesPerIdentity`, when positive. Otherwise, [maxHeap], the
+     * JVM's max heap, over [heapShare], half of it, for every path, so the budget fits whatever heap the proxy has, and
+     * for one identity, half the whole when [identityCount] identities, two or more, can connect, so no one of them
+     * can fill it, and else the whole, the one identity's that every agent shares. [ResultBytes] takes its budgets the
+     * same way.
      */
     fun budgets(
       totalMBytes: Int,
       identityMBytes: Int,
       identityCount: Int,
       maxHeap: Long,
+      heapShare: Int = 2,
     ): Pair<Long, Long> {
-      val total = if (totalMBytes > 0) totalMBytes * BYTES_PER_MIB else maxHeap / 2
+      val total = if (totalMBytes > 0) totalMBytes * BYTES_PER_MIB else maxHeap / heapShare
       val perIdentity =
         when {
           identityMBytes > 0 -> identityMBytes * BYTES_PER_MIB

@@ -19,6 +19,7 @@ import io.prometheus.grpc.PathNotice
 import io.prometheus.grpc.PathRejectionCause.CONSOLIDATION_MISMATCH
 import io.prometheus.grpc.PathRejectionCause.HELD_BY_ANOTHER_AGENT
 import io.prometheus.grpc.PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
+import io.prometheus.grpc.PathRejectionCause.PATH_FULL
 import io.prometheus.grpc.PathRejectionCause.INVALID_AGENT
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
@@ -983,10 +984,11 @@ internal class AgentPathManager(
   companion object {
     private val logger = logger {}
 
-    // The rejection causes that clear while the agent stays connected: a live agent holds the path, and it leaves
-    // eventually. No other cause does, including none (a proxy predating the field) and one this agent doesn't know.
+    // The rejection causes that clear while the agent stays connected: a live agent holds the path, or fills it, and it
+    // leaves eventually. No other cause does, including none (a proxy predating the field) and one this agent doesn't
+    // know.
     private val RETRYABLE_CAUSES: Set<PathRejectionCause> =
-      [HELD_BY_ANOTHER_IDENTITY, CONSOLIDATION_MISMATCH, HELD_BY_ANOTHER_AGENT]
+      [HELD_BY_ANOTHER_IDENTITY, CONSOLIDATION_MISMATCH, HELD_BY_ANOTHER_AGENT, PATH_FULL]
 
     // How soon after a path that's due the others are tried in its pass; see reclaimTakenOverPaths.
     private val RECLAIM_WINDOW = 1.seconds

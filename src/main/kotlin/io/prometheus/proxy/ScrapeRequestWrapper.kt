@@ -63,6 +63,38 @@ internal class ScrapeRequestWrapper(
   val scrapeId: Long
     get() = scrapeRequest.scrapeId
 
+  // The auth identity the scrape's agent connected as, which its slot and its result count against; empty for agents
+  // with no auth identity. Taken once, as the scrape starts, so what it charged goes back to the same identity.
+  val identity: String = agentContext.identityName
+
+  // What this scrape's result holds against the in-flight result budgets, and whether it has given it back, after
+  // which nothing more is charged. Guarded by resultLock.
+  private val resultLock = Any()
+  private var resultBytes = 0L
+  private var resultReleased = false
+
+  /**
+   * Charges [bytes] more of this scrape's result to [budget], and returns null; or, charging nothing, why they'd take
+   * it past a budget. A scrape already ended charges nothing, as its result is held by nobody.
+   */
+  fun chargeResult(
+    bytes: Long,
+    budget: ResultBytes,
+  ): String? =
+    synchronized(resultLock) {
+      if (resultReleased) null else budget.tryAdd(identity, bytes).also { if (it == null) resultBytes += bytes }
+    }
+
+  /** Gives back to [budget] what this scrape's result held, once, as the scrape ends. */
+  fun releaseResult(budget: ResultBytes) {
+    synchronized(resultLock) {
+      if (!resultReleased) {
+        resultReleased = true
+        budget.release(identity, resultBytes)
+      }
+    }
+  }
+
   fun ageDuration() = createTimeMark.elapsedNow()
 
   // Publishes [results] and completes the request, but ONLY if this call wins the completion CAS. Folding

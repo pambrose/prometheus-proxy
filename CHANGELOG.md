@@ -62,6 +62,13 @@ All notable changes to this project are documented in this file.
   `ProxyIdentityNearPathBudget` and `ProxyNearPathBudget` alerts follow them
 - Service discovery builds its response again only once the paths change, rather than for every request, each of which
   took about 9 KB a path
+- One identity's agents can no longer take every scrape in flight, or fill the heap with results: they may hold
+  `proxy.internal.maxInFlightScrapeRequestsPerIdentity` of the in-flight slots, half by default with two identities or
+  more, past which a scrape gets a 503 `proxy_identity_in_flight_limit`, and the results in flight, chunked transfers
+  included, may hold `maxInFlightResultMBytes`, a quarter of the JVM's max heap by default, and one identity's
+  `maxInFlightResultMBytesPerIdentity`, half that, past which a scrape fails with a 503 `proxy_result_bytes_limit`.
+  `proxy.internal.maxAgentsPerPath` (100) bounds the agents on a consolidated path, each of which a scrape of it goes
+  to; another is refused as `PATH_FULL`, which the agent retries
 
 ### Documentation
 

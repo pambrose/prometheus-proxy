@@ -22,4 +22,10 @@ internal enum class ProxyFailure(
 
   /** The agent answered, but the proxy could not use the answer: a chunk or summary failed validation, say. */
   INVALID_RESPONSE("invalid_response", HttpStatusCode.BadGateway),
+
+  /**
+   * The result would take what the in-flight results hold, its agent's identity's or all of them, past
+   * `proxy.internal.maxInFlightResultMBytesPerIdentity` or `maxInFlightResultMBytes`; see [ResultBytes].
+   */
+  RESULT_BYTES_LIMIT("proxy_result_bytes_limit", HttpStatusCode.ServiceUnavailable),
 }

@@ -159,27 +159,29 @@ Since 4.3.0, three more groups are available, also off by default:
 
 **`proxy_scrape_requests_total` type labels:**
 
-| Value                   | Meaning                                                             |
-|:------------------------|:---------------------------------------------------------------------|
-| `success`               | Scrape completed successfully                                       |
-| `timed_out`             | Agent did not answer within the proxy's `scrapeRequestTimeoutSecs`  |
-| `upstream_timed_out`    | The agent's fetch timed out, or the target answered 408 or 504      |
-| `invalid_path`          | No agent has registered the requested path                          |
-| `missing_path`          | The request had no path (a scrape of `/`)                           |
-| `agent_disconnected`    | Agent disconnected, evicted, or displaced before answering (503)    |
-| `agent_backlog_full`    | Agent's queue was full (2 × `scrapeRequestBacklogUnhealthySize`)    |
-| `proxy_in_flight_limit` | In-flight scrapes across agents hit `maxInFlightScrapeRequests`     |
-| `client_cancelled`      | Prometheus hung up before the agent answered                        |
-| `missing_results`       | Internal error: results object was null                             |
-| `path_not_found`        | The agent doesn't serve the path, or the target answered 404        |
-| `upstream_error`        | Any other non-2xx from the target, or an unreachable target (503)   |
-| `invalid_response`      | Agent answered, but a chunk failed validation or its status can't be served (502) |
-| `content_too_large`     | Over the agent's content-length limit, or the target answered 413   |
-| `payload_too_large`     | Unzipped content exceeded the proxy's size limit                    |
-| `invalid_gzip`          | Gzip decompression failed                                           |
-| `proxy_stopped`         | Proxy is shutting down (503)                                        |
-| `invalid_agent_context` | All agents for the path are in an invalid state                     |
-| `internal_error`        | The scrape threw, and the client got a 500                          |
+| Value                            | Meaning                                                                               |
+|:---------------------------------|:--------------------------------------------------------------------------------------|
+| `success`                        | Scrape completed successfully                                                         |
+| `timed_out`                      | Agent did not answer within the proxy's `scrapeRequestTimeoutSecs`                    |
+| `upstream_timed_out`             | The agent's fetch timed out, or the target answered 408 or 504                        |
+| `invalid_path`                   | No agent has registered the requested path                                            |
+| `missing_path`                   | The request had no path (a scrape of `/`)                                             |
+| `agent_disconnected`             | Agent disconnected, evicted, or displaced before answering (503)                      |
+| `agent_backlog_full`             | Agent's queue was full (2 × `scrapeRequestBacklogUnhealthySize`)                      |
+| `proxy_in_flight_limit`          | In-flight scrapes across agents hit `maxInFlightScrapeRequests`                       |
+| `proxy_identity_in_flight_limit` | In-flight scrapes to one identity's agents hit `maxInFlightScrapeRequestsPerIdentity` |
+| `proxy_result_bytes_limit`       | The result didn't fit `maxInFlightResultMBytes` or its identity's share (503)         |
+| `client_cancelled`               | Prometheus hung up before the agent answered                                          |
+| `missing_results`                | Internal error: results object was null                                               |
+| `path_not_found`                 | The agent doesn't serve the path, or the target answered 404                          |
+| `upstream_error`                 | Any other non-2xx from the target, or an unreachable target (503)                     |
+| `invalid_response`               | Agent answered, but a chunk failed validation or its status can't be served (502)     |
+| `content_too_large`              | Over the agent's content-length limit, or the target answered 413                     |
+| `payload_too_large`              | Unzipped content exceeded the proxy's size limit                                      |
+| `invalid_gzip`                   | Gzip decompression failed                                                             |
+| `proxy_stopped`                  | Proxy is shutting down (503)                                                          |
+| `invalid_agent_context`          | All agents for the path are in an invalid state                                       |
+| `internal_error`                 | The scrape threw, and the client got a 500                                            |
 
 **Agents and paths the proxy refused:**
 
@@ -188,8 +190,9 @@ Since 4.3.0, three more groups are available, also off by default:
   proxy that disagree on `transportFilterDisabled`. A refused connect isn't in `proxy_connect_count_total`.
 - `proxy_path_rejections_total`'s `cause` is the reason the agent is told, lowercased: `held_by_another_identity`,
   `consolidation_mismatch`, `not_authorized`, `invalid_path`, `invalid_agent`, `binding_mismatch`,
-  `path_limit_reached`, or `held_by_another_agent`, a displaced agent's attempt to take back a path another agent still
-  serves, which it repeats until that agent leaves. Every rejection counts, retries included, while the dashboard's
+  `path_limit_reached`, `path_full`, a consolidated path `proxy.internal.maxAgentsPerPath` agents serve, or
+  `held_by_another_agent`, a displaced agent's attempt to take back a path another agent still serves; an agent repeats
+  either of the last two until an agent leaves. Every rejection counts, retries included, while the dashboard's
   Activity view shows a path's first, and leaves out `held_by_another_agent`, which the path's `taken over` line
   already explains.
 - `proxy_agent_auth_failures_total` counts every refused call, though the proxy's warning about a host's bad token is

@@ -666,6 +666,10 @@ Three support helpers also live here (not test classes themselves):
   re-registration gives back counted first, and the total the only budget with a per-identity one no smaller; a metric
   series refused past a budget without being added, warned of once a minute for each identity; the 80% warning coming
   once until the paths fall below 70%; and sizes shown as the dashboards show them
+- **ResultBytesTest** — the in-flight result budgets: what each identity's in-flight results hold added up, an
+  identity holding none dropped; bytes past an identity's budget or the total refused, naming its setting, without
+  being added, and the total the only budget with a per-identity one no smaller; and a setting above 0 taken in MiB,
+  and 0 giving a quarter of the max heap and, with two identities or more, half that for one
 - **PathFootprintTest** — the memory estimate the path budgets count: a path's entry, key, target, source, and each
   label, service discovery's copy only when it isn't the labels, the ring of recent scrapes with the dashboard on, two
   bytes a character for text past Latin-1, and a metric series by its buckets
@@ -769,7 +773,11 @@ Three support helpers also live here (not test classes themselves):
 - **RecentReqsSynchronizationTest** — Synchronized access to recentReqs EvictingQueue (prevents
   ConcurrentModificationException)
 - **ScrapeRequestManagerTest** — Add/remove scrape requests (a replaced scrapeId gives back its in-flight slot),
-  timeout handling, concurrent access
+  timeout handling, concurrent access; a request past its identity's share of the in-flight slots refused, giving back
+  the slot it claimed, and an ended or replaced one giving back its identity's; the share from its setting, else half
+  the limit with two identities or more; a chunk or whole result past the in-flight result budgets failing its scrape
+  with `RESULT_BYTES_LIMIT`, warned of once a minute for each identity, nothing charged for an untracked or another
+  agent's scrape or a chunked result's assembled body, and what a scrape's result held given back as it ends
 - **ScrapeRequestManagerLincheckTest** — Lincheck (tagged `Lincheck`): handlers admitting and untracking requests under
   the in-flight limit race an agent's answer, a single failure, and `failAllScrapeRequests`; the limit holds and its
   counter matches the map, each request keeps one completer's result and matching `proxyFailure`, and a disconnect fails
@@ -782,7 +790,8 @@ Three support helpers also live here (not test classes themselves):
   handler has returned, no transfer is left for its scrape. Every operation runs in the parallel part, since a
   `finish()` before it or after it would hide the race
 - **ScrapeRequestWrapperTest** — Scrape request lifecycle, timeout behavior, response delivery, and whether the
-  request tells the agent the dashboard asked for the scrape
+  request tells the agent the dashboard asked for the scrape; its result's charge against the in-flight result
+  budgets, refused past them, and given back once, after which nothing more is charged
 - **AgentAuthManagerTest** — Per-agent auth: path-glob matching, token resolution (including the legacy allow-all
   token), `isEnabled`, and fail-fast rejection of empty, duplicate or colliding identities and of the reserved name
   `legacy-agent-token`, with or without the legacy token set (a name that only resembles it is accepted); read from a

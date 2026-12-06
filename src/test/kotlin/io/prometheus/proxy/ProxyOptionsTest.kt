@@ -26,6 +26,7 @@ import io.prometheus.common.proxyOptions
 import io.prometheus.common.dashboard.Framing
 import io.prometheus.common.proxyOptionsFromConfig
 
+@Suppress("LargeClass")
 class ProxyOptionsTest : StringSpec() {
   init {
     // ==================== Default Values ====================
@@ -745,6 +746,30 @@ class ProxyOptionsTest : StringSpec() {
         exception.message shouldContain "internal.$key must be >= 0"
       }
       proxyOptions(["-Dproxy.internal.maxPathMBytes=64"]).configVals.proxy.internal.maxPathMBytes shouldBe 64
+    }
+
+    // 0, the default, derives the in-flight result budgets from the heap (ResultBytes.of) and one identity's in-flight
+    // share from maxInFlightScrapeRequests (ScrapeRequestManager.perIdentityLimit); a negative one is a mistake.
+    "the in-flight shares and budgets should default to 0, derived, and reject a negative value" {
+      val keys =
+        ["maxInFlightScrapeRequestsPerIdentity", "maxInFlightResultMBytes", "maxInFlightResultMBytesPerIdentity"]
+      val internal = proxyOptions([]).configVals.proxy.internal
+      internal.maxInFlightScrapeRequestsPerIdentity shouldBe 0
+      internal.maxInFlightResultMBytes shouldBe 0
+      internal.maxInFlightResultMBytesPerIdentity shouldBe 0
+      keys.forEach { key ->
+        val exception = shouldThrow<IllegalArgumentException> { proxyOptions(["-Dproxy.internal.$key=-1"]) }
+        exception.message shouldContain "internal.$key must be >= 0"
+      }
+    }
+
+    // Each scrape of a consolidated path goes to every agent on it; 0 turns the limit off.
+    "the agents-per-path limit should default to 100, accept 0 for unlimited, and reject a negative value" {
+      proxyOptions([]).configVals.proxy.internal.maxAgentsPerPath shouldBe 100
+      proxyOptions(["-Dproxy.internal.maxAgentsPerPath=0"]).configVals.proxy.internal.maxAgentsPerPath shouldBe 0
+      val exception =
+        shouldThrow<IllegalArgumentException> { proxyOptions(["-Dproxy.internal.maxAgentsPerPath=-1"]) }
+      exception.message shouldContain "maxAgentsPerPath"
     }
 
     // A blank bind address would fail only when the scrape server starts, with an opaque Ktor error.

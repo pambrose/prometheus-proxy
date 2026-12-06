@@ -34,6 +34,7 @@ import io.prometheus.proxy.AgentAuthManager
 import io.prometheus.proxy.AgentContext
 import io.prometheus.proxy.AgentContextCleanupService
 import io.prometheus.proxy.AgentContextManager
+import io.prometheus.proxy.PathBytes
 import io.prometheus.proxy.PathHistory
 import io.prometheus.proxy.ProxyEvent
 import io.prometheus.proxy.ProxyEventBus
@@ -46,6 +47,7 @@ import io.prometheus.proxy.ProxyOptions
 import io.prometheus.proxy.ProxyPathManager
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import io.prometheus.proxy.RemovalReason
+import io.prometheus.proxy.ResultBytes
 import io.prometheus.proxy.ScrapeRecord
 import io.prometheus.proxy.ScrapeRequestManager
 import io.prometheus.proxy.dashboard.ProxyDashboardService
@@ -291,7 +293,31 @@ class Proxy(
 
   internal val pathManager by lazy { ProxyPathManager(this, isTestMode) }
   internal val agentContextManager = AgentContextManager(isTestMode, eventBus, activityLog = activityLog)
-  internal val scrapeRequestManager = ScrapeRequestManager()
+  internal val scrapeRequestManager =
+    ScrapeRequestManager(
+      ResultBytes.of(
+        totalMBytes = proxyConfigVals.internal.maxInFlightResultMBytes,
+        identityMBytes = proxyConfigVals.internal.maxInFlightResultMBytesPerIdentity,
+        identityCount = agentAuthManager.identityCount,
+        maxHeap = Runtime.getRuntime().maxMemory(),
+      ),
+    )
+
+  // The most scrapes in flight to the agents of one auth identity; see ScrapeRequestManager.perIdentityLimit.
+  internal val maxInFlightPerIdentity: Int =
+    ScrapeRequestManager.perIdentityLimit(
+      setting = proxyConfigVals.internal.maxInFlightScrapeRequestsPerIdentity,
+      maxInFlight = proxyConfigVals.internal.maxInFlightScrapeRequests,
+      identityCount = agentAuthManager.identityCount,
+    ).also { perIdentity ->
+      val results = scrapeRequestManager.resultBytes
+      logger.info {
+        "Scrapes in flight: $perIdentity for one identity's agents " +
+          "(proxy.internal.maxInFlightScrapeRequestsPerIdentity); in-flight results: " +
+          "${PathBytes.shown(results.maxTotal)} for all of them (maxInFlightResultMBytes), " +
+          "${PathBytes.shown(results.maxPerIdentity)} for one identity's (maxInFlightResultMBytesPerIdentity)"
+      }
+    }
 
   // Per-Proxy-instance id (mirrors Agent.launchId). Intentionally used to label only proxy_start_time_seconds and
   // proxy_build_info, which is enough to detect a restart on a Prometheus target; the counters/histograms are left
@@ -320,6 +346,10 @@ class Proxy(
   internal val maxPathLength: Int get() = proxyConfigVals.internal.maxPathLength
   internal val maxLabelsSizeBytes: Int get() = proxyConfigVals.internal.maxLabelsSizeBytes
   internal val maxLabelsPerPath: Int get() = proxyConfigVals.internal.maxLabelsPerPath
+
+  // How many agents may serve one consolidated path, each of which a scrape of it goes to; 0 means unlimited. See
+  // ProxyPathManager.addPath.
+  internal val maxAgentsPerPath: Int get() = proxyConfigVals.internal.maxAgentsPerPath
 
   // The path budgets, in MiB of estimated memory, 0 to derive each from the heap. See PathBytes.budgets.
   internal val maxPathMBytes: Int get() = proxyConfigVals.internal.maxPathMBytes
