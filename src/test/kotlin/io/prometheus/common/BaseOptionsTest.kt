@@ -208,6 +208,47 @@ class BaseOptionsTest : StringSpec() {
       }
     }
 
+    // A standalone process's DEBUG set the root logger, so grpc-netty logged each call's headers, every agent's token
+    // among them, and Ktor's client at TRACE a target's URL with its credentials (December 4 audit, #15). A noisier
+    // level now sets the project's loggers alone.
+    "a standalone process's DEBUG should set the io.prometheus loggers and leave the root logger at INFO" {
+      val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+      val project = LoggerFactory.getLogger(Utils.PROJECT_LOGGER_NAME) as Logger
+      val (rootLevel, projectLevel) = root.level to project.level
+      try {
+        root.level = Level.INFO
+        project.level = null
+
+        proxyOptions(["--log_level", "debug"])
+
+        project.level shouldBe Level.DEBUG
+        root.level shouldBe Level.INFO
+        (LoggerFactory.getLogger("io.grpc.netty") as Logger).effectiveLevel shouldBe Level.INFO
+      } finally {
+        root.level = rootLevel
+        project.level = projectLevel
+      }
+    }
+
+    // A quieter level still quiets a standalone process's libraries, as it always did.
+    "a standalone process's WARN should set the root logger as well as the io.prometheus loggers" {
+      val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+      val project = LoggerFactory.getLogger(Utils.PROJECT_LOGGER_NAME) as Logger
+      val (rootLevel, projectLevel) = root.level to project.level
+      try {
+        root.level = Level.INFO
+        project.level = null
+
+        proxyOptions(["--log_level", "WARN"])
+
+        project.level shouldBe Level.WARN
+        root.level shouldBe Level.WARN
+      } finally {
+        root.level = rootLevel
+        project.level = projectLevel
+      }
+    }
+
     // ==================== Config File Loading Tests ====================
 
     "should load config from conf file" {

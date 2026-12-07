@@ -83,7 +83,8 @@ The agent gRPC port is unauthenticated by default. Set a
 [pre-shared token](../security/index.md#agent-authentication-pre-shared-token) so the proxy rejects
 agents that do not present a matching value (`UNAUTHENTICATED`). `--agent_token` overrides `AGENT_TOKEN`, which
 overrides `proxy.agentToken`. Empty, the default, turns the check off unless `proxy.auth` (below) is set, and the proxy
-then logs a startup warning unless `proxy.auth` or mutual TLS is configured. The token is never logged.
+then logs a startup warning unless `proxy.auth` or mutual TLS is configured. The proxy's own log lines never show the
+token, but gRPC's do at DEBUG ([Logging](../production.md#logging)).
 
 ```hocon
 proxy {
@@ -457,6 +458,9 @@ token, like every other call on the agent port.
 ```hocon
 --8<-- "ConfigExamples.txt:log-level-config"
 ```
+
+It sets the level of the proxy's own loggers, and, at `info` or quieter, its libraries' too; a library's DEBUG or TRACE
+comes only from a Logback config (see [Logging](../production.md#logging)).
 
 ## Full Example
 

@@ -2,6 +2,9 @@
 
 package io.prometheus.agent
 
+import io.prometheus.common.AgentValues.shownMessage
+import io.prometheus.common.ShownThrowable
+import io.prometheus.common.shownSummary
 import kotlin.concurrent.atomics.AtomicBoolean
 import com.pambrose.common.delegate.AtomicDelegates.atomicBoolean
 import com.pambrose.common.dsl.GrpcDsl.channel
@@ -563,7 +566,7 @@ internal class AgentGrpcService(
     news: Boolean,
   ): TimeMark {
     val message =
-      "Cannot connect to proxy at $proxyHost using ${tlsContext.desc()} - ${e.simpleClassName}: ${e.message}"
+      "Cannot connect to proxy at $proxyHost using ${tlsContext.desc()} - ${e.shownSummary}"
     val refused = Status.fromThrowable(e).code == Status.Code.UNAUTHENTICATED
     val refusal = if (refused) tokenRefusal(proxyHost, ShownFailure.of(e)) else null
     return when {
@@ -596,7 +599,7 @@ internal class AgentGrpcService(
       refusal != null -> logger.error { if (reminder) "$refusal (still refused)" else refusal }
       reminder -> logger.warn { "$message (still failing, retrying every few seconds)" }
       e is RequestFailureException -> logger.warn { message }
-      else -> logger.warn(e) { message }
+      else -> logger.warn(ShownThrowable.of(e)) { message }
     }
   }
 
@@ -758,7 +761,7 @@ internal class AgentGrpcService(
         }
     }.getOrElse { e ->
       // Log at WARN with the throwable attached so the stack trace is preserved (finding 13).
-      logger.warn(e) { "Heartbeat failure: ${e.simpleClassName} - ${e.message}" }
+      logger.warn(ShownThrowable.of(e)) { "Heartbeat failure: ${e.simpleClassName} - ${shownMessage(e.message)}" }
       HeartBeatResult.TRANSIENT_FAILURE
     }.also { result -> agent.metrics { heartbeatCount.labelValues(agent.launchId, result.metricLabel).inc() } }
   }

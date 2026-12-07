@@ -8,11 +8,13 @@ import io.grpc.StatusException
 import io.prometheus.Proxy
 import io.prometheus.common.AgentValues.truncate
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
+import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.Messages.BLANK_PATH_MSG
 import io.prometheus.common.MetricBuilders.rejectionCauseLabel
 import io.prometheus.common.ScrapeResults.Companion.toScrapeResults
 import io.prometheus.common.ScrapeTracing.Companion.SENT_TO_AGENT
 import io.prometheus.common.ScrapeTracing.Companion.TAG_QUEUE_WAIT
+import io.prometheus.common.warnThrottled
 import io.prometheus.grpc.AgentInfo
 import io.prometheus.grpc.ChunkData
 import io.prometheus.grpc.DashboardRequest
@@ -78,6 +80,10 @@ internal class ProxyServiceImpl(
   private val streamKeepalive = proxy.streamKeepalive
   private val keepaliveIdle = if (streamKeepalive.isPositive()) streamKeepalive else Duration.INFINITE
   private val relayStreams = RelayStreams(proxy, keepaliveIdle, ::readableAgentContext, ::callerIdentityName)
+
+  // Which calls an agent shouldn't make may be logged at WARN now, by kind and caller; the rest go to DEBUG, since a
+  // caller can make such calls in a loop (December 4 audit, #12). The binding-mismatch metric counts every one.
+  private val callWarnings = KeyedThrottle.forWarnings<String>()
 
   override suspend fun connectAgent(request: Empty): Empty {
     if (proxy.options.transportFilterDisabled) {
@@ -147,7 +153,9 @@ internal class ProxyServiceImpl(
       null
     } else {
       val shown = shownAgentId(requestAgentId)
-      logger.warn { "Agent on connection $connectionAgentId sent agentId $shown to $rpcName(); rejecting" }
+      logger.warnThrottled(callWarnings, "binding/$connectionAgentId") {
+        "Agent on connection $connectionAgentId sent agentId $shown to $rpcName(); rejecting"
+      }
       countBindingMismatch(rpcName)
       "agentId $shown does not match the connection's agentId ($rpcName)"
     }
@@ -155,6 +163,16 @@ internal class ProxyServiceImpl(
 
   // The name of the auth identity this call presented; empty when per-agent auth is off.
   private fun callerIdentityName(): String = AgentAuthManager.AGENT_IDENTITY_KEY.get()?.name.orEmpty()
+
+  // Logs a call to [rpcName] naming an agent the proxy doesn't know, [shownAgentId]: an agent it evicted, or, with the
+  // transport filter off, where the caller names its agent on every call, any agentId at all, so at WARN once a minute
+  // for each RPC and identity (#12).
+  private fun warnMissingContext(
+    rpcName: String,
+    shownAgentId: String,
+  ) = logger.warnThrottled(callWarnings, "missing/$rpcName/${callerIdentityName()}") {
+    "$rpcName() missing AgentContext agentId: $shownAgentId"
+  }
 
   /**
    * Rejects a call acting on [agentContext] when that agent connected as a different auth identity.
@@ -173,7 +191,7 @@ internal class ProxyServiceImpl(
     if (isCallerBoundTo(agentContext))
       return null
     val callerIdentityName = AgentAuthManager.AGENT_IDENTITY_KEY.get()?.name
-    logger.warn {
+    logger.warnThrottled(callWarnings, "identity/$callerIdentityName") {
       "Identity '$callerIdentityName' sent $rpcName() for agentId ${agentContext.agentId}, " +
         "which connected as identity '${agentContext.authIdentityName}'; rejecting"
     }
@@ -195,7 +213,7 @@ internal class ProxyServiceImpl(
         val agentContext = proxy.agentContextManager.getAgentContext(request.agentId)
         if (agentContext == null) {
           val shown = shownAgentId(request.agentId)
-          logger.error { "registerAgent() missing AgentContext agentId: $shown" }
+          warnMissingContext("registerAgent", shown)
           "Invalid agentId: $shown (registerAgent)"
         } else {
           identityMismatchReason(agentContext, "registerAgent") ?: run {
@@ -303,7 +321,7 @@ internal class ProxyServiceImpl(
         val agentContext = proxy.agentContextManager.getAgentContext(request.agentId)
         if (agentContext == null) {
           val shown = shownAgentId(request.agentId)
-          logger.error { "Missing AgentContext for agentId: $shown" }
+          warnMissingContext("registerPath", shown)
           PathRejection("Invalid agentId: $shown (registerPath)", INVALID_AGENT)
         } else {
           identityMismatchReason(agentContext, "registerPath")?.let { PathRejection(it, BINDING_MISMATCH) } ?: run {
@@ -356,7 +374,9 @@ internal class ProxyServiceImpl(
     if (identity == null || identity.isAuthorized(path))
       return null
     val shown = ProxyPathManager.shownPath(path.removePrefix("/"))
-    logger.warn { "Agent identity '${identity.name}' denied registration of path /$shown" }
+    logger.warnThrottled(callWarnings, "denied/${identity.name}/$shown") {
+      "Agent identity '${identity.name}' denied registration of path /$shown"
+    }
     val reason = "Agent identity '${identity.name}' is not authorized to register path /$shown"
     proxy.pathManager.noteRejection(agentContext, shown, reason, NOT_AUTHORIZED)
     return PathRejection(reason, NOT_AUTHORIZED)
@@ -382,7 +402,7 @@ internal class ProxyServiceImpl(
       }
     return if (agentContext == null) {
       val shown = shownAgentId(agentId)
-      logger.error { "Missing AgentContext for agentId: $shown" }
+      warnMissingContext("unregisterPath", shown)
       unregisterPathResponse {
         valid = false
         reason = "Invalid agentId: $shown (unregisterPath)"
@@ -412,7 +432,7 @@ internal class ProxyServiceImpl(
           connectionMismatchReason(request.agentId, "sendHeartBeat")
             ?: if (agentContext == null) {
               val shown = shownAgentId(request.agentId)
-              logger.error { "sendHeartBeat() missing AgentContext agentId: $shown" }
+              warnMissingContext("sendHeartBeat", shown)
               "Invalid agentId: $shown (sendHeartBeat)"
             } else {
               identityMismatchReason(agentContext, "sendHeartBeat")
@@ -574,7 +594,7 @@ internal class ProxyServiceImpl(
     } else {
       (owner.agentId == connectionAgentId).also { owned ->
         if (!owned) {
-          logger.warn {
+          logger.warnThrottled(callWarnings, "scrape/$connectionAgentId") {
             "Agent on connection $connectionAgentId sent $rpcName() data for scrapeId $scrapeId, " +
               "which was sent to agent ${owner.agentId}; ignoring"
           }

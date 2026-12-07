@@ -226,6 +226,9 @@ Available log levels for both proxy and agent:
 
 The deprecated `all` level was removed in 3.2.0: use `trace` for the most verbose output.
 
+A level sets the proxy's or the agent's own loggers, and, at `info` or quieter, a standalone process's libraries' too;
+a library's DEBUG or TRACE comes only from a Logback config ([Logging](production.md#logging)).
+
 ## Validation
 
 Options are checked at startup, and an invalid value stops the process with a message naming it, rather than an

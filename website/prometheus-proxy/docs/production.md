@@ -291,11 +291,15 @@ backlog means agents can't keep up. See [Performance Tuning](advanced.md#perform
 
 - Leave `requestLoggingEnabled` on if you want a log line for each scrape. Those lines are at **DEBUG**, so
   they won't flood INFO on a busy proxy.
-- Use `logLevel = "trace"` for the most verbose output; the legacy `"all"` level was removed
-  and now fails fast at startup.
+- `logLevel` sets the level of the proxy's or the agent's own loggers, `io.prometheus`, with `trace` the most verbose;
+  the legacy `"all"` level was removed and now fails fast at startup. At `info` or quieter it sets the libraries' level
+  too, so `warn` quiets them with the rest, but a noisier level leaves them at `info`.
 - gRPC's log lines come out through Logback with the rest, so a config named with
   `-Dlogback.configurationFile` sets their levels too, such as `<logger name="io.grpc.netty" level="WARN"/>` to
   quiet the INFO line and stack trace that a stray connection to the agent port logs.
+- **Keep secrets out of a library's DEBUG and TRACE.** At DEBUG, `io.grpc.netty` logs each call's headers, an agent's
+  token among them, so a proxy logs every agent's; at TRACE, `io.ktor.client` logs a target's URL with its
+  credentials. Set those loggers that low only while you need them, on a log nobody else reads.
 - To pick up edits to that file without a restart, set `scan="true"` on its `<configuration>` element, as
   [`logback/docker-logback.xml`](https://github.com/pambrose/prometheus-proxy/blob/master/logback/docker-logback.xml)
   does; the config bundled in the JARs can't be watched.

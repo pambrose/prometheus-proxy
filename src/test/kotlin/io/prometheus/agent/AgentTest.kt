@@ -960,6 +960,33 @@ class AgentTest : StringSpec() {
       events[2].formattedMessage shouldContain "Disconnected from proxy"
     }
 
+    // A status's description and an exception's message are the proxy's, or a reverse proxy's, which the agent logged
+    // whole, control characters and all, so they could forge lines in its log (December 4 audit, #14).
+    "handleConnectionFailure should log what the proxy said escaped, a stack trace's messages too" {
+      val agent = createTestAgent()
+      val said = "bad\u001b[2J\r\nFORGED"
+
+      val events =
+        captureLogs<Agent>(Level.INFO) {
+          agent.handleConnectionFailure(RequestFailureException.fromProxy("registerAgent", said))
+          agent.handleConnectionFailure(StatusRuntimeException(Status.UNAVAILABLE.withDescription(said)))
+          agent.handleConnectionFailure(StatusRuntimeException(Status.UNAVAILABLE))
+          agent.handleConnectionFailure(StatusException(Status.INTERNAL.withDescription(said)))
+          agent.handleConnectionFailure(IllegalStateException(said))
+        }
+
+      val shown = """bad\u001b[2J\r\nFORGED"""
+      events.map { it.formattedMessage } shouldBe
+        [
+          "Disconnected from proxy at localhost:$PROXY_AGENT_PORT after invalid response registerAgent() - $shown",
+          "Disconnected from proxy at localhost:$PROXY_AGENT_PORT - UNAVAILABLE: $shown",
+          "Disconnected from proxy at localhost:$PROXY_AGENT_PORT - UNAVAILABLE",
+          "Cannot connect to proxy at localhost:$PROXY_AGENT_PORT StatusException INTERNAL: $shown",
+          "Throwable caught IllegalStateException $shown",
+        ]
+      events.last().throwableProxy.message shouldBe "java.lang.IllegalStateException: $shown"
+    }
+
     "Bug #8: handleConnectionFailure should not throw for StatusException" {
       val agent = createTestAgent()
 

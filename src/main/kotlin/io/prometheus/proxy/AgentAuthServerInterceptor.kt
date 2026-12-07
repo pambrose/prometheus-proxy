@@ -14,7 +14,6 @@ import io.prometheus.common.KeyedThrottle
 import io.prometheus.proxy.AgentAuthManager.Companion.AGENT_IDENTITY_KEY
 import io.prometheus.proxy.ProxyServerTransportFilter.Companion.displayHost
 import io.prometheus.proxy.ProxyServiceImpl.Companion.UNKNOWN_ADDRESS
-import kotlin.time.Duration.Companion.minutes
 
 /**
  * Authenticates agent RPCs against the configured identities and attaches the resolved identity.
@@ -26,10 +25,10 @@ import kotlin.time.Duration.Companion.minutes
  * enforce per-agent path authorization. When no identities are configured this interceptor is not
  * installed and the agent port preserves its historical open behavior.
  *
- * A refused call is logged at WARN, naming the host it came from, at most once a minute for each host, and goes in the
- * dashboard's activity feed, each host's calls within a minute counted on one line: a wrong token is the usual reason a
- * new agent never appears, and the agent itself logs why at WARN only for its first attempt and every ten minutes
- * after.
+ * A refused call is logged at WARN, naming the host it came from, at most once a minute for each host and twenty a
+ * minute in all ([KeyedThrottle.forWarnings]), and goes in the dashboard's activity feed, each host's calls within a
+ * minute counted on one line: a wrong token is the usual reason a new agent never appears, and the agent itself logs
+ * why at WARN only for its first attempt and every ten minutes after.
  *
  * @param authManager resolves presented tokens to identities
  * @param activityLog where a refused call is recorded; null with the dashboard off
@@ -39,7 +38,7 @@ import kotlin.time.Duration.Companion.minutes
 internal class AgentAuthServerInterceptor(
   private val authManager: AgentAuthManager,
   private val activityLog: ActivityLog? = null,
-  private val badTokenWarnings: KeyedThrottle<String> = KeyedThrottle(BAD_TOKEN_WARNING_INTERVAL, MAX_BAD_TOKEN_HOSTS),
+  private val badTokenWarnings: KeyedThrottle<String> = KeyedThrottle.forWarnings(),
   // Told of each refused call, with whether it sent no token at all; the proxy counts them in
   // proxy_agent_auth_failures_total. Every one, unlike the warning, which is throttled by host.
   private val onRefused: (missing: Boolean) -> Unit = {},
@@ -79,12 +78,5 @@ internal class AgentAuthServerInterceptor(
 
   private companion object {
     private val logger = logger {}
-
-    // How often a host's refused calls may be logged at WARN: an agent with a wrong token reconnects every few seconds.
-    private val BAD_TOKEN_WARNING_INTERVAL = 1.minutes
-
-    // The most hosts whose last WARN is remembered. Anyone who can reach the agent port can send a bad token, so the
-    // cap keeps the memory bounded; a host forgotten early is only warned of again early.
-    private const val MAX_BAD_TOKEN_HOSTS = 1_000
   }
 }

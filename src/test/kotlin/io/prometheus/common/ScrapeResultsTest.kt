@@ -13,6 +13,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldBeEmpty
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.string.shouldContain
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpStatusCode
@@ -322,6 +323,20 @@ class ScrapeResultsTest : StringSpec() {
     "errorCode should return RequestTimeout for Ktor's ConnectTimeoutException" {
       val exception = ConnectTimeoutException("Connect timeout has expired [url=http://host/metrics]")
       errorCode(exception, "http://host/metrics") shouldBe HttpStatusCode.RequestTimeout.value
+    }
+
+    // CIO's parser errors quote what a target sent, a hostile one's bare CRs included, and a message can run on: the
+    // WARN carried both whole (December 4 audit, #14).
+    "errorCode should log an exception's message escaped and cut" {
+      val events =
+        captureLogs<ScrapeResults>(Level.WARN) {
+          errorCode(IOException("Invalid header: X-Bad: \u001b[2J\r\nFORGED" + "x".repeat(10_000)), "http://host/m")
+        }
+
+      val warning = events.single().formattedMessage
+      warning shouldContain """[IOException: Invalid header: X-Bad: \u001b[2J\r\nFORGED"""
+      warning.none { it.isISOControl() }.shouldBeTrue()
+      warning.length shouldBeLessThan 700
     }
 
     // Exception messages embed the request URL, credentials included. Nothing errorCode logs, at any level, may carry

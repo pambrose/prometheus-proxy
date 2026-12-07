@@ -8,11 +8,15 @@ import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldEndWith
+import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.common.AgentValues.isValidLabelName
 import io.prometheus.common.AgentValues.labelsProblem
 import io.prometheus.common.AgentValues.pathCharacterProblem
+import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.AgentValues.truncate
 
@@ -31,6 +35,19 @@ class AgentValuesTest : StringSpec() {
         """a\r\nb\tc\u0000d\u007fe\u0085f\u2028g\u2029h"""
       shownValue("team_a.metrics-1~:@!") shouldBe "team_a.metrics-1~:@!"
       shownValue("métriques") shouldBe "métriques"
+    }
+
+    // An exception's message or a reason from outside the process, such as a client's Authorization header that Ktor
+    // quotes in its exception, whose backspaces hid the token on a terminal (December 4 audit, #14).
+    "shownMessage should redact a URL's credentials, escape control characters, and cut a long message" {
+      val shown =
+        shownMessage("Bearer s3cr3t\b\b*** at https://user:pass@host/m?token=abc\r\nFORGED" + "x".repeat(1_000))
+
+      shown shouldStartWith """Bearer s3cr3t\u0008\u0008*** at https://***@host/m?token=***\r\nFORGEDxxx"""
+      shown.none { it.isISOControl() }.shouldBeTrue()
+      shown shouldEndWith "..."
+      shown.length shouldBeLessThan 600
+      shownMessage(null) shouldBe ""
     }
 
     "shownValue should cut a long value to its first characters, marked, before it escapes them" {

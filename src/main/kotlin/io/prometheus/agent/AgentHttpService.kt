@@ -6,6 +6,8 @@
 package io.prometheus.agent
 
 import brave.Span
+import io.prometheus.common.AgentValues.shownMessage
+import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.MetricBuilders.SUCCESS_LABEL
 import io.prometheus.common.MetricBuilders.metricLabel
 import io.ktor.util.AttributeKey
@@ -646,7 +648,7 @@ internal class AgentHttpService(
       if (!from.hasSameOrigin(to)) {
         logger.warn {
           "Not following redirect from ${sanitizeUrl(from.toString())} to another origin: " +
-            sanitizeUrl(to.toString())
+            shownMessage(sanitizeUrl(to.toString()))
         }
         return call
       }
@@ -850,7 +852,7 @@ internal class AgentHttpService(
       )
 
     private fun handleInvalidPath(scrapeRequest: ScrapeRequest): ScrapeResults {
-      logger.warn { "Invalid path in fetchScrapeUrl(): ${scrapeRequest.path}" }
+      logger.warn { "Invalid path in fetchScrapeUrl(): ${shownValue(scrapeRequest.path)}" }
       return ScrapeResults(
         srAgentId = scrapeRequest.agentId,
         srScrapeId = scrapeRequest.scrapeId,

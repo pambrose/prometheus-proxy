@@ -1,6 +1,8 @@
 package io.prometheus.agent
 
+import io.prometheus.common.shownSummary
 import io.prometheus.common.MetricBuilders.rejectionCauseLabel
+import io.prometheus.common.ShownThrowable
 import io.prometheus.common.runCatchingNonFatal
 import com.pambrose.common.util.simpleClassName
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
@@ -350,9 +352,9 @@ internal class AgentPathManager(
       recordFailure(path, e, retrying = true, retryAt = next.backoff.dueAt)
     val retrying = retryingIn(next.backoff.wait)
     if (prior.failure == failure)
-      logger.debug { "Still failing to retry static path /$path, $retrying: ${e.simpleClassName}: ${e.message}" }
+      logger.debug { "Still failing to retry static path /$path, $retrying: ${e.shownSummary}" }
     else
-      logger.warn(e) { "Failed to retry static path /$path, $retrying" }
+      logger.warn(ShownThrowable.of(e)) { "Failed to retry static path /$path, $retrying" }
   }
 
   // Runs retryRejectedStaticPaths every [interval] while [active] holds -- Agent.retryRejectedStaticPathsForConnection,
@@ -690,9 +692,9 @@ internal class AgentPathManager(
         .onFailure { e ->
           val failure = failureKey(e)
           if (staleUnregisterFailures.put(path, failure) == failure)
-            logger.debug { "Still failing to unregister discovered path /$path: ${e.simpleClassName}: ${e.message}" }
+            logger.debug { "Still failing to unregister discovered path /$path: ${e.shownSummary}" }
           else
-            logger.warn(e) { "Failed to unregister discovered path /$path" }
+            logger.warn(ShownThrowable.of(e)) { "Failed to unregister discovered path /$path" }
         }
     }
   }
@@ -752,9 +754,9 @@ internal class AgentPathManager(
       if (e is RequestFailureException)
         logRejection(PathSource.DISCOVERED, path, e, repeat, record.backoff?.wait)
       else if (repeat)
-        logger.debug { "Still failing to register discovered path /$path: ${e.simpleClassName}: ${e.message}" }
+        logger.debug { "Still failing to register discovered path /$path: ${e.shownSummary}" }
       else
-        logger.warn(e) { "Failed to register discovered path /$path" }
+        logger.warn(ShownThrowable.of(e)) { "Failed to register discovered path /$path" }
     }
   }
 

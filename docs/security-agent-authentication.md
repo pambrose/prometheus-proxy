@@ -37,7 +37,9 @@ deployment.
    `proxy.agentToken`), `AgentAuthServerInterceptor` requires an `agent-token` metadata header on every
    `ProxyService` call and, when reflection is enabled, every reflection call. `AgentAuthManager` resolves the token
    to an identity by comparing SHA-256 digests with `MessageDigest.isEqual`. A missing or unknown token is rejected
-   with `UNAUTHENTICATED` before the call runs, and token values are never logged.
+   with `UNAUTHENTICATED` before the call runs. The proxy's and the agent's own log lines never show a token;
+   grpc-netty's DEBUG lines do, so `--log_level` never sets a library's logger noisier than INFO (December 4 audit,
+   #15).
 2. **Path authorization.** `registerPath` rejects a path that matches none of the caller identity's glob patterns.
    An identity with an empty `paths` list — and the legacy shared token — may register any path. However many paths
    its globs match, an identity's agents may hold at most `proxy.internal.maxPathsPerIdentity` (100,000) together, and

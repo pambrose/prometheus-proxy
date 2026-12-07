@@ -16,6 +16,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
@@ -24,6 +25,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.http.ContentType
 import io.ktor.http.content.OutgoingContent
@@ -275,6 +277,26 @@ class AgentHttpServiceTest : StringSpec() {
       results.srAgentId shouldBe "agent-1"
       results.srScrapeId shouldBe 1L
       results.srValidResponse.shouldBeFalse()
+    }
+
+    // The path is the proxy's, which the agent logged whole (December 4 audit, #14).
+    "fetchScrapeUrl should log a path it doesn't serve cut, with its control characters escaped" {
+      val mockAgent = createMockAgent()
+      every { mockAgent.pathManager[any()] } returns null
+      val service = AgentHttpService(mockAgent)
+      val request = scrapeRequest {
+        agentId = "agent-1"
+        scrapeId = 1L
+        path = "x\u001b[2J\r\nFORGED" + "a".repeat(10_000)
+      }
+
+      val warning = captureLogs<AgentHttpService>(Level.WARN) {
+        service.fetchScrapeUrl(request)
+      }.single().formattedMessage
+
+      warning shouldStartWith """Invalid path in fetchScrapeUrl(): x\u001b[2J\r\nFORGED"""
+      warning.none { it.isISOControl() }.shouldBeTrue()
+      warning.length shouldBeLessThan 200
     }
 
     "fetchScrapeUrl should set debug info for invalid path when debug enabled" {

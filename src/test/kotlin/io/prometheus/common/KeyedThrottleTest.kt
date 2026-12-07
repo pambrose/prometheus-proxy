@@ -2,6 +2,9 @@
 
 package io.prometheus.common
 
+import ch.qos.logback.classic.Level
+import io.github.oshai.kotlinlogging.KLogger
+import io.github.oshai.kotlinlogging.KotlinLogging
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -21,6 +24,8 @@ import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 
 class KeyedThrottleTest : StringSpec() {
+  private val logger = KotlinLogging.logger(LOGGER_NAME)
+
   init {
     "a key should pass once, and not again until its interval is over" {
       val clock = TestTimeSource()
@@ -86,6 +91,65 @@ class KeyedThrottleTest : StringSpec() {
         shouldThrow<IllegalArgumentException> { KeyedThrottle<String>(interval, 10) }
       }
       shouldThrow<IllegalArgumentException> { KeyedThrottle<String>(1.minutes, 0) }
+      shouldThrow<IllegalArgumentException> { KeyedThrottle<String>(1.minutes, 10, maxPassesPerInterval = 0) }
+    }
+
+    // A caller who picks a fresh key for each call, such as a client rotating through IPv6 addresses, passed every
+    // time, since each key passes once (December 4 audit, #12).
+    "past maxPassesPerInterval a new key should be refused, and not remembered, until a new interval starts" {
+      val clock = TestTimeSource()
+      val throttle = KeyedThrottle<String>(1.minutes, 100, clock, maxPassesPerInterval = 2)
+
+      throttle.tryAcquire("a").shouldBeTrue()
+      clock += 30.seconds
+      throttle.tryAcquire("b").shouldBeTrue()
+      throttle.tryAcquire("c").shouldBeFalse()
+      throttle.size shouldBe 2
+
+      // The interval counts from its first pass, a's, not from b's.
+      clock += 30.seconds
+      throttle.tryAcquire("c").shouldBeTrue()
+      throttle.tryAcquire("a").shouldBeTrue()
+      throttle.tryAcquire("d").shouldBeFalse()
+      throttle.tryAcquire("b").shouldBeFalse()
+    }
+
+    "a warnings throttle should pass each key once a minute, and twenty keys a minute in all" {
+      val clock = TestTimeSource()
+      val throttle = KeyedThrottle.forWarnings<String>(clock)
+
+      (1..25).count { throttle.tryAcquire("address-$it") } shouldBe 20
+      throttle.tryAcquire("address-1").shouldBeFalse()
+      clock += 1.minutes
+      throttle.tryAcquire("address-1").shouldBeTrue()
+      (1..25).count { throttle.tryAcquire("other-$it") } shouldBe 19
+    }
+
+    "warnThrottled should log at WARN when its key passes, and at DEBUG otherwise" {
+      val throttle = KeyedThrottle.forWarnings<String>(TestTimeSource())
+      val events =
+        captureLogs(LOGGER_NAME, Level.DEBUG) {
+          repeat(3) { logger.warnThrottled(throttle, "client") { "Refused a call" } }
+          logger.warnThrottled(throttle, "another client") { "Refused another call" }
+        }
+
+      events.map { it.level to it.formattedMessage } shouldBe
+        [
+          Level.WARN to "Refused a call",
+          Level.DEBUG to "Refused a call",
+          Level.DEBUG to "Refused a call",
+          Level.WARN to "Refused another call",
+        ]
+    }
+
+    "warnThrottled should log a refused key's line at DEBUG alone" {
+      val throttle = mockk<KeyedThrottle<String>> { every { tryAcquire("client") } returns false }
+      val logger = mockk<KLogger>(relaxed = true)
+
+      logger.warnThrottled(throttle, "client") { "Refused a call" }
+
+      verify(exactly = 1) { logger.debug(any<() -> Any?>()) }
+      verify(exactly = 0) { logger.warn(any<() -> Any?>()) }
     }
 
     // Time stands still here, so of all the calls racing for one key exactly one may pass.
@@ -101,3 +165,5 @@ class KeyedThrottleTest : StringSpec() {
     }
   }
 }
+
+private const val LOGGER_NAME = "io.prometheus.common.KeyedThrottleTest"

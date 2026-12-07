@@ -1,5 +1,6 @@
 package io.prometheus
 
+import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.MetricBuilders.setToCurrentTime
 import com.codahale.metrics.health.HealthCheck
 import com.google.common.util.concurrent.RateLimiter
@@ -44,6 +45,7 @@ import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.relay.AgentRelay
 import io.prometheus.agent.discovery.FileDiscoverySource
 import io.prometheus.agent.discovery.PathDiscoveryService
+import io.prometheus.common.ShownThrowable
 import io.prometheus.common.scrapeTracingHolder
 import io.prometheus.metrics.core.datapoints.Timer
 import io.prometheus.common.BaseOptions.Companion.DEBUG
@@ -697,17 +699,20 @@ class Agent(
     }
     when (e) {
       is RequestFailureException -> {
+        // Its message shows the proxy's reason as shownMessage does (RequestFailureException.fromProxy).
         logger.warn { "Disconnected from proxy at $proxyHost after invalid response ${e.message}" }
       }
 
       is StatusRuntimeException -> {
         // Include the gRPC status so UNAVAILABLE / UNAUTHENTICATED / RESOURCE_EXHAUSTED reconnect loops
         // are distinguishable in the logs (finding 22).
-        logger.info { "Disconnected from proxy at $proxyHost - ${e.status}" }
+        // The status's description is the proxy's, or a reverse proxy's, so it's shown cut and escaped.
+        val said = e.status.description?.let { ": ${shownMessage(it)}" }.orEmpty()
+        logger.info { "Disconnected from proxy at $proxyHost - ${e.status.code}$said" }
       }
 
       is StatusException -> {
-        logger.warn { "Cannot connect to proxy at $proxyHost ${e.simpleClassName} ${e.message}" }
+        logger.warn { "Cannot connect to proxy at $proxyHost ${e.simpleClassName} ${shownMessage(e.message)}" }
       }
 
       // Re-throw JVM Errors (OutOfMemoryError, StackOverflowError, etc.)
@@ -719,7 +724,7 @@ class Agent(
 
       // Catch anything else to avoid exiting the retry loop
       else -> {
-        logger.warn(e) { "Throwable caught ${e.simpleClassName} ${e.message}" }
+        logger.warn(ShownThrowable.of(e)) { "Throwable caught ${e.simpleClassName} ${shownMessage(e.message)}" }
       }
     }
   }

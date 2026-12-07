@@ -6,6 +6,14 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import com.pambrose.common.dsl.KtorDsl.newHttpClient
 import com.pambrose.common.util.runCatchingCancellable
 import io.kotest.core.spec.style.StringSpec
+import java.net.Socket
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import io.mockk.verify
+import io.mockk.Called
+import io.kotest.matchers.string.shouldStartWith
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotBeEmpty
@@ -246,6 +254,72 @@ class ProxyHttpConfigTest : StringSpec() {
     }
 
     // ==================== StatusPages Integration Tests ====================
+
+    // Ktor can't read a request with a malformed percent-escape, and its exception quotes the raw request target, which
+    // CIO passes with its control characters: the catch-all logged it whole, stack and all, and answered a 500, before
+    // any login (December 4 audit, #13).
+    "a request Ktor can't read should get a 400, logged only at DEBUG and with its text escaped" {
+      val server =
+        embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+          install(StatusPages) { with(ProxyHttpConfig) { configureStatusPages() } }
+          routing { get("/x") { call.respondText(call.request.queryParameters["a"].orEmpty()) } }
+        }
+
+      try {
+        val port = server.startAndAwaitReady()
+        var statusLine = ""
+        val events =
+          captureLogs<ProxyHttpConfig>(LogbackLevel.DEBUG) { statusLine = rawStatusLine(port, "/x?a=%zz\u0001\u0007") }
+
+        statusLine shouldStartWith "HTTP/1.1 400"
+        events.filter { it.level.isGreaterOrEqual(LogbackLevel.WARN) }.shouldBeEmpty()
+        val refusal = events.single { it.formattedMessage.startsWith("Refused a bad request") }
+        refusal.formattedMessage shouldContain """\u0001\u0007"""
+        refusal.formattedMessage.none { it.isISOControl() }.shouldBeTrue()
+        refusal.throwableProxy.shouldBeNull()
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
+    "an uncaught throwable should be a 500, logged with its message escaped" {
+      val server =
+        embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+          install(StatusPages) { with(ProxyHttpConfig) { configureStatusPages() } }
+          routing { get("/throw") { throw IllegalStateException("bad\u001b[2J\r\nFORGED") } }
+        }
+
+      try {
+        val port = server.startAndAwaitReady()
+        val client = newHttpClient()
+        val events =
+          captureLogs<ProxyHttpConfig>(LogbackLevel.WARN) {
+            client.get("http://localhost:$port/throw").status shouldBe HttpStatusCode.InternalServerError
+          }
+        client.close()
+
+        val warning = events.single()
+        warning.formattedMessage shouldBe "Throwable caught: IllegalStateException"
+        val shown = warning.throwableProxy.shouldNotBeNull().message
+        shown shouldBe """java.lang.IllegalStateException: bad\u001b[2J\r\nFORGED"""
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
+    // A process that ran out of memory may no longer work, so it isn't answered as a 500 and kept serving; the agent
+    // rethrows a JVM Error too (December 4 audit, #38).
+    "a JVM Error should be rethrown, neither logged nor answered" {
+      val call = mockk<ApplicationCall>(relaxed = true)
+
+      val events =
+        captureLogs<ProxyHttpConfig> {
+          shouldThrow<OutOfMemoryError> { ProxyHttpConfig.respondToUncaught(call, OutOfMemoryError("test")) }
+        }
+
+      events.shouldBeEmpty()
+      verify { call wasNot Called }
+    }
 
     // The status line as plain text for a 404 with nothing to say: an unknown route, or a scrape of an unregistered
     // path, whose results carry no body. A 404 a route wrote a body for keeps it: the dashboards' Scrape now says there
@@ -585,4 +659,21 @@ class ProxyHttpConfigTest : StringSpec() {
       server.stop(0, 0)
     }
   }
+
+  // The status line of a GET of [target], sent as is, which a client library would encode first.
+  private suspend fun rawStatusLine(
+    port: Int,
+    target: String,
+  ): String =
+    withContext(Dispatchers.IO) {
+      Socket(LOOPBACK_HOST, port).use { socket ->
+        socket.soTimeout = 5_000
+        val request = "GET $target HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        socket.getOutputStream().apply {
+          write(request.toByteArray(Charsets.ISO_8859_1))
+          flush()
+        }
+        socket.getInputStream().bufferedReader(Charsets.ISO_8859_1).readLine().orEmpty()
+      }
+    }
 }

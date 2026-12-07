@@ -12,7 +12,7 @@ import io.ktor.http.HttpStatusCode.Companion.RequestTimeout
 import io.ktor.http.HttpStatusCode.Companion.ServiceUnavailable
 import io.ktor.network.sockets.SocketTimeoutException
 import io.prometheus.common.Utils.EMPTY_BYTE_ARRAY
-import io.prometheus.common.Utils.sanitizeUrlsInText
+import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.grpc.ScrapeResponse
 import io.prometheus.grpc.chunkedScrapeResponse
 import io.prometheus.grpc.headerData
@@ -120,9 +120,11 @@ internal class ScrapeResults(
       e: Throwable,
       url: String,
     ): Int {
-      // Exception messages embed the request URL, credentials included, so the logs carry only the exception type and
-      // its redacted message. The throwable itself is never logged: a rendered stack trace would print the raw message.
-      val detail = "[${e.simpleClassName}: ${e.message?.let { sanitizeUrlsInText(it) }}]"
+      // Exception messages embed the request URL, credentials included, and text the target sent, such as a header
+      // CIO couldn't parse, so the logs carry only the exception type and its message as shownMessage shows it,
+      // redacted, cut, and escaped (December 4 audit, #14). The throwable itself is never logged: a rendered stack
+      // trace would print the raw message.
+      val detail = "[${e.simpleClassName}: ${shownMessage(e.message)}]"
 
       // Detect wrapped timeout exceptions (Ktor sometimes wraps them) via the shared cause-walk.
       if (e.hasTimeoutCause()) {

@@ -245,17 +245,17 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 
 ### Unit Tests — Agent (`agent/`)
 
-- **AgentTest** — Agent main class lifecycle, heartbeats, reconnection, scrape request processing; when one
-  connection task ends, the others are cancelled, so an idle read stream cannot hold a dead connection open; and a
-  gRPC shutdown that throws (a MockK constructor mock) still stops the admin and metrics servers and closes the client
-  cache; and a scrape result is counted under its type unless the proxy's dashboard asked for its scrape, which
+- **AgentTest** — Agent main class lifecycle, heartbeats, reconnection, scrape request processing; when one connection
+  task ends, the others are cancelled, so an idle read stream cannot hold a dead connection open; and a gRPC shutdown
+  that throws (a MockK constructor mock) still stops the admin and metrics servers and closes the client cache; and a
+  scrape result is counted under its type unless the proxy's dashboard asked for its scrape, which
   `agent_dashboard_scrapes_total` counts instead; and a call the proxy refuses with `UNAUTHENTICATED` after a connect
-  logged at ERROR, naming where the token is set, and another status at INFO, as before; a connection task's JVM
-  `Error` failing the connection's scope, which stops the agent, rather than ending the connection quietly, and,
-  rethrown by the run loop, stopping it without waiting out the reconnect pause; a connection's results it can't send
-  counted as dropped; and `processScrapeRequests` itself, fed through a connection's channel, running at most
-  `maxConcurrentHttpClients` scrapes and taking no more requests meanwhile, and giving back a failed scrape's permit
-  and its place in the backlog
+  logged at ERROR, naming where the token is set, and another status at INFO, as before; what the proxy said in a
+  disconnect logged escaped, a stack trace's messages too; a connection task's JVM `Error` failing the connection's
+  scope, which stops the agent, rather than ending the connection quietly, and, rethrown by the run loop, stopping it
+  without waiting out the reconnect pause; a connection's results it can't send counted as dropped; and
+  `processScrapeRequests` itself, fed through a connection's channel, running at most `maxConcurrentHttpClients` scrapes
+  and taking no more requests meanwhile, and giving back a failed scrape's permit and its place in the backlog
 - **AgentStartupTest** — a start that fails or takes too long releases what the agent opened: a dashboard that fails
   to start, on a port the spec holds, stops the admin, metrics, and Zipkin services and removes the JVM shutdown hook,
   through `startSync()` and through `startAsyncAgent(Config)`, and a release step that throws (a MockK constructor
@@ -299,14 +299,15 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   it never committed, so the agent kept every chunk until it builds an in-process channel without retry (November
   #43, found while fixing #41)
 - **AgentHttpServiceTest** — HTTP service: scraping endpoints, compression support, response handling, timeout behavior;
-  a retry of Prometheus's scrape counted and a dashboard's not; a scrape a filter lets through unfiltered counted by why;
-  error cases; a scrape the proxy's dashboard asked for is counted only in `agent_dashboard_scrapes_total`, however it
-  ends, isn't timed, and has its results marked, while the same scrape from Prometheus is counted and timed; a path
-  asked for with leading slashes, as a proxy older than #416 asks, served and filtered as its key is, with its
-  filter's series under the key; the JDK client's limits: a response whose headers pass `jdk.http.maxHeaderSize`
-  failed, a request in HTTP/1.1 with no upgrade, an HTTPS target whose certificate names another host scraped when
-  trusting all and refused for its host name when a trust store vouches for its CA; the startup warning on a Java
-  version whose HTTP client has no header limit, or with `jdk.http.maxHeaderSize` at 0 or less, and none otherwise
+  a retry of Prometheus's scrape counted and a dashboard's not; a scrape a filter lets through unfiltered counted by
+  why; error cases; a path it doesn't serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted
+  only in `agent_dashboard_scrapes_total`, however it ends, isn't timed, and has its results marked, while the same
+  scrape from Prometheus is counted and timed; a path asked for with leading slashes, as a proxy older than #416 asks,
+  served and filtered as its key is, with its filter's series under the key; the JDK client's limits: a response whose
+  headers pass `jdk.http.maxHeaderSize` failed, a request in HTTP/1.1 with no upgrade, an HTTPS target whose certificate
+  names another host scraped when trusting all and refused for its host name when a trust store vouches for its CA; the
+  startup warning on a Java version whose HTTP client has no header limit, or with `jdk.http.maxHeaderSize` at 0 or
+  less, and none otherwise
 - **AgentHttpServiceDashboardTest** — what the HTTP service keeps for the agent's dashboard: a scrape of a path the agent
   serves recorded in its history with the body's size before and after the filter, a scrape the proxy's dashboard
   asked for marked as one and left out of the filter's counts and metrics, which Prometheus's adds to (MockK), one of a
@@ -580,18 +581,19 @@ Three support helpers also live here (not test classes themselves):
 - **ProxyServiceImplTest** — gRPC implementation: registerAgent (recording the identity the call authenticated as for
   the dashboard, without binding the context to it, and the connect in the activity feed), registerPath (a path the
   identity may not register noted as a rejection), unregisterPath (a blank path refused with a reason, not thrown on),
-  heartbeat, scrape responses, chunked responses; a result or a chunked transfer for a scrape sent to another agent
-  neither completes nor fails it, even when its `agentId` or `headerAgentId` names that agent; a transfer ends with its
-  scrape, even one whose scrape ended just before it was stored, one stream has at most the agent's backlog cap of
-  transfers under way, a header's strings are cut, and a late result or transfer logs nothing above DEBUG; every result
-  and chunked message, its scrape tracked or not, marks the agent that sent it active (with the transport filter
-  disabled, only when sent as the identity the agent connected as), and a late result doesn't count as a completed
-  request; with the transport filter disabled, a scrape-request stream that names an agentId before it is assigned
-  neither streams nor removes the context another identity then connects with under it, and 10,000 connects by one
-  identity leave at most `maxAgentsPerIdentity` agents; a forward span is tagged with its request's queue wait before
-  the send, so a scrape that ends while the send waits keeps it, and is annotated as sent only while its scrape still
-  awaits the result; and a dashboard update stream paced by its agent's pacer (`AgentContext.relayPacer`), its opening
-  and keepalives counted, and a stream opened again starting no new burst
+  heartbeat, scrape responses, chunked responses; calls naming an unknown agent warned of once for each RPC, the repeats
+  at DEBUG; a result or a chunked transfer for a scrape sent to another agent neither completes nor fails it, even when
+  its `agentId` or `headerAgentId` names that agent; a transfer ends with its scrape, even one whose scrape ended just
+  before it was stored, one stream has at most the agent's backlog cap of transfers under way, a header's strings are
+  cut, and a late result or transfer logs nothing above DEBUG; every result and chunked message, its scrape tracked or
+  not, marks the agent that sent it active (with the transport filter disabled, only when sent as the identity the agent
+  connected as), and a late result doesn't count as a completed request; with the transport filter disabled, a
+  scrape-request stream that names an agentId before it is assigned neither streams nor removes the context another
+  identity then connects with under it, and 10,000 connects by one identity leave at most `maxAgentsPerIdentity` agents;
+  a forward span is tagged with its request's queue wait before the send, so a scrape that ends while the send waits
+  keeps it, and is annotated as sent only while its scrape still awaits the result; and a dashboard update stream paced
+  by its agent's pacer (`AgentContext.relayPacer`), its opening and keepalives counted, and a stream opened again
+  starting no new burst
 - **ProxyServiceImplMetricsTest** — what each RPC counts, read from real collectors (`CountingProxyMetrics`): a
   connect only once accepted, and a refused one as a refusal by reason (a `transportFilterDisabled` mismatch, the
   `maxAgentsPerIdentity` limit); a heartbeat only once accepted; every path rejection by its cause, not only a path's
@@ -613,7 +615,9 @@ Three support helpers also live here (not test classes themselves):
   of a 404 without one, an unknown route's or an empty one, and a 404 with a body of its own keeping it; a call
   cancelled by a client disconnect, or a write to one that has gone, is logged at DEBUG, while an unexpected exception
   still logs at WARN; the call log and the disconnect's line show the request's method and path escaped, a long path
-  cut
+  cut; a request Ktor can't read, a malformed percent-escape sent on a raw socket, gets a 400 logged only at DEBUG and
+  escaped, an uncaught exception a 500 whose logged message is escaped, and a JVM Error is rethrown, neither logged nor
+  answered (a MockK call)
 - **ProxyHttpRoutesTest** — HTTP routing: path resolution, query params, error responses, compression,
   ensureLeadingSlash, and the service discovery route on and off; the scrape port's `nosniff` and sandbox headers;
   `recordScrapeOutcome`'s `/debug` line, scrape record, and event, each only while its consumer is on, with a huge
@@ -738,7 +742,8 @@ Three support helpers also live here (not test classes themselves):
 - **ProxyServerInterceptorTest** — gRPC server interceptor: agent-id metadata extraction from incoming calls
 - **ProxyServerTransportFilterTest** — gRPC transport filter: agent context creation on connection, cleanup on
   disconnect, and a transport that ends after its eviction logging at INFO only for an announced agent
-- **ProxyUtilsTest** — Helper functions: invalidAgentContextResponse, respondWith
+- **ProxyUtilsTest** — Helper functions: invalidAgentContextResponse, respondWith; the unknown-path WARNs throttled by
+  their line and in all, the repeats at DEBUG, and every one in the activity feed
 - **ProxyMetricsTest** — Prometheus metrics registration and gauge/counter updates; the agent, rejection, queue-wait,
   and dashboard series registered with the rest; `proxy_build_info`'s version and launch ID, a closed proxy's series
   removed while another proxy keeps the gauge; `proxy_dashboard_sessions` reporting the open pages;
@@ -1120,12 +1125,14 @@ Three support helpers also live here (not test classes themselves):
 - **AgentValuesTest** — what the proxy does to a value an agent supplies before keeping or logging it: `truncate` never
   splits a surrogate pair; `shownValue` cuts and marks a long value and escapes every control character and line
   separator, so a value can't forge a log line, and `escaped` does the same but for the characters it is told to keep;
+  `shownMessage` redacts a URL's credentials in an outside message, escapes it, and cuts it to a sentence or two;
   `pathCharacterProblem` names a control character, whitespace, `?`, or `#`, which no scrape's request path can carry,
   and accepts every other character; and `labelsProblem` names a label service discovery can't serve, with the name
   escaped
 - **BaseOptionsTest** — Shared CLI argument parsing, config loading, boolean resolution; in a forked JVM, a
   standalone agent or proxy whose config URL carries credentials exits 1 on a setting it rejects, with one log line
-  and no credentials or uncaught stack trace
+  and no credentials or uncaught stack trace; a standalone process's `debug` sets the `io.prometheus` loggers and
+  leaves the root, and so gRPC's, at INFO, and its `warn` sets both
 - **ChannelsTest** — `receiveCatchingWithin`, every wait that ends in a keepalive: an element that comes as the wait
   times out returned and the channel left empty (`lateArrival`), where a receive inside `withTimeoutOrNull` loses it;
   null once the timeout passes with nothing, the channel left to the next wait; an element already queued returned at
@@ -1259,7 +1266,9 @@ Three support helpers also live here (not test classes themselves):
   not again until its interval is over, a refused call neither restarts the interval nor takes a new mark (a MockK
   time source), each key has its own interval, past its cap the key asked about least recently is forgotten and passes
   as a new one, an interval or cap that isn't positive is refused, and of concurrent calls for one key exactly one
-  passes
+  passes; past `maxPassesPerInterval` a new key is refused, and not remembered, until a new interval, and
+  `forWarnings` passes twenty keys a minute; `warnThrottled` logs at WARN when its key passes and at DEBUG otherwise
+  (a MockK logger and throttle too)
 - **LoginHtmlTest** (`dashboard/`) — a dashboard's login page: the heading it is given, escaped, a form posting to the
   login route with labeled, autocompleting, length-capped fields and one Log in button; after a failure the alert, the
   username kept, and the password focused, and without one neither; the alert for too many wrong logins; the next path
@@ -1292,7 +1301,8 @@ Three support helpers also live here (not test classes themselves):
   no caller names holding four at once for every scrape in it; a group that's done leaving nothing behind, its places
   back, one whose scrape throws too; and a path at most once a cooldown, keyed whatever its group
 - **ScrapeResultsTest** — ScrapeResults data class, error code mapping, timeout handling, protobuf conversion, and
-  `asDashboardScrape`, which marks results without changing any other field or what is sent to the proxy
+  `asDashboardScrape`, which marks results without changing any other field or what is sent to the proxy; `errorCode`
+  logs a failure's message escaped and cut
 - **ScrapeTracingTest** — a scrape's spans, the proxy's scrape and forward spans and the agent's fetch span, form one
   trace, the fetch joining it through the context the proxy sends; at a sample rate of 0 none is kept, the agent's
   included; a context that carries no trace begins one at the agent's rate; a rate keeps exactly its share; a heartbeat
@@ -1307,6 +1317,11 @@ Three support helpers also live here (not test classes themselves):
   `'self'`, computed apart; `object-src`, `base-uri`, and `form-action` refused but for `'self'`, and each `Framing`'s
   `frame-ancestors` added to it, or none; and no dashboard source or script using an htmx feature that needs eval
   (`hx-on`, a `js:` or `javascript:` value, or a trigger's filter), which the policy would refuse
+- **ShownThrowableTest** — a throwable as a log shows it (`ShownThrowable.of`): one whose messages need nothing done
+  given back as it is, and otherwise each message in its chain, a looping chain's to a bound, with its class, its
+  URL's credentials redacted, and its control characters escaped, keeping each stack, so a logged stack trace carries
+  no control character from a message; and `logStreamFailure` showing a status's description and an exception's
+  message escaped, in its line and its stack trace
 - **SharedCollectorsTest** — the collectors every agent (or proxy) in a JVM shares register on the first acquire
   and unregister, with their series cleared, on the last release; register again after a registry clear; create a
   counter's series that start at zero again at each registration, after a release cleared them; and, when the registry
