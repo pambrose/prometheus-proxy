@@ -161,11 +161,15 @@ class AgentOptions internal constructor(
    * without it. Resolved from CLI → [TLS_ENABLED] env var → `agent.tls.enabled` config (default `false`).
    */
   @Parameter(names = ["--tls"], description = "Connect to the proxy over TLS, trusting the JVM's trust store")
-  var tlsEnabled = false
+  internal var tlsEnabled = false
     private set
 
-  /** Whether the gRPC channel to the Proxy uses TLS, from [tlsEnabled] or the TLS material (see the companion's). */
-  internal val usesTls: Boolean get() = usesTls(tlsEnabled, isTlsEnabled, hasTrustCertCollection)
+  /**
+   * Whether the gRPC channel to the Proxy uses TLS: with [tlsEnabled], a certificate and key ([isTlsEnabled]), or a
+   * trust collection alone (server-authenticated TLS). With no trust collection, it trusts the Proxy's certificate by
+   * the JVM's trust store.
+   */
+  internal val usesTls: Boolean get() = tlsEnabled || isTlsEnabled || hasTrustCertCollection
 
   /**
    * TLS authority override for the Agent's outbound gRPC channel — useful when the Proxy hostname does not
@@ -678,16 +682,5 @@ class AgentOptions internal constructor(
           .ifEmpty { [proxy.hostname] }
           .joinToString(",") { parseHostPort(stripScheme(it.trim()), proxy.port).spec }
       }
-
-    /**
-     * Whether the agent's gRPC channel uses TLS: with `tls.enabled` ([tlsEnabled]), a certificate and key
-     * ([isTlsEnabled]), or a trust collection alone (server-authenticated TLS). With no trust collection, it trusts
-     * the proxy's certificate by the JVM's trust store.
-     */
-    internal fun usesTls(
-      tlsEnabled: Boolean,
-      isTlsEnabled: Boolean,
-      hasTrustCertCollection: Boolean,
-    ): Boolean = tlsEnabled || isTlsEnabled || hasTrustCertCollection
   }
 }

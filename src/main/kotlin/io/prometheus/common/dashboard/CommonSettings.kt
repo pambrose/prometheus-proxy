@@ -8,6 +8,7 @@ import io.prometheus.common.BaseOptions
 import io.prometheus.common.Utils.HostPort
 import com.pambrose.common.util.ensureLeadingSlash
 import io.prometheus.common.dashboard.SettingText.grpcDefault
+import io.prometheus.common.dashboard.SettingText.NOT_SET
 import io.prometheus.common.dashboard.SettingText.names
 import io.prometheus.common.dashboard.SettingText.onOff
 import io.prometheus.common.dashboard.SettingText.secs
@@ -67,7 +68,7 @@ internal object CommonSettings {
     options: BaseOptions,
     transport: String,
     extra: List<Setting> = [],
-    unsetTrust: String = "not set",
+    unsetTrust: String = NOT_SET,
   ): SettingsGroup =
     SettingsGroup(
       "TLS",

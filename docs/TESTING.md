@@ -1400,7 +1400,8 @@ These support helpers also live here (not test classes themselves):
   are the files it should load, in order, each served so, to the session when the page has one, and a 401 without it;
   shared by the script specs, the page specs, `DashboardResponsesTest`, and the harness specs that fetch the scripts
 - **EmbeddedTestServer** — `EmbeddedServer.startAndAwaitReady()`, which starts a Ktor server with `wait = false`
-  and polls with real HTTP probes until it serves several consecutive clean replies before returning the port
+  and polls with real HTTP probes until it serves several consecutive clean replies before returning the port, and
+  `servingFile`, which serves one file, a config read from a URL, on a loopback port for the length of a block
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted,
   optionally at a lower level, restoring the logger's appenders and level afterward
 - **TracingMocks** — `collectInto(spans)`, a span handler that keeps a copy of each span a Tracing finishes, as it was

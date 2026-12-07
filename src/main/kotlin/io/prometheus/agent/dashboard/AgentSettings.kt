@@ -10,6 +10,7 @@ import io.prometheus.common.dashboard.DashboardValues
 import io.prometheus.common.dashboard.Framing
 import io.prometheus.common.dashboard.DashboardPage.DASH
 import io.prometheus.common.dashboard.Setting
+import io.prometheus.common.dashboard.SettingText.NOT_SET
 import io.prometheus.common.dashboard.SettingText.names
 import io.prometheus.common.dashboard.SettingText.onOff
 import io.prometheus.common.dashboard.SettingText.secret
@@ -45,7 +46,7 @@ internal object AgentSettings {
         options = options,
         transport = agent.grpcService.tlsDescription,
         extra = [Setting("Override authority", options.overrideAuthority.ifEmpty { DASH })],
-        unsetTrust = if (options.usesTls) JVM_TRUST_STORE else "not set",
+        unsetTrust = if (options.usesTls) JVM_TRUST_STORE else NOT_SET,
       ),
       dashboard(options, config.dashboard),
       CommonSettings.admin(options.adminConfig, options.debugEnabled),

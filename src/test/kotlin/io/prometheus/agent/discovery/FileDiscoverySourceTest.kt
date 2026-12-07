@@ -237,11 +237,10 @@ class FileDiscoverySourceTest : StringSpec() {
         )
 
       includes.forEach { (include, kind) ->
-        val path = File(included.parentFile, "discovery-${included.nameWithoutExtension}-include.conf")
-        path.deleteOnExit()
-        path.writeText("$include\npaths = []\n")
+        // writeTemp puts it beside the included file, so the unqualified include would find it.
+        val path = writeTemp("$include\npaths = []\n")
 
-        val e = shouldThrow<ConfigException> { FileDiscoverySource(path.path).read() }
+        val e = shouldThrow<ConfigException> { FileDiscoverySource(path).read() }
 
         e.message.orEmpty() shouldContain "A discovery file can't hold $kind"
         e.message.orEmpty() shouldNotContain included.name

@@ -129,7 +129,7 @@ class ProxyDashboardOptionsTest : StringSpec() {
           configured = [],
           hasLogin = false,
           listenHost = listenHost,
-          machineName = { "Unknown" },
+          machineName = { null },
         ) shouldBe ["localhost"]
       }
     }

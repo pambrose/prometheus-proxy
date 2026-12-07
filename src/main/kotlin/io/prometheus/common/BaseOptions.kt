@@ -43,6 +43,7 @@ import io.prometheus.common.EnvVars.TRUST_CERT_COLLECTION_PEM
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.common.dashboard.DashboardLogin
+import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.TrustedProxies
 import org.slf4j.Logger.ROOT_LOGGER_NAME
 import java.io.File
@@ -364,7 +365,7 @@ abstract class BaseOptions protected constructor(
 
   /**
    * Whether a certificate chain and a private key are both given, as files or as PEM, which turns TLS on for the proxy.
-   * The agent also uses TLS when it is given only a trust collection.
+   * The agent also uses TLS with only a trust collection or `agent.tls.enabled` (`AgentOptions.usesTls`).
    */
   val isTlsEnabled: Boolean
     get() = certChainSource.isGiven && privateKeySource.isGiven
@@ -674,7 +675,7 @@ abstract class BaseOptions protected constructor(
         configured = dashboard.allowedHosts,
         hasLogin = dashboardPassword.isNotEmpty(),
         listenHost = dashboardHost,
-        machineName = { hostInfo.hostName },
+        machineName = ::machineName,
       )
     log.info { allowedHostsShown(role, dashboard.allowedHosts.isEmpty()) }
     dashboardTrustedProxies = TrustedProxies.parse("$role.dashboard.trustedProxies", dashboard.trustedProxies)
@@ -692,13 +693,21 @@ abstract class BaseOptions protected constructor(
     noneListed: Boolean,
   ): String {
     val names = dashboardAllowedHosts.joinToString()
-    val default =
-      "by default without a login; set $role.dashboard.allowedHosts to the names viewers open the dashboard by"
-    return when {
-      dashboardAllowedHosts.isEmpty() -> "dashboard.allowedHosts: any host name, since the login guards the dashboard"
-      noneListed -> "dashboard.allowedHosts: $names, and IP addresses, $default"
-      else -> "dashboard.allowedHosts: $names"
-    }
+    return "dashboard.allowedHosts: " +
+      when {
+        dashboardAllowedHosts.isEmpty() -> {
+          "any host name, since the login guards the dashboard"
+        }
+
+        noneListed -> {
+          "$names, and IP addresses, by default without a login; set $role.dashboard.allowedHosts to the " +
+          "names viewers open the dashboard by"
+        }
+
+        else -> {
+          names
+        }
+      }
   }
 
   // The login, masked, or, without one on a wildcard address, the warning that the dashboard is open to the network.
@@ -848,7 +857,7 @@ abstract class BaseOptions protected constructor(
       }
   }
 
-  private fun String.isUrlPrefix() = lowercase().startsWith(HTTP_PREFIX) || lowercase().startsWith(HTTPS_PREFIX)
+  private fun String.isUrlPrefix() = isPlainHttpUrl(this) || startsWith(HTTPS_PREFIX, ignoreCase = true)
 
   private fun String.isJsonSuffix() = lowercase().endsWith(".json") || lowercase().endsWith(".jsn")
 
@@ -948,32 +957,26 @@ abstract class BaseOptions protected constructor(
 
     /**
      * The host names a dashboard answers to (December 4 audit, #33): [configured], or, with none listed and no login,
-     * `localhost`, this machine's name, and [listenHost] when it's a name rather than an address, so a page whose DNS
-     * name rebinds to the dashboard's address gets a 403. [machineName] is looked up only then, and left out when the
-     * lookup failed. Empty, which answers to any name, only with a login, which a rebound page can't give.
-     * [io.prometheus.common.dashboard.DashboardServer] answers to an IP address whatever the list.
+     * [DashboardServer.defaultAllowedHosts], so a page whose DNS name rebinds to the dashboard's address gets a 403;
+     * [machineName] is looked up only then. Empty, which answers to any name, only with a login, which a rebound page
+     * can't give.
      */
     internal fun allowedHostsOf(
       configured: List<String>,
       hasLogin: Boolean,
       listenHost: String,
-      machineName: () -> String,
+      machineName: () -> String?,
     ): List<String> =
       if (configured.isNotEmpty() || hasLogin)
         configured
       else
-        listOf(LOCALHOST, machineName().takeUnless { it == UNKNOWN_HOST }.orEmpty(), listenHost)
-          .map { it.trim().trimEnd('.').lowercase() }
-          .filter { it.isNotEmpty() && !InetAddresses.isInetAddress(it.removeSurrounding("[", "]")) }
-          .distinct()
+        DashboardServer.defaultAllowedHosts(machineName(), listenHost)
+
+    // This machine's host name, or null when common-utils' lookup failed, which it reports as "Unknown".
+    private fun machineName(): String? = hostInfo.hostName.takeUnless { it == "Unknown" }
 
     /** True when [configName] is a config URL fetched over plain HTTP, without TLS. */
-    internal fun isPlainHttpUrl(configName: String): Boolean = configName.lowercase().startsWith(HTTP_PREFIX)
-
-    private const val LOCALHOST = "localhost"
-
-    // What common-utils' hostInfo names this machine when its lookup fails.
-    private const val UNKNOWN_HOST = "Unknown"
+    internal fun isPlainHttpUrl(configName: String): Boolean = configName.startsWith(HTTP_PREFIX, ignoreCase = true)
 
     private val logger = logger {}
     private val PROPS = ConfigParseOptions.defaults().setSyntax(ConfigSyntax.PROPERTIES)

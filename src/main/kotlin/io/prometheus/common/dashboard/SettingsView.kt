@@ -98,8 +98,11 @@ internal object SettingText {
       else -> "$value $unit"
     }
 
+  /** What a row says of a secret or a piece of TLS material that isn't set. */
+  const val NOT_SET = "not set"
+
   /** Only whether a secret, a token or a password, is set: never the secret. */
-  fun secret(value: String): String = if (value.isEmpty()) "not set" else "set"
+  fun secret(value: String): String = if (value.isEmpty()) NOT_SET else "set"
 
   /**
    * Where TLS material comes from: its file, whose path is no secret, or a PEM, of which only that it's set; [unset]
@@ -107,7 +110,7 @@ internal object SettingText {
    */
   fun tlsMaterial(
     source: TlsSource,
-    unset: String = "not set",
+    unset: String = NOT_SET,
   ): String =
     when {
       source.path.isNotEmpty() -> "file ${source.path}"

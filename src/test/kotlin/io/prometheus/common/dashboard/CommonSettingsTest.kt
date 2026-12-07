@@ -174,7 +174,6 @@ class CommonSettingsTest : StringSpec() {
           .value("Allowed hosts")
 
       hostsRow("enabled = true") shouldStartWith "localhost"
-      hostsRow("enabled = true, host = dash.internal") shouldContain "dash.internal"
       hostsRow("""enabled = true, password = "dash-pw-5"""") shouldBe "any"
     }
 

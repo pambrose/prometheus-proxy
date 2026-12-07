@@ -19,6 +19,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.prometheus.agent.AgentOptions.Companion.DEFAULT_GRPC_PORT
 import io.prometheus.common.ConfigLoadException
+import io.prometheus.common.TestCerts
 import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseEndpointList
 import io.prometheus.common.agentOptions
@@ -695,24 +696,18 @@ class AgentOptionsTest : StringSpec() {
     // key are set, or when a trust store alone is set (server-authenticated TLS); otherwise the token crosses the
     // network in plaintext, where anyone who can observe the traffic can capture and replay it.
 
-    "the channel should be plaintext when no TLS is configured" {
-      AgentOptions.usesTls(tlsEnabled = false, isTlsEnabled = false, hasTrustCertCollection = false).shouldBeFalse()
-    }
+    "the channel should use TLS with a trust collection alone, or a certificate and key, and plaintext without TLS" {
+      val trust = """agent.tls.trustCertCollectionFilePath = "${TestCerts.CA_CERT}""""
+      val certificate =
+        """agent.tls { certChainFilePath = "${TestCerts.CLIENT_CERT}", privateKeyFilePath = "${TestCerts.CLIENT_KEY}" }"""
 
-    "the channel should use TLS with a trust store alone" {
-      AgentOptions.usesTls(tlsEnabled = false, isTlsEnabled = false, hasTrustCertCollection = true).shouldBeTrue()
-    }
-
-    "the channel should use TLS with a certificate and key" {
-      AgentOptions.usesTls(tlsEnabled = false, isTlsEnabled = true, hasTrustCertCollection = false).shouldBeTrue()
+      agentOptionsFromConfig(trust).usesTls.shouldBeTrue()
+      agentOptionsFromConfig(certificate).usesTls.shouldBeTrue()
+      agentOptionsFromConfig("").usesTls.shouldBeFalse()
     }
 
     // December 4 audit, #19: TLS to a proxy whose certificate the JVM trusts, with no trust collection to set.
-    "the channel should use TLS with tls.enabled alone" {
-      AgentOptions.usesTls(tlsEnabled = true, isTlsEnabled = false, hasTrustCertCollection = false).shouldBeTrue()
-    }
-
-    "tls.enabled should resolve from the config, the environment's flag, and the CLI" {
+    "tls.enabled should turn TLS on alone, from the config or the CLI" {
       agentOptionsFromConfig("agent.tls.enabled = true").apply {
         tlsEnabled.shouldBeTrue()
         usesTls.shouldBeTrue()

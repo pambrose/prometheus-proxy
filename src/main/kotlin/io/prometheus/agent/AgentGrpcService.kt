@@ -328,7 +328,6 @@ internal class AgentGrpcService(
   val tlsExpiries: Map<String, Double>
 
   init {
-    val usesTls = agent.options.usesTls
     tlsContext =
       agent.options.run {
         if (usesTls)
