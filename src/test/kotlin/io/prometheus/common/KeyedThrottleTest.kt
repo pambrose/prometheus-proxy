@@ -4,7 +4,9 @@ package io.prometheus.common
 
 import ch.qos.logback.classic.Level
 import io.github.oshai.kotlinlogging.KLogger
+import io.github.oshai.kotlinlogging.KLoggingEventBuilder
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.prometheus.common.KeyedThrottle.Admission
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -114,6 +116,17 @@ class KeyedThrottleTest : StringSpec() {
       throttle.tryAcquire("b").shouldBeFalse()
     }
 
+    // So a caller can say, once an interval, that the cap has hidden lines, which a flood would otherwise hide unsaid.
+    "admit should tell the first key the cap refuses in an interval apart from the rest" {
+      val clock = TestTimeSource()
+      val throttle = KeyedThrottle<String>(1.minutes, 100, clock, maxPassesPerInterval = 1)
+
+      ["a", "b", "c", "a"].map { throttle.admit(it) } shouldBe
+        [Admission.PASSED, Admission.CAPPED, Admission.REFUSED, Admission.REFUSED]
+      clock += 1.minutes
+      ["b", "c", "d"].map { throttle.admit(it) } shouldBe [Admission.PASSED, Admission.CAPPED, Admission.REFUSED]
+    }
+
     "a warnings throttle should pass each key once a minute, and twenty keys a minute in all" {
       val clock = TestTimeSource()
       val throttle = KeyedThrottle.forWarnings<String>(clock)
@@ -143,13 +156,42 @@ class KeyedThrottleTest : StringSpec() {
     }
 
     "warnThrottled should log a refused key's line at DEBUG alone" {
-      val throttle = mockk<KeyedThrottle<String>> { every { tryAcquire("client") } returns false }
+      val throttle = mockk<KeyedThrottle<String>> { every { admit("client") } returns Admission.REFUSED }
       val logger = mockk<KLogger>(relaxed = true)
 
       logger.warnThrottled(throttle, "client") { "Refused a call" }
 
       verify(exactly = 1) { logger.debug(any<() -> Any?>()) }
-      verify(exactly = 0) { logger.warn(any<() -> Any?>()) }
+      verify(exactly = 0) { logger.at(any(), any<KLoggingEventBuilder.() -> Unit>()) }
+    }
+
+    "warnThrottled should log the first line the cap refuses at its level, saying the rest go to DEBUG" {
+      val throttle = KeyedThrottle.forWarnings<String>(TestTimeSource())
+      val events =
+        captureLogs(LOGGER_NAME, Level.DEBUG) {
+          (1..22).forEach { logger.warnThrottled(throttle, "address-$it") { "Refused address-$it" } }
+        }
+
+      events.take(20).map { it.level to it.formattedMessage } shouldBe
+        (1..20).map { Level.WARN to "Refused address-$it" }
+      events.drop(20).map { it.level to it.formattedMessage } shouldBe
+        [
+          Level.WARN to "Refused address-21 (more such lines than the log takes this minute: the rest go to DEBUG)",
+          Level.DEBUG to "Refused address-22",
+        ]
+    }
+
+    "warnThrottled should log at the level it's given" {
+      val throttle = KeyedThrottle.forWarnings<String>(TestTimeSource())
+      val events =
+        captureLogs(LOGGER_NAME, Level.DEBUG) {
+          repeat(2) {
+            logger.warnThrottled(throttle, "client", io.github.oshai.kotlinlogging.Level.INFO) { "Refused a header" }
+          }
+        }
+
+      events.map { it.level to it.formattedMessage } shouldBe
+        [Level.INFO to "Refused a header", Level.DEBUG to "Refused a header"]
     }
 
     // Time stands still here, so of all the calls racing for one key exactly one may pass.

@@ -799,7 +799,7 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
 
 **Fix:** a `KeyedThrottle` per client address or connection, with repeats logged at DEBUG. The existing counters already count every event.
 
-**Resolution:** Fixed in #722 (2026-12-06). Each of these lines is a WARN at most once a minute for its key, the line for an unknown path and the RPC and caller for the agent port's, and the rest go to DEBUG (`warnThrottled`); "missing AgentContext" is a WARN, not an ERROR. `KeyedThrottle.forWarnings` also lets through at most twenty keys a minute in all, so rotating addresses or paths earns no fresh lines, and the bad-token WARN and the dashboards' login, Origin, and Host lines use it too.
+**Resolution:** Fixed in #722 (2026-12-06). Each of these lines is a WARN at most once a minute for its key, the line for an unknown path and the RPC and caller for the agent port's, and the rest go to DEBUG (`warnThrottled`); "missing AgentContext" is a WARN, not an ERROR. `KeyedThrottle.forWarnings` also lets through at most twenty keys a minute in all, a throttle for each kind of line, so rotating addresses or paths earns no fresh lines and one kind's flood can't use up another's, and the first line past that says the rest go to DEBUG; the bad-token WARN, the relay's, the agent's for a path it doesn't serve, and the dashboards' login, Origin, and Host lines use it too.
 
 ---
 

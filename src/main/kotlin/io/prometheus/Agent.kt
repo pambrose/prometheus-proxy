@@ -707,8 +707,10 @@ class Agent(
         // Include the gRPC status so UNAVAILABLE / UNAUTHENTICATED / RESOURCE_EXHAUSTED reconnect loops
         // are distinguishable in the logs (finding 22).
         // The status's description is the proxy's, or a reverse proxy's, so it's shown cut and escaped.
-        val said = e.status.description?.let { ": ${shownMessage(it)}" }.orEmpty()
-        logger.info { "Disconnected from proxy at $proxyHost - ${e.status.code}$said" }
+        logger.info {
+          "Disconnected from proxy at $proxyHost - ${e.status.code}" +
+            e.status.description?.let { ": ${shownMessage(it)}" }.orEmpty()
+        }
       }
 
       is StatusException -> {

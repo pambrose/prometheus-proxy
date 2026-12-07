@@ -1,6 +1,7 @@
 package io.prometheus.common
 
 import io.github.oshai.kotlinlogging.KLogger
+import io.github.oshai.kotlinlogging.Level
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
@@ -19,7 +20,8 @@ import kotlin.time.TimeSource
  *
  * Bounded however many keys pass, too: at most [maxPassesPerInterval] keys, all together, pass within one [interval],
  * so a caller who picks a fresh key for every call, such as a client rotating through IPv6 addresses, still passes only
- * that many times (December 4 audit, #12). A key refused for the cap passes later, once a new interval starts.
+ * that many times (December 4 audit, #12). A key refused for the cap passes later, once a new interval starts. The
+ * first key the cap refuses in an interval is told apart ([Admission.CAPPED]), so a caller can say the rest go unsaid.
  *
  * Thread-safe. Every access takes the throttle's own monitor, which is a leaf: nothing else is called while it is held,
  * so a caller holding another lock may call [tryAcquire].
@@ -41,10 +43,11 @@ internal class KeyedThrottle<K : Any>(
     require(maxPassesPerInterval > 0) { "maxPassesPerInterval must be positive: $maxPassesPerInterval" }
   }
 
-  // When the interval maxPassesPerInterval counts within began, and how many keys have passed in it. Guarded by
-  // lastPassed's monitor.
+  // When the interval maxPassesPerInterval counts within began, how many keys have passed in it, and whether the cap
+  // has refused one in it yet. Guarded by lastPassed's monitor.
   private var windowStart: TimeMark? = null
   private var windowPasses = 0
+  private var windowCapped = false
 
   // When each key last passed. Access-ordered, so a key's every request, passed or refused, makes it the most recent,
   // and the eldest is the one asked about least recently. Guarded by its monitor.
@@ -57,25 +60,51 @@ internal class KeyedThrottle<K : Any>(
   val size: Int get() = synchronized(lastPassed) { lastPassed.size }
 
   /** Whether [key] passes now: true, starting its interval again, when it has never passed or its interval is over. */
-  fun tryAcquire(key: K): Boolean =
+  fun tryAcquire(key: K): Boolean = admit(key) == Admission.PASSED
+
+  /** Whether [key] passes now, as [tryAcquire] says, and when it doesn't, whether the cap refused it first. */
+  fun admit(key: K): Admission =
     synchronized(lastPassed) {
-      val last = lastPassed[key]
-      val keyWaits = last != null && last.elapsedNow() < interval
-      if (keyWaits || (inWindow() && windowPasses >= maxPassesPerInterval))
-        return false
-      // One mark for both, so a pass reads the clock once
-      val now = timeSource.markNow()
-      if (!inWindow()) {
-        windowStart = now
+      if (windowStart?.let { it.elapsedNow() >= interval } == true) {
+        windowStart = null
         windowPasses = 0
+        windowCapped = false
       }
-      windowPasses++
-      lastPassed[key] = now
-      true
+      val last = lastPassed[key]
+      when {
+        last != null && last.elapsedNow() < interval -> {
+          Admission.REFUSED
+        }
+
+        windowPasses < maxPassesPerInterval -> {
+          // One mark for both, so a pass reads the clock once
+          val now = timeSource.markNow()
+          if (windowPasses++ == 0) windowStart = now
+          lastPassed[key] = now
+          Admission.PASSED
+        }
+
+        windowCapped -> {
+          Admission.REFUSED
+        }
+
+        else -> {
+          Admission.CAPPED.also { windowCapped = true }
+        }
+      }
     }
 
-  // Whether the interval maxPassesPerInterval counts within is still going. Called holding lastPassed's monitor.
-  private fun inWindow(): Boolean = windowStart?.let { it.elapsedNow() < interval } == true
+  /** What [admit] says of a key. */
+  enum class Admission {
+    /** It passes. */
+    PASSED,
+
+    /** It doesn't: its own interval isn't over, or the cap refused another before it in this interval. */
+    REFUSED,
+
+    /** It doesn't, as the first key the cap refused in this interval. */
+    CAPPED,
+  }
 
   companion object {
     private const val INITIAL_CAPACITY = 16
@@ -96,17 +125,23 @@ internal class KeyedThrottle<K : Any>(
 }
 
 /**
- * Logs [message] at WARN when [key] passes [throttle], and otherwise at DEBUG, for a line anyone who can reach a port
- * could have logged on every call they make (December 4 audit, #12). What it counts, such as a metric, it counts
- * whatever the throttle says.
+ * Logs [message] at [level], WARN unless given, when [key] passes [throttle], and otherwise at DEBUG, for a line anyone
+ * who can reach a port could have logged on every call they make (December 4 audit, #12). The first line the
+ * throttle's cap refuses in an interval is logged at [level] too, saying that more such lines go to DEBUG, so a flood
+ * can't hide another caller's lines unsaid. What it counts, such as a metric, it counts whatever the throttle says.
  */
 internal fun <K : Any> KLogger.warnThrottled(
   throttle: KeyedThrottle<K>,
   key: K,
+  level: Level = Level.WARN,
   message: () -> String,
 ) {
-  if (throttle.tryAcquire(key))
-    warn(message)
-  else
-    debug(message)
+  when (throttle.admit(key)) {
+    KeyedThrottle.Admission.PASSED -> at(level) { this.message = message() }
+    KeyedThrottle.Admission.CAPPED -> at(level) { this.message = "${message()} $CAPPED_NOTE" }
+    KeyedThrottle.Admission.REFUSED -> debug(message)
+  }
 }
+
+// What warnThrottled adds to the first line a throttle's cap refuses in an interval.
+private const val CAPPED_NOTE = "(more such lines than the log takes this minute: the rest go to DEBUG)"

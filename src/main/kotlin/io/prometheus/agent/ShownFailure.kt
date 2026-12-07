@@ -2,8 +2,6 @@ package io.prometheus.agent
 
 import com.pambrose.common.util.simpleClassName
 import io.prometheus.common.AgentValues.shownMessage
-import io.prometheus.common.AgentValues.shownValue
-import io.prometheus.common.Utils.sanitizeUrlsInText
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -31,12 +29,10 @@ internal data class ShownFailure(
      * gives a status whose description carries its whole HTML error page.
      */
     fun of(e: Throwable): ShownFailure =
-      shown("${e.simpleClassName}: ${e.message?.let(::firstLine)}", SHOWN_EXCEPTION_CHARS)
-
-    private fun shown(
-      text: String,
-      maxChars: Int,
-    ): ShownFailure = ShownFailure(shownValue(sanitizeUrlsInText(text), maxChars), Clock.System.now())
+      ShownFailure(
+        shownMessage("${e.simpleClassName}: ${e.message?.let(::firstLine)}", SHOWN_EXCEPTION_CHARS),
+        Clock.System.now(),
+      )
 
     // The first line of [message] with anything on it, or nothing when none has.
     private fun firstLine(message: String): String = message.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()

@@ -81,9 +81,14 @@ internal class ProxyServiceImpl(
   private val keepaliveIdle = if (streamKeepalive.isPositive()) streamKeepalive else Duration.INFINITE
   private val relayStreams = RelayStreams(proxy, keepaliveIdle, ::readableAgentContext, ::callerIdentityName)
 
-  // Which calls an agent shouldn't make may be logged at WARN now, by kind and caller; the rest go to DEBUG, since a
-  // caller can make such calls in a loop (December 4 audit, #12). The binding-mismatch metric counts every one.
-  private val callWarnings = KeyedThrottle.forWarnings<String>()
+  // Which calls an agent shouldn't make may be logged at WARN now, by caller, a throttle for each kind, so a flood of
+  // one kind can't use up the lines another's get; the rest go to DEBUG, since a caller can make such calls in a loop
+  // (December 4 audit, #12). The binding-mismatch metric counts every one.
+  private val bindingWarnings = KeyedThrottle.forWarnings<String>()
+  private val missingWarnings = KeyedThrottle.forWarnings<String>()
+  private val identityWarnings = KeyedThrottle.forWarnings<String>()
+  private val deniedWarnings = KeyedThrottle.forWarnings<String>()
+  private val scrapeWarnings = KeyedThrottle.forWarnings<String>()
 
   override suspend fun connectAgent(request: Empty): Empty {
     if (proxy.options.transportFilterDisabled) {
@@ -153,7 +158,7 @@ internal class ProxyServiceImpl(
       null
     } else {
       val shown = shownAgentId(requestAgentId)
-      logger.warnThrottled(callWarnings, "binding/$connectionAgentId") {
+      logger.warnThrottled(bindingWarnings, connectionAgentId) {
         "Agent on connection $connectionAgentId sent agentId $shown to $rpcName(); rejecting"
       }
       countBindingMismatch(rpcName)
@@ -164,14 +169,18 @@ internal class ProxyServiceImpl(
   // The name of the auth identity this call presented; empty when per-agent auth is off.
   private fun callerIdentityName(): String = AgentAuthManager.AGENT_IDENTITY_KEY.get()?.name.orEmpty()
 
-  // Logs a call to [rpcName] naming an agent the proxy doesn't know, [shownAgentId]: an agent it evicted, or, with the
-  // transport filter off, where the caller names its agent on every call, any agentId at all, so at WARN once a minute
-  // for each RPC and identity (#12).
-  private fun warnMissingContext(
+  // Why a call to [rpcName] naming an agent the proxy doesn't know, [agentId], is refused, logging it: an agent it
+  // evicted, or, with the transport filter off, where the caller names its agent on every call, any agentId at all, so
+  // at WARN once a minute for each RPC and identity (#12).
+  private fun missingContextReason(
     rpcName: String,
-    shownAgentId: String,
-  ) = logger.warnThrottled(callWarnings, "missing/$rpcName/${callerIdentityName()}") {
-    "$rpcName() missing AgentContext agentId: $shownAgentId"
+    agentId: String,
+  ): String {
+    val shown = shownAgentId(agentId)
+    logger.warnThrottled(missingWarnings, "$rpcName/${callerIdentityName()}") {
+      "$rpcName() missing AgentContext agentId: $shown"
+    }
+    return "Invalid agentId: $shown ($rpcName)"
   }
 
   /**
@@ -191,7 +200,7 @@ internal class ProxyServiceImpl(
     if (isCallerBoundTo(agentContext))
       return null
     val callerIdentityName = AgentAuthManager.AGENT_IDENTITY_KEY.get()?.name
-    logger.warnThrottled(callWarnings, "identity/$callerIdentityName") {
+    logger.warnThrottled(identityWarnings, callerIdentityName.orEmpty()) {
       "Identity '$callerIdentityName' sent $rpcName() for agentId ${agentContext.agentId}, " +
         "which connected as identity '${agentContext.authIdentityName}'; rejecting"
     }
@@ -212,9 +221,7 @@ internal class ProxyServiceImpl(
       connectionMismatchReason(request.agentId, "registerAgent") ?: run {
         val agentContext = proxy.agentContextManager.getAgentContext(request.agentId)
         if (agentContext == null) {
-          val shown = shownAgentId(request.agentId)
-          warnMissingContext("registerAgent", shown)
-          "Invalid agentId: $shown (registerAgent)"
+          missingContextReason("registerAgent", request.agentId)
         } else {
           identityMismatchReason(agentContext, "registerAgent") ?: run {
             // The identity is the operator's name for a token, not an agent-supplied value.
@@ -320,9 +327,7 @@ internal class ProxyServiceImpl(
       connectionMismatchReason(request.agentId, "registerPath")?.let { PathRejection(it, BINDING_MISMATCH) } ?: run {
         val agentContext = proxy.agentContextManager.getAgentContext(request.agentId)
         if (agentContext == null) {
-          val shown = shownAgentId(request.agentId)
-          warnMissingContext("registerPath", shown)
-          PathRejection("Invalid agentId: $shown (registerPath)", INVALID_AGENT)
+          PathRejection(missingContextReason("registerPath", request.agentId), INVALID_AGENT)
         } else {
           identityMismatchReason(agentContext, "registerPath")?.let { PathRejection(it, BINDING_MISMATCH) } ?: run {
             // AGENT_IDENTITY_KEY is null when per-agent auth is disabled (no interceptor); an identity
@@ -374,7 +379,7 @@ internal class ProxyServiceImpl(
     if (identity == null || identity.isAuthorized(path))
       return null
     val shown = ProxyPathManager.shownPath(path.removePrefix("/"))
-    logger.warnThrottled(callWarnings, "denied/${identity.name}/$shown") {
+    logger.warnThrottled(deniedWarnings, "${identity.name}/$shown") {
       "Agent identity '${identity.name}' denied registration of path /$shown"
     }
     val reason = "Agent identity '${identity.name}' is not authorized to register path /$shown"
@@ -401,11 +406,9 @@ internal class ProxyServiceImpl(
         identityMismatchReason(context, "unregisterPath") ?: BLANK_PATH_MSG.takeIf { request.path.isBlank() }
       }
     return if (agentContext == null) {
-      val shown = shownAgentId(agentId)
-      warnMissingContext("unregisterPath", shown)
       unregisterPathResponse {
         valid = false
-        reason = "Invalid agentId: $shown (unregisterPath)"
+        reason = missingContextReason("unregisterPath", agentId)
       }
     } else if (refusal != null) {
       unregisterPathResponse {
@@ -431,9 +434,7 @@ internal class ProxyServiceImpl(
         val failureReason =
           connectionMismatchReason(request.agentId, "sendHeartBeat")
             ?: if (agentContext == null) {
-              val shown = shownAgentId(request.agentId)
-              warnMissingContext("sendHeartBeat", shown)
-              "Invalid agentId: $shown (sendHeartBeat)"
+              missingContextReason("sendHeartBeat", request.agentId)
             } else {
               identityMismatchReason(agentContext, "sendHeartBeat")
             }
@@ -594,7 +595,7 @@ internal class ProxyServiceImpl(
     } else {
       (owner.agentId == connectionAgentId).also { owned ->
         if (!owned) {
-          logger.warnThrottled(callWarnings, "scrape/$connectionAgentId") {
+          logger.warnThrottled(scrapeWarnings, connectionAgentId) {
             "Agent on connection $connectionAgentId sent $rpcName() data for scrapeId $scrapeId, " +
               "which was sent to agent ${owner.agentId}; ignoring"
           }

@@ -2,6 +2,7 @@ package io.prometheus.common
 
 import com.pambrose.common.util.simpleClassName
 import io.prometheus.common.AgentValues.shownMessage
+import io.prometheus.common.Utils.causeChain
 
 /**
  * A throwable as a log shows it, to pass a logger in place of the one caught. A message can carry text from outside the
@@ -17,7 +18,7 @@ import io.prometheus.common.AgentValues.shownMessage
  */
 internal class ShownThrowable private constructor(
   shown: String,
-  cause: ShownThrowable?,
+  cause: Throwable?,
 ) : Throwable(shown, cause) {
   // The header line printStackTrace() prints, which is the message alone, the original's class already in it
   override fun toString(): String = message.orEmpty()
@@ -26,27 +27,38 @@ internal class ShownThrowable private constructor(
   override fun fillInStackTrace(): Throwable = this
 
   companion object {
-    // How many of a throwable's causes are shown, a guard against a chain that loops
-    private const val MAX_CAUSES = 16
-
     /** [e] as a log should show it: itself when its chain's messages need nothing done, or else a ShownThrowable. */
-    fun of(e: Throwable): Throwable {
-      val chain = generateSequence(e) { it.cause.takeUnless { cause -> cause === it } }.take(MAX_CAUSES).toList()
-      if (chain.all { it.message.let { message -> message == null || shownMessage(message) == message } })
-        return e
-      return chain
-        .foldRight<Throwable, ShownThrowable?>(null) { throwable, shownCause ->
-          ShownThrowable(header(throwable), shownCause).apply { stackTrace = throwable.stackTrace }
-        }
-        .let(::checkNotNull)
-    }
-
-    // The line a logger prints for [throwable], its class and its message, shown
-    private fun header(throwable: Throwable): String {
-      val message = throwable.message
-      return if (message == null) throwable.javaClass.name else "${throwable.javaClass.name}: ${shownMessage(message)}"
-    }
+    fun of(e: Throwable): Throwable =
+      e.withMessagesShown(::shownMessage) { original, shown, cause ->
+        // The line a logger prints for the original, its class and its message
+        ShownThrowable(listOfNotNull(original.javaClass.name, shown).joinToString(": "), cause)
+      }
   }
+}
+
+// How many throwables of a cause chain withMessagesShown keeps, a guard against a chain that loops
+private const val MAX_CAUSES = 16
+
+/**
+ * This throwable with each message in its cause chain put through [show]: itself when [show] changes none, or else a
+ * stand-in for it and each of its causes, made by [standIn] from the original, its message as [show] gives it, and the
+ * stand-in for its cause, with the original's stack. A chain longer than [MAX_CAUSES], or one that loops, is cut there.
+ */
+internal fun Throwable.withMessagesShown(
+  show: (String) -> String,
+  standIn: (original: Throwable, shown: String?, cause: Throwable?) -> Throwable,
+): Throwable {
+  val chain = causeChain().take(MAX_CAUSES + 1).toList()
+  val shown = chain.map { it.message?.let(show) }
+  if (chain.size <= MAX_CAUSES && chain.indices.all { shown[it] == chain[it].message })
+    return this
+  return chain
+    .zip(shown)
+    .take(MAX_CAUSES)
+    .foldRight<Pair<Throwable, String?>, Throwable?>(null) { (original, message), cause ->
+      standIn(original, message, cause).also { it.stackTrace = original.stackTrace }
+    }
+    .let(::checkNotNull)
 }
 
 /** This throwable as one log line names it: its class's simple name and its message as [shownMessage] shows one. */

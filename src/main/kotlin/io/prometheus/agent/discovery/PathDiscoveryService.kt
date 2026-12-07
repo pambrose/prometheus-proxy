@@ -3,7 +3,6 @@ package io.prometheus.agent.discovery
 import io.prometheus.common.shownSummary
 import io.prometheus.common.ShownThrowable
 import io.prometheus.common.runCatchingNonFatal
-import com.pambrose.common.util.simpleClassName
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.agent.AgentPathManager
 import io.prometheus.agent.ShownFailure

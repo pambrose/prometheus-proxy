@@ -2,7 +2,6 @@
 
 package io.prometheus.common
 
-import com.pambrose.common.util.simpleClassName
 import io.prometheus.common.Utils.causeChain
 import com.google.protobuf.ByteString
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
@@ -12,7 +11,6 @@ import io.ktor.http.HttpStatusCode.Companion.RequestTimeout
 import io.ktor.http.HttpStatusCode.Companion.ServiceUnavailable
 import io.ktor.network.sockets.SocketTimeoutException
 import io.prometheus.common.Utils.EMPTY_BYTE_ARRAY
-import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.grpc.ScrapeResponse
 import io.prometheus.grpc.chunkedScrapeResponse
 import io.prometheus.grpc.headerData
@@ -121,10 +119,10 @@ internal class ScrapeResults(
       url: String,
     ): Int {
       // Exception messages embed the request URL, credentials included, and text the target sent, such as a header
-      // CIO couldn't parse, so the logs carry only the exception type and its message as shownMessage shows it,
+      // CIO couldn't parse, so the logs carry only the exception type and its message as shownSummary shows them,
       // redacted, cut, and escaped (December 4 audit, #14). The throwable itself is never logged: a rendered stack
       // trace would print the raw message.
-      val detail = "[${e.simpleClassName}: ${shownMessage(e.message)}]"
+      val detail = "[${e.shownSummary}]"
 
       // Detect wrapped timeout exceptions (Ktor sometimes wraps them) via the shared cause-walk.
       if (e.hasTimeoutCause()) {

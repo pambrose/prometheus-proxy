@@ -5,6 +5,7 @@ import com.google.common.net.InetAddresses
 import com.pambrose.common.util.runCatchingCancellable
 import com.pambrose.common.util.simpleClassName
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
+import io.github.oshai.kotlinlogging.Level
 import io.ktor.http.CacheControl
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -51,6 +52,7 @@ import io.prometheus.BuildConfig
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.runCatchingNonFatal
+import io.prometheus.common.warnThrottled
 import io.prometheus.common.dashboard.LoginHtml.renderLogin
 import io.prometheus.common.dashboard.StaticAsset.Companion.respondAsset
 import io.prometheus.proxy.ProxyHttpConfig.configureKtorServer
@@ -479,12 +481,7 @@ internal class DashboardServer<V : Any, S : Any>(
     notices: KeyedThrottle<String>,
     address: String,
     message: () -> String,
-  ) {
-    if (notices.tryAcquire(address))
-      logger.info(message)
-    else
-      logger.debug(message)
-  }
+  ) = logger.warnThrottled(notices, address, Level.INFO, message)
 
   // The cookie that carries a login page's session: named for the role and the port, since a browser sends a host's
   // cookies to every port on it, and an HA pair can run on one host.
@@ -654,11 +651,7 @@ internal class DashboardServer<V : Any, S : Any>(
   private fun recordBadLogin(address: String) {
     onLogin(DashboardLoginOutcome.FAILURE)
     val limited = limiter.recordFailure(address)
-    val message = "Refused a dashboard request from $address with a wrong login"
-    if (badLoginWarnings.tryAcquire(address))
-      logger.warn { message }
-    else
-      logger.debug { message }
+    logger.warnThrottled(badLoginWarnings, address) { "Refused a dashboard request from $address with a wrong login" }
     if (limited)
       logger.warn {
         "Too many wrong dashboard logins, from $address or in all: refusing them for up to a minute " +

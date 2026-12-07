@@ -1266,9 +1266,10 @@ Three support helpers also live here (not test classes themselves):
   not again until its interval is over, a refused call neither restarts the interval nor takes a new mark (a MockK
   time source), each key has its own interval, past its cap the key asked about least recently is forgotten and passes
   as a new one, an interval or cap that isn't positive is refused, and of concurrent calls for one key exactly one
-  passes; past `maxPassesPerInterval` a new key is refused, and not remembered, until a new interval, and
-  `forWarnings` passes twenty keys a minute; `warnThrottled` logs at WARN when its key passes and at DEBUG otherwise
-  (a MockK logger and throttle too)
+  passes; past `maxPassesPerInterval` a new key is refused, and not remembered, until a new interval, the first such
+  one told apart (`admit`'s `CAPPED`), and `forWarnings` passes twenty keys a minute; `warnThrottled` logs at WARN, or
+  the level it's given, when its key passes, the first line the cap refuses in an interval saying the rest go to
+  DEBUG, and at DEBUG otherwise (a MockK logger and throttle too)
 - **LoginHtmlTest** (`dashboard/`) — a dashboard's login page: the heading it is given, escaped, a form posting to the
   login route with labeled, autocompleting, length-capped fields and one Log in button; after a failure the alert, the
   username kept, and the password focused, and without one neither; the alert for too many wrong logins; the next path
@@ -1418,7 +1419,8 @@ These support helpers also live here (not test classes themselves):
   and polls with real HTTP probes until it serves several consecutive clean replies before returning the port, and
   `servingFile`, which serves one file, a config read from a URL, on a loopback port for the length of a block
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted,
-  optionally at a lower level, restoring the logger's appenders and level afterward
+  optionally at a lower level, restoring the logger's appenders and level afterward, and `withLogLevelsRestored`,
+  which puts the root and `io.prometheus` loggers' levels back after a block that sets them, as a `logLevel` does
 - **TracingMocks** — `collectInto(spans)`, a span handler that keeps a copy of each span a Tracing finishes, as it was
   when it finished, for the specs that read what was traced, and `collectingScrapeTracing(spans)`, a `ScrapeTracing`
   whose spans land there

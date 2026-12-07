@@ -992,9 +992,6 @@ abstract class BaseOptions protected constructor(
     const val HTTP_PREFIX = "http://"
     const val HTTPS_PREFIX = "https://"
 
-    // How deep redacted() follows a cause chain; a longer chain loses what lies past it rather than risk a cycle.
-    private const val MAX_REDACTED_CAUSES = 16
-
     /**
      * Runs [block], which loads options or builds a Proxy or Agent from them, and ends startup on a setting it rejects:
      * a Typesafe [ConfigException] (a wrong type, an unresolved substitution) or an [IllegalArgumentException] (a value
@@ -1032,19 +1029,10 @@ abstract class BaseOptions protected constructor(
     // [e] itself when neither its message nor its causes' have anything to redact, otherwise a stand-in with the
     // redacted message, [e]'s stack trace, and the redacted cause, so a ConfigLoadException's cause chain can be logged
     // without printing credentials from a config URL.
-    private fun redacted(
-      e: Throwable,
-      depth: Int = 0,
-    ): Throwable {
-      val cause = e.cause?.takeIf { depth < MAX_REDACTED_CAUSES }?.let { redacted(it, depth + 1) }
-      val message = e.message
-      val safe = message?.let { sanitizeUrlsInText(it) }
-      return if (safe == message && cause === e.cause)
-        e
-      else
-        ConfigLoadException(listOfNotNull(e.simpleClassName, safe).joinToString(": "), cause)
-          .also { it.stackTrace = e.stackTrace }
-    }
+    private fun redacted(e: Throwable): Throwable =
+      e.withMessagesShown(::sanitizeUrlsInText) { original, safe, cause ->
+        ConfigLoadException(listOfNotNull(original.simpleClassName, safe).joinToString(": "), cause)
+      }
 
     // Priority: CLI (if explicitly set) > env > config
     internal fun resolveBoolean(

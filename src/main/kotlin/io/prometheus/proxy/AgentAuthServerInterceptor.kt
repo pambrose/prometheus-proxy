@@ -11,6 +11,7 @@ import io.grpc.ServerInterceptor
 import io.grpc.Status
 import io.prometheus.common.GrpcConstants.META_AGENT_TOKEN_KEY
 import io.prometheus.common.KeyedThrottle
+import io.prometheus.common.warnThrottled
 import io.prometheus.proxy.AgentAuthManager.Companion.AGENT_IDENTITY_KEY
 import io.prometheus.proxy.ProxyServerTransportFilter.Companion.displayHost
 import io.prometheus.proxy.ProxyServiceImpl.Companion.UNKNOWN_ADDRESS
@@ -26,9 +27,9 @@ import io.prometheus.proxy.ProxyServiceImpl.Companion.UNKNOWN_ADDRESS
  * installed and the agent port preserves its historical open behavior.
  *
  * A refused call is logged at WARN, naming the host it came from, at most once a minute for each host and twenty a
- * minute in all ([KeyedThrottle.forWarnings]), and goes in the dashboard's activity feed, each host's calls within a
- * minute counted on one line: a wrong token is the usual reason a new agent never appears, and the agent itself logs
- * why at WARN only for its first attempt and every ten minutes after.
+ * minute in all ([KeyedThrottle.forWarnings]), the rest at DEBUG, and goes in the dashboard's activity feed, each
+ * host's calls within a minute counted on one line: a wrong token is the usual reason a new agent never appears, and
+ * the agent itself logs why at WARN only for its first attempt and every ten minutes after.
  *
  * @param authManager resolves presented tokens to identities
  * @param activityLog where a refused call is recorded; null with the dashboard off
@@ -67,10 +68,9 @@ internal class AgentAuthServerInterceptor(
     missing: Boolean,
   ) {
     val host = call.attributes.get(Grpc.TRANSPORT_ATTR_REMOTE_ADDR)?.let(::displayHost) ?: UNKNOWN_ADDRESS
-    if (badTokenWarnings.tryAcquire(host))
-      logger.warn {
-        "Refused an agent from $host (UNAUTHENTICATED): it sent ${if (missing) "no" else "an unknown"} agent token"
-      }
+    logger.warnThrottled(badTokenWarnings, host) {
+      "Refused an agent from $host (UNAUTHENTICATED): it sent ${if (missing) "no" else "an unknown"} agent token"
+    }
     val token = if (missing) "No agent token" else "An unknown agent token"
     activityLog?.recordFromSource(host, ActivityKind.BAD_TOKEN, "$token, from $host")
     onRefused(missing)

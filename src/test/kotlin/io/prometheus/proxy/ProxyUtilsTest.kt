@@ -86,9 +86,11 @@ class ProxyUtilsTest : StringSpec() {
           (1..30).forEach { ProxyUtils.invalidPathResponse("rotating-$it", mockProxy) }
         }
 
-      events.filter { it.level == Level.WARN }.map { it.formattedMessage }.take(2) shouldBe
-        ["Invalid path request /unknown", "Invalid AgentContext for /unknown"]
-      events.count { it.level == Level.WARN } shouldBe 20
+      val warnings = events.filter { it.level == Level.WARN }.map { it.formattedMessage }
+      warnings.take(2) shouldBe ["Invalid path request /unknown", "Invalid AgentContext for /unknown"]
+      // Twenty pass, and the first the cap refuses says that the rest go to DEBUG.
+      warnings.size shouldBe 21
+      warnings.last() shouldStartWith "Invalid path request /rotating-19 (more such lines than the log takes"
       events.size shouldBe 34
       verify(exactly = 34) { mockProxy.logActivity(any()) }
     }

@@ -99,8 +99,9 @@ All notable changes to this project are documented in this file.
   path can change any setting
 - A WARN or ERROR any client can cause on each call, for an unknown scrape path or an agent-port call naming another
   agent, an unknown one, or a path it may not register, is logged at most once a minute for each path or caller, and
-  the rest at DEBUG; these, the bad-token WARN, and the dashboards' login, Origin, and Host lines let through at most
-  twenty a minute in all, so rotating addresses earns no fresh lines
+  the rest at DEBUG; each kind of these, the bad-token WARN, the relay's, the agent's for a path it doesn't serve, and
+  the dashboards' login, Origin, and Host lines let through at most twenty a minute in all, so rotating addresses
+  earns no fresh lines, and the first line past that says the rest go to DEBUG
 - A request the scrape port or a dashboard can't read, such as one with a malformed percent-escape, gets a 400, logged
   at DEBUG, in place of a 500 and a stack trace at WARN; an uncaught exception's message is logged escaped and cut,
   and a JVM Error, such as an `OutOfMemoryError`, is rethrown rather than answered as a 500

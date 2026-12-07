@@ -185,8 +185,10 @@ List the reverse proxy in `proxy.dashboard.trustedProxies` to fix that; see
 
 The proxy logs the username and that a password is set, never the password. It logs each sign-in on the login page,
 and each Log out, at INFO, with the [client's address](dashboard-exposure.md#client-addresses). It logs a wrong login
-at WARN, with the address, at most once a minute for each address, and logs reaching the limit. It refuses to start with an empty username, a colon in it (where Basic Auth splits the username from the
-password), or a control character in either, such as the trailing newline of a password read from a file.
+at WARN, with the address, at most once a minute for each address and twenty a minute in all, the rest at DEBUG, and
+logs reaching the limit. It refuses to start with an empty username, a colon in it (where Basic Auth splits the
+username from the password), or a control character in either, such as the trailing newline of a password read from a
+file.
 
 !!! warning "Put TLS in front of it"
 

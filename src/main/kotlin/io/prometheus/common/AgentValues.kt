@@ -60,9 +60,13 @@ internal object AgentValues {
   /**
    * [text], an exception's message or a reason from outside the process -- a request's URI, a header a client or target
    * sent, the proxy's answer -- as a log line shows it: any URL's credentials and query values redacted, then escaped
-   * and cut at [SHOWN_MESSAGE_CHARS], a sentence or two, as [shownValue] does (December 4 audit, #14). Empty for null.
+   * and cut at [maxChars], a sentence or two unless given, as [shownValue] does (December 4 audit, #14). Empty for null
+   * text.
    */
-  fun shownMessage(text: String?): String = shownValue(sanitizeUrlsInText(text.orEmpty()), SHOWN_MESSAGE_CHARS)
+  fun shownMessage(
+    text: String?,
+    maxChars: Int = SHOWN_MESSAGE_CHARS,
+  ): String = shownValue(sanitizeUrlsInText(text.orEmpty()), maxChars)
 
   /**
    * [value] with each control character and line or paragraph separator escaped, as [shownValue] escapes them
