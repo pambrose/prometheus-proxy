@@ -52,8 +52,8 @@ KDoc on the class and each of its members, its `Builder` and every builder metho
   start; `toConfig()` gives the tree, and `toString()` the settings with their secrets masked
 - **Usage Examples**: `embeddedAgent { }` from Kotlin, with `builder()` named for Java, and a worker that reads its
   proxy from the environment and serves its registry and the agent's own metrics in-process
-- **Builder**: the `name`, `proxy`, `token`, `consolidated`, `agentMetricsPort`, and `dashboardPort` properties; TLS
-  from PEM (`trustCertificatePem`, `clientCertificatePem`); the proxy, token, and certificate from the app's
+- **Builder**: the `name`, `proxy`, `token`, `tls`, `consolidated`, `agentMetricsPort`, and `dashboardPort`
+  properties; TLS from PEM (`trustCertificatePem`, `clientCertificatePem`), or trusting the JVM's trust store (`tls`); the proxy, token, and certificate from the app's
   environment with `fromEnvironment()` (`PROMETHEUS_PROXY`, `PROMETHEUS_AGENT_TOKEN`, `PROMETHEUS_PROXY_CERT`, and
   `PROMETHEUS_PROXY_AUTHORITY`); paths scraped with `path` and `scrapeSelf` (credentials percent-encoded into the
   URL) or served in-process with `source` (a `MetricsSource` or a `PrometheusRegistry`); the agent's own metrics on a

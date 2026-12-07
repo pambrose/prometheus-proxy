@@ -68,7 +68,8 @@ java -jar prometheus-proxy.jar --config /etc/prometheus-proxy/proxy.conf
 ```
 
 Serve it over `https`. Anyone on a plain `http://` fetch's network path can change any setting, such as the proxy an
-agent connects to and so where its token goes, so the agent or proxy warns at startup when it reads one.
+agent connects to and so where its token goes, so the agent or proxy warns at startup when it reads one. An
+`include url("http://…")` inside a config is fetched the same way with no warning, so give it an `https` URL too.
 
 ### Dynamic Properties
 

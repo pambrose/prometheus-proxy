@@ -15,7 +15,8 @@ All notable changes to this project are documented in this file.
   the agent, set the address the admin and metrics ports listen on: every interface by default, as before, or
   `127.0.0.1` to keep them on the host. The dashboards' Settings show each port's address
 - `agent.tls.enabled` (`--tls`, `TLS_ENABLED`) connects the agent over TLS with no certificate set, trusting the
-  proxy's certificate by the JVM's trust store, as for a proxy behind a load balancer with a public CA's certificate
+  proxy's certificate by the JVM's trust store, as for a proxy behind a load balancer with a public CA's certificate;
+  an embedded agent sets it with the builder's `tls()`, or the Spring Boot starter's and the Ktor plugin's `tls`
 
 ### Security
 

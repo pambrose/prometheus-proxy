@@ -89,6 +89,7 @@ class PrometheusProxyAgentAutoConfigurationTest {
         .withPropertyValues(
             "prometheus-proxy.agent.name=orders-east",
             "prometheus-proxy.agent.token=s3cret",
+            "prometheus-proxy.agent.tls=true",
             "prometheus-proxy.agent.trust-certificate=" + PEM,
             "prometheus-proxy.agent.authority=prometheus-proxy",
             "prometheus-proxy.agent.client-certificate=" + PEM,
@@ -112,7 +113,7 @@ class PrometheusProxyAgentAutoConfigurationTest {
               .contains(
                   "name=orders-east",
                   "agentToken=(set)",
-                  "tls={certChainPem=(set), overrideAuthority=prometheus-proxy, privateKeyPem=(set), "
+                  "tls={certChainPem=(set), enabled=true, overrideAuthority=prometheus-proxy, privateKeyPem=(set), "
                       + "trustCertCollectionPem=(set)}",
                   "consolidated=true",
                   "metrics={enabled=true, port=9101, proxyPath=orders_agent_metrics, "

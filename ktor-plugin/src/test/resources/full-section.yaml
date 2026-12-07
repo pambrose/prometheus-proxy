@@ -6,6 +6,7 @@ prometheus-proxy:
     name: my-app
     proxy: "proxy-a:50051,proxy-b"
     token: s3cret
+    tls: true
     trust-certificate: TRUSTED
     authority: prometheus-proxy
     client-certificate: CHAIN

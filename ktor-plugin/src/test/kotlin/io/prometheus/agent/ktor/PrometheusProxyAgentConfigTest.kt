@@ -341,6 +341,7 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
         "name" to "my-app",
         "proxy" to "proxy-a:50051,proxy-b",
         "token" to "s3cret",
+        "tls" to "true",
         "trust-certificate" to "TRUSTED",
         "authority" to "prometheus-proxy",
         "client-certificate" to "CHAIN",
@@ -372,6 +373,7 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
       name = my-app
       proxy = "proxy-a:50051,proxy-b"
       token = s3cret
+      tls = true
       trust-certificate = TRUSTED
       authority = prometheus-proxy
       client-certificate = CHAIN
@@ -412,6 +414,7 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
         name = "my-app"
         proxy = "proxy-a:50051,proxy-b"
         token = "s3cret"
+        tls = true
         trustCertificatePem(pem = "TRUSTED", authority = "prometheus-proxy")
         clientCertificatePem(certChainPem = "CHAIN", privateKeyPem = "KEY")
         consolidated = true

@@ -17,7 +17,7 @@ private const val DEFAULT_STOP_TIMEOUT_SECONDS = 30
  * precedence over the builder's methods, as anything `setting()` sets does: change one of those with `setting()` and
  * its key. An app started with `embeddedServer` and no file has only the block's.
  *
- * The file's section takes the Spring Boot starter's property names: `proxy`, `token`, `trust-certificate`,
+ * The file's section takes the Spring Boot starter's property names: `proxy`, `token`, `tls`, `trust-certificate`,
  * `authority`, `client-certificate`, `client-key`, `name`, `consolidated`, `metrics-port`, `metrics-proxy-path`,
  * `metrics-proxy-path-labels`, `dashboard.port`, `dashboard.host`, `dashboard.username`, `dashboard.password`, `paths`
  * (a list of targets, each with `path`, `url`, `username`, `password`, and `labels`), `stop-timeout` (the builder's
