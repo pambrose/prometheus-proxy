@@ -315,8 +315,8 @@ To keep the port to Prometheus:
   can't (`-Dproxy.http.host=10.0.0.5` sets it from the command line). In a container, which listens on all
   of its interfaces, publish the port on a private address instead (`-p 10.0.0.5:8080:8080`). The proxy's
   Helm chart makes its Service a `ClusterIP`, and its `agentService` exposes only the gRPC port, so in
-  Kubernetes the scrape port stays inside the cluster unless you expose it; a `NetworkPolicy` keeps it from
-  the cluster's other pods as well.
+  Kubernetes the scrape port stays inside the cluster unless you expose it; its `networkPolicy` value adds a
+  `NetworkPolicy` that admits it only from Prometheus, not the cluster's other pods.
 - **Firewall it** so that only Prometheus can connect.
 - **Take care with exporters that take a target parameter.** Serve them only through a proxy whose scrape
   port nothing but Prometheus can reach, and limit what the exporter can reach, with its settings or

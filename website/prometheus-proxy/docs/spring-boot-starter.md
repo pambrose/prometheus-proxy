@@ -195,6 +195,19 @@ Dashboards](agent-dashboard.md#direct-and-relayed-agent-dashboards) compares the
 proxy's screens page, set `prometheus-proxy.agent.settings.dashboard.showOnProxy` to `false` in a properties or YAML
 file.
 
+### Secrets in Actuator's Endpoints
+
+Actuator's `env` and `configprops` endpoints show the app's properties and environment, the agent's `token` and
+`client-key` among them, and by default mask every value. An app that has them show values
+(`management.endpoint.env.show-values` or `management.endpoint.configprops.show-values`) masks only what its
+`SanitizingFunction` beans do. Spring Boot's likely-sensitive keys, `ifLikelySensitive()`, cover the agent's `token`,
+`client-key`, and passwords, but not a key ending in `pem`, such as a `settings.tls.privateKeyPem` property or a
+`PRIVATE_KEY_PEM` environment variable. This bean masks both:
+
+```java
+--8<-- "spring-boot-starter/src/test/java/website/ActuatorSanitizing.java:actuator-sanitizer"
+```
+
 ## Customizing in Code
 
 For what properties can't hold, such as a certificate the app reads from a secret store, or a registry that isn't a

@@ -480,6 +480,8 @@ fun Project.checkedFiles(): FileCollection =
     },
     fileTree("charts"),
     fileTree("examples"),
+    // The nginx example, whose Dockerfile CiHygieneTest checks
+    fileTree("nginx"),
     fileTree("etc"),
     fileTree("grafana"),
     fileTree("bin"),

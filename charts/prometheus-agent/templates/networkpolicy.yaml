@@ -1,0 +1,39 @@
+{{- /*
+A release from before networkPolicy, upgraded with --reuse-values, has no such value, so it's read through a dict.
+*/}}
+{{- $policy := .Values.networkPolicy | default dict }}
+{{- if $policy.enabled }}
+{{- $dashboard := include "prometheus-agent.dashboard" . | fromYaml }}
+{{- $scraperPorts := list }}
+{{- if .Values.metrics.enabled }}{{ $scraperPorts = append $scraperPorts "metrics" }}{{ end }}
+{{- if .Values.admin.enabled }}{{ $scraperPorts = append $scraperPorts "admin" }}{{ end }}
+{{- $rules := list }}
+{{- if and $policy.scrapers $scraperPorts }}
+{{- $ports := list }}
+{{- range $scraperPorts }}{{ $ports = append $ports (dict "port" .) }}{{ end }}
+{{- $rules = append $rules (dict "from" $policy.scrapers "ports" $ports) }}
+{{- end }}
+{{- if and $policy.dashboard $dashboard.enabled (not (include "prometheus-agent.dashboardIsLocal" .)) }}
+{{- $rules = append $rules (dict "from" $policy.dashboard "ports" (list (dict "port" "dashboard"))) }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "prometheus-agent.fullname" . }}
+  labels:
+    {{- include "prometheus-agent.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "prometheus-agent.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  # Each port admits only the peers listed for it, and a port with none listed admits no pod. The kubelet's probes
+  # come from the pod's own node, which a NetworkPolicy can't block, as does kubectl port-forward. The agent's own
+  # connections, to the proxy and its targets, are egress, which this leaves alone.
+  ingress:
+    {{- if $rules }}
+    {{- toYaml $rules | nindent 4 }}
+    {{- else }} []
+    {{- end }}
+{{- end }}

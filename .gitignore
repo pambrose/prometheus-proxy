@@ -2,10 +2,13 @@
 build/
 .superset
 
-# Each demo's docker/.env, which its demo.sh writes for docker compose: the ports moved with its *_PORT variables, and
-# the Ktor and Spring Boot demos' secrets
-demos/*/docker/.env
-demos/*/docker/.env.new
+# Every .env, which docker compose reads beside its compose file: each demo's docker/.env, which its demo.sh writes,
+# with the ports moved with its *_PORT variables and the Ktor and Spring Boot demos' secrets, and the one
+# examples/cloud-proxy's compose file asks for, with the proxy's TLS key, the agents' token, and the dashboard's
+# password, and their variants (a demo's .env.new, a .env.local). An example of one, .env.example, is kept.
+.env
+.env.*
+!.env.example
 
 # The Ktor demo's app's Kotlin daemon state, and the Spring Boot demo's app's Maven build
 .kotlin/
