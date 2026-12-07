@@ -600,7 +600,9 @@ Three support helpers also live here (not test classes themselves):
   `maxAgentsPerIdentity` limit); a heartbeat only once accepted; every path rejection by its cause, not only a path's
   first; a call naming another connection's agentId, a result for a scrape sent to another agent, or a dashboard update
   stream naming a second agent, as a binding mismatch for its RPC; a relayed launch the registry refuses, an update
-  past the relay's limit (`too_large`), and an update the registry refuses, each a relay refusal by its reason; a
+  past the relay's limit (`too_large`), an update stream the proxy granted no relay, with agent screens off or to an
+  agent it never registered (`not_granted`), one whose first update names no agent (`no_agent`), and an update the
+  registry refuses, each a relay refusal by its reason; a
   result, or a chunked transfer's header, for a scrape no longer tracked as late; a transfer whose scrape ends before
   its chunk or its summary as abandoned, once; and the queue wait of Prometheus's scrapes, not a dashboard's
 - **ProxyGrpcServiceTest** — gRPC server configuration: each handshake, keepalive, and connection-age option reaches

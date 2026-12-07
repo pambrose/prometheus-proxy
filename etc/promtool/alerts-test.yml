@@ -187,21 +187,12 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, job: agent-cluster-a, instance: "proxy:8080", launch_id: a1 }
             exp_annotations: { summary: "Agent agent-cluster-a has unusable path discovery entries: 1" }
-  # A mutual-TLS proxy refusing an agent's certificate fires; the health checks' closed connections never do.
+  # A mutual-TLS proxy refusing an agent's certificate fires; the health checks' closed and timed-out connections never
+  # do, as the alerts expected are all that fire.
   - interval: 1m
     input_series:
       - series: 'proxy_tls_handshake_failures_total{job="prometheus-proxy", reason="refused"}'
         values: '0+2x40'
-      - series: 'proxy_tls_handshake_failures_total{job="prometheus-proxy", reason="closed"}'
-        values: '0+6x40'
-    alert_rule_test:
-      - eval_time: 30m
-        alertname: ProxyTlsHandshakeFailures
-        exp_alerts:
-          - exp_labels: { severity: warning, reason: refused }
-            exp_annotations: { summary: "Proxy keeps failing agent TLS handshakes (refused)" }
-  - interval: 1m
-    input_series:
       - series: 'proxy_tls_handshake_failures_total{job="prometheus-proxy", reason="closed"}'
         values: '0+6x40'
       - series: 'proxy_tls_handshake_failures_total{job="prometheus-proxy", reason="timeout"}'
@@ -209,7 +200,9 @@ tests:
     alert_rule_test:
       - eval_time: 30m
         alertname: ProxyTlsHandshakeFailures
-        exp_alerts: []
+        exp_alerts:
+          - exp_labels: { severity: warning, reason: refused }
+            exp_annotations: { summary: "Proxy keeps failing agent TLS handshakes (refused)" }
   # One refused call, ten minutes in, warns at once; the stock agent's zero never does.
   - interval: 1m
     input_series:

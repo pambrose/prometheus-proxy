@@ -46,10 +46,6 @@ internal class ProxyGrpcService(
 ) : GenericIdleService() {
   private val grpcServer: Server
   private val tlsContext: TlsContext
-
-  // Before init, which builds the server that uses it.
-  private val tlsHandshakes =
-    TlsHandshakes { failure -> proxy.metrics { tlsHandshakeFailureCount.labelValues(failure.metricLabel).inc() } }
   val healthCheck: HealthCheck
 
   /** How agents reach the proxy: plaintext, TLS, or TLS with mutual auth, as the startup log names it. */
@@ -101,7 +97,9 @@ internal class ProxyGrpcService(
     val sslContext = tlsContext.sslContext
     return if (inProcessName.isEmpty() && sslContext != null) {
       logger.info { "Listening for gRPC traffic on port $port using ${tlsContext.desc()}" }
-      NettyServerBuilder.forPort(port, tlsHandshakes.credentials(sslContext)).apply { configure(options) }.build()
+      val handshakes =
+        TlsHandshakes { failure -> proxy.metrics { tlsHandshakeFailureCount.labelValues(failure.metricLabel).inc() } }
+      NettyServerBuilder.forPort(port, handshakes.credentials(sslContext)).apply { configure(options) }.build()
     } else {
       server(port = port, tlsContext = tlsContext, inProcessServerName = inProcessName) { configure(options) }
     }

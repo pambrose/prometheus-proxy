@@ -99,7 +99,7 @@ Three more groups are off by default:
 | `proxy_agent_displacement_total`          | —         | Path registrations that displaced another agent                     |
 | `proxy_dashboard_logins_total`            | `outcome` | Dashboard logins: `success`, `failure`, `blocked`                   |
 | `proxy_dashboard_refusals_total`          | `reason`  | Dashboard requests refused, by `DashboardRefusal`: `origin`, `host` |
-| `proxy_agent_screens_refusals_total`      | `reason`  | Relay launches and update streams refused, by `AgentRelayRegistry.Refusal`, and `too_large` |
+| `proxy_agent_screens_refusals_total`      | `reason`  | Relay launches and update streams refused, by `AgentRelayRegistry.Refusal` |
 
 **`proxy_scrape_requests_total` type labels:**
 

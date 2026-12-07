@@ -5,7 +5,6 @@ package io.prometheus.proxy
 import ch.qos.logback.classic.Level
 import io.grpc.Status
 import io.grpc.netty.GrpcHttp2ConnectionHandler
-import io.grpc.netty.GrpcSslContexts
 import io.grpc.netty.InternalNettyServerCredentials
 import io.grpc.netty.InternalProtocolNegotiationEvent
 import io.kotest.core.spec.style.StringSpec
@@ -21,14 +20,18 @@ import io.netty.buffer.ByteBufAllocator
 import io.netty.buffer.Unpooled
 import io.netty.channel.embedded.EmbeddedChannel
 import io.netty.handler.codec.DecoderException
-import io.netty.handler.ssl.ClientAuth
 import io.netty.handler.ssl.NotSslRecordException
 import io.netty.handler.ssl.SslContext
 import io.netty.handler.ssl.SslHandshakeTimeoutException
 import io.prometheus.common.KeyedThrottle
+import io.prometheus.common.TestCerts.CA_CERT
+import io.prometheus.common.TestCerts.SERVER_AUTHORITY
+import io.prometheus.common.TestCerts.SERVER_CERT
+import io.prometheus.common.TestCerts.SERVER_KEY
 import io.prometheus.common.TestPorts
+import io.prometheus.common.TlsMaterial
+import io.prometheus.common.TlsSource
 import io.prometheus.common.captureLogs
-import java.io.File
 import java.net.InetSocketAddress
 import java.nio.channels.ClosedChannelException
 import javax.net.ssl.SSLHandshakeException
@@ -126,18 +129,24 @@ class TlsHandshakesTest : StringSpec() {
   }
 
   companion object {
-    private const val CERTS = "testing/certs"
-
-    // A name server1.pem's certificate covers, which a client checks, as Netty's client contexts verify the host.
-    private const val SERVER_NAME = "foo.test.google.fr"
-
     private const val MAX_FLIGHTS = 20
 
+    // TLS material from a file at [path], or none.
+    private fun file(
+      name: String,
+      path: String = "",
+    ) = TlsSource(name, path, "")
+
+    // The agent port's context as the proxy builds it, requiring a client certificate when [mutualAuth].
     private fun serverContext(mutualAuth: Boolean = false): SslContext =
-      GrpcSslContexts
-        .forServer(File("$CERTS/server1.pem"), File("$CERTS/server1.key"))
-        .apply { if (mutualAuth) trustManager(File("$CERTS/ca.pem")).clientAuth(ClientAuth.REQUIRE) }
-        .build()
+      checkNotNull(
+        TlsMaterial
+          .serverContext(
+            certChain = file("certChain", SERVER_CERT),
+            privateKey = file("privateKey", SERVER_KEY),
+            trust = file("trustCertCollection", if (mutualAuth) CA_CERT else ""),
+          ).sslContext,
+      )
 
     // The agent port's pipeline as gRPC builds it from the proxy's credentials, after the event that starts
     // negotiation, which puts the TLS handler in. With no executor for the handshake's delegated tasks, so they run on
@@ -154,10 +163,18 @@ class TlsHandshakesTest : StringSpec() {
       }
     }
 
-    // A client that trusts the server's certificate and offers none of its own.
+    // A client that trusts the server's certificate, checking it against a name it covers, and offers none of its own.
     private fun clientChannel(): EmbeddedChannel {
-      val context = GrpcSslContexts.forClient().trustManager(File("$CERTS/ca.pem")).build()
-      return EmbeddedChannel(context.newHandler(ByteBufAllocator.DEFAULT, SERVER_NAME, TestPorts.PROXY_AGENT_PORT))
+      val context =
+        checkNotNull(
+          TlsMaterial
+            .clientContext(
+              certChain = file("certChain"),
+              privateKey = file("privateKey"),
+              trust = file("trustCertCollection", CA_CERT),
+            ).sslContext,
+        )
+      return EmbeddedChannel(context.newHandler(ByteBufAllocator.DEFAULT, SERVER_AUTHORITY, TestPorts.PROXY_AGENT_PORT))
     }
 
     // Carries each side's records to the other until neither has any left. A side that fails records an exception,

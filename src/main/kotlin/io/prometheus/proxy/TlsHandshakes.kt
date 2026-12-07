@@ -28,14 +28,19 @@ import java.nio.channels.ClosedChannelException
 import java.util.concurrent.Executor
 
 /**
- * Why a TLS handshake on the agent port failed, its `reason` in `proxy_tls_handshake_failures_total`, and whether its
- * log line is a WARN ([warns]) or a DEBUG, as a TCP health check's or a port scanner's connection is.
+ * Why a TLS handshake on the agent port failed, its `reason` in `proxy_tls_handshake_failures_total`, whether its log
+ * line is a WARN ([warns]) or a DEBUG, as a TCP health check's or a port scanner's connection is, and what the line
+ * says of it ([detail]), the cause's own summary when null.
  */
 internal enum class HandshakeFailure(
   val warns: Boolean,
+  val detail: String? = null,
 ) {
-  /** The client didn't speak TLS, as an agent with TLS off doesn't. */
-  NOT_TLS(warns = true),
+  /**
+   * The client didn't speak TLS, as an agent with TLS off doesn't. Its bytes, which NotSslRecordException's message
+   * shows in hex, aren't worth a line.
+   */
+  NOT_TLS(warns = true, detail = "the client didn't speak TLS; is its TLS off?"),
 
   /**
    * One side refused the other: the agent's certificate missing or untrusted, the proxy's untrusted by the agent, or no
@@ -44,10 +49,10 @@ internal enum class HandshakeFailure(
   REFUSED(warns = true),
 
   /** The client sent no handshake within Netty's time for one, 10 seconds. */
-  TIMEOUT(warns = false),
+  TIMEOUT(warns = false, detail = "the client sent no handshake in time"),
 
   /** The connection closed mid-handshake, from either side, the proxy's `handshakeTimeoutSecs` included. */
-  CLOSED(warns = false),
+  CLOSED(warns = false, detail = "the connection closed first"),
   ;
 
   companion object {
@@ -104,22 +109,12 @@ internal class TlsHandshakes(
     val failure = HandshakeFailure.of(cause)
     onFailure(failure)
     val host = remote?.let(ProxyServerTransportFilter::displayHost) ?: UNKNOWN_ADDRESS
-    val message = "A TLS handshake on the agent port from $host failed: ${detail(failure, cause)}"
+    // Built only once the line is logged, as most handshakes that fail, a scanner's, aren't.
+    val message = { "A TLS handshake on the agent port from $host failed: ${failure.detail ?: cause.shownSummary}" }
     if (failure.warns)
-      logger.warnThrottled(warnings, "${failure.metricLabel}/$host") { message }
+      logger.warnThrottled(warnings, "${failure.metricLabel}/$host", message = message)
     else
-      logger.debug { message }
-  }
-
-  // A plaintext client's bytes, which NotSslRecordException's message shows in hex, aren't worth a line.
-  private fun detail(
-    failure: HandshakeFailure,
-    cause: Throwable,
-  ) = when (failure) {
-    HandshakeFailure.NOT_TLS -> "the client didn't speak TLS; is its TLS off?"
-    HandshakeFailure.TIMEOUT -> "the client sent no handshake in time"
-    HandshakeFailure.CLOSED -> "the connection closed first"
-    HandshakeFailure.REFUSED -> cause.shownSummary
+      logger.debug(message)
   }
 
   private inner class WatchingNegotiator(

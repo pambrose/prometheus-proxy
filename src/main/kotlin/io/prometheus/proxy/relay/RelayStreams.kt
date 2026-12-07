@@ -4,7 +4,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.grpc.Status
 import io.grpc.StatusException
 import io.prometheus.Proxy
-import io.prometheus.agent.relay.RelayCodec
+import io.prometheus.agent.relay.RelayCodec.MAX_MESSAGE_BYTES
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.MetricBuilders.metricLabel
@@ -16,7 +16,6 @@ import io.prometheus.grpc.RegisterAgentRequest
 import io.prometheus.grpc.dashboardRequest
 import io.prometheus.proxy.AgentContext
 import io.prometheus.proxy.ProxyPathManager
-import io.prometheus.proxy.ProxyMetrics.Companion.AGENT_SCREENS_TOO_LARGE
 import io.prometheus.proxy.ProxyServerInterceptor
 import io.prometheus.proxy.relay.AgentRelayRegistry.Refusal
 import kotlinx.coroutines.flow.Flow
@@ -69,7 +68,7 @@ internal class RelayStreams(
     val identity = callerIdentity()
     val refusal = proxy.relayRegistry.register(agentId, registration.launchId, registration.agentName, identity)
     if (refusal != null) {
-      counted(refusal.metricLabel)
+      counted(refusal)
       warn(
         "launch/${refusal.name}",
         identity,
@@ -79,8 +78,26 @@ internal class RelayStreams(
     return refusal == null
   }
 
-  // Counts a refusal in proxy_agent_screens_refusals_total, by its [reason].
-  private fun counted(reason: String) = proxy.metrics { agentScreensRefusalCount.labelValues(reason).inc() }
+  // Counts [refusal] in proxy_agent_screens_refusals_total.
+  private fun counted(refusal: Refusal) =
+    proxy.metrics { agentScreensRefusalCount.labelValues(refusal.metricLabel).inc() }
+
+  // Ends an update stream, of [agentId] once it's known, for [refusal], telling the agent why (statusOf): counted, and
+  // logged at DEBUG for a routine end, a stream superseded or whose agent went, which a reconnect brings about, and at
+  // WARN for any other.
+  private fun refuse(
+    refusal: Refusal,
+    agentId: String?,
+  ): Nothing {
+    counted(refusal)
+    val stream = agentId?.let { "Agent $it's dashboard update stream" } ?: "A dashboard update stream"
+    val message = "$stream ended: ${refusal.reason}"
+    if (refusal.routine)
+      logger.debug { message }
+    else
+      warn("update/${refusal.name}", callerIdentity(), message)
+    throw StatusException(statusOf(refusal))
+  }
 
   // Logs [message] at WARN unless one of [kind] for [identity] was logged within the minute, then at DEBUG.
   private fun warn(
@@ -133,15 +150,18 @@ internal class RelayStreams(
   // off, or to the connection's agent, when it's known (UpdateStream.bind), so the relay is up from the stream's start,
   // not from its first update. Refused before its first update is read, gRPC parses none (December 4 audit, #1).
   private suspend fun openUpdates(): UpdateStream {
-    if (!proxy.options.dashboardAgentScreens) throw relayNotGranted()
     val connectionAgentId = ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY.get()
+    if (!proxy.options.dashboardAgentScreens) refuse(Refusal.NOT_GRANTED, connectionAgentId)
     return UpdateStream(connectionAgentId).apply { connectionAgentId?.let { bind(it) } }
   }
 
   // A new generation of [agentId]'s update stream, which the relay registry gives only an agent the proxy granted the
   // relay; a stream for any other is refused.
-  private fun grantedGeneration(agentId: String): Long =
-    proxy.relayRegistry.openUpdates(agentId).also { if (it == 0L) throw relayNotGranted() }
+  private fun grantedGeneration(agentId: String): Long {
+    val generation = proxy.relayRegistry.openUpdates(agentId)
+    if (generation == 0L) refuse(Refusal.NOT_GRANTED, agentId)
+    return generation
+  }
 
   // One update stream's agent, generation, and pacer, each set once the stream is bound to its agent. Confined to the
   // one coroutine that collects the stream.
@@ -155,37 +175,12 @@ internal class RelayStreams(
     suspend fun accept(update: DashboardUpdate) {
       pacer?.admit()
       // An update past the relay's limit, which RelayUpdateLimit leaves unparsed, as its mark; never a stock agent's.
-      if (update === RelayUpdateLimit.OVERSIZED) {
-        counted(AGENT_SCREENS_TOO_LARGE)
-        warn(
-          "update/$AGENT_SCREENS_TOO_LARGE",
-          callerIdentity(),
-          "A dashboard update stream${agentId?.let { " of agent $it" }.orEmpty()} ended: an update was larger " +
-            "than ${RelayCodec.MAX_MESSAGE_BYTES} bytes",
-        )
-        throw StatusException(
-          Status.RESOURCE_EXHAUSTED.withDescription(
-            "A dashboard update was larger than ${RelayCodec.MAX_MESSAGE_BYTES} bytes",
-          ),
-        )
-      }
+      if (update === RelayUpdateLimit.OVERSIZED) refuse(Refusal.TOO_LARGE, agentId)
       // Without the transport filter, the first message binds the stream to its agent, and the relay comes up then:
       // every agent's stream opens with a keepalive naming it. A later message naming another agent ends the stream.
       if (connectionAgentId == null) fixOrMatch(update)
       if (update.keepalive) return
-      proxy.relayRegistry.apply(agentId.orEmpty(), generation, update)?.also { refused(it) }
-    }
-
-    // Ends the stream the registry refused an update of, logging why: at DEBUG for a routine end, a stream superseded
-    // or whose agent went, which a reconnect brings about, and at WARN for any other.
-    private fun refused(refusal: Refusal): Nothing {
-      counted(refusal.metricLabel)
-      val message = "Agent ${agentId.orEmpty()}'s dashboard update stream ended: ${refusal.reason}"
-      if (refusal.routine)
-        logger.debug { message }
-      else
-        warn("update/${refusal.name}", callerIdentity(), message)
-      throw StatusException(Status.INVALID_ARGUMENT.withDescription("The dashboard relay refused the update"))
+      proxy.relayRegistry.apply(agentId.orEmpty(), generation, update)?.also { refuse(it, agentId) }
     }
 
     // Takes the relay down, if this stream brought it up: the registry ignores a generation that isn't current.
@@ -223,8 +218,7 @@ internal class RelayStreams(
     // Binds the stream to the agent [named]. A first message naming none is refused, a keepalive too, so no stream goes
     // on unbound to a granted agent, its messages parsed for nothing (December 4 audit, #1).
     private suspend fun fixAgent(named: String) {
-      if (named.isEmpty())
-        throw StatusException(Status.INVALID_ARGUMENT.withDescription("The first dashboard update named no agent"))
+      if (named.isEmpty()) refuse(Refusal.NO_AGENT, null)
       bind(named)
     }
   }
@@ -236,7 +230,24 @@ internal class RelayStreams(
 
     fun identityOf(identity: String) = if (identity.isEmpty()) "" else " (identity '${shownValue(identity)}')"
 
-    fun relayNotGranted() =
-      StatusException(Status.FAILED_PRECONDITION.withDescription("The proxy granted this agent no dashboard relay"))
+    // What an update stream's agent is told of [refusal].
+    fun statusOf(refusal: Refusal): Status =
+      when (refusal) {
+        Refusal.NOT_GRANTED -> {
+          Status.FAILED_PRECONDITION.withDescription("The proxy granted this agent no dashboard relay")
+        }
+
+        Refusal.TOO_LARGE -> {
+          Status.RESOURCE_EXHAUSTED.withDescription("A dashboard update was larger than $MAX_MESSAGE_BYTES bytes")
+        }
+
+        Refusal.NO_AGENT -> {
+          Status.INVALID_ARGUMENT.withDescription("The first dashboard update named no agent")
+        }
+
+        else -> {
+          Status.INVALID_ARGUMENT.withDescription("The dashboard relay refused the update")
+        }
+      }
   }
 }

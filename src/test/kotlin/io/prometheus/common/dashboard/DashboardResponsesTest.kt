@@ -704,10 +704,11 @@ class DashboardResponsesTest : StringSpec() {
 
     "a refused Host should be counted each time, and logged cut and escaped, at INFO once a minute for each address" {
       val refusals = mutableListOf<DashboardRefusal>()
-      withServer(TestPorts.DASHBOARD_RESPONSES_HOST_LOG_PORT, allowedHosts = ["dash.internal"], onRefusal = {
-        refusals +=
-        it
-      }) {
+      withServer(
+        TestPorts.DASHBOARD_RESPONSES_HOST_LOG_PORT,
+        allowedHosts = ["dash.internal"],
+        onRefusal = refusals::add,
+      ) {
         val request = "GET /dashboard HTTP/1.1\r\nHost: $HOSTILE_VALUE\r\nConnection: close\r\n\r\n"
 
         val logged =

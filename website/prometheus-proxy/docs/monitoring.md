@@ -334,9 +334,10 @@ agent sending its whole state again, shown as it comes until it ends. Each is 0 
 
 `proxy_agent_screens_refusals_total` counts what the relay refused, by `reason`. An agent's launch is refused as
 `invalid_launch`, a launch ID that isn't one; `other_identity`, a launch another identity's agent holds; or `connected`,
-with agent auth off, a launch whose agent is still connected. An update stream is refused as `invalid_update`, an update
-the proxy's copy can't apply, or `too_large`, an update past the relay's limit, or ends as `not_registered` or
-`superseded`, which an agent's reconnect brings about. A stock agent's are only ever the last two.
+with agent auth off, a launch whose agent is still connected. An update stream is refused as `not_granted`, from an
+agent the proxy granted no relay; `no_agent`, its first update naming no agent with the transport filter off;
+`invalid_update`, an update the proxy's copy can't apply; or `too_large`, an update past the relay's limit; or it ends as
+`not_registered` or `superseded`, which an agent's reconnect brings about. A stock agent's are only ever the last two.
 
 `proxy_dashboard_logins_total` counts a sign-in on the login page as `success`, a wrong login, from the page or a
 script's Basic Auth, as `failure`, and a login refused because its address made too many wrong ones as `blocked`. A

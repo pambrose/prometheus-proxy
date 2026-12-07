@@ -912,6 +912,8 @@ class ProxyMetricsTest : StringSpec() {
           "superseded",
           "invalid_update",
           "too_large",
+          "not_granted",
+          "no_agent",
         ]
     }
 

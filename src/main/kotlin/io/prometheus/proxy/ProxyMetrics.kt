@@ -173,11 +173,6 @@ internal class ProxyMetrics(
     const val REFUSAL_IDENTITY_LIMIT = "identity_limit"
     const val REFUSAL_TRANSPORT_FILTER_MISMATCH = "transport_filter_mismatch"
 
-    /** The `reason` of a relayed dashboard update past the relay's limit, beside the relay registry's refusals. */
-    const val AGENT_SCREENS_TOO_LARGE = "too_large"
-
-    private val AGENT_SCREENS_REFUSALS = Refusal.entries.map { it.metricLabel } + AGENT_SCREENS_TOO_LARGE
-
     /** The `identity` label of the agents with no auth identity, which every agent has with agent auth off. */
     const val NO_IDENTITY = "none"
 
@@ -368,11 +363,11 @@ internal class ProxyMetrics(
         labelNames("reason")
       }
 
-    // Each relayed agent's launch or dashboard update stream the relay refused, by AgentRelayRegistry.Refusal, and each
-    // update past the relay's limit (too_large). A superseded stream and a gone agent's are routine, as reconnects end
-    // them; the rest come from an agent that isn't a stock one or an identity's clash.
+    // Each relayed agent's launch or dashboard update stream the relay refused, by AgentRelayRegistry.Refusal. A
+    // superseded stream and a gone agent's are routine, as reconnects end them; the rest come from an agent that isn't
+    // a stock one or an identity's clash.
     private val AGENT_SCREENS_REFUSAL_COUNT =
-      counter(startingAtZero = AGENT_SCREENS_REFUSALS) {
+      counter(startingAtZero = Refusal.entries.map { it.metricLabel }) {
         name("proxy_agent_screens_refusals_total")
         help("Proxy relayed agent dashboard launches and update streams refused, by reason")
         labelNames("reason")
