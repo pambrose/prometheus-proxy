@@ -125,6 +125,9 @@ internal class AgentDashboardService(
         trustedProxies = agent.options.dashboardTrustedProxies,
       ),
       site,
+      onRefusal = { refusal ->
+        agent.metrics { dashboardRefusalCount.labelValues(agent.launchId, refusal.metricLabel).inc() }
+      },
     ) { outcome -> agent.metrics { dashboardLoginCount.labelValues(agent.launchId, outcome.metricLabel).inc() } }
 
   // The agent's pages: its four views, a selected path's, and Scrape now.

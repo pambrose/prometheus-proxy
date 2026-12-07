@@ -139,6 +139,18 @@ internal enum class DashboardLoginOutcome {
 }
 
 /**
+ * Why a dashboard refused a request it was sent, which the server tells its owner of (`onRefusal`), for it to count in
+ * its `proxy_dashboard_refusals_total` or `agent_dashboard_refusals_total`.
+ */
+internal enum class DashboardRefusal {
+  /** A page, action, or login from an Origin that isn't the dashboard's own or one of its `allowedOrigins`. */
+  ORIGIN,
+
+  /** A request for a Host that isn't one of the dashboard's `allowedHosts`. */
+  HOST,
+}
+
+/**
  * A pushed frame's HTML, and what the site keeps of it for the next push to compare with (see [DashboardSite.frame]).
  */
 internal class DashboardFrame(
@@ -297,6 +309,8 @@ internal class DashboardServer<V : Any, S : Any>(
   private val site: DashboardSite<V, S>,
   // The login page's sessions. A spec passes its own, with a time source it moves, to end one without waiting.
   private val logins: DashboardSessions = DashboardSessions(),
+  // Told of each request refused for its Origin or Host, for the owner's metrics.
+  private val onRefusal: (DashboardRefusal) -> Unit = {},
   // Told how each login went, for the owner's metrics; see DashboardLoginOutcome for what counts as one.
   private val onLogin: (DashboardLoginOutcome) -> Unit = {},
 ) {
@@ -462,7 +476,7 @@ internal class DashboardServer<V : Any, S : Any>(
     val origin = request.headers[HttpHeaders.Origin]
     if (isOriginAllowed(origin, request.headers[HttpHeaders.Host], settings.allowedOrigins))
       return null
-    logRefusal(originRefusals, clientAddress(request)) {
+    refused(DashboardRefusal.ORIGIN, clientAddress(request)) {
       "Refused a dashboard request from origin ${shownHeader(origin)}; " +
         "add it to ${settings.role}.dashboard.allowedOrigins if expected"
     }
@@ -470,18 +484,20 @@ internal class DashboardServer<V : Any, S : Any>(
   }
 
   // Which addresses' refused Origins, and which addresses' refused Hosts, may be logged at INFO now.
-  private val originRefusals = KeyedThrottle.forWarnings<String>()
-  private val hostRefusals = KeyedThrottle.forWarnings<String>()
+  private val refusalNotices = DashboardRefusal.entries.associateWith { KeyedThrottle.forWarnings<String>() }
 
-  // A request from [address] refused for its Origin or Host, which needs no login: logged at INFO at most once a minute
-  // for each address, and twenty a minute in all, by [notices], and at DEBUG otherwise, so a client refused in a loop,
-  // from one address or many, can't flood the log, and with the header cut and escaped (shownHeader), so it can't write
-  // control characters or a request line's worth into it.
-  private fun logRefusal(
-    notices: KeyedThrottle<String>,
+  // A request from [address] refused for its Origin or Host, which needs no login: counted (onRefusal), and logged at
+  // INFO at most once a minute for each address and kind, and twenty a minute in all for each kind, and at DEBUG
+  // otherwise, so a client refused in a loop, from one address or many, can't flood the log, and with the header cut
+  // and escaped (shownHeader), so it can't write control characters or a request line's worth into it.
+  private fun refused(
+    refusal: DashboardRefusal,
     address: String,
     message: () -> String,
-  ) = logger.warnThrottled(notices, address, Level.INFO, message)
+  ) {
+    onRefusal(refusal)
+    logger.warnThrottled(refusalNotices.getValue(refusal), address, Level.INFO, message)
+  }
 
   // The cookie that carries a login page's session: named for the role and the port, since a browser sends a host's
   // cookies to every port on it, and an HA pair can run on one host.
@@ -667,7 +683,7 @@ internal class DashboardServer<V : Any, S : Any>(
   private suspend fun checkHost(call: ApplicationCall) {
     val host = call.request.headers[HttpHeaders.Host]
     if (!isHostAllowed(host, hostAllowlist)) {
-      logRefusal(hostRefusals, clientAddress(call.request)) {
+      refused(DashboardRefusal.HOST, clientAddress(call.request)) {
         "Refused a dashboard request for host ${shownHeader(host)}; " +
           "add it to ${settings.role}.dashboard.allowedHosts if expected"
       }

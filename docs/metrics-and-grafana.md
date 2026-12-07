@@ -92,11 +92,14 @@ Three more groups are off by default:
 | `proxy_agent_auth_failures_total`         | `reason`  | Agent calls refused for their token: `missing_token`, `unknown_token` |
 | `proxy_path_rejections_total`             | `cause`   | Path registrations refused, by `PathRejectionCause`, lowercased     |
 | `proxy_binding_mismatches_total`          | `rpc`     | Agent calls naming another agent or identity than their connection's |
+| `proxy_tls_handshake_failures_total`      | `reason`  | Agent port TLS handshakes that failed, by `HandshakeFailure`: `not_tls`, `refused`, `timeout`, `closed` |
 | `proxy_late_scrape_results_total`         | —         | Scrape results that arrived after their scrape had ended            |
 | `proxy_chunk_validation_failures_total`   | `stage`   | Chunk integrity failures (`chunk` or `summary`)                     |
 | `proxy_chunked_transfers_abandoned_total` | —         | Chunked transfers whose scrape ended before they finished           |
 | `proxy_agent_displacement_total`          | —         | Path registrations that displaced another agent                     |
 | `proxy_dashboard_logins_total`            | `outcome` | Dashboard logins: `success`, `failure`, `blocked`                   |
+| `proxy_dashboard_refusals_total`          | `reason`  | Dashboard requests refused, by `DashboardRefusal`: `origin`, `host` |
+| `proxy_agent_screens_refusals_total`      | `reason`  | Relay launches and update streams refused, by `AgentRelayRegistry.Refusal`, and `too_large` |
 
 **`proxy_scrape_requests_total` type labels:**
 
@@ -227,6 +230,7 @@ is 0, none, unless the transport filter is disabled (`ProxyMetrics.LIMITS`).
 | `agent_scrape_retries_total`       | `launch_id`                   | Retries of a target's request                                          |
 | `agent_filter_fail_open_total`     | `launch_id`, `path`, `reason` | Scrapes a filter passed through unfiltered: `non_text`, `invalid_utf8` |
 | `agent_dashboard_logins_total`     | `launch_id`, `outcome`        | The agent dashboard's logins: `success`, `failure`, `blocked`          |
+| `agent_dashboard_refusals_total`   | `launch_id`, `reason`         | The agent dashboard's requests refused: `origin`, `host`               |
 | `agent_filter_lines_dropped_total` | `launch_id`, `path`           | Lines removed by the path's metric filter                              |
 | `agent_filter_bytes_saved_total`   | `launch_id`, `path`           | Bytes saved before gzip by the metric filter                           |
 | `agent_dashboard_scrapes_total`    | `launch_id`                   | Scrapes the proxy's dashboard asked for                                |
@@ -424,7 +428,7 @@ Both dashboards use template variables:
 | **Internal State**  | Backlog, Scrape map, Chunk context map, Heartbeat rate                | Growing backlog means agents can't keep up; agents heartbeat only when idle, so zero is normal under load |
 | **Paths & Limits**  | Identity paths, identity agents, and the busiest agent's paths as a share of their limits, Consolidated paths below two agents | A share nearing 80%, where the alerts warn; a consolidated path down to one agent |
 | **Errors & Events** | Error breakdown by type, Agent disconnects by reason, Connection age P50/P90 by reason, Connects/refusals/displacements, Late results | Which error types dominate; frequent evictions indicate connectivity problems; connections that end young |
-| **Security & Rejections** | Auth failures by reason, Path rejections by cause, Binding mismatches by RPC | An agent with a bad token, or a path that keeps being refused                                |
+| **Security & Rejections** | Auth failures by reason, Path rejections by cause, Binding mismatches by RPC, TLS handshake failures by reason, Dashboard refusals by header, Relayed dashboard refusals by reason | An agent with a bad token, or a path that keeps being refused; a plaintext or untrusted client on a TLS agent port; a reverse proxy or page the dashboard's settings don't name |
 | **Chunk Health**    | Chunk validation failures, Abandoned transfers                        | Any non-zero value warrants investigation                                                                 |
 | **Dashboard**       | Logins by outcome, Open pages, Relayed agent dashboard memory, Agent screens held in part | Wrong or blocked logins; held memory staying at its limit; agents' dashboards shown in part |
 
@@ -438,7 +442,7 @@ Both dashboards use template variables:
 | **Paths & Discovery** | Registered paths by source, Waiting paths by reason, Takeovers, Path rejections by cause, Discovery reconciles, Since last discovery, Skipped discovery entries | A path the proxy keeps refusing, or another agent took over; a discovery file that fails to read, or has entries the agent skips |
 | **Latency**         | P50/P90/P99 overall, Queue wait P50/P90/P99, P99 per agent         | Per-agent latency outliers point to slow targets; queue wait climbing means too few `agent.http.maxConcurrentClients`              |
 | **Agent Internals** | Backlog size, HTTP client cache size                               | Growing backlog means the agent is falling behind                                                                             |
-| **Dashboard**       | Logins by outcome, Open pages, Dashboard relay                     | Wrong or blocked logins to an agent's dashboard; a relay to the proxy's screens page that's down or failing                   |
+| **Dashboard**       | Logins by outcome, Refusals by header, Open pages, Dashboard relay | Wrong or blocked logins to an agent's dashboard, and requests refused for their Origin or Host; a relay to the proxy's screens page that's down or failing |
 
 ---
 

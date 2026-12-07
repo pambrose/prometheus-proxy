@@ -20,6 +20,7 @@ import io.grpc.protobuf.services.ProtoReflectionServiceV1
 import io.prometheus.Proxy
 import io.prometheus.common.DeferredServerInterceptor
 import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
+import io.prometheus.common.MetricBuilders.metricLabel
 import io.prometheus.common.TlsMaterial
 import io.prometheus.proxy.relay.RelayUpdateLimit
 import java.util.concurrent.TimeUnit.SECONDS
@@ -45,6 +46,10 @@ internal class ProxyGrpcService(
 ) : GenericIdleService() {
   private val grpcServer: Server
   private val tlsContext: TlsContext
+
+  // Before init, which builds the server that uses it.
+  private val tlsHandshakes =
+    TlsHandshakes { failure -> proxy.metrics { tlsHandshakeFailureCount.labelValues(failure.metricLabel).inc() } }
   val healthCheck: HealthCheck
 
   /** How agents reach the proxy: plaintext, TLS, or TLS with mutual auth, as the startup log names it. */
@@ -87,50 +92,57 @@ internal class ProxyGrpcService(
     }
   }
 
+  // A TLS port's Netty server is built here, not by common-utils' server(), to watch each handshake (TlsHandshakes):
+  // its builder's sslContext() sets a negotiator that can't be wrapped once set.
   private fun createGrpcServer(
     tlsContext: TlsContext,
     options: ProxyOptions,
-  ): Server =
-    server(
-      port = port,
-      tlsContext = tlsContext,
-      inProcessServerName = inProcessName,
-    ) {
-      val proxyService = ProxyServiceImpl(proxy)
-
-      // Agent authentication covers every service on the agent port, reflection included, so a service registered
-      // here later cannot be left open. gRPC runs server-wide interceptors before per-service ones, so an
-      // unrecognized token is rejected (call.close) before any other interceptor or handler runs.
-      if (proxy.agentAuthManager.isEnabled)
-        intercept(
-          AgentAuthServerInterceptor(proxy.agentAuthManager, proxy.activityLog) { missing ->
-            val reason = if (missing) ProxyMetrics.AUTH_MISSING_TOKEN else ProxyMetrics.AUTH_UNKNOWN_TOKEN
-            proxy.metrics { agentAuthFailureCount.labelValues(reason).inc() }
-          },
-        )
-
-      val interceptors: List<ServerInterceptor> =
-        buildList {
-          if (!options.transportFilterDisabled)
-            add(ProxyServerInterceptor(proxy))
-          // The Proxy builds this service, and with it the server, before its tracing can be: see Proxy.tracing.
-          if (proxy.isZipkinEnabled)
-            add(DeferredServerInterceptor { checkNotNull(proxy.tracing).grpcTracing.newServerInterceptor() })
-        }
-
-      addService(ServerInterceptors.intercept(RelayUpdateLimit.limited(proxyService.bindService()), interceptors))
-
-      if (!options.transportFilterDisabled)
-        addTransportFilter(ProxyServerTransportFilter(proxy))
-
-      // Reflection lists and describes every service on the agent port, so it is off by default (security doc
-      // remediation item 3); when enabled, the server-wide agent authentication above covers it.
-      if (!options.reflectionDisabled)
-        addService(ProtoReflectionServiceV1.newInstance())
-
-      applyConnectionLimits(options.transportFilterDisabled)
-      applyConnectionOptions(options)
+  ): Server {
+    val sslContext = tlsContext.sslContext
+    return if (inProcessName.isEmpty() && sslContext != null) {
+      logger.info { "Listening for gRPC traffic on port $port using ${tlsContext.desc()}" }
+      NettyServerBuilder.forPort(port, tlsHandshakes.credentials(sslContext)).apply { configure(options) }.build()
+    } else {
+      server(port = port, tlsContext = tlsContext, inProcessServerName = inProcessName) { configure(options) }
     }
+  }
+
+  private fun ServerBuilder<*>.configure(options: ProxyOptions) {
+    val proxyService = ProxyServiceImpl(proxy)
+
+    // Agent authentication covers every service on the agent port, reflection included, so a service registered
+    // here later cannot be left open. gRPC runs server-wide interceptors before per-service ones, so an
+    // unrecognized token is rejected (call.close) before any other interceptor or handler runs.
+    if (proxy.agentAuthManager.isEnabled)
+      intercept(
+        AgentAuthServerInterceptor(proxy.agentAuthManager, proxy.activityLog) { missing ->
+          val reason = if (missing) ProxyMetrics.AUTH_MISSING_TOKEN else ProxyMetrics.AUTH_UNKNOWN_TOKEN
+          proxy.metrics { agentAuthFailureCount.labelValues(reason).inc() }
+        },
+      )
+
+    val interceptors: List<ServerInterceptor> =
+      buildList {
+        if (!options.transportFilterDisabled)
+          add(ProxyServerInterceptor(proxy))
+        // The Proxy builds this service, and with it the server, before its tracing can be: see Proxy.tracing.
+        if (proxy.isZipkinEnabled)
+          add(DeferredServerInterceptor { checkNotNull(proxy.tracing).grpcTracing.newServerInterceptor() })
+      }
+
+    addService(ServerInterceptors.intercept(RelayUpdateLimit.limited(proxyService.bindService()), interceptors))
+
+    if (!options.transportFilterDisabled)
+      addTransportFilter(ProxyServerTransportFilter(proxy))
+
+    // Reflection lists and describes every service on the agent port, so it is off by default (security doc
+    // remediation item 3); when enabled, the server-wide agent authentication above covers it.
+    if (!options.reflectionDisabled)
+      addService(ProtoReflectionServiceV1.newInstance())
+
+    applyConnectionLimits(options.transportFilterDisabled)
+    applyConnectionOptions(options)
+  }
 
   override fun startUp() {
     grpcServer.start()

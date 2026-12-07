@@ -432,6 +432,11 @@ class AgentWebDashboardTest : StringSpec() {
         }
         // Counted in agent_dashboard_logins_total, as the proxy's dashboard counts its own.
         registeredCounts("agent_dashboard_logins", "outcome")["success"] shouldBe 1.0
+        // And a request from another site's page in agent_dashboard_refusals_total (December 4 audit, #34).
+        client.post("$base/dashboard/login") { header(HttpHeaders.Origin, "https://evil.example.com") }.status shouldBe
+          HttpStatusCode.Forbidden
+        registeredCounts("agent_dashboard_refusals", "reason", agent.launchId) shouldBe
+          mapOf("origin" to 1.0, "host" to 0.0)
       } finally {
         client.close()
         agent.stopSync(10.seconds)

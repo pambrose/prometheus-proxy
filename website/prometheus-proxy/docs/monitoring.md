@@ -151,11 +151,14 @@ Since 4.3.0, three more groups are available, also off by default:
 | `proxy_agent_auth_failures_total`         | `reason`  | Agent calls refused for their token: `missing_token`, `unknown_token` |
 | `proxy_path_rejections_total`             | `cause`   | Path registrations refused, by cause (see below)                |
 | `proxy_binding_mismatches_total`          | `rpc`     | Agent calls naming another agent or identity than their connection's |
+| `proxy_tls_handshake_failures_total`      | `reason`  | TLS handshakes on the agent port that failed (see below)        |
 | `proxy_late_scrape_results_total`         | —         | Scrape results that arrived after their scrape had ended        |
 | `proxy_chunk_validation_failures_total`   | `stage`   | Chunk integrity failures (`chunk` or `summary`)                 |
 | `proxy_chunked_transfers_abandoned_total` | —         | Chunked transfers whose scrape ended before they finished       |
 | `proxy_agent_displacement_total`          | —         | Path registrations that displaced another agent                 |
 | `proxy_dashboard_logins_total`            | `outcome` | Dashboard logins: `success`, `failure`, `blocked`               |
+| `proxy_dashboard_refusals_total`          | `reason`  | Dashboard requests refused for their Origin or Host: `origin`, `host` |
+| `proxy_agent_screens_refusals_total`      | `reason`  | Relayed agent dashboards' launches and update streams refused (see below) |
 
 **`proxy_scrape_requests_total` type labels:**
 
@@ -199,6 +202,12 @@ Since 4.3.0, three more groups are available, also off by default:
   logged at most once a minute. An agent with a wrong token reconnects every few seconds, so it climbs steadily.
 - `proxy_binding_mismatches_total` stays at zero for the stock agent. Its `rpc` label names the call, such as
   `registerPath` or `writeResponsesToProxy`.
+- `proxy_tls_handshake_failures_total`'s `reason` is `not_tls`, a client that didn't speak TLS, as an agent with TLS
+  off doesn't; `refused`, a certificate one side didn't accept, such as an agent offering none to a mutual-TLS proxy,
+  or no TLS version or cipher suite in common; `timeout`, a client that sent no handshake within 10 seconds; or
+  `closed`, a connection that closed before its handshake ended. A TCP health check or a port scan counts as `closed`
+  or `timeout`, so only `not_tls` and `refused` are logged at WARN, at most once a minute for each host and reason. It
+  stays at zero with TLS off.
 
 Each of these counters exposes every value of its label at zero from the start, so `increase()` and `rate()`, and an
 alert built on them, see the first event rather than only a second one.
@@ -323,9 +332,20 @@ heap. `proxy_agent_screens_partial` counts the agents' dashboards the proxy show
 agent's state larger than the proxy keeps of one; `total_full`, the room for every agent's state full; `resending`, an
 agent sending its whole state again, shown as it comes until it ends. Each is 0 with agent screens off.
 
+`proxy_agent_screens_refusals_total` counts what the relay refused, by `reason`. An agent's launch is refused as
+`invalid_launch`, a launch ID that isn't one; `other_identity`, a launch another identity's agent holds; or `connected`,
+with agent auth off, a launch whose agent is still connected. An update stream is refused as `invalid_update`, an update
+the proxy's copy can't apply, or `too_large`, an update past the relay's limit, or ends as `not_registered` or
+`superseded`, which an agent's reconnect brings about. A stock agent's are only ever the last two.
+
 `proxy_dashboard_logins_total` counts a sign-in on the login page as `success`, a wrong login, from the page or a
 script's Basic Auth, as `failure`, and a login refused because its address made too many wrong ones as `blocked`. A
 script's right Basic Auth logs in on every request, so it isn't counted.
+
+`proxy_dashboard_refusals_total` counts the requests the dashboard refused for their headers, by `reason`: `origin`, a
+page's action or a login from an Origin it doesn't allow (`allowedOrigins`), and `host`, a request for a Host it doesn't
+(`allowedHosts`). A reverse proxy the settings don't name climbs it as surely as another site's page does; each
+refusal's INFO line names the client's address and the header.
 
 ## Agent Metrics
 
@@ -347,6 +367,7 @@ script's right Basic Auth logs in on every request, so it isn't counted.
 | `agent_filter_fail_open_total`     | `launch_id`, `path`, `reason` | Scrapes the filter passed through unfiltered (`non_text`, `invalid_utf8`)           |
 | `agent_dashboard_scrapes_total`    | `launch_id`         | Scrapes the proxy's dashboard asked for, which the `agent_scrape_*` metrics leave out         |
 | `agent_dashboard_logins_total`     | `launch_id`, `outcome` | The direct agent dashboard's logins (`success`, `failure`, `blocked`)                      |
+| `agent_dashboard_refusals_total`   | `launch_id`, `reason` | Direct agent dashboard requests refused for their Origin or Host (`origin`, `host`)         |
 | `agent_path_takeovers_total`       | `launch_id`         | Paths the proxy said another agent took over                                                  |
 | `agent_dashboard_relay_failures_total` | `launch_id`     | Failures of the relay to the proxy's screens page, each retried while connected               |
 
@@ -531,7 +552,7 @@ Key panels to monitor:
 | **Internal State**        | Growing backlog means agents can't keep up; agents heartbeat only when idle, so zero heartbeats is normal under load |
 | **Paths & Limits**        | An identity's paths or agents, or the busiest agent's paths, nearing its limit; a consolidated path down to one agent |
 | **Errors & Events**       | Which error types dominate; agents disconnecting, and why, and connections that end young; refused connects; results arriving after a timeout |
-| **Security & Rejections** | Agents refused for their token, paths refused and why, any binding mismatch                                          |
+| **Security & Rejections** | Agents refused for their token, paths refused and why, any binding mismatch; failed TLS handshakes, dashboard requests refused for their Origin or Host, and relayed dashboards refused |
 | **Chunk Health**          | Any chunk validation failure or abandoned transfer                                                                   |
 | **Dashboard**             | Wrong or blocked dashboard logins, how many pages are open, and relayed agent dashboards' memory against its limit, and those shown in part |
 
@@ -550,7 +571,7 @@ Key panels to monitor:
 | **Paths & Discovery** | A path the proxy keeps refusing, by cause; paths waiting, taken over or retrying, and takeovers; a discovery file that fails to read, or has entries the agent skips |
 | **Latency**           | Per-agent latency outliers point to slow targets; queue wait climbing means too few `agent.http.maxConcurrentClients` |
 | **Agent Internals**   | Growing backlog means the agent is falling behind                                                     |
-| **Dashboard**         | Wrong or blocked logins to a direct agent dashboard; a relay to the proxy's screens page that's down or failing |
+| **Dashboard**         | Wrong or blocked logins to a direct agent dashboard, and its requests refused for their Origin or Host; a relay to the proxy's screens page that's down or failing |
 
 Every agent panel keys on `job`, so scrape each agent in a separate job, as in
 [Scraping Internal Metrics](#scraping-internal-metrics).

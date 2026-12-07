@@ -122,6 +122,9 @@ internal class CountingProxyMetrics : CountingMetrics<ProxyMetrics>(mockk(relaxe
   val bindingMismatches = stub({ bindingMismatchCount }, counter("binding_mismatches", "rpc"))
   val lateResults = stub({ lateScrapeResultCount }, counter("late_results"))
   val dashboardLogins = stub({ dashboardLoginCount }, counter("dashboard_logins", "outcome"))
+  val dashboardRefusals = stub({ dashboardRefusalCount }, counter("dashboard_refusals", "reason"))
+  val tlsHandshakeFailures = stub({ tlsHandshakeFailureCount }, counter("tls_handshake_failures", "reason"))
+  val agentScreensRefusals = stub({ agentScreensRefusalCount }, counter("agent_screens_refusals", "reason"))
   val connectionDurations: Histogram =
     stub({ agentConnectionDuration }, Histogram.builder().name("connection_durations").labelNames("reason").build())
   override val queueWait: Histogram = stub({ scrapeQueueWait }, Histogram.builder().name("queue_wait").build())
@@ -150,6 +153,7 @@ internal class CountingAgentMetrics : CountingMetrics<AgentMetrics>(mockk(relaxe
   val filterLinesDropped = stub({ filterLinesDropped }, counter("filter_lines_dropped", "launch_id", "path"))
   val filterBytesSaved = stub({ filterBytesSaved }, counter("filter_bytes_saved", "launch_id", "path"))
   val dashboardLogins = stub({ dashboardLoginCount }, counter("dashboard_logins", "launch_id", "outcome"))
+  val dashboardRefusals = stub({ dashboardRefusalCount }, counter("dashboard_refusals", "launch_id", "reason"))
   val dashboardScrapes = stub({ dashboardScrapeCount }, counter("dashboard_scrapes", "launch_id"))
   val pathTakeovers = stub({ pathTakeoverCount }, counter("path_takeovers", "launch_id"))
   val dashboardRelayFailures = stub({ dashboardRelayFailureCount }, counter("dashboard_relay_failures", "launch_id"))

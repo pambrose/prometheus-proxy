@@ -7,6 +7,7 @@ import io.prometheus.Proxy
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.KeyedThrottle
+import io.prometheus.common.MetricBuilders.metricLabel
 import io.prometheus.common.receiveCatchingWithin
 import io.prometheus.common.warnThrottled
 import io.prometheus.grpc.DashboardRequest
@@ -15,6 +16,7 @@ import io.prometheus.grpc.RegisterAgentRequest
 import io.prometheus.grpc.dashboardRequest
 import io.prometheus.proxy.AgentContext
 import io.prometheus.proxy.ProxyPathManager
+import io.prometheus.proxy.ProxyMetrics.Companion.AGENT_SCREENS_TOO_LARGE
 import io.prometheus.proxy.ProxyServerInterceptor
 import io.prometheus.proxy.relay.AgentRelayRegistry.Refusal
 import kotlinx.coroutines.flow.Flow
@@ -67,6 +69,7 @@ internal class RelayStreams(
     val identity = callerIdentity()
     val refusal = proxy.relayRegistry.register(agentId, registration.launchId, registration.agentName, identity)
     if (refusal != null) {
+      counted(refusal.metricLabel)
       warn(
         "launch/${refusal.name}",
         identity,
@@ -75,6 +78,9 @@ internal class RelayStreams(
     }
     return refusal == null
   }
+
+  // Counts a refusal in proxy_agent_screens_refusals_total, by its [reason].
+  private fun counted(reason: String) = proxy.metrics { agentScreensRefusalCount.labelValues(reason).inc() }
 
   // Logs [message] at WARN unless one of [kind] for [identity] was logged within the minute, then at DEBUG.
   private fun warn(
@@ -148,8 +154,15 @@ internal class RelayStreams(
 
     suspend fun accept(update: DashboardUpdate) {
       pacer?.admit()
-      // An update past the relay's limit, which RelayUpdateLimit parses to its mark, unparsed.
+      // An update past the relay's limit, which RelayUpdateLimit leaves unparsed, as its mark; never a stock agent's.
       if (update === RelayUpdateLimit.OVERSIZED) {
+        counted(AGENT_SCREENS_TOO_LARGE)
+        warn(
+          "update/$AGENT_SCREENS_TOO_LARGE",
+          callerIdentity(),
+          "A dashboard update stream${agentId?.let { " of agent $it" }.orEmpty()} ended: an update was larger " +
+            "than ${RelayCodec.MAX_MESSAGE_BYTES} bytes",
+        )
         throw StatusException(
           Status.RESOURCE_EXHAUSTED.withDescription(
             "A dashboard update was larger than ${RelayCodec.MAX_MESSAGE_BYTES} bytes",
@@ -166,6 +179,7 @@ internal class RelayStreams(
     // Ends the stream the registry refused an update of, logging why: at DEBUG for a routine end, a stream superseded
     // or whose agent went, which a reconnect brings about, and at WARN for any other.
     private fun refused(refusal: Refusal): Nothing {
+      counted(refusal.metricLabel)
       val message = "Agent ${agentId.orEmpty()}'s dashboard update stream ended: ${refusal.reason}"
       if (refusal.routine)
         logger.debug { message }

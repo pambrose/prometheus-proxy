@@ -2,19 +2,23 @@
 
 package io.prometheus.harness
 
+import ch.qos.logback.classic.Level
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.collections.shouldExist
 import io.kotest.matchers.maps.shouldNotBeEmpty
 import io.prometheus.Agent
 import io.prometheus.Proxy
 import io.prometheus.agent.AgentOptions
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.TestPorts
+import io.prometheus.common.captureLogs
 import io.prometheus.harness.HarnessConstants.CONFIG_ARG
 import io.prometheus.harness.support.exceptionHandler
 import io.prometheus.proxy.ProxyOptions
+import io.prometheus.proxy.TlsHandshakes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -67,9 +71,14 @@ class TlsMutualAuthRejectionTest : StringSpec() {
 
       try {
         // The handshake fails (no client cert), so the agent keeps retrying and never registers. Waiting for the first
-        // refusal, rather than a fixed 5s without a connect, also shows the agent tried.
-        eventually(10.seconds) { agent.grpcService.connectFailuresByEndpoint.shouldNotBeEmpty() }
+        // refusal, rather than a fixed 5s without a connect, also shows the agent tried. The proxy logs the handshake
+        // it refused (December 4 audit, #23), which gRPC alone logs only at FINE.
+        val warnings =
+          captureLogs<TlsHandshakes>(Level.WARN) {
+            eventually(10.seconds) { agent.grpcService.connectFailuresByEndpoint.shouldNotBeEmpty() }
+          }
         agent.awaitInitialConnection(Duration.ZERO).shouldBeFalse()
+        warnings.map { it.formattedMessage }.shouldExist { "failed: " in it && "HandshakeException: " in it }
       } finally {
         // The test block is itself a suspend function, so suspend via coroutineScope rather than
         // blocking the thread with runBlocking (mirrors the teardown in HarnessTests).

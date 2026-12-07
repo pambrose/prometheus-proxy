@@ -1,8 +1,8 @@
 # Prometheus-Proxy Security Audit (OWASP Top 10:2025) — December 4, 2026
 
-**Status:** 44 findings — 34 resolved, 3 partly resolved, 7 open (9 medium, 20 low, 15 info; none high).
+**Status:** 44 findings — 36 resolved, 1 partly resolved, 7 open (9 medium, 20 low, 15 info; none high).
 
-**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722. Partly resolved: #23 in #712, #34 in #711, and #25 in GitHub's settings.
+**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723. Partly resolved: #25 in GitHub's settings.
 
 **Date:** 2026-12-04
 
@@ -38,7 +38,7 @@
 | 20 | The overall login limit lets an attacker refuse every login, a correct one included | A07 | Dashboard | low | ✅ |
 | 21 | No Content-Security-Policy backstop on pages that render hostile agent text | A02 | Dashboard | low | ✅ |
 | 22 | An agent can take a gone agent's screens tab by name, and with auth off its launch | A01 | Proxy relay | low | ✅ |
-| 23 | Relay abuse and failed TLS handshakes leave no log line or metric | A09 | Proxy | low | 🔶 |
+| 23 | Relay abuse and failed TLS handshakes leave no log line or metric | A09 | Proxy | low | ✅ |
 | 24 | A maintainer's `@claude` on hostile text can reach a write-capable token | A08 | CI | low | ⬜ |
 | 25 | Secret scanning is off, the default workflow token can write, and Actions may approve PRs | A02 | GitHub settings | low | 🔶 |
 | 26 | No NetworkPolicy option, though the security guide recommends one | A02 | Helm charts | low | ✅ |
@@ -49,7 +49,7 @@
 | 31 | The path rules accept `.`, `..`, and Unicode format characters | A05 | Proxy | info | ⬜ |
 | 32 | No startup warning for `transportFilterDisabled` with fewer than two agent identities | A02 | Proxy, agent | info | ✅ |
 | 33 | An enabled dashboard's defaults allow DNS rebinding | A02 | Dashboard | info | ✅ |
-| 34 | Successful logins aren't logged, and security metrics have no alert rules | A09 | Proxy, agent | info | 🔶 |
+| 34 | Successful logins aren't logged, and security metrics have no alert rules | A09 | Proxy, agent | info | ✅ |
 | 35 | A relayed agent's Scrape now refusal status passes through, and the viewer's IP address goes to the agent | A05 | Proxy relay | info | ✅ |
 | 36 | The configured base path is written raw into a style block | A05 | Dashboard | info | ⬜ |
 | 37 | Responses advertise `Server: Ktor/3.6.2` | A02 | Proxy, dashboards | info | ✅ |
@@ -104,7 +104,7 @@ Eleven steps, each sized for one pull request into `develop`. All nine Mediums l
 | 3 | #4, #11 | Path and in-flight byte budgets, cached discovery JSON | `ProxyPathManager.kt`, `ScrapeDispatch.kt`, `Proxy.kt`, `ProxyOptions.kt`, `charts/prometheus-proxy/values.yaml`; run `make tla-checks` if registration changes | B, after 1 | ✅ #714, #715 |
 | 7 | #26, #27, #28, #41, #44 | Deployment and docs defaults, the Quick Start's checksum check | `charts/*`, `getting-started.md`, `.gitignore`, `nginx/`, `spring-boot-starter.md` | B, after 6 | ✅ #718 |
 | 8 | #2, #22, #23 (relay), #35 | Relay update throttling, identity on tabs, relay logging | `RelayCopy.kt`, `AgentRelayRegistry.kt`, `RelayStreams.kt`, `RelayPages.kt`, `DashboardServer.kt` (`targetedChanges`), `screens.js`, `ScreensHtml.kt` | B, after 1 and 2 | ✅ #712 |
-| 9 | #12, #13, #14, #15, #23 (TLS), #34 (alerts), #38 | Log hygiene and alerting | `ProxyUtils.kt`, `ProxyServiceImpl.kt`, `ProxyHttpConfig.kt`, `ScrapeResults.kt`, `AgentHttpService.kt`, `AgentGrpcService.kt`, `AgentPathManager.kt`, `logback.xml`, `grafana/alerts.yml`, the security guide | B, after 4 and 5 | 🔶 #722 (logs) |
+| 9 | #12, #13, #14, #15, #23 (TLS), #34 (alerts), #38 | Log hygiene and alerting | `ProxyUtils.kt`, `ProxyServiceImpl.kt`, `ProxyHttpConfig.kt`, `ScrapeResults.kt`, `AgentHttpService.kt`, `AgentGrpcService.kt`, `AgentPathManager.kt`, `logback.xml`, `grafana/alerts.yml`, the security guide | B, after 4 and 5 | ✅ #722, #723 |
 | 11 | #30, #31, #36, #39, #40, #42, #43 | Info-level hardening | `ProxyServiceImpl.kt`, `ProxyPathManager.kt`, `AgentValues.kt`, `ProxyDashboardCss.kt`, `build.gradle.kts` | C, after 8 and 9 | ⬜ (#40 fixed by #709) |
 
 Step 1 goes first because it closes the cheapest attack on the proxy, #1, and adds the gRPC limits that later steps assume. Step 6's checksums have to exist before step 7's Quick Start can show the check. Step 10's settings, and turning on immutable releases and a tag ruleset from step 6, are clicks in GitHub, not code.
@@ -835,7 +835,7 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
 
 ---
 
-### 23. 🔶 Relay abuse and failed TLS handshakes leave no log line or metric
+### 23. ✅ Relay abuse and failed TLS handshakes leave no log line or metric
 
 **Severity:** low · **Confidence:** confirmed (the TLS part is traced in grpc-netty's source, not run) · **Component:** Proxy
 
@@ -851,11 +851,11 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
   - An INFO line for each relayed Scrape now, naming the viewer's address.
   - A handshake-failure counter with a throttled WARN.
 
-**Resolution:** Partly fixed in #712 (2026-12-05): a refused relay launch or update, and a relay stream naming a second agent, are logged at WARN, at most once a minute per kind and identity; the second agent counts in `proxy_binding_mismatches_total`; and each relayed Scrape now is logged at INFO with the viewer's address. A relay refusal metric and the failed TLS handshakes remain, in Step 9.
+**Resolution:** Fixed in #712 (2026-12-05) and #723 (2026-12-06). #712 logs a refused relay launch or update, and a relay stream naming a second agent, at WARN, at most once a minute per kind and identity; counts the second agent in `proxy_binding_mismatches_total`; and logs each relayed Scrape now at INFO with the viewer's address. #723 counts the relay's refusals in `proxy_agent_screens_refusals_total` by reason, an oversized update as `too_large`, and watches each TLS handshake on the agent port (`TlsHandshakes`, wrapping grpc-netty's TLS negotiator): a failure counts in `proxy_tls_handshake_failures_total` by reason, and a plaintext client or a refused one, such as a mutual-TLS client with no certificate, is logged at WARN with its address, at most once a minute for each address and reason; a timeout or a close mid-handshake is logged at DEBUG. Not done: behind nginx, the bad-token WARN and the handshake WARN still name the connection's peer, nginx, since the agent port reads no forwarded address.
 
 ---
 
-### 34. 🔶 Successful logins aren't logged, and security metrics have no alert rules
+### 34. ✅ Successful logins aren't logged, and security metrics have no alert rules
 
 **Severity:** info · **Confidence:** confirmed · **Component:** Proxy, agent
 
@@ -868,7 +868,7 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
 
 **Fix:** add the log lines, the rules, and the counter.
 
-**Resolution:** Partly fixed in #711 (2026-12-05): a sign-in on the login page and a Log out are logged at INFO with the client's address. The alert rules and a counter for Origin and Host refusals remain, in Step 9.
+**Resolution:** Fixed in #711 (2026-12-05) and #723 (2026-12-06). #711 logs a sign-in on the login page and a Log out at INFO with the client's address. #723 counts each dashboard request refused for its Origin or Host in `proxy_dashboard_refusals_total` and `agent_dashboard_refusals_total`, and adds alert rules to `grafana/alerts.yml` for binding mismatches, refused agent connects, wrong and blocked dashboard logins on both sides, dashboard refusals, the relay's refusals, and plaintext or refused TLS handshakes, each tested in `etc/promtool/alerts-test.yml`, with Grafana panels for the new counters.
 
 ---
 

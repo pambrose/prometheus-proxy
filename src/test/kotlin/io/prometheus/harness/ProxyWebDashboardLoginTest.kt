@@ -420,6 +420,15 @@ class ProxyWebDashboardLoginTest : StringSpec() {
       }
     }
 
+    // proxy_dashboard_refusals_total: each request refused for its Origin, once only logged (December 4 audit, #34).
+    "each request refused for its Origin should be counted" {
+      withProxy(metrics = true) {
+        repeat(2) { logIn(origin = "https://evil.example.com").status shouldBe HttpStatusCode.Forbidden }
+
+        registeredCounts("proxy_dashboard_refusals", "reason") shouldBe mapOf("origin" to 2.0, "host" to 0.0)
+      }
+    }
+
     // The login is checked when a page's WebSocket opens; a socket outlives that, so the push loop closes one whose
     // session has ended, and Log out closes its own at once. The page then asks for its session and gets the login
     // page.
