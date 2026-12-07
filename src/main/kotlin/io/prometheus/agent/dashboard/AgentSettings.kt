@@ -4,8 +4,6 @@ import io.prometheus.Agent
 import io.prometheus.agent.AgentHttpService
 import io.prometheus.agent.AgentOptions
 import io.prometheus.common.ConfigVals
-import io.prometheus.common.ConfigWrappers.newAdminConfig
-import io.prometheus.common.ConfigWrappers.newMetricsConfig
 import io.prometheus.common.ConfigWrappers.newZipkinConfig
 import io.prometheus.common.dashboard.CommonSettings
 import io.prometheus.common.dashboard.DashboardValues
@@ -46,14 +44,8 @@ internal object AgentSettings {
         [Setting("Override authority", options.overrideAuthority.ifEmpty { DASH })],
       ),
       dashboard(options, config.dashboard),
-      CommonSettings.admin(
-        newAdminConfig(options.adminEnabled, options.adminPort, options.adminHost, config.admin),
-        options.debugEnabled,
-      ),
-      CommonSettings.metrics(
-        newMetricsConfig(options.metricsEnabled, options.metricsPort, options.metricsHost, config.metrics),
-        inProcessPath = options.metricsProxyPath,
-      ),
+      CommonSettings.admin(options.adminConfig, options.debugEnabled),
+      CommonSettings.metrics(options.metricsConfig, inProcessPath = options.metricsProxyPath),
       CommonSettings.tracing(newZipkinConfig(config.internal.zipkin), config.internal.zipkin.sampleRate),
       CommonSettings.logging(options.logLevel),
     ]

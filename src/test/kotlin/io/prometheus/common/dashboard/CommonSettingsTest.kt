@@ -100,9 +100,11 @@ class CommonSettingsTest : StringSpec() {
         value("Debug servlet") shouldBe "on"
       }
       CommonSettings.admin(admin.copy(enabled = false), debugEnabled = false).value("Admin") shouldBe "off"
-      // Given no host, common-utils binds loopback alone, and the page says so.
-      CommonSettings.admin(admin.copy(host = null), debugEnabled = false).value("Admin") shouldBe "on, 127.0.0.1:8092"
-      CommonSettings.metrics(metrics(true).copy(host = null)).value("Metrics") shouldBe "on, 127.0.0.1:8082/metrics"
+      // An IPv6 host is bracketed, as an address with a port is written; given no host, common-utils picks the address,
+      // so the page shows the port alone.
+      CommonSettings.admin(admin.copy(host = "::1"), debugEnabled = false).value("Admin") shouldBe "on, [::1]:8092"
+      CommonSettings.admin(admin.copy(host = null), debugEnabled = false).value("Admin") shouldBe "on, port 8092"
+      CommonSettings.metrics(metrics(true).copy(host = null)).value("Metrics") shouldBe "on, port 8082/metrics"
     }
 
     "the Metrics group should show its endpoint and the JVM metrics that are on" {

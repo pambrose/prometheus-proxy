@@ -49,8 +49,6 @@ import io.prometheus.metrics.core.datapoints.Timer
 import io.prometheus.common.BaseOptions.Companion.DEBUG
 import io.prometheus.common.BaseOptions.Companion.failOnInvalidConfig
 import io.prometheus.common.ConfigVals
-import io.prometheus.common.ConfigWrappers.newAdminConfig
-import io.prometheus.common.ConfigWrappers.newMetricsConfig
 import io.prometheus.common.ConfigWrappers.newZipkinConfig
 import io.prometheus.common.Utils.getVersionDesc
 import io.prometheus.common.Utils.logStreamFailure
@@ -191,15 +189,8 @@ class Agent(
   initBlock: (Agent.() -> Unit)? = null,
 ) : GenericService<ConfigVals>(
   configVals = options.configVals,
-  adminConfig =
-    newAdminConfig(options.adminEnabled, options.adminPort, options.adminHost, options.configVals.agent.admin),
-  metricsConfig =
-    newMetricsConfig(
-      options.metricsEnabled,
-      options.metricsPort,
-      options.metricsHost,
-      options.configVals.agent.metrics,
-    ),
+  adminConfig = options.adminConfig,
+  metricsConfig = options.metricsConfig,
   zipkinConfig = newZipkinConfig(options.configVals.agent.internal.zipkin),
   versionBlock = { getVersionDesc(true) },
   isTestMode = testMode,

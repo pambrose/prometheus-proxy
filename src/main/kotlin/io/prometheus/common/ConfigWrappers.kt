@@ -93,8 +93,6 @@ internal object ConfigWrappers {
     threadDumpPath = threadDumpPath,
   )
 
-  // Parameters are in MetricsConfig field order, but for host, kept next to port; callers pass the matching tscfg
-  // fields in that order.
   private fun metricsConfig(
     enabled: Boolean,
     port: Int,

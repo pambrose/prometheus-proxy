@@ -21,6 +21,15 @@ class DataClassTest : StringSpec() {
     return ConfigVals(config.withFallback(ConfigFactory.load().resolve()).resolve())
   }
 
+  // A section's config from [setting]; the enabled flag, port, and host are fixed, as the specs check its fields.
+  private fun agentAdmin(setting: String) = newAdminConfig(true, 444, "0.0.0.0", configVals(setting).agent.admin)
+
+  private fun agentMetrics(setting: String) = newMetricsConfig(true, 555, "0.0.0.0", configVals(setting).agent.metrics)
+
+  private fun proxyAdmin(setting: String) = newAdminConfig(true, 444, "0.0.0.0", configVals(setting).proxy.admin)
+
+  private fun proxyMetrics(setting: String) = newMetricsConfig(true, 666, "0.0.0.0", configVals(setting).proxy.metrics)
+
   // The names of the JVM export flags [config] turns on, so a test can see that a flag sets only its own field.
   private fun exportFlagsOn(config: MetricsConfig): Set<String> =
     mapOf(
@@ -50,91 +59,86 @@ class DataClassTest : StringSpec() {
           it.port shouldBe 888
         }
 
-      newAdminConfig(true, 444, "0.0.0.0", configVals("agent.admin.pingPath=a pingpath val").agent.admin)
+      agentAdmin("agent.admin.pingPath=a pingpath val")
         .also {
           it.pingPath shouldBe "a pingpath val"
         }
 
-      newAdminConfig(true, 444, "0.0.0.0", configVals("agent.admin.versionPath=a versionpath val").agent.admin)
+      agentAdmin("agent.admin.versionPath=a versionpath val")
         .also {
           it.versionPath shouldBe "a versionpath val"
         }
 
-      newAdminConfig(true, 444, "0.0.0.0", configVals("agent.admin.healthCheckPath=a healthCheckPath val").agent.admin)
+      agentAdmin("agent.admin.healthCheckPath=a healthCheckPath val")
         .also {
           it.healthCheckPath shouldBe "a healthCheckPath val"
         }
 
-      newAdminConfig(true, 444, "0.0.0.0", configVals("agent.admin.threadDumpPath=a threadDumpPath val").agent.admin)
+      agentAdmin("agent.admin.threadDumpPath=a threadDumpPath val")
         .also {
           it.threadDumpPath shouldBe "a threadDumpPath val"
         }
     }
 
     "agent metrics config should parse all fields correctly" {
-      newMetricsConfig(true, 555, "0.0.0.0", configVals("agent.metrics.enabled=true").agent.metrics)
+      agentMetrics("agent.metrics.enabled=true")
         .also {
           it.enabled.shouldBeTrue()
         }
 
-      newMetricsConfig(true, 555, "0.0.0.0", configVals("agent.metrics.hostname=testval").agent.metrics)
+      agentMetrics("agent.metrics.hostname=testval")
         .also {
           it.port shouldBe 555
         }
 
-      newMetricsConfig(true, 555, "0.0.0.0", configVals("agent.metrics.path=a path val").agent.metrics)
+      agentMetrics("agent.metrics.path=a path val")
         .also {
           it.path shouldBe "a path val"
         }
 
-      newMetricsConfig(true, 555, "0.0.0.0", configVals("agent.metrics.standardExportsEnabled=true").agent.metrics)
+      agentMetrics("agent.metrics.standardExportsEnabled=true")
         .also {
           it.standardExportsEnabled.shouldBeTrue()
         }
 
-      newMetricsConfig(true, 555, "0.0.0.0", configVals("agent.metrics.memoryPoolsExportsEnabled=true").agent.metrics)
+      agentMetrics("agent.metrics.memoryPoolsExportsEnabled=true")
         .also {
           it.memoryPoolsExportsEnabled.shouldBeTrue()
         }
 
-      newMetricsConfig(
-        true,
-        555,
-        "0.0.0.0",
-        configVals("agent.metrics.garbageCollectorExportsEnabled=true").agent.metrics,
-      )
+      agentMetrics("agent.metrics.garbageCollectorExportsEnabled=true")
         .also {
           it.garbageCollectorExportsEnabled.shouldBeTrue()
         }
 
-      newMetricsConfig(true, 555, "0.0.0.0", configVals("agent.metrics.threadExportsEnabled=true").agent.metrics)
+      agentMetrics("agent.metrics.threadExportsEnabled=true")
         .also {
           it.threadExportsEnabled.shouldBeTrue()
         }
 
-      newMetricsConfig(true, 555, "0.0.0.0", configVals("agent.metrics.classLoadingExportsEnabled=true").agent.metrics)
+      agentMetrics("agent.metrics.classLoadingExportsEnabled=true")
         .also {
           it.classLoadingExportsEnabled.shouldBeTrue()
         }
 
-      newMetricsConfig(true, 555, "0.0.0.0", configVals("agent.metrics.versionInfoExportsEnabled=true").agent.metrics)
+      agentMetrics("agent.metrics.versionInfoExportsEnabled=true")
         .also {
           it.versionInfoExportsEnabled.shouldBeTrue()
         }
 
       // October #47: the three flags #314 added were checked only for coming out true, which passes even if one
       // flag's value also reached a sibling's field, so these check that every other export flag stays off.
-      newMetricsConfig(true, 555, "0.0.0.0", configVals("agent.metrics.bufferPoolExportsEnabled=true").agent.metrics)
+      agentMetrics("agent.metrics.bufferPoolExportsEnabled=true")
         .also {
           exportFlagsOn(it) shouldBe ["bufferPoolExportsEnabled"]
         }
 
-      newMetricsConfig(true, 555, "0.0.0.0", configVals("agent.metrics.compilationExportsEnabled=true").agent.metrics)
+      agentMetrics("agent.metrics.compilationExportsEnabled=true")
         .also {
           exportFlagsOn(it) shouldBe ["compilationExportsEnabled"]
         }
 
-      newMetricsConfig(true, 555, "0.0.0.0", configVals("agent.metrics.nativeMemoryExportsEnabled=true").agent.metrics)
+      agentMetrics("agent.metrics.nativeMemoryExportsEnabled=true")
         .also {
           exportFlagsOn(it) shouldBe ["nativeMemoryExportsEnabled"]
         }
@@ -183,22 +187,22 @@ class DataClassTest : StringSpec() {
           it.port shouldBe 777
         }
 
-      newAdminConfig(true, 444, "0.0.0.0", configVals("proxy.admin.pingPath=proxy ping val").proxy.admin)
+      proxyAdmin("proxy.admin.pingPath=proxy ping val")
         .also {
           it.pingPath shouldBe "proxy ping val"
         }
 
-      newAdminConfig(true, 444, "0.0.0.0", configVals("proxy.admin.versionPath=proxy version val").proxy.admin)
+      proxyAdmin("proxy.admin.versionPath=proxy version val")
         .also {
           it.versionPath shouldBe "proxy version val"
         }
 
-      newAdminConfig(true, 444, "0.0.0.0", configVals("proxy.admin.healthCheckPath=proxy healthCheck val").proxy.admin)
+      proxyAdmin("proxy.admin.healthCheckPath=proxy healthCheck val")
         .also {
           it.healthCheckPath shouldBe "proxy healthCheck val"
         }
 
-      newAdminConfig(true, 444, "0.0.0.0", configVals("proxy.admin.threadDumpPath=proxy threadDump val").proxy.admin)
+      proxyAdmin("proxy.admin.threadDumpPath=proxy threadDump val")
         .also {
           it.threadDumpPath shouldBe "proxy threadDump val"
         }
@@ -207,64 +211,59 @@ class DataClassTest : StringSpec() {
     // ==================== Proxy Metrics Config Tests ====================
 
     "proxy metrics config should parse all fields correctly" {
-      newMetricsConfig(true, 666, "0.0.0.0", configVals("proxy.metrics.enabled=true").proxy.metrics)
+      proxyMetrics("proxy.metrics.enabled=true")
         .also {
           it.enabled.shouldBeTrue()
         }
 
-      newMetricsConfig(true, 666, "0.0.0.0", configVals("proxy.metrics.path=proxy path val").proxy.metrics)
+      proxyMetrics("proxy.metrics.path=proxy path val")
         .also {
           it.path shouldBe "proxy path val"
         }
 
-      newMetricsConfig(true, 666, "0.0.0.0", configVals("proxy.metrics.standardExportsEnabled=true").proxy.metrics)
+      proxyMetrics("proxy.metrics.standardExportsEnabled=true")
         .also {
           it.standardExportsEnabled.shouldBeTrue()
         }
 
-      newMetricsConfig(true, 666, "0.0.0.0", configVals("proxy.metrics.memoryPoolsExportsEnabled=true").proxy.metrics)
+      proxyMetrics("proxy.metrics.memoryPoolsExportsEnabled=true")
         .also {
           it.memoryPoolsExportsEnabled.shouldBeTrue()
         }
 
-      newMetricsConfig(
-        true,
-        666,
-        "0.0.0.0",
-        configVals("proxy.metrics.garbageCollectorExportsEnabled=true").proxy.metrics,
-      )
+      proxyMetrics("proxy.metrics.garbageCollectorExportsEnabled=true")
         .also {
           it.garbageCollectorExportsEnabled.shouldBeTrue()
         }
 
-      newMetricsConfig(true, 666, "0.0.0.0", configVals("proxy.metrics.threadExportsEnabled=true").proxy.metrics)
+      proxyMetrics("proxy.metrics.threadExportsEnabled=true")
         .also {
           it.threadExportsEnabled.shouldBeTrue()
         }
 
-      newMetricsConfig(true, 666, "0.0.0.0", configVals("proxy.metrics.classLoadingExportsEnabled=true").proxy.metrics)
+      proxyMetrics("proxy.metrics.classLoadingExportsEnabled=true")
         .also {
           it.classLoadingExportsEnabled.shouldBeTrue()
         }
 
-      newMetricsConfig(true, 666, "0.0.0.0", configVals("proxy.metrics.versionInfoExportsEnabled=true").proxy.metrics)
+      proxyMetrics("proxy.metrics.versionInfoExportsEnabled=true")
         .also {
           it.versionInfoExportsEnabled.shouldBeTrue()
         }
 
       // October #47: the three flags #314 added were checked only for coming out true, which passes even if one
       // flag's value also reached a sibling's field, so these check that every other export flag stays off.
-      newMetricsConfig(true, 666, "0.0.0.0", configVals("proxy.metrics.bufferPoolExportsEnabled=true").proxy.metrics)
+      proxyMetrics("proxy.metrics.bufferPoolExportsEnabled=true")
         .also {
           exportFlagsOn(it) shouldBe ["bufferPoolExportsEnabled"]
         }
 
-      newMetricsConfig(true, 666, "0.0.0.0", configVals("proxy.metrics.compilationExportsEnabled=true").proxy.metrics)
+      proxyMetrics("proxy.metrics.compilationExportsEnabled=true")
         .also {
           exportFlagsOn(it) shouldBe ["compilationExportsEnabled"]
         }
 
-      newMetricsConfig(true, 666, "0.0.0.0", configVals("proxy.metrics.nativeMemoryExportsEnabled=true").proxy.metrics)
+      proxyMetrics("proxy.metrics.nativeMemoryExportsEnabled=true")
         .also {
           exportFlagsOn(it) shouldBe ["nativeMemoryExportsEnabled"]
         }
