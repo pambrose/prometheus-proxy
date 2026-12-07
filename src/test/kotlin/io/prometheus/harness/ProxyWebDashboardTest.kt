@@ -522,8 +522,7 @@ class ProxyWebDashboardTest : StringSpec() {
       }
     }
 
-    // The DNS-rebinding Host check (see DashboardServer.isHostAllowed) covers every route. It is opt-in; every
-    // other spec runs without it.
+    // The DNS-rebinding Host check (see DashboardServer.isHostAllowed) covers every route.
     "with allowedHosts set, a request naming an unknown Host should be refused on every route" {
       withDashboard(HOST_HTTP_PORT, HOST_GRPC_PORT, HOST_DASHBOARD_PORT, configFile = HOSTS_CONFIG_FILE) {
         val routes = ["/dashboard", "/dashboard/paths", "/dashboard/events", "/dashboard/$ASSET_DIR/htmx.min.js"]
@@ -531,6 +530,18 @@ class ProxyWebDashboardTest : StringSpec() {
           statusWithHost(path, "evil.example.com:$HOST_DASHBOARD_PORT") shouldBe HttpStatusCode.Forbidden
         }
         [ALLOWED_HOST, "localhost:$HOST_DASHBOARD_PORT", "$LOOPBACK_HOST:$HOST_DASHBOARD_PORT"].forEach { host ->
+          statusWithHost("/dashboard", host) shouldBe HttpStatusCode.OK
+        }
+      }
+    }
+
+    // December 4 audit, #33: with none listed and no login, the dashboard answers only to this machine's own names, so
+    // a page whose DNS name rebinds to its address gets a 403 rather than the open dashboard.
+    "with no login and no allowedHosts, a request naming an unknown Host should be refused" {
+      withDashboard(DEFAULT_HOST_HTTP_PORT, DEFAULT_HOST_GRPC_PORT, DEFAULT_HOST_DASHBOARD_PORT) {
+        statusWithHost("/dashboard", "rebound.example.com:$DEFAULT_HOST_DASHBOARD_PORT") shouldBe
+          HttpStatusCode.Forbidden
+        ["localhost:$DEFAULT_HOST_DASHBOARD_PORT", "$LOOPBACK_HOST:$DEFAULT_HOST_DASHBOARD_PORT"].forEach { host ->
           statusWithHost("/dashboard", host) shouldBe HttpStatusCode.OK
         }
       }
@@ -973,6 +984,9 @@ class ProxyWebDashboardTest : StringSpec() {
     private const val HOST_GRPC_PORT = TestPorts.DASHBOARD_UI_HOST_GRPC_PORT
     private const val HOST_DASHBOARD_PORT = TestPorts.DASHBOARD_UI_HOST_DASHBOARD_PORT
     private const val HOSTS_CONFIG_FILE = "config/test-configs/web-ui-hosts.conf"
+    private const val DEFAULT_HOST_HTTP_PORT = TestPorts.DASHBOARD_UI_DEFAULT_HOST_HTTP_PORT
+    private const val DEFAULT_HOST_GRPC_PORT = TestPorts.DASHBOARD_UI_DEFAULT_HOST_GRPC_PORT
+    private const val DEFAULT_HOST_DASHBOARD_PORT = TestPorts.DASHBOARD_UI_DEFAULT_HOST_DASHBOARD_PORT
 
     // Must match the allowedHosts entry in HOSTS_CONFIG_FILE.
     private const val ALLOWED_HOST = "dash.internal"

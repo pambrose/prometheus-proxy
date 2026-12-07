@@ -178,8 +178,8 @@ class EnvVarsTest : StringSpec() {
       }
     }
 
-    "EnvVars enum should have exactly 59 entries" {
-      EnvVars.entries.size shouldBe 59
+    "EnvVars enum should have exactly 60 entries" {
+      EnvVars.entries.size shouldBe 60
     }
 
     // A subset; the test below checks the whole set.
@@ -305,6 +305,7 @@ class EnvVarsTest : StringSpec() {
         "CERT_CHAIN_PEM",
         "PRIVATE_KEY_PEM",
         "TRUST_CERT_COLLECTION_PEM",
+        "TLS_ENABLED",
         "OVERRIDE_AUTHORITY",
         "KEEPALIVE_TIME_SECS",
         "KEEPALIVE_TIMEOUT_SECS",
@@ -451,6 +452,7 @@ class EnvVarsTest : StringSpec() {
         EnvVars.UNARY_DEADLINE_SECS,
         EnvVars.METRICS_PROXY_PATH,
         EnvVars.AGENT_LOG_LEVEL,
+        EnvVars.TLS_ENABLED,
       ]
 
       agentVars.forEach { envVar ->

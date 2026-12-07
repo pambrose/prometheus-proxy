@@ -195,15 +195,16 @@ process reads them for its dashboard, as with `ADMIN_*` and `METRICS_*`.
 
 ### Agent TLS
 
-| CLI Option / Env Var                                                                                       | Setting                                 | Default | Description             |
-|:-----------------------------------------------------------------------------------------------------------|:----------------------------------------|:--------|:------------------------|
-| <span id="agent.tls.certChainFilePath"></span>`--cert, -t`<br>`CERT_CHAIN_FILE_PATH`                       | `agent.tls.certChainFilePath`           |         | TLS cert chain file     |
-| <span id="agent.tls.privateKeyFilePath"></span>`--key, -k`<br>`PRIVATE_KEY_FILE_PATH`                      | `agent.tls.privateKeyFilePath`          |         | TLS private key file    |
-| <span id="agent.tls.trustCertCollectionFilePath"></span>`--trust, -s`<br>`TRUST_CERT_COLLECTION_FILE_PATH` | `agent.tls.trustCertCollectionFilePath` |         | TLS trust cert file     |
-| <span id="agent.tls.certChainPem"></span>`CERT_CHAIN_PEM`                                                  | `agent.tls.certChainPem`                |         | TLS cert chain, as PEM  |
-| <span id="agent.tls.privateKeyPem"></span>`PRIVATE_KEY_PEM`                                                | `agent.tls.privateKeyPem`               |         | TLS private key, as PEM |
-| <span id="agent.tls.trustCertCollectionPem"></span>`TRUST_CERT_COLLECTION_PEM`                             | `agent.tls.trustCertCollectionPem`      |         | TLS trust certs, as PEM |
-| <span id="agent.tls.overrideAuthority"></span>`--override, --over`<br>`OVERRIDE_AUTHORITY`                 | `agent.tls.overrideAuthority`           |         | TLS authority override  |
+| CLI Option / Env Var                                                                                       | Setting                                 | Default | Description                         |
+|:-----------------------------------------------------------------------------------------------------------|:----------------------------------------|:--------|:------------------------------------|
+| <span id="agent.tls.enabled"></span>`--tls`<br>`TLS_ENABLED`                                               | `agent.tls.enabled`                     | false   | TLS, trusting the JVM's trust store |
+| <span id="agent.tls.certChainFilePath"></span>`--cert, -t`<br>`CERT_CHAIN_FILE_PATH`                       | `agent.tls.certChainFilePath`           |         | TLS cert chain file                 |
+| <span id="agent.tls.privateKeyFilePath"></span>`--key, -k`<br>`PRIVATE_KEY_FILE_PATH`                      | `agent.tls.privateKeyFilePath`          |         | TLS private key file                |
+| <span id="agent.tls.trustCertCollectionFilePath"></span>`--trust, -s`<br>`TRUST_CERT_COLLECTION_FILE_PATH` | `agent.tls.trustCertCollectionFilePath` |         | TLS trust cert file                 |
+| <span id="agent.tls.certChainPem"></span>`CERT_CHAIN_PEM`                                                  | `agent.tls.certChainPem`                |         | TLS cert chain, as PEM              |
+| <span id="agent.tls.privateKeyPem"></span>`PRIVATE_KEY_PEM`                                                | `agent.tls.privateKeyPem`               |         | TLS private key, as PEM             |
+| <span id="agent.tls.trustCertCollectionPem"></span>`TRUST_CERT_COLLECTION_PEM`                             | `agent.tls.trustCertCollectionPem`      |         | TLS trust certs, as PEM             |
+| <span id="agent.tls.overrideAuthority"></span>`--override, --over`<br>`OVERRIDE_AUTHORITY`                 | `agent.tls.overrideAuthority`           |         | TLS authority override              |
 
 As for the proxy, the `*_PEM` settings take a certificate or key as PEM text or its base64, and have no
 command-line option.

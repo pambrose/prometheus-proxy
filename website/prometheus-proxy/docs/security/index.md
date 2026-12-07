@@ -275,7 +275,8 @@ error the agent or proxy reports when the config fails to load, and when it load
 that is rejected, such as a value of the wrong type or an unresolved `${…}` substitution, whose message
 names the URL the value came from. That covers the error log, which is all a standalone agent or proxy
 reports before it exits, and the `ConfigLoadException` an embedding application catches, every message
-in its cause chain included.
+in its cause chain included. A config read over plain `http://` logs a startup warning, since anyone on its network
+path can change any setting; serve it over `https`.
 
 The agent sends a URL's credentials as HTTP Basic auth with the first request to the target, and follows a
 redirect only within the target's origin, so they reach only that host. An `Authorization` header that

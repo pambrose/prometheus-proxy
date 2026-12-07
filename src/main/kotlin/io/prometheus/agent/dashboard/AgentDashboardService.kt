@@ -118,7 +118,7 @@ internal class AgentDashboardService(
         refreshInterval = dashboardConfig.refreshIntervalSecs.seconds,
         maxSessions = dashboardConfig.maxSessions,
         allowedOrigins = dashboardConfig.allowedOrigins,
-        allowedHosts = dashboardConfig.allowedHosts,
+        allowedHosts = agent.options.dashboardAllowedHosts,
         framing = Framing.of(dashboardConfig.framingEnabled),
         login = login,
         loginHeading = LOGIN_HEADING,

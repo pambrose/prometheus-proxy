@@ -203,7 +203,7 @@ proxy {
 | `proxy.dashboard.scrapeNowEnabled`                                                                               | true        | A Scrape button on each path, which scrapes it at once and shows the result                        |
 | `proxy.dashboard.maxSessions`                                                                                    | 50          | Open WebSocket sessions; more are closed                                                           |
 | `proxy.dashboard.allowedOrigins`                                                                                 | []          | Browser origins allowed besides the dashboard's host                                               |
-| `proxy.dashboard.allowedHosts`                                                                                   | []          | Host names the dashboard answers to; empty turns the check off                                     |
+| `proxy.dashboard.allowedHosts`                                                                                   | []          | Host names the dashboard answers to; empty, this machine's own without a login, any with one       |
 | `proxy.dashboard.trustedProxies`                                                                                 | []          | Reverse proxies, IP addresses or CIDR ranges, whose `X-Forwarded-For` gives the client's address   |
 | `proxy.dashboard.framingEnabled`                                                                                 | true        | Lets any web page show the dashboard in a frame; false refuses framing                             |
 | `proxy.dashboard.links`                                                                                          | []          | Links from each path into other tools, each `{ name = "...", url = "...", icon = "..." }`          |
@@ -224,7 +224,9 @@ for its host and port, so listing `"https://dash.example.com"` refuses `http://d
 `allowedOrigins` must be set in a config file rather than with `-D`.
 
 `allowedHosts` (for example `["dash.internal"]`) lists the names you reach the dashboard by, which stops DNS rebinding.
-It is off while empty, the default, and like `allowedOrigins` must be set in a config file. See
+Left empty, the default, a dashboard with no login answers only to `localhost`, this machine's host name, and the
+`host` it listens on when that's a name, and one with a login to any name; IP addresses are always answered. The
+startup log names the hosts. Like `allowedOrigins`, it must be set in a config file. See
 [Exposure](../dashboard-exposure.md#exposure) for what both lists guard against.
 
 `trustedProxies` (for example `["10.0.0.5", "10.1.0.0/16"]`) lists the reverse proxies in front of the dashboard. A

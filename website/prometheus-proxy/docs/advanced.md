@@ -114,9 +114,9 @@ server {
 ```
 
 The proxy needs no TLS settings. The agent needs to know what to trust: set `agent.tls.trustCertCollectionFilePath`
-(or `trustCertCollectionPem`) to the CA certificate that signed nginx's. An agent uses TLS only when it has a trust
-collection or a client certificate, so set it even for a certificate a public CA signed, to a CA bundle. The agent
-checks nginx's certificate against the host it dials; `agent.tls.overrideAuthority` names another. The proxy warns at
+(or `trustCertCollectionPem`) to the CA certificate that signed nginx's, or, for a certificate a public CA signed,
+`agent.tls.enabled = true` (`--tls`, `TLS_ENABLED`), which trusts it by the JVM's trust store. The agent checks
+nginx's certificate against the host it dials; `agent.tls.overrideAuthority` names another. The proxy warns at
 startup that agent tokens cross without TLS, as they do on the hop from nginx to the proxy, so keep that hop on a
 private network.
 

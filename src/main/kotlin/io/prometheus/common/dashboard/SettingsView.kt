@@ -101,12 +101,18 @@ internal object SettingText {
   /** Only whether a secret, a token or a password, is set: never the secret. */
   fun secret(value: String): String = if (value.isEmpty()) "not set" else "set"
 
-  /** Where TLS material comes from: its file, whose path is no secret, or a PEM, of which only that it's set. */
-  fun tlsMaterial(source: TlsSource): String =
+  /**
+   * Where TLS material comes from: its file, whose path is no secret, or a PEM, of which only that it's set; [unset]
+   * when neither is.
+   */
+  fun tlsMaterial(
+    source: TlsSource,
+    unset: String = "not set",
+  ): String =
     when {
       source.path.isNotEmpty() -> "file ${source.path}"
       source.pem.isNotEmpty() -> "PEM, set"
-      else -> "not set"
+      else -> unset
     }
 
   /** [values] as a list, or [empty] for none. */

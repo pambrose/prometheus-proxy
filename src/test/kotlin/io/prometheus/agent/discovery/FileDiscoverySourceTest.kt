@@ -9,6 +9,7 @@ import com.typesafe.config.ConfigException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -219,6 +220,49 @@ class FileDiscoverySourceTest : StringSpec() {
       val result = FileDiscoverySource(path).read()
 
       result[0].url shouldBe "http://a:9090/metrics"
+    }
+
+    // The file's writer needs only to write it (December 4 audit, #16): an include of the agent's own config would
+    // hand it the token, and a URL's would have the agent fetch it. Each kind is refused before Typesafe Config reads
+    // what it names, so the included file here, which parses, never does, and the message never names it.
+    "an include of any kind should fail the read without naming what it includes" {
+      val included = File(writeTemp("""paths = [ { path = "secret_metrics", url = "http://secret/metrics" } ]"""))
+      val includes =
+        mapOf(
+          """include "${included.name}"""" to "an include;",
+          """include file("${included.path}")""" to "an include of a file",
+          """include required(file("${included.path}"))""" to "an include of a file",
+          """include url("${included.toURI().toURL()}")""" to "an include of a URL",
+          """include classpath("reference.conf")""" to "an include of a classpath resource",
+        )
+
+      includes.forEach { (include, kind) ->
+        val path = File(included.parentFile, "discovery-${included.nameWithoutExtension}-include.conf")
+        path.deleteOnExit()
+        path.writeText("$include\npaths = []\n")
+
+        val e = shouldThrow<ConfigException> { FileDiscoverySource(path.path).read() }
+
+        e.message.orEmpty() shouldContain "A discovery file can't hold $kind"
+        e.message.orEmpty() shouldNotContain included.name
+      }
+    }
+
+    // With the environment, ${AGENT_TOKEN} in a url's path sent the agent's token to a host the writer chose.
+    "a substitution should never resolve to an environment variable" {
+      System.getenv("PATH").shouldNotBeNull()
+      val required = writeTemp($$"""paths = [ { path = "a_metrics", url = "http://a/"${PATH} } ]""")
+      val optional =
+        writeTemp(
+          $$"""
+          url = "http://a:9090/metrics"
+          url = ${?PATH}
+          paths = [ { path = "a_metrics", url = ${url} } ]
+          """.trimIndent(),
+        )
+
+      shouldThrow<ConfigException.UnresolvedSubstitution> { FileDiscoverySource(required).read() }
+      FileDiscoverySource(optional).read().single().url shouldBe "http://a:9090/metrics"
     }
   }
 }

@@ -245,6 +245,12 @@ enum class EnvVars {
   TRUST_CERT_COLLECTION_PEM,
 
   /**
+   * `true` connects the Agent to the Proxy over TLS with no certificate set, trusting the Proxy's certificate by the
+   * JVM's trust store. A trust collection or a client certificate turns TLS on without it. Agent only; default `false`.
+   */
+  TLS_ENABLED,
+
+  /**
    * TLS authority override for the Agent's gRPC channel.
    * Useful when the Proxy hostname does not match its certificate SAN.
    */

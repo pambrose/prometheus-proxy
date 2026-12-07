@@ -35,6 +35,7 @@ import io.prometheus.common.EnvVars.OVERRIDE_AUTHORITY
 import io.prometheus.common.EnvVars.PROXY_HOSTNAME
 import io.prometheus.common.EnvVars.SCRAPE_MAX_RETRIES
 import io.prometheus.common.EnvVars.SCRAPE_TIMEOUT_SECS
+import io.prometheus.common.EnvVars.TLS_ENABLED
 import io.prometheus.common.EnvVars.TRUST_ALL_X509_CERTIFICATES
 import io.prometheus.common.EnvVars.UNARY_DEADLINE_SECS
 import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
@@ -153,6 +154,18 @@ class AgentOptions internal constructor(
   @Parameter(names = ["--agent_token"], description = "Pre-shared token presented to the Proxy")
   var agentToken = ""
     private set
+
+  /**
+   * Connects to the Proxy over TLS with no certificate set, trusting the Proxy's certificate by the JVM's trust store,
+   * as for a Proxy whose certificate a public CA issued. A trust collection or a client certificate turns TLS on
+   * without it. Resolved from CLI → [TLS_ENABLED] env var → `agent.tls.enabled` config (default `false`).
+   */
+  @Parameter(names = ["--tls"], description = "Connect to the proxy over TLS, trusting the JVM's trust store")
+  var tlsEnabled = false
+    private set
+
+  /** Whether the gRPC channel to the Proxy uses TLS, from [tlsEnabled] or the TLS material (see the companion's). */
+  internal val usesTls: Boolean get() = usesTls(tlsEnabled, isTlsEnabled, hasTrustCertCollection)
 
   /**
    * TLS authority override for the Agent's outbound gRPC channel — useful when the Proxy hostname does not
@@ -361,6 +374,9 @@ class AgentOptions internal constructor(
 
     assignScrapeConfigVals(agentConfigVals)
 
+    tlsEnabled = resolveBooleanOption(tlsEnabled, TLS_ENABLED, agentConfigVals.tls.enabled, "--tls")
+    logger.info { "tlsEnabled: $tlsEnabled" }
+
     overrideAuthority =
       resolveStringOption(overrideAuthority, OVERRIDE_AUTHORITY, agentConfigVals.tls.overrideAuthority)
     logger.info { "overrideAuthority: $overrideAuthority" }
@@ -391,11 +407,11 @@ class AgentOptions internal constructor(
     }
 
     // Checked here, after assignCommonOptions resolves the TLS material.
-    if (isAgentTokenSentInCleartext(agentToken, isTlsEnabled, hasTrustCertCollection)) {
+    if (agentToken.isNotEmpty() && !usesTls) {
       logger.warn {
         "agentToken is configured but TLS is not -- the token is sent to the proxy in cleartext and can be " +
           "captured by anyone who can observe the traffic. Set trustCertCollectionFilePath or " +
-          "trustCertCollectionPem to use TLS."
+          "trustCertCollectionPem to use TLS, or tls.enabled for a proxy certificate the JVM trusts."
       }
     }
 
@@ -664,15 +680,14 @@ class AgentOptions internal constructor(
       }
 
     /**
-     * True when the agent has a token but its gRPC channel is plaintext, so the token is sent in the clear.
-     *
-     * Mirrors the channel choice in AgentGrpcService: the agent uses TLS when a certificate and key are set,
-     * or when a trust store alone is set (server-authenticated TLS).
+     * Whether the agent's gRPC channel uses TLS: with `tls.enabled` ([tlsEnabled]), a certificate and key
+     * ([isTlsEnabled]), or a trust collection alone (server-authenticated TLS). With no trust collection, it trusts
+     * the proxy's certificate by the JVM's trust store.
      */
-    internal fun isAgentTokenSentInCleartext(
-      agentToken: String,
+    internal fun usesTls(
+      tlsEnabled: Boolean,
       isTlsEnabled: Boolean,
       hasTrustCertCollection: Boolean,
-    ): Boolean = agentToken.isNotEmpty() && !isTlsEnabled && !hasTrustCertCollection
+    ): Boolean = tlsEnabled || isTlsEnabled || hasTrustCertCollection
   }
 }
