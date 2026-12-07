@@ -2,7 +2,7 @@
 
 **Status:** 44 findings — 34 resolved, 3 partly resolved, 7 open (9 medium, 20 low, 15 info; none high).
 
-**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #PR_NUMBER. Partly resolved: #23 in #712, #34 in #711, and #25 in GitHub's settings.
+**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722. Partly resolved: #23 in #712, #34 in #711, and #25 in GitHub's settings.
 
 **Date:** 2026-12-04
 
@@ -104,7 +104,7 @@ Eleven steps, each sized for one pull request into `develop`. All nine Mediums l
 | 3 | #4, #11 | Path and in-flight byte budgets, cached discovery JSON | `ProxyPathManager.kt`, `ScrapeDispatch.kt`, `Proxy.kt`, `ProxyOptions.kt`, `charts/prometheus-proxy/values.yaml`; run `make tla-checks` if registration changes | B, after 1 | ✅ #714, #715 |
 | 7 | #26, #27, #28, #41, #44 | Deployment and docs defaults, the Quick Start's checksum check | `charts/*`, `getting-started.md`, `.gitignore`, `nginx/`, `spring-boot-starter.md` | B, after 6 | ✅ #718 |
 | 8 | #2, #22, #23 (relay), #35 | Relay update throttling, identity on tabs, relay logging | `RelayCopy.kt`, `AgentRelayRegistry.kt`, `RelayStreams.kt`, `RelayPages.kt`, `DashboardServer.kt` (`targetedChanges`), `screens.js`, `ScreensHtml.kt` | B, after 1 and 2 | ✅ #712 |
-| 9 | #12, #13, #14, #15, #23 (TLS), #34 (alerts), #38 | Log hygiene and alerting | `ProxyUtils.kt`, `ProxyServiceImpl.kt`, `ProxyHttpConfig.kt`, `ScrapeResults.kt`, `AgentHttpService.kt`, `AgentGrpcService.kt`, `AgentPathManager.kt`, `logback.xml`, `grafana/alerts.yml`, the security guide | B, after 4 and 5 | 🔶 #PR_NUMBER (logs) |
+| 9 | #12, #13, #14, #15, #23 (TLS), #34 (alerts), #38 | Log hygiene and alerting | `ProxyUtils.kt`, `ProxyServiceImpl.kt`, `ProxyHttpConfig.kt`, `ScrapeResults.kt`, `AgentHttpService.kt`, `AgentGrpcService.kt`, `AgentPathManager.kt`, `logback.xml`, `grafana/alerts.yml`, the security guide | B, after 4 and 5 | 🔶 #722 (logs) |
 | 11 | #30, #31, #36, #39, #40, #42, #43 | Info-level hardening | `ProxyServiceImpl.kt`, `ProxyPathManager.kt`, `AgentValues.kt`, `ProxyDashboardCss.kt`, `build.gradle.kts` | C, after 8 and 9 | ⬜ (#40 fixed by #709) |
 
 Step 1 goes first because it closes the cheapest attack on the proxy, #1, and adds the gRPC limits that later steps assume. Step 6's checksums have to exist before step 7's Quick Start can show the check. Step 10's settings, and turning on immutable releases and a tag ruleset from step 6, are clicks in GitHub, not code.
@@ -799,7 +799,7 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
 
 **Fix:** a `KeyedThrottle` per client address or connection, with repeats logged at DEBUG. The existing counters already count every event.
 
-**Resolution:** Fixed in #PR_NUMBER (2026-12-06). Each of these lines is a WARN at most once a minute for its key, the line for an unknown path and the RPC and caller for the agent port's, and the rest go to DEBUG (`warnThrottled`); "missing AgentContext" is a WARN, not an ERROR. `KeyedThrottle.forWarnings` also lets through at most twenty keys a minute in all, so rotating addresses or paths earns no fresh lines, and the bad-token WARN and the dashboards' login, Origin, and Host lines use it too.
+**Resolution:** Fixed in #722 (2026-12-06). Each of these lines is a WARN at most once a minute for its key, the line for an unknown path and the RPC and caller for the agent port's, and the rest go to DEBUG (`warnThrottled`); "missing AgentContext" is a WARN, not an ERROR. `KeyedThrottle.forWarnings` also lets through at most twenty keys a minute in all, so rotating addresses or paths earns no fresh lines, and the bad-token WARN and the dashboards' login, Origin, and Host lines use it too.
 
 ---
 
@@ -815,7 +815,7 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
 - **From a target.** CIO's parser errors embed a hostile target's headers, bare CRs included.
 - **Fix:** pass every outside string and exception message through `AgentValues.shownValue` or `ShownFailure.of`, as the proxy does.
 
-**Resolution:** Fixed in #PR_NUMBER (2026-12-06). `AgentValues.shownMessage` redacts, escapes, and cuts at 512 characters an exception's message or a reason from outside, and the agent's failure lines use it: `ScrapeResults.errorCode`, the unknown path and cross-origin redirect in `AgentHttpService`, the proxy's rejections in `AgentPathManager`, and the connect, heartbeat, stream, and disconnect lines in `AgentGrpcService`, `Utils.logStreamFailure`, and `Agent`. A logged stack trace goes through `ShownThrowable.of`, which shows each message in its chain the same way when any needs it.
+**Resolution:** Fixed in #722 (2026-12-06). `AgentValues.shownMessage` redacts, escapes, and cuts at 512 characters an exception's message or a reason from outside, and the agent's failure lines use it: `ScrapeResults.errorCode`, the unknown path and cross-origin redirect in `AgentHttpService`, the proxy's rejections in `AgentPathManager`, and the connect, heartbeat, stream, and disconnect lines in `AgentGrpcService`, `Utils.logStreamFailure`, and `Agent`. A logged stack trace goes through `ShownThrowable.of`, which shows each message in its chain the same way when any needs it.
 
 ---
 
@@ -831,7 +831,7 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
   - Pin `io.grpc.netty`, `io.netty`, and `io.ktor.client` at INFO, or scope `--log_level` to `io.prometheus` as embedded mode does.
   - Correct the docs.
 
-**Resolution:** Fixed in #PR_NUMBER (2026-12-06). `--log_level` sets the `io.prometheus` loggers; a standalone process's `info` or quieter sets the root logger too, so quieting still quiets the libraries, but a noisier level never reaches gRPC's or Ktor's loggers, which only a Logback config sets. The docs no longer say the token is never logged, and the Production page's Logging section names the loggers that log it.
+**Resolution:** Fixed in #722 (2026-12-06). `--log_level` sets the `io.prometheus` loggers; a standalone process's `info` or quieter sets the root logger too, so quieting still quiets the libraries, but a noisier level never reaches gRPC's or Ktor's loggers, which only a Logback config sets. The docs no longer say the token is never logged, and the Production page's Logging section names the loggers that log it.
 
 ---
 
@@ -885,7 +885,7 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
   - Add `exception<BadRequestException>` that answers 400 and logs at DEBUG through `shownValue`.
   - In the catch-all, log the class and `shownValue(cause.message)`.
 
-**Resolution:** Fixed in #PR_NUMBER (2026-12-06). A `BadRequestException` is a 400, logged at DEBUG with its message shown. The catch-all logs the throwable through `ShownThrowable.of`, which escapes and cuts each message in its chain, keeping its stack.
+**Resolution:** Fixed in #722 (2026-12-06). A `BadRequestException` is a 400, logged at DEBUG with its message shown. The catch-all logs the throwable through `ShownThrowable.of`, which escapes and cuts each message in its chain, keeping its stack.
 
 ---
 
@@ -897,7 +897,7 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
 
 **Fix:** rethrow `VirtualMachineError` there.
 
-**Resolution:** Fixed in #PR_NUMBER (2026-12-06). The catch-all (`ProxyHttpConfig.respondToUncaught`), which the scrape port and both dashboards share, rethrows a `VirtualMachineError`.
+**Resolution:** Fixed in #722 (2026-12-06). The catch-all (`ProxyHttpConfig.respondToUncaught`), which the scrape port and both dashboards share, rethrows a `VirtualMachineError`.
 
 ---
 
