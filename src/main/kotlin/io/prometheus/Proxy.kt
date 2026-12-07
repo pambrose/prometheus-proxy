@@ -17,8 +17,6 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.common.BaseOptions.Companion.DEBUG
 import io.prometheus.common.BaseOptions.Companion.failOnInvalidConfig
 import io.prometheus.common.ConfigVals
-import io.prometheus.common.ConfigWrappers.newAdminConfig
-import io.prometheus.common.ConfigWrappers.newMetricsConfig
 import io.prometheus.common.ConfigWrappers.newZipkinConfig
 import io.prometheus.common.Messages.BLANK_AGENT_ID_MSG
 import io.prometheus.common.Utils.getVersionDesc
@@ -179,8 +177,8 @@ class Proxy(
   initBlock: (Proxy.() -> Unit)? = null,
 ) : GenericService<ConfigVals>(
   configVals = options.configVals,
-  adminConfig = newAdminConfig(options.adminEnabled, options.adminPort, options.configVals.proxy.admin),
-  metricsConfig = newMetricsConfig(options.metricsEnabled, options.metricsPort, options.configVals.proxy.metrics),
+  adminConfig = options.adminConfig,
+  metricsConfig = options.metricsConfig,
   zipkinConfig = newZipkinConfig(options.configVals.proxy.internal.zipkin),
   versionBlock = { getVersionDesc(true) },
   isTestMode = testMode,

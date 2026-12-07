@@ -3,8 +3,6 @@ package io.prometheus.proxy.dashboard
 import com.pambrose.common.util.ensureLeadingSlash
 import io.prometheus.Proxy
 import io.prometheus.common.ConfigVals
-import io.prometheus.common.ConfigWrappers.newAdminConfig
-import io.prometheus.common.ConfigWrappers.newMetricsConfig
 import io.prometheus.common.ConfigWrappers.newZipkinConfig
 import io.prometheus.common.dashboard.CommonSettings
 import io.prometheus.common.dashboard.DashboardPage
@@ -43,11 +41,11 @@ internal object ProxySettings {
       serviceDiscovery(options, config.service.discovery),
       dashboard(options, config.dashboard),
       CommonSettings.admin(
-        newAdminConfig(options.adminEnabled, options.adminPort, config.admin),
+        options.adminConfig,
         options.debugEnabled,
         [Setting("Recent requests on /debug", "${config.admin.recentRequestsQueueSize}")],
       ),
-      CommonSettings.metrics(newMetricsConfig(options.metricsEnabled, options.metricsPort, config.metrics)),
+      CommonSettings.metrics(options.metricsConfig),
       CommonSettings.tracing(newZipkinConfig(config.internal.zipkin), config.internal.zipkin.sampleRate),
       CommonSettings.logging(options.logLevel),
     ]

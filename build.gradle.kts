@@ -370,6 +370,11 @@ fun Project.configureTesting() {
       javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(libs.versions.testJvm.get())) },
     )
 
+    // Once C2 compiles a cast that keeps failing, HotSpot throws a preallocated ClassCastException with no message
+    // there, and MockK, which reads the target class from the message to record a call through an extension property
+    // (`call.request.origin`), fails: ProxyHttpConfigTest's specs did, after enough earlier specs made Ktor's getter hot.
+    jvmArgs("-XX:-OmitStackTraceInFastThrow")
+
     val harnessConfig =
       providers.gradleProperty("harnessConfig").orNull
         ?: providers.environmentVariable(harnessConfigEnv).orNull

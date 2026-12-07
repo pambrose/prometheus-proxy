@@ -27,11 +27,13 @@ class ConfigWrappersTest : StringSpec() {
       val adminConfig = ConfigWrappers.newAdminConfig(
         enabled = true,
         port = 8099,
+        host = "127.0.0.1",
         admin = configVals.proxy.admin,
       )
 
       adminConfig.enabled shouldBe true
       adminConfig.port shouldBe 8099
+      adminConfig.host shouldBe "127.0.0.1"
       adminConfig.pingPath.shouldNotBeEmpty()
       adminConfig.versionPath.shouldNotBeEmpty()
       adminConfig.healthCheckPath.shouldNotBeEmpty()
@@ -43,6 +45,7 @@ class ConfigWrappersTest : StringSpec() {
       val adminConfig = ConfigWrappers.newAdminConfig(
         enabled = false,
         port = 8099,
+        host = "0.0.0.0",
         admin = configVals.proxy.admin,
       )
 
@@ -56,11 +59,13 @@ class ConfigWrappersTest : StringSpec() {
       val adminConfig = ConfigWrappers.newAdminConfig(
         enabled = true,
         port = 8199,
+        host = "127.0.0.2",
         admin = configVals.agent.admin,
       )
 
       adminConfig.enabled shouldBe true
       adminConfig.port shouldBe 8199
+      adminConfig.host shouldBe "127.0.0.2"
       adminConfig.pingPath.shouldNotBeEmpty()
     }
 
@@ -71,11 +76,13 @@ class ConfigWrappersTest : StringSpec() {
       val metricsConfig = ConfigWrappers.newMetricsConfig(
         enabled = true,
         port = PROXY_METRICS_PORT,
+        host = "127.0.0.3",
         metrics = configVals.proxy.metrics,
       )
 
       metricsConfig.enabled shouldBe true
       metricsConfig.port shouldBe PROXY_METRICS_PORT
+      metricsConfig.host shouldBe "127.0.0.3"
       metricsConfig.path.shouldNotBeEmpty()
     }
 
@@ -84,6 +91,7 @@ class ConfigWrappersTest : StringSpec() {
       val metricsConfig = ConfigWrappers.newMetricsConfig(
         enabled = false,
         port = PROXY_METRICS_PORT,
+        host = "0.0.0.0",
         metrics = configVals.proxy.metrics,
       )
 
@@ -97,11 +105,13 @@ class ConfigWrappersTest : StringSpec() {
       val metricsConfig = ConfigWrappers.newMetricsConfig(
         enabled = true,
         port = 8182,
+        host = "127.0.0.4",
         metrics = configVals.agent.metrics,
       )
 
       metricsConfig.enabled shouldBe true
       metricsConfig.port shouldBe 8182
+      metricsConfig.host shouldBe "127.0.0.4"
     }
 
     // ==================== Proxy ZipkinConfig Tests ====================
@@ -132,6 +142,7 @@ class ConfigWrappersTest : StringSpec() {
       val adminConfig = ConfigWrappers.newAdminConfig(
         enabled = true,
         port = PROXY_ADMIN_PORT,
+        host = "0.0.0.0",
         admin = configVals.proxy.admin,
       )
 
@@ -146,6 +157,7 @@ class ConfigWrappersTest : StringSpec() {
       val adminConfig = ConfigWrappers.newAdminConfig(
         enabled = true,
         port = AGENT_ADMIN_PORT,
+        host = "0.0.0.0",
         admin = configVals.agent.admin,
       )
 
@@ -162,6 +174,7 @@ class ConfigWrappersTest : StringSpec() {
       val metricsConfig = ConfigWrappers.newMetricsConfig(
         enabled = true,
         port = PROXY_METRICS_PORT,
+        host = "0.0.0.0",
         metrics = configVals.proxy.metrics,
       )
 
@@ -183,6 +196,7 @@ class ConfigWrappersTest : StringSpec() {
       val metricsConfig = ConfigWrappers.newMetricsConfig(
         enabled = true,
         port = AGENT_METRICS_PORT,
+        host = "0.0.0.0",
         metrics = configVals.agent.metrics,
       )
 

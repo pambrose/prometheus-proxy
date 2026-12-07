@@ -18,6 +18,7 @@ import com.typesafe.config.ConfigSyntax
 import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.common.EnvVars.ADMIN_ENABLED
+import io.prometheus.common.EnvVars.ADMIN_HOST
 import io.prometheus.common.EnvVars.ADMIN_PORT
 import io.prometheus.common.EnvVars.CERT_CHAIN_FILE_PATH
 import io.prometheus.common.EnvVars.CERT_CHAIN_PEM
@@ -31,6 +32,7 @@ import io.prometheus.common.EnvVars.DEBUG_ENABLED
 import io.prometheus.common.EnvVars.KEEPALIVE_TIMEOUT_SECS
 import io.prometheus.common.EnvVars.KEEPALIVE_TIME_SECS
 import io.prometheus.common.EnvVars.METRICS_ENABLED
+import io.prometheus.common.EnvVars.METRICS_HOST
 import io.prometheus.common.EnvVars.METRICS_PORT
 import io.prometheus.common.EnvVars.PRIVATE_KEY_FILE_PATH
 import io.prometheus.common.EnvVars.PRIVATE_KEY_PEM
@@ -135,6 +137,15 @@ abstract class BaseOptions protected constructor(
     private set
 
   /**
+   * Address this process's admin servlets listen on. Empty means "fall back to [ADMIN_HOST] env var, then
+   * `<role>.admin.host` config (default `0.0.0.0`)". The admin servlets have no authentication, and `/threaddump` shows
+   * every thread's stack, so `127.0.0.1` keeps them reachable only from this host.
+   */
+  @Parameter(names = ["--admin_host"], description = "Admin servlets listen address")
+  var adminHost = ""
+    private set
+
+  /**
    * Enables this process's Prometheus metrics endpoint.
    * Resolved from CLI → [METRICS_ENABLED] env var → `<role>.metrics.enabled` config (default `false`).
    */
@@ -149,6 +160,14 @@ abstract class BaseOptions protected constructor(
    */
   @Parameter(names = ["-m", "--metrics_port"], description = "Metrics listen port")
   var metricsPort = -1
+    private set
+
+  /**
+   * Address this process's Prometheus metrics endpoint listens on. Empty means "fall back to [METRICS_HOST] env var,
+   * then `<role>.metrics.host` config (default `0.0.0.0`)". `127.0.0.1` keeps it reachable only from this host.
+   */
+  @Parameter(names = ["--metrics_host"], description = "Metrics listen address")
+  var metricsHost = ""
     private set
 
   /**
@@ -527,6 +546,12 @@ abstract class BaseOptions protected constructor(
     logger.info { "adminPort: $adminPort" }
   }
 
+  protected fun assignAdminHost(defaultVal: String) {
+    adminHost = resolveStringOption(adminHost, ADMIN_HOST, defaultVal)
+    require(adminHost.isNotBlank()) { "adminHost is blank" }
+    logger.info { "adminHost: $adminHost" }
+  }
+
   protected fun assignMetricsEnabled(defaultVal: Boolean) {
     metricsEnabled = resolveBooleanOption(metricsEnabled, METRICS_ENABLED, defaultVal, "-e", "--metrics")
     logger.info { "metricsEnabled: $metricsEnabled" }
@@ -541,6 +566,12 @@ abstract class BaseOptions protected constructor(
     metricsPort = resolveIntOption(metricsPort, METRICS_PORT, defaultVal)
     require(metricsPort in 1..65535) { "metricsPort must be in 1..65535: $metricsPort" }
     logger.info { "metricsPort: $metricsPort" }
+  }
+
+  protected fun assignMetricsHost(defaultVal: String) {
+    metricsHost = resolveStringOption(metricsHost, METRICS_HOST, defaultVal)
+    require(metricsHost.isNotBlank()) { "metricsHost is blank" }
+    logger.info { "metricsHost: $metricsHost" }
   }
 
   protected fun assignTransportFilterDisabled(defaultVal: Boolean) {
@@ -698,8 +729,10 @@ abstract class BaseOptions protected constructor(
     keepAliveTimeoutSecs: Long,
     adminEnabled: Boolean,
     adminPort: Int,
+    adminHost: String,
     metricsEnabled: Boolean,
     metricsPort: Int,
+    metricsHost: String,
     transportFilterDisabled: Boolean,
     debugEnabled: Boolean,
     certChainFilePath: String,
@@ -713,8 +746,10 @@ abstract class BaseOptions protected constructor(
     assignKeepAliveTimeoutSecs(keepAliveTimeoutSecs)
     assignAdminEnabled(adminEnabled)
     assignAdminPort(adminPort)
+    assignAdminHost(adminHost)
     assignMetricsEnabled(metricsEnabled)
     assignMetricsPort(metricsPort)
+    assignMetricsHost(metricsHost)
     assignTransportFilterDisabled(transportFilterDisabled)
     assignDebugEnabled(debugEnabled)
     assignCertChainFilePath(certChainFilePath)

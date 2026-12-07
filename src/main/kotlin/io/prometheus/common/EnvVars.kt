@@ -192,11 +192,17 @@ enum class EnvVars {
   /** Listen port for this process's Prometheus metrics endpoint. */
   METRICS_PORT,
 
+  /** Listen address for this process's Prometheus metrics endpoint. Default `0.0.0.0`. */
+  METRICS_HOST,
+
   /** Enable the admin servlets (ping, version, healthcheck, threaddump) on this process. Default `false`. */
   ADMIN_ENABLED,
 
   /** Listen port for this process's admin servlets. */
   ADMIN_PORT,
+
+  /** Listen address for this process's admin servlets. Default `0.0.0.0`. */
+  ADMIN_HOST,
 
   /**
    * Disable the gRPC transport filter, with which the Proxy tracks each Agent by its connection. Set `true` when

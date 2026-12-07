@@ -28,6 +28,7 @@ class CommonSettingsTest : StringSpec() {
       enabled = enabled,
       port = 8082,
       path = "metrics",
+      host = "0.0.0.0",
       standardExportsEnabled = true,
       memoryPoolsExportsEnabled = false,
       garbageCollectorExportsEnabled = true,
@@ -90,20 +91,25 @@ class CommonSettingsTest : StringSpec() {
       }
     }
 
-    "the Admin group should show its port and endpoints, or that it's off" {
-      val admin = AdminConfig(true, 8092, "ping", "/version", "healthcheck", "threaddump")
+    "the Admin group should show where it listens and its endpoints, or that it's off" {
+      val admin = AdminConfig(true, 8092, "ping", "/version", "healthcheck", "threaddump", host = "0.0.0.0")
 
       CommonSettings.admin(admin, debugEnabled = true).apply {
-        value("Admin") shouldBe "on, port 8092"
+        value("Admin") shouldBe "on, 0.0.0.0:8092"
         value("Endpoints") shouldBe "/ping, /version, /healthcheck, /threaddump"
         value("Debug servlet") shouldBe "on"
       }
       CommonSettings.admin(admin.copy(enabled = false), debugEnabled = false).value("Admin") shouldBe "off"
+      // An IPv6 host is bracketed, as an address with a port is written; given no host, common-utils picks the address,
+      // so the page shows the port alone.
+      CommonSettings.admin(admin.copy(host = "::1"), debugEnabled = false).value("Admin") shouldBe "on, [::1]:8092"
+      CommonSettings.admin(admin.copy(host = null), debugEnabled = false).value("Admin") shouldBe "on, port 8092"
+      CommonSettings.metrics(metrics(true).copy(host = null)).value("Metrics") shouldBe "on, port 8082/metrics"
     }
 
     "the Metrics group should show its endpoint and the JVM metrics that are on" {
       CommonSettings.metrics(metrics(true)).apply {
-        value("Metrics") shouldBe "on, port 8082, /metrics"
+        value("Metrics") shouldBe "on, 0.0.0.0:8082/metrics"
         value("JVM metrics") shouldBe "standard, garbage collector, native memory"
       }
       CommonSettings.metrics(
@@ -123,7 +129,7 @@ class CommonSettingsTest : StringSpec() {
       CommonSettings.metrics(metrics(false), inProcessPath = "worker_agent_metrics").value("Metrics") shouldBe
         "on, in-process, at the proxy's /worker_agent_metrics"
       CommonSettings.metrics(metrics(true), inProcessPath = "worker_agent_metrics").value("Metrics") shouldBe
-        "on, port 8082, /metrics, and in-process, at the proxy's /worker_agent_metrics"
+        "on, 0.0.0.0:8082/metrics, and in-process, at the proxy's /worker_agent_metrics"
     }
 
     // A page shows the dashboard's username, which whoever reads it already logged in with, and never its password.

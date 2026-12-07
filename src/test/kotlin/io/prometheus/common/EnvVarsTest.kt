@@ -95,6 +95,8 @@ class EnvVarsTest : StringSpec() {
       EnvVars.METRICS_PORT.name shouldBe "METRICS_PORT"
       EnvVars.ADMIN_ENABLED.name shouldBe "ADMIN_ENABLED"
       EnvVars.ADMIN_PORT.name shouldBe "ADMIN_PORT"
+      EnvVars.METRICS_HOST.name shouldBe "METRICS_HOST"
+      EnvVars.ADMIN_HOST.name shouldBe "ADMIN_HOST"
     }
 
     "EnvVars enum should have correct names for TLS variables" {
@@ -176,8 +178,8 @@ class EnvVarsTest : StringSpec() {
       }
     }
 
-    "EnvVars enum should have exactly 57 entries" {
-      EnvVars.entries.size shouldBe 57
+    "EnvVars enum should have exactly 59 entries" {
+      EnvVars.entries.size shouldBe 59
     }
 
     // A subset; the test below checks the whole set.
@@ -228,8 +230,10 @@ class EnvVarsTest : StringSpec() {
         "DEBUG_ENABLED",
         "METRICS_ENABLED",
         "METRICS_PORT",
+        "METRICS_HOST",
         "ADMIN_ENABLED",
         "ADMIN_PORT",
+        "ADMIN_HOST",
         "TRANSPORT_FILTER_DISABLED",
         "CERT_CHAIN_FILE_PATH",
         "PRIVATE_KEY_FILE_PATH",
@@ -290,8 +294,10 @@ class EnvVarsTest : StringSpec() {
         "DEBUG_ENABLED",
         "METRICS_ENABLED",
         "METRICS_PORT",
+        "METRICS_HOST",
         "ADMIN_ENABLED",
         "ADMIN_PORT",
+        "ADMIN_HOST",
         "TRANSPORT_FILTER_DISABLED",
         "CERT_CHAIN_FILE_PATH",
         "PRIVATE_KEY_FILE_PATH",

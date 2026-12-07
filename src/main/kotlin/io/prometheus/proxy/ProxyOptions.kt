@@ -3,10 +3,14 @@
 package io.prometheus.proxy
 
 import com.beust.jcommander.Parameter
+import com.pambrose.common.service.AdminConfig
+import com.pambrose.common.service.MetricsConfig
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.Proxy
 import io.prometheus.common.BaseOptions
 import io.prometheus.common.ConfigVals
+import io.prometheus.common.ConfigWrappers.newAdminConfig
+import io.prometheus.common.ConfigWrappers.newMetricsConfig
 import io.prometheus.common.EnvVars.AGENT_PORT
 import io.prometheus.common.EnvVars.AGENT_TOKEN
 import io.prometheus.common.EnvVars.HANDSHAKE_TIMEOUT_SECS
@@ -166,6 +170,14 @@ class ProxyOptions internal constructor(
   internal val dashboardFraming: Framing
     get() = Framing.of(configVals.proxy.dashboard.framingEnabled, hasScreens = hasScreensPage)
 
+  // The admin and metrics servers' settings, from the resolved options and proxy.admin and proxy.metrics: what the
+  // proxy binds, and what its dashboard's Settings view shows.
+  internal val adminConfig: AdminConfig
+    get() = newAdminConfig(adminEnabled, adminPort, adminHost, configVals.proxy.admin)
+
+  internal val metricsConfig: MetricsConfig
+    get() = newMetricsConfig(metricsEnabled, metricsPort, metricsHost, configVals.proxy.metrics)
+
   /**
    * Disables the gRPC server reflection service on the Proxy.
    *
@@ -258,8 +270,10 @@ class ProxyOptions internal constructor(
         keepAliveTimeoutSecs = grpc.keepAliveTimeoutSecs,
         adminEnabled = admin.enabled,
         adminPort = admin.port,
+        adminHost = admin.host,
         metricsEnabled = metrics.enabled,
         metricsPort = metrics.port,
+        metricsHost = metrics.host,
         transportFilterDisabled = transportFilterDisabled,
         debugEnabled = admin.debugEnabled,
         certChainFilePath = tls.certChainFilePath,

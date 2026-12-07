@@ -3,6 +3,8 @@
 package io.prometheus.agent
 
 import com.beust.jcommander.Parameter
+import com.pambrose.common.service.AdminConfig
+import com.pambrose.common.service.MetricsConfig
 import com.typesafe.config.Config
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.Agent
@@ -10,6 +12,8 @@ import io.prometheus.common.AgentValues.segmentProblem
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.BaseOptions
 import io.prometheus.common.ConfigVals
+import io.prometheus.common.ConfigWrappers.newAdminConfig
+import io.prometheus.common.ConfigWrappers.newMetricsConfig
 import io.prometheus.common.EnvVars.AGENT_CONFIG
 import io.prometheus.common.EnvVars.AGENT_LOG_LEVEL
 import io.prometheus.common.EnvVars.AGENT_NAME
@@ -94,6 +98,14 @@ class AgentOptions internal constructor(
   // The labels of metricsProxyPath, as JSON (agent.metrics.proxyPathLabels), which no CLI option or env var sets.
   internal var metricsProxyPathLabels: String = "{}"
     private set
+
+  // The admin and metrics servers' settings, from the resolved options and agent.admin and agent.metrics: what the
+  // agent binds, and what its dashboard's Settings view shows.
+  internal val adminConfig: AdminConfig
+    get() = newAdminConfig(adminEnabled, adminPort, adminHost, configVals.agent.admin)
+
+  internal val metricsConfig: MetricsConfig
+    get() = newMetricsConfig(metricsEnabled, metricsPort, metricsHost, configVals.agent.metrics)
 
   constructor(args: List<String>, exitOnMissingConfig: Boolean) :
     this(args.toTypedArray(), exitOnMissingConfig)
@@ -363,8 +375,10 @@ class AgentOptions internal constructor(
         keepAliveTimeoutSecs = grpc.keepAliveTimeoutSecs,
         adminEnabled = admin.enabled,
         adminPort = admin.port,
+        adminHost = admin.host,
         metricsEnabled = metrics.enabled,
         metricsPort = metrics.port,
+        metricsHost = metrics.host,
         transportFilterDisabled = transportFilterDisabled,
         debugEnabled = admin.debugEnabled,
         certChainFilePath = tls.certChainFilePath,

@@ -5,6 +5,7 @@ import com.pambrose.common.service.MetricsConfig
 import com.pambrose.common.service.ZipkinConfig
 import io.prometheus.BuildConfig
 import io.prometheus.common.BaseOptions
+import io.prometheus.common.Utils.HostPort
 import com.pambrose.common.util.ensureLeadingSlash
 import io.prometheus.common.dashboard.SettingText.grpcDefault
 import io.prometheus.common.dashboard.SettingText.names
@@ -83,7 +84,7 @@ internal object CommonSettings {
     SettingsGroup(
       "Admin",
       [
-        Setting("Admin", onOff(admin.enabled) { "port ${admin.port}" }),
+        Setting("Admin", onOff(admin.enabled) { listening(admin.host, admin.port) }),
         Setting(
           "Endpoints",
           [admin.pingPath, admin.versionPath, admin.healthCheckPath, admin.threadDumpPath]
@@ -110,13 +111,20 @@ internal object CommonSettings {
       ],
     )
 
+  // Where an admin or metrics server listens: its [host] and [port], or, with no host, which leaves the address to
+  // common-utils, the port alone.
+  private fun listening(
+    host: String?,
+    port: Int,
+  ): String = host?.let { HostPort(it, port).spec } ?: "port $port"
+
   // Where the metrics are served: on their port, at the proxy's [inProcessPath], read in-process, or both.
   private fun served(
     metrics: MetricsConfig,
     inProcessPath: String,
   ): String =
     listOfNotNull(
-      "port ${metrics.port}, ${metrics.path.ensureLeadingSlash()}".takeIf { metrics.enabled },
+      "${listening(metrics.host, metrics.port)}${metrics.path.ensureLeadingSlash()}".takeIf { metrics.enabled },
       "in-process, at the proxy's ${inProcessPath.ensureLeadingSlash()}".takeIf { inProcessPath.isNotEmpty() },
     ).joinToString(", and ")
 
@@ -150,7 +158,7 @@ internal object CommonSettings {
         [
           Setting(
             "Listening on",
-            "${options.dashboardHost}:${options.dashboardPort}${options.dashboardPath.ensureLeadingSlash()}",
+            HostPort(options.dashboardHost, options.dashboardPort).spec + options.dashboardPath.ensureLeadingSlash(),
           ),
           Setting("Login", onOff(options.dashboardLogin != null) { "username ${options.dashboardUsername}" }),
           Setting("Refresh", "every ${secs(refreshIntervalSecs)}"),

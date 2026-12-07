@@ -543,15 +543,16 @@ agent {
 }
 ```
 
-| Setting / CLI Option / Env Var                                                                                 | Default       | Description                               |
-|:---------------------------------------------------------------------------------------------------------------|:--------------|:------------------------------------------|
-| [`agent.admin.enabled`](../cli-reference.md#agent.admin.enabled)<br>`--admin, -r`<br>`ADMIN_ENABLED`           | false         | Serve the endpoints below                 |
-| [`agent.admin.port`](../cli-reference.md#agent.admin.port)<br>`--admin_port, -i`<br>`ADMIN_PORT`               | 8093          | Their port                                |
-| `agent.admin.pingPath`                                                                                         | "ping"        | The ping endpoint's path                  |
-| `agent.admin.versionPath`                                                                                      | "version"     | The version endpoint's path               |
-| `agent.admin.healthCheckPath`                                                                                  | "healthcheck" | The health check endpoint's path          |
-| `agent.admin.threadDumpPath`                                                                                   | "threaddump"  | The thread dump endpoint's path           |
-| [`agent.admin.debugEnabled`](../cli-reference.md#agent.admin.debugEnabled)<br>`--debug, -b`<br>`DEBUG_ENABLED` | false         | Serve `/debug`, the agent's state as text |
+| Setting / CLI Option / Env Var                                                                                 | Default       | Description                                                              |
+|:---------------------------------------------------------------------------------------------------------------|:--------------|:-------------------------------------------------------------------------|
+| [`agent.admin.enabled`](../cli-reference.md#agent.admin.enabled)<br>`--admin, -r`<br>`ADMIN_ENABLED`           | false         | Serve the endpoints below                                                |
+| [`agent.admin.port`](../cli-reference.md#agent.admin.port)<br>`--admin_port, -i`<br>`ADMIN_PORT`               | 8093          | Their port                                                               |
+| [`agent.admin.host`](../cli-reference.md#agent.admin.host)<br>`--admin_host`<br>`ADMIN_HOST`                   | "0.0.0.0"     | The address they listen on; `"127.0.0.1"` keeps them on the agent's host |
+| `agent.admin.pingPath`                                                                                         | "ping"        | The ping endpoint's path                                                 |
+| `agent.admin.versionPath`                                                                                      | "version"     | The version endpoint's path                                              |
+| `agent.admin.healthCheckPath`                                                                                  | "healthcheck" | The health check endpoint's path                                         |
+| `agent.admin.threadDumpPath`                                                                                   | "threaddump"  | The thread dump endpoint's path                                          |
+| [`agent.admin.debugEnabled`](../cli-reference.md#agent.admin.debugEnabled)<br>`--debug, -b`<br>`DEBUG_ENABLED` | false         | Serve `/debug`, the agent's state as text                                |
 
 When enabled, the following endpoints are available:
 
@@ -629,6 +630,7 @@ agent {
 |:---------------------------------------------------------------------------------------------------------------------------|:----------|:---------------------------------------------------------------------------------|
 | [`agent.metrics.enabled`](../cli-reference.md#agent.metrics.enabled)<br>`--metrics, -e`<br>`METRICS_ENABLED`               | false     | Serve the agent's metrics on a separate port                                     |
 | [`agent.metrics.port`](../cli-reference.md#agent.metrics.port)<br>`--metrics_port, -m`<br>`METRICS_PORT`                   | 8083      | Their port                                                                       |
+| [`agent.metrics.host`](../cli-reference.md#agent.metrics.host)<br>`--metrics_host`<br>`METRICS_HOST`                       | "0.0.0.0" | The address it listens on; `"127.0.0.1"` keeps it on the agent's host            |
 | `agent.metrics.path`                                                                                                       | "metrics" | Their path on that port                                                          |
 | [`agent.metrics.proxyPath`](../cli-reference.md#agent.metrics.proxyPath)<br>`--metrics_proxy_path`<br>`METRICS_PROXY_PATH` | ""        | A proxy path the agent serves its metrics at, read in-process; empty serves none |
 | `agent.metrics.proxyPathLabels`                                                                                            | "{}"      | The proxy path's service discovery labels, as JSON                               |
