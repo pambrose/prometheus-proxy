@@ -18,6 +18,7 @@ import io.prometheus.common.BaseOptions.Companion.DEBUG
 import io.prometheus.common.BaseOptions.Companion.failOnInvalidConfig
 import io.prometheus.common.ConfigVals
 import io.prometheus.common.ConfigWrappers.newZipkinConfig
+import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.Messages.BLANK_AGENT_ID_MSG
 import io.prometheus.common.Utils.getVersionDesc
 import io.prometheus.common.Utils.toJsonElement
@@ -248,6 +249,11 @@ class Proxy(
       )
     else
       null
+
+  // Which of the scrape port's WARNs for a path it can't serve may be logged now, by the line, whose path is cut, since
+  // any client of the port names the path; the rest go to DEBUG (December 4 audit, #12). The scrape counter and the
+  // activity feed count every one.
+  internal val pathWarnings = KeyedThrottle.forWarnings<String>()
 
   // Declared before grpcService: createGrpcServer() reads isEnabled to decide whether to install the auth
   // interceptor. Eager construction fail-fasts on invalid proxy.auth config at startup.

@@ -2,6 +2,7 @@
 
 package io.prometheus.common
 
+import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.common.Utils.toJsonElement
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -19,6 +20,9 @@ internal object AgentValues {
   private const val SHOWN_VALUE_CHARS = 64
   private const val ESCAPE_ALLOWANCE = 16
   private const val SHOWN_LABEL_NAME_CHARS = 64
+
+  // How many characters shownMessage keeps of a message: a sentence or two, as the agent's dashboard shows a failure.
+  private const val SHOWN_MESSAGE_CHARS = 512
 
   // A Prometheus label name, as every Prometheus version accepts one. Prometheus 3 can accept more, but a name 2.x
   // refuses fails a 2.x server's whole service discovery response.
@@ -52,6 +56,17 @@ internal object AgentValues {
     val cut = truncate(value, maxChars).let { if (it.length < value.length) "$it..." else it }
     return escaped(cut)
   }
+
+  /**
+   * [text], an exception's message or a reason from outside the process -- a request's URI, a header a client or target
+   * sent, the proxy's answer -- as a log line shows it: any URL's credentials and query values redacted, then escaped
+   * and cut at [maxChars], a sentence or two unless given, as [shownValue] does (December 4 audit, #14). Empty for null
+   * text.
+   */
+  fun shownMessage(
+    text: String?,
+    maxChars: Int = SHOWN_MESSAGE_CHARS,
+  ): String = shownValue(sanitizeUrlsInText(text.orEmpty()), maxChars)
 
   /**
    * [value] with each control character and line or paragraph separator escaped, as [shownValue] escapes them

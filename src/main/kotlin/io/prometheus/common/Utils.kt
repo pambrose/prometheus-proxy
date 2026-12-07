@@ -167,7 +167,10 @@ internal object Utils {
       KotlinLoggingConfiguration.logStartupMessage = false
   }
 
-  fun Status.exceptionDetails(e: Throwable) = "$code $description ${e.simpleClassName} - ${e.message}"
+  // The status and the exception as a log line shows them: the description and message come from the other side, so
+  // each is shown redacted, cut, and escaped (December 4 audit, #14).
+  fun Status.exceptionDetails(e: Throwable) =
+    "$code ${AgentValues.shownMessage(description)} ${e.simpleClassName} - ${AgentValues.shownMessage(e.message)}"
 
   // What makes two failures the same one, for a dedupe that logs a failure at WARN when it first appears and at DEBUG
   // while it repeats: a gRPC failure's status code, not its description. DEADLINE_EXCEEDED's description carries the
@@ -205,7 +208,7 @@ internal object Utils {
     if (status.code == Status.Code.UNAVAILABLE)
       warn { "$name(): ${status.exceptionDetails(e)}" }
     else
-      error(e) { "$name(): ${status.exceptionDetails(e)}" }
+      error(ShownThrowable.of(e)) { "$name(): ${status.exceptionDetails(e)}" }
   }
 
   data class HostPort(

@@ -97,9 +97,24 @@ All notable changes to this project are documented in this file.
   substitutions resolve against its own values
 - The proxy and agent warn at startup when they read their config over plain `http://`, where anyone on the network
   path can change any setting
+- A WARN or ERROR any client can cause on each call, for an unknown scrape path or an agent-port call naming another
+  agent, an unknown one, or a path it may not register, is logged at most once a minute for each path or caller, and
+  the rest at DEBUG; each kind of these, the bad-token WARN, the relay's, the agent's for a path it doesn't serve, and
+  the dashboards' login, Origin, and Host lines let through at most twenty a minute in all, so rotating addresses
+  earns no fresh lines, and the first line past that says the rest go to DEBUG
+- A request the scrape port or a dashboard can't read, such as one with a malformed percent-escape, gets a 400, logged
+  at DEBUG, in place of a 500 and a stack trace at WARN; an uncaught exception's message is logged escaped and cut,
+  and a JVM Error, such as an `OutOfMemoryError`, is rethrown rather than answered as a 500
+- The agent logs what the proxy, a target, or a client sent, a rejection's reason, a status's description, a scrape
+  failure's message, or a path, with its control characters escaped and its URLs' credentials redacted, cut to 512
+  characters, so it can't forge log lines or hide a forwarded token on a terminal
 
 ### Behavior Changes
 
+- `--log_level` (`logLevel`, `PROXY_LOG_LEVEL`, `AGENT_LOG_LEVEL`) sets the proxy's or the agent's own loggers,
+  `io.prometheus`; a standalone process's `info` or quieter still sets its libraries' too, but `debug` and `trace` no
+  longer do, since grpc-netty logs each agent's token at DEBUG and Ktor's client a target's credentials at TRACE. Set a
+  library's level in a Logback config
 - A proxy or agent whose admin or metrics port listens on every interface, the default, logs a WARN for it at
   startup, and so does a proxy whose agent port takes plaintext from other hosts, and an agent connecting to a
   non-loopback proxy in plaintext (common-utils 6.0.0)

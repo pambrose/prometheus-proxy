@@ -3,7 +3,6 @@
 package io.prometheus.agent
 
 import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.Logger
 import com.typesafe.config.ConfigFactory
 import com.typesafe.config.ConfigValueFactory
 import io.kotest.assertions.throwables.shouldNotThrowAny
@@ -22,12 +21,12 @@ import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.TestCerts
 import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseEndpointList
+import io.prometheus.common.withLogLevelsRestored
 import io.prometheus.common.agentOptions
 import io.prometheus.common.agentOptionsFromConfig
 import io.prometheus.common.captureLogs
 import io.prometheus.common.shouldBeRejected
 import io.prometheus.common.testConfigVals
-import org.slf4j.LoggerFactory
 import java.io.File
 
 class AgentOptionsTest : StringSpec() {
@@ -35,10 +34,7 @@ class AgentOptionsTest : StringSpec() {
     // An embedded agent shares the host application's logging, so its logLevel sets only the io.prometheus loggers.
     // It set the root logger's level, so agent.logLevel = "warn" also silenced the host's own INFO logs.
     "an embedded agent's logLevel should set the io.prometheus loggers and leave the root logger alone" {
-      val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
-      val project = LoggerFactory.getLogger("io.prometheus") as Logger
-      val (rootLevel, projectLevel) = root.level to project.level
-      try {
+      withLogLevelsRestored { root, project ->
         root.level = Level.INFO
         project.level = null
 
@@ -46,9 +42,6 @@ class AgentOptionsTest : StringSpec() {
 
         root.level shouldBe Level.INFO
         project.level shouldBe Level.WARN
-      } finally {
-        root.level = rootLevel
-        project.level = projectLevel
       }
     }
 

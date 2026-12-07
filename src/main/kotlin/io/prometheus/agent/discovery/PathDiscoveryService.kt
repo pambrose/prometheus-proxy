@@ -1,7 +1,8 @@
 package io.prometheus.agent.discovery
 
+import io.prometheus.common.shownSummary
+import io.prometheus.common.ShownThrowable
 import io.prometheus.common.runCatchingNonFatal
-import com.pambrose.common.util.simpleClassName
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.agent.AgentPathManager
 import io.prometheus.agent.ShownFailure
@@ -123,10 +124,10 @@ internal class PathDiscoveryService(
       val shown = ShownFailure.of(e)
       if (failure == lastFailure?.key) {
         logger.debug {
-          "Path discovery reconcile failed again; keeping the paths last read: ${e.simpleClassName}: ${e.message}"
+          "Path discovery reconcile failed again; keeping the paths last read: ${e.shownSummary}"
         }
       } else {
-        logger.warn(e) { "Path discovery reconcile failed; keeping the paths last read" }
+        logger.warn(ShownThrowable.of(e)) { "Path discovery reconcile failed; keeping the paths last read" }
         // In the activity feed as at WARN: when it is new or changes, not while it repeats.
         activityLog?.record(AgentActivityKind.DISCOVERY_FAILED, detail = shown.message, group = failure)
       }

@@ -143,7 +143,7 @@ class AgentAuthServerInterceptorTest : StringSpec() {
     "a bad token should be logged at WARN, naming the host, at most once a minute for each host" {
       val time = TestTimeSource()
       val interceptor =
-        AgentAuthServerInterceptor(authManager, badTokenWarnings = KeyedThrottle(1.minutes, 1_000, time))
+        AgentAuthServerInterceptor(authManager, badTokenWarnings = KeyedThrottle.forWarnings(time))
 
       fun callFrom(host: String) =
         mockk<ServerCall<Any, Any>>(relaxed = true).also {

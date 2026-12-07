@@ -56,12 +56,12 @@ a shared **pre-shared token** so the proxy rejects agents that do not present it
 | Proxy | `--agent_token` | `AGENT_TOKEN` | `proxy.agentToken` |
 | Agent | `--agent_token` | `AGENT_TOKEN` | `agent.agentToken` |
 
-Both sides must use the **same** value. When set, the agent attaches the token as a gRPC metadata
-header on every call and the proxy rejects any call with a missing or mismatched token
-(`UNAUTHENTICATED`). When the token is empty (the default) and no
-[per-agent identities](#per-agent-identities-and-path-authorization) are configured, the port stays open, and the
-proxy logs a startup warning unless mutual TLS is configured, which already authenticates agents.
-The token is never logged. If a token or per-agent identities are configured without TLS, the proxy and the
+Both sides must use the **same** value. When set, the agent attaches the token as a gRPC metadata header on every call
+and the proxy rejects any call with a missing or mismatched token (`UNAUTHENTICATED`). When the token is empty (the
+default) and no [per-agent identities](#per-agent-identities-and-path-authorization) are configured, the port stays
+open, and the proxy logs a startup warning unless mutual TLS is configured, which already authenticates agents. The
+proxy's and the agent's own log lines never show the token, but gRPC's do at DEBUG
+([Logging](../production.md#logging)). If a token or per-agent identities are configured without TLS, the proxy and the
 agent each log a startup warning that tokens are sent in cleartext.
 
 ```bash

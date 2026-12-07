@@ -254,10 +254,10 @@ over to a standby proxy when the primary stops, and again
 
 ## Agent Authentication
 
-If the proxy requires a [pre-shared agent token](../security/index.md#agent-authentication-pre-shared-token),
-set the matching value on the agent. It is presented as a gRPC metadata header on every call and is
-never logged. `--agent_token` overrides `AGENT_TOKEN`, which overrides `agent.agentToken`; empty, the default, sends
-no token.
+If the proxy requires a [pre-shared agent token](../security/index.md#agent-authentication-pre-shared-token), set the
+matching value on the agent. It is presented as a gRPC metadata header on every call, which the agent's own log lines
+never show, but gRPC's do at DEBUG ([Logging](../production.md#logging)). `--agent_token` overrides `AGENT_TOKEN`, which
+overrides `agent.agentToken`; empty, the default, sends no token.
 
 ```hocon
 agent {
@@ -686,7 +686,9 @@ startup. `agent.internal.zipkin` sends traces of the agent's scrapes and gRPC ca
 ```
 
 Unset, a standalone agent logs at `info`; an embedded agent's loggers follow its application's logging (see
-[Logging](../embedded-debugging.md#logging)).
+[Logging](../embedded-debugging.md#logging)). It sets the level of the agent's own loggers, and, for a standalone agent
+at `info` or quieter, its libraries' too; a library's DEBUG or TRACE comes only from a Logback config (see
+[Logging](../production.md#logging)).
 
 ## Full Example
 

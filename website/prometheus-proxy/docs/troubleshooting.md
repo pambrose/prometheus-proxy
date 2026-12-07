@@ -168,8 +168,9 @@ The proxy has an agent token configured and the agent's token is missing or does
   between, as after a failover; its reconnects every few seconds are at DEBUG. It keeps retrying, since a token
   changed on the proxy can make the rejection go away. The proxy logs
   `Refused an agent from <host> (UNAUTHENTICATED): it sent an unknown agent token` (or `no agent token`) at WARN, at
-  most once a minute for each host. Its dashboard's Activity view shows a `bad token` row naming the host, and the
-  agent's [Connection view](agent-dashboard.md#the-connection-view) shows the error beside the endpoint.
+  most once a minute for each host and twenty a minute in all, the rest at DEBUG. Its dashboard's Activity view shows a
+  `bad token` row naming the host, and the agent's [Connection view](agent-dashboard.md#the-connection-view) shows the
+  error beside the endpoint.
 
 - **Fix:** set the **same** `--agent_token` / `AGENT_TOKEN` on the agent as on the proxy, or, with
   [per-agent identities](security/index.md#per-agent-identities-and-path-authorization), the token of the agent's

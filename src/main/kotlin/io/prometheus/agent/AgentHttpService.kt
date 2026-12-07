@@ -6,6 +6,8 @@
 package io.prometheus.agent
 
 import brave.Span
+import io.prometheus.common.AgentValues.shownMessage
+import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.MetricBuilders.SUCCESS_LABEL
 import io.prometheus.common.MetricBuilders.metricLabel
 import io.ktor.util.AttributeKey
@@ -59,6 +61,8 @@ import io.prometheus.common.Utils.causeChain
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.common.hasTimeoutCause
+import io.prometheus.common.warnThrottled
+import io.prometheus.common.KeyedThrottle
 import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.grpc.scrapeRequest
 import io.prometheus.metrics.core.datapoints.Timer
@@ -150,6 +154,10 @@ internal class AgentHttpService(
   // the first to return, though another was still stuck (November 26 #14).
   private val stuckSources = ConcurrentHashMap<MetricsSource, Int>()
 
+  // Which paths a scrape request named that the agent doesn't serve may be logged at WARN now; the rest go to DEBUG,
+  // since a proxy can send such requests in a loop (December 4 audit, #12).
+  private val invalidPathWarnings = KeyedThrottle.forWarnings<String>()
+
   /** How many sources have a call that outlived its scrape's timeout and hasn't returned, which fails their scrapes. */
   val stuckSourceCount: Int get() = stuckSources.size
 
@@ -201,7 +209,7 @@ internal class AgentHttpService(
       if (pathContext != null)
         fetchContentFromUrl(scrapeRequest, pathContext, span)
       else
-        handleInvalidPath(scrapeRequest)
+        handleInvalidPath(scrapeRequest, invalidPathWarnings)
     // Counted here, so every scrape the proxy asks for is counted under its type, however it ends. A scrape the proxy's
     // dashboard asked for is counted only as one, and its results are marked so the agent doesn't count them either:
     // the agent_scrape_* metrics count only Prometheus's scrapes, whose rates they report.
@@ -646,7 +654,7 @@ internal class AgentHttpService(
       if (!from.hasSameOrigin(to)) {
         logger.warn {
           "Not following redirect from ${sanitizeUrl(from.toString())} to another origin: " +
-            sanitizeUrl(to.toString())
+            shownMessage(sanitizeUrl(to.toString()))
         }
         return call
       }
@@ -849,8 +857,12 @@ internal class AgentHttpService(
         HttpStatusCode.PermanentRedirect,
       )
 
-    private fun handleInvalidPath(scrapeRequest: ScrapeRequest): ScrapeResults {
-      logger.warn { "Invalid path in fetchScrapeUrl(): ${scrapeRequest.path}" }
+    private fun handleInvalidPath(
+      scrapeRequest: ScrapeRequest,
+      warnings: KeyedThrottle<String>,
+    ): ScrapeResults {
+      val shown = shownValue(scrapeRequest.path)
+      logger.warnThrottled(warnings, shown) { "Invalid path in fetchScrapeUrl(): $shown" }
       return ScrapeResults(
         srAgentId = scrapeRequest.agentId,
         srScrapeId = scrapeRequest.scrapeId,

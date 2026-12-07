@@ -309,8 +309,11 @@ abstract class BaseOptions protected constructor(
    * Empty falls back to the role-specific env var ([io.prometheus.common.EnvVars.PROXY_LOG_LEVEL] or
    * [io.prometheus.common.EnvVars.AGENT_LOG_LEVEL]) and then `<role>.logLevel` config; if still empty, the logging
    * configuration's level stays: the standalone proxy and agent's `logback.xml` gives `info`, and an embedded agent's
-   * loggers follow its application's logging configuration. An embedded agent sets the level of its `io.prometheus`
-   * loggers only, never the root logger's, which is its application's.
+   * loggers follow its application's logging configuration. It sets the level of the `io.prometheus` loggers, the
+   * proxy's and the agent's own; a standalone process's `info` or quieter sets the root logger's too, so its libraries
+   * are quieted with it, while an embedded agent never sets the root's, which is its application's. A library's DEBUG
+   * or TRACE comes only from a Logback configuration: gRPC's and Ktor's log an agent's token and a target's
+   * credentials there.
    *
    * Settable by subclasses (e.g. [io.prometheus.proxy.ProxyOptions], [io.prometheus.agent.AgentOptions])
    * during [assignConfigVals].
@@ -805,8 +808,11 @@ abstract class BaseOptions protected constructor(
    * and an embedded agent's loggers follow its application's configuration. [role] is used only for log/exception
    * text.
    *
-   * An embedded agent shares its host application's logging, so it sets the level of the `io.prometheus` loggers
-   * only; setting the root logger's would change the host's own logging too.
+   * It sets the level of the `io.prometheus` loggers. A standalone process's level of `info` or quieter sets the root
+   * logger's too, so the libraries are quieted with it; a noisier one doesn't, since at DEBUG grpc-netty logs each
+   * call's headers, an agent's token among them, and at TRACE Ktor's client logs a target's URL with its credentials
+   * (December 4 audit, #15). An embedded agent shares its host application's logging, so it never sets the root
+   * logger's, which would change the host's own logging too.
    */
   protected fun assignLogLevel(
     role: String,
@@ -818,13 +824,11 @@ abstract class BaseOptions protected constructor(
       logger.info { "$role.logLevel: $unsetLogLevel" }
     } else {
       logger.info { "$role.logLevel: $logLevel" }
-      Utils.setLogLevel(role, logLevel, loggerName = logLevelLoggerName)
+      Utils.setLogLevel(role, logLevel, loggerName = Utils.PROJECT_LOGGER_NAME)
+      if (!embedded && logLevel.lowercase() in QUIETING_LOG_LEVELS)
+        Utils.setLogLevel(role, logLevel, loggerName = ROOT_LOGGER_NAME)
     }
   }
-
-  // The logger logLevel sets: an embedded agent's io.prometheus, since setting the root's would change its host's own
-  // logging too, and the standalone proxy and agent's root
-  private val logLevelLoggerName: String get() = if (embedded) Utils.PROJECT_LOGGER_NAME else ROOT_LOGGER_NAME
 
   // The level an empty logLevel leaves: the standalone proxy and agent's logback.xml gives info, and an embedded
   // agent's loggers follow its application's logging configuration
@@ -945,6 +949,10 @@ abstract class BaseOptions protected constructor(
   }
 
   internal companion object {
+    // The levels that set a standalone process's root logger as well as its io.prometheus loggers: those no noisier
+    // than the INFO its logback.xml gives the libraries.
+    private val QUIETING_LOG_LEVELS: Set<String> = ["info", "warn", "error", "off"]
+
     /**
      * True when [host] is a literal wildcard address (`0.0.0.0`, `::`), which listens on every interface.
      *
@@ -984,9 +992,6 @@ abstract class BaseOptions protected constructor(
     const val HTTP_PREFIX = "http://"
     const val HTTPS_PREFIX = "https://"
 
-    // How deep redacted() follows a cause chain; a longer chain loses what lies past it rather than risk a cycle.
-    private const val MAX_REDACTED_CAUSES = 16
-
     /**
      * Runs [block], which loads options or builds a Proxy or Agent from them, and ends startup on a setting it rejects:
      * a Typesafe [ConfigException] (a wrong type, an unresolved substitution) or an [IllegalArgumentException] (a value
@@ -1024,19 +1029,10 @@ abstract class BaseOptions protected constructor(
     // [e] itself when neither its message nor its causes' have anything to redact, otherwise a stand-in with the
     // redacted message, [e]'s stack trace, and the redacted cause, so a ConfigLoadException's cause chain can be logged
     // without printing credentials from a config URL.
-    private fun redacted(
-      e: Throwable,
-      depth: Int = 0,
-    ): Throwable {
-      val cause = e.cause?.takeIf { depth < MAX_REDACTED_CAUSES }?.let { redacted(it, depth + 1) }
-      val message = e.message
-      val safe = message?.let { sanitizeUrlsInText(it) }
-      return if (safe == message && cause === e.cause)
-        e
-      else
-        ConfigLoadException(listOfNotNull(e.simpleClassName, safe).joinToString(": "), cause)
-          .also { it.stackTrace = e.stackTrace }
-    }
+    private fun redacted(e: Throwable): Throwable =
+      e.withMessagesShown(::sanitizeUrlsInText) { original, safe, cause ->
+        ConfigLoadException(listOfNotNull(original.simpleClassName, safe).joinToString(": "), cause)
+      }
 
     // Priority: CLI (if explicitly set) > env > config
     internal fun resolveBoolean(

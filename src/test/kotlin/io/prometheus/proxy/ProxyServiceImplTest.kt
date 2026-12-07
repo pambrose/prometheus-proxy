@@ -1683,6 +1683,31 @@ class ProxyServiceImplTest : StringSpec() {
       }
     }
 
+    // With the transport filter off, a caller names its agent on every call, so one naming unknown agents in a loop
+    // logged an ERROR for each (December 4 audit, #12). Each RPC's line is a WARN once a minute, the repeats DEBUG.
+    "calls naming an unknown agent should warn once for each RPC, the repeats at DEBUG" {
+      val proxy = createMockProxy()
+      every { proxy.agentContextManager.getAgentContext(any()) } returns null
+      val service = ProxyServiceImpl(proxy)
+
+      val events =
+        captureLogs<ProxyServiceImpl>(Level.DEBUG) {
+          repeat(5) { service.sendHeartBeat(heartBeatRequest { agentId = "unknown-$it" }) }
+          repeat(2) {
+            service.registerPath(
+              registerPathRequest {
+                agentId = "unknown-$it"
+                path = "metrics"
+              },
+            )
+          }
+        }.filter { "missing AgentContext" in it.formattedMessage }
+
+      events.map { it.level } shouldBe
+        [Level.WARN, Level.DEBUG, Level.DEBUG, Level.DEBUG, Level.DEBUG, Level.WARN, Level.DEBUG]
+      events.first().formattedMessage shouldBe "sendHeartBeat() missing AgentContext agentId: unknown-0"
+    }
+
     // The connection-mismatch WARN and reason wrote the caller's agentId whole too.
     "a mismatched agentId should be cut to 64 characters in the log and the reason" {
       val longAgentId = "b".repeat(10_000)

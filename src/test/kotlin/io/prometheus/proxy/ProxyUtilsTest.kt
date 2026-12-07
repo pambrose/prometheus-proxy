@@ -20,6 +20,7 @@ import io.ktor.http.withCharset
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import ch.qos.logback.classic.Level
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -27,8 +28,11 @@ import io.prometheus.Proxy
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.proxy.ProxyUtils.respondWith
+import io.prometheus.common.KeyedThrottle
+import io.prometheus.common.captureLogs
 import io.prometheus.proxy.ProxyUtils.toDecodedContent
 import io.prometheus.proxy.ProxyUtils.unzip
+import kotlin.time.TestTimeSource
 import io.ktor.server.cio.CIO as ServerCIO
 
 class ProxyUtilsTest : StringSpec() {
@@ -67,6 +71,28 @@ class ProxyUtilsTest : StringSpec() {
       message shouldStartWith "Invalid path request /x\\u001b[2J"
       message.none { it.isISOControl() }.shouldBeTrue()
       message.length shouldBeLessThan 100
+    }
+
+    // Any client of the scrape port names the path, so one asking for unknown paths in a loop, the same path or a new
+    // one each time, logged a WARN for each (December 4 audit, #12). The activity feed still records every one.
+    "invalid path WARNs should be throttled by the line and in all, with the repeats at DEBUG" {
+      val mockProxy = mockk<Proxy>(relaxed = true)
+      every { mockProxy.pathWarnings } returns KeyedThrottle.forWarnings(TestTimeSource())
+
+      val events =
+        captureLogs<ProxyUtils>(Level.DEBUG) {
+          repeat(3) { ProxyUtils.invalidPathResponse("unknown", mockProxy) }
+          ProxyUtils.invalidAgentContextResponse("unknown", mockProxy)
+          (1..30).forEach { ProxyUtils.invalidPathResponse("rotating-$it", mockProxy) }
+        }
+
+      val warnings = events.filter { it.level == Level.WARN }.map { it.formattedMessage }
+      warnings.take(2) shouldBe ["Invalid path request /unknown", "Invalid AgentContext for /unknown"]
+      // Twenty pass, and the first the cap refuses says that the rest go to DEBUG.
+      warnings.size shouldBe 21
+      warnings.last() shouldStartWith "Invalid path request /rotating-19 (more such lines than the log takes"
+      events.size shouldBe 34
+      verify(exactly = 34) { mockProxy.logActivity(any()) }
     }
 
     "emptyPathResponse should return correct status and message" {

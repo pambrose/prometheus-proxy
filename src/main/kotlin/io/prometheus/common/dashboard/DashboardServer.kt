@@ -5,6 +5,7 @@ import com.google.common.net.InetAddresses
 import com.pambrose.common.util.runCatchingCancellable
 import com.pambrose.common.util.simpleClassName
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
+import io.github.oshai.kotlinlogging.Level
 import io.ktor.http.CacheControl
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -51,6 +52,7 @@ import io.prometheus.BuildConfig
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.runCatchingNonFatal
+import io.prometheus.common.warnThrottled
 import io.prometheus.common.dashboard.LoginHtml.renderLogin
 import io.prometheus.common.dashboard.StaticAsset.Companion.respondAsset
 import io.prometheus.proxy.ProxyHttpConfig.configureKtorServer
@@ -78,7 +80,6 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.minusAssign
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.conflate
@@ -268,10 +269,10 @@ internal interface DashboardSite<V : Any, S : Any> {
  *   with `framingEnabled` false, no response may be framed by another page, and with a password set, none but the
  *   versioned assets may be kept in a browser's cache. The root's redirect to the site's [DashboardSite.home] and a
  *   HEAD asking whether the dashboard is up need no login. A refused Origin or Host, which needs no login, is logged
- *   cut and escaped, at INFO at most once a minute for each address. A client's address is its TCP peer's, or, from a
- *   reverse proxy listed in `trustedProxies`, the one its `X-Forwarded-For` gives (see [clientAddress]). Past the
- *   limit on wrong logins, only an address that logged in rightly of late may log in ([LoginLimiter]), and each login
- *   and Log out is logged at INFO with its address.
+ *   cut and escaped, at INFO at most once a minute for each address and twenty a minute in all. A client's address is
+ *   its TCP peer's, or, from a reverse proxy listed in `trustedProxies`, the one its `X-Forwarded-For` gives (see
+ *   [clientAddress]). Past the limit on wrong logins, only an address that logged in rightly of late may log in
+ *   ([LoginLimiter]), and each login and Log out is logged at INFO with its address.
  * - **Assets.** htmx and its WebSocket extension, the dashboards' own scripts, and the site's brand marks, from the
  *   classpath, under URLs that carry a version of their content, so a year-long cache, which a reload doesn't
  *   revalidate (`immutable`), can never run an old script against new markup. Each is read and gzipped once, never
@@ -469,22 +470,18 @@ internal class DashboardServer<V : Any, S : Any>(
   }
 
   // Which addresses' refused Origins, and which addresses' refused Hosts, may be logged at INFO now.
-  private val originRefusals = KeyedThrottle<String>(NOTICE_INTERVAL, MAX_NOTICED_ADDRESSES)
-  private val hostRefusals = KeyedThrottle<String>(NOTICE_INTERVAL, MAX_NOTICED_ADDRESSES)
+  private val originRefusals = KeyedThrottle.forWarnings<String>()
+  private val hostRefusals = KeyedThrottle.forWarnings<String>()
 
   // A request from [address] refused for its Origin or Host, which needs no login: logged at INFO at most once a minute
-  // for each address, by [notices], and at DEBUG otherwise, so a client refused in a loop can't flood the log, and with
-  // the header cut and escaped (shownHeader), so it can't write control characters or a request line's worth into it.
+  // for each address, and twenty a minute in all, by [notices], and at DEBUG otherwise, so a client refused in a loop,
+  // from one address or many, can't flood the log, and with the header cut and escaped (shownHeader), so it can't write
+  // control characters or a request line's worth into it.
   private fun logRefusal(
     notices: KeyedThrottle<String>,
     address: String,
     message: () -> String,
-  ) {
-    if (notices.tryAcquire(address))
-      logger.info(message)
-    else
-      logger.debug(message)
-  }
+  ) = logger.warnThrottled(notices, address, Level.INFO, message)
 
   // The cookie that carries a login page's session: named for the role and the port, since a browser sends a host's
   // cookies to every port on it, and an HA pair can run on one host.
@@ -493,7 +490,7 @@ internal class DashboardServer<V : Any, S : Any>(
   private val logoutPath = "$routeBase/logout"
 
   // Which addresses' wrong logins may be logged at WARN now.
-  private val badLoginWarnings = KeyedThrottle<String>(NOTICE_INTERVAL, MAX_NOTICED_ADDRESSES)
+  private val badLoginWarnings = KeyedThrottle.forWarnings<String>()
 
   // The limit on wrong logins, which refuses every login from an address past it, or from any but those that logged in
   // rightly of late past the overall one, before its password is looked at, from the form or as Basic Auth.
@@ -648,16 +645,13 @@ internal class DashboardServer<V : Any, S : Any>(
   }
 
   // A wrong login, from the form or Basic Auth: counted against the limit, and logged at WARN at most once a minute
-  // for each address and at DEBUG otherwise, so a client guessing in a loop can't flood the log, never with the
-  // username it gave, which is the client's own text. The one that reaches the limit is logged at WARN too.
+  // for each address, and twenty a minute in all, and at DEBUG otherwise, so a client guessing in a loop, from one
+  // address or many, can't flood the log, never with the username it gave, which is the client's own text. The one that
+  // reaches the limit is logged at WARN too.
   private fun recordBadLogin(address: String) {
     onLogin(DashboardLoginOutcome.FAILURE)
     val limited = limiter.recordFailure(address)
-    val message = "Refused a dashboard request from $address with a wrong login"
-    if (badLoginWarnings.tryAcquire(address))
-      logger.warn { message }
-    else
-      logger.debug { message }
+    logger.warnThrottled(badLoginWarnings, address) { "Refused a dashboard request from $address with a wrong login" }
     if (limited)
       logger.warn {
         "Too many wrong dashboard logins, from $address or in all: refusing them for up to a minute " +
@@ -1209,11 +1203,6 @@ internal class DashboardServer<V : Any, S : Any>(
 
     // Why a page's socket is closed when its login ends. The page then asks for its session and goes to the login page.
     private val SESSION_ENDED = CloseReason(CloseReason.Codes.VIOLATED_POLICY, "The dashboard session ended")
-
-    // How often each address's wrong logins, and its refused Origins and Hosts, may each be logged above DEBUG, and how
-    // many addresses each of those throttles remembers.
-    private val NOTICE_INTERVAL = 1.minutes
-    private const val MAX_NOTICED_ADDRESSES = 1_000
 
     // How much of a refused Origin or Host its log line shows: room for any real one, a 253-character DNS name with a
     // scheme and a port, so the line still names what to allow, and no more of a client's text.

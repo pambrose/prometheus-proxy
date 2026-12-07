@@ -1,8 +1,8 @@
 # Prometheus-Proxy Security Audit (OWASP Top 10:2025) — December 4, 2026
 
-**Status:** 44 findings — 29 resolved, 3 partly resolved, 12 open (9 medium, 20 low, 15 info; none high).
+**Status:** 44 findings — 34 resolved, 3 partly resolved, 7 open (9 medium, 20 low, 15 info; none high).
 
-**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720. Partly resolved: #23 in #712, #34 in #711, and #25 in GitHub's settings.
+**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722. Partly resolved: #23 in #712, #34 in #711, and #25 in GitHub's settings.
 
 **Date:** 2026-12-04
 
@@ -27,10 +27,10 @@
 | 9  | No Gradle dependency verification, while the release build holds the signing key | A03 | Build | medium | ✅ |
 | 10 | The agent gRPC port runs on gRPC's defaults: no limit on streams, resets, idle time, or message size | A02 | Proxy | low | ✅ |
 | 11 | Consolidated fan-out and the global in-flight limit let one identity starve others | A06 | Proxy | low | ✅ |
-| 12 | WARN and ERROR lines with no throttle let anyone flood the logs | A09 | Proxy | low | ⬜ |
-| 13 | A malformed percent-escape logs a stack trace with raw control characters, before any login | A10 | Proxy, dashboards | low | ⬜ |
-| 14 | The agent logs text from the proxy, targets, and clients unescaped, a forwarded token included | A09 | Agent | low | ⬜ |
-| 15 | DEBUG logs the agent token and TRACE logs target credentials, contrary to the docs | A09 | Agent, proxy | low | ⬜ |
+| 12 | WARN and ERROR lines with no throttle let anyone flood the logs | A09 | Proxy | low | ✅ |
+| 13 | A malformed percent-escape logs a stack trace with raw control characters, before any login | A10 | Proxy, dashboards | low | ✅ |
+| 14 | The agent logs text from the proxy, targets, and clients unescaped, a forwarded token included | A09 | Agent | low | ✅ |
+| 15 | DEBUG logs the agent token and TRACE logs target credentials, contrary to the docs | A09 | Agent, proxy | low | ✅ |
 | 16 | The discovery file is parsed as full HOCON, so its writer can read the agent's secrets | A08 | Agent | low | ✅ |
 | 17 | A metric-filter regex can run quadratically on a hostile target's metric names, past the timeout | A06 | Agent | low | ✅ |
 | 18 | A config URL over plain http is accepted without a warning | A08 | Agent, proxy | low | ✅ |
@@ -53,7 +53,7 @@
 | 35 | A relayed agent's Scrape now refusal status passes through, and the viewer's IP address goes to the agent | A05 | Proxy relay | info | ✅ |
 | 36 | The configured base path is written raw into a style block | A05 | Dashboard | info | ⬜ |
 | 37 | Responses advertise `Server: Ktor/3.6.2` | A02 | Proxy, dashboards | info | ✅ |
-| 38 | The HTTP catch-all swallows JVM Errors | A10 | Proxy | info | ⬜ |
+| 38 | The HTTP catch-all swallows JVM Errors | A10 | Proxy | info | ✅ |
 | 39 | The scrape port has no client allowlist | A06 | Proxy | info | ⬜ |
 | 40 | TLS to targets goes no higher than 1.2 and offers non-forward-secret suites | A04 | Agent | info | ✅ |
 | 41 | Actuator's sanitizer misses keys ending in `pem` | A02 | Spring Boot starter | info | ✅ |
@@ -104,7 +104,7 @@ Eleven steps, each sized for one pull request into `develop`. All nine Mediums l
 | 3 | #4, #11 | Path and in-flight byte budgets, cached discovery JSON | `ProxyPathManager.kt`, `ScrapeDispatch.kt`, `Proxy.kt`, `ProxyOptions.kt`, `charts/prometheus-proxy/values.yaml`; run `make tla-checks` if registration changes | B, after 1 | ✅ #714, #715 |
 | 7 | #26, #27, #28, #41, #44 | Deployment and docs defaults, the Quick Start's checksum check | `charts/*`, `getting-started.md`, `.gitignore`, `nginx/`, `spring-boot-starter.md` | B, after 6 | ✅ #718 |
 | 8 | #2, #22, #23 (relay), #35 | Relay update throttling, identity on tabs, relay logging | `RelayCopy.kt`, `AgentRelayRegistry.kt`, `RelayStreams.kt`, `RelayPages.kt`, `DashboardServer.kt` (`targetedChanges`), `screens.js`, `ScreensHtml.kt` | B, after 1 and 2 | ✅ #712 |
-| 9 | #12, #13, #14, #15, #23 (TLS), #34 (alerts), #38 | Log hygiene and alerting | `ProxyUtils.kt`, `ProxyServiceImpl.kt`, `ProxyHttpConfig.kt`, `ScrapeResults.kt`, `AgentHttpService.kt`, `AgentGrpcService.kt`, `AgentPathManager.kt`, `logback.xml`, `grafana/alerts.yml`, the security guide | B, after 4 and 5 | ⬜ |
+| 9 | #12, #13, #14, #15, #23 (TLS), #34 (alerts), #38 | Log hygiene and alerting | `ProxyUtils.kt`, `ProxyServiceImpl.kt`, `ProxyHttpConfig.kt`, `ScrapeResults.kt`, `AgentHttpService.kt`, `AgentGrpcService.kt`, `AgentPathManager.kt`, `logback.xml`, `grafana/alerts.yml`, the security guide | B, after 4 and 5 | 🔶 #722 (logs) |
 | 11 | #30, #31, #36, #39, #40, #42, #43 | Info-level hardening | `ProxyServiceImpl.kt`, `ProxyPathManager.kt`, `AgentValues.kt`, `ProxyDashboardCss.kt`, `build.gradle.kts` | C, after 8 and 9 | ⬜ (#40 fixed by #709) |
 
 Step 1 goes first because it closes the cheapest attack on the proxy, #1, and adds the gRPC limits that later steps assume. Step 6's checksums have to exist before step 7's Quick Start can show the check. Step 10's settings, and turning on immutable releases and a tag ruleset from step 6, are clicks in GitHub, not code.
@@ -784,7 +784,7 @@ The docs present the file's writer as needing "permission only to write a file" 
 
 ## 📜 A09 Security Logging and Alerting Failures
 
-### 12. ⬜ WARN and ERROR lines with no throttle let anyone flood the logs
+### 12. ✅ WARN and ERROR lines with no throttle let anyone flood the logs
 
 **Severity:** low · **Confidence:** confirmed (the scrape-port line reproduced) · **Component:** Proxy
 
@@ -799,9 +799,11 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
 
 **Fix:** a `KeyedThrottle` per client address or connection, with repeats logged at DEBUG. The existing counters already count every event.
 
+**Resolution:** Fixed in #722 (2026-12-06). Each of these lines is a WARN at most once a minute for its key, the line for an unknown path and the RPC and caller for the agent port's, and the rest go to DEBUG (`warnThrottled`); "missing AgentContext" is a WARN, not an ERROR. `KeyedThrottle.forWarnings` also lets through at most twenty keys a minute in all, a throttle for each kind of line, so rotating addresses or paths earns no fresh lines and one kind's flood can't use up another's, and the first line past that says the rest go to DEBUG; the bad-token WARN, the relay's, the agent's for a path it doesn't serve, and the dashboards' login, Origin, and Host lines use it too.
+
 ---
 
-### 14. ⬜ The agent logs text from the proxy, targets, and clients without escaping or cutting it
+### 14. ✅ The agent logs text from the proxy, targets, and clients without escaping or cutting it
 
 **Severity:** low · **Confidence:** confirmed (the Authorization path reproduced) · **Component:** Agent
 
@@ -813,9 +815,11 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
 - **From a target.** CIO's parser errors embed a hostile target's headers, bare CRs included.
 - **Fix:** pass every outside string and exception message through `AgentValues.shownValue` or `ShownFailure.of`, as the proxy does.
 
+**Resolution:** Fixed in #722 (2026-12-06). `AgentValues.shownMessage` redacts, escapes, and cuts at 512 characters an exception's message or a reason from outside, and the agent's failure lines use it: `ScrapeResults.errorCode`, the unknown path and cross-origin redirect in `AgentHttpService`, the proxy's rejections in `AgentPathManager`, and the connect, heartbeat, stream, and disconnect lines in `AgentGrpcService`, `Utils.logStreamFailure`, and `Agent`. A logged stack trace goes through `ShownThrowable.of`, which shows each message in its chain the same way when any needs it.
+
 ---
 
-### 15. ⬜ DEBUG logs the agent token and TRACE logs target credentials, which the docs say never happens
+### 15. ✅ DEBUG logs the agent token and TRACE logs target credentials, which the docs say never happens
 
 **Severity:** low · **Confidence:** confirmed (from bytecode; not run end to end) · **Component:** Agent, proxy
 
@@ -826,6 +830,8 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
 - **Fix.**
   - Pin `io.grpc.netty`, `io.netty`, and `io.ktor.client` at INFO, or scope `--log_level` to `io.prometheus` as embedded mode does.
   - Correct the docs.
+
+**Resolution:** Fixed in #722 (2026-12-06). `--log_level` sets the `io.prometheus` loggers; a standalone process's `info` or quieter sets the root logger too, so quieting still quiets the libraries, but a noisier level never reaches gRPC's or Ktor's loggers, which only a Logback config sets. The docs no longer say the token is never logged, and the Production page's Logging section names the loggers that log it.
 
 ---
 
@@ -868,7 +874,7 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
 
 ## 💥 A10 Mishandling of Exceptional Conditions
 
-### 13. ⬜ A malformed percent-escape logs a stack trace with raw control characters, before any login
+### 13. ✅ A malformed percent-escape logs a stack trace with raw control characters, before any login
 
 **Severity:** low · **Confidence:** confirmed (reproduced) · **Component:** Proxy, dashboards
 
@@ -879,15 +885,19 @@ Values are escaped, so an attacker can multiply lines but not forge them. The ba
   - Add `exception<BadRequestException>` that answers 400 and logs at DEBUG through `shownValue`.
   - In the catch-all, log the class and `shownValue(cause.message)`.
 
+**Resolution:** Fixed in #722 (2026-12-06). A `BadRequestException` is a 400, logged at DEBUG with its message shown. The catch-all logs the throwable through `ShownThrowable.of`, which escapes and cuts each message in its chain, keeping its stack.
+
 ---
 
-### 38. ⬜ The proxy's HTTP catch-all swallows JVM Errors
+### 38. ✅ The proxy's HTTP catch-all swallows JVM Errors
 
 **Severity:** info · **Confidence:** confirmed · **Component:** Proxy
 
 `exception<Throwable>` answers an OutOfMemoryError in the scrape route with a 500 and keeps serving (`ProxyHttpConfig.kt:115-118`). The agent, by policy, rethrows JVM Errors.
 
 **Fix:** rethrow `VirtualMachineError` there.
+
+**Resolution:** Fixed in #722 (2026-12-06). The catch-all (`ProxyHttpConfig.respondToUncaught`), which the scrape port and both dashboards share, rethrows a `VirtualMachineError`.
 
 ---
 

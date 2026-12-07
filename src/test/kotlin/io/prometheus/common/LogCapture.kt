@@ -35,3 +35,17 @@ internal inline fun captureLogs(
   }
   return appender.list.toList()
 }
+
+// Runs [block] with the root and io.prometheus loggers, whose levels a logLevel sets JVM-wide, and puts their levels
+// back afterwards, even when it throws, so a level a spec sets doesn't change what later specs in the JVM capture.
+internal inline fun withLogLevelsRestored(block: (root: Logger, project: Logger) -> Unit) {
+  val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
+  val project = LoggerFactory.getLogger(Utils.PROJECT_LOGGER_NAME) as Logger
+  val (rootLevel, projectLevel) = root.level to project.level
+  try {
+    block(root, project)
+  } finally {
+    root.level = rootLevel
+    project.level = projectLevel
+  }
+}

@@ -8,6 +8,7 @@ import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.receiveCatchingWithin
+import io.prometheus.common.warnThrottled
 import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.RegisterAgentRequest
@@ -18,7 +19,6 @@ import io.prometheus.proxy.ProxyServerInterceptor
 import io.prometheus.proxy.relay.AgentRelayRegistry.Refusal
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
 
 private val KEEPALIVE_DASHBOARD_REQUEST: DashboardRequest = dashboardRequest { keepalive = true }
 
@@ -30,15 +30,15 @@ private val KEEPALIVE_DASHBOARD_REQUEST: DashboardRequest = dashboardRequest { k
  * [callerIdentity] the name of the auth identity the call presented.
  *
  * What the registry refuses, a launch or an update, and an update stream naming a second agent, is logged at WARN, at
- * most once a minute for each kind and identity ([warnings]), since an agent can cause one on every call it makes
- * (December 4 audit, #23); a stream that ends routinely, superseded or its agent gone, at DEBUG.
+ * most once a minute for each kind and identity, and twenty a minute in all ([warnings]), since an agent can cause one
+ * on every call it makes (December 4 audit, #23); a stream that ends routinely, superseded or its agent gone, at DEBUG.
  */
 internal class RelayStreams(
   private val proxy: Proxy,
   private val keepaliveIdle: Duration,
   private val readableAgent: (agentId: String, rpcName: String) -> AgentContext,
   private val callerIdentity: () -> String,
-  private val warnings: KeyedThrottle<String> = KeyedThrottle(WARNING_INTERVAL, MAX_WARNING_KEYS),
+  private val warnings: KeyedThrottle<String> = KeyedThrottle.forWarnings(),
 ) {
   // Whether the proxy wants the dashboard of the agent that registered as [registration]: agent screens are on, the
   // agent offered it, and the relay registry accepts its launch.
@@ -81,13 +81,7 @@ internal class RelayStreams(
     kind: String,
     identity: String,
     message: String,
-  ) {
-    val line = "$message${identityOf(identity)}"
-    if (warnings.tryAcquire("$kind/$identity"))
-      logger.warn { line }
-    else
-      logger.debug { line }
-  }
+  ) = logger.warnThrottled(warnings, "$kind/$identity") { "$message${identityOf(identity)}" }
 
   // Sends the agent the requests of the proxy's screens page for its dashboard, with a keepalive after keepaliveIdle
   // with none (see Proxy.streamKeepalive), until the channel closes (the agent was removed, or a newer stream took its
@@ -225,12 +219,6 @@ internal class RelayStreams(
     private val logger = logger {}
 
     const val WRITE_UPDATES = "writeDashboardUpdatesToProxy"
-
-    // How long after a relay WARN of one kind and identity before the next is logged at WARN rather than DEBUG.
-    private val WARNING_INTERVAL = 1.minutes
-
-    // The kinds and identities remembered: every kind for each of many identities, which come from the proxy's config.
-    const val MAX_WARNING_KEYS = 1_000
 
     fun identityOf(identity: String) = if (identity.isEmpty()) "" else " (identity '${shownValue(identity)}')"
 

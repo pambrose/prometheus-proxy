@@ -192,19 +192,42 @@ class BaseOptionsTest : StringSpec() {
     // An embedded agent's logLevel sets Logback's io.prometheus logger, which is JVM-wide, so the levels are put back
     // afterwards: left at DEBUG, the logger changed what every later spec in the JVM captured from its loggers.
     "agent logLevel should be settable via --log_level" {
-      val root = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
-      val project = LoggerFactory.getLogger(Utils.PROJECT_LOGGER_NAME) as Logger
-      val (rootLevel, projectLevel) = root.level to project.level
-      try {
+      withLogLevelsRestored { _, project ->
         val options = agentOptions(
           ["--name", "test", "--proxy", "host", "--log_level", "DEBUG"],
           false,
         )
         options.logLevel shouldBe "DEBUG"
         project.level shouldBe Level.DEBUG
-      } finally {
-        root.level = rootLevel
-        project.level = projectLevel
+      }
+    }
+
+    // A standalone process's DEBUG set the root logger, so grpc-netty logged each call's headers, every agent's token
+    // among them, and Ktor's client at TRACE a target's URL with its credentials (December 4 audit, #15). A noisier
+    // level now sets the project's loggers alone.
+    "a standalone process's DEBUG should set the io.prometheus loggers and leave the root logger at INFO" {
+      withLogLevelsRestored { root, project ->
+        root.level = Level.INFO
+        project.level = null
+
+        proxyOptions(["--log_level", "debug"])
+
+        project.level shouldBe Level.DEBUG
+        root.level shouldBe Level.INFO
+        (LoggerFactory.getLogger("io.grpc.netty") as Logger).effectiveLevel shouldBe Level.INFO
+      }
+    }
+
+    // A quieter level still quiets a standalone process's libraries, as it always did.
+    "a standalone process's WARN should set the root logger as well as the io.prometheus loggers" {
+      withLogLevelsRestored { root, project ->
+        root.level = Level.INFO
+        project.level = null
+
+        proxyOptions(["--log_level", "WARN"])
+
+        project.level shouldBe Level.WARN
+        root.level shouldBe Level.WARN
       }
     }
 

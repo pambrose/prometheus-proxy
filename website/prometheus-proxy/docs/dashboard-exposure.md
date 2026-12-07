@@ -215,9 +215,9 @@ Paths view's Links column doesn't tell another site the page's address, with its
 `Content-Security-Policy` a reverse proxy adds is a second policy, which the browser enforces beside the dashboard's.
 
 The dashboard logs a request it refuses for its `Origin` or `Host` at INFO, naming the setting that would allow it. It
-does so at most once a minute for each address the requests come from, and logs the rest at DEBUG. It cuts the header
-to 270 characters, the longest a real one can be, and escapes its control characters, since a client sends it before
-any login.
+does so at most once a minute for each address the requests come from, and twenty a minute in all, and logs the rest at
+DEBUG. It cuts the header to 270 characters, the longest a real one can be, and escapes its control characters, since a
+client sends it before any login.
 
 The Activity view shows the address each call with a bad token came from, so anyone who can read the dashboard can
 see who has tried the agent port.

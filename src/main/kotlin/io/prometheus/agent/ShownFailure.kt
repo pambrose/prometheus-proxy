@@ -1,8 +1,7 @@
 package io.prometheus.agent
 
 import com.pambrose.common.util.simpleClassName
-import io.prometheus.common.AgentValues.shownValue
-import io.prometheus.common.Utils.sanitizeUrlsInText
+import io.prometheus.common.AgentValues.shownMessage
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -17,15 +16,12 @@ internal data class ShownFailure(
   val at: Instant,
 ) {
   companion object {
-    // How much of a failure the dashboard shows: the proxy's reasons run to a sentence or two.
-    private const val SHOWN_FAILURE_CHARS = 512
-
     // How much of an exception the dashboard shows: its class and the first line of its message, which says what
     // failed. The agent's log has the rest.
     internal const val SHOWN_EXCEPTION_CHARS = 200
 
-    /** [text], redacted, escaped, and cut, failing now. */
-    fun of(text: String): ShownFailure = shown(text, SHOWN_FAILURE_CHARS)
+    /** [text], redacted, escaped, and cut to a sentence or two, as [shownMessage] shows it, failing now. */
+    fun of(text: String): ShownFailure = ShownFailure(shownMessage(text), Clock.System.now())
 
     /**
      * [e], as its class and the first line of its message with text, redacted, escaped, and cut at
@@ -33,12 +29,10 @@ internal data class ShownFailure(
      * gives a status whose description carries its whole HTML error page.
      */
     fun of(e: Throwable): ShownFailure =
-      shown("${e.simpleClassName}: ${e.message?.let(::firstLine)}", SHOWN_EXCEPTION_CHARS)
-
-    private fun shown(
-      text: String,
-      maxChars: Int,
-    ): ShownFailure = ShownFailure(shownValue(sanitizeUrlsInText(text), maxChars), Clock.System.now())
+      ShownFailure(
+        shownMessage("${e.simpleClassName}: ${e.message?.let(::firstLine)}", SHOWN_EXCEPTION_CHARS),
+        Clock.System.now(),
+      )
 
     // The first line of [message] with anything on it, or nothing when none has.
     private fun firstLine(message: String): String = message.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()

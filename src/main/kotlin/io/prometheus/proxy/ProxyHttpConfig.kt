@@ -15,6 +15,7 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.application.install
 import io.ktor.server.http.HttpRequestLifecycle
+import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.calllogging.CallLoggingConfig
 import io.ktor.server.plugins.compression.Compression
@@ -33,7 +34,9 @@ import io.ktor.server.response.respond
 import io.ktor.util.cio.ChannelIOException
 import io.ktor.util.date.GMTDate
 import io.prometheus.Proxy
+import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.AgentValues.shownValue
+import io.prometheus.common.ShownThrowable
 import kotlinx.coroutines.CancellationException
 import org.slf4j.event.Level
 
@@ -122,11 +125,15 @@ internal object ProxyHttpConfig {
     exception<CancellationException> { call, cause -> logClientGone(call, cause) }
     exception<ChannelIOException> { call, cause -> logClientGone(call, cause) }
 
-    // Catch all
-    exception<Throwable> { call, cause ->
-      logger.warn(cause) { "Throwable caught: ${cause.simpleClassName}" }
-      call.respond(HttpStatusCode.InternalServerError)
+    // A request Ktor can't read, such as one with a malformed percent-escape: the client's fault, so a 400, logged at
+    // DEBUG with its message shown, since that carries the raw request target (December 4 audit, #13).
+    exception<BadRequestException> { call, cause ->
+      logger.debug { "Refused a bad request: ${shownMessage(cause.message)}" }
+      call.respond(HttpStatusCode.BadRequest)
     }
+
+    // Catch all
+    exception<Throwable> { call, cause -> respondToUncaught(call, cause) }
 
     // The status line as plain text, for a 404 with nothing to say: an unknown route, or a scrape of a path no agent
     // registered, whose results carry no body. A 404 a route gave a body of its own keeps it: the dashboards' Scrape
@@ -135,6 +142,19 @@ internal object ProxyHttpConfig {
       if (!content.hasBody)
         call.respond(TextContent("${code.value} ${code.description}", Text.Plain.withCharset(Charsets.UTF_8), code))
     }
+  }
+
+  // A call's failure no other handler took: a 500, logged at WARN with the message shown, as it can carry a client's
+  // text (December 4 audit, #13). A JVM Error, such as an OutOfMemoryError, is rethrown, as the agent rethrows one,
+  // rather than answered by a process that may no longer work (#38).
+  internal suspend fun respondToUncaught(
+    call: ApplicationCall,
+    cause: Throwable,
+  ) {
+    if (cause is VirtualMachineError)
+      throw cause
+    logger.warn(ShownThrowable.of(cause)) { "Throwable caught: ${cause.simpleClassName}" }
+    call.respond(HttpStatusCode.InternalServerError)
   }
 
   // Whether a response carries a body: none for a bare status or an empty one, and one, to be safe, whenever its length
