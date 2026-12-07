@@ -317,6 +317,21 @@ class EmbeddedAgentConfig private constructor(
       }
 
     /**
+     * Whether the agent connects to the proxy over TLS with no certificate given, trusting the proxy's certificate by
+     * the JVM's trust store, as for a proxy behind a load balancer with a public certificate authority's certificate
+     * (`agent.tls.enabled`). [trustCertificatePem] and [clientCertificatePem] turn TLS on whatever this says.
+     */
+    @get:JvmSynthetic
+    @set:JvmSynthetic
+    var tls: Boolean
+      get() = values["tls.enabled"] as Boolean? ?: false
+      set(value) = put("tls.enabled", value)
+
+    /** Sets [tls]; with no argument, turns it on. */
+    @JvmOverloads
+    fun tls(tls: Boolean = true): Builder = apply { this.tls = tls }
+
+    /**
      * Reads the proxy, and how to reach it, from the app's environment, under the names the docs and demos give them:
      *
      * - `PROMETHEUS_PROXY` sets [proxy];

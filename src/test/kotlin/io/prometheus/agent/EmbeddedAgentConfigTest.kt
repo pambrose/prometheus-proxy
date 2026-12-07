@@ -94,6 +94,7 @@ class EmbeddedAgentConfigTest : StringSpec() {
           .token(TOKEN)
           .trustCertificatePem(read(CA_CERT), authority = "prometheus-proxy")
           .clientCertificatePem(read(CLIENT_CERT), read(CLIENT_KEY))
+          .tls()
           .consolidated()
           .agentMetrics(9183)
           .build()
@@ -105,9 +106,22 @@ class EmbeddedAgentConfigTest : StringSpec() {
       options.overrideAuthority shouldBe "prometheus-proxy"
       options.hasTrustCertCollection.shouldBeTrue()
       options.isTlsEnabled.shouldBeTrue()
+      options.tlsEnabled.shouldBeTrue()
       options.consolidated.shouldBeTrue()
       options.metricsEnabled.shouldBeTrue()
       options.metricsPort shouldBe 9183
+    }
+
+    // December 4 audit, #19: a proxy whose certificate the JVM trusts, as a public CA's, needs no certificate given.
+    "tls alone should have the agent use TLS, trusting the JVM's trust store" {
+      embeddedAgent { tls() }.options().apply {
+        usesTls.shouldBeTrue()
+        hasTrustCertCollection.shouldBeFalse()
+      }
+      embeddedAgent {
+        tls()
+        tls(false)
+      }.options().usesTls.shouldBeFalse()
     }
 
     // In Kotlin, the settings that take one value are properties too.
@@ -117,12 +131,14 @@ class EmbeddedAgentConfigTest : StringSpec() {
           name = "my-app"
           proxy = "proxy.example.com:50443"
           token = TOKEN
+          tls = true
           consolidated = true
           agentMetricsPort = 9183
 
           name shouldBe "my-app"
           proxy shouldBe "proxy.example.com:50443"
           token shouldBe TOKEN
+          tls.shouldBeTrue()
           consolidated.shouldBeTrue()
           agentMetricsPort shouldBe 9183
         }
@@ -131,6 +147,7 @@ class EmbeddedAgentConfigTest : StringSpec() {
           name("my-app")
           proxy("proxy.example.com:50443")
           token(TOKEN)
+          tls()
           consolidated()
           agentMetrics(9183)
         }
@@ -203,6 +220,7 @@ class EmbeddedAgentConfigTest : StringSpec() {
       options.proxyHostname shouldBe "localhost:50051"
       options.agentToken shouldBe ""
       options.hasTrustCertCollection.shouldBeFalse()
+      options.usesTls.shouldBeFalse()
       options.consolidated.shouldBeFalse()
       options.metricsEnabled.shouldBeFalse()
     }

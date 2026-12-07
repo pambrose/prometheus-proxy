@@ -253,11 +253,11 @@ proxy's config and a Prometheus config for each of them, and a Compose file that
   Cloud Run service receives traffic on one port, so that port is the agent port (`--port=50051`), served over
   end-to-end HTTP/2 (`--use-http2`) with TLS from Google's front end, and Prometheus runs as a sidecar that scrapes the
   proxy on `localhost:8080`. The front end is a reverse proxy, so turn the
-  [transport filter](advanced.md#nginx-reverse-proxy) off on both sides. Its certificate comes from a public CA, so
-  the agent dials the service's host on port 443 with `agent.tls.enabled = true`, trusting the JVM's trust store in
-  place of `server.crt`, with no authority override, as with [TLS at nginx](advanced.md#tls-at-nginx). The agent's
-  stream ends at the service's request timeout, at most 60 minutes, and the agent reconnects. The proxy needs the same
-  single, always-on instance as the app. A VM is simpler.
+  [transport filter](advanced.md#nginx-reverse-proxy) off on both sides. Its certificate comes from a public CA, so the
+  agent dials the service's host on port 443 with `agent.tls.enabled = true` (`TLS_ENABLED=true` for the app's embedded
+  agent), trusting the JVM's trust store in place of `server.crt`, with no authority override, as with
+  [TLS at nginx](advanced.md#tls-at-nginx). The agent's stream ends at the service's request timeout, at most 60
+  minutes, and the agent reconnects. The proxy needs the same single, always-on instance as the app. A VM is simpler.
 
 ### Azure
 

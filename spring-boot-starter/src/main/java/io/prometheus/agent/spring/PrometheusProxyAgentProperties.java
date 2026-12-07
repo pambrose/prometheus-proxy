@@ -31,6 +31,13 @@ public class PrometheusProxyAgentProperties {
   /** The token the agent presents to the proxy, which has to match the proxy's. */
   private String token;
 
+  /**
+   * Whether the agent connects to the proxy over TLS with no certificate set, trusting the proxy's certificate by the
+   * JVM's trust store, as for a proxy behind a load balancer with a public certificate authority's certificate.
+   * trust-certificate and client-certificate turn TLS on without it.
+   */
+  private boolean tls;
+
   /** The certificate the agent trusts the proxy's certificate by, as PEM text or its base64. Turns TLS on. */
   private String trustCertificate;
 
@@ -137,6 +144,14 @@ public class PrometheusProxyAgentProperties {
 
   public void setToken(String token) {
     this.token = token;
+  }
+
+  public boolean isTls() {
+    return tls;
+  }
+
+  public void setTls(boolean tls) {
+    this.tls = tls;
   }
 
   public String getTrustCertificate() {
@@ -274,7 +289,7 @@ public class PrometheusProxyAgentProperties {
   @Override
   public String toString() {
     return "PrometheusProxyAgentProperties[enabled=" + enabled + ", proxy=" + proxy + ", token=" + shown(token)
-        + ", trustCertificate=" + shown(trustCertificate) + ", authority=" + authority
+        + ", tls=" + tls + ", trustCertificate=" + shown(trustCertificate) + ", authority=" + authority
         + ", clientCertificate=" + shown(clientCertificate) + ", clientKey=" + shown(clientKey) + ", name=" + name
         + ", path=" + path + ", labels=" + labels + ", source=" + source + ", paths=" + paths
         + ", consolidated=" + consolidated + ", metricsPort=" + metricsPort + ", metricsProxyPath=" + metricsProxyPath

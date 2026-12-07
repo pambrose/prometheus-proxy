@@ -52,6 +52,7 @@ internal class FileSettings(
     string("name")?.also { builder.name = it }
     string("proxy")?.also { builder.proxy = it }
     string("token")?.also { builder.token = it }
+    boolean("tls")?.also { builder.tls = it }
     string("trust-certificate")?.also { builder.trustCertificatePem(pem = it, authority = string("authority")) }
     val clientCertificate = string("client-certificate")
     val clientKey = string("client-key")
@@ -169,6 +170,7 @@ internal class FileSettings(
             "name",
             "proxy",
             "token",
+            "tls",
             "trust-certificate",
             "authority",
             "client-certificate",

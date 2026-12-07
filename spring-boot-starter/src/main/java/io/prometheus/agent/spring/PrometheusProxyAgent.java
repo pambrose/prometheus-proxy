@@ -188,6 +188,9 @@ public class PrometheusProxyAgent implements SmartLifecycle {
     if (!isBlank(properties.getToken())) {
       builder.token(properties.getToken());
     }
+    if (properties.isTls()) {
+      builder.tls(true);
+    }
     if (!isBlank(properties.getTrustCertificate())) {
       builder.trustCertificatePem(properties.getTrustCertificate(), blankToNull(properties.getAuthority()));
     }
