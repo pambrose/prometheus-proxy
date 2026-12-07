@@ -93,6 +93,25 @@ class AgentOptionsTest : StringSpec() {
       }
     }
 
+    "adminHost and metricsHost should default to every interface and be settable from the command line and config" {
+      agentOptions(["--name", "test", "--proxy", "host"], false).run {
+        adminHost shouldBe "0.0.0.0"
+        metricsHost shouldBe "0.0.0.0"
+      }
+      agentOptions(["--name", "test", "--proxy", "host", "--admin_host", "127.0.0.1", "--metrics_host", "::1"], false)
+        .run {
+          adminHost shouldBe "127.0.0.1"
+          metricsHost shouldBe "::1"
+        }
+      agentOptions(
+        ["--name", "test", "--proxy", "host", "-Dagent.admin.host=10.0.0.1", "-Dagent.metrics.host=10.0.0.2"],
+        false,
+      ).run {
+        adminHost shouldBe "10.0.0.1"
+        metricsHost shouldBe "10.0.0.2"
+      }
+    }
+
     "scrapeMaxRetries should be settable via command line" {
       val options = agentOptions(["--name", "test", "--proxy", "host", "--max_retries", "3"], false)
       options.scrapeMaxRetries shouldBe 3

@@ -6,7 +6,16 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### New Features
+
+- `admin.host` and `metrics.host` (`--admin_host`, `ADMIN_HOST`, `--metrics_host`, `METRICS_HOST`), for the proxy and
+  the agent, set the address the admin and metrics ports listen on: every interface by default, as before, or
+  `127.0.0.1` to keep them on the host. The dashboards' Settings show each port's address
+
 ### Security
+
+- An admin port's `/healthcheck` no longer sends a failing check's exception to its client; the proxy or agent logs it
+  instead (common-utils 6.0.0)
 
 - Any client of the agent port could open a dashboard relay update stream, even with
   `proxy.dashboard.agentScreens` off, and keep it open with keepalives carrying content, each of which the proxy
@@ -73,6 +82,12 @@ All notable changes to this project are documented in this file.
   signed with the release key, and each image an SBOM and the full provenance of its build; the security guide's
   Verifying a Release section shows how to check them
 
+### Behavior Changes
+
+- A proxy or agent whose admin or metrics port listens on every interface, the default, logs a WARN for it at
+  startup, and so does a proxy whose agent port takes plaintext from other hosts, and an agent connecting to a
+  non-loopback proxy in plaintext (common-utils 6.0.0)
+
 ### Documentation
 
 - The docs site's sidebar has Demos second, after Get Started, which now ends with Using a Coding Agent, and its Embed
@@ -87,6 +102,8 @@ All notable changes to this project are documented in this file.
   without a daemon, and the Gradle wrapper pins its distribution's SHA-256. `make github-release` finishes a release a
   stopped run left as a draft, and checks one already published rather than changing it, since releases are immutable
 - Dependabot proposes netty-tcnative updates, which it used to ignore
+- The test JVMs keep every exception's message (`-XX:-OmitStackTraceInFastThrow`), which MockK reads to mock a
+  call through an extension property; once the JIT compiled one, some `ProxyHttpConfigTest` specs failed
 - Pull requests go to a new `develop` branch, and `master`, the default branch GitHub shows visitors, holds the last
   release, so the README, the files the docs site links to, and the Claude Code plugin's marketplace no longer show
   what isn't released. `make release` cuts a release from `develop` and, once the GitHub release is up, fast-forwards
@@ -101,6 +118,10 @@ All notable changes to this project are documented in this file.
 - The skill's evals' second pass, on 4.9.0, in `docs/llm-evals.md`'s Results, and the `docker-tls` case's criteria
   accept an `AGENT_CONFIG` relative to the image's working directory, `/app`, as the docs write it, which the judges
   had failed
+
+### Dependencies
+
+- Update common-utils 5.5.0 → 6.0.0
 
 ## [4.9.0] - 2026-12-03
 

@@ -83,7 +83,7 @@ internal object CommonSettings {
     SettingsGroup(
       "Admin",
       [
-        Setting("Admin", onOff(admin.enabled) { "port ${admin.port}" }),
+        Setting("Admin", onOff(admin.enabled) { listening(admin.host, admin.port) }),
         Setting(
           "Endpoints",
           [admin.pingPath, admin.versionPath, admin.healthCheckPath, admin.threadDumpPath]
@@ -110,13 +110,19 @@ internal object CommonSettings {
       ],
     )
 
+  // Where an admin or metrics server listens: its [host], or, without one, loopback, which common-utils binds then.
+  private fun listening(
+    host: String?,
+    port: Int,
+  ): String = "${host ?: "127.0.0.1"}:$port"
+
   // Where the metrics are served: on their port, at the proxy's [inProcessPath], read in-process, or both.
   private fun served(
     metrics: MetricsConfig,
     inProcessPath: String,
   ): String =
     listOfNotNull(
-      "port ${metrics.port}, ${metrics.path.ensureLeadingSlash()}".takeIf { metrics.enabled },
+      "${listening(metrics.host, metrics.port)}${metrics.path.ensureLeadingSlash()}".takeIf { metrics.enabled },
       "in-process, at the proxy's ${inProcessPath.ensureLeadingSlash()}".takeIf { inProcessPath.isNotEmpty() },
     ).joinToString(", and ")
 

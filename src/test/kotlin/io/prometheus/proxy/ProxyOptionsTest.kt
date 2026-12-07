@@ -240,6 +240,30 @@ class ProxyOptionsTest : StringSpec() {
       shouldThrow<IllegalArgumentException> { proxyOptions(["--metrics_port", "70000"]) }
     }
 
+    // common-utils 6.0.0 binds an admin or metrics server given no host to loopback alone, so the proxy names one:
+    // every interface, as before, unless a setting says otherwise.
+    "adminHost and metricsHost should default to every interface and be settable from the command line" {
+      proxyOptions([]).run {
+        adminHost shouldBe "0.0.0.0"
+        metricsHost shouldBe "0.0.0.0"
+      }
+      proxyOptions(["--admin_host", "127.0.0.1", "--metrics_host", "::1"]).run {
+        adminHost shouldBe "127.0.0.1"
+        metricsHost shouldBe "::1"
+      }
+      proxyOptions(["-Dproxy.admin.host=10.0.0.1", "-Dproxy.metrics.host=10.0.0.2"]).run {
+        adminHost shouldBe "10.0.0.1"
+        metricsHost shouldBe "10.0.0.2"
+      }
+    }
+
+    "a blank adminHost or metricsHost should be rejected" {
+      shouldThrow<IllegalArgumentException> { proxyOptions(["-Dproxy.admin.host="]) }
+        .message shouldContain "adminHost is blank"
+      shouldThrow<IllegalArgumentException> { proxyOptions(["-Dproxy.metrics.host="]) }
+        .message shouldContain "metricsHost is blank"
+    }
+
     "proxyAgentPort of 0 should be rejected" {
       val exception = shouldThrow<IllegalArgumentException> { proxyOptions(["--agent_port", "0"]) }
       exception.message shouldContain "proxyAgentPort"

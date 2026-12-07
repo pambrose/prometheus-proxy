@@ -151,16 +151,17 @@ proxy {
 }
 ```
 
-| Setting / CLI Option / Env Var                                                                                 | Default       | Description                               |
-|:---------------------------------------------------------------------------------------------------------------|:--------------|:------------------------------------------|
-| [`proxy.admin.enabled`](../cli-reference.md#proxy.admin.enabled)<br>`--admin, -r`<br>`ADMIN_ENABLED`           | false         | Serve the endpoints below                 |
-| [`proxy.admin.port`](../cli-reference.md#proxy.admin.port)<br>`--admin_port, -i`<br>`ADMIN_PORT`               | 8092          | Their port                                |
-| `proxy.admin.pingPath`                                                                                         | "ping"        | The ping endpoint's path                  |
-| `proxy.admin.versionPath`                                                                                      | "version"     | The version endpoint's path               |
-| `proxy.admin.healthCheckPath`                                                                                  | "healthcheck" | The health check endpoint's path          |
-| `proxy.admin.threadDumpPath`                                                                                   | "threaddump"  | The thread dump endpoint's path           |
-| [`proxy.admin.debugEnabled`](../cli-reference.md#proxy.admin.debugEnabled)<br>`--debug, -b`<br>`DEBUG_ENABLED` | false         | Serve `/debug`, the proxy's state as text |
-| `proxy.admin.recentRequestsQueueSize`                                                                          | 50            | Recent requests `/debug` lists            |
+| Setting / CLI Option / Env Var                                                                                 | Default       | Description                                                              |
+|:---------------------------------------------------------------------------------------------------------------|:--------------|:-------------------------------------------------------------------------|
+| [`proxy.admin.enabled`](../cli-reference.md#proxy.admin.enabled)<br>`--admin, -r`<br>`ADMIN_ENABLED`           | false         | Serve the endpoints below                                                |
+| [`proxy.admin.port`](../cli-reference.md#proxy.admin.port)<br>`--admin_port, -i`<br>`ADMIN_PORT`               | 8092          | Their port                                                               |
+| [`proxy.admin.host`](../cli-reference.md#proxy.admin.host)<br>`--admin_host`<br>`ADMIN_HOST`                   | "0.0.0.0"     | The address they listen on; `"127.0.0.1"` keeps them on the proxy's host |
+| `proxy.admin.pingPath`                                                                                         | "ping"        | The ping endpoint's path                                                 |
+| `proxy.admin.versionPath`                                                                                      | "version"     | The version endpoint's path                                              |
+| `proxy.admin.healthCheckPath`                                                                                  | "healthcheck" | The health check endpoint's path                                         |
+| `proxy.admin.threadDumpPath`                                                                                   | "threaddump"  | The thread dump endpoint's path                                          |
+| [`proxy.admin.debugEnabled`](../cli-reference.md#proxy.admin.debugEnabled)<br>`--debug, -b`<br>`DEBUG_ENABLED` | false         | Serve `/debug`, the proxy's state as text                                |
+| `proxy.admin.recentRequestsQueueSize`                                                                          | 50            | Recent requests `/debug` lists                                           |
 
 When enabled, the following endpoints are available:
 
@@ -266,11 +267,12 @@ Enable internal metrics collection:
 --8<-- "MonitoringExamples.txt:enable-metrics-proxy"
 ```
 
-| Setting / CLI Option / Env Var                                                                               | Default   | Description                                      |
-|:-------------------------------------------------------------------------------------------------------------|:----------|:-------------------------------------------------|
-| [`proxy.metrics.enabled`](../cli-reference.md#proxy.metrics.enabled)<br>`--metrics, -e`<br>`METRICS_ENABLED` | false     | Serve the proxy's metrics on a separate port     |
-| [`proxy.metrics.port`](../cli-reference.md#proxy.metrics.port)<br>`--metrics_port, -m`<br>`METRICS_PORT`     | 8082      | Their port                                       |
-| `proxy.metrics.path`                                                                                         | "metrics" | Their path                                       |
+| Setting / CLI Option / Env Var                                                                               | Default   | Description                                                           |
+|:-------------------------------------------------------------------------------------------------------------|:----------|:----------------------------------------------------------------------|
+| [`proxy.metrics.enabled`](../cli-reference.md#proxy.metrics.enabled)<br>`--metrics, -e`<br>`METRICS_ENABLED` | false     | Serve the proxy's metrics on a separate port                          |
+| [`proxy.metrics.port`](../cli-reference.md#proxy.metrics.port)<br>`--metrics_port, -m`<br>`METRICS_PORT`     | 8082      | Their port                                                            |
+| [`proxy.metrics.host`](../cli-reference.md#proxy.metrics.host)<br>`--metrics_host`<br>`METRICS_HOST`         | "0.0.0.0" | The address it listens on; `"127.0.0.1"` keeps it on the proxy's host |
+| `proxy.metrics.path`                                                                                         | "metrics" | Their path                                                            |
 
 The JVM's metric groups each have a switch under `proxy.metrics`, such as `proxy.metrics.standardExportsEnabled`, all
 off by default (see [JVM Metrics](../monitoring.md#jvm-metrics)). See [Monitoring](../monitoring.md) for the complete

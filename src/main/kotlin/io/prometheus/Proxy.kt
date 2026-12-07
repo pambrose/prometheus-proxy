@@ -179,8 +179,15 @@ class Proxy(
   initBlock: (Proxy.() -> Unit)? = null,
 ) : GenericService<ConfigVals>(
   configVals = options.configVals,
-  adminConfig = newAdminConfig(options.adminEnabled, options.adminPort, options.configVals.proxy.admin),
-  metricsConfig = newMetricsConfig(options.metricsEnabled, options.metricsPort, options.configVals.proxy.metrics),
+  adminConfig =
+    newAdminConfig(options.adminEnabled, options.adminPort, options.adminHost, options.configVals.proxy.admin),
+  metricsConfig =
+    newMetricsConfig(
+      options.metricsEnabled,
+      options.metricsPort,
+      options.metricsHost,
+      options.configVals.proxy.metrics,
+    ),
   zipkinConfig = newZipkinConfig(options.configVals.proxy.internal.zipkin),
   versionBlock = { getVersionDesc(true) },
   isTestMode = testMode,

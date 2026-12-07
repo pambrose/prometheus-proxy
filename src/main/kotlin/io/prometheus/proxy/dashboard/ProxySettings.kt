@@ -43,11 +43,13 @@ internal object ProxySettings {
       serviceDiscovery(options, config.service.discovery),
       dashboard(options, config.dashboard),
       CommonSettings.admin(
-        newAdminConfig(options.adminEnabled, options.adminPort, config.admin),
+        newAdminConfig(options.adminEnabled, options.adminPort, options.adminHost, config.admin),
         options.debugEnabled,
         [Setting("Recent requests on /debug", "${config.admin.recentRequestsQueueSize}")],
       ),
-      CommonSettings.metrics(newMetricsConfig(options.metricsEnabled, options.metricsPort, config.metrics)),
+      CommonSettings.metrics(
+        newMetricsConfig(options.metricsEnabled, options.metricsPort, options.metricsHost, config.metrics),
+      ),
       CommonSettings.tracing(newZipkinConfig(config.internal.zipkin), config.internal.zipkin.sampleRate),
       CommonSettings.logging(options.logLevel),
     ]

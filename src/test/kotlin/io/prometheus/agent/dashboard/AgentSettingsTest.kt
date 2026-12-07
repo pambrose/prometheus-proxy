@@ -151,7 +151,7 @@ class AgentSettingsTest : StringSpec() {
         agentMetrics(port = TestPorts.AGENT_METRICS_PORT)
         agentMetricsAt(path = "east_agent_metrics")
       } shouldBe
-        "on, port ${TestPorts.AGENT_METRICS_PORT}, /metrics, and in-process, at the proxy's /east_agent_metrics"
+        "on, 0.0.0.0:${TestPorts.AGENT_METRICS_PORT}/metrics, and in-process, at the proxy's /east_agent_metrics"
       metricsShown {} shouldBe "off"
     }
 

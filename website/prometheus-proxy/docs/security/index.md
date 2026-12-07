@@ -21,6 +21,10 @@ opened to reach the agents' networks. From there:
 - The proxy evicts an agent whose connection has gone quiet, so a dead connection doesn't hold its paths.
 - The proxy's scrape port, which Prometheus scrapes, has no authentication, so keep it where only Prometheus can reach
   it (see [Scrape Port Access](#scrape-port-access)).
+- The admin and metrics ports, when they're on, have no authentication either, and the admin port's `/threaddump`
+  shows every thread's stack. They listen on every interface unless `admin.host` and `metrics.host` name another
+  address, such as `127.0.0.1` where only the host's own health checks and scrapes read them; each logs a WARN at
+  startup while it listens on every interface.
 
 !!! warning "The agent gRPC port is unauthenticated by default"
 

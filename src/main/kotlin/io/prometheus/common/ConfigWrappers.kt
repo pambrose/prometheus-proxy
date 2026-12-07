@@ -16,22 +16,26 @@ internal object ConfigWrappers {
   fun newAdminConfig(
     enabled: Boolean,
     port: Int,
+    host: String,
     admin: ConfigVals.Proxy2.Admin2,
-  ) = adminConfig(enabled, port, admin.pingPath, admin.versionPath, admin.healthCheckPath, admin.threadDumpPath)
+  ) = adminConfig(enabled, port, host, admin.pingPath, admin.versionPath, admin.healthCheckPath, admin.threadDumpPath)
 
   fun newAdminConfig(
     enabled: Boolean,
     port: Int,
+    host: String,
     admin: ConfigVals.Agent.Admin,
-  ) = adminConfig(enabled, port, admin.pingPath, admin.versionPath, admin.healthCheckPath, admin.threadDumpPath)
+  ) = adminConfig(enabled, port, host, admin.pingPath, admin.versionPath, admin.healthCheckPath, admin.threadDumpPath)
 
   fun newMetricsConfig(
     enabled: Boolean,
     port: Int,
+    host: String,
     metrics: ConfigVals.Proxy2.Metrics2,
   ) = metricsConfig(
     enabled = enabled,
     port = port,
+    host = host,
     path = metrics.path,
     standardExportsEnabled = metrics.standardExportsEnabled,
     memoryPoolsExportsEnabled = metrics.memoryPoolsExportsEnabled,
@@ -47,10 +51,12 @@ internal object ConfigWrappers {
   fun newMetricsConfig(
     enabled: Boolean,
     port: Int,
+    host: String,
     metrics: ConfigVals.Agent.Metrics,
   ) = metricsConfig(
     enabled = enabled,
     port = port,
+    host = host,
     path = metrics.path,
     standardExportsEnabled = metrics.standardExportsEnabled,
     memoryPoolsExportsEnabled = metrics.memoryPoolsExportsEnabled,
@@ -72,6 +78,7 @@ internal object ConfigWrappers {
   private fun adminConfig(
     enabled: Boolean,
     port: Int,
+    host: String,
     pingPath: String,
     versionPath: String,
     healthCheckPath: String,
@@ -79,16 +86,19 @@ internal object ConfigWrappers {
   ) = AdminConfig(
     enabled = enabled,
     port = port,
+    host = host,
     pingPath = pingPath,
     versionPath = versionPath,
     healthCheckPath = healthCheckPath,
     threadDumpPath = threadDumpPath,
   )
 
-  // Parameters are in MetricsConfig field order; callers pass the matching tscfg fields in that order.
+  // Parameters are in MetricsConfig field order, but for host, kept next to port; callers pass the matching tscfg
+  // fields in that order.
   private fun metricsConfig(
     enabled: Boolean,
     port: Int,
+    host: String,
     path: String,
     standardExportsEnabled: Boolean,
     memoryPoolsExportsEnabled: Boolean,
@@ -102,6 +112,7 @@ internal object ConfigWrappers {
   ) = MetricsConfig(
     enabled = enabled,
     port = port,
+    host = host,
     path = path,
     standardExportsEnabled = standardExportsEnabled,
     memoryPoolsExportsEnabled = memoryPoolsExportsEnabled,

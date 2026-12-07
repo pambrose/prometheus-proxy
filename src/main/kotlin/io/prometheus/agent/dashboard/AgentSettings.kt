@@ -46,9 +46,12 @@ internal object AgentSettings {
         [Setting("Override authority", options.overrideAuthority.ifEmpty { DASH })],
       ),
       dashboard(options, config.dashboard),
-      CommonSettings.admin(newAdminConfig(options.adminEnabled, options.adminPort, config.admin), options.debugEnabled),
+      CommonSettings.admin(
+        newAdminConfig(options.adminEnabled, options.adminPort, options.adminHost, config.admin),
+        options.debugEnabled,
+      ),
       CommonSettings.metrics(
-        newMetricsConfig(options.metricsEnabled, options.metricsPort, config.metrics),
+        newMetricsConfig(options.metricsEnabled, options.metricsPort, options.metricsHost, config.metrics),
         inProcessPath = options.metricsProxyPath,
       ),
       CommonSettings.tracing(newZipkinConfig(config.internal.zipkin), config.internal.zipkin.sampleRate),

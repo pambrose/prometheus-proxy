@@ -191,8 +191,15 @@ class Agent(
   initBlock: (Agent.() -> Unit)? = null,
 ) : GenericService<ConfigVals>(
   configVals = options.configVals,
-  adminConfig = newAdminConfig(options.adminEnabled, options.adminPort, options.configVals.agent.admin),
-  metricsConfig = newMetricsConfig(options.metricsEnabled, options.metricsPort, options.configVals.agent.metrics),
+  adminConfig =
+    newAdminConfig(options.adminEnabled, options.adminPort, options.adminHost, options.configVals.agent.admin),
+  metricsConfig =
+    newMetricsConfig(
+      options.metricsEnabled,
+      options.metricsPort,
+      options.metricsHost,
+      options.configVals.agent.metrics,
+    ),
   zipkinConfig = newZipkinConfig(options.configVals.agent.internal.zipkin),
   versionBlock = { getVersionDesc(true) },
   isTestMode = testMode,

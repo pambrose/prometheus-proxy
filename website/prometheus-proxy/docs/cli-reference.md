@@ -46,13 +46,15 @@ option overrides the variable, which overrides the config file (see [Configurati
 
 ### Proxy Admin and Metrics
 
-| CLI Option / Env Var                                                         | Setting                    | Default | Description               |
-|:-----------------------------------------------------------------------------|:---------------------------|:--------|:--------------------------|
-| <span id="proxy.admin.enabled"></span>`--admin, -r`<br>`ADMIN_ENABLED`       | `proxy.admin.enabled`      | false   | Enable admin endpoints    |
-| <span id="proxy.admin.port"></span>`--admin_port, -i`<br>`ADMIN_PORT`        | `proxy.admin.port`         | 8092    | Admin listen port         |
-| <span id="proxy.admin.debugEnabled"></span>`--debug, -b`<br>`DEBUG_ENABLED`  | `proxy.admin.debugEnabled` | false   | Enable debug servlet      |
-| <span id="proxy.metrics.enabled"></span>`--metrics, -e`<br>`METRICS_ENABLED` | `proxy.metrics.enabled`    | false   | Enable metrics collection |
-| <span id="proxy.metrics.port"></span>`--metrics_port, -m`<br>`METRICS_PORT`  | `proxy.metrics.port`       | 8082    | Metrics listen port       |
+| CLI Option / Env Var                                                         | Setting                    | Default   | Description               |
+|:-----------------------------------------------------------------------------|:---------------------------|:----------|:--------------------------|
+| <span id="proxy.admin.enabled"></span>`--admin, -r`<br>`ADMIN_ENABLED`       | `proxy.admin.enabled`      | false     | Enable admin endpoints    |
+| <span id="proxy.admin.port"></span>`--admin_port, -i`<br>`ADMIN_PORT`        | `proxy.admin.port`         | 8092      | Admin listen port         |
+| <span id="proxy.admin.host"></span>`--admin_host`<br>`ADMIN_HOST`            | `proxy.admin.host`         | "0.0.0.0" | Admin listen address      |
+| <span id="proxy.admin.debugEnabled"></span>`--debug, -b`<br>`DEBUG_ENABLED`  | `proxy.admin.debugEnabled` | false     | Enable debug servlet      |
+| <span id="proxy.metrics.enabled"></span>`--metrics, -e`<br>`METRICS_ENABLED` | `proxy.metrics.enabled`    | false     | Enable metrics collection |
+| <span id="proxy.metrics.port"></span>`--metrics_port, -m`<br>`METRICS_PORT`  | `proxy.metrics.port`       | 8082      | Metrics listen port       |
+| <span id="proxy.metrics.host"></span>`--metrics_host`<br>`METRICS_HOST`      | `proxy.metrics.host`       | "0.0.0.0" | Metrics listen address    |
 
 ### Proxy Service Discovery
 
@@ -132,14 +134,16 @@ reads `agent.proxy.hostname` only when it's empty (see [Proxy failover](configur
 
 ### Agent Admin and Metrics
 
-| CLI Option / Env Var                                                                     | Setting                    | Default | Description                                     |
-|:-----------------------------------------------------------------------------------------|:---------------------------|:--------|:------------------------------------------------|
-| <span id="agent.admin.enabled"></span>`--admin, -r`<br>`ADMIN_ENABLED`                   | `agent.admin.enabled`      | false   | Enable admin endpoints                          |
-| <span id="agent.admin.port"></span>`--admin_port, -i`<br>`ADMIN_PORT`                    | `agent.admin.port`         | 8093    | Admin listen port                               |
-| <span id="agent.admin.debugEnabled"></span>`--debug, -b`<br>`DEBUG_ENABLED`              | `agent.admin.debugEnabled` | false   | Enable debug servlet                            |
-| <span id="agent.metrics.enabled"></span>`--metrics, -e`<br>`METRICS_ENABLED`             | `agent.metrics.enabled`    | false   | Enable metrics collection                       |
-| <span id="agent.metrics.port"></span>`--metrics_port, -m`<br>`METRICS_PORT`              | `agent.metrics.port`       | 8083    | Metrics listen port                             |
-| <span id="agent.metrics.proxyPath"></span>`--metrics_proxy_path`<br>`METRICS_PROXY_PATH` | `agent.metrics.proxyPath`  | ""      | Proxy path for the agent's own metrics, no port |
+| CLI Option / Env Var                                                                     | Setting                    | Default   | Description                                     |
+|:-----------------------------------------------------------------------------------------|:---------------------------|:----------|:------------------------------------------------|
+| <span id="agent.admin.enabled"></span>`--admin, -r`<br>`ADMIN_ENABLED`                   | `agent.admin.enabled`      | false     | Enable admin endpoints                          |
+| <span id="agent.admin.port"></span>`--admin_port, -i`<br>`ADMIN_PORT`                    | `agent.admin.port`         | 8093      | Admin listen port                               |
+| <span id="agent.admin.host"></span>`--admin_host`<br>`ADMIN_HOST`                        | `agent.admin.host`         | "0.0.0.0" | Admin listen address                            |
+| <span id="agent.admin.debugEnabled"></span>`--debug, -b`<br>`DEBUG_ENABLED`              | `agent.admin.debugEnabled` | false     | Enable debug servlet                            |
+| <span id="agent.metrics.enabled"></span>`--metrics, -e`<br>`METRICS_ENABLED`             | `agent.metrics.enabled`    | false     | Enable metrics collection                       |
+| <span id="agent.metrics.port"></span>`--metrics_port, -m`<br>`METRICS_PORT`              | `agent.metrics.port`       | 8083      | Metrics listen port                             |
+| <span id="agent.metrics.host"></span>`--metrics_host`<br>`METRICS_HOST`                  | `agent.metrics.host`       | "0.0.0.0" | Metrics listen address                          |
+| <span id="agent.metrics.proxyPath"></span>`--metrics_proxy_path`<br>`METRICS_PROXY_PATH` | `agent.metrics.proxyPath`  | ""        | Proxy path for the agent's own metrics, no port |
 
 `--metrics_proxy_path` (since 4.7.0) has the agent serve its own metrics through the proxy at that path, read
 in-process, with or without the metrics port; its labels, `agent.metrics.proxyPathLabels`, have no command-line option
