@@ -1580,7 +1580,7 @@
       "title": "Dashboard Logins by Outcome",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 81 },
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 81 },
       "targets": [
         {
           "expr": "sum by (outcome) (rate(agent_dashboard_logins_total{job=~\"$agent\"}[$__rate_interval]))",
@@ -1625,11 +1625,61 @@
       }
     },
     {
+      "id": 51,
+      "title": "Dashboard Refusals by Header",
+      "type": "timeseries",
+      "description": "The agent dashboard's requests refused for their Origin or Host, which its allowedOrigins and allowedHosts don't list.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 81 },
+      "targets": [
+        {
+          "expr": "sum by (reason) (rate(agent_dashboard_refusals_total{job=~\"$agent\"}[$__rate_interval]))",
+          "legendFormat": "{{reason}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "gradientMode": "none",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 5,
+            "scaleDistribution": { "type": "linear" },
+            "showPoints": "auto",
+            "spanNulls": false,
+            "stacking": { "group": "A", "mode": "none" },
+            "thresholdsStyle": { "mode": "off" }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "calcs": [], "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "single", "sort": "none" }
+      }
+    },
+    {
       "id": 42,
       "title": "Open Dashboard Pages",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 81 },
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 81 },
       "targets": [
         { "expr": "sum by (job) (agent_dashboard_sessions{job=~\"$agent\"})", "legendFormat": "{{job}}", "refId": "A" }
       ],
@@ -1674,7 +1724,7 @@
       "title": "Dashboard Relay",
       "type": "timeseries",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 81 },
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 81 },
       "targets": [
         {
           "expr": "max by (job) (agent_dashboard_relay_up{job=~\"$agent\"})",

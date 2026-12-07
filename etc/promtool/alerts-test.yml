@@ -187,3 +187,87 @@ tests:
         exp_alerts:
           - exp_labels: { severity: warning, job: agent-cluster-a, instance: "proxy:8080", launch_id: a1 }
             exp_annotations: { summary: "Agent agent-cluster-a has unusable path discovery entries: 1" }
+  # A mutual-TLS proxy refusing an agent's certificate fires; the health checks' closed and timed-out connections never
+  # do, as the alerts expected are all that fire.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_tls_handshake_failures_total{job="prometheus-proxy", reason="refused"}'
+        values: '0+2x40'
+      - series: 'proxy_tls_handshake_failures_total{job="prometheus-proxy", reason="closed"}'
+        values: '0+6x40'
+      - series: 'proxy_tls_handshake_failures_total{job="prometheus-proxy", reason="timeout"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ProxyTlsHandshakeFailures
+        exp_alerts:
+          - exp_labels: { severity: warning, reason: refused }
+            exp_annotations: { summary: "Proxy keeps failing agent TLS handshakes (refused)" }
+  # One refused call, ten minutes in, warns at once; the stock agent's zero never does.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_binding_mismatches_total{job="prometheus-proxy", rpc="registerPath"}'
+        values: '0x10 1x30'
+      - series: 'proxy_binding_mismatches_total{job="prometheus-proxy", rpc="sendHeartBeat"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ProxyBindingMismatches
+        exp_alerts:
+          - exp_labels: { severity: warning, rpc: registerPath }
+            exp_annotations: { summary: "Proxy refused agent calls naming another agent or identity (registerPath)" }
+  # A launch another identity holds warns; reconnects' superseded streams don't.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_agent_screens_refusals_total{job="prometheus-proxy", reason="other_identity"}'
+        values: '0x10 1x30'
+      - series: 'proxy_agent_screens_refusals_total{job="prometheus-proxy", reason="superseded"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ProxyAgentScreensRefusals
+        exp_alerts:
+          - exp_labels: { severity: warning, reason: other_identity }
+            exp_annotations: { summary: "Proxy refused a relayed agent dashboard (other_identity)" }
+  # Twelve wrong logins in 15 minutes warn; the blocked one beside them warns on its own.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_dashboard_logins_total{job="prometheus-proxy", outcome="failure"}'
+        values: '0x10 12x30'
+      - series: 'proxy_dashboard_logins_total{job="prometheus-proxy", outcome="blocked"}'
+        values: '0x10 1x30'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ProxyDashboardLoginFailures
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "Proxy dashboard had 12 wrong logins in 15 minutes" }
+      - eval_time: 12m
+        alertname: ProxyDashboardLoginsBlocked
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: "Proxy dashboard is blocking logins from an address that made too many wrong ones" }
+  # A few mistyped logins don't.
+  - interval: 1m
+    input_series:
+      - series: 'proxy_dashboard_logins_total{job="prometheus-proxy", outcome="failure"}'
+        values: '0x10 3x30'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ProxyDashboardLoginFailures
+        exp_alerts: []
+  # An agent's dashboard is told apart by its job, its launches summed.
+  - interval: 1m
+    input_series:
+      - series: 'agent_dashboard_logins_total{job="agent-a", launch_id="l1", outcome="failure"}'
+        values: '0x10 6x30'
+      - series: 'agent_dashboard_logins_total{job="agent-a", launch_id="l2", outcome="failure"}'
+        values: '0x10 6x30'
+      - series: 'agent_dashboard_logins_total{job="agent-b", launch_id="l3", outcome="failure"}'
+        values: '0x10 6x30'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: AgentDashboardLoginFailures
+        exp_alerts:
+          - exp_labels: { severity: warning, job: agent-a }
+            exp_annotations: { summary: "Agent agent-a dashboard had 12 wrong logins in 15 minutes" }

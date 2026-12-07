@@ -108,6 +108,13 @@ All notable changes to this project are documented in this file.
 - The agent logs what the proxy, a target, or a client sent, a rejection's reason, a status's description, a scrape
   failure's message, or a path, with its control characters escaped and its URLs' credentials redacted, cut to 512
   characters, so it can't forge log lines or hide a forwarded token on a terminal
+- New counters show attacks the logs alone did: `proxy_tls_handshake_failures_total`, by reason, for the agent port's
+  failed TLS handshakes, whose plaintext and refused clients the proxy also warns of, once a minute for each address;
+  `proxy_dashboard_refusals_total` and `agent_dashboard_refusals_total`, for dashboard requests refused for their
+  `Origin` or `Host`; and `proxy_agent_screens_refusals_total`, for the relay's refused launches and update streams,
+  and the proxy now also warns of an update stream it granted no relay. Grafana panels chart them, and
+  `grafana/alerts.yml` adds alerts on them, on binding mismatches, on refused agent connects, and on wrong and blocked
+  dashboard logins
 
 ### Behavior Changes
 

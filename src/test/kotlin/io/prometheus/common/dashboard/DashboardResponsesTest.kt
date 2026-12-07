@@ -37,6 +37,8 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import io.mockk.mockk
+import io.mockk.verify
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
@@ -176,8 +178,8 @@ class DashboardResponsesTest : StringSpec() {
   }
 
   // A server at [path], with a login when [login], refusing a Host not in [allowedHosts] when it has any, framed as
-  // [framing] allows, and taking a client's address from the X-Forwarded-For of a peer in [trustedProxies], for
-  // [block]; stopped after it.
+  // [framing] allows, taking a client's address from the X-Forwarded-For of a peer in [trustedProxies], and telling
+  // [onRefusal] of each request it refuses for its Origin or Host, for [block]; stopped after it.
   private suspend fun withServer(
     port: Int,
     login: Boolean = false,
@@ -185,6 +187,7 @@ class DashboardResponsesTest : StringSpec() {
     framing: Framing = Framing.NONE,
     path: String = "dashboard",
     trustedProxies: List<String> = [],
+    onRefusal: (DashboardRefusal) -> Unit = {},
     block: suspend Fixture.() -> Unit,
   ) {
     val settings =
@@ -203,7 +206,7 @@ class DashboardResponsesTest : StringSpec() {
         icons = mapOf(ICON.fileName to ICON.resource),
         trustedProxies = TrustedProxies.parse("trustedProxies", trustedProxies),
       )
-    val server = DashboardServer(settings, PlainSite())
+    val server = DashboardServer(settings, PlainSite(), onRefusal = onRefusal)
     val client = HttpClient(CIO) { followRedirects = false }
     server.start()
     try {
@@ -641,8 +644,9 @@ class DashboardResponsesTest : StringSpec() {
 
     // The line went out whole, at INFO, for every refused request, before any login: a client could write terminal
     // escape sequences into the log, a request line's worth at a time, at its own request rate.
-    "a refused Origin should be logged cut and escaped, and at INFO once a minute for each address" {
-      withServer(TestPorts.DASHBOARD_RESPONSES_ORIGIN_LOG_PORT, login = true) {
+    "a refused Origin should be counted each time, and logged cut and escaped, at INFO once a minute for each address" {
+      val onRefusal = mockk<(DashboardRefusal) -> Unit>(relaxed = true)
+      withServer(TestPorts.DASHBOARD_RESPONSES_ORIGIN_LOG_PORT, login = true, onRefusal = onRefusal) {
         val request =
           "POST /dashboard/login HTTP/1.1\r\nHost: $LOOPBACK_HOST:$port\r\nOrigin: $HOSTILE_VALUE\r\n" +
             "Content-Length: 0\r\nConnection: close\r\n\r\n"
@@ -654,6 +658,8 @@ class DashboardResponsesTest : StringSpec() {
 
         logged.refusals("Refused a dashboard request from origin").shouldBeShownOnce()
       }
+      verify(exactly = 2) { onRefusal(DashboardRefusal.ORIGIN) }
+      verify(exactly = 0) { onRefusal(DashboardRefusal.HOST) }
     }
 
     // A login, and a Log out, were only counted in a metric, so the log said nothing of who used the dashboard, or
@@ -696,8 +702,13 @@ class DashboardResponsesTest : StringSpec() {
       }
     }
 
-    "a refused Host should be logged cut and escaped, and at INFO once a minute for each address" {
-      withServer(TestPorts.DASHBOARD_RESPONSES_HOST_LOG_PORT, allowedHosts = ["dash.internal"]) {
+    "a refused Host should be counted each time, and logged cut and escaped, at INFO once a minute for each address" {
+      val refusals = mutableListOf<DashboardRefusal>()
+      withServer(
+        TestPorts.DASHBOARD_RESPONSES_HOST_LOG_PORT,
+        allowedHosts = ["dash.internal"],
+        onRefusal = refusals::add,
+      ) {
         val request = "GET /dashboard HTTP/1.1\r\nHost: $HOSTILE_VALUE\r\nConnection: close\r\n\r\n"
 
         val logged =
@@ -707,6 +718,7 @@ class DashboardResponsesTest : StringSpec() {
 
         logged.refusals("Refused a dashboard request for host").shouldBeShownOnce()
       }
+      refusals shouldBe [DashboardRefusal.HOST, DashboardRefusal.HOST]
     }
   }
 

@@ -6,6 +6,7 @@ import io.prometheus.Agent
 import io.prometheus.BuildConfig
 import io.prometheus.common.MetricBuilders.REJECTION_CAUSES
 import io.prometheus.common.MetricBuilders.metricLabel
+import io.prometheus.common.MetricBuilders.DASHBOARD_REFUSALS
 import io.prometheus.common.MetricBuilders.LOGIN_OUTCOMES
 import io.prometheus.metrics.core.metrics.Gauge
 import io.prometheus.common.MetricBuilders.SCRAPE_LATENCY_BUCKETS
@@ -60,6 +61,7 @@ internal class AgentMetrics(
   val filterFailOpenCount: Counter = FILTER_FAIL_OPEN_COUNT
   val scrapeQueueWait: Histogram = SCRAPE_QUEUE_WAIT
   val dashboardLoginCount: Counter = DASHBOARD_LOGIN_COUNT
+  val dashboardRefusalCount: Counter = DASHBOARD_REFUSAL_COUNT
   val pathTakeoverCount: Counter = PATH_TAKEOVER_COUNT
   val dashboardRelayFailureCount: Counter = DASHBOARD_RELAY_FAILURE_COUNT
 
@@ -247,6 +249,14 @@ internal class AgentMetrics(
         labelNames(LAUNCH_ID, OUTCOME)
       }
 
+    // By DashboardRefusal: a request from an Origin, or for a Host, the dashboard doesn't allow.
+    private val DASHBOARD_REFUSAL_COUNT =
+      counter {
+        name("agent_dashboard_refusals_total")
+        help("Agent dashboard requests refused for their Origin or Host, by which")
+        labelNames(LAUNCH_ID, REASON)
+      }
+
     // Each time the proxy told the agent another agent took one of its paths, once per takeover: a notice that names
     // the holder again isn't another.
     private val PATH_TAKEOVER_COUNT =
@@ -419,6 +429,7 @@ internal class AgentMetrics(
         PerLaunch(FILTER_FAIL_OPEN_COUNT),
         PerLaunch(SCRAPE_QUEUE_WAIT),
         PerLaunch(DASHBOARD_LOGIN_COUNT, each(LOGIN_OUTCOMES)) { it.dashboardService != null },
+        PerLaunch(DASHBOARD_REFUSAL_COUNT, each(DASHBOARD_REFUSALS)) { it.dashboardService != null },
         PerLaunch(PATH_TAKEOVER_COUNT, LAUNCH_ONLY),
         PerLaunch(DASHBOARD_RELAY_FAILURE_COUNT, LAUNCH_ONLY) { it.showsOnProxy },
         PerLaunch(START_TIME),

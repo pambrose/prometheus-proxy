@@ -515,6 +515,9 @@ class ProxyMetricsTest : StringSpec() {
           "proxy_late_scrape_results",
           "proxy_scrape_queue_wait_seconds",
           "proxy_dashboard_logins",
+          "proxy_dashboard_refusals",
+          "proxy_tls_handshake_failures",
+          "proxy_agent_screens_refusals",
           "proxy_dashboard_sessions",
           "proxy_agent_screens_bytes",
           "proxy_agent_screens_max_bytes",
@@ -898,6 +901,20 @@ class ProxyMetricsTest : StringSpec() {
           "writeResponsesToProxy",
         ]
       labels("proxy_dashboard_logins", "outcome") shouldBe ["success", "failure", "blocked"]
+      labels("proxy_dashboard_refusals", "reason") shouldBe ["origin", "host"]
+      labels("proxy_tls_handshake_failures", "reason") shouldBe ["not_tls", "refused", "timeout", "closed"]
+      labels("proxy_agent_screens_refusals", "reason") shouldBe
+        [
+          "invalid_launch",
+          "other_identity",
+          "connected",
+          "not_registered",
+          "superseded",
+          "invalid_update",
+          "too_large",
+          "not_granted",
+          "no_agent",
+        ]
     }
 
     "the queue wait histogram should keep the scrape latency buckets" {

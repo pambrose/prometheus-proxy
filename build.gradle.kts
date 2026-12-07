@@ -155,6 +155,8 @@ dependencies {
   // Aligns every grpc-java module on libs.versions.toml's grpc. common-utils' grpc-utils brings grpc-netty and
   // grpc-inprocess at the grpc it was built with, and grpc-java's modules must all be the same version.
   implementation(platform(libs.grpc.bom))
+  // The executor pool TlsHandshakes gives its negotiator, from grpc-core, which grpc-netty brings only at runtime.
+  implementation(libs.grpc.core)
   implementation(libs.bundles.ktor)
   implementation(libs.bundles.webjars)
   // Agent and Proxy, both public, extend service-utils' GenericService, so a compiler that sees either needs it, and

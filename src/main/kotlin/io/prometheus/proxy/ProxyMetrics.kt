@@ -11,6 +11,7 @@ import io.prometheus.common.MetricBuilders.gauge
 import io.prometheus.common.MetricBuilders.histogram
 import io.prometheus.common.MetricBuilders.sampledGauge
 import io.prometheus.common.MetricBuilders.setToCurrentTime
+import io.prometheus.common.MetricBuilders.DASHBOARD_REFUSALS
 import io.prometheus.common.MetricBuilders.LOGIN_OUTCOMES
 import io.prometheus.common.MetricBuilders.REJECTION_CAUSES
 import io.prometheus.common.MetricBuilders.metricLabel
@@ -19,6 +20,7 @@ import io.prometheus.grpc.ProxyServiceGrpc
 import io.prometheus.metrics.core.metrics.GaugeWithCallback
 import io.prometheus.metrics.core.metrics.Histogram
 import io.prometheus.proxy.relay.RelayCopy
+import io.prometheus.proxy.relay.AgentRelayRegistry.Refusal
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -50,6 +52,9 @@ internal class ProxyMetrics(
   val scrapeQueueWait: Histogram = SCRAPE_QUEUE_WAIT
   val agentConnectionDuration: Histogram = AGENT_CONNECTION_DURATION
   val dashboardLoginCount = DASHBOARD_LOGIN_COUNT
+  val dashboardRefusalCount = DASHBOARD_REFUSAL_COUNT
+  val tlsHandshakeFailureCount = TLS_HANDSHAKE_FAILURE_COUNT
+  val agentScreensRefusalCount = AGENT_SCREENS_REFUSAL_COUNT
 
   init {
     SHARED.acquire(launchId, proxy)
@@ -341,6 +346,33 @@ internal class ProxyMetrics(
         labelNames("outcome")
       }
 
+    // By DashboardRefusal: a request from an Origin, or for a Host, the dashboard doesn't allow.
+    private val DASHBOARD_REFUSAL_COUNT =
+      counter(startingAtZero = DASHBOARD_REFUSALS) {
+        name("proxy_dashboard_refusals_total")
+        help("Proxy dashboard requests refused for their Origin or Host, by which")
+        labelNames("reason")
+      }
+
+    // Each failed TLS handshake on the agent port, by HandshakeFailure: closed and timeout come from TCP health checks
+    // and port scanners too, which an alert leaves out.
+    private val TLS_HANDSHAKE_FAILURE_COUNT =
+      counter(startingAtZero = HandshakeFailure.entries.map { it.metricLabel }) {
+        name("proxy_tls_handshake_failures_total")
+        help("Proxy agent port TLS handshakes that failed, by reason")
+        labelNames("reason")
+      }
+
+    // Each relayed agent's launch or dashboard update stream the relay refused, by AgentRelayRegistry.Refusal. A
+    // superseded stream and a gone agent's are routine, as reconnects end them; the rest come from an agent that isn't
+    // a stock one or an identity's clash.
+    private val AGENT_SCREENS_REFUSAL_COUNT =
+      counter(startingAtZero = Refusal.entries.map { it.metricLabel }) {
+        name("proxy_agent_screens_refusals_total")
+        help("Proxy relayed agent dashboard launches and update streams refused, by reason")
+        labelNames("reason")
+      }
+
     private val START_TIME =
       gauge {
         name(START_TIME_NAME)
@@ -517,6 +549,9 @@ internal class ProxyMetrics(
             SCRAPE_QUEUE_WAIT,
             AGENT_CONNECTION_DURATION,
             DASHBOARD_LOGIN_COUNT,
+            DASHBOARD_REFUSAL_COUNT,
+            TLS_HANDSHAKE_FAILURE_COUNT,
+            AGENT_SCREENS_REFUSAL_COUNT,
             START_TIME,
             BUILD_INFO,
             AGENT_MAP_SIZE,

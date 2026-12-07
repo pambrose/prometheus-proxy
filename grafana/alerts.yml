@@ -81,6 +81,66 @@ groups:
         annotations:
           summary: "Proxy keeps refusing path registrations ({{ $labels.cause }})"
 
+      # A connect past an identity's maxAgentsPerIdentity, or from an agent that disagrees with the proxy on
+      # transportFilterDisabled, which refuses each of its connects. A refused agent reconnects every few seconds.
+      - alert: ProxyAgentConnectRefusals
+        expr: sum by (reason) (rate(proxy_agent_connect_refusals_total[5m])) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Proxy keeps refusing agent connects ({{ $labels.reason }})"
+
+      # The stock agent never names another agent or identity than its connection's, so one refused call is a client
+      # that isn't one, and warns at once, for the 15 minutes it stays in the window.
+      - alert: ProxyBindingMismatches
+        expr: sum by (rpc) (increase(proxy_binding_mismatches_total[15m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Proxy refused agent calls naming another agent or identity ({{ $labels.rpc }})"
+
+      # A client that spoke plaintext to a TLS agent port, as an agent with TLS off does, or a certificate one side
+      # refused, as an agent offering none to a mutual-TLS proxy does. TCP health checks and port scans fail handshakes
+      # as closed or timeout, so those are left out.
+      - alert: ProxyTlsHandshakeFailures
+        expr: sum by (reason) (rate(proxy_tls_handshake_failures_total{reason=~"not_tls|refused"}[5m])) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Proxy keeps failing agent TLS handshakes ({{ $labels.reason }})"
+
+      # A relayed agent's launch or update stream refused for a reason no stock agent gives: not_registered and
+      # superseded come with an agent's reconnect, so they are left out.
+      - alert: ProxyAgentScreensRefusals
+        expr: |
+          sum by (reason) (increase(proxy_agent_screens_refusals_total{reason!~"not_registered|superseded"}[15m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Proxy refused a relayed agent dashboard ({{ $labels.reason }})"
+
+      # More wrong logins than mistyping makes, from any number of addresses: someone guessing the password.
+      - alert: ProxyDashboardLoginFailures
+        expr: sum(increase(proxy_dashboard_logins_total{outcome="failure"}[15m])) > 10
+        labels: { severity: warning }
+        annotations:
+          summary: "Proxy dashboard had {{ $value | humanize }} wrong logins in 15 minutes"
+
+      # Logins refused unchecked, past the dashboard's limits on wrong ones: 10 a minute from an address, or 100 from all,
+      # when only addresses that logged in rightly of late may try.
+      - alert: ProxyDashboardLoginsBlocked
+        expr: sum(increase(proxy_dashboard_logins_total{outcome="blocked"}[15m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Proxy dashboard is blocking logins from an address that made too many wrong ones"
+
+      # Requests from another site's page (origin), or through a reverse proxy, or for a name, the dashboard's
+      # allowedOrigins or allowedHosts don't list. Each refusal's INFO line names the address and the header.
+      - alert: ProxyDashboardRefusals
+        expr: sum by (reason) (rate(proxy_dashboard_refusals_total[5m])) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Proxy dashboard keeps refusing requests for their {{ $labels.reason }} header"
+
       # Past each limit on what agents hold, the proxy refuses registrations, so these warn while there's room left. A
       # limit of 0 is none, so it never warns. maxAgentsPerIdentity applies only with transportFilterDisabled, so its
       # proxy_limit series is 0 unless the transport filter is disabled.
@@ -219,3 +279,24 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Agent {{ $labels.job }} has unusable path discovery entries: {{ $value }}"
+
+      # The agent's own dashboard, with agent.dashboard on: as ProxyDashboardLoginFailures, ProxyDashboardLoginsBlocked,
+      # and ProxyDashboardRefusals.
+      - alert: AgentDashboardLoginFailures
+        expr: sum by (job) (increase(agent_dashboard_logins_total{outcome="failure"}[15m])) > 10
+        labels: { severity: warning }
+        annotations:
+          summary: "Agent {{ $labels.job }} dashboard had {{ $value | humanize }} wrong logins in 15 minutes"
+
+      - alert: AgentDashboardLoginsBlocked
+        expr: sum by (job) (increase(agent_dashboard_logins_total{outcome="blocked"}[15m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Agent {{ $labels.job }} dashboard is blocking logins from an address that made too many wrong ones"
+
+      - alert: AgentDashboardRefusals
+        expr: sum by (job, reason) (rate(agent_dashboard_refusals_total[5m])) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Agent {{ $labels.job }} dashboard keeps refusing requests for their {{ $labels.reason }} header"

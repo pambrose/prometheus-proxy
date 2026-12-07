@@ -338,6 +338,7 @@ class AgentMetricsTest : StringSpec() {
           "agent_filter_fail_open",
           "agent_scrape_queue_wait_seconds",
           "agent_dashboard_logins",
+          "agent_dashboard_refusals",
           "agent_build_info",
           "agent_connected",
           "agent_proxy_endpoint_index",
@@ -393,6 +394,7 @@ class AgentMetricsTest : StringSpec() {
       // Discovery's and the dashboard's only for an agent that has them.
       values("agent_discovery_reconciles", "outcome") shouldBe emptyMap()
       values("agent_dashboard_logins", "outcome") shouldBe emptyMap()
+      values("agent_dashboard_refusals", "reason") shouldBe emptyMap()
 
       metrics.close()
       values("agent_heartbeats", "outcome") shouldBe emptyMap()
@@ -406,6 +408,7 @@ class AgentMetricsTest : StringSpec() {
 
       registeredCounts("agent_discovery_reconciles", "outcome").keys shouldBe ["success", "failure"]
       registeredCounts("agent_dashboard_logins", "outcome").keys shouldBe ["success", "failure", "blocked"]
+      registeredCounts("agent_dashboard_refusals", "reason").keys shouldBe ["origin", "host"]
     }
 
     // AGENTS.md's rule for an agent metric: launch_id is its first label, and one that keeps series (any but a gauge

@@ -393,7 +393,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   counts under `launch_id` alone, and an agent's series goes when its metrics close while another agent's stays; the
   connection, path, discovery, and dashboard series registered; `agent_build_info`'s launch ID, name, and version; an
   agent's counters with a known set of labels at zero from the start, discovery's and the dashboard's only when it has
-  them; the sampled gauges reporting the connection, the endpoint, the paths by source, and the dashboard's pages;
+  them, `agent_dashboard_refusals_total`'s `origin` and `host` among the dashboard's; the sampled gauges reporting the
+  connection, the endpoint, the paths by source, and the dashboard's pages;
   `agent_tls_cert_expiry_timestamp_seconds` with no series without TLS, `trust` for a one-way agent and `cert` too for
   a mutual one, from real agents never started, and a closing agent's series gone while another's stay; and
   AGENTS.md's `PER_LAUNCH` rule for every agent metric, read from the private `COLLECTORS`: each takes `launch_id` as
@@ -598,9 +599,12 @@ Three support helpers also live here (not test classes themselves):
   connect only once accepted, and a refused one as a refusal by reason (a `transportFilterDisabled` mismatch, the
   `maxAgentsPerIdentity` limit); a heartbeat only once accepted; every path rejection by its cause, not only a path's
   first; a call naming another connection's agentId, a result for a scrape sent to another agent, or a dashboard update
-  stream naming a second agent, as a binding mismatch for its RPC; a result, or a chunked transfer's header, for a scrape no longer tracked as late; a transfer
-  whose scrape ends before its chunk or its summary as abandoned, once; and the queue wait of Prometheus's scrapes, not
-  a dashboard's
+  stream naming a second agent, as a binding mismatch for its RPC; a relayed launch the registry refuses, an update
+  past the relay's limit (`too_large`), an update stream the proxy granted no relay, with agent screens off or to an
+  agent it never registered (`not_granted`), one whose first update names no agent (`no_agent`), and an update the
+  registry refuses, each a relay refusal by its reason; a
+  result, or a chunked transfer's header, for a scrape no longer tracked as late; a transfer whose scrape ends before
+  its chunk or its summary as abandoned, once; and the queue wait of Prometheus's scrapes, not a dashboard's
 - **ProxyGrpcServiceTest** — gRPC server configuration: each handshake, keepalive, and connection-age option reaches
   the server builder (a MockK builder) and an unset one leaves gRPC's default, and the transport filter; the message
   limit on every server, and with the transport filter on, a Netty server's limits on open calls and stream resets; a
@@ -742,6 +746,12 @@ Three support helpers also live here (not test classes themselves):
 - **ProxyServerInterceptorTest** — gRPC server interceptor: agent-id metadata extraction from incoming calls
 - **ProxyServerTransportFilterTest** — gRPC transport filter: agent context creation on connection, cleanup on
   disconnect, and a transport that ends after its eviction logging at INFO only for an announced agent
+- **TlsHandshakesTest** — the agent port's TLS handshake watch (`TlsHandshakes`), over the negotiator gRPC's Netty
+  server runs, its records shuttled between a server and a client `EmbeddedChannel`: a failure's reason from its cause
+  chain; a plaintext client counted as `not_tls` and logged at WARN with its address and no bytes of what it sent; a
+  connection closed mid-handshake counted as `closed`, at DEBUG; a mutual-TLS client with no certificate counted as
+  `refused` (a MockK handler); a handshake that succeeds counting nothing, the watch gone from the pipeline; and the
+  WARN once a minute for each address and reason
 - **ProxyUtilsTest** — Helper functions: invalidAgentContextResponse, respondWith; the unknown-path WARNs throttled by
   their line and in all, the repeats at DEBUG, and every one in the activity feed
 - **ProxyMetricsTest** — Prometheus metrics registration and gauge/counter updates; the agent, rejection, queue-wait,
@@ -762,7 +772,7 @@ Three support helpers also live here (not test classes themselves):
   series' bytes to it (a MockK spy's); `proxy_consolidated_path_agents` going from 2 to 1 to none as the agents leave, with no exclusive path; the connection
   duration histogram's buckets; `proxy_agent_screens_partial` by `reason` from registries holding a copy in part for
   each, and 0 for each with agent screens off; and the labeled counters' known labels exposed at zero before anything is
-  counted
+  counted, those of the dashboard's refusals, the TLS handshake failures, and the relay's refusals included
 - **ActivityLogTest** — the dashboard's activity feed: lines newest first with each event's agent and time, the oldest
   dropped once full, a burst from one agent folded into one line that counts it and names its first paths, bursts from
   agents registering at once each one line, a burst ending at its window or at another agent, kind, or group, a source's
@@ -1184,8 +1194,9 @@ Three support helpers also live here (not test classes themselves):
   gzipped, gunzipping to them exactly, to one that does, each with `Vary: Accept-Encoding`, and htmx's bytes, compressed
   by no one, to a client that takes deflate alone, refuses gzip, or asks for `identity`; and
   an `Origin`, then a `Host`, of `ESC[2J` and 5,000 characters more, sent twice from one address over a raw socket,
-  since the HTTP client refuses a control character, refused with 403 and logged at INFO and then DEBUG, the escape
-  written out and the line under 400 characters; framed by its own origin only (`Framing.SAME_ORIGIN`, framing off with
+  since the HTTP client refuses a control character, refused with 403, each told to the server's `onRefusal` by its
+  header (a MockK handler for the Origin's), and logged at INFO and then DEBUG, the escape written out and the line
+  under 400 characters; framed by its own origin only (`Framing.SAME_ORIGIN`, framing off with
   screens listed), every response saying so once (`frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`), a page
   outside the base path included; the session cookie set at the base path and at the page outside it on sign-in, and
   expired at both on sign-out, and only at the root at a root mount; a page outside the base path
@@ -1739,7 +1750,7 @@ mechanism that the standard suite cannot reach:
   cookie named for the agent; and no dashboard without `--dashboard`; and its Activity view showing the agent connecting
   and a refused path, filtered, and pushing the disconnect, with the failure that ended it, and failing connects to an
   open page when the proxy stops; and, with the agent's metrics on, its connect, its refused path, its disconnect, and
-  its dashboard sign-in counted
+  its dashboard sign-in counted, and a request from another site's page in `agent_dashboard_refusals_total`
 - **AgentDiscoveryTest** — dynamic target discovery: the agent reconciles a watched file's paths, adding,
   replacing and removing them with no restart
 - **AgentMetricFilterTest** — per-path metric filtering: a denied metric family never reaches the proxy
@@ -1841,8 +1852,9 @@ mechanism that the standard suite cannot reach:
   from a peer that isn't trusted, the header ignored, so it can't walk around the limit; an open page's WebSocket closed
   once its session ends (`VIOLATED_POLICY`), without waiting for a reconnect; a browser's saved Basic login (a request
   with `Sec-Fetch-Mode`) ignored, the page, `/session`, and the WebSocket included, and not logged as wrong; a root
-  mount's login at `/login`; with no password, no login page and no Log out; and each login counted in
-  `proxy_dashboard_logins_total` by outcome, a script's right Basic Auth not counted as a sign-in
+  mount's login at `/login`; with no password, no login page and no Log out; each login counted in
+  `proxy_dashboard_logins_total` by outcome, a script's right Basic Auth not counted as a sign-in; and each request
+  refused for its Origin in `proxy_dashboard_refusals_total`
 - **ProxyRelayPagesTest** — a relayed agent's dashboard on a real proxy, with a real agent connected in-process
   (`proxy.dashboard.agentScreens` on): its Paths page at its launch, waiting for the agent's state while no page of it
   is open, its scripts served from the proxy's dashboard at the URLs it names (`shouldServePageScripts`), its other
@@ -1868,7 +1880,8 @@ mechanism that the standard suite cannot reach:
   without a login, and polling it keeping no session from being the least recently used; and a restarted agent listed
   under its new launch, its old one listed as gone, its launch kept, not connected
 - **TlsMutualAuthRejectionTest** — the negative mutual-TLS path over a real Netty handshake, which the
-  in-process TLS specs cannot perform (item 28 in `docs/archive/CODE_REVIEW_JUNE_2026.md`)
+  in-process TLS specs cannot perform (item 28 in `docs/archive/CODE_REVIEW_JUNE_2026.md`), the proxy logging the
+  refused handshake at WARN
 - **TlsPemTest** — TLS over Netty with every certificate and key given as PEM, none as a file: the proxy's as base64
   `-D` settings, and an embedded agent's as PEM text, set with the builder; a scrape crosses the channel one-way and
   with mutual TLS

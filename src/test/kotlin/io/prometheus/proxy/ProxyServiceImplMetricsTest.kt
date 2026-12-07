@@ -19,7 +19,9 @@ import io.prometheus.grpc.agentInfo
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.heartBeatRequest
 import io.prometheus.grpc.registerPathRequest
+import io.prometheus.grpc.registerAgentRequest
 import io.prometheus.proxy.relay.AgentRelayRegistry
+import io.prometheus.proxy.relay.RelayUpdateLimit
 import io.prometheus.proxy.relay.relayLimits
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flow
@@ -55,6 +57,13 @@ class ProxyServiceImplMetricsTest : StringSpec() {
 
     // An agent the proxy has, connected.
     fun connectedAgent() = AgentContext("agent-host").also { contextManager.addAgentContext(it) }
+
+    // This fixture, its proxy's agent screens on, with a relay registry of its own.
+    fun withRelay(): Fixture =
+      apply {
+        every { proxy.options.dashboardAgentScreens } returns true
+        every { proxy.relayRegistry } returns AgentRelayRegistry(relayLimits(0), 0)
+      }
 
     // A scrape of a newly connected agent, which the proxy tracks.
     fun trackScrape(dashboardScrape: Boolean = false): ScrapeRequestWrapper =
@@ -182,12 +191,9 @@ class ProxyServiceImplMetricsTest : StringSpec() {
 
     // Refused at once, it was logged nowhere and counted nowhere (December 4 audit, #23).
     "a dashboard update stream naming a second agent should count a binding mismatch" {
-      val fixture = Fixture(transportFilterDisabled = true)
-      val registry = AgentRelayRegistry(relayLimits(0), 0)
-      every { fixture.proxy.relayRegistry } returns registry
-      every { fixture.proxy.options.dashboardAgentScreens } returns true
+      val fixture = Fixture(transportFilterDisabled = true).withRelay()
       val agent = fixture.connectedAgent()
-      registry.register(agent.agentId, "launch-1", "relay-agent", "")
+      fixture.proxy.relayRegistry.register(agent.agentId, "launch-1", "relay-agent", "")
       val updates =
         flowOf(
           dashboardUpdate {
@@ -204,6 +210,101 @@ class ProxyServiceImplMetricsTest : StringSpec() {
 
       refused.status.code shouldBe Status.Code.PERMISSION_DENIED
       fixture.counts.bindingMismatches.labelValues("writeDashboardUpdatesToProxy").get() shouldBe 1.0
+    }
+
+    // ==================== relay refusals ====================
+
+    // The relay's refusals were logged, but counted nowhere (December 4 audit, #23).
+    "a relayed launch the registry refuses should count a relay refusal by its reason" {
+      val fixture = Fixture().withRelay()
+      val agent = fixture.connectedAgent()
+
+      val response =
+        fixture.service.registerAgent(
+          registerAgentRequest {
+            agentId = agent.agentId
+            agentName = "relay-agent"
+            launchId = "not a launch id!"
+            dashboardRelay = true
+          },
+        )
+
+      response.dashboardRelay shouldBe false
+      fixture.counts.agentScreensRefusals.labelValues("invalid_launch").get() shouldBe 1.0
+    }
+
+    "a dashboard update past the relay's limit should count a relay refusal as too_large" {
+      val fixture = Fixture().withRelay()
+
+      val refused =
+        shouldThrow<StatusException> {
+          fixture.service.writeDashboardUpdatesToProxy(flowOf(RelayUpdateLimit.OVERSIZED))
+        }
+
+      refused.status.code shouldBe Status.Code.RESOURCE_EXHAUSTED
+      fixture.counts.agentScreensRefusals.labelValues("too_large").get() shouldBe 1.0
+    }
+
+    // Refused before any update was read, these were counted nowhere, or logged.
+    "a dashboard update stream the proxy granted no relay should count a relay refusal as not_granted" {
+      val screensOff = Fixture()
+      val notRegistered = Fixture(transportFilterDisabled = true).withRelay()
+      val agent = notRegistered.connectedAgent()
+
+      val refusals =
+        [
+          shouldThrow<StatusException> { screensOff.service.writeDashboardUpdatesToProxy(flowOf()) },
+          shouldThrow<StatusException> {
+            notRegistered.service.writeDashboardUpdatesToProxy(
+              flowOf(
+                dashboardUpdate {
+                  agentId = agent.agentId
+                  keepalive = true
+                },
+              ),
+            )
+          },
+        ]
+
+      refusals.map { it.status.code } shouldBe [Status.Code.FAILED_PRECONDITION, Status.Code.FAILED_PRECONDITION]
+      [screensOff, notRegistered].forEach {
+        it.counts.agentScreensRefusals.labelValues("not_granted").get() shouldBe 1.0
+      }
+    }
+
+    "a dashboard update stream whose first update names no agent should count a relay refusal as no_agent" {
+      val fixture = Fixture(transportFilterDisabled = true).withRelay()
+
+      val refused =
+        shouldThrow<StatusException> {
+          fixture.service.writeDashboardUpdatesToProxy(flowOf(dashboardUpdate { keepalive = true }))
+        }
+
+      refused.status.code shouldBe Status.Code.INVALID_ARGUMENT
+      fixture.counts.agentScreensRefusals.labelValues("no_agent").get() shouldBe 1.0
+    }
+
+    "a dashboard update the registry refuses should count a relay refusal by its reason" {
+      val fixture = Fixture(transportFilterDisabled = true).withRelay()
+      val agent = fixture.connectedAgent()
+      fixture.proxy.relayRegistry.register(agent.agentId, "launch-1", "relay-agent", "")
+      val updates =
+        flow {
+          emit(
+            dashboardUpdate {
+              agentId = agent.agentId
+              keepalive = true
+            },
+          )
+          // The agent goes, as its connection closing takes it, while its stream still sends.
+          fixture.proxy.relayRegistry.removed(agent.agentId)
+          emit(dashboardUpdate { agentId = agent.agentId })
+        }
+
+      val refused = shouldThrow<StatusException> { fixture.service.writeDashboardUpdatesToProxy(updates) }
+
+      refused.status.code shouldBe Status.Code.INVALID_ARGUMENT
+      fixture.counts.agentScreensRefusals.labelValues("not_registered").get() shouldBe 1.0
     }
 
     // ==================== late results and abandoned transfers ====================

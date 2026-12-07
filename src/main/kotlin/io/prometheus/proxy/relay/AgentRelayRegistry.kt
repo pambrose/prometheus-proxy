@@ -2,6 +2,7 @@ package io.prometheus.proxy.relay
 
 import io.ktor.http.HttpStatusCode
 import io.prometheus.agent.dashboard.AgentSnapshot
+import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.common.ConfigVals
 import io.prometheus.common.dashboard.ScrapeNowResult
 import io.prometheus.grpc.DashboardRequest
@@ -83,8 +84,10 @@ internal class AgentRelayRegistry(
   )
 
   /**
-   * Why the registry refused an agent's launch ([register]) or an update ([apply]), in words for its log line, and
-   * whether it's [routine], an update stream's end that a reconnect brings about, which isn't worth a WARN.
+   * Why the relay refused an agent's launch ([register]) or ended an update stream, the registry refusing an update
+   * ([apply]) or `RelayStreams` its stream ([TOO_LARGE], [NOT_GRANTED], [NO_AGENT]), in words for its log line, and
+   * whether it's [routine], an update stream's end that a reconnect brings about, which isn't worth a WARN. Its
+   * `reason` in `proxy_agent_screens_refusals_total`.
    */
   enum class Refusal(
     val reason: String,
@@ -107,6 +110,15 @@ internal class AgentRelayRegistry(
 
     /** The update was one the agent's copy can't apply. */
     INVALID_UPDATE("the update was invalid"),
+
+    /** An update was past the relay's limit, [RelayCodec.MAX_MESSAGE_BYTES], which a stock agent's never is. */
+    TOO_LARGE("an update was larger than ${RelayCodec.MAX_MESSAGE_BYTES} bytes"),
+
+    /** The proxy granted the stream's agent no relay, or has agent screens off. */
+    NOT_GRANTED("the proxy granted it no dashboard relay"),
+
+    /** Without the transport filter, the stream's first update named no agent. */
+    NO_AGENT("its first update named no agent"),
   }
 
   /**

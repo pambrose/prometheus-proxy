@@ -187,6 +187,7 @@ internal class ProxyDashboardService(
         trustedProxies = proxy.options.dashboardTrustedProxies,
       ),
       site,
+      onRefusal = { refusal -> proxy.metrics { dashboardRefusalCount.labelValues(refusal.metricLabel).inc() } },
     ) { outcome -> proxy.metrics { dashboardLoginCount.labelValues(outcome.metricLabel).inc() } }
 
   // The proxy's pages: the four layouts, an agent's detail, scrape-now, and the screens page.
