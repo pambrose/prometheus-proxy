@@ -9,6 +9,7 @@ import com.typesafe.config.ConfigFactory
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.agent.AgentOptions
@@ -41,7 +42,6 @@ class CommonSettingsTest : StringSpec() {
   // The Dashboard group's values, the defaults but for those a spec gives.
   private fun dashboardValues(
     scrapeNowEnabled: Boolean = true,
-    allowedHosts: List<String> = [],
     framing: Framing = Framing.ANY,
   ) = DashboardValues(
     refreshIntervalSecs = 2,
@@ -50,7 +50,6 @@ class CommonSettingsTest : StringSpec() {
     scrapeNowEnabled = scrapeNowEnabled,
     maxSessions = 50,
     allowedOrigins = [],
-    allowedHosts = allowedHosts,
     framing = framing,
   )
 
@@ -136,7 +135,12 @@ class CommonSettingsTest : StringSpec() {
     "the Dashboard group should show where it listens and its login, never the password" {
       val options =
         proxyOptionsFromConfig(
-          """proxy.dashboard { enabled = true, username = "operator", password = "dash-pw-4", host = "127.0.0.1" }""",
+          """
+          proxy.dashboard {
+            enabled = true, username = "operator", password = "dash-pw-4", host = "127.0.0.1"
+            allowedHosts = ["proxy.example", "proxy"]
+          }
+          """.trimIndent(),
         )
 
       CommonSettings
@@ -145,7 +149,6 @@ class CommonSettingsTest : StringSpec() {
           values =
             dashboardValues(
               scrapeNowEnabled = false,
-              allowedHosts = ["proxy.example", "proxy"],
               framing = Framing.NONE,
             ),
           extra = [Setting("Departed paths kept", "3600s")],
@@ -160,6 +163,18 @@ class CommonSettingsTest : StringSpec() {
           value("Departed paths kept") shouldBe "3600s"
           rows.none { "dash-pw-4" in it.value || "dash-pw-4" in it.name } shouldBe true
         }
+    }
+
+    // December 4 audit, #33: with no login and none listed, the dashboard answers to this machine's names alone, and
+    // with a login, to any.
+    "the Dashboard group should show the host names the dashboard answers to, by default or any with a login" {
+      fun hostsRow(dashboard: String) =
+        CommonSettings
+          .dashboard(options = proxyOptionsFromConfig("proxy.dashboard { $dashboard }"), values = dashboardValues())
+          .value("Allowed hosts")
+
+      hostsRow("enabled = true") shouldStartWith "localhost"
+      hostsRow("""enabled = true, password = "dash-pw-5"""") shouldBe "any"
     }
 
     // Allowed by default, so the page that shows the settings says so, beside the guards it loosens. Off, a proxy that

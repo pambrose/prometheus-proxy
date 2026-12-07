@@ -14,6 +14,8 @@ All notable changes to this project are documented in this file.
 - `admin.host` and `metrics.host` (`--admin_host`, `ADMIN_HOST`, `--metrics_host`, `METRICS_HOST`), for the proxy and
   the agent, set the address the admin and metrics ports listen on: every interface by default, as before, or
   `127.0.0.1` to keep them on the host. The dashboards' Settings show each port's address
+- `agent.tls.enabled` (`--tls`, `TLS_ENABLED`) connects the agent over TLS with no certificate set, trusting the
+  proxy's certificate by the JVM's trust store, as for a proxy behind a load balancer with a public CA's certificate
 
 ### Security
 
@@ -89,12 +91,20 @@ All notable changes to this project are documented in this file.
 - The repository ignores every `.env`, such as the one `examples/cloud-proxy` asks for, with its TLS key and tokens
 - The nginx example's image is pinned by digest, its `run.sh` publishes its plaintext port on `127.0.0.1` unless
   `PUBLISH_ADDRESS` names another address, and its `nginx.conf` passes to `proxy-host` rather than a LAN host
+- A discovery file can no longer include another file, a URL, or a classpath resource, or read an environment
+  variable through a `${...}` substitution, so whoever writes it can't pull in the agent's config or its token; its
+  substitutions resolve against its own values
+- The proxy and agent warn at startup when they read their config over plain `http://`, where anyone on the network
+  path can change any setting
 
 ### Behavior Changes
 
 - A proxy or agent whose admin or metrics port listens on every interface, the default, logs a WARN for it at
   startup, and so does a proxy whose agent port takes plaintext from other hosts, and an agent connecting to a
   non-loopback proxy in plaintext (common-utils 6.0.0)
+- A dashboard with no login and no `allowedHosts` answers only to `localhost`, the machine's host name, the name it
+  listens on, and IP addresses, so a page whose DNS name rebinds to its address gets a 403; list the names viewers use
+  in `allowedHosts`. One with a login still answers to any name, and the startup log names the hosts either way
 
 ### Documentation
 

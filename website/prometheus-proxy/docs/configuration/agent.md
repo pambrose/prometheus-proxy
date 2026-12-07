@@ -137,7 +137,9 @@ Because the file is a plain list, it can be **generated** rather than hand-maint
 [the Kubernetes walkthrough](../kubernetes.md#updating-targets-without-restarting-the-agent)), an
 Ansible template, or a cron job querying a service registry. Automation then needs permission only to
 write a file, never to restart the agent, and the churning target list stays separate from the stable
-config holding ports, TLS, and the proxy address.
+config holding ports, TLS, and the proxy address. The file gives its writer nothing more of the agent: an `include`
+fails the read, and a `${...}` substitution resolves only against the file's own values, never an environment
+variable, so the file can't pull in the agent's config or its token.
 
 A fully annotated version of this file ships as
 [`examples/discovery-targets.conf`](https://github.com/pambrose/prometheus-proxy/blob/master/examples/discovery-targets.conf),
@@ -148,6 +150,7 @@ defaults, the single-segment `path` rule, HOCON substitutions, and how an empty 
 |:-------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Path in both `pathConfigs` and the file          | Static wins; the discovered entry is skipped (logged)                                                                                                                                                                                                                                                     |
 | File missing / unreadable / malformed            | Keeps the last-known-good set (a read failure drops nothing), and registers it again after a reconnect                                                                                                                                                                                                    |
+| An `include`, or an environment `${VAR}`         | Fails the read, as a malformed file does, naming the include's kind but never what it names                                                                                                                                                                                                               |
 | Valid but empty file                             | Removes all discovered paths                                                                                                                                                                                                                                                                              |
 | Entry with a blank `path` (or just `/`) or `url` | Skipped when the file is read, reported once until the set of skipped entries changes; the file's other entries still apply                                                                                                                                                                               |
 | Entry whose `path` has more than one segment     | Skipped the same way, whether `app/metrics` or `//app_metrics`, whose first segment is empty                                                                                                                                                                                                              |
@@ -588,23 +591,23 @@ agent {
 }
 ```
 
-| Setting / CLI Option / Env Var                                                                                   | Default     | Description                                                                       |
-|:-----------------------------------------------------------------------------------------------------------------|:------------|:----------------------------------------------------------------------------------|
-| [`agent.dashboard.enabled`](../cli-reference.md#agent.dashboard.enabled)<br>`--dashboard`<br>`DASHBOARD_ENABLED` | false       | Serve the agent's direct dashboard                                                |
-| [`agent.dashboard.port`](../cli-reference.md#agent.dashboard.port)<br>`--dashboard_port`<br>`DASHBOARD_PORT`     | 8095        | Its port                                                                          |
-| [`agent.dashboard.path`](../cli-reference.md#agent.dashboard.path)<br>`--dashboard_path`<br>`DASHBOARD_PATH`     | "dashboard" | Its base path                                                                     |
-| [`agent.dashboard.host`](../cli-reference.md#agent.dashboard.host)<br>`--dashboard_host`<br>`DASHBOARD_HOST`     | "0.0.0.0"   | The address it listens on; `"127.0.0.1"` keeps it on the agent's host             |
-| [`agent.dashboard.username`](../cli-reference.md#agent.dashboard.username)<br>`DASHBOARD_USERNAME`               | "admin"     | The login's username, once a password is set                                      |
-| [`agent.dashboard.password`](../cli-reference.md#agent.dashboard.password)<br>`DASHBOARD_PASSWORD`               |             | Requires a login, from the login page or as Basic Auth; empty leaves it open      |
-| `agent.dashboard.refreshIntervalSecs`                                                                            | 2           | Seconds between pushes of values that drift rather than change, such as uptime    |
-| `agent.dashboard.pathHistorySize`                                                                                | 20          | Scrapes kept per path, for its history strip and Recent scrapes                   |
-| `agent.dashboard.scrapeNowEnabled`                                                                               | true        | A Scrape now button on each path, which scrapes its target from the agent at once |
-| `agent.dashboard.activityLogSize`                                                                                | 500         | Lines kept in the Activity view                                                   |
-| `agent.dashboard.maxSessions`                                                                                    | 50          | Open WebSocket sessions; more are closed                                          |
-| `agent.dashboard.allowedOrigins`                                                                                 | []          | Browser origins allowed besides the dashboard's host                              |
-| `agent.dashboard.allowedHosts`                                                                                   | []          | Host names the dashboard answers to; empty turns the check off                    |
-| `agent.dashboard.trustedProxies`                                                                                 | []          | Reverse proxies whose `X-Forwarded-For` gives the client's address                |
-| `agent.dashboard.framingEnabled`                                                                                 | true        | Lets any web page show the dashboard in a frame; false refuses framing            |
+| Setting / CLI Option / Env Var                                                                                   | Default     | Description                                                                                                                  |
+|:-----------------------------------------------------------------------------------------------------------------|:------------|:-----------------------------------------------------------------------------------------------------------------------------|
+| [`agent.dashboard.enabled`](../cli-reference.md#agent.dashboard.enabled)<br>`--dashboard`<br>`DASHBOARD_ENABLED` | false       | Serve the agent's direct dashboard                                                                                           |
+| [`agent.dashboard.port`](../cli-reference.md#agent.dashboard.port)<br>`--dashboard_port`<br>`DASHBOARD_PORT`     | 8095        | Its port                                                                                                                     |
+| [`agent.dashboard.path`](../cli-reference.md#agent.dashboard.path)<br>`--dashboard_path`<br>`DASHBOARD_PATH`     | "dashboard" | Its base path                                                                                                                |
+| [`agent.dashboard.host`](../cli-reference.md#agent.dashboard.host)<br>`--dashboard_host`<br>`DASHBOARD_HOST`     | "0.0.0.0"   | The address it listens on; `"127.0.0.1"` keeps it on the agent's host                                                        |
+| [`agent.dashboard.username`](../cli-reference.md#agent.dashboard.username)<br>`DASHBOARD_USERNAME`               | "admin"     | The login's username, once a password is set                                                                                 |
+| [`agent.dashboard.password`](../cli-reference.md#agent.dashboard.password)<br>`DASHBOARD_PASSWORD`               |             | Requires a login, from the login page or as Basic Auth; empty leaves it open                                                 |
+| `agent.dashboard.refreshIntervalSecs`                                                                            | 2           | Seconds between pushes of values that drift rather than change, such as uptime                                               |
+| `agent.dashboard.pathHistorySize`                                                                                | 20          | Scrapes kept per path, for its history strip and Recent scrapes                                                              |
+| `agent.dashboard.scrapeNowEnabled`                                                                               | true        | A Scrape now button on each path, which scrapes its target from the agent at once                                            |
+| `agent.dashboard.activityLogSize`                                                                                | 500         | Lines kept in the Activity view                                                                                              |
+| `agent.dashboard.maxSessions`                                                                                    | 50          | Open WebSocket sessions; more are closed                                                                                     |
+| `agent.dashboard.allowedOrigins`                                                                                 | []          | Browser origins allowed besides the dashboard's host                                                                         |
+| `agent.dashboard.allowedHosts`                                                                                   | []          | Host names the dashboard answers to; empty, this machine's own without a login, any with one                                 |
+| `agent.dashboard.trustedProxies`                                                                                 | []          | Reverse proxies whose `X-Forwarded-For` gives the client's address                                                           |
+| `agent.dashboard.framingEnabled`                                                                                 | true        | Lets any web page show the dashboard in a frame; false refuses framing                                                       |
 | `agent.dashboard.showOnProxy`                                                                                    | true        | Lets a proxy with `proxy.dashboard.agentScreens` on show this agent's relayed dashboard, whether or not its direct one is on |
 
 ## Metrics

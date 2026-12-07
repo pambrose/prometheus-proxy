@@ -67,6 +67,9 @@ java -jar prometheus-proxy.jar --config /etc/prometheus-proxy/proxy.conf
 --8<-- "ConfigExamples.txt:config-from-url"
 ```
 
+Serve it over `https`. Anyone on a plain `http://` fetch's network path can change any setting, such as the proxy an
+agent connects to and so where its token goes, so the agent or proxy warns at startup when it reads one.
+
 ### Dynamic Properties
 
 Set any scalar configuration value with a `-D` flag. It overrides the config file, but a CLI option or environment

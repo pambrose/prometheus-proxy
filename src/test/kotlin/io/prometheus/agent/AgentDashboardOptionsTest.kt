@@ -154,9 +154,15 @@ class AgentDashboardOptionsTest : StringSpec() {
         .apply {
           this shouldContain "agent.dashboard.password (DASHBOARD_PASSWORD)"
           this shouldContain "agent.dashboard.host"
-          this shouldContain "agent.dashboard.allowedHosts"
           this shouldNotContain "proxy.dashboard"
         }
+    }
+
+    // December 4 audit, #33: the default host names, which the startup line says how to change.
+    "without a login or listed hosts, an agent dashboard's startup line should name the agent's setting" {
+      captureLogs<AgentOptions>(Level.INFO) { options(["--dashboard"]) }
+        .single { it.formattedMessage.startsWith("dashboard.allowedHosts: localhost") }
+        .formattedMessage shouldContain "set agent.dashboard.allowedHosts"
     }
 
     "an agent login the dashboard can't check should fail startup, naming the agent's setting and no value" {

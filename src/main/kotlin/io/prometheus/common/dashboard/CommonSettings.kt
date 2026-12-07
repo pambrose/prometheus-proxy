@@ -8,6 +8,7 @@ import io.prometheus.common.BaseOptions
 import io.prometheus.common.Utils.HostPort
 import com.pambrose.common.util.ensureLeadingSlash
 import io.prometheus.common.dashboard.SettingText.grpcDefault
+import io.prometheus.common.dashboard.SettingText.NOT_SET
 import io.prometheus.common.dashboard.SettingText.names
 import io.prometheus.common.dashboard.SettingText.onOff
 import io.prometheus.common.dashboard.SettingText.secs
@@ -27,7 +28,6 @@ internal data class DashboardValues(
   val scrapeNowEnabled: Boolean,
   val maxSessions: Int,
   val allowedOrigins: List<String>,
-  val allowedHosts: List<String>,
   val framing: Framing,
 )
 
@@ -59,11 +59,16 @@ internal object CommonSettings {
         ),
     )
 
-  /** How the process reaches its peer, and where each piece of its TLS material comes from, never the material. */
+  /**
+   * How the process reaches its peer, and where each piece of its TLS material comes from, never the material.
+   * [unsetTrust] says what an unset trust collection means: nothing on the proxy's side, and on a TLS agent's, the
+   * JVM's trust store.
+   */
   fun tls(
     options: BaseOptions,
     transport: String,
     extra: List<Setting> = [],
+    unsetTrust: String = NOT_SET,
   ): SettingsGroup =
     SettingsGroup(
       "TLS",
@@ -71,7 +76,7 @@ internal object CommonSettings {
         Setting("Transport", transport),
         Setting("Certificate chain", tlsMaterial(options.certChainSource)),
         Setting("Private key", tlsMaterial(options.privateKeySource)),
-        Setting("Trusted certificates", tlsMaterial(options.trustCertCollectionSource)),
+        Setting("Trusted certificates", tlsMaterial(options.trustCertCollectionSource, unset = unsetTrust)),
       ] + extra,
     )
 
@@ -167,7 +172,7 @@ internal object CommonSettings {
           Setting("Scrape now", onOff(scrapeNowEnabled)),
           Setting("Max sessions", "$maxSessions"),
           Setting("Allowed origins", names(allowedOrigins, empty = "the dashboard's own host")),
-          Setting("Allowed hosts", names(allowedHosts, empty = "any")),
+          Setting("Allowed hosts", names(options.dashboardAllowedHosts, empty = "any")),
           Setting("Trusted proxies", names(options.dashboardTrustedProxies.entries, empty = "none")),
           Setting("Framing", framingShown(framing)),
         ] + extra,

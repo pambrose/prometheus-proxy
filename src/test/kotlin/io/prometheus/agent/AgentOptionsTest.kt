@@ -11,6 +11,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -18,9 +19,11 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.prometheus.agent.AgentOptions.Companion.DEFAULT_GRPC_PORT
 import io.prometheus.common.ConfigLoadException
+import io.prometheus.common.TestCerts
 import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseEndpointList
 import io.prometheus.common.agentOptions
+import io.prometheus.common.agentOptionsFromConfig
 import io.prometheus.common.captureLogs
 import io.prometheus.common.shouldBeRejected
 import io.prometheus.common.testConfigVals
@@ -689,40 +692,41 @@ class AgentOptionsTest : StringSpec() {
 
     // ==================== Agent token over cleartext ====================
 
-    // The agent attaches its token to every gRPC call. The channel uses TLS when a certificate and key are set,
-    // or when a trust store alone is set (server-authenticated TLS); otherwise the token crosses the network in
-    // plaintext, where anyone who can observe the traffic can capture and replay it.
+    // The agent attaches its token to every gRPC call. The channel uses TLS with tls.enabled, when a certificate and
+    // key are set, or when a trust store alone is set (server-authenticated TLS); otherwise the token crosses the
+    // network in plaintext, where anyone who can observe the traffic can capture and replay it.
 
-    "the agent token is sent in cleartext when no TLS is configured" {
-      AgentOptions.isAgentTokenSentInCleartext(
-        agentToken = "tok",
-        isTlsEnabled = false,
-        hasTrustCertCollection = false,
-      ).shouldBeTrue()
+    "the channel should use TLS with a trust collection alone, or a certificate and key, and plaintext without TLS" {
+      val trust = """agent.tls.trustCertCollectionFilePath = "${TestCerts.CA_CERT}""""
+      val certificate =
+        """agent.tls { certChainFilePath = "${TestCerts.CLIENT_CERT}", privateKeyFilePath = "${TestCerts.CLIENT_KEY}" }"""
+
+      agentOptionsFromConfig(trust).usesTls.shouldBeTrue()
+      agentOptionsFromConfig(certificate).usesTls.shouldBeTrue()
+      agentOptionsFromConfig("").usesTls.shouldBeFalse()
     }
 
-    "the agent token is not sent in cleartext with a trust store alone" {
-      AgentOptions.isAgentTokenSentInCleartext(
-        agentToken = "tok",
-        isTlsEnabled = false,
-        hasTrustCertCollection = true,
-      ).shouldBeFalse()
+    // December 4 audit, #19: TLS to a proxy whose certificate the JVM trusts, with no trust collection to set.
+    "tls.enabled should turn TLS on alone, from the config or the CLI" {
+      agentOptionsFromConfig("agent.tls.enabled = true").apply {
+        tlsEnabled.shouldBeTrue()
+        usesTls.shouldBeTrue()
+      }
+      agentOptionsFromConfig("", extraArgs = ["--tls"]).usesTls.shouldBeTrue()
+      agentOptionsFromConfig("").apply {
+        tlsEnabled.shouldBeFalse()
+        usesTls.shouldBeFalse()
+      }
     }
 
-    "the agent token is not sent in cleartext when TLS is enabled" {
-      AgentOptions.isAgentTokenSentInCleartext(
-        agentToken = "tok",
-        isTlsEnabled = true,
-        hasTrustCertCollection = false,
-      ).shouldBeFalse()
-    }
+    "a token without TLS should log the cleartext warning, and with tls.enabled, not" {
+      fun cleartextWarnings(config: String) =
+        captureLogs<AgentOptions> { agentOptionsFromConfig(config) }
+          .filter { it.level == Level.WARN && "cleartext" in it.formattedMessage }
 
-    "nothing is sent in cleartext when the agent has no token" {
-      AgentOptions.isAgentTokenSentInCleartext(
-        agentToken = "",
-        isTlsEnabled = false,
-        hasTrustCertCollection = false,
-      ).shouldBeFalse()
+      cleartextWarnings("""agent.agentToken = "tok"""").single().formattedMessage shouldContain "tls.enabled"
+      cleartextWarnings("""agent { agentToken = "tok", tls.enabled = true }""").shouldBeEmpty()
+      cleartextWarnings("").shouldBeEmpty()
     }
 
     // ==================== Invalid settings when embedded ====================

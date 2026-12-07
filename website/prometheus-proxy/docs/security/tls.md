@@ -18,6 +18,10 @@ Server-side TLS authenticates the proxy to the agent:
 | **Proxy** | `certChainFilePath` (server cert), `privateKeyFilePath` (server key) |
 | **Agent** | `trustCertCollectionFilePath` (CA cert)                              |
 
+For a proxy certificate a public CA issued, as one behind a cloud load balancer or a managed TLS front end has, the
+agent needs no CA file: set `agent.tls.enabled = true` (`--tls`, `TLS_ENABLED`), and it trusts the certificate by the
+JVM's trust store. A trust collection or a client certificate turns TLS on without it.
+
 ### TLS with Mutual Authentication
 
 Both sides authenticate each other:

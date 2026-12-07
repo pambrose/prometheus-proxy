@@ -193,6 +193,11 @@ object TestPorts {
   const val DASHBOARD_UI_HOST_GRPC_PORT = 9589
   const val DASHBOARD_UI_HOST_DASHBOARD_PORT = 9593
 
+  // ProxyWebDashboardTest: an open dashboard's default host names (December 4 audit, #33).
+  const val DASHBOARD_UI_DEFAULT_HOST_HTTP_PORT = 9773
+  const val DASHBOARD_UI_DEFAULT_HOST_GRPC_PORT = 9774
+  const val DASHBOARD_UI_DEFAULT_HOST_DASHBOARD_PORT = 9775
+
   // ProxyWebDashboardTest: the page routes serving the cached snapshot (November #18).
   const val DASHBOARD_UI_PAGE_CACHE_HTTP_PORT = 9720
   const val DASHBOARD_UI_PAGE_CACHE_GRPC_PORT = 9721

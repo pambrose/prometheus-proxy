@@ -10,6 +10,7 @@ import io.prometheus.common.dashboard.DashboardValues
 import io.prometheus.common.dashboard.Framing
 import io.prometheus.common.dashboard.DashboardPage.DASH
 import io.prometheus.common.dashboard.Setting
+import io.prometheus.common.dashboard.SettingText.NOT_SET
 import io.prometheus.common.dashboard.SettingText.names
 import io.prometheus.common.dashboard.SettingText.onOff
 import io.prometheus.common.dashboard.SettingText.secret
@@ -25,6 +26,9 @@ import io.prometheus.common.dashboard.SettingsGroup
  * PEM show only whether they are set, and a `-D` override only its key.
  */
 internal object AgentSettings {
+  // What an unset trust collection means on an agent that uses TLS: it trusts the proxy's certificate by the JVM's.
+  internal const val JVM_TRUST_STORE = "the JVM's trust store"
+
   fun of(agent: Agent): List<SettingsGroup> {
     val options = agent.options
     val config = agent.agentConfigVals
@@ -39,9 +43,10 @@ internal object AgentSettings {
       scraping(agent),
       paths(agent),
       CommonSettings.tls(
-        options,
-        agent.grpcService.tlsDescription,
-        [Setting("Override authority", options.overrideAuthority.ifEmpty { DASH })],
+        options = options,
+        transport = agent.grpcService.tlsDescription,
+        extra = [Setting("Override authority", options.overrideAuthority.ifEmpty { DASH })],
+        unsetTrust = if (options.usesTls) JVM_TRUST_STORE else NOT_SET,
       ),
       dashboard(options, config.dashboard),
       CommonSettings.admin(options.adminConfig, options.debugEnabled),
@@ -147,7 +152,6 @@ internal object AgentSettings {
             scrapeNowEnabled = scrapeNowEnabled,
             maxSessions = maxSessions,
             allowedOrigins = allowedOrigins,
-            allowedHosts = allowedHosts,
             framing = Framing.of(framingEnabled),
           ),
         extra = [Setting("Show on proxy", onOff(showOnProxy))],

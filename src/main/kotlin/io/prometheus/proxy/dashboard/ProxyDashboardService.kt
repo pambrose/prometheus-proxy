@@ -179,7 +179,7 @@ internal class ProxyDashboardService(
         refreshInterval = dashboardConfig.refreshIntervalSecs.seconds,
         maxSessions = dashboardConfig.maxSessions,
         allowedOrigins = dashboardConfig.allowedOrigins,
-        allowedHosts = dashboardConfig.allowedHosts,
+        allowedHosts = proxy.options.dashboardAllowedHosts,
         framing = proxy.options.dashboardFraming,
         login = login,
         loginHeading = LOGIN_HEADING,

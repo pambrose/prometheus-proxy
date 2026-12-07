@@ -15,10 +15,6 @@ import io.kotest.matchers.string.shouldBeEmpty
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotBeEmpty
 import io.kotest.matchers.string.shouldNotContain
-import io.ktor.server.engine.embeddedServer
-import io.ktor.server.response.respondText
-import io.ktor.server.routing.get
-import io.ktor.server.routing.routing
 import io.prometheus.common.BaseOptions.Companion.resolveBoolean
 import org.slf4j.LoggerFactory
 import java.io.File
@@ -26,7 +22,6 @@ import java.net.URI
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.createTempFile
-import io.ktor.server.cio.CIO as ServerCIO
 
 class BaseOptionsTest : StringSpec() {
   init {
@@ -759,18 +754,10 @@ class BaseOptionsTest : StringSpec() {
   private suspend fun runCliMainWithConfigUrl(
     mainClass: String,
     config: String,
-  ): CliResult {
-    val server =
-      embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing { get("/agent.conf") { call.respondText(config) } }
-      }
-    try {
-      val port = server.startAndAwaitReady()
-      return runCliMain(mainClass, "--config", "http://user:$SECRET@$LOOPBACK_HOST:$port/agent.conf")
-    } finally {
-      server.stop(0, 0)
+  ): CliResult =
+    servingFile("agent.conf", config) { port ->
+      runCliMain(mainClass, "--config", "http://user:$SECRET@$LOOPBACK_HOST:$port/agent.conf")
     }
-  }
 
   // Serves the given config body over HTTP at /<fileName> and asserts the loaded proxy port.
   // Exercises the URL branch of readConfig() and the suffix-based syntax detection.
@@ -779,19 +766,8 @@ class BaseOptionsTest : StringSpec() {
     body: String,
     expectedPort: Int,
   ) {
-    val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-      routing {
-        get("/$fileName") {
-          call.respondText(body)
-        }
-      }
-    }
-    try {
-      val port = server.startAndAwaitReady()
-      val options = proxyOptions(["-c", "http://localhost:$port/$fileName"])
-      options.proxyPort shouldBe expectedPort
-    } finally {
-      server.stop(0, 0)
+    servingFile(fileName, body) { port ->
+      proxyOptions(["-c", "http://localhost:$port/$fileName"]).proxyPort shouldBe expectedPort
     }
   }
 

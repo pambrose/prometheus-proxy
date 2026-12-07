@@ -1,8 +1,8 @@
 # Prometheus-Proxy Security Audit (OWASP Top 10:2025) — December 4, 2026
 
-**Status:** 44 findings — 25 resolved, 3 partly resolved, 16 open (9 medium, 20 low, 15 info; none high).
+**Status:** 44 findings — 29 resolved, 3 partly resolved, 12 open (9 medium, 20 low, 15 info; none high).
 
-**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718. Partly resolved: #23 in #712, #34 in #711, and #25 in GitHub's settings.
+**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720. Partly resolved: #23 in #712, #34 in #711, and #25 in GitHub's settings.
 
 **Date:** 2026-12-04
 
@@ -31,10 +31,10 @@
 | 13 | A malformed percent-escape logs a stack trace with raw control characters, before any login | A10 | Proxy, dashboards | low | ⬜ |
 | 14 | The agent logs text from the proxy, targets, and clients unescaped, a forwarded token included | A09 | Agent | low | ⬜ |
 | 15 | DEBUG logs the agent token and TRACE logs target credentials, contrary to the docs | A09 | Agent, proxy | low | ⬜ |
-| 16 | The discovery file is parsed as full HOCON, so its writer can read the agent's secrets | A08 | Agent | low | ⬜ |
+| 16 | The discovery file is parsed as full HOCON, so its writer can read the agent's secrets | A08 | Agent | low | ✅ |
 | 17 | A metric-filter regex can run quadratically on a hostile target's metric names, past the timeout | A06 | Agent | low | ✅ |
-| 18 | A config URL over plain http is accepted without a warning | A08 | Agent, proxy | low | ⬜ |
-| 19 | An agent with neither TLS nor a token starts without a warning, and TLS can't use the system trust store | A04 | Agent | low | ⬜ |
+| 18 | A config URL over plain http is accepted without a warning | A08 | Agent, proxy | low | ✅ |
+| 19 | An agent with neither TLS nor a token starts without a warning, and TLS can't use the system trust store | A04 | Agent | low | ✅ |
 | 20 | The overall login limit lets an attacker refuse every login, a correct one included | A07 | Dashboard | low | ✅ |
 | 21 | No Content-Security-Policy backstop on pages that render hostile agent text | A02 | Dashboard | low | ✅ |
 | 22 | An agent can take a gone agent's screens tab by name, and with auth off its launch | A01 | Proxy relay | low | ✅ |
@@ -48,7 +48,7 @@
 | 30 | Any identity can learn other identities' paths, agent IDs, and identity names | A01 | Proxy | info | ⬜ |
 | 31 | The path rules accept `.`, `..`, and Unicode format characters | A05 | Proxy | info | ⬜ |
 | 32 | No startup warning for `transportFilterDisabled` with fewer than two agent identities | A02 | Proxy, agent | info | ✅ |
-| 33 | An enabled dashboard's defaults allow DNS rebinding | A02 | Dashboard | info | ⬜ |
+| 33 | An enabled dashboard's defaults allow DNS rebinding | A02 | Dashboard | info | ✅ |
 | 34 | Successful logins aren't logged, and security metrics have no alert rules | A09 | Proxy, agent | info | 🔶 |
 | 35 | A relayed agent's Scrape now refusal status passes through, and the viewer's IP address goes to the agent | A05 | Proxy relay | info | ✅ |
 | 36 | The configured base path is written raw into a style block | A05 | Dashboard | info | ⬜ |
@@ -98,7 +98,7 @@ Eleven steps, each sized for one pull request into `develop`. All nine Mediums l
 | 1 | #1, #10, #32 (proxy side) | gRPC server limits, relay stream checks, proxy startup warnings | `ProxyGrpcService.kt`, `RelayStreams.kt`, `ProxyOptions.kt`, `config/config.conf`, the configuration pages | A | ✅ #707 |
 | 2 | #3, #20, #21, #34 (login logs), #37 | Dashboard push throttle, login limiter, security headers | `DashboardServer.kt`, `ProxyPageView.kt`, `ProxyDashboardHtml.kt`, `PathTableHtml.kt`, `LoginLimiter.kt`, `ProxyHttpConfig.kt` (`DefaultHeaders`) | A | ✅ #711 |
 | 4 | #5, #6, #7, #17 | The agent against a hostile proxy and target | `Utils.kt`, `AgentHttpService.kt`, `AgentRelay.kt`, `AgentConnectionContext.kt`, `Agent.kt`, `MetricFilter.kt` | A | ✅ #708, #709, #710 |
-| 5 | #16, #18, #19, #32 (agent side), #33 | Config trust, the system trust store, agent and dashboard startup warnings | `FileDiscoverySource.kt`, `BaseOptions.kt`, `AgentOptions.kt`, `AgentGrpcService.kt` | A | ⬜ |
+| 5 | #16, #18, #19, #32 (agent side), #33 | Config trust, the system trust store, agent and dashboard startup warnings | `FileDiscoverySource.kt`, `BaseOptions.kt`, `AgentOptions.kt`, `AgentGrpcService.kt` | A | ✅ #720 |
 | 6 | #8, #9, #29 | Release integrity and build verification | `Makefile`, `gradle/verification-metadata.xml`, `gradle-wrapper.properties`, `settings.gradle.kts`, `.github/dependabot.yml`, `docs/RELEASE.md` | A | ✅ #716 |
 | 10 | #24, #25 | CI and repository settings | `.github/workflows/claude.yml`, plus GitHub settings, changed by hand rather than in a PR | A | 🔶 settings done; #24 and full-SHA pinning open |
 | 3 | #4, #11 | Path and in-flight byte budgets, cached discovery JSON | `ProxyPathManager.kt`, `ScrapeDispatch.kt`, `Proxy.kt`, `ProxyOptions.kt`, `charts/prometheus-proxy/values.yaml`; run `make tla-checks` if registration changes | B, after 1 | ✅ #714, #715 |
@@ -334,13 +334,15 @@ The example's compose file says to put the TLS key, the agent token, and the das
 
 ---
 
-### 33. ⬜ An enabled dashboard's defaults allow DNS rebinding
+### 33. ✅ An enabled dashboard's defaults allow DNS rebinding
 
 **Severity:** info · **Confidence:** confirmed · **Component:** Dashboard
 
 The defaults are `host = 0.0.0.0`, no password, an empty `allowedHosts`, and `framingEnabled = true` (`config/config.conf:51-65, 216-228`). With them, a malicious page that a LAN user opens can rebind its host name to the dashboard. From there it can read every view, press Scrape now (which returns the first 2 KB of a target's body), and set off #3. This is documented, and the dashboard is off by default.
 
 **Fix:** when no password is set, default `allowedHosts` to localhost, the bind address, and the machine's host name.
+
+**Resolution:** Fixed in #720 (2026-12-06). A dashboard with no password and no `allowedHosts` answers only to `localhost`, the machine's host name, the listen address when it's a name, and IP addresses (`BaseOptions.allowedHostsOf`), and its startup line names them. One with a password still answers to any name, since a rebound page gets only the login page.
 
 ---
 
@@ -434,7 +436,7 @@ Every security-relevant library had no known advisory reaching this code as of 2
 
 ## 🔑 A04 Cryptographic Failures
 
-### 19. ⬜ An agent with neither TLS nor a token starts without a warning, and TLS can't use the system trust store
+### 19. ✅ An agent with neither TLS nor a token starts without a warning, and TLS can't use the system trust store
 
 **Severity:** low · **Confidence:** confirmed · **Component:** Agent
 
@@ -449,6 +451,8 @@ Every security-relevant library had no known advisory reaching this code as of 2
   - A startup WARN for plaintext gRPC.
   - An `agent.tls.enabled` option that uses the JDK's trust store.
   - Consider defaulting the relay to off without TLS.
+
+**Resolution:** Fixed in #720 (2026-12-06). `agent.tls.enabled` (`--tls`, `TLS_ENABLED`) connects over TLS with no certificate set, trusting the proxy's certificate by the JVM's trust store, and the cleartext token warning names it. The plaintext WARN came with common-utils 6.0.0 in #717. The relay stays on without TLS, by choice: the WARN covers it.
 
 ---
 
@@ -727,7 +731,7 @@ In `Makefile:805` (`gh release upload --clobber`), `:844` (`git tag`, lightweigh
 
 ---
 
-### 16. ⬜ The discovery file is parsed as full HOCON, so its writer can read the agent's secrets
+### 16. ✅ The discovery file is parsed as full HOCON, so its writer can read the agent's secrets
 
 **Severity:** low · **Confidence:** confirmed (with Typesafe Config 1.4.10) · **Component:** Agent
 
@@ -741,9 +745,11 @@ The docs present the file's writer as needing "permission only to write a file" 
 
 **Fix:** parse with an includer that refuses includes and with `resolve(ConfigResolveOptions.noSystem())`, or parse the file as JSON.
 
+**Resolution:** Fixed in #720 (2026-12-06). The file is parsed with an includer that fails every kind of `include` (`RefusingIncluder`) and resolved with `ConfigResolveOptions.noSystem()`, so its substitutions read only its own values. The docs and `examples/discovery-targets.conf` say so.
+
 ---
 
-### 18. ⬜ A config URL over plain http is accepted without a warning
+### 18. ✅ A config URL over plain http is accepted without a warning
 
 **Severity:** low · **Confidence:** confirmed · **Component:** Agent, proxy
 
@@ -754,6 +760,8 @@ The docs present the file's writer as needing "permission only to write a file" 
 - add internal targets
 
 **Fix:** a startup WARN for `http://`, or an explicit opt-in.
+
+**Resolution:** Fixed in #720 (2026-12-06). The agent and proxy log a WARN at startup when they read their config over plain `http://`, naming the URL with its credentials redacted.
 
 ---
 

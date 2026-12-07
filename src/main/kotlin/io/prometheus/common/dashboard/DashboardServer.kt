@@ -262,7 +262,8 @@ internal interface DashboardSite<V : Any, S : Any> {
  *   WebSocket and every action ([pageGuard]), sessions are capped, a session that stops reading is closed rather than
  *   buffered for, a page request or a browser message renders the recent snapshot rather than collecting one (see
  *   [SnapshotCache]), and a browser's messages push to its page at most once an interval, and only as they change
- *   what it shows. Setting `allowedHosts` also refuses a request naming an unknown host, which stops DNS rebinding.
+ *   what it shows. A non-empty `allowedHosts` also refuses a request naming an unknown host, which stops DNS rebinding;
+ *   without a login, the options make it this machine's own names when none are listed ([defaultAllowedHosts]).
  *   Every response refuses a script but the dashboard's own and leaks no URL to another site ([SecurityHeaders]),
  *   with `framingEnabled` false, no response may be framed by another page, and with a password set, none but the
  *   versioned assets may be kept in a browser's cache. The root's redirect to the site's [DashboardSite.home] and a
@@ -1392,12 +1393,12 @@ internal class DashboardServer<V : Any, S : Any>(
     /**
      * Whether a request whose Host header is [host] may proceed, given the [allowlist] built by [hostAllowlist].
      *
-     * Opt-in protection against DNS rebinding, where an attacker points their own name at the dashboard's address: a
+     * Protection against DNS rebinding, where an attacker points their own name at the dashboard's address: a
      * rebound browser sends that name as both Origin and Host, so [isOriginAllowed] lets it through. A null
-     * [allowlist] -- `allowedHosts` empty, the default -- allows every Host. Otherwise the dashboard answers only to an
-     * IP address or a name in [allowlist], ignoring the port, case, and a trailing dot. A request with no Host is
-     * allowed, since browsers always send one; an empty or unparseable Host is refused. `X-Forwarded-Host` is never
-     * consulted: a rebound page is same-origin and can set it.
+     * [allowlist] -- `allowedHosts` empty, which a login alone leaves ([defaultAllowedHosts]) -- allows every Host.
+     * Otherwise the dashboard answers only to an IP address or a name in [allowlist], ignoring the port, case,
+     * and a trailing dot. A request with no Host is allowed, since browsers always send one; an empty or unparseable
+     * Host is refused. `X-Forwarded-Host` is never consulted: a rebound page is same-origin and can set it.
      */
     internal fun isHostAllowed(
       host: String?,
@@ -1427,6 +1428,21 @@ internal class DashboardServer<V : Any, S : Any>(
         }
       }
     }
+
+    /**
+     * The names a dashboard with no login and no `allowedHosts` answers to (December 4 audit, #33): `localhost`, this
+     * machine's name ([machineName], null when its lookup failed), and [listenHost] when it's a name, normalized as
+     * [isHostAllowed] normalizes a Host header. Never empty, since `localhost` is always one, so [hostAllowlist] always
+     * builds a check from it. An address is left out, since [isHostAllowed] allows every address.
+     */
+    internal fun defaultAllowedHosts(
+      machineName: String?,
+      listenHost: String,
+    ): List<String> =
+      listOfNotNull(LOCALHOST, machineName, listenHost)
+        .mapNotNull(::hostName)
+        .filterNot { InetAddresses.isInetAddress(it) }
+        .distinct()
 
     // The host part of a Host header, an allowedHosts entry, or an origin's host: port and IPv6 brackets removed,
     // lowercased, and without a trailing dot. Null when empty or unparseable.

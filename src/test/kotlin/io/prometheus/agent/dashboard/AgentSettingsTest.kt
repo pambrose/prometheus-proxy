@@ -122,6 +122,15 @@ class AgentSettingsTest : StringSpec() {
       settings.value("Dashboard", "Login") shouldBe "off"
     }
 
+    // tls.enabled with no trust collection trusts the proxy's certificate by the JVM's (December 4 audit, #19).
+    "with tls.enabled and no trust collection, the settings should say the JVM's trust store is trusted" {
+      val settings = AgentSettings.of(agent("agent.tls.enabled = true"))
+
+      settings.value("TLS", "Transport") shouldContain "TLS"
+      settings.value("TLS", "Trusted certificates") shouldBe AgentSettings.JVM_TRUST_STORE
+      AgentSettings.of(agent("")).value("TLS", "Trusted certificates") shouldBe "not set"
+    }
+
     "with discovery on, the settings should name its file and how often it's read" {
       val file = kotlin.io.path.createTempFile("targets", ".conf").toFile().apply { writeText("discovered = []") }
       try {

@@ -240,7 +240,6 @@ internal object ProxySettings {
             scrapeNowEnabled = scrapeNowEnabled,
             maxSessions = maxSessions,
             allowedOrigins = allowedOrigins,
-            allowedHosts = allowedHosts,
             framing = options.dashboardFraming,
           ),
         extra = [

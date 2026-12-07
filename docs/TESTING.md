@@ -363,7 +363,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   options reject, a wrong-typed or unparseable `-D` override included, throws `ConfigLoadException`;
   `PROXY_HOSTNAME` overrides a malformed or blank config endpoint without parsing it; and options built from an
   in-memory config take its settings, fall back to the built-in defaults, resolve its substitutions, and take a
-  trusted certificate as PEM text
+  trusted certificate as PEM text; the channel's TLS (`usesTls`) from `tls.enabled`, a certificate, or a trust
+  collection, and the cleartext token warning only without it
 - **AgentMetricsProxyPathOptionsTest** — `metricsProxyPath` is none by default, comes from `agent.metrics.proxyPath`
   without a leading slash, with its labels, and `--metrics_proxy_path` takes precedence over it; a path of only a
   slash is rejected, and labels without a path are warned of
@@ -376,7 +377,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   proxy's, path and host defaults, settable from the command line and read from the agent's config, not the proxy's; an
   out-of-range port, an empty path, a blank host, or a non-positive `maxSessions` or `refreshIntervalSecs` refused while
   it is on, with a `ConfigLoadException`; the login off with the username `admin` until a password is set, then logged
-  masked; without one, a warning on every interface that names the agent's settings; a non-positive
+  masked; without one, a warning on every interface that names the agent's settings, and the default host names'
+  startup line naming `agent.dashboard.allowedHosts`; a non-positive
   `pathHistorySize` refused while it is on, and logged (`pathHistorySize`, `activityLogSize`); a non-positive
   `refreshIntervalSecs`, `pathHistorySize`, or `activityLogSize` refused with it off while the agent shows on the proxy,
   and unchecked with `showOnProxy` off; and
@@ -503,7 +505,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   proxy loading both at the proxy's base, its config naming the proxy
 - **AgentSettingsTest** (`dashboard/`) — the agent's Settings view (`AgentSettings`), from an agent built but never
   started: its groups in order; what it resolved, its endpoints, the client timeout the deprecated `cioTimeoutSecs` set,
-  its trust store and TLS files, and its login's username; the defaults with nothing configured; discovery's file and
+  its trust store and TLS files, and its login's username; the defaults with nothing configured; with `tls.enabled` and
+  no trust collection, the JVM's trust store as the trusted certificates; discovery's file and
   interval; an embedded agent's own metrics served in-process (`agentMetricsAt`) shown as on, at their path, with their
   port when it's on too, and a standalone agent's, from `agent.metrics.proxyPath`, the same way; and no token,
   password, PEM, or `-D` value anywhere in it
@@ -514,8 +517,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   agent doesn't know refused without a fetch, shown escaped; a path at most once a cooldown; at most a few at once;
   and a path served in-process read through its source
 - **FileDiscoverySourceTest** (`discovery/`) — Discovery-file parsing: HOCON and JSON, empty or absent `paths`,
-  rejection of missing files, malformed files and incomplete entries, and HOCON substitution resolution; and the entries
-  a read skips told to the activity feed once per change
+  rejection of missing files, malformed files and incomplete entries, and HOCON substitution resolution against the
+  file's own values, never an environment variable; every kind of `include` failing the read without naming its target;
+  and the entries a read skips told to the activity feed once per change
 - **PathDiscoveryServiceTest** (`discovery/`) — A failed read reconciles the last good read, so a reconnect registers
   its paths again, and reconciles nothing before the first; a successful read, including an empty one, reconciles the
   desired set; a repeating failure logs one WARN, compared by gRPC status code, or by class and message without one, so
@@ -720,7 +724,9 @@ Three support helpers also live here (not test classes themselves):
   screen the page can't use (an unset variable's url included) failing startup by name, and, with screens listed, a
   dashboard path of `/screens`, and the startup line framing off with screens listed logs;
   `proxy.dashboard.trustedProxies` parsed from a config file and logged, `(none)` when empty, and an entry that isn't
-  an IP address or a CIDR range failing startup by name while the dashboard is on; and the login, its
+  an IP address or a CIDR range failing startup by name while the dashboard is on; the host names it answers to
+  (`allowedHostsOf`): those listed, any with a login, and otherwise `localhost`, the machine's name, and a listen name,
+  never an address or a failed lookup, logged at startup; and the login, its
   username `admin` until set and off until a password turns it
   on, logged with the password masked, its startup failures (an empty username, a colon in it, a control character in
   either) naming no value, the username left unchecked without a password, and the all-interfaces warning only
@@ -1129,7 +1135,8 @@ Three support helpers also live here (not test classes themselves):
 - **CommonSettingsTest** (`dashboard/`) — the Settings groups both dashboards share (`CommonSettings`): the About
   group with only the keys of the `-D` overrides; each TLS file named and a PEM only as set; the admin endpoints, the
   metrics endpoint and its JVM metrics, an embedded agent's metrics served in-process with or without the endpoint,
-  the dashboard's address and login, never its password, its trusted proxies or none, Zipkin, and the log
+  the dashboard's address and login, never its password, the host names it answers to, by default or any with a
+  login, its trusted proxies or none, Zipkin, and the log
   level, `info` when unset; and where the config came from (`configShown`): a file, a URL with its credentials redacted, in memory, or the
   built-in defaults
 - **ConfigWrappersTest** — Factory methods for AdminConfig, MetricsConfig, ZipkinConfig
@@ -1144,7 +1151,7 @@ Three support helpers also live here (not test classes themselves):
   `.` or `..` segment, or the login page itself, at a root mount too), the session cookie named for the role and the
   port, so a proxy's and an agent's on one host differ, the WebSocket Origin check (own host, over http or https,
   `allowedOrigins`, an entry pinning the scheme of the host it names, foreign or malformed origins refused, and one of
-  another scheme, or with a path, a query, a fragment, or user info), and the opt-in `allowedHosts` Host check against
+  another scheme, or with a path, a query, a fragment, or user info), and the `allowedHosts` Host check against
   DNS rebinding; changes waking the push loop at once, then at most once an interval, with the latest; and targeted
   changes gathered, the first at once, then every distinct one at most once an interval (`batched`)
 - **DashboardPushTest** (`dashboard/`) — `DashboardServer`'s push loop over real sockets, serving a site the spec
@@ -1274,6 +1281,8 @@ Three support helpers also live here (not test classes themselves):
 - **NonFatalTest** — `runCatchingNonFatal`, which the agent's connection tasks and per-path calls catch failures
   with: a result, or an exception as a failure, returned, but a JVM `Error` (`OutOfMemoryError`, `StackOverflowError`,
   `AssertionError`) and a `CancellationException` rethrown
+- **PlainHttpConfigTest** — a config read over plain `http://` still loading, with a startup warning naming its URL,
+  credentials redacted, and only a URL without TLS counting as plain HTTP
 - **ScrapeNowHtmlTest** (`dashboard/`) — the scrape-now result panel, the proxy's and the agent's: the status, path,
   facts, and start of the body; a body's families and samples shown only when it is in a text format, its content type
   either way; a cut body and an EOF named; an agent's size after its filter, and a cut body as the filtered one's
@@ -1391,7 +1400,8 @@ These support helpers also live here (not test classes themselves):
   are the files it should load, in order, each served so, to the session when the page has one, and a 401 without it;
   shared by the script specs, the page specs, `DashboardResponsesTest`, and the harness specs that fetch the scripts
 - **EmbeddedTestServer** — `EmbeddedServer.startAndAwaitReady()`, which starts a Ktor server with `wait = false`
-  and polls with real HTTP probes until it serves several consecutive clean replies before returning the port
+  and polls with real HTTP probes until it serves several consecutive clean replies before returning the port, and
+  `servingFile`, which serves one file, a config read from a URL, on a loopback port for the length of a block
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted,
   optionally at a lower level, restoring the logger's appenders and level afterward
 - **TracingMocks** — `collectInto(spans)`, a span handler that keeps a copy of each span a Tracing finishes, as it was
@@ -1784,7 +1794,8 @@ mechanism that the standard suite cannot reach:
   round-trip, both layouts, the versioned asset and brand icon routes (a year's `max-age`, an icon served as
   `image/svg+xml` with `nosniff` and a `sandbox` CSP, and a 404 off the allowlist or without the version), a registered
   path's target, source, and the config's links built from its job label, one of them an icon the page's head gives its
-  mark, a root-mounted base path, with `allowedHosts` set a 403 on every route for a request naming an unknown host, an
+  mark, a root-mounted base path, with `allowedHosts` set a 403 on every route for a request naming an unknown host,
+  and with none listed and no login a 403 for an unknown host while `localhost` and an IP address pass, an
   agent's page and detail fragment with framing allowed (the default), page GETs and WebSocket messages rendering the
   cached snapshot while a topology change still shows on the next page, a gone path staying in the path layout after
   more scrapes than the retired recent-scrapes queue held, an agent's identity in both layouts with the path search

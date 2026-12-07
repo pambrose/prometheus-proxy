@@ -3,6 +3,10 @@
 package io.prometheus.common
 
 import io.ktor.server.engine.EmbeddedServer
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
+import io.ktor.server.routing.routing
 import kotlinx.coroutines.delay
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -11,6 +15,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource.Monotonic
+import io.ktor.server.cio.CIO as ServerCIO
 
 // Bind test servers to loopback explicitly rather than taking Ktor's default wildcard (0.0.0.0).
 //
@@ -81,6 +86,24 @@ suspend fun EmbeddedServer<*, *>.startAndAwaitReady(
     delay(20.milliseconds)
   }
   error("Embedded server on port $port did not stably serve HTTP within $timeout")
+}
+
+// Serves [body] at /[fileName] on a loopback port for the length of [block], which is given the port: a config served
+// over HTTP, for the specs of the config-URL branch of BaseOptions.readConfig.
+suspend fun <T> servingFile(
+  fileName: String,
+  body: String,
+  block: suspend (port: Int) -> T,
+): T {
+  val server =
+    embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+      routing { get("/$fileName") { call.respondText(body) } }
+    }
+  try {
+    return block(server.startAndAwaitReady())
+  } finally {
+    server.stop(0, 0)
+  }
 }
 
 // Single readiness probe: open a fresh connection, send a real HTTP/1.0 request line, and report

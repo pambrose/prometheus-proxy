@@ -7,6 +7,7 @@ import com.beust.jcommander.JCommander
 import com.beust.jcommander.Parameter
 import com.beust.jcommander.ParameterException
 import com.google.common.net.InetAddresses
+import com.pambrose.common.util.hostInfo
 import com.pambrose.common.util.runCatchingCancellable
 import com.pambrose.common.util.simpleClassName
 import com.typesafe.config.Config
@@ -42,6 +43,7 @@ import io.prometheus.common.EnvVars.TRUST_CERT_COLLECTION_PEM
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.common.dashboard.DashboardLogin
+import io.prometheus.common.dashboard.DashboardServer
 import io.prometheus.common.dashboard.TrustedProxies
 import org.slf4j.Logger.ROOT_LOGGER_NAME
 import java.io.File
@@ -228,6 +230,13 @@ abstract class BaseOptions protected constructor(
   internal val dashboardLogin: DashboardLogin?
     get() = dashboardPassword.ifEmpty { null }?.let { DashboardLogin(dashboardUsername, it) }
 
+  // The host names the dashboard answers to, from <role>.dashboard.allowedHosts, resolved at startup while the
+  // dashboard is on (allowedHostsOf): with none listed and no login, this machine's own, so a page whose DNS name
+  // rebinds to the dashboard's address can't read the open dashboard. Empty, which answers to any name, only a login
+  // leaves. A list, so config-file only.
+  internal var dashboardAllowedHosts: List<String> = []
+    private set
+
   // The reverse proxies whose X-Forwarded-For names a dashboard client, <role>.dashboard.trustedProxies, parsed at
   // startup while the dashboard is on, so an entry that isn't an address or a range fails it. A list, so config-file
   // only. None, the default, makes every client its TCP peer.
@@ -356,7 +365,7 @@ abstract class BaseOptions protected constructor(
 
   /**
    * Whether a certificate chain and a private key are both given, as files or as PEM, which turns TLS on for the proxy.
-   * The agent also uses TLS when it is given only a trust collection.
+   * The agent also uses TLS with only a trust collection or `agent.tls.enabled` (`AgentOptions.usesTls`).
    */
   val isTlsEnabled: Boolean
     get() = certChainSource.isGiven && privateKeySource.isGiven
@@ -660,7 +669,15 @@ abstract class BaseOptions protected constructor(
     log.requirePositive("dashboard.refreshIntervalSecs", dashboard.refreshIntervalSecs)
     log.info { "dashboardHost: $dashboardHost, dashboardPort: $dashboardPort, dashboardPath: $dashboardPath" }
     validateDashboardLogin(role)
-    logDashboardExposure(role, dashboard.allowedHosts, log)
+    logDashboardExposure(role, log)
+    dashboardAllowedHosts =
+      allowedHostsOf(
+        configured = dashboard.allowedHosts,
+        hasLogin = dashboardPassword.isNotEmpty(),
+        listenHost = dashboardHost,
+        machineName = ::machineName,
+      )
+    log.info { allowedHostsShown(role, dashboard.allowedHosts.isEmpty()) }
     dashboardTrustedProxies = TrustedProxies.parse("$role.dashboard.trustedProxies", dashboard.trustedProxies)
     log.info { "dashboard.trustedProxies: ${dashboardTrustedProxies.entries.joinToString().ifEmpty { "(none)" }}" }
     if (dashboard.framingEnabled)
@@ -670,10 +687,32 @@ abstract class BaseOptions protected constructor(
       }
   }
 
+  // The host names the dashboard answers to, as its startup line says them, and where they came from.
+  private fun allowedHostsShown(
+    role: String,
+    noneListed: Boolean,
+  ): String {
+    val names = dashboardAllowedHosts.joinToString()
+    return "dashboard.allowedHosts: " +
+      when {
+        dashboardAllowedHosts.isEmpty() -> {
+          "any host name, since the login guards the dashboard"
+        }
+
+        noneListed -> {
+          "$names, and IP addresses, by default without a login; set $role.dashboard.allowedHosts to the " +
+          "names viewers open the dashboard by"
+        }
+
+        else -> {
+          names
+        }
+      }
+  }
+
   // The login, masked, or, without one on a wildcard address, the warning that the dashboard is open to the network.
   private fun logDashboardExposure(
     role: String,
-    allowedHosts: List<String>,
     log: KLogger,
   ) {
     if (dashboardPassword.isNotEmpty()) {
@@ -686,12 +725,10 @@ abstract class BaseOptions protected constructor(
           "front of it, such as a reverse proxy, unless the network is trusted"
       }
     } else if (isWildcardAddress(dashboardHost)) {
-      val rebindingHint =
-        if (allowedHosts.isEmpty()) " Set $role.dashboard.allowedHosts to refuse unknown host names." else ""
       log.warn {
         "The dashboard has no authentication and listens on all interfaces ($dashboardHost:$dashboardPort). " +
           "Set $role.dashboard.host (--dashboard_host) to 127.0.0.1, firewall the port, or set " +
-          "$role.dashboard.password (DASHBOARD_PASSWORD) to require a login.$rebindingHint"
+          "$role.dashboard.password (DASHBOARD_PASSWORD) to require a login."
       }
     }
   }
@@ -820,7 +857,7 @@ abstract class BaseOptions protected constructor(
       }
   }
 
-  private fun String.isUrlPrefix() = lowercase().startsWith(HTTP_PREFIX) || lowercase().startsWith(HTTPS_PREFIX)
+  private fun String.isUrlPrefix() = isPlainHttpUrl(this) || startsWith(HTTPS_PREFIX, ignoreCase = true)
 
   private fun String.isJsonSuffix() = lowercase().endsWith(".json") || lowercase().endsWith(".jsn")
 
@@ -867,6 +904,14 @@ abstract class BaseOptions protected constructor(
       }
 
       configName.isUrlPrefix() -> {
+        // Whoever sits on the network path of a plain HTTP fetch can change any setting: the proxy an agent connects
+        // to, and with it where an AGENT_TOKEN from the environment goes, or its trust in every target's certificate
+        // (December 4 audit, #18).
+        if (isPlainHttpUrl(configName))
+          logger.warn {
+            "Reading the config from ${sanitizeUrl(configName)} over plain HTTP, so anyone on the network path can " +
+              "change any setting; serve it over https"
+          }
         runCatchingCancellable {
           val configSyntax = getConfigSyntax(configName)
           ConfigFactory
@@ -909,6 +954,29 @@ abstract class BaseOptions protected constructor(
       val literal = host.removeSurrounding("[", "]")
       return InetAddresses.isInetAddress(literal) && InetAddresses.forString(literal).isAnyLocalAddress
     }
+
+    /**
+     * The host names a dashboard answers to (December 4 audit, #33): [configured], or, with none listed and no login,
+     * [DashboardServer.defaultAllowedHosts], so a page whose DNS name rebinds to the dashboard's address gets a 403;
+     * [machineName] is looked up only then. Empty, which answers to any name, only with a login, which a rebound page
+     * can't give.
+     */
+    internal fun allowedHostsOf(
+      configured: List<String>,
+      hasLogin: Boolean,
+      listenHost: String,
+      machineName: () -> String?,
+    ): List<String> =
+      if (configured.isNotEmpty() || hasLogin)
+        configured
+      else
+        DashboardServer.defaultAllowedHosts(machineName(), listenHost)
+
+    // This machine's host name, or null when common-utils' lookup failed, which it reports as "Unknown".
+    private fun machineName(): String? = hostInfo.hostName.takeUnless { it == "Unknown" }
+
+    /** True when [configName] is a config URL fetched over plain HTTP, without TLS. */
+    internal fun isPlainHttpUrl(configName: String): Boolean = configName.startsWith(HTTP_PREFIX, ignoreCase = true)
 
     private val logger = logger {}
     private val PROPS = ConfigParseOptions.defaults().setSyntax(ConfigSyntax.PROPERTIES)

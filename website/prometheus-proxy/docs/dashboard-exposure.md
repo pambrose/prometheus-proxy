@@ -25,7 +25,8 @@ ports to firewall, how it runs on an HA pair, and what it costs the proxy.
 - **The reverse proxy's address.** List it in `proxy.dashboard.trustedProxies`, so each viewer, not the reverse proxy,
   has a limit on wrong logins ([Client Addresses](#client-addresses)).
 - **The names viewers use.** List the host names viewers open the dashboard by in `proxy.dashboard.allowedHosts`, so it
-  refuses a page that points a name it controls at it ([DNS rebinding](#dns-rebinding)).
+  refuses a page that points a name it controls at it ([DNS rebinding](#dns-rebinding)). With a login and none
+  listed, it answers to any name.
 
 Two settings are yours to weigh: `proxy.dashboard.framingEnabled = false` refuses framing, which some policies and
 security scanners require ([Framing](#framing)), and `proxy.dashboard.scrapeNowEnabled = false` takes
@@ -164,7 +165,10 @@ guards against the first on its own, and against the other two with a setting ea
   browser then sends that name as both `Origin` and `Host`, and the Origin check passes. List the names you reach the
   dashboard by in `proxy.dashboard.allowedHosts`, and it refuses any other host name with a 403, on every route.
 
-    IP addresses, `localhost`, and the hosts in `allowedOrigins` are always allowed. This check is off until you set it.
+    IP addresses, `localhost`, and the hosts in `allowedOrigins` are always allowed. With none listed, a dashboard
+    with no login answers only to those, the proxy host's name, and the `host` it listens on when that's a name, which
+    its startup log lists. One with a login answers to any name until you list them, since a page that rebinds a name
+    gets only the login page.
 
 - <span id="framing"></span>**Framing.** A page can show the dashboard in a frame. That's allowed by default
   (`proxy.dashboard.framingEnabled`), so a portal or another page of yours can embed the dashboard, and so can a page on

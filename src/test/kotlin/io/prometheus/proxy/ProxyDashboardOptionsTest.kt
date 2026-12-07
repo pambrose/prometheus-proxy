@@ -109,6 +109,79 @@ class ProxyDashboardOptionsTest : StringSpec() {
       BaseOptions.isWildcardAddress("dashboard.internal").shouldBeFalse()
     }
 
+    // ==================== Allowed Hosts ====================
+
+    // December 4 audit, #33: a page whose DNS name rebinds to the dashboard's address sends that name as its Host, so
+    // an open dashboard answers, with none listed, only to this machine's own names (and IP addresses, which the server
+    // always allows). A login keeps the old default, any name, since a rebound page can't give it.
+    "with no login and none listed, the dashboard should answer to localhost, this machine, and its listen name" {
+      BaseOptions.allowedHostsOf(
+        configured = [],
+        hasLogin = false,
+        listenHost = "Dash.Internal.",
+        machineName = { "build-07" },
+      ) shouldBe ["localhost", "build-07", "dash.internal"]
+    }
+
+    "an address, a failed lookup, or a repeat should add no name to the default" {
+      for (listenHost in ["0.0.0.0", "::", "[::]", "127.0.0.1", "localhost"]) {
+        BaseOptions.allowedHostsOf(
+          configured = [],
+          hasLogin = false,
+          listenHost = listenHost,
+          machineName = { null },
+        ) shouldBe ["localhost"]
+      }
+    }
+
+    "listed hosts, or a login, should leave the list as configured, without looking up the machine's name" {
+      fun noLookup(): String = error("looked up")
+
+      BaseOptions.allowedHostsOf(
+        configured = ["dash.example"],
+        hasLogin = false,
+        listenHost = "0.0.0.0",
+        machineName = ::noLookup,
+      ) shouldBe ["dash.example"]
+      BaseOptions.allowedHostsOf(
+        configured = [],
+        hasLogin = true,
+        listenHost = "0.0.0.0",
+        machineName = ::noLookup,
+      ).shouldBeEmpty()
+    }
+
+    "the dashboard's allowed hosts should be resolved and logged at startup, naming the setting for the default" {
+      var options: ProxyOptions? = null
+      val messages =
+        captureLogs<ProxyOptions>(Level.INFO) { options = proxyOptions(["--dashboard"]) }.map { it.formattedMessage }
+
+      options.shouldNotBeNull().dashboardAllowedHosts.first() shouldBe "localhost"
+      messages.single { it.startsWith("dashboard.allowedHosts: localhost") }.apply {
+        this shouldContain "by default without a login"
+        this shouldContain "set proxy.dashboard.allowedHosts"
+      }
+    }
+
+    "with a login, the dashboard should answer to any host name, and its startup line say why" {
+      var options: ProxyOptions? = null
+      val messages =
+        captureLogs<ProxyOptions>(Level.INFO) {
+          options = proxyOptions(["--dashboard", "-Dproxy.dashboard.password=$LOGIN_PASSWORD"])
+        }.map { it.formattedMessage }
+
+      options.shouldNotBeNull().dashboardAllowedHosts.shouldBeEmpty()
+      messages shouldContainElement "dashboard.allowedHosts: any host name, since the login guards the dashboard"
+    }
+
+    "listed hosts should be the dashboard's whether or not it has a login" {
+      proxyOptionsFromConfig(
+        """proxy.dashboard { enabled = true, allowedHosts = ["dash.example"], password = "$LOGIN_PASSWORD" }""",
+      ).dashboardAllowedHosts shouldBe ["dash.example"]
+      proxyOptionsFromConfig("""proxy.dashboard { enabled = true, allowedHosts = ["dash.example"] }""")
+        .dashboardAllowedHosts shouldBe ["dash.example"]
+    }
+
     // ==================== Refresh, Path History, and Activity ====================
 
     // The dashboard's push loop waits refreshIntervalSecs between pushes; at 0 the wait returns at once, so the loop

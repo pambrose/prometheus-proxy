@@ -81,7 +81,8 @@ from.
   cutting off the `/ping` and `/healthcheck` probes. Bind it to a private address with `proxy.dashboard.host`, and set a
   login, with TLS in front of it, where more people can reach the port than should read it.
 - **Guard the dashboard against other sites.** If browsers that also load untrusted pages can reach it, set
-  `proxy.dashboard.allowedHosts` to the names you use. Behind a reverse proxy, list its public origin in
+  `proxy.dashboard.allowedHosts` to the names you use; without a login, a dashboard answers only to the proxy host's
+  own names until you do. Behind a reverse proxy, list its public origin in
   `proxy.dashboard.allowedOrigins` and its address in `proxy.dashboard.trustedProxies`, so each user behind it has a
   limit on wrong logins ([Client Addresses](dashboard-exposure.md#client-addresses)). Unless a page of
   yours embeds the dashboard, set `proxy.dashboard.framingEnabled = false`, so no other site's page can frame it, and a
