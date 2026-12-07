@@ -104,6 +104,9 @@ All notable changes to this project are documented in this file.
   Coding Agent no longer says Claude Code needs a `CLAUDE.md`
 - The Spring Boot Starter page shows a `SanitizingFunction` that masks the agent's secrets in Actuator's `env` and
   `configprops` endpoints, keys ending in `pem` among them, which Spring Boot's likely-sensitive keys miss
+- Add the December 4, 2026 security audit against the OWASP Top 10:2025 (`docs/CODE_REVIEW_DECEMBER_4_2026.md`): 44
+  findings (9 medium, 20 low, 15 info, none high), each with a status, and an 11-step fix plan in waves. The November
+  26 review moves to `docs/archive/`, since all 70 of its findings are resolved
 
 ### Build & Tooling
 
@@ -769,10 +772,10 @@ All notable changes to this project are documented in this file.
   tint and outlined it in the accent; and a Next Steps list's lines are the dashboard's line
 - `docs/DESIGN.md` says only Safari draws the dashboards' monospace stack as SF Mono: Chrome and Firefox on a Mac draw
   Menlo, so the title's 640 weight draws as bold there
-- Add the November 26, 2026 code review (`docs/CODE_REVIEW_NOVEMBER_26_2026.md`): 70 findings (4 high, 35 medium,
-  31 low), each with a status, and a 15-step fix plan in waves of steps that can run in parallel. The November 23
-  review moves to `docs/archive/`, since all 72 of its findings are resolved, and
-  `docs/security-agent-authentication.md` links it there
+- Add the November 26, 2026 code review (`docs/archive/CODE_REVIEW_NOVEMBER_26_2026.md`, archived once all 70 of its
+  findings were resolved): 70 findings (4 high, 35 medium, 31 low), each with a status, and a 15-step fix plan in
+  waves of steps that can run in parallel. The November 23 review moves to `docs/archive/`, since all 72 of its
+  findings are resolved, and `docs/security-agent-authentication.md` links it there
 - The Embedded Agent page's builder table and `EmbeddedAgentInfo` section give `onFailure`, `reportFailure`, and
   `stopTimeout`, its failure example adds the handler to the builder, and its shutdown examples set a stop timeout
   inside the hook's wait.
