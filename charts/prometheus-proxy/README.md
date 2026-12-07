@@ -48,6 +48,32 @@ or put the whole config, under a `proxy.conf` key, in a Secret you name in `exis
 
 See the [security guide](https://prometheus-proxy.com/security/).
 
+## Keeping Each Port to Its Clients
+
+The Service is a ClusterIP, so the ports stay inside the cluster, but any pod in it can reach them: scrape the agents'
+paths, try to register as an agent, or read `/threaddump` on the admin port. Where the cluster's network plugin enforces
+NetworkPolicies, `networkPolicy.enabled` admits each port only from the peers listed for it, and a port with none listed
+from no pod:
+
+```yaml
+networkPolicy:
+  enabled: true
+  # The HTTP port, which Prometheus scrapes
+  prometheus:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+  # The gRPC port
+  agents:
+    - namespaceSelector: { matchLabels: { prometheus-agent: "true" } }
+  # The metrics and admin ports
+  scrapers:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+```
+
+The kubelet's probes, from the pod's own node, and `kubectl port-forward` still reach the pod. For agents outside the
+cluster, limit `agentService` with its `loadBalancerSourceRanges`: which address an `ipBlock` sees for them, the
+agent's, a node's, or the load balancer's, depends on the network plugin and the load balancer.
+
 ## The Dashboard's Login
 
 The dashboard (`dashboard.enabled`) listens on the pod's loopback (`dashboard.host`, `127.0.0.1`), so you reach it with
@@ -89,6 +115,9 @@ pod network in plain HTTP, behind whatever TLS the Ingress terminates.
 | `dashboard.login.username`               | `admin`                                    | The username the dashboard's login takes (`DASHBOARD_USERNAME`)          |
 | `service.type`                           | `ClusterIP`                                | The main Service: HTTP, gRPC, and metrics ports                          |
 | `agentService.enabled`                   | `false`                                    | A second Service, gRPC only, for agents outside the cluster              |
+| `networkPolicy.enabled`                  | `false`                                    | A NetworkPolicy that admits each port only from the peers listed for it  |
+| `networkPolicy.prometheus` / `agents`    | `[]`                                       | The peers the HTTP port and the gRPC port admit; none admits no pod      |
+| `networkPolicy.scrapers` / `dashboard`   | `[]`                                       | The peers the metrics and admin ports, and a published dashboard, admit  |
 | `serviceMonitor.enabled`                 | `false`                                    | A Prometheus Operator ServiceMonitor                                     |
 | `serviceMonitor.selfMetrics`             | `true`                                     | Scrape the proxy's own metrics                                           |
 | `serviceMonitor.paths`                   | `[]`                                       | Agent paths to scrape through the proxy                                  |

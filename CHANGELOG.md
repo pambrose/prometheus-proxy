@@ -8,6 +8,9 @@ All notable changes to this project are documented in this file.
 
 ### New Features
 
+- The Helm charts' `networkPolicy` value adds a NetworkPolicy that admits each of the pod's ports only from the peers
+  listed for it: the proxy's HTTP port from `prometheus`, its gRPC port from `agents`, and either chart's metrics and
+  admin ports from `scrapers`
 - `admin.host` and `metrics.host` (`--admin_host`, `ADMIN_HOST`, `--metrics_host`, `METRICS_HOST`), for the proxy and
   the agent, set the address the admin and metrics ports listen on: every interface by default, as before, or
   `127.0.0.1` to keep them on the host. The dashboards' Settings show each port's address
@@ -81,6 +84,11 @@ All notable changes to this project are documented in this file.
 - Each GitHub release has its Docker images' digests (`IMAGE_DIGESTS`) and a `SHA256SUMS` of them and its JARs,
   signed with the release key, and each image an SBOM and the full provenance of its build; the security guide's
   Verifying a Release section shows how to check them
+- The Quick Start's Docker commands publish the proxy's scrape port on the host's `127.0.0.1`, and its JAR downloads
+  show the check of the release's signed `SHA256SUMS`
+- The repository ignores every `.env`, such as the one `examples/cloud-proxy` asks for, with its TLS key and tokens
+- The nginx example's image is pinned by digest, its `run.sh` publishes its plaintext port on `127.0.0.1` unless
+  `PUBLISH_ADDRESS` names another address, and its `nginx.conf` passes to `proxy-host` rather than a LAN host
 
 ### Behavior Changes
 
@@ -94,6 +102,8 @@ All notable changes to this project are documented in this file.
   section is named JVM Embed
 - The Basics Demo page has its Mermaid diagram back, the Quick Start's Next Steps begin with the demos, and Using a
   Coding Agent no longer says Claude Code needs a `CLAUDE.md`
+- The Spring Boot Starter page shows a `SanitizingFunction` that masks the agent's secrets in Actuator's `env` and
+  `configprops` endpoints, keys ending in `pem` among them, which Spring Boot's likely-sensitive keys miss
 
 ### Build & Tooling
 
@@ -102,6 +112,7 @@ All notable changes to this project are documented in this file.
   without a daemon, and the Gradle wrapper pins its distribution's SHA-256. `make github-release` finishes a release a
   stopped run left as a draft, and checks one already published rather than changing it, since releases are immutable
 - Dependabot proposes netty-tcnative updates, which it used to ignore
+- `CiHygieneTest` fails a Dockerfile whose base image isn't pinned by digest
 - The test JVMs keep every exception's message (`-XX:-OmitStackTraceInFastThrow`), which MockK reads to mock a
   call through an extension property; once the JIT compiled one, some `ProxyHttpConfigTest` specs failed
 - Pull requests go to a new `develop` branch, and `master`, the default branch GitHub shows visitors, holds the last

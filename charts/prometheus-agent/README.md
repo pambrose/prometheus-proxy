@@ -85,6 +85,23 @@ To publish the dashboard through a Service of your own instead, set `dashboard.h
 login. Any pod in the cluster can then open the dashboard at the pod's address, and the password crosses the pod
 network in plain HTTP.
 
+## Keeping the Ports to Prometheus
+
+Any pod in the cluster can reach the agent's metrics and admin ports, whose `/threaddump` shows the agent's threads.
+Where the cluster's network plugin enforces NetworkPolicies, `networkPolicy.enabled` admits them only from
+`networkPolicy.scrapers`, and from no pod with none listed:
+
+```yaml
+networkPolicy:
+  enabled: true
+  scrapers:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+```
+
+The kubelet's probes and `kubectl port-forward` still reach the pod, and the agent's own connections, to the proxy and
+its targets, are left alone.
+
 ## Values
 
 | Value                                    | Default                                    | Description                                                                        |
@@ -110,6 +127,8 @@ network in plain HTTP.
 | `dashboard.login.existingSecret`         | `""`                                       | Secret holding the dashboard's password (`DASHBOARD_PASSWORD`), at `key`           |
 | `dashboard.login.username`               | `admin`                                    | The username the dashboard's login takes (`DASHBOARD_USERNAME`)                    |
 | `service.enabled`                        | `true`                                     | A Service for the metrics port                                                     |
+| `networkPolicy.enabled`                  | `false`                                    | A NetworkPolicy that admits each port only from the peers listed for it            |
+| `networkPolicy.scrapers` / `dashboard`   | `[]`                                       | The peers the metrics and admin ports, and a published dashboard, admit            |
 | `serviceMonitor.enabled`                 | `false`                                    | A Prometheus Operator ServiceMonitor for the agent's own metrics                   |
 | `javaToolOptions`                        | `-XX:MaxRAMPercentage=75.0`                | `JAVA_TOOL_OPTIONS`                                                                |
 | `extraArgs` / `env` / `envFrom`          | `[]`                                       | Extra command-line arguments and environment variables                             |

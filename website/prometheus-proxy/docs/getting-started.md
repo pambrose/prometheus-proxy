@@ -56,7 +56,23 @@ Choose how to run the proxy and the agent. Each step has a tab for each way, and
     curl -fLO "$BASE/prometheus-agent.jar"
     ```
 
-    To check that they're the release's JARs, see [Verifying a Release](security/index.md#verifying-a-release).
+    ??? info "Check that they're the release's JARs"
+
+        Download the release's checksums and their signature beside the JARs, check that the release key signed
+        them, and then check the JARs:
+
+        ```bash
+        curl -fLO "$BASE/SHA256SUMS"
+        curl -fLO "$BASE/SHA256SUMS.asc"
+        gpg --keyserver keyserver.ubuntu.com --recv-keys D2785BD75B11AC5F2C3CE3A4B91796202183BA57
+        gpg --verify SHA256SUMS.asc SHA256SUMS
+        sha256sum --ignore-missing --check SHA256SUMS
+        ```
+
+        `gpg --verify` must report a good signature by the key with the fingerprint the `--recv-keys` names; its
+        warning that the key isn't certified is expected. The last command, `shasum -a 256 --ignore-missing --check
+        SHA256SUMS` on macOS, must print `OK` for both JARs.
+        [Verifying a Release](security/index.md#verifying-a-release) checks the Docker images the same way.
 
     Or build them from source, into `build/libs/prometheus-proxy.jar` and `build/libs/prometheus-agent.jar`:
 
@@ -157,16 +173,18 @@ TLS and a token, as in [Security](security/index.md).
 
 === "Docker"
 
-    Docker publishes both ports on every interface, past a host firewall such as ufw. The container runs attached to
-    your terminal, and logs there, until you stop it with Ctrl+C; `--rm` then removes it:
+    Docker publishes a port past a host firewall such as ufw, so the scrape port, which has no authentication, is
+    published on your host's `127.0.0.1` only, for a Prometheus on the same host, and the agents' port on every
+    interface, for agents on other hosts. The container runs attached to your terminal, and logs there, until you stop
+    it with Ctrl+C; `--rm` then removes it:
 
     ```bash
-    docker run --rm -p 8080:8080 -p 50051:50051 \
+    docker run --rm -p 127.0.0.1:8080:8080 -p 50051:50051 \
       pambrose/prometheus-proxy:4.9.0
     ```
 
-    To keep the scrape port to Prometheus, as for production, see the Docker page's
-    [Production Setup](docker.md#production-setup).
+    For a Prometheus on another host, publish the scrape port on a private address it can reach instead
+    (`-p 10.0.0.5:8080:8080`), as the Docker page's [Production Setup](docker.md#production-setup) does.
 
     ??? info "Keep it running"
 
@@ -176,7 +194,7 @@ TLS and a token, as in [Security](security/index.md).
 
         ```bash
         docker run --detach --name prometheus-proxy --restart unless-stopped \
-          -p 8080:8080 -p 50051:50051 \
+          -p 127.0.0.1:8080:8080 -p 50051:50051 \
           pambrose/prometheus-proxy:4.9.0
         # Check that it started:
         docker logs prometheus-proxy
@@ -447,8 +465,10 @@ scrape_configs:
       - targets: ['proxy-host.example.com:8080']
 ```
 
-On Kubernetes, the target is the proxy's Service, `prometheus-proxy.monitoring.svc:8080`; with the Prometheus
-Operator, add a `ServiceMonitor` instead, as in [Prometheus Integration](kubernetes.md#prometheus-integration).
+With the Docker tab's proxy, whose scrape port is on its host's `127.0.0.1`, the target is `localhost:8080`, scraped
+by a Prometheus on that host. On Kubernetes, the target is the proxy's Service, `prometheus-proxy.monitoring.svc:8080`;
+with the Prometheus Operator, add a `ServiceMonitor` instead, as in
+[Prometheus Integration](kubernetes.md#prometheus-integration).
 
 Then have Prometheus read the job: send it a `SIGHUP`, or `POST` to its `/-/reload` endpoint when it runs with
 `--web.enable-lifecycle`.
@@ -471,8 +491,10 @@ Scrape the path through the proxy, as Prometheus will:
 
 === "Docker"
 
+    On the proxy's host, where the scrape port is published:
+
     ```bash
-    curl -i http://proxy-host.example.com:8080/my_app_metrics
+    curl -i http://localhost:8080/my_app_metrics
     ```
 
 === "Helm"
@@ -558,7 +580,7 @@ it local: on the proxy's host, or, with Helm, behind a port-forward.
     `127.0.0.1` only:
 
     ```bash
-    docker run --rm -p 8080:8080 -p 50051:50051 \
+    docker run --rm -p 127.0.0.1:8080:8080 -p 50051:50051 \
       -p 127.0.0.1:8094:8094 --env DASHBOARD_ENABLED=true \
       pambrose/prometheus-proxy:4.9.0
     ```

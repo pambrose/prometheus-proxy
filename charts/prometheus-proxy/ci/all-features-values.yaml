@@ -1,5 +1,6 @@
 # Every optional feature on, so CI renders and validates each template path.
-# make helm-lint checks that the dashboard, on here at its default host, listens on the pod's loopback.
+# make helm-lint checks that the dashboard, on here at its default host, listens on the pod's loopback, and that the
+# NetworkPolicy admits each port from its own peers, the dashboard's from none, as it listens there.
 config: |
   proxy {
     internal.scrapeRequestTimeoutSecs = 60
@@ -16,6 +17,17 @@ dashboard:
 agentService:
   enabled: true
   loadBalancerSourceRanges: [ 10.0.0.0/8 ]
+networkPolicy:
+  enabled: true
+  prometheus:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+  agents:
+    - ipBlock: { cidr: 10.0.0.0/8 }
+  scrapers:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+  dashboard:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: ingress-nginx } }
 serviceMonitor:
   enabled: true
   labels:

@@ -101,6 +101,19 @@ service:
   type: ClusterIP
   annotations: {}
 
+# A NetworkPolicy that admits each of the agent's ports only from the peers listed for it, as NetworkPolicyPeer entries
+# (podSelector, namespaceSelector, ipBlock). A port with none listed admits no pod; the kubelet's probes, from the pod's
+# own node, and kubectl port-forward still reach the pod. It takes effect only where the cluster's network plugin
+# enforces NetworkPolicies, and leaves the agent's own connections, to the proxy and its targets, alone.
+networkPolicy:
+  enabled: false
+  # Whoever reads the metrics port, and the admin port's /healthcheck, /version, and /threaddump: Prometheus.
+  scrapers: []
+  #  - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+  #    podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+  # Whoever opens the dashboard, when dashboard.host publishes it beyond the pod's loopback: an ingress controller.
+  dashboard: []
+
 # A Prometheus Operator ServiceMonitor for the agent's own metrics.
 serviceMonitor:
   enabled: false

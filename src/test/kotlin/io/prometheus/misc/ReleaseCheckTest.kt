@@ -6,6 +6,7 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
@@ -115,6 +116,21 @@ class ReleaseCheckTest : StringSpec() {
       val guide = File(SECURITY_GUIDE).readText()
       guide shouldContain "fingerprint is `$fingerprint`"
       guide shouldContain "--recv-keys $fingerprint"
+    }
+
+    // The Quick Start, where the JARs are downloaded, shows the security guide's check of them, so the two stay alike.
+    "the Quick Start should check the JARs it downloads as the security guide does" {
+      val check =
+        File(SECURITY_GUIDE)
+          .readText()
+          .substringAfter("To check what you downloaded from a release")
+          .substringAfter("```bash\n")
+          .substringBefore("```")
+          .lines()
+          .filter { it.isNotBlank() }
+      check shouldContain "gpg --verify SHA256SUMS.asc SHA256SUMS"
+      val quickStart = File(GETTING_STARTED).readLines().map { it.trim() }
+      quickStart.windowed(check.size).any { it == check }.shouldBeTrue()
     }
 
     // gpg signs, through bin/release-gpg.sh, which reads the key's passphrase from the keychain, so the Gradle build

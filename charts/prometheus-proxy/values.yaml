@@ -85,6 +85,26 @@ agentService:
   annotations: {}
   loadBalancerSourceRanges: []
 
+# A NetworkPolicy that admits each of the proxy's ports only from the peers listed for it, as NetworkPolicyPeer entries
+# (podSelector, namespaceSelector, ipBlock). A port with none listed admits no pod; the kubelet's probes, from the pod's
+# own node, and kubectl port-forward still reach the pod. It takes effect only where the cluster's network plugin
+# enforces NetworkPolicies.
+networkPolicy:
+  enabled: false
+  # Prometheus, which scrapes the agents' paths, and service discovery, on the HTTP port.
+  prometheus: []
+  #  - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+  #    podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+  # The agents, on the gRPC port. For agents outside the cluster, which come through agentService (limit them with its
+  # loadBalancerSourceRanges), the address an ipBlock sees, the agent's, a node's, or the load balancer's, depends on
+  # the network plugin and the load balancer.
+  agents: []
+  #  - ipBlock: { cidr: 203.0.113.0/24 }
+  # Whoever reads the metrics port, and the admin port's /healthcheck, /version, and /threaddump.
+  scrapers: []
+  # Whoever opens the dashboard, when dashboard.host publishes it beyond the pod's loopback: an ingress controller.
+  dashboard: []
+
 # A Prometheus Operator ServiceMonitor that scrapes the proxy.
 serviceMonitor:
   enabled: false

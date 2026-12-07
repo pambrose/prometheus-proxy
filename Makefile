@@ -372,7 +372,14 @@ helm-lint:  ## Lint the Helm charts and validate their rendered manifests (needs
 		if [ "$$(basename $$values)" = all-features-values.yaml ]; then \
 			printf '%s\n' "$$manifests" | grep -A1 -e '- name: DASHBOARD_HOST$$' | grep -q 'value: "127.0.0.1"$$' || \
 				{ echo "Error: $$chart's dashboard doesn't default to the pod's loopback (DASHBOARD_HOST)" >&2; exit 1; }; \
+			printf '%s\n' "$$manifests" | grep -q '^kind: NetworkPolicy$$' || \
+				{ echo "Error: $$chart with networkPolicy.enabled renders no NetworkPolicy" >&2; exit 1; }; \
+			if printf '%s\n' "$$manifests" | grep -q -e '- port: dashboard$$'; then \
+				echo "Error: $$chart's NetworkPolicy opens the dashboard, which listens only on the pod's loopback" >&2; \
+				exit 1; fi; \
 		fi; \
+		if [ "$$(basename $$values)" = default-values.yaml ] && printf '%s\n' "$$manifests" | grep -q '^kind: NetworkPolicy$$'; \
+			then echo "Error: $$chart renders a NetworkPolicy by default" >&2; exit 1; fi; \
 	done; done
 
 # The online audits (known-vulnerable and impostor actions) need a GitHub token: GH_TOKEN, else gh's login, else they're

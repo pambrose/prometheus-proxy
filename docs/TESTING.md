@@ -53,7 +53,7 @@ read: the top-level `Makefile`, `README.md`, `AGENTS.md`, changelogs, `llms.txt`
 properties; `config/config.conf`; the publishing-release skill
 (`.claude/skills/publishing-release/SKILL.md`); `.github`; `docs` (not the code reviews); the docs site's pages and
 `zensical.toml`; `demos` (not what a demo's build, its Python, or `demo.sh` writes); `plugins` (not the evals'
-results, which `make llm-evals` writes); `charts`; `examples`, `etc`, `grafana`, `bin`, `logback`, and
+results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`, and
 `src/shadow/resources`; and the text of the sources, main and test, both subprojects'
 included, and of the docs site's snippet files beside the test sources. An edit to any of them reruns `unitTest`, but
 not the harness specs. A spec that reads a file outside those needs it added there; `ReleaseCheckTest` fails on a file
@@ -1992,8 +1992,10 @@ support file that isn't named in this document.
 - **StarterExamplesTest** — the Spring Boot Starter page's examples: `website/application.yml`, in the test resources,
   reads the agent's settings from the environment, with its stop timeout, and with `PROMETHEUS_PROXY_CERT` checks the
   proxy's certificate against the name `fromEnvironment()` does, `PROMETHEUS_PROXY_AUTHORITY` or `prometheus-proxy`;
-  and **AgentCustomizations** (`website.AgentCustomizations`), with its stand-ins **SecretStore**, **BatchJobs**, and
-  **Alerts**, sets the certificate, serves a second registry, and alerts why an agent couldn't start.
+  **AgentCustomizations** (`website.AgentCustomizations`), with its stand-ins **SecretStore**, **BatchJobs**, and
+  **Alerts**, sets the certificate, serves a second registry, and alerts why an agent couldn't start; and
+  **ActuatorSanitizing** (`website.ActuatorSanitizing`) masks the agent's secrets in what Actuator shows, the keys
+  ending in `pem` that Spring Boot's likely-sensitive ones miss among them.
 
 ### Ktor Plugin Tests (`ktor-plugin/`)
 

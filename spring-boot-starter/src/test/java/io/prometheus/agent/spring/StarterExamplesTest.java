@@ -8,10 +8,13 @@ import java.net.ServerSocket;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.actuate.endpoint.SanitizableData;
+import org.springframework.boot.actuate.endpoint.SanitizingFunction;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
+import website.ActuatorSanitizing;
 import website.AgentCustomizations;
 import website.Alerts;
 import website.BatchJobs;
@@ -23,6 +26,8 @@ import website.SecretStore;
 @SuppressWarnings("PMD.JUnitTestsShouldIncludeAssert")
 class StarterExamplesTest {
   private static final String PEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
+  private static final String PRIVATE_KEY_PEM_SETTING = "prometheus-proxy.agent.settings.tls.privateKeyPem";
+  private static final String VALUE = "value";
 
   private final ApplicationContextRunner runner =
       new ApplicationContextRunner()
@@ -104,6 +109,39 @@ class StarterExamplesTest {
           assertThat(context.getBean(PrometheusProxyAgent.class).isRunning()).isFalse();
           assertThat(alerts).singleElement().asString().startsWith("No metrics from this app: ");
         });
+  }
+
+  // The page's sanitizer masks the agent's secrets, the PEM keys Spring Boot's likely-sensitive ones miss among them,
+  // and leaves its other settings as they are
+  @Test
+  void thePagesSanitizerMasksTheAgentsSecrets() {
+    new ApplicationContextRunner()
+        .withUserConfiguration(ActuatorSanitizing.class)
+        .run(context -> {
+          SanitizingFunction sanitizer = context.getBean(SanitizingFunction.class);
+          assertThat(List.of(
+                  "prometheus-proxy.agent.token",
+                  "prometheus-proxy.agent.client-key",
+                  "prometheus-proxy.agent.dashboard.password",
+                  "prometheus-proxy.agent.paths[0].password",
+                  PRIVATE_KEY_PEM_SETTING,
+                  "PRIVATE_KEY_PEM"))
+              .allSatisfy(key -> assertThat(sanitized(sanitizer, key)).isEqualTo(SanitizableData.SANITIZED_VALUE));
+          assertThat(List.of("prometheus-proxy.agent.proxy", "prometheus-proxy.agent.name"))
+              .allSatisfy(key -> assertThat(sanitized(sanitizer, key)).isEqualTo(VALUE));
+        });
+  }
+
+  // Why the page's sanitizer adds the PEM keys: Spring Boot's likely-sensitive keys leave them out
+  @Test
+  void springBootsLikelySensitiveKeysMissThePemKeys() {
+    SanitizingFunction likelySensitive = SanitizingFunction.sanitizeValue().ifLikelySensitive();
+    assertThat(List.of(PRIVATE_KEY_PEM_SETTING, "PRIVATE_KEY_PEM"))
+        .allSatisfy(key -> assertThat(sanitized(likelySensitive, key)).isEqualTo(VALUE));
+  }
+
+  private static Object sanitized(SanitizingFunction function, String key) {
+    return function.applyUnlessFiltered(new SanitizableData(null, key, VALUE)).getValue();
   }
 
   private static int freePort() throws IOException {

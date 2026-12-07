@@ -186,6 +186,33 @@ class CiHygieneTest : StringSpec() {
       images.filter { it.startsWith("prom/prometheus:") }.forEach { it shouldBe makeVars["PROMETHEUS_IMAGE"] }
     }
 
+    // A Dockerfile builds on its base images by tag unless it names their digests: the proxy's and the agent's, the
+    // demo apps', and the nginx example's, whose tag moves with every nginx and Alpine rebuild. A FROM of an earlier
+    // stage, of an ARG, or of scratch names no image.
+    "every base image a Dockerfile builds on should be pinned by digest" {
+      val dockerfiles =
+        DOCKERFILE_DIRS
+          .flatMap { dir ->
+            File(dir)
+              .walkTopDown()
+              .onEnter { it.name !in BUILD_OUTPUT_DIRS }
+              .filter { it.isFile && (it.name == DOCKERFILE || it.name.endsWith(".$DOCKERFILE")) }
+              .toList()
+          }.sortedBy { it.invariantSeparatorsPath }
+      dockerfiles.map { it.invariantSeparatorsPath } shouldContainAll [PROXY_DOCKERFILE, NGINX_EXAMPLE_DOCKERFILE]
+
+      dockerfiles.forEach { file ->
+        withClue(file.invariantSeparatorsPath) {
+          val froms = FROM_LINE.findAll(file.readText()).map { it.groupValues[1] to it.groupValues[2] }.toList()
+          val stages = froms.map { (_, stage) -> stage }.filter { it.isNotEmpty() }.toSet()
+          val images = froms.map { (image, _) -> image }.filterNot { it == SCRATCH || it.startsWith("$") }
+          val pulled = images.filterNot { it in stages }
+          pulled.shouldNotBeEmpty()
+          pulled.forEach { image -> withClue(image) { image shouldMatch DIGEST_PINNED } }
+        }
+      }
+    }
+
     // Without a version, setup-uv installs the newest uv, so what builds and deploys the docs site changed with each uv
     // release and no diff here (November #25). And docs-site checks the build docs.yml deploys only if both install the
     // same one.
@@ -449,5 +476,16 @@ class CiHygieneTest : StringSpec() {
     // An `image:` key's value: a compose service's, a Kubernetes container's, or a kind node's.
     private val YAML_IMAGE = Regex("""(?m)^\s+image: (\S+)""")
     private val DIGEST_PINNED = Regex("""\S+:\S+@sha256:[0-9a-f]{64}""")
+
+    // Where the Dockerfiles are, and what under them a build writes, which holds none of them.
+    private val DOCKERFILE_DIRS = ["etc/docker", "demos", "nginx"]
+    private val BUILD_OUTPUT_DIRS = setOf("build", ".gradle", ".kotlin", "target", "node_modules")
+    private const val DOCKERFILE = "Dockerfile"
+    private const val SCRATCH = "scratch"
+    private const val PROXY_DOCKERFILE = "etc/docker/proxy.Dockerfile"
+    private const val NGINX_EXAMPLE_DOCKERFILE = "nginx/docker/Dockerfile"
+
+    // A FROM instruction's image, past any --platform flag, and the name of the stage it starts, if it names one.
+    private val FROM_LINE = Regex("""(?mi)^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?""")
   }
 }

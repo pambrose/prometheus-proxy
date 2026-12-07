@@ -1,5 +1,6 @@
 # Every optional feature on, so CI renders and validates each template path.
-# make helm-lint checks that the dashboard, on here at its default host, listens on the pod's loopback.
+# make helm-lint checks that the dashboard, on here at its default host, listens on the pod's loopback, and that the
+# NetworkPolicy admits each port from its own peers, the dashboard's from none, as it listens there.
 proxy:
   hostname: proxy-a.example.com:50051,proxy-b.example.com:50051
 config: |
@@ -23,6 +24,12 @@ tls:
   certFile: cert.pem
   keyFile: key.pem
   overrideAuthority: proxy.example.com
+networkPolicy:
+  enabled: true
+  scrapers:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+  dashboard:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: ingress-nginx } }
 serviceMonitor:
   enabled: true
 dashboard:
