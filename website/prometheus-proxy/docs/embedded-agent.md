@@ -281,8 +281,9 @@ names apart from the agent's own. The [Ktor Demo](ktor-demo.md), the [Spring Boo
 | `PROMETHEUS_PROXY_AUTHORITY` | The certificate's authority, the name the proxy's certificate was issued to; `prometheus-proxy` when unset. Read only with the certificate |
 
 - **The authority defaults to `prometheus-proxy`,** the name the certificate [Securing the Link](cloud-platforms.md#securing-the-link)
-  makes is issued to. To check the proxy's certificate against the host the agent connects to, as for a certificate
-  from a public CA, set `PROMETHEUS_PROXY_AUTHORITY` to that host.
+  makes is issued to. To check the proxy's certificate against the host the agent connects to, set
+  `PROMETHEUS_PROXY_AUTHORITY` to that host. A proxy with a public CA's certificate needs neither variable: the
+  builder's `tls()`, or `TLS_ENABLED=true`, trusts it by the JVM's trust store.
 - **A variable that's unset, or blank, leaves its setting alone,** so a builder method called after `fromEnvironment()`
   takes precedence, and one called before it holds where the variable isn't set. A `setting()` of the same key takes
   precedence whatever its order, as it does over any builder method, and the variable's value then isn't checked.

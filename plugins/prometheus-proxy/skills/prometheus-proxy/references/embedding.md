@@ -169,11 +169,10 @@ fun main(args: Array<String>) {
 }
 ```
 
-The builder's other methods include `proxy`, `token`, `trustCertificatePem`, `clientCertificatePem`, `tls()` for TLS
-to a proxy whose certificate the JVM trusts, as a public CA's, `path(path, url)` for a target the agent scrapes over
-HTTP, `consolidated`, `dashboard`, `onFailure(handler)`, which
-`startIfConfigured()` tells why a start failed, and `setting(key, value)` for a setting without a method of its own,
-whose key the agent checks only as it starts, warning about one it doesn't know.
+The builder's other methods include `proxy`, `token`, `trustCertificatePem`, `clientCertificatePem`, `tls()` (TLS by
+the JVM's trust store), `path(path, url)` for a target the agent scrapes over HTTP, `consolidated`, `dashboard`,
+`onFailure(handler)`, which `startIfConfigured()` tells why a start failed, and `setting(key, value)` for a setting
+without a method of its own, whose key the agent checks only as it starts, warning about one it doesn't know.
 [Embedded Agent API](https://prometheus-proxy.com/embedded-api/) lists each, with what it takes and throws.
 
 The agent's thread is a daemon, so it never keeps the app's JVM running. Its stop waits `stopTimeout`, 30 seconds
