@@ -9,7 +9,6 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.proxy.AgentAuthManager.Companion.LEGACY_IDENTITY_NAME
@@ -96,11 +95,8 @@ class PathLinkTest : StringSpec() {
       val hostile = "\\&#106;avascript:alert(1)"
       createHTML().a(href = hostile) {} shouldContain """href="&#106;avascript:alert(1)""""
       // The labels are JSON, as the agent sends them, so its backslash is escaped there.
-      val url = jobUrl(hostile.replace("\\", "\\\\")).shouldNotBeNull()
-      createHTML().a(href = url) {}.apply {
-        this shouldContain """href="https://p.example.com/graph?job=%5C%26%23106%3Bavascript%3Aalert"""
-        this shouldNotContain "&#"
-      }
+      jobUrl(hostile.replace("\\", "\\\\")) shouldBe
+        "https://p.example.com/graph?job=%5C%26%23106%3Bavascript%3Aalert%281%29"
     }
 
     // A link like the demo's Prometheus one: PromQL's braces and quotes encoded in the template, the placeholder

@@ -518,7 +518,7 @@ Its `escapeAppend` lets a relayed string carry character references. No current 
 
 **Fix:** keep agent text out of URL attributes, or check the scheme after decoding.
 
-**Resolution:** Fixed in #727 (2026-12-07) as a rule, since no sink needed a change. Every URL attribute that holds agent text percent-encodes it, which encodes the backslash, or checks it to URL characters first: the Links column's placeholders (`encodeURLParameter`), a path's selection link (`encodeURLPathPart`), and a relayed launch ID (`LAUNCH_ID`). `.claude/rules/dashboard-constraints.md` states the rule and why. `PathLinkTest` pins kotlinx-html's `\&` and the Links column's encoding, and `AgentDashboardHtmlTest` the selection link's. Escaping `\&` on every page instead would take a kotlinx-html consumer of the project's own, for a feature no page uses.
+**Resolution:** Fixed in #727 (2026-12-07) as a rule, since no sink needed a change. Every URL attribute that holds agent text percent-encodes it, which encodes the backslash, or checks it to URL characters first: the Links column's placeholders (`encodeURLParameter`), a path's selection link (`encodeURLPathPart`), and a relayed launch ID (`LAUNCH_ID`). The dashboards' Content-Security-Policy, whose `script-src` has no `'unsafe-inline'`, already refuses a `javascript:` URL on every page, so the rule is a second barrier, which also keeps agent text from steering a link off the server's prefix. `.claude/rules/dashboard-constraints.md` states the rule and why. `PathLinkTest` pins kotlinx-html's `\&` and the Links column's encoding, and `AgentDashboardHtmlTest` the selection link's. Escaping `\&` on every page instead would take a kotlinx-html consumer of the project's own, for a feature no page uses.
 
 ---
 

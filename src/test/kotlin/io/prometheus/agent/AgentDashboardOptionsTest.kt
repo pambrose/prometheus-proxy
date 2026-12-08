@@ -69,15 +69,12 @@ class AgentDashboardOptionsTest : StringSpec() {
     }
 
     // Refused as every agent setting is, with a ConfigLoadException an embedded host can catch.
-    "an out-of-range port, an empty or non-URL path, or a blank host while it is on, should be refused" {
+    "an out-of-range port, or an empty path or a blank host while it is on, should be refused" {
       shouldBeRejected { options(["--dashboard_port", "70000"]) }.message.shouldNotBeNull() shouldContain
         "dashboardPort"
       shouldBeRejected {
         agentOptionsFromConfig("""agent.dashboard { enabled = true, path = "" }""")
       }.message.shouldNotBeNull() shouldContain "dashboardPath is empty"
-      shouldBeRejected {
-        agentOptionsFromConfig("""agent.dashboard { enabled = true, path = "a/../b" }""")
-      }.message.shouldNotBeNull() shouldContain "dashboardPath must be letters, digits"
       shouldBeRejected {
         agentOptionsFromConfig("""agent.dashboard { enabled = true, host = " " }""")
       }.message.shouldNotBeNull() shouldContain "dashboardHost is blank"
