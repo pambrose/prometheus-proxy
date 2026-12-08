@@ -1676,9 +1676,9 @@ class ProxyPathManagerTest : StringSpec() {
 
       var refused: PathRejection? = null
       val logged =
-        captureLogs<ProxyPathManager>(Level.DEBUG) {
+        rejectionLogs("of memory, refused") {
           refused = manager.addPath("c", "{}", createMockAgentContext(), asIdentity("team_c"))
-        }.map { it.formattedMessage }.filter { "of memory, refused" in it }
+        }.map { it.formattedMessage }
 
       val rejection = refused.shouldNotBeNull()
       rejection.cause shouldBe PathRejectionCause.PATH_LIMIT_REACHED

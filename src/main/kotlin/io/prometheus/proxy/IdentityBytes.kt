@@ -126,16 +126,9 @@ internal open class IdentityBytes(
       }
     }
 
-  // [holds] as an agent is told it: its identity's budget in full, and the whole's without its figures, which count
-  // every identity's (December 4 audit, #30). Callers MUST hold the monitor.
-  protected fun toldOf(
-    budget: Budget,
-    identity: String,
-  ): String =
-    when (budget) {
-      Budget.IDENTITY -> holds(budget, identity)
-      Budget.TOTAL -> "$totalHolder hold all that proxy.internal.$setting allows"
-    }
+  // What an agent is told when the whole's budget is full: its setting, without the figures [holds] gives, which count
+  // every identity's (December 4 audit, #30). An identity's own budget it may be told in full.
+  protected val totalFullToAgent = "$totalHolder hold all that proxy.internal.$setting allows"
 
   // The two budgets: one identity's, and the whole.
   protected enum class Budget { IDENTITY, TOTAL }

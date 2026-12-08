@@ -51,7 +51,10 @@ internal class PathBytes(
     totalFreed: Long = 0L,
   ): Refusal? =
     synchronized(this) {
-      fullBudget(identity, bytes, identityFreed, totalFreed)?.let { Refusal(holds(it, identity), toldOf(it, identity)) }
+      fullBudget(identity, bytes, identityFreed, totalFreed)?.let { full ->
+        val reason = holds(full, identity)
+        Refusal(reason, if (full == Budget.TOTAL) totalFullToAgent else reason)
+      }
     }
 
   /** Why a registration is refused: [reason], for the proxy's log, and [toAgent], without the whole's figures. */
