@@ -1133,12 +1133,14 @@ Three support helpers also live here (not test classes themselves):
 ### Unit Tests — Common (`common/`)
 
 - **AgentValuesTest** — what the proxy does to a value an agent supplies before keeping or logging it: `truncate` never
-  splits a surrogate pair; `shownValue` cuts and marks a long value and escapes every control character and line
-  separator, so a value can't forge a log line, and `escaped` does the same but for the characters it is told to keep;
+  splits a surrogate pair; `shownValue` cuts and marks a long value and escapes every control character, line
+  separator, and invisible formatting character, one outside the Basic Multilingual Plane included, so a value can't
+  forge a log line or read as another, and `escaped` does the same but for the characters it is told to keep;
   `shownMessage` redacts a URL's credentials in an outside message, escapes it, and cuts it to a sentence or two;
-  `pathCharacterProblem` names a control character, whitespace, `?`, or `#`, which no scrape's request path can carry,
-  and accepts every other character; and `labelsProblem` names a label service discovery can't serve, with the name
-  escaped
+  `pathCharacterProblem` names a control character, whitespace, `?`, `#`, or an invisible formatting character, and
+  accepts every other character; `segmentProblem` names a `/` or `\` after the leading slash, encoded or not, and a
+  dot segment, encoded or not, with or without `;` parameters; `pathProblem` names the first of either; and
+  `labelsProblem` names a label service discovery can't serve, with the name escaped
 - **BaseOptionsTest** — Shared CLI argument parsing, config loading, boolean resolution; in a forked JVM, a
   standalone agent or proxy whose config URL carries credentials exits 1 on a setting it rejects, with one log line
   and no credentials or uncaught stack trace; a standalone process's `debug` sets the `io.prometheus` loggers and

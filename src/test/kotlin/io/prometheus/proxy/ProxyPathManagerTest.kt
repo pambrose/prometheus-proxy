@@ -30,10 +30,12 @@ import io.prometheus.common.captureLogs
 import io.prometheus.common.proxyOptions
 import io.prometheus.grpc.PathNotice
 import io.prometheus.grpc.PathRejectionCause
+import io.prometheus.grpc.unregisterPathResponse
 import io.prometheus.grpc.RegisterAgentRequest
 import io.prometheus.grpc.pathNotice
 import io.prometheus.grpc.registerAgentRequest
 import io.prometheus.proxy.ProxyPathManager.PathMetadata
+import io.prometheus.proxy.ProxyPathManager.PathRejection
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.concurrent.atomics.AtomicInt
@@ -408,7 +410,7 @@ class ProxyPathManagerTest : StringSpec() {
 
       val rejection = manager.addPath("app/metrics", """{"job":"test"}""", context)
 
-      rejection.shouldNotBeNull().reason shouldContain "single"
+      rejection.shouldNotBeNull().reason shouldContain "is one segment"
       rejection.cause shouldBe PathRejectionCause.INVALID_PATH
       manager.pathMapSize shouldBe 0
     }
@@ -527,10 +529,18 @@ class ProxyPathManagerTest : StringSpec() {
       val intruder = AgentContext("remote-intruder")
 
       manager.addPath("/metrics", """{"job":"test"}""", owner, PathMetadata(identityName = "team_a")).shouldBeNull()
-      val rejection = manager.addPath("/metrics", """{"job":"test"}""", intruder, PathMetadata(identityName = "team_b"))
+      var rejection: PathRejection? = null
+      val events =
+        captureLogs<ProxyPathManager>(Level.WARN) {
+          rejection = manager.addPath("/metrics", """{"job":"test"}""", intruder, PathMetadata(identityName = "team_b"))
+        }
 
-      rejection.shouldNotBeNull().reason shouldContain "team_a"
-      rejection.cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
+      // The proxy's log names the identity serving the path; the agent is told only that it's another (December 4
+      // audit, #30).
+      val refused = rejection.shouldNotBeNull()
+      refused.reason shouldBe "Path /metrics is served by another identity; identity 'team_b' cannot take it over"
+      refused.cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
+      events.single().formattedMessage shouldContain "served by identity 'team_a'"
       manager.getAgentContextInfo("/metrics")?.agentContexts?.map { it.agentId } shouldBe [owner.agentId]
       owner.isValid().shouldBeTrue()
     }
@@ -735,7 +745,8 @@ class ProxyPathManagerTest : StringSpec() {
       manager.addPath("/metrics", """{"job":"test"}""", owner, PathMetadata(identityName = "team_a")).shouldBeNull()
       val rejection = manager.addPath("/metrics", """{"job":"test"}""", intruder, PathMetadata(identityName = "team_b"))
 
-      rejection.shouldNotBeNull().reason shouldContain "team_a"
+      rejection.shouldNotBeNull().reason shouldBe
+        "Path /metrics is served by another identity; identity 'team_b' cannot join it"
       rejection.cause shouldBe PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
       manager.getAgentContextInfo("/metrics")?.agentContexts?.map { it.agentId } shouldBe [owner.agentId]
     }
@@ -799,10 +810,15 @@ class ProxyPathManagerTest : StringSpec() {
       val proxy = createMockProxy()
       val manager = ProxyPathManager(proxy, isTestMode = true)
 
-      val response = manager.removePath("/nonexistent", "agent-123")
+      var response = unregisterPathResponse {}
+      val events = captureLogs<ProxyPathManager>(Level.INFO) {
+        response =
+        manager.removePath("/nonexistent", "agent-123")
+      }
 
       response.valid.shouldBeFalse()
-      response.reason shouldContain "path not found"
+      response.reason shouldBe "Unable to remove path /nonexistent - agentId agent-123 doesn't serve it"
+      events.single().formattedMessage shouldContain "path not found"
     }
 
     // unregisterPath's path reaches removePath unchecked, and its log line and reason wrote it whole (October #4,
@@ -827,10 +843,18 @@ class ProxyPathManagerTest : StringSpec() {
 
       manager.addPath("/metrics", """{"job":"test"}""", context)
 
-      val response = manager.removePath("/metrics", "wrong-agent-id")
+      var response = unregisterPathResponse {}
+      val events = captureLogs<ProxyPathManager>(Level.INFO) {
+        response =
+        manager.removePath("/metrics", "wrong-agent-id")
+      }
 
+      // The same answer as for a path nobody serves, so the caller learns neither that the path exists nor which agents
+      // serve it; the proxy's log names them (December 4 audit, #30).
       response.valid.shouldBeFalse()
-      response.reason shouldContain "invalid agentId"
+      response.reason shouldBe "Unable to remove path /metrics - agentId wrong-agent-id doesn't serve it"
+      response.reason shouldNotContain context.agentId
+      events.single().formattedMessage shouldContain "agentIds [${context.agentId}] do"
     }
 
     "removePath should throw when path is empty" {
@@ -1295,8 +1319,8 @@ class ProxyPathManagerTest : StringSpec() {
       verify(exactly = 0) { metrics.pathRegistered(any(), any(), any()) }
     }
 
-    // addPath strips one leading slash and multiSegmentPathError then stripped another, so "//foo" passed as "foo" and
-    // was stored under "/foo", a key no scrape can look up -- the bug stored-key normalization fixed, back again.
+    // addPath strips one leading slash and the multi-segment check then stripped another, so "//foo" passed as "foo"
+    // and was stored under "/foo", a key no scrape can look up -- the bug stored-key normalization fixed, back again.
     "a path with two leading slashes should be rejected as an invalid path" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
 
@@ -1911,7 +1935,7 @@ class ProxyPathManagerTest : StringSpec() {
       val rejection = manager.formRejection(path, "{}", createMockAgentContext())
 
       rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.INVALID_PATH
-      rejection.reason shouldContain "Multi-segment"
+      rejection.reason shouldContain "is one segment"
       rejection.reason shouldContain "/app/xxx"
       rejection.reason.length shouldBeLessThan 200
     }
@@ -1930,6 +1954,65 @@ class ProxyPathManagerTest : StringSpec() {
           rejection.reason.none { it.isISOControl() || it == '\u2028' }.shouldBeTrue()
         }
       }
+    }
+
+    // December 4 audit, #31. Service discovery advertises a path after an sdTargetPrefix's own, as "/prom/..", which a
+    // server or reverse proxy on the way resolves to another path of its host, sending the scrape, and the job's
+    // credentials, there: Tomcat drops a segment's ';' parameters before it resolves it, and a server may decode "%2f"
+    // or take a backslash as a slash. U+202E shows the text after it reversed, so a path could read as another in the
+    // proxy's log and on the dashboards; the reason shows the character escaped.
+    "formRejection should refuse a dot segment, a backslash or encoded slash, and a formatting character" {
+      val manager = ProxyPathManager(createLimitedProxy(maxPathLength = 512), isTestMode = true)
+      val dot = "can't be '.' or '..'"
+      val separator = "is one segment"
+      val format = "invisible formatting character"
+      val refusals =
+        [
+          "." to dot,
+          ".." to dot,
+          "/.." to dot,
+          "%2e%2e" to dot,
+          ".%2E" to dot,
+          "..;" to dot,
+          "..;jsessionid=1" to dot,
+          "%2e%2e;x" to dot,
+          "a\\b" to separator,
+          "a%2fb" to separator,
+          "..%2Fadmin" to separator,
+          "a%5Cb" to separator,
+          "a\u202eb" to format,
+          "a\u200bb" to format,
+          "a\u2066b" to format,
+          "\ufeffmetrics" to format,
+          "a\udb40\udc41b" to format,
+        ]
+
+      for ((path, reason) in refusals) {
+        val rejection = manager.formRejection(path, "{}", createMockAgentContext())
+
+        withClue(path.codePoints().toArray().joinToString()) {
+          rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.INVALID_PATH
+          rejection.reason shouldContain reason
+          rejection.reason.codePoints().noneMatch { Character.getType(it) == Character.FORMAT.toInt() }.shouldBeTrue()
+        }
+      }
+      for (path in ["...", ".metrics", "a..b", "a;..", "%2e%2e%2e"]) {
+        withClue(path) { manager.formRejection(path, "{}", createMockAgentContext()).shouldBeNull() }
+      }
+    }
+
+    // An agent retrying a multi-segment path logged an ERROR at each registration, so one agent could flood the log;
+    // it's logged as the other form rejections are, at WARN the first time.
+    "a multi-segment path refused again should be logged at WARN once" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val agent = AgentContext("remote-agent")
+
+      val events =
+        captureLogs<ProxyPathManager>(Level.WARN) {
+          repeat(3) { manager.addPath("app/metrics", "{}", agent).shouldNotBeNull() }
+        }.filter { "Invalid path: /app/metrics" in it.formattedMessage }
+
+      events.map { it.level } shouldBe [Level.WARN]
     }
 
     // Narrowed no further: a path that a client sending it as registered can scrape still registers, '/' aside.
@@ -2761,7 +2844,7 @@ class ProxyPathManagerTest : StringSpec() {
       }
     }
 
-    // The multi-segment check logs on its own rather than through rejectPath; the feed has it all the same.
+    // As every form rejection does, however often the agent retries it.
     "a path with more than one segment should go in the activity feed once" {
       val (manager, log) = managerWithActivity()
       val agent = launched("remote-a", "launch-a", name = "agent-east")
@@ -2771,7 +2854,7 @@ class ProxyPathManagerTest : StringSpec() {
       log.entries().single().apply {
         kind shouldBe ActivityKind.PATH_REJECTED
         paths shouldBe ["app/metrics"]
-        detail shouldContain "Multi-segment path not supported"
+        detail shouldContain "Invalid path: /app/metrics"
       }
     }
 

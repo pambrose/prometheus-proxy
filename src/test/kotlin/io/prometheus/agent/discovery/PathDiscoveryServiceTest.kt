@@ -172,6 +172,17 @@ class PathDiscoveryServiceTest : StringSpec() {
       }
     }
 
+    // An entry the proxy refuses for any other rule (AgentValues.pathProblem) is unusable too, so it's reported as a
+    // skipped entry rather than sent to be refused on every reconcile: whitespace, an invisible formatting character,
+    // a dot segment, or an encoded slash (December 4 audit, #31).
+    "a discovered path the proxy refuses should not be usable" {
+      for (path in ["/a b", "/a\u202eb", "/..", "/..;x", "/a%2fb", "/a\\b"]) {
+        withClue(path.codePoints().toArray().joinToString()) {
+          DiscoveredPath("bad", path, "http://bad.local/metrics", "{}").usable shouldBe false
+        }
+      }
+    }
+
     "skippedEntries should come from the source" {
       val skipped = [DiscoveredPath("bad", "", "http://bad.local/metrics", "{}")]
       val source =

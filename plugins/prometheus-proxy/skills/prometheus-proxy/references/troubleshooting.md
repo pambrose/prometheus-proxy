@@ -26,8 +26,9 @@ whose Paths view lists each path, its agent, and its last scrapes, and whose Act
 - **A TLS handshake fails:** the agent needs the CA that signed the proxy's certificate, and the certificate must carry
   the host name the agent dials, or the agent sets `tls.overrideAuthority`, as an embedded agent's
   `PROMETHEUS_PROXY_AUTHORITY` does. With mutual TLS, the agent presents a certificate the proxy trusts too.
-- **`Multi-segment path not supported`, or `Invalid path`:** the path has a `/` inside it, or whitespace, a control
-  character, `?`, or `#`. Use one segment, such as `my_app_metrics`.
+- **`Multi-segment path not supported`, or `Invalid path`:** the path has a `/` or `\` inside it, either
+  percent-encoded or not, or whitespace, a control character, an invisible formatting character, `?`, or `#`, or it is
+  `.` or `..`, perhaps followed by `;` parameters. Use one segment, such as `my_app_metrics`.
 - **`Agent identity '…' denied registration of path /…`:** the agent's `proxy.auth` identity has no pattern that
   covers the path. Add one, or rename the path.
 - **A path served by another agent:** without consolidated mode, the later agent to register a path takes it over, and

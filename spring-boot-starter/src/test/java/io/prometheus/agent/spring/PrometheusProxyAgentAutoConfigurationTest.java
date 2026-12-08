@@ -197,6 +197,17 @@ class PrometheusProxyAgentAutoConfigurationTest {
                 .contains("name=Order Service / east?#1", "sources={Order_Service_east_1_metrics=in-process}"));
   }
 
+  // An invisible formatting character, such as U+202E, which shows the text after it reversed, a backslash, and a
+  // slash percent-encoded are refused too (December 4 audit, #31).
+  @Test
+  void anAppNameWithAFormattingCharacterOrBackslashGivesADefaultPathWithout() {
+    new ApplicationContextRunner()
+        .withConfiguration(STARTER)
+        .withBean(PrometheusRegistry.class, PrometheusRegistry::new)
+        .withPropertyValues("spring.application.name=Orders\u202e\\east%2Fwest")
+        .run(context -> assertThat(config(context)).contains("sources={Orders_east_west_metrics=in-process}"));
+  }
+
   @Test
   void anAgentWhoseAppNameHasSpacesStarts() throws IOException {
     int closedPort = freePort();

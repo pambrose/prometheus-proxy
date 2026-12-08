@@ -13,8 +13,7 @@ import io.prometheus.common.Messages.BLANK_PATH_MSG
 import io.prometheus.common.Utils.defaultEmptyJsonObject
 import io.prometheus.common.Utils.failureKey
 import io.prometheus.common.AgentValues.labelsProblem
-import io.prometheus.common.AgentValues.pathCharacterProblem
-import io.prometheus.common.AgentValues.segmentProblem
+import io.prometheus.common.AgentValues.pathProblem
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.grpc.PathNotice
@@ -196,7 +195,7 @@ internal class AgentPathManager(
         // connect, or, for "//foo", which the proxy took as "foo", at every scrape.
         configs.forEach { c ->
           val key = c.path.removePrefix("/")
-          val problem = pathCharacterProblem(key) ?: segmentProblem(key)
+          val problem = pathProblem(key)
           require(problem == null) {
             "Path '${shownValue(c.path)}', given by ${c.origin}, is one the proxy refuses: $problem"
           }

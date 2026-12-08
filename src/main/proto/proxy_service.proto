@@ -80,6 +80,8 @@ message RegisterPathRequest {
 message RegisterPathResponse {
   bool valid = 1;
   string reason = 2;
+  // How many paths the calling agent serves, never the proxy's whole count; 0 for a call naming another connection's
+  // agent.
   int32 path_count = 3;
   int64 path_id = 4;
   // Why the proxy rejected the path; REJECTION_CAUSE_UNSPECIFIED when valid.
@@ -127,6 +129,7 @@ message PathMapSizeRequest {
 }
 
 message PathMapSizeResponse {
+  // How many paths the calling agent serves, never the proxy's whole count; 0 for an agent the call may not name.
   int32 path_count = 1;
 }
 

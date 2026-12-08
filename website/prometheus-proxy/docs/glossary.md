@@ -55,8 +55,9 @@ families before a payload is compressed and sent to the proxy. Its regexes are f
 
 A single URL path segment an agent registers with the proxy, such as `app1_metrics`. Prometheus scrapes
 `http://proxy-host:8080/<path>`, the path being its `metrics_path`, and the proxy routes the request to the agent that
-registered the path. A path must be a **single segment**: one with an embedded `/`, such as `app/metrics`, is refused
-at registration, as is one with whitespace, a control character, `?`, or `#`. See
+registered the path. A path must be a **single segment**: one with an embedded `/` or `\`, such as `app/metrics`,
+is refused at registration, as is `.` or `..`, or one with whitespace, a control character, an invisible formatting
+character, `?`, or `#`. See
 [Path Rules](configuration/agent.md#path-rules).
 
 ### pathConfig

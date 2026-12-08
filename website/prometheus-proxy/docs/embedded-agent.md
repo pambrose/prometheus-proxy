@@ -180,7 +180,8 @@ debug, such as `localhost`, since nothing else needs it.
 - **The path's target shows as `in-process`** on both dashboards and in the agent's log, where a scraped path shows its
   URL, and Scrape now on the agent's dashboard reads the registry.
 - **The path is checked as a `pathConfigs` entry is:** one that another path also names, or that has a character the
-  proxy refuses (whitespace, a control character, `?`, or `#`), fails `start()`. A source is code, so `toConfig()`
+  proxy refuses (whitespace, a control character, an invisible formatting character, `?`, or `#`), or that is `.` or
+  `..`, fails `start()`. A source is code, so `toConfig()`
   leaves it out: start the agent with the builder's `start()` or `startIfConfigured()`.
 
 For metrics in another form, `source(path, source)` takes a `MetricsSource`, which the agent asks for the app's metrics

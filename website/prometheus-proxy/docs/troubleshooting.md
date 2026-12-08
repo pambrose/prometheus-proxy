@@ -123,9 +123,9 @@ The proxy refuses to start with:
 
 The agent refuses to start with:
 
-- **A path no scrape can reach:** a `pathConfigs` path with whitespace, a control character, `?`, or `#`, or a
-  `pathConfigs` path or `agent.metrics.proxyPath` of more than one segment, such as `app/metrics` or `//metrics`
-  ([Path Rules](configuration/agent.md#path-rules)).
+- **A path the proxy refuses:** a `pathConfigs` path with whitespace, a control character, an invisible formatting
+  character, `?`, or `#`, or a `pathConfigs` path or `agent.metrics.proxyPath` of more than one segment, such as
+  `app/metrics` or `//metrics`, or that is `.` or `..` ([Path Rules](configuration/agent.md#path-rules)).
 - **A proxy endpoint it can't dial:** one with no host, such as `:50051` or `[]`, or with anything but `:port` after
   a bracketed IPv6 address, such as `[::1]50051`.
 
@@ -200,7 +200,7 @@ The proxy has no usable mapping for that path, or the target answered 404.
   agent's `path` exactly, with a single leading slash: a `path` of `app1_metrics` in the agent is
   `metrics_path: '/app1_metrics'` in Prometheus.
 - **Multi-segment path**: a registered `path` containing an embedded `/` is rejected at
-  registration with `Multi-segment path not supported (use a single path segment)`, and
+  registration with `Invalid path: /app/metrics (a path is one segment, …)`, and
   scrapes 404. Use a single segment, such as `app_metrics`, not `app/metrics`. The agent refuses
   such a path itself, as it does one with a second leading slash (`//app_metrics`): a
   `pathConfigs` entry at startup, and a discovery entry when it reads the file.
@@ -291,12 +291,14 @@ instead.
 
 | Log reason                                                  | Cause / fix                                                                 |
 |:------------------------------------------------------------|:----------------------------------------------------------------------------|
-| `Multi-segment path not supported (use a single path segment)` | The `path` contains an embedded `/`. Use one segment.                    |
+| `Invalid path: /… (a path is one segment, with no '/' or '\' after its leading one, encoded or not)` | The `path` contains a `/` after its leading one, or a `\`, either one percent-encoded or not. Use one segment. |
 | `Invalid path: /… ('…' can't appear in a scrape's request path)` | The `path` contains whitespace, a control character, `?`, or `#`, which no scrape can reach. Rename it. |
+| `Invalid path: /… ('…' is an invisible formatting character, which can make a path read as another)` | The `path` contains a character such as U+202E or a zero-width space, often pasted in by accident. Retype it. |
+| `Invalid path: /… (a path can't be '.' or '..', encoded or not, which a server resolves to another path)` | The `path` is a dot segment, its dots percent-encoded or not, perhaps followed by `;` parameters. Rename it. |
 | `Consolidated agent rejected for non-consolidated path`     | A [consolidated](glossary.md#consolidated-mode) agent tried to join a path another agent owns non-consolidated. Make **all** agents for the path consolidated, or none. |
 | `Non-consolidated agent rejected for consolidated path`     | A non-consolidated agent tried to join a consolidated path. Make **all** agents for the path consolidated, or none. |
 | `Agent identity '…' denied registration of path /…` (the agent logs `… is not authorized to register path /…`) | The path matches none of the `paths` patterns of the agent's [`proxy.auth` identity](security/index.md#per-agent-identities-and-path-authorization). Add a pattern that covers it, or rename the path. |
-| `Path /… is served by identity '…'; identity '…' cannot take it over` (or `join it`) | A live agent of another identity serves the path. The agent retries, and registers the path once that agent is gone. To move the path, stop the old agent; for both to serve it, give them the same identity and consolidated mode. |
+| `Path /… is served by identity '…'; identity '…' cannot take it over` (or `join it`; the agent logs `served by another identity`, not which) | A live agent of another identity serves the path. The agent retries, and registers the path once that agent is gone. To move the path, stop the old agent; for both to serve it, give them the same identity and consolidated mode. |
 | `Path /… is served by agentId … (…), of another launch; agentId … takes it back once that agent leaves` (INFO) | Not a fault. Another agent took the path over, and this one, told so, is waiting to take it back; see [An agent is connected but serves no paths](#an-agent-is-connected-but-serves-no-paths). |
 | `Path /… is N characters, over proxy.internal.maxPathLength (…)` | Shorten the path, or raise the limit ([Internal Settings](configuration/proxy.md#internal-settings)). |
 | `Labels for path /… are N bytes, over proxy.internal.maxLabelsSizeBytes (…)` | Trim the path's `labels`, or raise the limit. |

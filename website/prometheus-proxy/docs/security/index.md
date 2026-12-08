@@ -127,7 +127,8 @@ path the proxy accepts, so the proxy refuses to start with it, naming the identi
 A path is checked against the patterns only once its form and size have passed
 (`proxy.internal.maxPathLength` and `maxLabelsSizeBytes`; see
 [Proxy configuration](../configuration/proxy.md#internal-settings)), so a path that is too long, has more
-than one segment, or has whitespace, a control character, `?`, or `#` in it is refused as invalid, whatever the
+than one segment, is `.` or `..`, or has whitespace, a control character, an invisible formatting character, `?`, or
+`#` in it is refused as invalid, whatever the
 patterns. A `*` matches any run of characters, line breaks included, so this check is what keeps an agent from
 registering a path that would forge lines in the proxy's log.
 

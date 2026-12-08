@@ -152,9 +152,9 @@ internal class AgentAuthManager private constructor(
 
     // [entry]'s path patterns, each without one leading slash, as a path loses one before its patterns see it: a
     // pattern written as agent paths are, "/team_a_*", loaded without a word and matched no path, so it refused every
-    // path the identity registered. A pattern with a slash left in it can't match any path the proxy accepts, which has
-    // none once its leading one is gone (AgentValues.segmentProblem), so it fails startup, as an agent's configured
-    // path with one left does.
+    // path the identity registered. A pattern segmentProblem refuses, one with a slash left in it, say, can't match any
+    // path the proxy accepts, since the proxy refuses every path it could match (AgentValues.segmentProblem), so it
+    // fails startup, as an agent's configured path with one left does.
     private fun pathGlobs(entry: AuthEntry): List<String> =
       entry.paths.map { glob ->
         val key = glob.removePrefix("/")

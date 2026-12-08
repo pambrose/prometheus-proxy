@@ -4,8 +4,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.Proxy
 import io.prometheus.common.Messages.BLANK_AGENT_ID_MSG
 import io.prometheus.common.Messages.BLANK_PATH_MSG
-import io.prometheus.common.AgentValues.pathCharacterProblem
-import io.prometheus.common.AgentValues.segmentProblem
+import io.prometheus.common.AgentValues.pathProblem
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.AgentValues.truncate
 import io.prometheus.grpc.PathRejectionCause
@@ -309,24 +308,25 @@ internal class ProxyPathManager(
     if (key.isBlank())
       return rejectPath(agentContext, shown, "Invalid path: /$shown (a path segment is required)", INVALID_PATH)
     return sizeRejection(key, shown, labels, agentContext)
-      ?: characterRejection(key, shown, agentContext)
-      ?: multiSegmentPathError(key, shown)?.let { reason ->
-        noteRejection(agentContext, shown, reason, INVALID_PATH)
-        PathRejection(reason, INVALID_PATH)
-      }
+      ?: characterOrSegmentRejection(key, shown, agentContext)
       ?: reservedPathRejection(key, shown, agentContext)
   }
 
-  // Rejects a path with a control character, whitespace, '?', or '#' (see AgentValues.pathCharacterProblem). No scrape
-  // could reach one, though it was advertised in service discovery, and the path is logged at INFO as it registers,
-  // where a line break in it let an agent forge log lines: a glob's '*' matches line terminators, so the globs let it
-  // through (November #16). The agent refuses such a pathConfigs entry at startup.
-  private fun characterRejection(
+  // Rejects a path with a character no scrape could reach it by, or that makes it read as another, or that isn't the
+  // one segment the scrape route, get("/*"), matches, or is a dot segment (AgentValues.pathProblem). Such a path was
+  // advertised in service discovery though no scrape could reach it, or reached another of the target's host, and is
+  // logged at INFO as it registers, where a line break in it let an agent forge log lines: a glob's '*' matches line
+  // terminators, so the globs let it through (November #16). [key] is already stripped of its leading slash by pathKey,
+  // so any slash left -- a second leading one, as in "//foo", included -- makes it a path the scrape route can't reach;
+  // stripping again let "//foo" through as "foo", stored under "/foo". The reason shows [shown], the key truncated as
+  // in sizeRejection, and is logged at WARN once for each agent and path, where the multi-segment check's ERROR on
+  // every registration let an agent flood the log. The agent refuses such a path where it comes in.
+  private fun characterOrSegmentRejection(
     key: String,
     shown: String,
     agentContext: AgentContext,
   ): PathRejection? =
-    pathCharacterProblem(key)?.let { problem ->
+    pathProblem(key)?.let { problem ->
       rejectPath(agentContext, shown, "Invalid path: /$shown ($problem)", INVALID_PATH)
     }
 
@@ -449,17 +449,19 @@ internal class ProxyPathManager(
     return rejectPath(agentContext, path, reason, PATH_LIMIT_REACHED)
   }
 
-  // Logs why a path was refused and returns the rejection. The first time this connection is told a cause for a
-  // path it is logged at WARN; an identical repeat -- an agent retrying a rejection that can clear -- at DEBUG, so a
-  // lasting conflict is reported once rather than on every retry. Mirrors AgentPathManager.logRejection.
+  // Logs why a path was refused and returns the rejection. The first time this connection is told a cause for a path it
+  // is logged at WARN; an identical repeat -- an agent retrying a rejection that can clear -- at DEBUG, so a lasting
+  // conflict is reported once rather than on every retry. Mirrors AgentPathManager.logRejection. The agent is told
+  // [toAgent], the reason unless it names what the agent's identity may not learn.
   private fun rejectPath(
     agentContext: AgentContext,
     path: String,
     reason: String,
     cause: PathRejectionCause,
+    toAgent: String = reason,
   ): PathRejection {
     if (noteRejection(agentContext, path, reason, cause)) logger.warn { reason } else logger.debug { reason }
-    return PathRejection(reason, cause)
+    return PathRejection(toAgent, cause)
   }
 
   /**
@@ -609,10 +611,14 @@ internal class ProxyPathManager(
     val otherAgentLive = agentInfo.agentContexts.any { it.agentId != agentContext.agentId && it.isValid() }
     if (agentInfo.identityName == entry.identityName || !otherAgentLive)
       return null
+    // The proxy's log and activity feed name the identity serving the path; the agent is told only that it's another,
+    // as it's told its own path count, not the proxy's, so its answers don't name or count the others' paths
+    // (December 4 audit, #30).
     val action = if (entry.isConsolidated) "join it" else "take it over"
-    val reason =
-      "Path /$path is served by identity '${agentInfo.identityName}'; identity '${entry.identityName}' cannot $action"
-    return rejectPath(agentContext, path, reason, HELD_BY_ANOTHER_IDENTITY)
+    val refused = "identity '${entry.identityName}' cannot $action"
+    val reason = "Path /$path is served by identity '${agentInfo.identityName}'; $refused"
+    val toAgent = "Path /$path is served by another identity; $refused"
+    return rejectPath(agentContext, path, reason, HELD_BY_ANOTHER_IDENTITY, toAgent)
   }
 
   // Refuses [agentContext]'s reclaim of the exclusive [path] while a live agent of another launch serves it, so a
@@ -801,22 +807,6 @@ internal class ProxyPathManager(
     proxy.eventBus.emit(ProxyEvent.PathRegistered(path, agentContext.agentId))
   }
 
-  // The scrape route is registered as get("/*"), which matches exactly one path segment. A path with
-  // an embedded slash (e.g. "app/metrics") would be advertised in service discovery yet 404 at scrape
-  // time, so reject it at registration. A single leading slash is tolerated because the agent may or
-  // may not have stripped it. Returns a failure reason, or null when the path is a single segment.
-  // [key] is already stripped of its leading slash by pathKey, so any slash left -- including a second leading one, as
-  // in "//foo" -- makes it a path the scrape route can't reach. Stripping again here let "//foo" through as "foo" and
-  // stored it under "/foo". The reason shows [shown], the key truncated as in sizeRejection.
-  private fun multiSegmentPathError(
-    key: String,
-    shown: String,
-  ): String? {
-    if (segmentProblem(key) == null) return null
-    return "Multi-segment path not supported (use a single path segment): /$shown"
-      .also { logger.error { it } }
-  }
-
   fun removePath(
     path: String,
     agentId: String,
@@ -841,7 +831,7 @@ internal class ProxyPathManager(
             // An agent waiting on the path gives it up, so it isn't told the path is free.
             pathMap.store(key, agentInfo.withoutWaiter(agentId))
             val agentIds = agentInfo.agentContexts.joinToString(", ") { it.agentId }
-            "Unable to remove path /$shown - invalid agentId: $agentId -- [$agentIds]"
+            "Unable to remove path /$shown - agentId $agentId doesn't serve it; agentIds [$agentIds] do"
           }
 
           else -> {
@@ -854,11 +844,13 @@ internal class ProxyPathManager(
       }
 
     // The agent's view is stale, not the proxy's: a displaced agent unregisters a path another agent took, or one that
-    // agent has since dropped.
+    // agent has since dropped. The log says which; the agent is told only that it doesn't serve the path, the same
+    // answer whether or not another agent does, so an identity can't learn the paths others serve, or the agents
+    // serving them, by unregistering paths it never registered (December 4 audit, #30).
     failure?.let { msg -> logger.info { msg } }
     return unregisterPathResponse {
       valid = failure == null
-      reason = failure.orEmpty()
+      if (failure != null) reason = "Unable to remove path /$shown - agentId $agentId doesn't serve it"
     }
   }
 
@@ -968,7 +960,7 @@ internal class ProxyPathManager(
     // leading slashes dropped) looks it up. Stored with the slash, a path was advertised in service discovery yet 404ed
     // on every scrape, and "/foo" and "foo" were separate paths that the identity and consolidation checks never
     // compared. PathHistory keys its rings with it too, so its join to the registered paths holds. Only one slash is
-    // stripped, unlike the route: "//foo" must reach multiSegmentPathError with a slash left, to be refused.
+    // stripped, unlike the route: "//foo" must reach characterOrSegmentRejection with a slash left, to be refused.
     internal fun pathKey(path: String) = path.removePrefix("/")
   }
 }
