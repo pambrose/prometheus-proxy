@@ -1674,10 +1674,18 @@ class ProxyPathManagerTest : StringSpec() {
       manager.addPath("a", "{}", createMockAgentContext(), asIdentity("team_a")).shouldBeNull()
       manager.addPath("b", "{}", createMockAgentContext(), asIdentity("team_b")).shouldBeNull()
 
-      val rejection = manager.addPath("c", "{}", createMockAgentContext(), asIdentity("team_c"))
+      var refused: PathRejection? = null
+      val logged =
+        captureLogs<ProxyPathManager>(Level.DEBUG) {
+          refused = manager.addPath("c", "{}", createMockAgentContext(), asIdentity("team_c"))
+        }.map { it.formattedMessage }.filter { "of memory, refused" in it }
 
-      rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.PATH_LIMIT_REACHED
+      val rejection = refused.shouldNotBeNull()
+      rejection.cause shouldBe PathRejectionCause.PATH_LIMIT_REACHED
       rejection.reason shouldContain "proxy.internal.maxPathMBytes allows"
+      // Every identity's paths count toward the total, so its figures stay in the proxy's log (December 4 audit, #30).
+      rejection.reason shouldNotContain IdentityBytes.shown(2 * one)
+      logged.single() shouldContain IdentityBytes.shown(2 * one)
       manager.pathBytes.held shouldBe 2 * one
       manager.pathMapSize shouldBe 2
     }
