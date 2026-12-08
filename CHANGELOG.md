@@ -148,6 +148,8 @@ All notable changes to this project are documented in this file.
   without a daemon, and the Gradle wrapper pins its distribution's SHA-256. `make github-release` finishes a release a
   stopped run left as a draft, and checks one already published rather than changing it, since releases are immutable
 - Dependabot proposes netty-tcnative updates, which it used to ignore
+- The `@claude` workflow runs only claude-code-action's own tools (`--permission-mode acceptEdits`), refusing any
+  other call that a comment it reads asks for
 - `CiHygieneTest` fails a Dockerfile whose base image isn't pinned by digest
 - The test JVMs keep every exception's message (`-XX:-OmitStackTraceInFastThrow`), which MockK reads to mock a
   call through an extension property; once the JIT compiled one, some `ProxyHttpConfigTest` specs failed

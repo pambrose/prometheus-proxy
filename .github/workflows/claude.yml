@@ -48,15 +48,16 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
-          # This is an optional setting that allows Claude to read CI results on PRs
+          # Lets Claude read CI results on pull requests, and also scopes the Claude GitHub App's token: with this list,
+          # the action asks for write access to contents, issues, and pull requests and read access to actions alone;
+          # without it, it asks for no scope, and the token carries every permission of the App, `workflows` among
+          # them. Keep it set.
           additional_permissions: |
             actions: read
 
-          # Optional: Give a custom prompt to Claude. If this is not specified, Claude will perform the instructions specified in the comment that tagged it.
-          # prompt: 'Update the pull request description to include a summary of changes.'
-
-          # Optional: Add claude_args to customize behavior and configuration
-          # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
-          # or https://code.claude.com/docs/en/cli-reference for available options
-          # claude_args: '--allowed-tools Bash(gh pr:*)'
+          # A comment, issue, or pull request the job reads can be an outsider's, written to steer Claude. In
+          # `acceptEdits` mode only the action's own tools run (read the checkout, edit inside it, commit and push to
+          # the job's branch, update its comment, read CI) and anything else is refused, where the action's default,
+          # `auto`, has a safety review decide each other call.
+          claude_args: --permission-mode acceptEdits
 

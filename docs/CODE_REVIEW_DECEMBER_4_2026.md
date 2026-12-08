@@ -1,8 +1,8 @@
 # Prometheus-Proxy Security Audit (OWASP Top 10:2025) — December 4, 2026
 
-**Status:** 44 findings — 36 resolved, 1 partly resolved, 7 open (9 medium, 20 low, 15 info; none high).
+**Status:** 44 findings — 38 resolved, 6 open (9 medium, 20 low, 15 info; none high).
 
-**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723. Partly resolved: #25 in GitHub's settings.
+**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723; #24 in #724; #25 in GitHub's settings.
 
 **Date:** 2026-12-04
 
@@ -39,8 +39,8 @@
 | 21 | No Content-Security-Policy backstop on pages that render hostile agent text | A02 | Dashboard | low | ✅ |
 | 22 | An agent can take a gone agent's screens tab by name, and with auth off its launch | A01 | Proxy relay | low | ✅ |
 | 23 | Relay abuse and failed TLS handshakes leave no log line or metric | A09 | Proxy | low | ✅ |
-| 24 | A maintainer's `@claude` on hostile text can reach a write-capable token | A08 | CI | low | ⬜ |
-| 25 | Secret scanning is off, the default workflow token can write, and Actions may approve PRs | A02 | GitHub settings | low | 🔶 |
+| 24 | A maintainer's `@claude` on hostile text can reach a write-capable token | A08 | CI | low | ✅ |
+| 25 | Secret scanning is off, the default workflow token can write, and Actions may approve PRs | A02 | GitHub settings | low | ✅ |
 | 26 | No NetworkPolicy option, though the security guide recommends one | A02 | Helm charts | low | ✅ |
 | 27 | The Quick Start's Docker commands publish the unauthenticated ports on every interface | A02 | Docs | low | ✅ |
 | 28 | `examples/cloud-proxy/.env` isn't git-ignored | A02 | Repo | low | ✅ |
@@ -100,7 +100,7 @@ Eleven steps, each sized for one pull request into `develop`. All nine Mediums l
 | 4 | #5, #6, #7, #17 | The agent against a hostile proxy and target | `Utils.kt`, `AgentHttpService.kt`, `AgentRelay.kt`, `AgentConnectionContext.kt`, `Agent.kt`, `MetricFilter.kt` | A | ✅ #708, #709, #710 |
 | 5 | #16, #18, #19, #32 (agent side), #33 | Config trust, the system trust store, agent and dashboard startup warnings | `FileDiscoverySource.kt`, `BaseOptions.kt`, `AgentOptions.kt`, `AgentGrpcService.kt` | A | ✅ #720 |
 | 6 | #8, #9, #29 | Release integrity and build verification | `Makefile`, `gradle/verification-metadata.xml`, `gradle-wrapper.properties`, `settings.gradle.kts`, `.github/dependabot.yml`, `docs/RELEASE.md` | A | ✅ #716 |
-| 10 | #24, #25 | CI and repository settings | `.github/workflows/claude.yml`, plus GitHub settings, changed by hand rather than in a PR | A | 🔶 settings done; #24 and full-SHA pinning open |
+| 10 | #24, #25 | CI and repository settings | `.github/workflows/claude.yml`, plus GitHub settings, changed by hand rather than in a PR | A | ✅ settings, #724 |
 | 3 | #4, #11 | Path and in-flight byte budgets, cached discovery JSON | `ProxyPathManager.kt`, `ScrapeDispatch.kt`, `Proxy.kt`, `ProxyOptions.kt`, `charts/prometheus-proxy/values.yaml`; run `make tla-checks` if registration changes | B, after 1 | ✅ #714, #715 |
 | 7 | #26, #27, #28, #41, #44 | Deployment and docs defaults, the Quick Start's checksum check | `charts/*`, `getting-started.md`, `.gitignore`, `nginx/`, `spring-boot-starter.md` | B, after 6 | ✅ #718 |
 | 8 | #2, #22, #23 (relay), #35 | Relay update throttling, identity on tabs, relay logging | `RelayCopy.kt`, `AgentRelayRegistry.kt`, `RelayStreams.kt`, `RelayPages.kt`, `DashboardServer.kt` (`targetedChanges`), `screens.js`, `ScreensHtml.kt` | B, after 1 and 2 | ✅ #712 |
@@ -265,7 +265,7 @@ Relayed pages draw text that a hostile agent chose inside the proxy dashboard's 
 
 ---
 
-### 25. 🔶 Repository security settings are off or permissive
+### 25. ✅ Repository security settings are off or permissive
 
 **Severity:** low · **Confidence:** confirmed (read with `gh api`) · **Component:** GitHub settings
 
@@ -281,7 +281,7 @@ Every workflow sets its own least-privilege permissions, so these settings are d
 
 **Fix, in Settings:** turn on secret scanning with push protection, set the default token to read, stop Actions approving pull requests, and require full-SHA pinning.
 
-**Resolution:** Partly done in GitHub's settings (2026-12-05): secret scanning with push protection, a read-only default token, and Actions no longer approving pull requests. Full-SHA pinning is still off, and admins still bypass branch protection, which merging Dependabot's pull requests needs.
+**Resolution:** Fixed in GitHub's settings. On 2026-12-05: secret scanning with push protection, a read-only default token, and Actions no longer approving pull requests. On 2026-12-07: actions must be pinned to a full-length commit SHA, once every action the workflows use, and every action those use in turn, was found pinned so. **Won't fix:** admins still bypass branch protection, which merging Dependabot's pull requests needs.
 
 ---
 
@@ -765,7 +765,7 @@ The docs present the file's writer as needing "permission only to write a file" 
 
 ---
 
-### 24. ⬜ A maintainer's `@claude` on hostile text can reach a write-capable token
+### 24. ✅ A maintainer's `@claude` on hostile text can reach a write-capable token
 
 **Severity:** low · **Confidence:** plausible (the App's permissions weren't visible) · **Component:** CI
 
@@ -779,6 +779,8 @@ The docs present the file's writer as needing "permission only to write a file" 
   - Set `claude_args` to a minimal `--allowed-tools`.
   - Trim the App's permissions; above all, no `workflows`.
   - Limit merges with a ruleset bypass list.
+
+**Resolution:** Fixed in #724 (2026-12-07). The job runs Claude in `acceptEdits` mode, so only the action's own tools run: reading the checkout, editing inside it, committing and pushing to the job's branch, updating its comment, and reading CI. Every other call is refused, where the action's default mode, `auto`, had a safety review decide it. The App's token was already narrower than the App: the Claude App holds `workflows: write` among its permissions, which Anthropic sets, not the installer, but `additional_permissions` has the action ask for a token with write access to contents, issues, and pull requests and read access to actions alone, and a comment now says the list does that. Not done: a ruleset bypass list for merges, since none of the job's tools merges a pull request.
 
 ---
 
