@@ -113,7 +113,7 @@ internal class ProxyServiceImpl(
     }
 
     // With no transport filter there is no connection-assigned agentId to bind later calls to, so bind them
-    // to the auth identity this call presented instead (see identityMismatchReason). Empty when auth is off.
+    // to the auth identity this call presented instead (see callerMayActOn). Empty when auth is off.
     val agentContext = AgentContext(UNKNOWN_ADDRESS, callerIdentityName())
     // Every call creates a context, which lasts until its stream ends or it is evicted, so the contexts one identity
     // may hold are limited (November #17). A connect past the limit is refused rather than evicting another context:
@@ -147,7 +147,7 @@ internal class ProxyServiceImpl(
    * Returns null (allow) when the connection agentId is unset, which happens when no transport
    * filter ran: `transportFilterDisabled` deployments, and tests that call this class with no gRPC
    * server. The in-process server runs the filter too. With no transport-assigned identity to compare
-   * against, [identityMismatchReason] binds the calls instead.
+   * against, [callerMayActOn] binds the calls instead.
    */
   private fun connectionMismatchReason(
     requestAgentId: String,
@@ -169,47 +169,66 @@ internal class ProxyServiceImpl(
   // The name of the auth identity this call presented; empty when per-agent auth is off.
   private fun callerIdentityName(): String = AgentAuthManager.AGENT_IDENTITY_KEY.get()?.name.orEmpty()
 
-  // Why a call to [rpcName] naming an agent the proxy doesn't know, [agentId], is refused, logging it: an agent it
-  // evicted, or, with the transport filter off, where the caller names its agent on every call, any agentId at all, so
-  // at WARN once a minute for each RPC and identity (#12).
-  private fun missingContextReason(
-    rpcName: String,
+  // [agentId]'s context, when a call to [rpcName] may act on it, from one lookup; null when the proxy doesn't know the
+  // agent, or it connected as another identity, which the callers answer alike, as an unknown agent
+  // ([unknownAgentReason]), so a caller probing the sequential agentIds can't tell which are other identities' agents;
+  // the WARNs and the binding mismatch count keep the difference (December 4 audit, #30).
+  private fun boundContext(
     agentId: String,
-  ): String {
-    val shown = shownAgentId(agentId)
-    logger.warnThrottled(missingWarnings, "$rpcName/${callerIdentityName()}") {
-      "$rpcName() missing AgentContext agentId: $shown"
-    }
-    return "Invalid agentId: $shown ($rpcName)"
+    rpcName: String,
+  ): AgentContext? {
+    val agentContext = proxy.agentContextManager.getAgentContext(agentId)
+    if (agentContext == null)
+      warnMissingContext(rpcName, agentId)
+    return agentContext?.takeIf { callerMayActOn(it, rpcName) }
   }
 
+  // Logs a call to [rpcName] naming an agent the proxy doesn't know, [agentId]: an agent it evicted, or, with the
+  // transport filter off, where the caller names its agent on every call, any agentId at all, so at WARN once a minute
+  // for each RPC and identity (#12).
+  private fun warnMissingContext(
+    rpcName: String,
+    agentId: String,
+  ) {
+    logger.warnThrottled(missingWarnings, "$rpcName/${callerIdentityName()}") {
+      "$rpcName() missing AgentContext agentId: ${shownAgentId(agentId)}"
+    }
+  }
+
+  // What a call to [rpcName] naming [agentId] is told when the proxy doesn't know that agent, or won't say it does.
+  private fun unknownAgentReason(
+    agentId: String,
+    rpcName: String,
+  ) = "Invalid agentId: ${shownAgentId(agentId)} ($rpcName)"
+
   /**
-   * Rejects a call acting on [agentContext] when that agent connected as a different auth identity.
+   * Whether a call to [rpcName] may act on [agentContext], warning of and counting one that may not: that agent
+   * connected as a different auth identity.
    *
    * With `transportFilterDisabled` there is no transport-assigned agentId, so [connectionMismatchReason]
    * can't bind calls to a connection. The auth identity presented at connect is the remaining signal:
    * [connectAgentWithTransportFilterDisabled] records it on the context, and every later call naming that
-   * agent must present the same one. Returns null (allow) when the context has no bound identity -- per-agent
-   * auth disabled, or a context created by the transport filter. Agents that share one identity, such as the
-   * legacy `proxy.agentToken`, remain indistinguishable from each other in this mode.
+   * agent must present the same one. True when the context has no bound identity -- per-agent auth disabled, or a
+   * context created by the transport filter. Agents that share one identity, such as the legacy `proxy.agentToken`,
+   * remain indistinguishable from each other in this mode.
    */
-  private fun identityMismatchReason(
+  private fun callerMayActOn(
     agentContext: AgentContext,
     rpcName: String,
-  ): String? {
+  ): Boolean {
     if (isCallerBoundTo(agentContext))
-      return null
+      return true
     val callerIdentityName = AgentAuthManager.AGENT_IDENTITY_KEY.get()?.name
     logger.warnThrottled(identityWarnings, callerIdentityName.orEmpty()) {
       "Identity '$callerIdentityName' sent $rpcName() for agentId ${agentContext.agentId}, " +
         "which connected as identity '${agentContext.authIdentityName}'; rejecting"
     }
     countBindingMismatch(rpcName)
-    return "agentId ${agentContext.agentId} is bound to a different agent identity ($rpcName)"
+    return false
   }
 
   // Whether this call may act on [agentContext]: it has no bound identity, or the call presented that one. The check
-  // identityMismatchReason makes, without its warning.
+  // callerMayActOn makes, without its warning.
   private fun isCallerBoundTo(agentContext: AgentContext): Boolean {
     val boundIdentityName = agentContext.authIdentityName
     return boundIdentityName.isEmpty() || AgentAuthManager.AGENT_IDENTITY_KEY.get()?.name == boundIdentityName
@@ -217,32 +236,25 @@ internal class ProxyServiceImpl(
 
   override suspend fun registerAgent(request: RegisterAgentRequest): RegisterAgentResponse {
     var relayGranted = false
-    val failureReason =
-      connectionMismatchReason(request.agentId, "registerAgent") ?: run {
-        val agentContext = proxy.agentContextManager.getAgentContext(request.agentId)
-        if (agentContext == null) {
-          missingContextReason("registerAgent", request.agentId)
-        } else {
-          identityMismatchReason(agentContext, "registerAgent") ?: run {
-            // The identity is the operator's name for a token, not an agent-supplied value.
-            val registration = boundedRegistration(request, agentContext.agentId)
-            agentContext.assignProperties(registration, callerIdentityName())
-            // An agent registering again, on a connection that already serves paths, may name itself otherwise.
-            proxy.pathManager.noteAgentChanged(agentContext.agentId)
-            relayGranted = relayStreams.grantRelay(agentContext, registration)
-            agentContext.markActivityTime(false)
-            logger.info { "Connected to $agentContext" }
-            proxy.activityLog?.record(
-              ActivityKind.AGENT_CONNECTED,
-              agentContext,
-              detail = "From ${agentContext.remoteAddr}, host ${agentContext.hostName}",
-            )
-            // Identity is only populated here; AgentConnected fired at the connection's first authenticated call
-            // (connectAgent, for the stock agent), before the agent had told us who it is.
-            proxy.eventBus.emit(ProxyEvent.AgentRegistered(request.agentId))
-            null
-          }
-        }
+    val failureReason: String? =
+      withCallerContext(request.agentId, "registerAgent", refused = { it.reason }) { agentContext ->
+        // The identity is the operator's name for a token, not an agent-supplied value.
+        val registration = boundedRegistration(request, agentContext.agentId)
+        agentContext.assignProperties(registration, callerIdentityName())
+        // An agent registering again, on a connection that already serves paths, may name itself otherwise.
+        proxy.pathManager.noteAgentChanged(agentContext.agentId)
+        relayGranted = relayStreams.grantRelay(agentContext, registration)
+        agentContext.markActivityTime(false)
+        logger.info { "Connected to $agentContext" }
+        proxy.activityLog?.record(
+          ActivityKind.AGENT_CONNECTED,
+          agentContext,
+          detail = "From ${agentContext.remoteAddr}, host ${agentContext.hostName}",
+        )
+        // Identity is only populated here; AgentConnected fired at the connection's first authenticated call
+        // (connectAgent, for the stock agent), before the agent had told us who it is.
+        proxy.eventBus.emit(ProxyEvent.AgentRegistered(request.agentId))
+        null
       }
 
     val isValid = failureReason == null
@@ -363,8 +375,9 @@ internal class ProxyServiceImpl(
   }
 
   // [bound] of the context a call to [rpcName] naming [agentId] may act on, from one lookup, or [refused] of why it
-  // may not: the call names another connection's agent or another identity's (BINDING_MISMATCH), or an agent the proxy
-  // doesn't know (INVALID_AGENT). Each refusal is logged and counted as its check does.
+  // may not: the call names another connection's agent (BINDING_MISMATCH), or an agent the proxy doesn't know or
+  // another identity's, which are answered alike (INVALID_AGENT, see boundContext). Every call naming an agent is
+  // resolved here, so no answer can tell the two apart.
   private inline fun <T> withCallerContext(
     agentId: String,
     rpcName: String,
@@ -375,13 +388,9 @@ internal class ProxyServiceImpl(
     if (connectionMismatch != null)
       return refused(PathRejection(connectionMismatch, BINDING_MISMATCH))
     val agentContext =
-      proxy.agentContextManager.getAgentContext(agentId)
-        ?: return refused(PathRejection(missingContextReason(rpcName, agentId), INVALID_AGENT))
-    val identityMismatch = identityMismatchReason(agentContext, rpcName)
-    return if (identityMismatch == null)
-      bound(agentContext)
-    else
-      refused(PathRejection(identityMismatch, BINDING_MISMATCH))
+      boundContext(agentId, rpcName)
+        ?: return refused(PathRejection(unknownAgentReason(agentId, rpcName), INVALID_AGENT))
+    return bound(agentContext)
   }
 
   // Why [identity] may not register [path], or null when it may, or when per-agent auth is off (no identity). The log
@@ -431,30 +440,21 @@ internal class ProxyServiceImpl(
         }
     }
 
+  // Bound like every other agent RPC: a spoofed heartbeat would otherwise keep another agent's context from ever being
+  // evicted. Only an accepted heartbeat is counted: a refused one, usually from an agent the proxy evicted, is in the
+  // eviction or binding mismatch counts.
   override suspend fun sendHeartBeat(request: HeartBeatRequest) =
-    proxy.agentContextManager.getAgentContext(request.agentId)
-      .let { agentContext ->
-        // Bound like every other agent RPC: a spoofed heartbeat would otherwise keep another agent's
-        // context from ever being evicted.
-        val failureReason =
-          connectionMismatchReason(request.agentId, "sendHeartBeat")
-            ?: if (agentContext == null) {
-              missingContextReason("sendHeartBeat", request.agentId)
-            } else {
-              identityMismatchReason(agentContext, "sendHeartBeat")
-            }
-        // Only an accepted heartbeat is counted: a refused one, usually from an agent the proxy evicted, is in the
-        // eviction or binding mismatch counts.
-        if (failureReason == null) {
-          agentContext?.markActivityTime(false)
-          proxy.metrics { heartbeatCount.inc() }
-        }
-        heartBeatResponse {
-          valid = failureReason == null
-          if (failureReason != null)
-            reason = failureReason
-        }
-      }
+    withCallerContext(request.agentId, "sendHeartBeat", refused = { refusedHeartBeat(it.reason) }) { agentContext ->
+      agentContext.markActivityTime(false)
+      proxy.metrics { heartbeatCount.inc() }
+      heartBeatResponse { valid = true }
+    }
+
+  private fun refusedHeartBeat(why: String) =
+    heartBeatResponse {
+      valid = false
+      reason = why
+    }
 
   // The HTTP handler stops tracking a request when Prometheus times out or disconnects, but the request stays
   // queued. Delivering it would have the agent scrape for nobody and grow a slow agent's backlog.
@@ -507,27 +507,22 @@ internal class ProxyServiceImpl(
   /**
    * The context whose scrape requests or path notices this connection may read: [agentId]'s, from one lookup.
    *
-   * Throws PERMISSION_DENIED when the transport belongs to another agentId, or the caller's auth identity isn't the one
-   * the context is bound to, and NOT_FOUND when there is no context. The identity was checked on one lookup and the
-   * stream read from a second, so a caller that named an agentId about to be assigned passed the check while it was
-   * free, and then streamed the context another identity connected with under it, or, when the second lookup also
-   * found nothing, removed that context as its stream ended (November #14).
+   * Throws PERMISSION_DENIED when the transport belongs to another agentId, and NOT_FOUND when there is no context, or
+   * the caller's auth identity isn't the one the context is bound to, which is answered alike (see [boundContext]). The
+   * identity was checked on one lookup and the stream read from a second, so a caller that named an agentId about to be
+   * assigned passed the check while it was free, and then streamed the context another identity connected with under
+   * it, or, when the second lookup also found nothing, removed that context as its stream ended (November #14).
    */
   private fun readableAgentContext(
     agentId: String,
     rpcName: String,
-  ): AgentContext {
-    val agentContext = proxy.agentContextManager.getAgentContext(agentId)
-    val denial =
-      connectionMismatchReason(agentId, rpcName)
-        ?: agentContext?.let { identityMismatchReason(it, rpcName) }
-    if (denial != null)
-      throw StatusException(Status.PERMISSION_DENIED.withDescription(denial))
-    return agentContext
-      ?: throw StatusException(
-        Status.NOT_FOUND.withDescription("No AgentContext found for agentId: ${shownAgentId(agentId)}"),
-      )
-  }
+  ): AgentContext = withCallerContext(agentId, rpcName, refused = { throw StatusException(statusOf(it)) }) { it }
+
+  // The status a stream is refused with for [rejection]: PERMISSION_DENIED for another connection's agent, and
+  // NOT_FOUND for an agent the proxy doesn't know or won't say it does.
+  private fun statusOf(rejection: PathRejection): Status =
+    (if (rejection.cause == BINDING_MISMATCH) Status.PERMISSION_DENIED else Status.NOT_FOUND)
+      .withDescription(rejection.reason)
 
   // Delivers [agentContext]'s queued scrape requests until the proxy stops or the context is invalidated, skipping
   // the ones no longer awaited. Starting counts: see Proxy.isStartingOrRunning. An agent that takes them gets a
@@ -582,7 +577,7 @@ internal class ProxyServiceImpl(
    * Scrape IDs come from one process-wide counter, so without this check any authenticated agent could
    * answer, fail, or disrupt the chunked transfer of a scrape that was sent to a different agent. Compares the
    * connection's transport-assigned agentId when there is one, and otherwise the owner's bound auth identity
-   * (see [identityMismatchReason]).
+   * (see [callerMayActOn]).
    *
    * [owner] must come from the object the caller then acts on: the tracked wrapper it completes, or the chunked
    * transfer it extends. Checking on a separate lookup first let a scrapeId that was untracked at the check, and
@@ -596,7 +591,7 @@ internal class ProxyServiceImpl(
   ): Boolean =
     if (connectionAgentId == null) {
       // No transport-assigned agentId (transportFilterDisabled): fall back to the owner's bound auth identity.
-      identityMismatchReason(owner, rpcName) == null
+      callerMayActOn(owner, rpcName)
     } else {
       (owner.agentId == connectionAgentId).also { owned ->
         if (!owned) {

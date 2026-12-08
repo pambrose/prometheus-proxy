@@ -82,21 +82,27 @@ class PathBytesTest : StringSpec() {
       bytes.add("team_a", 250)
 
       val rejection = bytes.rejection("team_a", 51).shouldNotBeNull()
-      rejection shouldContain "identity 'team_a'"
-      rejection shouldContain "maxPathMBytesPerIdentity"
+      rejection.reason shouldContain "identity 'team_a'"
+      rejection.reason shouldContain "maxPathMBytesPerIdentity"
+      // The identity's own figures, which the agent may be told.
+      rejection.toAgent shouldBe rejection.reason
       bytes.rejection("team_a", 50).shouldBeNull()
       // Another identity has a budget of its own.
       bytes.rejection("team_b", 300).shouldBeNull()
     }
 
-    "a registration past the total should be refused, naming the total's setting" {
+    // The total counts every identity's paths, so the agent is told the setting but not the figures, which the log
+    // keeps (December 4 audit, #30).
+    "a registration past the total should be refused, naming the total's setting, its figures only in the log" {
       val bytes = budget(maxTotal = 1_000, maxPerIdentity = 600)
       bytes.add("team_a", 500)
       bytes.add("team_b", 450)
 
       val rejection = bytes.rejection("team_c", 51).shouldNotBeNull()
-      rejection shouldContain "proxy.internal.maxPathMBytes allows"
-      rejection shouldNotContain "PerIdentity"
+      rejection.reason shouldContain "proxy.internal.maxPathMBytes allows"
+      rejection.reason shouldContain IdentityBytes.shown(950)
+      rejection.reason shouldNotContain "PerIdentity"
+      rejection.toAgent shouldBe "the proxy's paths hold all that proxy.internal.maxPathMBytes allows"
       bytes.rejection("team_c", 50).shouldBeNull()
     }
 
@@ -119,7 +125,7 @@ class PathBytesTest : StringSpec() {
 
       warned shouldHaveSize 1
       warned.single() shouldContain "proxy.internal.maxPathMBytes allows"
-      bytes.rejection("", 21).shouldNotBeNull() shouldNotContain "PerIdentity"
+      bytes.rejection("", 21).shouldNotBeNull().reason shouldNotContain "PerIdentity"
     }
 
     // ==================== Metric series ====================

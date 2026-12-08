@@ -133,8 +133,11 @@ All notable changes to this project are documented in this file.
   the agent at startup and by the proxy at registration, and a discovered one is skipped. The Spring Boot starter's
   default path leaves such characters out. A logged value shows a formatting character escaped
 - The proxy tells an agent less about other identities: a refused takeover says another identity serves the path, not
-  which, `unregisterPath` answers the same whether or not another agent serves the path, and `registerPath` and
-  `pathMapSize` return the agent's own path count, not the proxy's. The proxy's log keeps the details
+  which, `unregisterPath` answers the same whether or not another agent serves the path, `registerPath` and
+  `pathMapSize` return the agent's own path count, not the proxy's, and a refusal for the proxy's full path budget
+  leaves out its figures. With `transportFilterDisabled`, a call naming another identity's agent is answered as one
+  naming an unknown agent (`INVALID_AGENT`, or `NOT_FOUND` on a stream, where it was `BINDING_MISMATCH` or
+  `PERMISSION_DENIED`). The proxy's log and its binding mismatch count keep the details
 - The proxy refuses a multi-segment path as `Invalid path`, as the other path refusals, and logs it at WARN the first
   time an agent is told, not at ERROR each time
 

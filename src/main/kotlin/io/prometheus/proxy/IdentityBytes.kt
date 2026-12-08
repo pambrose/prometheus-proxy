@@ -126,6 +126,10 @@ internal open class IdentityBytes(
       }
     }
 
+  // What an agent is told when the whole's budget is full: its setting, without the figures [holds] gives, which count
+  // every identity's (December 4 audit, #30). An identity's own budget it may be told in full.
+  protected val totalFullToAgent = "$totalHolder hold all that proxy.internal.$setting allows"
+
   // The two budgets: one identity's, and the whole.
   protected enum class Budget { IDENTITY, TOTAL }
 

@@ -1435,7 +1435,8 @@ class ProxyServiceImplTest : StringSpec() {
           )
         }
 
-      exception.status.code shouldBe Status.Code.PERMISSION_DENIED
+      // Answered as an agent the proxy doesn't know (December 4 audit, #30).
+      exception.status.code shouldBe Status.Code.NOT_FOUND
     }
 
     "readPathNoticesFromProxy should emit the context's path notices" {
@@ -3888,8 +3889,9 @@ class ProxyServiceImplTest : StringSpec() {
         }
 
       response.valid.shouldBeFalse()
-      response.reason shouldContain "identity"
-      response.rejectionCause shouldBe PathRejectionCause.BINDING_MISMATCH
+      // Answered as an agent the proxy doesn't know (December 4 audit, #30).
+      response.reason shouldBe "Invalid agentId: ${victimContext.agentId} (registerPath)"
+      response.rejectionCause shouldBe PathRejectionCause.INVALID_AGENT
       response.pathCount shouldBe 0
       verify(exactly = 0) { pathManager.addPath(any(), any(), any(), any()) }
     }
@@ -4009,7 +4011,7 @@ class ProxyServiceImplTest : StringSpec() {
           }
         }
 
-      exception.status.code shouldBe Status.PERMISSION_DENIED.code
+      exception.status.code shouldBe Status.NOT_FOUND.code
       // With the transport filter disabled, a stream's end removes the context it streamed, so a refused stream,
       // which streamed nothing, must remove nothing.
       verify(exactly = 0) { proxy.removeAgentContext(any(), any()) }
@@ -4087,6 +4089,49 @@ class ProxyServiceImplTest : StringSpec() {
         }
 
       response.valid.shouldBeFalse()
+    }
+
+    // An identity probing the sequential agentIds told other identities' agents from free agentIds by the answer:
+    // "bound to a different agent identity" and PERMISSION_DENIED, against "Invalid agentId" and NOT_FOUND. Both are
+    // answered alike; the proxy's WARN and binding mismatch count keep the difference (December 4 audit, #30).
+    "a call naming another identity's agent should be answered as one naming an agent the proxy doesn't know" {
+      val proxy = createMockProxy(transportFilterDisabled = true)
+      val victimContext = AgentContext("victim-host", authIdentityName = "team-a")
+      every { proxy.agentContextManager.getAgentContext(victimContext.agentId) } returns victimContext
+      every { proxy.agentContextManager.getAgentContext("unknown-agent") } returns null
+      val service = ProxyServiceImpl(proxy)
+
+      // What team-b is told for each call naming [id], with [id] itself left out.
+      suspend fun answersFor(id: String): List<String> =
+        asIdentity("team-b") {
+          val stream =
+            runCatching { service.readRequestsFromProxy(agentInfo { agentId = id }).collect {} }.exceptionOrNull()
+          val registered =
+            service.registerPath(
+              registerPathRequest {
+                agentId = id
+                path = "any_metrics"
+              },
+            )
+          val unregistered =
+            service.unregisterPath(
+              unregisterPathRequest {
+                agentId = id
+                path = "any_metrics"
+              },
+            )
+          [
+            service.registerAgent(registerAgentRequest { agentId = id }).reason,
+            "${registered.valid} ${registered.reason} ${registered.rejectionCause} ${registered.pathCount}",
+            "${unregistered.valid} ${unregistered.reason}",
+            service.pathMapSize(pathMapSizeRequest { agentId = id }).pathCount.toString(),
+            service.sendHeartBeat(heartBeatRequest { agentId = id }).reason,
+            (stream as StatusException).status.let { "${it.code} ${it.description}" },
+          ].map { it.replace("agentId: $id", "agentId: <id>") }
+        }
+
+      answersFor(victimContext.agentId) shouldBe answersFor("unknown-agent")
+      victimContext.agentName shouldBe "Unassigned"
     }
 
     // The identity is read off the owner the tracked scrape holds. It was looked up in the AgentContextManager by the

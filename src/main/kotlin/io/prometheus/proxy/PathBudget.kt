@@ -76,7 +76,7 @@ internal class PathBudget(
     agentId: String,
     held: AgentContextInfo?,
     entry: AgentContextInfo,
-  ): String? {
+  ): PathBytes.Refusal? {
     val identity = counts.identityOf(agentId) ?: entry.identityName
     val freed =
       held
@@ -92,6 +92,9 @@ internal class PathBudget(
         bytes = bytes,
         identityFreed = freed.filter { it.first == identity }.sumOf { it.second },
         totalFreed = freed.sumOf { it.second },
-      )?.let { full -> "Path /$path, about ${IdentityBytes.shown(bytes)} of memory, refused: $full" }
+      )?.let { full ->
+        val refused = "Path /$path, about ${IdentityBytes.shown(bytes)} of memory, refused"
+        PathBytes.Refusal("$refused: ${full.reason}", "$refused: ${full.toAgent}")
+      }
   }
 }

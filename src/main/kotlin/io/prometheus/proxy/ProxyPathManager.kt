@@ -546,7 +546,7 @@ internal class ProxyPathManager(
       }
       ?: (if (agentInfo?.serves(agentContext) == true) null else quotaRejection(path, agentContext, agentInfo, entry))
       ?: budget.rejection(path, agentContext.agentId, agentInfo, entry)?.let {
-        rejectPath(agentContext, path, it, PATH_LIMIT_REACHED)
+        rejectPath(agentContext, path, it.reason, PATH_LIMIT_REACHED, it.toAgent)
       }
   }
 
