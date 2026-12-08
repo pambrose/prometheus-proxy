@@ -140,6 +140,9 @@ All notable changes to this project are documented in this file.
   `PERMISSION_DENIED`). The proxy's log and its binding mismatch count keep the details
 - The proxy refuses a multi-segment path as `Invalid path`, as the other path refusals, and logs it at WARN the first
   time an agent is told, not at ERROR each time
+- A dashboard's `path` (`--dashboard_path`, `DASHBOARD_PATH`) must be letters, digits, `-`, `.`, `_`, and `~` between
+  slashes, with no `.` or `..` segment: the proxy or agent refuses any other at startup while its dashboard is on, as
+  the path goes unescaped into the dashboard's pages and its session cookie
 
 ### Documentation
 

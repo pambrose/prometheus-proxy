@@ -20,6 +20,7 @@ import io.prometheus.common.BaseOptions.Companion.failOnInvalidConfig
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.TestPorts.PROXY_DASHBOARD_PORT
 import io.prometheus.common.captureLogs
+import io.prometheus.common.isDashboardPath
 import io.prometheus.common.proxyOptions
 import io.prometheus.common.proxyOptionsFromConfig
 import io.prometheus.proxy.dashboard.DashboardFixtures
@@ -67,6 +68,23 @@ class ProxyDashboardOptionsTest : StringSpec() {
           proxyOptionsFromConfig("""proxy.dashboard.path = "" """, extraArgs = ["--dashboard"])
         }
       exception.message shouldContain "dashboardPath is empty"
+    }
+
+    // It goes unescaped into the pages' links, scripts, and style block, and the session cookie's Path (December 4
+    // audit, #36).
+    "a dashboardPath of anything but URL path characters, or with a dot segment, should be refused" {
+      listOf("/", "dashboard", "/ops/dash-board_1.0~x/", "//").forEach { isDashboardPath(it).shouldBeTrue() }
+      listOf("""a")}""", "a b", "a;b", "a/../b", "./a", "a//b", "a%2Fb", "a\\b", "caf\u00e9").forEach {
+        isDashboardPath(it).shouldBeFalse()
+      }
+      val exception =
+        shouldThrow<IllegalArgumentException> {
+          proxyOptionsFromConfig("""proxy.dashboard.path = "a b" """, extraArgs = ["--dashboard"])
+        }
+      exception.message shouldContain "dashboardPath must be letters, digits"
+      exception.message shouldContain ": a b"
+      // Only while the dashboard is on, as the empty path's check.
+      proxyOptionsFromConfig("""proxy.dashboard.path = "a b" """).dashboardPath shouldBe "a b"
     }
 
     "dashboardPort of 0 should be rejected" {

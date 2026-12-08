@@ -94,6 +94,19 @@ internal fun KLogger.requireDefaultOrPositive(
 }
 
 /**
+ * Whether [path] can be a dashboard's base path: slashes alone, or none, the root, or segments, between slashes, of
+ * letters, digits, `-`, `.`, `_`, and `~`, none of them `.` or `..`. The path goes unescaped into each page's links,
+ * scripts, and style block, and the session cookie's `Path`, so it holds only what a URL path needs no escaping for
+ * (December 4 audit, #36).
+ */
+internal fun isDashboardPath(path: String): Boolean {
+  val trimmed = path.trim('/')
+  return trimmed.isEmpty() || trimmed.split('/').all { DASHBOARD_PATH_SEGMENT.matches(it) && it != "." && it != ".." }
+}
+
+private val DASHBOARD_PATH_SEGMENT = Regex("[A-Za-z0-9._~-]+")
+
+/**
  * What [io.prometheus.proxy.ProxyOptions] and [io.prometheus.agent.AgentOptions] share: parsing the command line with
  * JCommander, loading the HOCON config from a file or URL, or one a host built in memory, with `-D` options set over
  * it, and the settings both have, for TLS, gRPC keepalive, the admin endpoints, the metrics endpoint, and the log
@@ -666,6 +679,10 @@ abstract class BaseOptions protected constructor(
     if (!dashboardEnabled)
       return
     require(dashboardPath.isNotEmpty()) { "dashboardPath is empty" }
+    require(isDashboardPath(dashboardPath)) {
+      "dashboardPath must be letters, digits, '-', '.', '_', and '~' between slashes, with no '.' or '..' segment: " +
+        AgentValues.shownValue(dashboardPath)
+    }
     require(dashboardHost.isNotBlank()) { "dashboardHost is blank" }
     log.requirePositive("dashboard.maxSessions", dashboard.maxSessions)
     // The push loop waits this long between pushes; a wait of 0 returns at once, spinning a thread.

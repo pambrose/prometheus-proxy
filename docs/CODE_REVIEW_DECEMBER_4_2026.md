@@ -2,7 +2,7 @@
 
 **Status:** 44 findings — 40 resolved, 4 open (9 medium, 20 low, 15 info; none high).
 
-**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723; #24 in #724; #25 in GitHub's settings; #30 in #725 and #726; #31 in #725.
+**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723; #24 in #724; #25 in GitHub's settings; #30 in #725 and #726; #31 in #725; #36 and #42 in #727.
 
 **Date:** 2026-12-04
 
@@ -51,13 +51,13 @@
 | 33 | An enabled dashboard's defaults allow DNS rebinding | A02 | Dashboard | info | ✅ |
 | 34 | Successful logins aren't logged, and security metrics have no alert rules | A09 | Proxy, agent | info | ✅ |
 | 35 | A relayed agent's Scrape now refusal status passes through, and the viewer's IP address goes to the agent | A05 | Proxy relay | info | ✅ |
-| 36 | The configured base path is written raw into a style block | A05 | Dashboard | info | ⬜ |
+| 36 | The configured base path is written raw into a style block | A05 | Dashboard | info | ✅ |
 | 37 | Responses advertise `Server: Ktor/3.6.2` | A02 | Proxy, dashboards | info | ✅ |
 | 38 | The HTTP catch-all swallows JVM Errors | A10 | Proxy | info | ✅ |
 | 39 | The scrape port has no client allowlist | A06 | Proxy | info | ⬜ |
 | 40 | TLS to targets goes no higher than 1.2 and offers non-forward-secret suites | A04 | Agent | info | ✅ |
 | 41 | Actuator's sanitizer misses keys ending in `pem` | A02 | Spring Boot starter | info | ✅ |
-| 42 | kotlinx-html passes `\&` through raw, a latent risk if agent text reaches a URL attribute | A05 | Dashboard | info | ⬜ |
+| 42 | kotlinx-html passes `\&` through raw, a latent risk if agent text reaches a URL attribute | A05 | Dashboard | info | ✅ |
 | 43 | Dependency watch list: Jackson 2.23.1, the `ktor-server` umbrella artifact, Mermaid without SRI, CodeQL off | A03 | Build | info | ⬜ |
 | 44 | The nginx example isn't digest-pinned and names a maintainer's host | A02 | Examples | info | ✅ |
 
@@ -105,7 +105,7 @@ Eleven steps, each sized for one pull request into `develop`. All nine Mediums l
 | 7 | #26, #27, #28, #41, #44 | Deployment and docs defaults, the Quick Start's checksum check | `charts/*`, `getting-started.md`, `.gitignore`, `nginx/`, `spring-boot-starter.md` | B, after 6 | ✅ #718 |
 | 8 | #2, #22, #23 (relay), #35 | Relay update throttling, identity on tabs, relay logging | `RelayCopy.kt`, `AgentRelayRegistry.kt`, `RelayStreams.kt`, `RelayPages.kt`, `DashboardServer.kt` (`targetedChanges`), `screens.js`, `ScreensHtml.kt` | B, after 1 and 2 | ✅ #712 |
 | 9 | #12, #13, #14, #15, #23 (TLS), #34 (alerts), #38 | Log hygiene and alerting | `ProxyUtils.kt`, `ProxyServiceImpl.kt`, `ProxyHttpConfig.kt`, `ScrapeResults.kt`, `AgentHttpService.kt`, `AgentGrpcService.kt`, `AgentPathManager.kt`, `logback.xml`, `grafana/alerts.yml`, the security guide | B, after 4 and 5 | ✅ #722, #723 |
-| 11 | #30, #31, #36, #39, #40, #42, #43 | Info-level hardening | `ProxyServiceImpl.kt`, `ProxyPathManager.kt`, `AgentValues.kt`, `ProxyDashboardCss.kt`, `build.gradle.kts` | C, after 8 and 9 | 🔶 #30 in #725 and #726; #31 in #725; #40 fixed by #709 |
+| 11 | #30, #31, #36, #39, #40, #42, #43 | Info-level hardening | `ProxyServiceImpl.kt`, `ProxyPathManager.kt`, `AgentValues.kt`, `ProxyDashboardCss.kt`, `build.gradle.kts` | C, after 8 and 9 | 🔶 #30 in #725 and #726; #31 in #725; #36 and #42 in #727; #40 fixed by #709 |
 
 Step 1 goes first because it closes the cheapest attack on the proxy, #1, and adds the gRPC limits that later steps assume. Step 6's checksums have to exist before step 7's Quick Start can show the check. Step 10's settings, and turning on immutable releases and a tag ruleset from step 6, are clicks in GitHub, not code.
 
@@ -498,7 +498,7 @@ Ktor CIO's `ktor-network-tls` 3.6.2 stops at TLS 1.2 and offers static-RSA and C
 
 ---
 
-### 36. ⬜ The configured base path is written raw into a style block
+### 36. ✅ The configured base path is written raw into a style block
 
 **Severity:** info · **Confidence:** confirmed · **Component:** Dashboard
 
@@ -506,15 +506,19 @@ Ktor CIO's `ktor-network-tls` 3.6.2 stops at TLS 1.2 and offers static-RSA and C
 
 **Fix:** restrict it to URL path characters at startup.
 
+**Resolution:** Fixed in #727 (2026-12-07). While a dashboard is on, the proxy or agent refuses at startup a base path other than segments of letters, digits, `-`, `.`, `_`, and `~` between slashes, or one with a `.` or `..` segment (`isDashboardPath`, in `BaseOptions.kt`), so an embedded agent's too. The path reaches the style block, the pages' links and scripts, and the session cookie's `Path` only as such characters.
+
 ---
 
-### 42. ⬜ kotlinx-html passes `\&` through raw
+### 42. ✅ kotlinx-html passes `\&` through raw
 
 **Severity:** info · **Confidence:** confirmed (in the 0.12.0 sources) · **Component:** Dashboard
 
 Its `escapeAppend` lets a relayed string carry character references. No current sink lets that out: every agent value lands in text, or in an attribute whose prefix the server sets. But an `href` built from agent text in the future would be open to `&#106;avascript:`.
 
 **Fix:** keep agent text out of URL attributes, or check the scheme after decoding.
+
+**Resolution:** Fixed in #727 (2026-12-07) as a rule, since no sink needed a change. Every URL attribute that holds agent text percent-encodes it, which encodes the backslash, or checks it to URL characters first: the Links column's placeholders (`encodeURLParameter`), a path's selection link (`encodeURLPathPart`), and a relayed launch ID (`LAUNCH_ID`). The dashboards' Content-Security-Policy, whose `script-src` has no `'unsafe-inline'`, already refuses a `javascript:` URL on every page, so the rule is a second barrier, which also keeps agent text from steering a link off the server's prefix. `.claude/rules/dashboard-constraints.md` states the rule and why. `PathLinkTest` pins kotlinx-html's `\&` and the Links column's encoding, and `AgentDashboardHtmlTest` the selection link's. Escaping `\&` on every page instead would take a kotlinx-html consumer of the project's own, for a feature no page uses.
 
 ---
 

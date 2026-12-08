@@ -548,6 +548,12 @@ class AgentDashboardHtmlTest : StringSpec() {
         DashboardPage.THEME_BUTTON_ID
     }
 
+    // On a relayed page the path is the agent's text; see PathLinkTest (December 4 audit, #42).
+    "a path row's selection link should carry no character reference, whatever the path holds" {
+      val snapshot = snapshot([AgentPathView("\\&#106;avascript:x", PathSource.STATIC, "", PathState.PENDING)])
+      page(snapshot) shouldContain """hx-get="/dashboard/paths/%5C&amp;%23106;avascript:x""""
+    }
+
     "a path row should select it by its URL, encoded, and the page's script should know the agent's views" {
       val snapshot = snapshot([AgentPathView("a b", PathSource.STATIC, "", PathState.PENDING)])
       page(snapshot).apply {
