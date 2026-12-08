@@ -58,7 +58,7 @@
 | 40 | TLS to targets goes no higher than 1.2 and offers non-forward-secret suites | A04 | Agent | info | ✅ |
 | 41 | Actuator's sanitizer misses keys ending in `pem` | A02 | Spring Boot starter | info | ✅ |
 | 42 | kotlinx-html passes `\&` through raw, a latent risk if agent text reaches a URL attribute | A05 | Dashboard | info | ✅ |
-| 43 | Dependency watch list: Jackson 2.23.1, the `ktor-server` umbrella artifact, Mermaid without SRI, CodeQL off | A03 | Build | info | ⬜ |
+| 43 | Dependency watch list: Jackson 2.23.1, the `ktor-server` umbrella artifact, Mermaid without SRI, CodeQL off | A03 | Build | info | ✅ |
 | 44 | The nginx example isn't digest-pinned and names a maintainer's host | A02 | Examples | info | ✅ |
 
 ---
@@ -422,7 +422,7 @@ By default (`show-values: never`) actuator masks every value. When an app sets `
 
 ---
 
-### 43. ⬜ Dependency watch list
+### 43. ✅ Dependency watch list
 
 **Severity:** info · **Confidence:** confirmed · **Component:** Build
 
@@ -433,6 +433,13 @@ Every security-relevant library had no known advisory reaching this code as of 2
 - **Mermaid@12:** loaded from unpkg on a floating minor version with no SRI. This is a deliberate choice.
 - **CodeQL:** off until it can read Kotlin 2.5 (documented).
 - **The Jackson comment in the build:** it cites the wrong fixed versions for CVE-2025-52999 and CVE-2026-54512/54513.
+
+**Resolution:** Fixed (2026-12-07), as far as each item allows:
+
+- **`io.ktor:ktor-server`:** replaced by the eight server modules the code uses, `ktor-server-core`, `-cio`, `-caching-headers`, `-call-logging`, `-compression`, `-html-builder`, `-status-pages`, and `-websockets`, of the 27 the umbrella brought. The 19 others leave the runtime classpath, the fat JARs, and the published POM, among them the forwarded-header plugin AGENTS.md says never to install, sessions, CORS, CSRF, and OpenAPI, and with them two YAML parsers (kaml and snakeyaml-engine-kmp). okio, which snakeyaml-engine-kmp raised to 3.12.0, is now the 3.6.0 okhttp 4.12.0 asks for, which no advisory touches. The build fails if the umbrella comes back onto the runtime classpath, as it does for an unpinned Jackson or Netty module.
+- **Jackson:** the build has 2.23.0, the latest release on Maven Central, and GitHub's advisory database lists nothing for its core, databind, or annotations; 2.23.1 isn't published, so its notes' advisories wait for it, and Dependabot raises Jackson when it is.
+- **The Jackson comment** (in `libs.versions.toml`, which the build script points to) now names each CVE's module and fixed version, from GitHub's advisories: CVE-2025-52999 is jackson-core's, fixed in 2.15.0, and CVE-2026-54512/54513 jackson-databind's, fixed in 2.18.8 and 2.21.4.
+- **Mermaid@12** stays as chosen, and **CodeQL** stays off until it reads Kotlin 2.5, as documented.
 
 ---
 

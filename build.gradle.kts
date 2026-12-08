@@ -234,9 +234,12 @@ dependencies {
 // raising only some of them. Only the `netty` bundle reaches the published POM, so a Netty module on the runtime
 // classpath that the bundle doesn't list fails the build instead of reaching embedders unpatched. Jackson gets the same
 // check: the jackson-bom raises it on this build's classpaths, but only the `jackson` bundle reaches a Maven embedder.
+// The io.ktor:ktor-server umbrella, which brings every Ktor server plugin, fails it too: the `ktor` bundle names the
+// server modules the code uses (December 4 audit, #43).
 val nettyVersion = libs.versions.netty.get()
 val pinnedNettyModules = libs.bundles.netty.get().map { it.module.name }.toSet()
 val pinnedJacksonModules = libs.bundles.jackson.get().map { it.module.name }.toSet()
+val ktorServerUmbrella = setOf("ktor-server", "ktor-server-jvm")
 configurations.configureEach {
   val isRuntimeClasspath = name == "runtimeClasspath"
   resolutionStrategy.eachDependency {
@@ -251,6 +254,9 @@ configurations.configureEach {
       check(requested.name in pinnedJacksonModules) {
         "${requested.module} is on the runtime classpath but not in the jackson bundle in libs.versions.toml"
       }
+    }
+    check(!isRuntimeClasspath || requested.group != "io.ktor" || requested.name !in ktorServerUmbrella) {
+      "${requested.module} brings every Ktor server plugin; name the modules used in the ktor bundle in libs.versions.toml"
     }
   }
 }
