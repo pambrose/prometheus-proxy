@@ -1,8 +1,8 @@
 # Prometheus-Proxy Security Audit (OWASP Top 10:2025) — December 4, 2026
 
-**Status:** 44 findings — 38 resolved, 6 open (9 medium, 20 low, 15 info; none high).
+**Status:** 44 findings — 40 resolved, 4 open (9 medium, 20 low, 15 info; none high).
 
-**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723; #24 in #724; #25 in GitHub's settings.
+**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723; #24 in #724; #25 in GitHub's settings; #30 and #31 in #TBD.
 
 **Date:** 2026-12-04
 
@@ -45,8 +45,8 @@
 | 27 | The Quick Start's Docker commands publish the unauthenticated ports on every interface | A02 | Docs | low | ✅ |
 | 28 | `examples/cloud-proxy/.env` isn't git-ignored | A02 | Repo | low | ✅ |
 | 29 | Dependabot ignores every netty-tcnative update | A03 | Build | low | ✅ |
-| 30 | Any identity can learn other identities' paths, agent IDs, and identity names | A01 | Proxy | info | ⬜ |
-| 31 | The path rules accept `.`, `..`, and Unicode format characters | A05 | Proxy | info | ⬜ |
+| 30 | Any identity can learn other identities' paths, agent IDs, and identity names | A01 | Proxy | info | ✅ |
+| 31 | The path rules accept `.`, `..`, and Unicode format characters | A05 | Proxy | info | ✅ |
 | 32 | No startup warning for `transportFilterDisabled` with fewer than two agent identities | A02 | Proxy, agent | info | ✅ |
 | 33 | An enabled dashboard's defaults allow DNS rebinding | A02 | Dashboard | info | ✅ |
 | 34 | Successful logins aren't logged, and security metrics have no alert rules | A09 | Proxy, agent | info | ✅ |
@@ -105,7 +105,7 @@ Eleven steps, each sized for one pull request into `develop`. All nine Mediums l
 | 7 | #26, #27, #28, #41, #44 | Deployment and docs defaults, the Quick Start's checksum check | `charts/*`, `getting-started.md`, `.gitignore`, `nginx/`, `spring-boot-starter.md` | B, after 6 | ✅ #718 |
 | 8 | #2, #22, #23 (relay), #35 | Relay update throttling, identity on tabs, relay logging | `RelayCopy.kt`, `AgentRelayRegistry.kt`, `RelayStreams.kt`, `RelayPages.kt`, `DashboardServer.kt` (`targetedChanges`), `screens.js`, `ScreensHtml.kt` | B, after 1 and 2 | ✅ #712 |
 | 9 | #12, #13, #14, #15, #23 (TLS), #34 (alerts), #38 | Log hygiene and alerting | `ProxyUtils.kt`, `ProxyServiceImpl.kt`, `ProxyHttpConfig.kt`, `ScrapeResults.kt`, `AgentHttpService.kt`, `AgentGrpcService.kt`, `AgentPathManager.kt`, `logback.xml`, `grafana/alerts.yml`, the security guide | B, after 4 and 5 | ✅ #722, #723 |
-| 11 | #30, #31, #36, #39, #40, #42, #43 | Info-level hardening | `ProxyServiceImpl.kt`, `ProxyPathManager.kt`, `AgentValues.kt`, `ProxyDashboardCss.kt`, `build.gradle.kts` | C, after 8 and 9 | ⬜ (#40 fixed by #709) |
+| 11 | #30, #31, #36, #39, #40, #42, #43 | Info-level hardening | `ProxyServiceImpl.kt`, `ProxyPathManager.kt`, `AgentValues.kt`, `ProxyDashboardCss.kt`, `build.gradle.kts` | C, after 8 and 9 | 🔶 #30 and #31 in #TBD; #40 fixed by #709 |
 
 Step 1 goes first because it closes the cheapest attack on the proxy, #1, and adds the gRPC limits that later steps assume. Step 6's checksums have to exist before step 7's Quick Start can show the check. Step 10's settings, and turning on immutable releases and a tag ruleset from step 6, are clicks in GitHub, not code.
 
@@ -205,7 +205,7 @@ In `screens.js:729-742, 758-765, 826-836`, `proxy/dashboard/ScreensHtml.kt:125-1
 
 ---
 
-### 30. ⬜ Any identity can learn other identities' paths, agent IDs, and identity names
+### 30. ✅ Any identity can learn other identities' paths, agent IDs, and identity names
 
 **Severity:** info · **Confidence:** confirmed · **Component:** Proxy
 
@@ -216,6 +216,8 @@ Several answers say more than the caller needs:
 - A takeover refusal names the identity that serves the path (`ProxyPathManager.kt:548`).
 
 Check the caller's path patterns before answering, and return only the caller's own counts.
+
+**Resolution:** Fixed in #TBD (2026-12-07). `unregisterPath` tells the caller "agentId … doesn't serve it" whether the path is unregistered or served by other agents, so it learns neither, and the proxy's INFO line keeps which, with the agent IDs; with nothing revealed, no path-pattern check is needed. `registerPath` and `pathMapSize` return the calling agent's own path count, and 0 for a call naming another connection's agent, an agent bound to another identity, or one the proxy doesn't know; `pathMapSize` had checked neither binding. A takeover refusal tells the agent that another identity serves the path, and the proxy's log and activity feed name it. No agent reads either count, so older agents are unaffected.
 
 ---
 
@@ -468,7 +470,7 @@ Ktor CIO's `ktor-network-tls` 3.6.2 stops at TLS 1.2 and offers static-RSA and C
 
 ## 💉 A05 Injection
 
-### 31. ⬜ The path rules accept dot segments and Unicode format characters
+### 31. ✅ The path rules accept dot segments and Unicode format characters
 
 **Severity:** info · **Confidence:** confirmed · **Component:** Proxy
 
@@ -478,6 +480,8 @@ Ktor CIO's `ktor-network-tls` 3.6.2 stops at TLS 1.2 and offers static-RSA and C
 - **Format characters.** Characters such as U+202E pass the checks and aren't escaped in logs, so a path can display reversed.
 
 **Fix:** refuse both.
+
+**Resolution:** Fixed in #TBD (2026-12-07). `AgentValues.segmentProblem` refuses `.` and `..`, either dot percent-encoded or not, and `pathCharacterProblem` refuses any Unicode format character (category Cf, those outside the Basic Multilingual Plane included), so the proxy refuses such a path at registration and the agent at startup, as a multi-segment one. `shownValue` escapes a format character in the Basic Multilingual Plane, U+202E among them, so no logged value can display reversed. The proxy also logs a multi-segment refusal at WARN once per agent and path, as the other form refusals, where it logged an ERROR at every registration.
 
 ---
 

@@ -16,6 +16,7 @@ import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.common.AgentValues.isValidLabelName
 import io.prometheus.common.AgentValues.labelsProblem
 import io.prometheus.common.AgentValues.pathCharacterProblem
+import io.prometheus.common.AgentValues.segmentProblem
 import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.AgentValues.truncate
@@ -72,6 +73,33 @@ class AgentValuesTest : StringSpec() {
       val paths = ["app1_metrics", "team-a.metrics~1", $$"a!b$c&d'e(f)g*h+i,j;k=l:m@n", "m%C3%A9triques", "métriques"]
       for (path in paths) {
         withClue(path) { pathCharacterProblem(path).shouldBeNull() }
+      }
+    }
+
+    // December 4 audit, #31: U+202E shows the text after it reversed, so a path could read as another wherever it's
+    // shown. A tag character (U+E0041, outside the Basic Multilingual Plane) is invisible.
+    "pathCharacterProblem should refuse an invisible formatting character" {
+      for (c in ["\u202e", "\u200b", "\u200e", "\u2066", "\ufeff", "\u00ad", "\udb40\udc41"]) {
+        withClue(c.codePointAt(0)) {
+          pathCharacterProblem("app${c}metrics").shouldNotBeNull() shouldContain "invisible formatting character"
+        }
+      }
+      pathCharacterProblem("app\u202emetrics").shouldNotBeNull() shouldContain """'\u202e'"""
+    }
+
+    // December 4 audit, #31: shown raw, U+202E made the rest of a log line read reversed.
+    "shownValue should escape an invisible formatting character" {
+      shownValue("abc\u202edef\u200b") shouldBe """abc\u202edef\u200b"""
+    }
+
+    // December 4 audit, #31: service discovery advertises a path after an sdTargetPrefix's own, as "/prom/..", which a
+    // server or reverse proxy on the way resolves to another path of its host, and an encoded dot resolves too.
+    "segmentProblem should refuse a dot segment, its dots percent-encoded or not" {
+      for (path in [".", "..", "%2e", "%2E", "%2e%2E", ".%2e", "%2e."]) {
+        withClue(path) { segmentProblem(path).shouldNotBeNull() shouldContain "'.' or '..'" }
+      }
+      for (path in ["...", ".metrics", "a..b", "%2e%2e%2e", "%2", "%2f"]) {
+        withClue(path) { segmentProblem(path).shouldBeNull() }
       }
     }
 

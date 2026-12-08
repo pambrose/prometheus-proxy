@@ -84,7 +84,14 @@ A path is one segment of plain characters:
   skips a discovery entry with one, and the proxy refuses such a path at registration. Use `app_metrics` instead.
 - **No whitespace, control character, `?`, or `#`.** No scrape's request path can carry one, so Prometheus could never
   reach such a path. The agent refuses a `pathConfigs` entry with one at startup, naming it, and the proxy refuses such
-  a path at registration. Every other character is allowed, including `.`, `-`, `~`, and `:`.
+  a path at registration.
+- **No invisible formatting character.** One such as U+202E, which shows the text after it reversed, could make a path
+  read as another in the logs and on the dashboards, so it's refused as whitespace is. Every other character is
+  allowed, including `.`, `-`, `~`, and `:`.
+- **Not `.` or `..`.** With a `proxy.service.discovery.targetPrefix` URL that has a path, such as `https://host/prom`,
+  service discovery advertises each path after it, and a server or reverse proxy on the way resolves `/prom/..` to
+  another path of that host, which Prometheus would scrape, with the job's credentials. So the agent and the proxy
+  refuse a dot segment, its dots percent-encoded (`%2e`) or not, as they refuse a multi-segment path.
 - **Not a path the proxy answers itself.** The proxy refuses `favicon.ico`, and `proxy.service.discovery.path` or
   `proxy.internal.blitz.path` while that feature is on.
 - **Not blank.** An entry whose `path` is blank or just `/`, or whose `url` is blank, is skipped at startup, with a

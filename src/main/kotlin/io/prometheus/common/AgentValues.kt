@@ -28,6 +28,10 @@ internal object AgentValues {
   // refuses fails a 2.x server's whole service discovery response.
   private val LABEL_NAME = Regex("[a-zA-Z_][a-zA-Z0-9_]*")
 
+  // A dot segment, "." or "..", with either dot written as itself or percent-encoded, as RFC 3986 lets a server decode
+  // an unreserved character before it resolves the segment.
+  private val DOT_SEGMENT = Regex("""(?:\.|%2[eE]){1,2}""")
+
   /**
    * [value] cut to its first [max] characters, or one fewer when the last would be the first half of a surrogate pair:
    * an unpaired surrogate can't be encoded as UTF-8, in the logs or service discovery. Whole when it is no longer than
@@ -92,29 +96,54 @@ internal object AgentValues {
         }
       }
 
-  // A control character (U+0000-U+001F, U+007F-U+009F, NEL among them), or a line or paragraph separator, which some
-  // log viewers also break lines at.
-  private fun Char.isUnsafeInLog() = isISOControl() || this == '\u2028' || this == '\u2029'
+  // A control character (U+0000-U+001F, U+007F-U+009F, NEL among them), a line or paragraph separator, which some log
+  // viewers also break lines at, or an invisible formatting character, such as U+202E, which shows the text after it
+  // reversed, so a value could read as another (December 4 audit, #31).
+  private fun Char.isUnsafeInLog() =
+    isISOControl() || this == '\u2028' || this == '\u2029' || Character.getType(this) == Character.FORMAT.toInt()
 
   /**
-   * Why no scrape can reach [path], a path without its leading slash, because of a character in it, or null when no
-   * character stops one. A control character or whitespace can't appear in an HTTP request target, and whitespace ends
-   * it in the scrape port's request line; '?' starts the query, so the scrape route never sees what follows it; and a
-   * client never sends '#', which starts a fragment. Each also lets a path forge or break up lines in the logs it is
-   * written to (November #16). Every other character, percent-encoded or not, is left to the scrape route, as before.
+   * Why [path], a path without its leading slash, can't be registered for a character in it, or null when no character
+   * stops it. A control character or whitespace can't appear in an HTTP request target, and whitespace ends it in the
+   * scrape port's request line; '?' starts the query, so the scrape route never sees what follows it; and a client
+   * never sends '#', which starts a fragment. Each also lets a path forge or break up lines in the logs it is written
+   * to (November #16). An invisible formatting character, such as U+202E, which shows the text after it reversed, lets
+   * a path read as another wherever it is shown (December 4 audit, #31). Every other character, percent-encoded or not,
+   * is left to the scrape route, as before.
    */
-  fun pathCharacterProblem(path: String): String? =
-    path.firstOrNull { it.isISOControl() || it.isWhitespace() || it == '?' || it == '#' }
-      ?.let { "'${shownValue(it.toString())}' can't appear in a scrape's request path" }
+  fun pathCharacterProblem(path: String): String? {
+    val found = path.codePoints().filter { it.isUnusableInPath() || it.isFormatCharacter() }.findFirst()
+    if (found.isEmpty) return null
+    val char = found.asInt
+    val shown = shownValue(String(Character.toChars(char)))
+    return if (char.isFormatCharacter())
+      "'$shown' is an invisible formatting character, which can make a path read as another"
+    else
+      "'$shown' can't appear in a scrape's request path"
+  }
+
+  // Whitespace as Kotlin's Char.isWhitespace has it, which counts a no-break space, as Java's alone doesn't.
+  private fun Int.isUnusableInPath() =
+    Character.isISOControl(this) || Character.isWhitespace(this) || Character.isSpaceChar(this) ||
+      this == '?'.code || this == '#'.code
+
+  private fun Int.isFormatCharacter() = Character.getType(this) == Character.FORMAT.toInt()
 
   /**
-   * Why [path], a path without its leading slash, isn't one segment, or null when it is. The proxy serves each path at
-   * `/<path>`, one segment, and refuses one with a slash left in it once it drops a leading one. The agent drops one
-   * too, so `//metrics` lost one slash on each side, and the proxy took it as `metrics`, a key the agent never looked
-   * it up by, and every scrape of it 404ed (November 26 #11). The agent refuses such a path where it comes in.
+   * Why [path], a path without its leading slash, isn't one segment a scrape can reach, or null when it is. The proxy
+   * serves each path at `/<path>`, one segment, and refuses one with a slash left in it once it drops a leading one.
+   * The agent drops one too, so `//metrics` lost one slash on each side, and the proxy took it as `metrics`, a key the
+   * agent never looked it up by, and every scrape of it 404ed (November 26 #11). Nor can it be a dot segment, `.` or
+   * `..`, either dot percent-encoded or not: service discovery advertises the path after an `sdTargetPrefix`'s own, as
+   * `/prom/..`, which a server or reverse proxy on the way resolves to another path of its host, sending the scrape,
+   * and the job's credentials, there (December 4 audit, #31). The agent refuses such a path where it comes in.
    */
   fun segmentProblem(path: String): String? =
-    if ('/' in path) "a path is one segment, with no '/' after its leading one" else null
+    when {
+      '/' in path -> "a path is one segment, with no '/' after its leading one"
+      DOT_SEGMENT.matches(path) -> "a path can't be '.' or '..', which a server resolves to another path"
+      else -> null
+    }
 
   /** Whether [name] is a label name every Prometheus version accepts in service discovery. */
   fun isValidLabelName(name: String): Boolean = LABEL_NAME.matches(name)

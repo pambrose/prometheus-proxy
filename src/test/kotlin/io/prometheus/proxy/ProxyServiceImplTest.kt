@@ -606,7 +606,9 @@ class ProxyServiceImplTest : StringSpec() {
       every { proxy.agentContextManager.getAgentContext(testAgentId) } returns mockAgentContext
       val pathManager = proxy.pathManager
       every { pathManager.addPath(testPath, testLabels, mockAgentContext) } returns null
-      every { pathManager.pathMapSize } returns 5
+      // The answer is the agent's own count, never the proxy's (December 4 audit, #30).
+      every { pathManager.pathCountFor(testAgentId) } returns 5
+      every { pathManager.pathMapSize } returns 42
 
       val request = registerPathRequest {
         agentId = testAgentId
@@ -925,6 +927,7 @@ class ProxyServiceImplTest : StringSpec() {
       every { victimContext.agentId } returns victimAgentId
       every { proxy.agentContextManager.getAgentContext(victimAgentId) } returns victimContext
       every { pathManager.pathMapSize } returns 0
+      every { pathManager.pathCountFor(victimAgentId) } returns 7
 
       // The attacker is authorized for team_a_* and asks for a team_a_* path, so the identity check
       // passes — only the agentId binding stands between it and the victim's context.
@@ -951,6 +954,8 @@ class ProxyServiceImplTest : StringSpec() {
       response.rejectionCause shouldBe PathRejectionCause.BINDING_MISMATCH
       response.pathId shouldBe -1
       response.reason shouldContain "does not match"
+      // Nor is the attacker told how many paths the victim serves.
+      response.pathCount shouldBe 0
       // The victim's context must never be handed to addPath.
       verify(exactly = 0) { pathManager.addPath(any(), any(), any()) }
     }
@@ -1630,16 +1635,62 @@ class ProxyServiceImplTest : StringSpec() {
       response.reason shouldContain "Invalid agentId"
     }
 
-    "pathMapSize should return path count" {
+    // pathMapSize answered the proxy's count, so any agent learned how many paths every identity serves (December 4
+    // audit, #30).
+    "pathMapSize should answer the calling agent's own path count, not the proxy's" {
       val proxy = createMockProxy()
-      every { proxy.pathManager.pathMapSize } returns 42
+      val agentContext = mockk<AgentContext>(relaxed = true)
+      every { agentContext.authIdentityName } returns ""
+      val pathManager = proxy.pathManager
+      every { proxy.agentContextManager.getAgentContext("own-agent") } returns agentContext
+      every { pathManager.pathCountFor("own-agent") } returns 3
+      every { pathManager.pathMapSize } returns 42
 
-      val request = pathMapSizeRequest {}
+      val response = ProxyServiceImpl(proxy).pathMapSize(pathMapSizeRequest { agentId = "own-agent" })
 
-      val service = ProxyServiceImpl(proxy)
-      val response = service.pathMapSize(request)
+      response.pathCount shouldBe 3
+    }
 
-      response.pathCount shouldBe 42
+    "pathMapSize should answer 0 for an agent the proxy doesn't know" {
+      val proxy = createMockProxy()
+      val pathManager = proxy.pathManager
+      every { proxy.agentContextManager.getAgentContext(any()) } returns null
+      every { pathManager.pathCountFor(any()) } returns 7
+      every { pathManager.pathMapSize } returns 42
+
+      val response = ProxyServiceImpl(proxy).pathMapSize(pathMapSizeRequest { agentId = "unknown-agent" })
+
+      response.pathCount shouldBe 0
+    }
+
+    "pathMapSize should answer 0 for an agent of another connection" {
+      val proxy = createMockProxy()
+      val victimContext = mockk<AgentContext>(relaxed = true)
+      val pathManager = proxy.pathManager
+      every { proxy.agentContextManager.getAgentContext("victim-agent") } returns victimContext
+      every { pathManager.pathCountFor("victim-agent") } returns 7
+
+      val response =
+        withConnectionAgent("attacker-agent") {
+          ProxyServiceImpl(proxy).pathMapSize(pathMapSizeRequest { agentId = "victim-agent" })
+        }
+
+      response.pathCount shouldBe 0
+    }
+
+    "pathMapSize should answer 0 for an agent bound to another identity" {
+      val proxy = createMockProxy(transportFilterDisabled = true)
+      val victimContext = AgentContext("victim-host", authIdentityName = "team-a")
+      val pathManager = proxy.pathManager
+      every { proxy.agentContextManager.getAgentContext(victimContext.agentId) } returns victimContext
+      every { pathManager.pathCountFor(victimContext.agentId) } returns 7
+
+      val response =
+        withIdentity(AgentIdentity("team-b", ByteArray(0), [])) {
+          ProxyServiceImpl(proxy).pathMapSize(pathMapSizeRequest { agentId = victimContext.agentId })
+        }
+
+      response.pathCount shouldBe 0
     }
 
     // request.agentId is caller-supplied, up to gRPC's 4 MiB message limit, until it's matched to a context, and
@@ -3846,6 +3897,7 @@ class ProxyServiceImplTest : StringSpec() {
       every { agentContextManager.getAgentContext(victimContext.agentId) } returns victimContext
       // Stubbed to succeed so a rejection can only come from the identity check.
       every { pathManager.addPath(any(), any(), any(), any()) } returns null
+      every { pathManager.pathCountFor(victimContext.agentId) } returns 7
 
       val response =
         asIdentity("team-b") {
@@ -3860,6 +3912,7 @@ class ProxyServiceImplTest : StringSpec() {
       response.valid.shouldBeFalse()
       response.reason shouldContain "identity"
       response.rejectionCause shouldBe PathRejectionCause.BINDING_MISMATCH
+      response.pathCount shouldBe 0
       verify(exactly = 0) { pathManager.addPath(any(), any(), any(), any()) }
     }
 

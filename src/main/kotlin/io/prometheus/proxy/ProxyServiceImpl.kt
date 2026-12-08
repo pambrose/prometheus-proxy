@@ -64,7 +64,7 @@ import kotlin.time.DurationUnit
  * Handles all gRPC RPCs defined in `proxy_service.proto`: agent connection and registration,
  * path registration/unregistration, heartbeat processing, and bidirectional scrape request/response
  * streaming (including chunked transfers for large payloads). Validates agent identity on every
- * call that names an agent, except `pathMapSize`, and delegates state management to
+ * call that names an agent, and delegates state management to
  * [AgentContextManager], [ProxyPathManager], and [ScrapeRequestManager].
  *
  * @param proxy the parent [Proxy] instance
@@ -363,9 +363,17 @@ internal class ProxyServiceImpl(
         rejectionCause = rejection.cause
         proxy.metrics { pathRejectionCount.labelValues(rejectionCauseLabel(rejection.cause)).inc() }
       }
-      pathCount = proxy.pathManager.pathMapSize
+      pathCount = registeredPathCount(request.agentId, rejection)
     }
   }
+
+  // The path count registerPath answers with [rejection]: the agent's own, as pathMapSize answers, where the proxy's
+  // told any agent how many paths every identity serves (December 4 audit, #30), and none for a call naming another
+  // connection's agent.
+  private fun registeredPathCount(
+    agentId: String,
+    rejection: PathRejection?,
+  ): Int = if (rejection?.cause == BINDING_MISMATCH) 0 else proxy.pathManager.pathCountFor(agentId)
 
   // Why [identity] may not register [path], or null when it may, or when per-agent auth is off (no identity). The log
   // line and the reason show the path as ProxyPathManager's rejections do, cut to its first characters, and like them
@@ -421,9 +429,21 @@ internal class ProxyServiceImpl(
     }
   }
 
+  // How many paths the calling agent serves, as registerPath answers, never the proxy's count (December 4 audit, #30),
+  // and none for a call that may not name its agent, or one naming an agent the proxy doesn't know.
   override suspend fun pathMapSize(request: PathMapSizeRequest) =
     pathMapSizeResponse {
-      pathCount = proxy.pathManager.pathMapSize
+      val agentId = request.agentId
+      val agentContext =
+        if (connectionMismatchReason(agentId, "pathMapSize") == null)
+          proxy.agentContextManager.getAgentContext(agentId)
+        else
+          null
+      pathCount =
+        if (agentContext != null && identityMismatchReason(agentContext, "pathMapSize") == null)
+          proxy.pathManager.pathCountFor(agentId)
+        else
+          0
     }
 
   override suspend fun sendHeartBeat(request: HeartBeatRequest) =

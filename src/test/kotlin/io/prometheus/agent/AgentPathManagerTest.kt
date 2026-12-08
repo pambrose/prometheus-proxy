@@ -1103,12 +1103,15 @@ class AgentPathManagerTest : StringSpec() {
     // November #16: the proxy refuses a path with a character no scrape's request path can carry. Refused here too, a
     // pathConfigs entry with one fails at startup, naming it, rather than being refused at every connect. So does one
     // of more than one segment, which the proxy refuses too: "//foo" lost one slash here and one at the proxy, which
-    // took it as "foo", while the agent kept it as "/foo", so every scrape of it 404ed (November 26 #11).
+    // took it as "foo", while the agent kept it as "/foo", so every scrape of it 404ed (November 26 #11). So do a dot
+    // segment and an invisible formatting character, which the proxy refuses too (December 4 audit, #31).
     "construction should reject a pathConfigs entry whose path the proxy refuses, naming it" {
       val character = "can't appear in a scrape's request path"
       val refusals =
         ["app metrics", "metrics?format=x", "a#b", """a\tb""", """a\nb"""].map { it to character } +
-          ["//foo", "app/metrics", "/app/metrics", "//"].map { it to "one segment" }
+          ["//foo", "app/metrics", "/app/metrics", "//"].map { it to "one segment" } +
+          ["..", "/.", "%2e%2E"].map { it to "'.' or '..'" } +
+          ["""a\u202eb"""].map { it to "invisible formatting character" }
       for ((path, reason) in refusals) {
         val agent =
           createMockAgent(
