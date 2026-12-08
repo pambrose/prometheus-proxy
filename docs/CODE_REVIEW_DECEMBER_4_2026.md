@@ -51,13 +51,13 @@
 | 33 | An enabled dashboard's defaults allow DNS rebinding | A02 | Dashboard | info | ✅ |
 | 34 | Successful logins aren't logged, and security metrics have no alert rules | A09 | Proxy, agent | info | ✅ |
 | 35 | A relayed agent's Scrape now refusal status passes through, and the viewer's IP address goes to the agent | A05 | Proxy relay | info | ✅ |
-| 36 | The configured base path is written raw into a style block | A05 | Dashboard | info | ⬜ |
+| 36 | The configured base path is written raw into a style block | A05 | Dashboard | info | ✅ |
 | 37 | Responses advertise `Server: Ktor/3.6.2` | A02 | Proxy, dashboards | info | ✅ |
 | 38 | The HTTP catch-all swallows JVM Errors | A10 | Proxy | info | ✅ |
 | 39 | The scrape port has no client allowlist | A06 | Proxy | info | ⬜ |
 | 40 | TLS to targets goes no higher than 1.2 and offers non-forward-secret suites | A04 | Agent | info | ✅ |
 | 41 | Actuator's sanitizer misses keys ending in `pem` | A02 | Spring Boot starter | info | ✅ |
-| 42 | kotlinx-html passes `\&` through raw, a latent risk if agent text reaches a URL attribute | A05 | Dashboard | info | ⬜ |
+| 42 | kotlinx-html passes `\&` through raw, a latent risk if agent text reaches a URL attribute | A05 | Dashboard | info | ✅ |
 | 43 | Dependency watch list: Jackson 2.23.1, the `ktor-server` umbrella artifact, Mermaid without SRI, CodeQL off | A03 | Build | info | ⬜ |
 | 44 | The nginx example isn't digest-pinned and names a maintainer's host | A02 | Examples | info | ✅ |
 
@@ -498,7 +498,7 @@ Ktor CIO's `ktor-network-tls` 3.6.2 stops at TLS 1.2 and offers static-RSA and C
 
 ---
 
-### 36. ⬜ The configured base path is written raw into a style block
+### 36. ✅ The configured base path is written raw into a style block
 
 **Severity:** info · **Confidence:** confirmed · **Component:** Dashboard
 
@@ -506,15 +506,19 @@ Ktor CIO's `ktor-network-tls` 3.6.2 stops at TLS 1.2 and offers static-RSA and C
 
 **Fix:** restrict it to URL path characters at startup.
 
+**Resolution:** Fixed (2026-12-07). While a dashboard is on, the proxy or agent refuses at startup a base path other than segments of letters, digits, `-`, `.`, `_`, and `~` between slashes, or one with a `.` or `..` segment (`isDashboardPath`, in `BaseOptions.kt`), so an embedded agent's too. The path reaches the style block, the pages' links and scripts, and the session cookie's `Path` only as such characters.
+
 ---
 
-### 42. ⬜ kotlinx-html passes `\&` through raw
+### 42. ✅ kotlinx-html passes `\&` through raw
 
 **Severity:** info · **Confidence:** confirmed (in the 0.12.0 sources) · **Component:** Dashboard
 
 Its `escapeAppend` lets a relayed string carry character references. No current sink lets that out: every agent value lands in text, or in an attribute whose prefix the server sets. But an `href` built from agent text in the future would be open to `&#106;avascript:`.
 
 **Fix:** keep agent text out of URL attributes, or check the scheme after decoding.
+
+**Resolution:** Fixed (2026-12-07) as a rule, since no sink needed a change. Every URL attribute that holds agent text percent-encodes it, which encodes the backslash, or checks it to URL characters first: the Links column's placeholders (`encodeURLParameter`), a path's selection link (`encodeURLPathPart`), and a relayed launch ID (`LAUNCH_ID`). `.claude/rules/dashboard-constraints.md` states the rule and why. `PathLinkTest` pins kotlinx-html's `\&` and the Links column's encoding, and `AgentDashboardHtmlTest` the selection link's. Escaping `\&` on every page instead would take a kotlinx-html consumer of the project's own, for a feature no page uses.
 
 ---
 

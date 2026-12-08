@@ -548,6 +548,17 @@ class AgentDashboardHtmlTest : StringSpec() {
         DashboardPage.THEME_BUTTON_ID
     }
 
+    // On a relayed agent's page the path is the agent's text, which kotlinx-html would pass a character reference of
+    // through raw (see PathLinkTest): its URL encoding encodes the backslash, so the selection link carries none
+    // (December 4 audit, #42).
+    "a path row's selection link should carry no character reference, whatever the path holds" {
+      val snapshot = snapshot([AgentPathView("\\&#106;avascript:x", PathSource.STATIC, "", PathState.PENDING)])
+      val link =
+        Regex("""hx-get="(/dashboard/paths/[^"]*)"""").findAll(page(snapshot)).map { it.groupValues[1] }.single()
+      link shouldStartWith "/dashboard/paths/%5C"
+      link shouldNotContain "&#"
+    }
+
     "a path row should select it by its URL, encoded, and the page's script should know the agent's views" {
       val snapshot = snapshot([AgentPathView("a b", PathSource.STATIC, "", PathState.PENDING)])
       page(snapshot).apply {

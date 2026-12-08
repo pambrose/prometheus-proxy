@@ -9,6 +9,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.proxy.AgentAuthManager.Companion.LEGACY_IDENTITY_NAME
@@ -16,6 +17,8 @@ import io.prometheus.proxy.dashboard.DashboardFixtures.departedPathView
 import io.prometheus.proxy.dashboard.DashboardFixtures.labelsOf
 import io.prometheus.proxy.dashboard.DashboardFixtures.pathView
 import io.prometheus.proxy.dashboard.DashboardFixtures.scrapeRecord
+import kotlinx.html.a
+import kotlinx.html.stream.createHTML
 import kotlin.math.pow
 
 /**
@@ -84,6 +87,20 @@ class PathLinkTest : StringSpec() {
       jobUrl("a/b?c=d&e#f g<>") shouldBe "https://p.example.com/graph?job=a%2Fb%3Fc%3Dd%26e%23f%20g%3C%3E"
       jobUrl("caf\u00e9") shouldBe "https://p.example.com/graph?job=caf%C3%A9"
       jobUrl("a-b_c.d~e") shouldBe "https://p.example.com/graph?job=a-b_c.d~e"
+    }
+
+    // kotlinx-html escapes &, <, >, and " but writes \& as a bare &, so text it's given can carry a character
+    // reference, which a browser decodes in an href: here, to javascript:. Percent-encoding encodes the backslash, so a
+    // value an agent registered reaches the link with none (December 4 audit, #42).
+    "a filled value should reach the link's href with no character reference, which kotlinx-html lets through" {
+      val hostile = "\\&#106;avascript:alert(1)"
+      createHTML().a(href = hostile) {} shouldContain """href="&#106;avascript:alert(1)""""
+      // The labels are JSON, as the agent sends them, so its backslash is escaped there.
+      val url = jobUrl(hostile.replace("\\", "\\\\")).shouldNotBeNull()
+      createHTML().a(href = url) {}.apply {
+        this shouldContain """href="https://p.example.com/graph?job=%5C%26%23106%3Bavascript%3Aalert"""
+        this shouldNotContain "&#"
+      }
     }
 
     // A link like the demo's Prometheus one: PromQL's braces and quotes encoded in the template, the placeholder
