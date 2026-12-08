@@ -128,14 +128,15 @@ All notable changes to this project are documented in this file.
 - A dashboard with no login and no `allowedHosts` answers only to `localhost`, the machine's host name, the name it
   listens on, and IP addresses, so a page whose DNS name rebinds to its address gets a 403; list the names viewers use
   in `allowedHosts`. One with a login still answers to any name, and the startup log names the hosts either way
-- A path of `.` or `..`, its dots percent-encoded or not, or one with an invisible formatting character, such as U+202E,
-  is refused like a multi-segment path: by the agent at startup and by the proxy at registration. A logged value shows
-  such a character escaped
+- A path of `.` or `..`, its dots percent-encoded or not, with or without `;` parameters, one with a `\` or an encoded
+  `/` or `\`, and one with an invisible formatting character, such as U+202E, is refused like a multi-segment path: by
+  the agent at startup and by the proxy at registration, and a discovered one is skipped. The Spring Boot starter's
+  default path leaves such characters out. A logged value shows a formatting character escaped
 - The proxy tells an agent less about other identities: a refused takeover says another identity serves the path, not
   which, `unregisterPath` answers the same whether or not another agent serves the path, and `registerPath` and
   `pathMapSize` return the agent's own path count, not the proxy's. The proxy's log keeps the details
-- The proxy logs a multi-segment path's refusal at WARN the first time an agent is told, as the other path refusals,
-  not at ERROR each time
+- The proxy refuses a multi-segment path as `Invalid path`, as the other path refusals, and logs it at WARN the first
+  time an agent is told, not at ERROR each time
 
 ### Documentation
 

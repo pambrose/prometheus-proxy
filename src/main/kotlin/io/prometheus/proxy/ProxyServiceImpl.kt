@@ -321,38 +321,33 @@ internal class ProxyServiceImpl(
   }
 
   override suspend fun registerPath(request: RegisterPathRequest): RegisterPathResponse {
-    // addPath() and the binding and authorization checks below return null on success or the rejection; rejection
-    // is null iff valid.
-    val rejection =
-      connectionMismatchReason(request.agentId, "registerPath")?.let { PathRejection(it, BINDING_MISMATCH) } ?: run {
-        val agentContext = proxy.agentContextManager.getAgentContext(request.agentId)
-        if (agentContext == null) {
-          PathRejection(missingContextReason("registerPath", request.agentId), INVALID_AGENT)
-        } else {
-          identityMismatchReason(agentContext, "registerPath")?.let { PathRejection(it, BINDING_MISMATCH) } ?: run {
-            // AGENT_IDENTITY_KEY is null when per-agent auth is disabled (no interceptor); an identity
-            // with no path patterns authorizes everything, so legacy single-token behavior is unchanged.
-            val identity = AgentAuthManager.AGENT_IDENTITY_KEY.get()
-            // The path's form and size are checked first, so the identity's globs, and the denial's log line, only
-            // ever see a path of bounded length (October #22).
-            val result =
-              proxy.pathManager.formRejection(request.path, request.labels, agentContext)
-                ?: authorizationRejection(identity, request.path, agentContext)
-                ?: proxy.pathManager.addPath(
-                  request.path,
-                  request.labels,
-                  agentContext,
-                  PathMetadata(
-                    targetUrl = request.targetUrl,
-                    pathSource = request.pathSource,
-                    // Only the same identity may take over a path a live agent already serves.
-                    identityName = identity?.name.orEmpty(),
-                    reclaim = request.reclaim,
-                  ),
-                )
-            result.also { agentContext.markActivityTime(false) }
-          }
-        }
+    // The rejection is null iff the path was registered. The count is the agent's own, as pathMapSize answers, where
+    // the proxy's told any agent how many paths every identity serves (December 4 audit, #30), and none for a call
+    // that may not name its agent.
+    val (rejection, count) =
+      withCallerContext(request.agentId, "registerPath", refused = { it to 0 }) { agentContext ->
+        // AGENT_IDENTITY_KEY is null when per-agent auth is disabled (no interceptor); an identity with no path
+        // patterns authorizes everything, so legacy single-token behavior is unchanged.
+        val identity = AgentAuthManager.AGENT_IDENTITY_KEY.get()
+        // The path's form and size are checked first, so the identity's globs, and the denial's log line, only ever see
+        // a path of bounded length (October #22).
+        val result =
+          proxy.pathManager.formRejection(request.path, request.labels, agentContext)
+            ?: authorizationRejection(identity, request.path, agentContext)
+            ?: proxy.pathManager.addPath(
+              request.path,
+              request.labels,
+              agentContext,
+              PathMetadata(
+                targetUrl = request.targetUrl,
+                pathSource = request.pathSource,
+                // Only the same identity may take over a path a live agent already serves.
+                identityName = identity?.name.orEmpty(),
+                reclaim = request.reclaim,
+              ),
+            )
+        agentContext.markActivityTime(false)
+        result to proxy.pathManager.pathCountFor(agentContext.agentId)
       }
 
     return registerPathResponse {
@@ -363,17 +358,31 @@ internal class ProxyServiceImpl(
         rejectionCause = rejection.cause
         proxy.metrics { pathRejectionCount.labelValues(rejectionCauseLabel(rejection.cause)).inc() }
       }
-      pathCount = registeredPathCount(request.agentId, rejection)
+      pathCount = count
     }
   }
 
-  // The path count registerPath answers with [rejection]: the agent's own, as pathMapSize answers, where the proxy's
-  // told any agent how many paths every identity serves (December 4 audit, #30), and none for a call naming another
-  // connection's agent.
-  private fun registeredPathCount(
+  // [bound] of the context a call to [rpcName] naming [agentId] may act on, from one lookup, or [refused] of why it
+  // may not: the call names another connection's agent or another identity's (BINDING_MISMATCH), or an agent the proxy
+  // doesn't know (INVALID_AGENT). Each refusal is logged and counted as its check does.
+  private inline fun <T> withCallerContext(
     agentId: String,
-    rejection: PathRejection?,
-  ): Int = if (rejection?.cause == BINDING_MISMATCH) 0 else proxy.pathManager.pathCountFor(agentId)
+    rpcName: String,
+    refused: (PathRejection) -> T,
+    bound: (AgentContext) -> T,
+  ): T {
+    val connectionMismatch = connectionMismatchReason(agentId, rpcName)
+    if (connectionMismatch != null)
+      return refused(PathRejection(connectionMismatch, BINDING_MISMATCH))
+    val agentContext =
+      proxy.agentContextManager.getAgentContext(agentId)
+        ?: return refused(PathRejection(missingContextReason(rpcName, agentId), INVALID_AGENT))
+    val identityMismatch = identityMismatchReason(agentContext, rpcName)
+    return if (identityMismatch == null)
+      bound(agentContext)
+    else
+      refused(PathRejection(identityMismatch, BINDING_MISMATCH))
+  }
 
   // Why [identity] may not register [path], or null when it may, or when per-agent auth is off (no identity). The log
   // line and the reason show the path as ProxyPathManager's rejections do, cut to its first characters, and like them
@@ -395,55 +404,31 @@ internal class ProxyServiceImpl(
     return PathRejection(reason, NOT_AUTHORIZED)
   }
 
-  override suspend fun unregisterPath(request: UnregisterPathRequest): UnregisterPathResponse {
-    val agentId = request.agentId
-    val mismatchReason = connectionMismatchReason(agentId, "unregisterPath")
-    if (mismatchReason != null) {
-      return unregisterPathResponse {
-        valid = false
-        reason = mismatchReason
-      }
+  // A blank path is refused, as registerPath refuses one: removePath requires a path, so a blank one threw, and the
+  // caller got Status.UNKNOWN. The activity-time bump is unrelated to the response receiver, so .also (not .apply) --
+  // finding 36.
+  override suspend fun unregisterPath(request: UnregisterPathRequest): UnregisterPathResponse =
+    withCallerContext(request.agentId, "unregisterPath", refused = { refusedUnregister(it.reason) }) { agentContext ->
+      if (request.path.isBlank())
+        refusedUnregister(BLANK_PATH_MSG)
+      else
+        proxy.pathManager.removePath(request.path, request.agentId).also { agentContext.markActivityTime(false) }
     }
 
-    val agentContext = proxy.agentContextManager.getAgentContext(agentId)
-    // Why the call is refused once its context is found: it is another identity's, or the path is blank, as
-    // registerPath refuses one too. removePath requires a path, so a blank one threw, and the caller got
-    // Status.UNKNOWN.
-    val refusal =
-      agentContext?.let { context ->
-        identityMismatchReason(context, "unregisterPath") ?: BLANK_PATH_MSG.takeIf { request.path.isBlank() }
-      }
-    return if (agentContext == null) {
-      unregisterPathResponse {
-        valid = false
-        reason = missingContextReason("unregisterPath", agentId)
-      }
-    } else if (refusal != null) {
-      unregisterPathResponse {
-        valid = false
-        reason = refusal
-      }
-    } else {
-      // The activity-time bump is unrelated to the response receiver, so .also (not .apply) -- finding 36.
-      proxy.pathManager.removePath(request.path, agentId).also { agentContext.markActivityTime(false) }
+  private fun refusedUnregister(why: String) =
+    unregisterPathResponse {
+      valid = false
+      reason = why
     }
-  }
 
   // How many paths the calling agent serves, as registerPath answers, never the proxy's count (December 4 audit, #30),
   // and none for a call that may not name its agent, or one naming an agent the proxy doesn't know.
   override suspend fun pathMapSize(request: PathMapSizeRequest) =
     pathMapSizeResponse {
-      val agentId = request.agentId
-      val agentContext =
-        if (connectionMismatchReason(agentId, "pathMapSize") == null)
-          proxy.agentContextManager.getAgentContext(agentId)
-        else
-          null
       pathCount =
-        if (agentContext != null && identityMismatchReason(agentContext, "pathMapSize") == null)
-          proxy.pathManager.pathCountFor(agentId)
-        else
-          0
+        withCallerContext(request.agentId, "pathMapSize", refused = { 0 }) {
+          proxy.pathManager.pathCountFor(it.agentId)
+        }
     }
 
   override suspend fun sendHeartBeat(request: HeartBeatRequest) =

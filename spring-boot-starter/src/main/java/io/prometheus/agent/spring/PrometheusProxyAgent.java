@@ -31,10 +31,12 @@ import org.springframework.context.SmartLifecycle;
 public class PrometheusProxyAgent implements SmartLifecycle {
   private static final Logger logger = LoggerFactory.getLogger(PrometheusProxyAgent.class);
   private static final String PROXY_UNSET = "No proxy is set (prometheus-proxy.agent.proxy or PROXY_HOSTNAME)";
-  // A run of the characters the proxy refuses in a path, as the agent's AgentValues.pathCharacterProblem and
-  // segmentProblem refuse them: a control character (Cc, Kotlin's isISOControl), whitespace (Kotlin's isWhitespace,
-  // Java's isWhitespace or isSpaceChar, each of which is in Cc or Z), '?', '#', or '/'
-  private static final Pattern REFUSED_IN_PATH = Pattern.compile("[\\p{Cc}\\p{Z}?#/]+");
+  // A run of the characters the proxy refuses in a path, as the agent's AgentValues.pathProblem refuses them: a control
+  // character (Cc, Kotlin's isISOControl), an invisible formatting character (Cf), whitespace (Kotlin's isWhitespace,
+  // Java's isWhitespace or isSpaceChar, each of which is in Cc or Z), '?', '#', '/', or a backslash, or a slash or a
+  // backslash percent-encoded
+  private static final Pattern REFUSED_IN_PATH =
+      Pattern.compile("(?:[\\p{Cc}\\p{Cf}\\p{Z}?#/\\\\]|%2[fF]|%5[cC])+");
 
   private final PrometheusProxyAgentProperties properties;
   // Read as the agent starts, once every bean is: the app's name, its build info, its registry, and the customizers
@@ -284,8 +286,7 @@ public class PrometheusProxyAgent implements SmartLifecycle {
   }
 
   // The app's name as one segment of a path the proxy takes, or empty without one: each run of the characters the
-  // proxy refuses in a path, whitespace, a control character, '?', '#', or '/', made one '_', and those at its ends
-  // left out. A default path of a name such as "Order Service" failed the agent's start, blaming source() (November 26
+  // proxy refuses in a path (REFUSED_IN_PATH) made one '_', and those at its ends left out. A default path of a name such as "Order Service" failed the agent's start, blaming source() (November 26
   // review, #26). A path given is the app's own, so it's kept as it is.
   private static String pathSegment(String name) {
     if (name == null) {

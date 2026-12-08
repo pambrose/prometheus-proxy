@@ -28,10 +28,6 @@ internal object AgentValues {
   // refuses fails a 2.x server's whole service discovery response.
   private val LABEL_NAME = Regex("[a-zA-Z_][a-zA-Z0-9_]*")
 
-  // A dot segment, "." or "..", with either dot written as itself or percent-encoded, as RFC 3986 lets a server decode
-  // an unreserved character before it resolves the segment.
-  private val DOT_SEGMENT = Regex("""(?:\.|%2[eE]){1,2}""")
-
   /**
    * [value] cut to its first [max] characters, or one fewer when the last would be the first half of a surrogate pair:
    * an unpaired surrogate can't be encoded as UTF-8, in the logs or service discovery. Whole when it is no longer than
@@ -48,10 +44,11 @@ internal object AgentValues {
 
   /**
    * [value] as a log line or a reason shows it: whole up to [maxChars] characters, and otherwise cut there (see
-   * [truncate]) and marked "...", with each control character and line or paragraph separator escaped, as `\n`, `\r`,
-   * `\t`, or `\uXXXX`. Every value an agent supplies goes through it before it is logged: whole, one could flood the
-   * log, and with its CR/LF intact, forge lines in it (November #16). A [maxChars] of 0 or less cuts nothing, for a
-   * value already bounded where it was stored.
+   * [truncate]) and marked "...", with each control character, line or paragraph separator, and invisible formatting
+   * character escaped, as `\n`, `\r`, `\t`, or `\uXXXX`. Every value an agent supplies goes through it before it is
+   * logged: whole, one could flood the log; with its CR/LF intact, forge lines in it (November #16); and with a
+   * U+202E, read reversed (December 4 audit, #31). A [maxChars] of 0 or less cuts nothing, for a value already bounded
+   * where it was stored.
    */
   fun shownValue(
     value: String,
@@ -73,34 +70,74 @@ internal object AgentValues {
   ): String = shownValue(sanitizeUrlsInText(text.orEmpty()), maxChars)
 
   /**
-   * [value] with each control character and line or paragraph separator escaped, as [shownValue] escapes them
-   * (`\n`, `\r`, `\t`, or `\uXXXX`), but for those [kept], which are left as they are: the dashboard's scrape-now
-   * keeps a body's line breaks, tabs, and carriage returns, the whitespace it is laid out with.
+   * [value] with each character [shownValue] escapes escaped as it escapes them (`\n`, `\r`, `\t`, or `\uXXXX`, one
+   * outside the Basic Multilingual Plane as its two halves), but for those [kept], which are left as they are: the
+   * dashboard's scrape-now keeps a body's line breaks, tabs, and carriage returns, the whitespace it is laid out with.
    */
   fun escaped(
     value: String,
     kept: (Char) -> Boolean = { false },
-  ): String =
-    if (value.none { it.isUnsafeInLog() && !kept(it) })
-      value
-    else
-      buildString(value.length + ESCAPE_ALLOWANCE) {
-        value.forEach { c ->
-          when {
-            kept(c) || !c.isUnsafeInLog() -> append(c)
-            c == '\n' -> append("\\n")
-            c == '\r' -> append("\\r")
-            c == '\t' -> append("\\t")
-            else -> append("\\u%04x".format(c.code))
-          }
+  ): String {
+    val first = value.indexOfCodePoint { it.isEscapedUnless(kept) }
+    if (first < 0)
+      return value
+    return buildString(value.length + ESCAPE_ALLOWANCE) {
+      append(value, 0, first)
+      value.forEachCodePoint(first) { char ->
+        when {
+          !char.isEscapedUnless(kept) -> appendCodePoint(char)
+          char == '\n'.code -> append("\\n")
+          char == '\r'.code -> append("\\r")
+          char == '\t'.code -> append("\\t")
+          else -> Character.toChars(char).forEach { append("\\u%04x".format(it.code)) }
         }
       }
+    }
+  }
+
+  // Whether shownValue escapes this code point, unless [kept] keeps it, as it can one in the Basic Multilingual Plane.
+  private fun Int.isEscapedUnless(kept: (Char) -> Boolean) =
+    isUnsafeInLog() && !(Character.isBmpCodePoint(this) && kept(toChar()))
 
   // A control character (U+0000-U+001F, U+007F-U+009F, NEL among them), a line or paragraph separator, which some log
   // viewers also break lines at, or an invisible formatting character, such as U+202E, which shows the text after it
   // reversed, so a value could read as another (December 4 audit, #31).
-  private fun Char.isUnsafeInLog() =
-    isISOControl() || this == '\u2028' || this == '\u2029' || Character.getType(this) == Character.FORMAT.toInt()
+  private fun Int.isUnsafeInLog() =
+    Character.isISOControl(this) || this == '\u2028'.code || this == '\u2029'.code || isFormatCharacter()
+
+  private fun Int.isFormatCharacter() = Character.getType(this) == Character.FORMAT.toInt()
+
+  // The index of this string's first code point [test] holds for, or -1 when none does.
+  private inline fun String.indexOfCodePoint(test: (Int) -> Boolean): Int {
+    var index = 0
+    while (index < length) {
+      val char = codePointAt(index)
+      if (test(char))
+        return index
+      index += Character.charCount(char)
+    }
+    return -1
+  }
+
+  // Calls [action] with each of this string's code points from the one at [from] on.
+  private inline fun String.forEachCodePoint(
+    from: Int,
+    action: (Int) -> Unit,
+  ) {
+    var index = from
+    while (index < length) {
+      val char = codePointAt(index)
+      action(char)
+      index += Character.charCount(char)
+    }
+  }
+
+  /**
+   * Why the proxy refuses [path], a path without its leading slash, for a character in it ([pathCharacterProblem]) or
+   * its form ([segmentProblem]), or null when it doesn't. The proxy checks each registration with it, and the agent
+   * each path where it comes in, so a path the proxy would refuse fails or is skipped where it can be fixed.
+   */
+  fun pathProblem(path: String): String? = pathCharacterProblem(path) ?: segmentProblem(path)
 
   /**
    * Why [path], a path without its leading slash, can't be registered for a character in it, or null when no character
@@ -108,42 +145,59 @@ internal object AgentValues {
    * scrape port's request line; '?' starts the query, so the scrape route never sees what follows it; and a client
    * never sends '#', which starts a fragment. Each also lets a path forge or break up lines in the logs it is written
    * to (November #16). An invisible formatting character, such as U+202E, which shows the text after it reversed, lets
-   * a path read as another wherever it is shown (December 4 audit, #31). Every other character, percent-encoded or not,
-   * is left to the scrape route, as before.
+   * a path read as another wherever it is shown (December 4 audit, #31). Every other character is left to
+   * [segmentProblem] and the scrape route, as before.
    */
   fun pathCharacterProblem(path: String): String? {
-    val found = path.codePoints().filter { it.isUnusableInPath() || it.isFormatCharacter() }.findFirst()
-    if (found.isEmpty) return null
-    val char = found.asInt
-    val shown = shownValue(String(Character.toChars(char)))
+    val at = path.indexOfCodePoint { it.isUnusableInPath() }
+    if (at < 0)
+      return null
+    val char = path.codePointAt(at)
+    val shown = shownValue(Character.toString(char))
     return if (char.isFormatCharacter())
       "'$shown' is an invisible formatting character, which can make a path read as another"
     else
       "'$shown' can't appear in a scrape's request path"
   }
 
-  // Whitespace as Kotlin's Char.isWhitespace has it, which counts a no-break space, as Java's alone doesn't.
+  // A control character, whitespace as Kotlin's Char.isWhitespace has it, which counts a no-break space where Java's
+  // alone doesn't, '?', '#', or an invisible formatting character.
   private fun Int.isUnusableInPath() =
     Character.isISOControl(this) || Character.isWhitespace(this) || Character.isSpaceChar(this) ||
-      this == '?'.code || this == '#'.code
-
-  private fun Int.isFormatCharacter() = Character.getType(this) == Character.FORMAT.toInt()
+      this == '?'.code || this == '#'.code || isFormatCharacter()
 
   /**
    * Why [path], a path without its leading slash, isn't one segment a scrape can reach, or null when it is. The proxy
    * serves each path at `/<path>`, one segment, and refuses one with a slash left in it once it drops a leading one.
    * The agent drops one too, so `//metrics` lost one slash on each side, and the proxy took it as `metrics`, a key the
-   * agent never looked it up by, and every scrape of it 404ed (November 26 #11). Nor can it be a dot segment, `.` or
-   * `..`, either dot percent-encoded or not: service discovery advertises the path after an `sdTargetPrefix`'s own, as
-   * `/prom/..`, which a server or reverse proxy on the way resolves to another path of its host, sending the scrape,
-   * and the job's credentials, there (December 4 audit, #31). The agent refuses such a path where it comes in.
+   * agent never looked it up by, and every scrape of it 404ed (November 26 #11). A `\`, or a `/` or `\`
+   * percent-encoded, counts as a slash, as a server that decodes or normalizes the path takes it. Nor can it be a dot
+   * segment, `.` or `..`, either dot percent-encoded or not, and whatever parameters follow a `;`, as in `..;x`, which
+   * a server such as Tomcat drops before it resolves the segment: service discovery advertises the path after an
+   * `sdTargetPrefix`'s own, as `/prom/..`, which a server or reverse proxy on the way resolves to another path of its
+   * host, sending the scrape, and the job's credentials, there (December 4 audit, #31).
    */
   fun segmentProblem(path: String): String? =
     when {
-      '/' in path -> "a path is one segment, with no '/' after its leading one"
-      DOT_SEGMENT.matches(path) -> "a path can't be '.' or '..', which a server resolves to another path"
-      else -> null
+      path.hasSeparator() -> {
+        "a path is one segment, with no '/' or '\\' after its leading one, encoded or not"
+      }
+
+      path.substringBefore(';').isDotSegment() -> {
+        "a path can't be '.' or '..', encoded or not, which a server resolves to another path"
+      }
+
+      else -> {
+        null
+      }
     }
+
+  private fun String.hasSeparator() =
+    '/' in this || '\\' in this || contains("%2f", ignoreCase = true) || contains("%5c", ignoreCase = true)
+
+  // "." or "..", either dot written as itself or percent-encoded, as RFC 3986 lets a server decode an unreserved
+  // character before it resolves the segment.
+  private fun String.isDotSegment() = replace("%2e", ".", ignoreCase = true).let { it == "." || it == ".." }
 
   /** Whether [name] is a label name every Prometheus version accepts in service discovery. */
   fun isValidLabelName(name: String): Boolean = LABEL_NAME.matches(name)

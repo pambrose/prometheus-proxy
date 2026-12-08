@@ -16,6 +16,7 @@ import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.common.AgentValues.isValidLabelName
 import io.prometheus.common.AgentValues.labelsProblem
 import io.prometheus.common.AgentValues.pathCharacterProblem
+import io.prometheus.common.AgentValues.pathProblem
 import io.prometheus.common.AgentValues.segmentProblem
 import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.AgentValues.shownValue
@@ -92,15 +93,41 @@ class AgentValuesTest : StringSpec() {
       shownValue("abc\u202edef\u200b") shouldBe """abc\u202edef\u200b"""
     }
 
+    // A tag character, U+E0041 here, is invisible too, and outside the Basic Multilingual Plane, so it's escaped as the
+    // two halves Java's strings hold it as; an emoji, also outside it, is kept.
+    "shownValue should escape a formatting character outside the Basic Multilingual Plane" {
+      shownValue("a\udb40\udc41b😀") shouldBe """a\udb40\udc41b😀"""
+    }
+
     // December 4 audit, #31: service discovery advertises a path after an sdTargetPrefix's own, as "/prom/..", which a
     // server or reverse proxy on the way resolves to another path of its host, and an encoded dot resolves too.
-    "segmentProblem should refuse a dot segment, its dots percent-encoded or not" {
-      for (path in [".", "..", "%2e", "%2E", "%2e%2E", ".%2e", "%2e."]) {
+    // Tomcat drops a segment's ';' parameters before it resolves it, so "..;x" is a dot segment there too.
+    "segmentProblem should refuse a dot segment, its dots percent-encoded or not, whatever parameters follow it" {
+      for (path in [".", "..", "%2e", "%2E", "%2e%2E", ".%2e", "%2e.", "..;", ".;x", "%2e%2e;jsessionid=1"]) {
         withClue(path) { segmentProblem(path).shouldNotBeNull() shouldContain "'.' or '..'" }
       }
-      for (path in ["...", ".metrics", "a..b", "%2e%2e%2e", "%2", "%2f"]) {
+      for (path in ["...", ".metrics", "a..b", "%2e%2e%2e", "%2", "a;..", "a;b=.."]) {
         withClue(path) { segmentProblem(path).shouldBeNull() }
       }
+    }
+
+    // A server that decodes the path, or takes a backslash as a slash, as many do, would see more than one segment.
+    "segmentProblem should refuse a slash or backslash after the leading one, percent-encoded or not" {
+      for (path in ["a/b", "/a", "a\\b", "a%2fb", "a%2Fb", "a%5cb", "%5Ca", "..%2fadmin"]) {
+        withClue(path) { segmentProblem(path).shouldNotBeNull() shouldContain "is one segment" }
+      }
+      for (path in ["a%25b", "a%2", "a%5", "a%2eb"]) {
+        withClue(path) { segmentProblem(path).shouldBeNull() }
+      }
+    }
+
+    // The proxy checks a registration with it, and the agent each path where it comes in, so neither misses a rule.
+    "pathProblem should name a character problem first, then a form problem" {
+      pathProblem("a b/c").shouldNotBeNull() shouldContain "can't appear in a scrape's request path"
+      pathProblem("a\u202e/b").shouldNotBeNull() shouldContain "invisible formatting character"
+      pathProblem("a/b").shouldNotBeNull() shouldContain "is one segment"
+      pathProblem("..").shouldNotBeNull() shouldContain "'.' or '..'"
+      pathProblem("app_metrics").shouldBeNull()
     }
 
     "isValidLabelName should accept only the names every Prometheus version decodes" {

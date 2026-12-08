@@ -1109,8 +1109,8 @@ class AgentPathManagerTest : StringSpec() {
       val character = "can't appear in a scrape's request path"
       val refusals =
         ["app metrics", "metrics?format=x", "a#b", """a\tb""", """a\nb"""].map { it to character } +
-          ["//foo", "app/metrics", "/app/metrics", "//"].map { it to "one segment" } +
-          ["..", "/.", "%2e%2E"].map { it to "'.' or '..'" } +
+          ["//foo", "app/metrics", "/app/metrics", "//", "a%2fb"].map { it to "one segment" } +
+          ["..", "/.", "%2e%2E", "..;x"].map { it to "'.' or '..'" } +
           ["""a\u202eb"""].map { it to "invisible formatting character" }
       for ((path, reason) in refusals) {
         val agent =

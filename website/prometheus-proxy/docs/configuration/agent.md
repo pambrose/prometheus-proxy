@@ -81,7 +81,9 @@ A path is one segment of plain characters:
 - **One URL segment.** A `path` must not contain an embedded `/`, nor a second leading one, as `//app_metrics` has.
   The proxy serves each registered path at `/<path>` (a one-segment route), so a multi-segment value like
   `app/metrics` could never be scraped: the agent refuses a `pathConfigs` entry with one at startup, naming it, and
-  skips a discovery entry with one, and the proxy refuses such a path at registration. Use `app_metrics` instead.
+  skips a discovery entry with one, and the proxy refuses such a path at registration. Use `app_metrics` instead. A
+  `\`, and a `/` or `\` percent-encoded (`%2f`, `%5c`), are refused the same way, since a server that decodes or
+  normalizes the path takes each as a slash.
 - **No whitespace, control character, `?`, or `#`.** No scrape's request path can carry one, so Prometheus could never
   reach such a path. The agent refuses a `pathConfigs` entry with one at startup, naming it, and the proxy refuses such
   a path at registration.
@@ -91,7 +93,8 @@ A path is one segment of plain characters:
 - **Not `.` or `..`.** With a `proxy.service.discovery.targetPrefix` URL that has a path, such as `https://host/prom`,
   service discovery advertises each path after it, and a server or reverse proxy on the way resolves `/prom/..` to
   another path of that host, which Prometheus would scrape, with the job's credentials. So the agent and the proxy
-  refuse a dot segment, its dots percent-encoded (`%2e`) or not, as they refuse a multi-segment path.
+  refuse a dot segment, its dots percent-encoded (`%2e`) or not, as they refuse a multi-segment path, and one followed
+  by `;` parameters, as `..;x` is, which a server such as Tomcat drops before it resolves the segment.
 - **Not a path the proxy answers itself.** The proxy refuses `favicon.ico`, and `proxy.service.discovery.path` or
   `proxy.internal.blitz.path` while that feature is on.
 - **Not blank.** An entry whose `path` is blank or just `/`, or whose `url` is blank, is skipped at startup, with a

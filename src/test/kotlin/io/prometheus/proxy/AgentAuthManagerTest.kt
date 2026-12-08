@@ -103,7 +103,7 @@ class AgentAuthManagerTest : StringSpec() {
           }.message
         message shouldBe
           "proxy.auth identity 'team_a' has path pattern '$glob', which no path can match: a path is one segment, " +
-          "with no '/' after its leading one"
+          "with no '/' or '\\' after its leading one, encoded or not"
       }
     }
 
@@ -318,7 +318,7 @@ class AgentAuthManagerTest : StringSpec() {
         shouldThrow<ConfigLoadException> { failOnInvalidConfig(embedded = true) { AgentAuthManager(proxy) } }.message
       message shouldBe
         "Invalid configuration: proxy.auth identity 'team_a' has path pattern '//team_a_*', which no path can match: " +
-        "a path is one segment, with no '/' after its leading one"
+        "a path is one segment, with no '/' or '\\' after its leading one, encoded or not"
     }
 
     // resolveToken() takes the first digest match, so two identities sharing a token silently

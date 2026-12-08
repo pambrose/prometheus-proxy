@@ -200,7 +200,7 @@ The proxy has no usable mapping for that path, or the target answered 404.
   agent's `path` exactly, with a single leading slash: a `path` of `app1_metrics` in the agent is
   `metrics_path: '/app1_metrics'` in Prometheus.
 - **Multi-segment path**: a registered `path` containing an embedded `/` is rejected at
-  registration with `Multi-segment path not supported (use a single path segment)`, and
+  registration with `Invalid path: /app/metrics (a path is one segment, …)`, and
   scrapes 404. Use a single segment, such as `app_metrics`, not `app/metrics`. The agent refuses
   such a path itself, as it does one with a second leading slash (`//app_metrics`): a
   `pathConfigs` entry at startup, and a discovery entry when it reads the file.
@@ -291,10 +291,10 @@ instead.
 
 | Log reason                                                  | Cause / fix                                                                 |
 |:------------------------------------------------------------|:----------------------------------------------------------------------------|
-| `Multi-segment path not supported (use a single path segment)` | The `path` contains an embedded `/`. Use one segment.                    |
+| `Invalid path: /… (a path is one segment, with no '/' or '\' after its leading one, encoded or not)` | The `path` contains a `/` after its leading one, or a `\`, either one percent-encoded or not. Use one segment. |
 | `Invalid path: /… ('…' can't appear in a scrape's request path)` | The `path` contains whitespace, a control character, `?`, or `#`, which no scrape can reach. Rename it. |
 | `Invalid path: /… ('…' is an invisible formatting character, which can make a path read as another)` | The `path` contains a character such as U+202E or a zero-width space, often pasted in by accident. Retype it. |
-| `Invalid path: /… (a path can't be '.' or '..', which a server resolves to another path)` | The `path` is a dot segment, its dots percent-encoded or not. Rename it. |
+| `Invalid path: /… (a path can't be '.' or '..', encoded or not, which a server resolves to another path)` | The `path` is a dot segment, its dots percent-encoded or not, perhaps followed by `;` parameters. Rename it. |
 | `Consolidated agent rejected for non-consolidated path`     | A [consolidated](glossary.md#consolidated-mode) agent tried to join a path another agent owns non-consolidated. Make **all** agents for the path consolidated, or none. |
 | `Non-consolidated agent rejected for consolidated path`     | A non-consolidated agent tried to join a consolidated path. Make **all** agents for the path consolidated, or none. |
 | `Agent identity '…' denied registration of path /…` (the agent logs `… is not authorized to register path /…`) | The path matches none of the `paths` patterns of the agent's [`proxy.auth` identity](security/index.md#per-agent-identities-and-path-authorization). Add a pattern that covers it, or rename the path. |
