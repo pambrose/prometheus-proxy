@@ -731,29 +731,6 @@ internal class AgentHttpService(
       return if (debugEnabled) "${e.simpleClassName} - $safeMessage" else (safeMessage ?: e.simpleClassName)
     }
 
-    // Factory default (in seconds) shared by both http.clientTimeoutSecs and the deprecated
-    // internal.cioTimeoutSecs in config/config.conf. Used to detect whether the deprecated
-    // cioTimeoutSecs was explicitly overridden while clientTimeoutSecs was left at its default.
-    // MUST stay in sync with the defaults in config/config.conf.
-    private const val DEFAULT_HTTP_TIMEOUT_SECS = 90
-
-    /**
-     * Resolves the effective HTTP client request timeout.
-     *
-     * Honors the deprecated `internal.cioTimeoutSecs` only when it was explicitly overridden (set
-     * to a non-[default] value) while the replacement `http.clientTimeoutSecs` was left at its
-     * [default]. In every other case `http.clientTimeoutSecs` wins.
-     */
-    internal fun resolveTimeoutSecs(
-      cioTimeoutSecs: Int,
-      httpClientTimeoutSecs: Int,
-      default: Int = DEFAULT_HTTP_TIMEOUT_SECS,
-    ): Int =
-      if (cioTimeoutSecs != default && httpClientTimeoutSecs == default)
-        cioTimeoutSecs
-      else
-        httpClientTimeoutSecs
-
     /**
      * Selects the [X509TrustManager] for the HTTPS scrape client, or `null` to use the JDK default
      * trust store. [trustAllX509Certificates] (insecure, all-or-nothing) takes precedence over a

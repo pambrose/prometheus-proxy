@@ -264,11 +264,11 @@ class AgentOptions internal constructor(
     private set
 
   /**
-   * HTTP client request timeout used by the Agent when scraping endpoints, in seconds.
-   * `-1` means "fall back to [CLIENT_TIMEOUT_SECS] env var, then `agent.http.clientTimeoutSecs` (default `90`)".
-   * Validated `> 0`.
+   * Still read from `--client_timeout_secs`, [CLIENT_TIMEOUT_SECS], or `agent.http.clientTimeoutSecs` (default `90`),
+   * and the agent warns as it starts when one of them sets it.
    */
-  @Parameter(names = ["--client_timeout_secs"], description = "HTTP client timeout (seconds)")
+  @Deprecated("Has no effect: each scrape's timeout is scrapeTimeoutSecs, or Prometheus's scrape timeout when shorter")
+  @Parameter(names = ["--client_timeout_secs"], description = "Deprecated, has no effect: see --timeout")
   var httpClientTimeoutSecs = -1
     private set
 
@@ -533,8 +533,7 @@ class AgentOptions internal constructor(
       resolveIntOption(maxConcurrentHttpClients, MAX_CONCURRENT_CLIENTS, http.maxConcurrentClients)
     logger.requirePositive("http.maxConcurrentClients", maxConcurrentHttpClients)
 
-    httpClientTimeoutSecs = resolveIntOption(httpClientTimeoutSecs, CLIENT_TIMEOUT_SECS, http.clientTimeoutSecs)
-    logger.requirePositive("http.clientTimeoutSecs", httpClientTimeoutSecs)
+    assignDeprecatedClientTimeout(http)
 
     // No env var for this one: --max_content_length_mbytes, else the config value.
     if (maxContentLengthMBytes == -1)
@@ -600,9 +599,33 @@ class AgentOptions internal constructor(
     logger.info { "grpc.unaryDeadlineSecs: $unaryDeadlineSecs" }
   }
 
+  // Still resolved, for callers that read it, though it sets nothing. The flag's -1 and the variable's absence mean
+  // it's unset.
+  @Suppress("DEPRECATION") // httpClientTimeoutSecs and CLIENT_TIMEOUT_SECS
+  private fun assignDeprecatedClientTimeout(http: ConfigVals.Agent.Http) {
+    warnIfTimeoutSet(
+      path = "agent.http.clientTimeoutSecs",
+      setOutsideConfig = httpClientTimeoutSecs != -1 || System.getenv(CLIENT_TIMEOUT_SECS.name) != null,
+    )
+    httpClientTimeoutSecs = resolveIntOption(httpClientTimeoutSecs, CLIENT_TIMEOUT_SECS, http.clientTimeoutSecs)
+  }
+
+  // Each scrape sets its own timeout (AgentHttpService.scrapeTimeout), so a client timeout set anywhere is only
+  // warned of.
+  private fun warnIfTimeoutSet(
+    path: String,
+    setOutsideConfig: Boolean = false,
+  ) {
+    if (setOutsideConfig || configSets(path))
+      logger.warn {
+        "$path is deprecated and has no effect: each scrape's timeout is agent.scrapeTimeoutSecs, or " +
+          "Prometheus's scrape timeout when that's shorter"
+      }
+  }
+
   // Config-only values (no CLI flag or env var), checked to fail fast at startup.
   private fun validateInternalConfigVals(internal: ConfigVals.Agent.Internal) {
-    logger.info { "agent.internal.cioTimeoutSecs: ${internal.cioTimeoutSecs.seconds}" }
+    warnIfTimeoutSet(path = "agent.internal.cioTimeoutSecs")
 
     // heartbeatCheckPauseMillis is the poll interval of the keepalive loops in Agent.sendHeartBeats and
     // Agent.awaitDisconnectWithoutHeartBeat (heartbeat enabled and disabled). delay() returns immediately for

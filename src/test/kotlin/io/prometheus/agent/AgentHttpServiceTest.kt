@@ -167,7 +167,6 @@ class AgentHttpServiceTest : StringSpec() {
     every { mockOptions.minGzipSizeBytes } returns 1_000_000
     every { mockOptions.maxContentLengthMBytes } returns 10
     every { mockOptions.debugEnabled } returns false
-    every { mockOptions.httpClientTimeoutSecs } returns 90
     every { mockOptions.trustAllX509Certificates } returns false
 
     val configVals = testConfigVals(
@@ -175,9 +174,6 @@ class AgentHttpServiceTest : StringSpec() {
       agent {
         pathConfigs = []
         filters = [$filterHocon]
-        internal {
-          cioTimeoutSecs = 90
-        }
       }
       proxy { auth = [] }
       """,
@@ -2293,23 +2289,6 @@ class AgentHttpServiceTest : StringSpec() {
       } finally {
         server.stop(0, 0)
       }
-    }
-
-    // ==================== Item 29: timeout resolution precedence ====================
-    // resolveTimeoutSecs honors the deprecated cioTimeoutSecs only when it was explicitly
-    // overridden (non-default) while httpClientTimeoutSecs was left at the default. Otherwise
-    // httpClientTimeoutSecs always wins.
-
-    "Item 29: cioTimeoutSecs wins when overridden and httpClientTimeoutSecs is at the default" {
-      AgentHttpService.resolveTimeoutSecs(cioTimeoutSecs = 30, httpClientTimeoutSecs = 90, default = 90) shouldBe 30
-    }
-
-    "Item 29: httpClientTimeoutSecs wins when it is overridden" {
-      AgentHttpService.resolveTimeoutSecs(cioTimeoutSecs = 30, httpClientTimeoutSecs = 120, default = 90) shouldBe 120
-    }
-
-    "Item 29: httpClientTimeoutSecs wins when both are at the default" {
-      AgentHttpService.resolveTimeoutSecs(cioTimeoutSecs = 90, httpClientTimeoutSecs = 90, default = 90) shouldBe 90
     }
 
     // ==================== Item 31: wrapped timeout detection ====================

@@ -258,7 +258,6 @@ Start from the defaults and adjust against the backlog and latency metrics:
 |:----------------------------------------------|:--------|:--------------------------------------------------|
 | `agent.http.maxConcurrentClients`             | 1       | Raise for many endpoints or slow targets          |
 | `agent.scrapeTimeoutSecs`                     | 15      | Raise for slow targets                            |
-| `agent.http.clientTimeoutSecs`                | 90      | Lower for fast-failing scrapes                    |
 | `agent.chunkContentSizeKbs`                   | 32      | Raise for large payloads to cut chunk count       |
 | `agent.minGzipSizeBytes`                      | 512     | Lower to compress more aggressively               |
 | `agent.http.maxContentLengthMBytes`           | 10      | Raise for large scrape bodies (guards agent heap) |

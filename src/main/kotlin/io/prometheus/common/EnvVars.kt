@@ -140,7 +140,8 @@ enum class EnvVars {
   /** Maximum number of concurrent HTTP scrape requests the Agent will issue. */
   MAX_CONCURRENT_CLIENTS,
 
-  /** HTTP client request timeout used by the Agent when scraping endpoints, in seconds. */
+  /** Still read, and the agent warns when it's set. */
+  @Deprecated("Has no effect: each scrape's timeout is SCRAPE_TIMEOUT_SECS's, or Prometheus's when shorter")
   CLIENT_TIMEOUT_SECS,
 
   /** Maximum number of pooled HTTP clients the Agent caches (keyed by auth credentials). */

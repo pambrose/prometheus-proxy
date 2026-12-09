@@ -52,7 +52,6 @@ class AgentHttpServiceDashboardTest : StringSpec() {
     every { options.scrapeTimeoutSecs } returns 10
     every { options.minGzipSizeBytes } returns 1_000_000
     every { options.maxContentLengthMBytes } returns 10
-    every { options.httpClientTimeoutSecs } returns 90
     every { options.chunkContentSizeBytes } returns 32 * 1024
     val grpc = mockk<AgentGrpcService>(relaxed = true)
     coEvery { grpc.registerPathOnProxy(any(), any(), any(), any()) } returns registerPathResponse {
@@ -66,7 +65,6 @@ class AgentHttpServiceDashboardTest : StringSpec() {
         agent {
           pathConfigs = []
           filters = [{ path = "metrics", metricNameAllow = [], metricNameDeny = ["denied_metric"] }]
-          internal { cioTimeoutSecs = 90 }
         }
         proxy { auth = [] }
         """,

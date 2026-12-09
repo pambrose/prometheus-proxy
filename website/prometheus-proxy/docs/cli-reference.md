@@ -181,7 +181,7 @@ process reads them for its dashboard, as with `ADMIN_*` and `METRICS_*`.
 | <span id="agent.http.trustStorePath"></span>`--https_truststore`<br>`HTTPS_TRUST_STORE_PATH`                    | `agent.http.trustStorePath`                 | ""      | Trust store for HTTPS targets |
 | <span id="agent.http.trustStorePassword"></span>`--https_truststore_password`<br>`HTTPS_TRUST_STORE_PASSWORD`   | `agent.http.trustStorePassword`             | ""      | Password for the trust store  |
 | <span id="agent.http.maxConcurrentClients"></span>`--max_concurrent_clients`<br>`MAX_CONCURRENT_CLIENTS`        | `agent.http.maxConcurrentClients`           | 1       | Max parallel scrapes          |
-| <span id="agent.http.clientTimeoutSecs"></span>`--client_timeout_secs`<br>`CLIENT_TIMEOUT_SECS`                 | `agent.http.clientTimeoutSecs`              | 90      | HTTP client timeout (seconds) |
+| <span id="agent.http.clientTimeoutSecs"></span>`--client_timeout_secs`<br>`CLIENT_TIMEOUT_SECS`                 | `agent.http.clientTimeoutSecs`              | 90      | Deprecated, has no effect     |
 | <span id="agent.http.maxContentLengthMBytes"></span>`--max_content_length_mbytes`                               | `agent.http.maxContentLengthMBytes`         | 10      | Max response size (MB)        |
 
 ### Agent HTTP Client Cache { #agent-http-client-cache-options }

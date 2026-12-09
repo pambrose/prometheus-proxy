@@ -172,11 +172,6 @@ class AgentOptionsTest : StringSpec() {
       options.maxConcurrentHttpClients shouldBeGreaterThan 0
     }
 
-    "httpClientTimeoutSecs should have positive default" {
-      val options = agentOptions(["--name", "test", "--proxy", "host"], false)
-      options.httpClientTimeoutSecs shouldBeGreaterThan 0
-    }
-
     // ==================== Cache Settings Tests ====================
 
     "maxCacheSize should have valid default" {
@@ -262,14 +257,6 @@ class AgentOptionsTest : StringSpec() {
         false,
       )
       options.maxConcurrentHttpClients shouldBe 25
-    }
-
-    "httpClientTimeoutSecs should be settable via command line" {
-      val options = agentOptions(
-        ["--name", "test", "--proxy", "host", "--client_timeout_secs", "120"],
-        false,
-      )
-      options.httpClientTimeoutSecs shouldBe 120
     }
 
     "maxCacheSize should be settable via command line" {
@@ -402,13 +389,25 @@ class AgentOptionsTest : StringSpec() {
       }
     }
 
-    "httpClientTimeoutSecs of 0 should be rejected" {
-      shouldBeRejected {
-        agentOptions(
-          ["--name", "test", "--proxy", "host", "--client_timeout_secs", "0"],
-          false,
-        )
+    "a deprecated client timeout should still be read, with a warning only when it's set" {
+      @Suppress("DEPRECATION") // httpClientTimeoutSecs, kept for callers that read it
+      fun warned(
+        config: String,
+        vararg args: String,
+      ): Pair<List<String>, Int> {
+        lateinit var options: AgentOptions
+        val warnings =
+          captureLogs<AgentOptions> { options = agentOptionsFromConfig(config, extraArgs = args.toList()) }
+            .filter { it.level == Level.WARN && "is deprecated and has no effect" in it.formattedMessage }
+            .map { it.formattedMessage.substringBefore(" is deprecated") }
+        return warnings to options.httpClientTimeoutSecs
       }
+
+      warned("") shouldBe (emptyList<String>() to 90)
+      warned("", "--client_timeout_secs", "0") shouldBe (["agent.http.clientTimeoutSecs"] to 0)
+      warned("", "-Dagent.http.clientTimeoutSecs=120") shouldBe (["agent.http.clientTimeoutSecs"] to 120)
+      warned("agent.http.clientTimeoutSecs = 90") shouldBe (["agent.http.clientTimeoutSecs"] to 90)
+      warned("agent.internal.cioTimeoutSecs = 30") shouldBe (["agent.internal.cioTimeoutSecs"] to 90)
     }
 
     // Bug #5: Cache validations used > 1 instead of > 0, rejecting the valid value of 1.

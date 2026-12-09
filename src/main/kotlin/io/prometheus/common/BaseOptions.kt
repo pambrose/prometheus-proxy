@@ -457,6 +457,10 @@ abstract class BaseOptions protected constructor(
     configDefault: String,
   ): String = cliValue.ifEmpty { envVar.getEnv(configDefault) }
 
+  // Whether the loaded config, a file or a -D property, sets [path], such as "agent.http.clientTimeoutSecs". A default
+  // never counts: ConfigVals supplies those, so they aren't in the loaded config.
+  protected fun configSets(path: String): Boolean = config.hasPath(path)
+
   protected fun validateTlsConfig() {
     [certChainSource, privateKeySource, trustCertCollectionSource].forEach { it.requireOneSource() }
     val hasCert = certChainSource.isGiven

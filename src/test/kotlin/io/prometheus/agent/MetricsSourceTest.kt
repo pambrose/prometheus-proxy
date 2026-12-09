@@ -57,7 +57,6 @@ class MetricsSourceTest : StringSpec() {
     every { options.scrapeTimeoutSecs } returns scrapeTimeoutSecs
     every { options.minGzipSizeBytes } returns 1_000_000
     every { options.maxContentLengthMBytes } returns maxContentLengthMBytes
-    every { options.httpClientTimeoutSecs } returns 90
     every { options.chunkContentSizeBytes } returns 32 * 1024
     every { options.metricsSources } returns []
     val grpc = mockk<AgentGrpcService>(relaxed = true)
@@ -72,7 +71,6 @@ class MetricsSourceTest : StringSpec() {
         agent {
           pathConfigs = []
           filters = [{ path = "metrics", metricNameAllow = [], metricNameDeny = ["denied_metric"] }]
-          internal { cioTimeoutSecs = 90 }
         }
         proxy { auth = [] }
         """,

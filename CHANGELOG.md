@@ -118,6 +118,10 @@ All notable changes to this project are documented in this file.
 
 ### Behavior Changes
 
+- Deprecate `agent.http.clientTimeoutSecs` (`--client_timeout_secs`, `CLIENT_TIMEOUT_SECS`) and
+  `agent.internal.cioTimeoutSecs`, which have no effect: each scrape's timeout is `agent.scrapeTimeoutSecs`, or
+  Prometheus's scrape timeout when that's shorter. The agent still takes them, any value, and warns when one is set.
+  The agent dashboard's settings no longer show a client timeout
 - `--log_level` (`logLevel`, `PROXY_LOG_LEVEL`, `AGENT_LOG_LEVEL`) sets the proxy's or the agent's own loggers,
   `io.prometheus`; a standalone process's `info` or quieter still sets its libraries' too, but `debug` and `trace` no
   longer do, since grpc-netty logs each agent's token at DEBUG and Ktor's client a target's credentials at TRACE. Set a

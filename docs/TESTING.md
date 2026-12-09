@@ -365,7 +365,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `PROXY_HOSTNAME` overrides a malformed or blank config endpoint without parsing it; and options built from an
   in-memory config take its settings, fall back to the built-in defaults, resolve its substitutions, and take a
   trusted certificate as PEM text; the channel's TLS (`usesTls`) from `tls.enabled`, a certificate, or a trust
-  collection, and the cleartext token warning only without it
+  collection, and the cleartext token warning only without it; the deprecated client timeouts still read, any value,
+  with a warning only when the command line, a `-D` property, or the config file sets one
 - **AgentMetricsProxyPathOptionsTest** — `metricsProxyPath` is none by default, comes from `agent.metrics.proxyPath`
   without a leading slash, with its labels, and `--metrics_proxy_path` takes precedence over it; a path of only a
   slash is rejected, and labels without a path are warned of
@@ -506,12 +507,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   deferred in the head, no script in the body, and no inline script but the head's theme one, and a page drawn for the
   proxy loading both at the proxy's base, its config naming the proxy
 - **AgentSettingsTest** (`dashboard/`) — the agent's Settings view (`AgentSettings`), from an agent built but never
-  started: its groups in order; what it resolved, its endpoints, the client timeout the deprecated `cioTimeoutSecs` set,
-  its trust store and TLS files, and its login's username; the defaults with nothing configured; with `tls.enabled` and
-  no trust collection, the JVM's trust store as the trusted certificates; discovery's file and
-  interval; an embedded agent's own metrics served in-process (`agentMetricsAt`) shown as on, at their path, with their
-  port when it's on too, and a standalone agent's, from `agent.metrics.proxyPath`, the same way; and no token,
-  password, PEM, or `-D` value anywhere in it
+  started: its groups in order; what it resolved, its endpoints, its trust store and TLS files, and its login's
+  username; the defaults with nothing configured; with `tls.enabled` and no trust collection, the JVM's trust store as
+  the trusted certificates; discovery's file and interval; an embedded agent's own metrics served in-process
+  (`agentMetricsAt`) shown as on, at their path, with their port when it's on too, and a standalone agent's, from
+  `agent.metrics.proxyPath`, the same way; and no token, password, PEM, or `-D` value anywhere in it
 - **AgentScrapeNowTest** (`dashboard/`) — the agent dashboard's Scrape now, its fetch stood in for: a configured path
   scraped at its own URL through its own filter, though not registered, summarized with its sizes before and after
   the filter; a gzipped body unzipped and a path asked for with a leading slash found, but one asked for with two

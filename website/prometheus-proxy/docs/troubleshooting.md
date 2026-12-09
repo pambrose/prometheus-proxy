@@ -263,13 +263,12 @@ A scrape that hangs ends at the agent's timeout, the proxy's, or Prometheus's, a
 the agent's `scrapeTimeoutSecs` (15s) is well below the proxy's `scrapeRequestTimeoutSecs` (90s), a slow target
 normally ends at the agent's, as a 408.
 
-- <span class="pp-status pp-status--crit">408 Request Timeout</span> (`upstream_timed_out`): the agent answered in
-  time, to report that its fetch of the *target* ran out of time: the target is slow, or the agent's connection to it
-  never completed. A 408 or 504 the target answers itself passes through, with the same label. Fix the target, or
-  raise the agent's `scrapeTimeoutSecs` (default `15`), its `clientTimeoutSecs` (default `90`), or both. The agent
-  also stops at Prometheus's `scrape_timeout`, which the proxy forwards in `X-Prometheus-Scrape-Timeout-Seconds`,
-  so raise that too. The agent passes the timeout it enforces on to the target in the same header, so exporters that
-  size their work by it, such as blackbox_exporter, finish within it.
+- <span class="pp-status pp-status--crit">408 Request Timeout</span> (`upstream_timed_out`): the agent answered in time,
+  to report that its fetch of the *target* ran out of time: the target is slow, or the agent's connection to it never
+  completed. A 408 or 504 the target answers itself passes through, with the same label. Fix the target, or raise the
+  agent's `scrapeTimeoutSecs` (default `15`). The agent also stops at Prometheus's `scrape_timeout`, which the proxy
+  forwards in `X-Prometheus-Scrape-Timeout-Seconds`, so raise that too. The agent passes the timeout it enforces on to
+  the target in the same header, so exporters that size their work by it, such as blackbox_exporter, finish within it.
 - <span class="pp-status pp-status--crit">503 Service Unavailable</span> (`timed_out`): the agent never answered the
   proxy at all, because it's unresponsive or the link to it is broken. Check the agent is still connected
   (`proxy_agent_map_size`), and raise `proxy.internal.scrapeRequestTimeoutSecs` only if the agent legitimately needs
