@@ -116,8 +116,6 @@ NetworkPolicy in the Helm charts.
   Security page also says the agent limits each header line of a target's response, but not how many there are.
 - **The Spring Boot Starter page masks the agent's secrets in Actuator**, with a `SanitizingFunction` for the `env` and
   `configprops` endpoints that covers keys ending in `pem`, which Spring Boot's likely-sensitive keys miss.
-- **The docs site's sidebar has the Demos second**, after Get Started, which ends with Using a Coding Agent, and names
-  its Embed section JVM Embed.
 - **The December 4, 2026 security audit** is in `docs/CODE_REVIEW_DECEMBER_4_2026.md`, with each finding's status.
 
 ## 4.9.0
