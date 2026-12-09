@@ -39,10 +39,43 @@ and the new one, in the [release notes](https://github.com/pambrose/prometheus-p
 lists the changes you have to act on first.
 
 Look hardest for what the new release refuses at startup: a proxy that refuses its config doesn't start, and while
-it's down, no team's paths are scraped. The boxes below give what the last three releases change for a standalone
-proxy and its agents. From 4.8.0, read the first; from 4.7.0, open the second too, and from 4.6.x, the third as well.
+it's down, no team's paths are scraped. The boxes below give what the last four releases change for a standalone
+proxy and its agents. From 4.9.0, read the first; from 4.8.0, open the second too, from 4.7.0, the third, and from
+4.6.x, the fourth as well.
 
-!!! note "Upgrading from 4.8.0"
+!!! warning "Upgrading from 4.9.0"
+
+    <span id="upgrading-from-490"></span>The proxy:
+
+    - Without a login or `proxy.dashboard.allowedHosts`, answers on its dashboard's port only to `localhost`, the
+      machine's host name, the name it listens on, and IP addresses, against DNS rebinding. A viewer who opens the
+      dashboard by another name, such as a load balancer's, gets a 403: list the names viewers use in `allowedHosts`,
+      or set a login. The agents' dashboards do the same, with `agent.dashboard.allowedHosts`.
+    - Refuses to start, while its dashboard is on, with a dashboard `path` other than letters, digits, `-`, `.`, `_`,
+      and `~` between slashes, or with a `.` or `..` segment. So do the agents.
+    - Bounds the memory its paths hold, one identity's scrapes and results in flight, and the agents on a consolidated
+      path, by default from its heap (4.10.0's **Before you upgrade** gives each limit). A proxy with many paths or
+      large results on a small heap can refuse registrations or scrapes that 4.9.0 took: give it more heap, or raise
+      the `proxy.internal` limit.
+    - Refuses at registration a path of `.` or `..`, percent-encoded or not, one with a `\` or an encoded `/` or `\`,
+      and one with an invisible formatting character, such as U+202E.
+
+    The agents:
+
+    - Refuse to start with such a configured path, and skip such a discovered one.
+    - Fail to read a discovery file with an `include` of any kind, or a `${...}` substitution of an environment
+      variable, as they fail on a malformed one.
+    - Warn at startup when `agent.http.clientTimeoutSecs` or `agent.internal.cioTimeoutSecs` is set. Neither has an
+      effect: remove it.
+
+    With `--log_level debug` or `trace`, each sets only its own loggers, not its libraries': set a library's level in
+    a Logback config. The proxy's and the agents' Grafana dashboards, and `grafana/alerts.yml`, have panels and alerts
+    for 4.10.0's new metrics: import them again.
+
+    An app that embeds the agent and uses a Ktor server plugin it didn't declare must now declare it
+    ([Upgrading an Embedded Agent](embedded-upgrading.md#upgrading-from-490)).
+
+??? note "Upgrading from 4.8.0"
 
     <span id="upgrading-from-480"></span>A proxy or an agent that starts on 4.8.0 starts on 4.9.0 too. After the
     upgrade:

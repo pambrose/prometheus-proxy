@@ -10,6 +10,20 @@ A release that changed nothing an embedding app sees isn't listed; the
 your app's agent connects to, and the standalone agents beside it, see
 [Upgrading the Proxy and Agents](upgrading.md), including which versions work together.
 
+## Upgrading from 4.9.0
+
+- The agent, the Ktor plugin, and the Spring Boot starter depend on the Ktor server modules they use rather than
+  `io.ktor:ktor-server`, which brought every Ktor server plugin onto the app's classpath. An app that uses a Ktor
+  server plugin it didn't declare, which came with the agent, must now declare it.
+- `start()` fails on a path of `.` or `..`, percent-encoded or not, one with a `\` or an encoded `/` or `\`, and one
+  with an invisible formatting character, such as U+202E, whether a `source()`'s or a configured one, and
+  `startIfConfigured()` returns null. So does an agent dashboard `path` other than letters, digits, `-`, `.`, `_`, and
+  `~` between slashes, while the agent's dashboard is on.
+- The agent's dashboard, without a login or `allowedHosts`, answers only to `localhost`, the machine's host name, the
+  name it listens on, and IP addresses: list the names viewers use in `allowedHosts`, or set a login.
+- The agent warns at startup when a setting sets `http.clientTimeoutSecs` or `internal.cioTimeoutSecs`, which have no
+  effect: remove it.
+
 ## Upgrading from 4.8.0
 
 - An app written in Kotlin needs Kotlin 2.4 or later to compile. The agent, the Ktor plugin, and the Spring Boot

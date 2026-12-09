@@ -2,6 +2,124 @@
 
 ---
 
+## 4.10.0
+
+_Released 2026-12-09_
+
+4.10.0 hardens the proxy, the agents, and their dashboards against hostile agents, clients, and targets, with fixes
+from a security audit against the OWASP Top 10:2025. The proxy now bounds the memory one identity's agents can make it
+hold, in their paths, their scrapes in flight, and their results, and limits the calls on each agent connection. The
+dashboards send a script policy and answer only to the names they know, the logs escape what clients send and stop
+repeating what any client can cause, and each GitHub release carries signed checksums of its JARs and images. It also
+adds `agent.tls.enabled`, for a proxy whose certificate a public CA issued, `admin.host` and `metrics.host`, and a
+NetworkPolicy in the Helm charts.
+
+### Before you upgrade
+
+- **A dashboard with no login answers only to the names it knows.** Without a login or `allowedHosts`, the proxy's
+  dashboard and the agents' answer only to `localhost`, the machine's host name, the name they listen on, and IP
+  addresses, so a page whose DNS name rebinds to them can't read them. A viewer who opens one by another name, such as
+  a DNS name or a load balancer's, gets a 403: list the names viewers use in `proxy.dashboard.allowedHosts` or
+  `agent.dashboard.allowedHosts`, or set a login. The startup log names the hosts each answers to.
+- **Some settings 4.9.0 took now stop the proxy or the agent at startup.** A dashboard's `path` (`--dashboard_path`,
+  `DASHBOARD_PATH`) must be letters, digits, `-`, `.`, `_`, and `~` between slashes, with no `.` or `..` segment,
+  while the dashboard is on. An agent refuses a configured path of `.` or `..`, percent-encoded or not, one with a `\`
+  or an encoded `/` or `\`, and one with an invisible formatting character such as U+202E; it skips such a discovered
+  path, and the proxy refuses one at registration.
+- **A discovery file can't include other files or read environment variables.** An `include` of any kind, or a
+  `${...}` substitution of an environment variable, now fails the file's read, as a malformed file does, so whoever
+  writes the file can't pull in the agent's config or its token. A substitution of one of the file's own values still
+  works.
+- **The proxy limits what one identity's agents can hold.** Past `proxy.internal.maxPathMBytes`, half the JVM's max
+  heap by default, or `maxPathMBytesPerIdentity`, half that for one identity when two or more can connect, the proxy
+  refuses a registration as `PATH_LIMIT_REACHED`. One identity's scrapes in flight are limited to
+  `maxInFlightScrapeRequestsPerIdentity`, half of them by default with two identities or more, and the results in
+  flight to `maxInFlightResultMBytes`, a quarter of the max heap, and `maxInFlightResultMBytesPerIdentity`, half that;
+  past them a scrape gets a 503. A consolidated path takes at most `maxAgentsPerPath` agents, 100. A proxy with many
+  paths or large results on a small heap can meet these where 4.9.0 met none: give it more heap, or raise a limit.
+- **`--log_level debug` or `trace` no longer turns on the libraries' logs.** It sets the proxy's or the agent's own
+  loggers, `io.prometheus`, since grpc-netty logs each agent's token at DEBUG and Ktor's client a target's credentials
+  at TRACE. `info` or quieter still sets the libraries' too. Set a library's level in a Logback config.
+- **An app that embeds the agent no longer gets every Ktor server plugin with it.** The agent depends on the Ktor
+  server modules it uses rather than `io.ktor:ktor-server`, which brought every Ktor server plugin onto the classpath.
+  An app that uses a Ktor server plugin it didn't declare, which came with the agent, the Ktor plugin, or the Spring
+  Boot starter, must now declare it.
+
+### New Features
+
+- **Connect to a proxy with a public CA's certificate.** `agent.tls.enabled` (`--tls`, `TLS_ENABLED`) connects the
+  agent over TLS with no certificate set, trusting the proxy's certificate by the JVM's trust store, as for a proxy
+  behind a load balancer. An embedded agent sets it with the builder's `tls()`, or the Spring Boot starter's and the
+  Ktor plugin's `tls`.
+- **Keep the admin and metrics ports on the host.** `admin.host` and `metrics.host` (`--admin_host`, `ADMIN_HOST`,
+  `--metrics_host`, `METRICS_HOST`) set the address the admin and metrics ports listen on, for the proxy and the
+  agent: every interface by default, as before, or `127.0.0.1` to keep them on the host. Each logs a WARN at startup
+  while it listens on every interface, and the dashboards' Settings show each port's address.
+- **A NetworkPolicy in the Helm charts.** The charts' `networkPolicy` value admits each of the pod's ports only from
+  the peers listed for it: the proxy's HTTP port from `prometheus`, its gRPC port from `agents`, and either chart's
+  metrics and admin ports from `scrapers`.
+
+### Security
+
+- **A hostile agent can't exhaust the proxy.** The agent port takes messages of at most 4 MiB, and with the transport
+  filter on, where each connection is one agent, at most 64 open calls and 200 stream resets in 30 seconds on a
+  connection. The proxy refuses a dashboard relay stream it granted no relay before reading it, and a relay update past
+  the 1 MiB an agent sends without parsing it, and it slows an agent sending relay updates in a loop. Service discovery
+  builds its response again only once the paths change.
+- **A hostile proxy or target can't misuse the agent.** The agent fails a scrape whose query parameters from the proxy
+  hold a CR, an LF, or another character outside printable ASCII, which could have sent the target a second request.
+  It stops scraping while the proxy doesn't read its results, and holds at most 16 Scrape nows waiting to be read. A
+  metric filter drops a name longer than 1,024 characters without matching it, and stops at the scrape's timeout.
+- **Hardened dashboards.** Every response carries a `Content-Security-Policy` that runs only the dashboard's own
+  scripts, so markup slipped into a page, such as a relayed agent's text, can't run one, with
+  `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. A guesser with many addresses can no longer
+  lock everyone out of the login, and the addresses of one IPv6 /64 share a limit. Sign-ins, Log outs, and relayed
+  Scrape nows are logged at INFO with the client's address. A page that stops reading is closed, and a client sending
+  messages in a loop no longer has the proxy render its page each time. On the screens page, a restarted agent takes
+  over its old tab only with the same identity.
+- **Identities see less of each other.** The proxy no longer tells an agent which identity serves a path it was
+  refused, or how many paths the proxy holds. With `transportFilterDisabled`, a call naming another identity's agent is
+  answered as one naming an unknown agent, and the proxy warns at startup when fewer than two `proxy.auth` identities
+  are set, since agents sharing one can read one another's scrape requests.
+- **Safer logs.** What the proxy, a target, or a client sent is logged with its control characters escaped, its URLs'
+  credentials redacted, and cut, so it can't forge log lines. A WARN or ERROR any client can cause is logged at most
+  once a minute for each path or caller, and the rest at DEBUG. A request that can't be read gets a 400 rather than a
+  500 and a stack trace, and an admin port's `/healthcheck` no longer sends a failing check's exception to its client.
+- **Warnings at startup.** The proxy and the agent warn when an admin or metrics port listens on every interface, when
+  the proxy's agent port takes plaintext from other hosts or the agent connects to a remote proxy in plaintext, and
+  when they read their config over plain `http://`.
+- **Verify a release.** Each GitHub release has its Docker images' digests (`IMAGE_DIGESTS`) and a `SHA256SUMS` of
+  them and its JARs, signed with the release key, and each image an SBOM and the provenance of its build. The security
+  guide's Verifying a Release section shows how to check them, as the Quick Start's JAR tab does. The Quick Start's
+  Docker commands publish the proxy's scrape port on `127.0.0.1`, and the nginx example's `run.sh` its plaintext port.
+- **See attacks in your metrics.** `proxy_tls_handshake_failures_total` counts the agent port's failed TLS handshakes,
+  by reason; `proxy_dashboard_refusals_total` and `agent_dashboard_refusals_total` the dashboard requests refused for
+  their `Origin` or `Host`; and `proxy_agent_screens_refusals_total` the relay's refused launches and streams. The
+  path limits have `proxy_identity_path_bytes`, `proxy_path_max_bytes`, and `proxy_identity_path_max_bytes`. The
+  Grafana dashboards chart them, and `grafana/alerts.yml` adds alerts on them and on binding mismatches, refused agent
+  connects, and wrong and blocked dashboard logins: import both again.
+- **No `Server` header.** The proxy's scrape port and the dashboards no longer name Ktor and its version.
+
+### Behavior Changes
+
+- **`agent.http.clientTimeoutSecs` and `agent.internal.cioTimeoutSecs` are deprecated.** Neither has had an effect:
+  each scrape's timeout is `agent.scrapeTimeoutSecs`, or Prometheus's scrape timeout when that's shorter. The agent
+  still takes them, and warns when one is set; remove them. The agent dashboard's settings no longer show a client
+  timeout.
+- **A multi-segment path is refused as `Invalid path`**, as the other path refusals are, and logged at WARN the first
+  time an agent is told, not at ERROR each time.
+
+### Documentation
+
+- **`agent.http.enableTrustAllX509Certificates` is described as it works.** It trusts any certificate chain, but the
+  agent still checks that the certificate names the target's host; the docs said it turned off all verification. The
+  Security page also says the agent limits each header line of a target's response, but not how many there are.
+- **The Spring Boot Starter page masks the agent's secrets in Actuator**, with a `SanitizingFunction` for the `env` and
+  `configprops` endpoints that covers keys ending in `pem`, which Spring Boot's likely-sensitive keys miss.
+- **The docs site's sidebar has the Demos second**, after Get Started, which ends with Using a Coding Agent, and names
+  its Embed section JVM Embed.
+- **The December 4, 2026 security audit** is in `docs/CODE_REVIEW_DECEMBER_4_2026.md`, with each finding's status.
+
 ## 4.9.0
 
 _Released 2026-12-03_

@@ -19,7 +19,7 @@ repositories {
 }
 
 dependencies {
-  implementation("com.pambrose:prometheus-proxy:4.9.0")
+  implementation("com.pambrose:prometheus-proxy:4.10.0")
 }
 ```
 
@@ -30,7 +30,7 @@ dependencies {
   <dependency>
     <groupId>com.pambrose</groupId>
     <artifactId>prometheus-proxy</artifactId>
-    <version>4.9.0</version>
+    <version>4.10.0</version>
   </dependency>
 </dependencies>
 ```
@@ -41,7 +41,7 @@ A Ktor app, with Micrometer for its registry:
 ```kotlin
 // build.gradle.kts: the plugin, and Micrometer for the app's metrics registry
 dependencies {
-  implementation("com.pambrose:prometheus-proxy-ktor:4.9.0")
+  implementation("com.pambrose:prometheus-proxy-ktor:4.10.0")
   implementation("io.ktor:ktor-server-metrics-micrometer:$ktorVersion")
   implementation("io.micrometer:micrometer-registry-prometheus:$micrometerVersion")
 }
@@ -54,7 +54,7 @@ A Spring Boot app, with Actuator, which puts the app's meters in the `Prometheus
 // build.gradle.kts, with Spring Boot's dependency management
 // (the io.spring.dependency-management plugin)
 dependencies {
-  implementation("com.pambrose:prometheus-proxy-spring-boot-starter:4.9.0")
+  implementation("com.pambrose:prometheus-proxy-spring-boot-starter:4.10.0")
   implementation("org.springframework.boot:spring-boot-starter-actuator")
 }
 ```

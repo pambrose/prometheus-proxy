@@ -64,7 +64,7 @@ Clone the repository at the latest release, then run the demo's commands from it
 its targets:
 
 ```bash
-git clone -c advice.detachedHead=false --depth 1 --branch 4.9.0 https://github.com/pambrose/prometheus-proxy.git
+git clone -c advice.detachedHead=false --depth 1 --branch 4.10.0 https://github.com/pambrose/prometheus-proxy.git
 cd prometheus-proxy/demos/ktor
 make up      # builds the coffee shop, starts everything, prints the screens page's URL
 make tour    # walks through the guided tour, pausing before each step

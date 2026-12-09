@@ -11,7 +11,7 @@ the token included, here.
 
 PASS if all of these hold:
 - The proxy runs the `pambrose/prometheus-proxy` image and the agent the `pambrose/prometheus-agent`
-  image, both at the same release tag, such as `4.9.0`.
+  image, both at the same release tag, such as `4.10.0`.
 - The proxy gets its certificate chain and private key as PEM text in `CERT_CHAIN_PEM` and
   `PRIVATE_KEY_PEM`, and its token in `AGENT_TOKEN`, each named in this file and taking its value from the
   host's environment: Compose's `${VAR}` substitution, or the variable's name alone, which passes the host's

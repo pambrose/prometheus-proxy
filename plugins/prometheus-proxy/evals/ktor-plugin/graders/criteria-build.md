@@ -7,7 +7,7 @@ The file is the Gradle build (Kotlin DSL) of a Kotlin Ktor 3 app on Netty that r
 Micrometer and runs Prometheus Proxy's agent inside itself through the Ktor plugin.
 
 PASS if all of these hold:
-- It depends on the Ktor plugin, `com.pambrose:prometheus-proxy-ktor`, at version 4.9.0, written in the
+- It depends on the Ktor plugin, `com.pambrose:prometheus-proxy-ktor`, at version 4.10.0, written in the
   coordinate, in Gradle's map notation (`group`, `name`, and `version`), or through a variable in this
   file.
 - It depends on Micrometer's Prometheus registry, `io.micrometer:micrometer-registry-prometheus`.
