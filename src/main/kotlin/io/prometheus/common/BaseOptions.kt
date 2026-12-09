@@ -459,7 +459,7 @@ abstract class BaseOptions protected constructor(
 
   // Whether the loaded config, a file or a -D property, sets [path], such as "agent.http.clientTimeoutSecs". A default
   // never counts: ConfigVals supplies those, so they aren't in the loaded config.
-  internal fun configSets(path: String): Boolean = config.hasPath(path)
+  protected fun configSets(path: String): Boolean = config.hasPath(path)
 
   protected fun validateTlsConfig() {
     [certChainSource, privateKeySource, trustCertCollectionSource].forEach { it.requireOneSource() }

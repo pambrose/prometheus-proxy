@@ -264,9 +264,8 @@ class AgentOptions internal constructor(
     private set
 
   /**
-   * Has no effect: each scrape's timeout is [scrapeTimeoutSecs], or the scraping Prometheus's scrape timeout when
-   * that's shorter. Still read from `--client_timeout_secs`, [CLIENT_TIMEOUT_SECS], or `agent.http.clientTimeoutSecs`
-   * (default `90`), and the agent warns as it starts when one of them sets it.
+   * Still read from `--client_timeout_secs`, [CLIENT_TIMEOUT_SECS], or `agent.http.clientTimeoutSecs` (default `90`),
+   * and the agent warns as it starts when one of them sets it.
    */
   @Deprecated("Has no effect: each scrape's timeout is scrapeTimeoutSecs, or Prometheus's scrape timeout when shorter")
   @Parameter(names = ["--client_timeout_secs"], description = "Deprecated, has no effect: see --timeout")
@@ -527,7 +526,6 @@ class AgentOptions internal constructor(
     logger.info { "minGzipSizeBytes: $minGzipSizeBytes" }
   }
 
-  @Suppress("DEPRECATION") // httpClientTimeoutSecs and CLIENT_TIMEOUT_SECS, read only to warn that they're set
   private fun assignHttpClientConfigVals(http: ConfigVals.Agent.Http) {
     assignHttpsTrustConfigVals(http)
 
@@ -535,12 +533,7 @@ class AgentOptions internal constructor(
       resolveIntOption(maxConcurrentHttpClients, MAX_CONCURRENT_CLIENTS, http.maxConcurrentClients)
     logger.requirePositive("http.maxConcurrentClients", maxConcurrentHttpClients)
 
-    val clientTimeoutSet =
-      httpClientTimeoutSecs != -1 ||
-        System.getenv(CLIENT_TIMEOUT_SECS.name) != null ||
-        configSets("agent.http.clientTimeoutSecs")
-    httpClientTimeoutSecs = resolveIntOption(httpClientTimeoutSecs, CLIENT_TIMEOUT_SECS, http.clientTimeoutSecs)
-    warnIfIgnoredTimeoutSet("agent.http.clientTimeoutSecs", clientTimeoutSet)
+    assignDeprecatedClientTimeout(http)
 
     // No env var for this one: --max_content_length_mbytes, else the config value.
     if (maxContentLengthMBytes == -1)
@@ -606,22 +599,33 @@ class AgentOptions internal constructor(
     logger.info { "grpc.unaryDeadlineSecs: $unaryDeadlineSecs" }
   }
 
-  // http.clientTimeoutSecs and internal.cioTimeoutSecs set nothing: each scrape sets its own timeout, scrapeTimeoutSecs
-  // or the shorter one Prometheus sends (AgentHttpService.scrapeTimeout). Both are still accepted, with a warning.
-  private fun warnIfIgnoredTimeoutSet(
-    setting: String,
-    set: Boolean,
+  // Still resolved, for callers that read it, though it sets nothing. The flag's -1 and the variable's absence mean
+  // it's unset.
+  @Suppress("DEPRECATION") // httpClientTimeoutSecs and CLIENT_TIMEOUT_SECS
+  private fun assignDeprecatedClientTimeout(http: ConfigVals.Agent.Http) {
+    warnIfTimeoutSet(
+      path = "agent.http.clientTimeoutSecs",
+      setOutsideConfig = httpClientTimeoutSecs != -1 || System.getenv(CLIENT_TIMEOUT_SECS.name) != null,
+    )
+    httpClientTimeoutSecs = resolveIntOption(httpClientTimeoutSecs, CLIENT_TIMEOUT_SECS, http.clientTimeoutSecs)
+  }
+
+  // Each scrape sets its own timeout (AgentHttpService.scrapeTimeout), so a client timeout set anywhere is only
+  // warned of.
+  private fun warnIfTimeoutSet(
+    path: String,
+    setOutsideConfig: Boolean = false,
   ) {
-    if (set)
+    if (setOutsideConfig || configSets(path))
       logger.warn {
-        "$setting is deprecated and has no effect: each scrape's timeout is agent.scrapeTimeoutSecs, or " +
+        "$path is deprecated and has no effect: each scrape's timeout is agent.scrapeTimeoutSecs, or " +
           "Prometheus's scrape timeout when that's shorter"
       }
   }
 
   // Config-only values (no CLI flag or env var), checked to fail fast at startup.
   private fun validateInternalConfigVals(internal: ConfigVals.Agent.Internal) {
-    warnIfIgnoredTimeoutSet("agent.internal.cioTimeoutSecs", configSets("agent.internal.cioTimeoutSecs"))
+    warnIfTimeoutSet(path = "agent.internal.cioTimeoutSecs")
 
     // heartbeatCheckPauseMillis is the poll interval of the keepalive loops in Agent.sendHeartBeats and
     // Agent.awaitDisconnectWithoutHeartBeat (heartbeat enabled and disabled). delay() returns immediately for

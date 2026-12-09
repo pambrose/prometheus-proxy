@@ -389,12 +389,8 @@ class AgentOptionsTest : StringSpec() {
       }
     }
 
-    // http.clientTimeoutSecs and internal.cioTimeoutSecs have no effect, each scrape setting its own timeout, so
-    // they're still read, any value, with a warning when the command line, a -D property, or the config file sets one.
     "a deprecated client timeout should still be read, with a warning only when it's set" {
       @Suppress("DEPRECATION") // httpClientTimeoutSecs, kept for callers that read it
-      fun clientTimeout(options: AgentOptions) = options.httpClientTimeoutSecs
-
       fun warned(
         config: String,
         vararg args: String,
@@ -404,7 +400,7 @@ class AgentOptionsTest : StringSpec() {
           captureLogs<AgentOptions> { options = agentOptionsFromConfig(config, extraArgs = args.toList()) }
             .filter { it.level == Level.WARN && "is deprecated and has no effect" in it.formattedMessage }
             .map { it.formattedMessage.substringBefore(" is deprecated") }
-        return warnings to clientTimeout(options)
+        return warnings to options.httpClientTimeoutSecs
       }
 
       warned("") shouldBe (emptyList<String>() to 90)
