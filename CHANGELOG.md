@@ -144,6 +144,9 @@ All notable changes to this project are documented in this file.
 
 ### Documentation
 
+- The docs no longer say `agent.http.enableTrustAllX509Certificates` turns off all HTTPS verification: it trusts any
+  certificate chain, but the agent still checks that the certificate names the target's host. The Security page says
+  the agent limits each header line of a target's response but not how many there are
 - The docs site's sidebar has Demos second, after Get Started, which now ends with Using a Coding Agent, and its Embed
   section is named JVM Embed
 - The Basics Demo page has its Mermaid diagram back, the Quick Start's Next Steps begin with the demos, and Using a

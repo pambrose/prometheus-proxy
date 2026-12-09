@@ -310,7 +310,7 @@ public class ConfigVals {
       public final int clientTimeoutSecs;
         
       /**
-       * Enabling will disable SSL verification for agent https endpoints
+       * Enabling trusts any certificate chain on agent https endpoints; the host name is still checked
        */
       public final boolean enableTrustAllX509Certificates;
         

@@ -29,7 +29,7 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * Stretch: the agent scrapes an HTTPS upstream — an nginx-tls stub presenting the project's `testing/certs`
  * `server1.pem`, which is signed by an untrusted CA (`testca`). The stub is aliased `waterzooi.test.google.be`
- * so it matches a SAN entry in the cert, which keeps the spec's subject the chain's trust, not the host name. With
+ * so it matches a SAN entry in the cert (Ktor verifies the hostname regardless of trust-all). With
  * `TRUST_ALL_X509_CERTIFICATES=true` the agent accepts the untrusted chain and the scrape succeeds; without it
  * the agent rejects the chain and the proxy returns 503. Regenerate the fixtures with `make regen-certs`.
  */

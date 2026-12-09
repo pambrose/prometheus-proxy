@@ -334,7 +334,7 @@ Configure how the agent makes HTTP requests to scrape endpoints:
 | [`agent.http.maxConcurrentClients`](../cli-reference.md#agent.http.maxConcurrentClients)<br>`--max_concurrent_clients`<br>`MAX_CONCURRENT_CLIENTS`                  | 1       | Scrapes the agent runs at once                                                          |
 | [`agent.http.clientTimeoutSecs`](../cli-reference.md#agent.http.clientTimeoutSecs)<br>`--client_timeout_secs`<br>`CLIENT_TIMEOUT_SECS`                              | 90      | Deprecated, has no effect: a scrape's timeout is `agent.scrapeTimeoutSecs`              |
 | [`agent.http.maxContentLengthMBytes`](../cli-reference.md#agent.http.maxContentLengthMBytes)<br>`--max_content_length_mbytes`                                       | 10      | Largest scrape response, in megabytes                                                   |
-| [`agent.http.enableTrustAllX509Certificates`](../cli-reference.md#agent.http.enableTrustAllX509Certificates)<br>`--trust_all_x509`<br>`TRUST_ALL_X509_CERTIFICATES` | false   | Skip certificate verification on HTTPS targets                                          |
+| [`agent.http.enableTrustAllX509Certificates`](../cli-reference.md#agent.http.enableTrustAllX509Certificates)<br>`--trust_all_x509`<br>`TRUST_ALL_X509_CERTIFICATES` | false   | Trust any certificate chain on HTTPS targets; the host name is still checked            |
 | [`agent.http.trustStorePath`](../cli-reference.md#agent.http.trustStorePath)<br>`--https_truststore`<br>`HTTPS_TRUST_STORE_PATH`                                    | ""      | A JKS or PKCS12 trust store for HTTPS targets a private CA signed; empty uses the JDK's |
 | [`agent.http.trustStorePassword`](../cli-reference.md#agent.http.trustStorePassword)<br>`--https_truststore_password`<br>`HTTPS_TRUST_STORE_PASSWORD`               | ""      | The trust store's password                                                              |
 
@@ -359,7 +359,8 @@ cache behavior:
 For HTTPS scrape targets signed by a private or internal CA, point the agent at a trust store that
 contains that CA (`--https_truststore` / `HTTPS_TRUST_STORE_PATH` / `agent.http.trustStorePath`, with
 the matching `*_password`) so certificates are still validated. An empty path uses the JDK default
-trust store, and `--trust_all_x509` (which disables verification entirely) takes precedence. The trust store is
+trust store, and `--trust_all_x509` (which trusts any certificate chain, though the host name is still checked)
+takes precedence. The trust store is
 loaded as the agent starts, so a missing file or a wrong password fails the agent's startup with an error naming
 `agent.http.trustStorePath`, rather than every scrape. See
 [Scraping HTTPS Endpoints](../security/index.md#scraping-https-endpoints) for details.

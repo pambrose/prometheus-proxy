@@ -36,7 +36,9 @@ class ContainersSmokeTest : StringSpec() {
         agentContainer(
           network,
           configText = AGENT_CONFIG,
-          waitLogRegex = ".*Registered http://$UNDERSCORE_ALIAS/metrics as /underscore_metrics.*",
+          // Both paths: the stub's by its plain alias and by its underscore alias.
+          waitLogRegex = ".*Registered http://metrics[-_]stub/metrics as /(test|underscore)_metrics.*",
+          waitTimes = 2,
         )
       val prometheus = prometheusContainer(network)
       val httpClient = httpClient()
@@ -96,22 +98,14 @@ class ContainersSmokeTest : StringSpec() {
 
 private const val UNDERSCORE_ALIAS = "metrics_stub"
 
-// containers/agent.conf's, with a second path whose target is the stub by its underscore alias.
+// containers/agent.conf, which the other container specs run, with a second path whose target is the stub by its
+// underscore alias, appended to its list (HOCON's +=, which the agent resolves), so a change to the shared config
+// reaches this spec too.
 private val AGENT_CONFIG =
-  """
-  agent {
-    name = "test-agent"
-    proxy {
-      hostname = "proxy-host"
-      port = 50051
+  checkNotNull(ContainersSmokeTest::class.java.classLoader.getResource("containers/agent.conf")).readText() +
+    """
+
+    agent.pathConfigs += {
+      name: "Underscore host", path: underscore_metrics, url: "http://$UNDERSCORE_ALIAS/metrics"
     }
-    pathConfigs: [
-      { name: "Test metrics", path: test_metrics, url: "http://metrics-stub/metrics" },
-      { name: "Underscore host", path: underscore_metrics, url: "http://$UNDERSCORE_ALIAS/metrics" }
-    ]
-    scrapeTimeoutSecs = 5
-    internal {
-      reconnectPauseSecs = 1
-    }
-  }
-  """.trimIndent()
+    """.trimIndent()

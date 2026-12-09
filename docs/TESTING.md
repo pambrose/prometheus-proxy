@@ -474,7 +474,7 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   are refused, in one message naming each Spring Boot property to set; a version that can't be read passes; and
   versions compare by their leading dotted numbers, a release candidate as its release
 - **SslSettingsTest** — SSL keystore/truststore loading for TLS configuration
-- **TrustAllX509TrustManagerTest** — TrustAllX509TrustManager (dev/test only, bypasses SSL validation)
+- **TrustAllX509TrustManagerTest** — TrustAllX509TrustManager (dev/test only, trusts any certificate chain)
 - **AgentSnapshotTest** (`dashboard/`) — `AgentSnapshot.collect`, from an agent built but never started: connecting
   to the first of its endpoints, with no id, no failure, and no connect yet; every configured path pending, sorted,
   with its URL's credentials and query redacted, its name and labels; a path's filter with its rules and nothing

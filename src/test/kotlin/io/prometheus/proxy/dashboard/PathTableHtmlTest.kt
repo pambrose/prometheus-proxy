@@ -391,11 +391,14 @@ class PathTableHtmlTest : StringSpec() {
         this shouldContain """<div class="match-count">Showing 500 of 600 paths; search to narrow</div>"""
         this shouldContain """${DashboardPage.MATCH_COUNT_ATTR}="Showing 500 of 600 paths""""
       }
-      pathPush(paths.drop(50), RowFilter.of("path_", problemsOnly = false)).apply {
+      // 50 of the 600 paths are left out by the search, so the paths it matches (550) and all the paths (600) differ.
+      val others = (1..50).map { path("other_%04d".format(it)) }
+      pathPush(paths.drop(50) + others, RowFilter.of("path_", problemsOnly = false)).apply {
         rows(this) shouldBe DashboardPage.MAX_PATH_ROWS
         this shouldContain """<div class="match-count">Showing 500 of 550 paths; search to narrow</div>"""
-        // Said aloud as the notice shows it, so a screen reader hears how many matched.
+        // Said aloud as the notice shows it, so a screen reader hears how many matched, not how many there are.
         this shouldContain """${DashboardPage.MATCH_COUNT_ATTR}="Showing 500 of 550 paths""""
+        this shouldNotContain "of 600 paths"
       }
       pathPush(paths, RowFilter.of("path_01", problemsOnly = false)) shouldContain
         """<div class="match-count">Showing 100 of 600 paths</div>"""

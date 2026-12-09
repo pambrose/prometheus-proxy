@@ -95,7 +95,7 @@ agent.http.trustStorePassword = "changeit"
 ; --8<-- [end:https-truststore]
 
 ; --8<-- [start:trust-all-x509]
-Disable SSL verification for HTTPS endpoints (development only!):
+Trust any certificate chain on HTTPS endpoints, still checking the host name (development only!):
 
 Via CLI:
 java -jar prometheus-agent.jar --trust_all_x509 --config myconfig.conf
