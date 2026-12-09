@@ -151,12 +151,10 @@ protobuf-java-util = { module = "com.google.protobuf:protobuf-java-util", versio
 
 # Ktor
 ktor-client = { module = "io.ktor:ktor-client", version.ref = "ktor" }
-# The agent's scrape client: the JDK's HttpClient, which limits a response's headers (jdk.http.maxHeaderSize). The specs'
-# own clients are CIO's.
-ktor-client-java = { module = "io.ktor:ktor-client-java", version.ref = "ktor" }
 ktor-client-cio = { module = "io.ktor:ktor-client-cio", version.ref = "ktor" }
 ktor-client-auth = { module = "io.ktor:ktor-client-auth", version.ref = "ktor" }
 ktor-network = { module = "io.ktor:ktor-network", version.ref = "ktor" }
+ktor-network-tls = { module = "io.ktor:ktor-network-tls", version.ref = "ktor" }
 # The server modules the proxy and agent use, each named, never the io.ktor:ktor-server umbrella, which brings every
 # server plugin onto the fat JARs' and embedders' classpaths, X-Forwarded-For's included; build.gradle.kts fails one the
 # `ktor` bundle doesn't name. The core is also the Ktor plugin's (ktor-plugin/), whose API names Ktor's server types.
@@ -242,9 +240,10 @@ grpc = [
 
 ktor = [
   "ktor-client",
-  "ktor-client-java",
+  "ktor-client-cio",
   "ktor-client-auth",
   "ktor-network",
+  "ktor-network-tls",
   "ktor-server-core",
   "ktor-server-cio",
   "ktor-server-caching-headers",

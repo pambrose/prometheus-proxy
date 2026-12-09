@@ -394,6 +394,8 @@ class PathTableHtmlTest : StringSpec() {
       pathPush(paths.drop(50), RowFilter.of("path_", problemsOnly = false)).apply {
         rows(this) shouldBe DashboardPage.MAX_PATH_ROWS
         this shouldContain """<div class="match-count">Showing 500 of 550 paths; search to narrow</div>"""
+        // Said aloud as the notice shows it, so a screen reader hears how many matched.
+        this shouldContain """${DashboardPage.MATCH_COUNT_ATTR}="Showing 500 of 550 paths""""
       }
       pathPush(paths, RowFilter.of("path_01", problemsOnly = false)) shouldContain
         """<div class="match-count">Showing 100 of 600 paths</div>"""

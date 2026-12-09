@@ -303,11 +303,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   why; error cases; a path it doesn't serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted
   only in `agent_dashboard_scrapes_total`, however it ends, isn't timed, and has its results marked, while the same
   scrape from Prometheus is counted and timed; a path asked for with leading slashes, as a proxy older than #416 asks,
-  served and filtered as its key is, with its filter's series under the key; the JDK client's limits: a response whose
-  headers pass `jdk.http.maxHeaderSize` failed, a request in HTTP/1.1 with no upgrade, an HTTPS target whose certificate
-  names another host scraped when trusting all and refused for its host name when a trust store vouches for its CA; the
-  startup warning on a Java version whose HTTP client has no header limit, or with `jdk.http.maxHeaderSize` at 0 or
-  less, and none otherwise
+  served and filtered as its key is, with its filter's series under the key; the CIO client's requests: in HTTP/1.1
+  with no upgrade, and to an HTTPS target whose certificate names another host refused for its host name, when trusting
+  all as when a trust store vouches for its CA, and for its chain by default
 - **AgentHttpServiceDashboardTest** — what the HTTP service keeps for the agent's dashboard: a scrape of a path the agent
   serves recorded in its history with the body's size before and after the filter, a scrape the proxy's dashboard
   asked for marked as one and left out of the filter's counts and metrics, which Prometheus's adds to (MockK), one of a
@@ -1942,7 +1940,8 @@ service file silently disables it. Without it a wildcard-published port can coll
 listener already on the host — both binds succeed, and the OS then routes the test's requests to the other
 process, which surfaces as a wait strategy timing out against a status the container never produced.
 
-- **ContainersSmokeTest** — baseline: Prometheus scrapes a single metric through the proxy and agent
+- **ContainersSmokeTest** — baseline: Prometheus scrapes a single metric through the proxy and agent, and the agent
+  scrapes a target by a host name with an underscore, which the JDK's HTTP client refuses
 - **ContainersServiceDiscoveryTest** — Prometheus finds the agent's path only through `http_sd_configs`, with
   `sdTargetPrefix` given as a URL, and scrapes it (`up == 1`)
 - **ContainersProxyHttpTest** — HTTP surfaces: registered-path scrapes, 404/503 passthrough, admin servlets,
