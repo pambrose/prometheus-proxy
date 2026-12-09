@@ -12,7 +12,7 @@ serialization = "1.13.0"
 # Build plugins
 config = "6.1.2"
 detekt = "2.0.0-alpha.7"
-dokka = "2.3.0"
+dokka = "2.3.1"
 gradle-plugins = "1.1.10"
 # 0.9.10 or later: 0.9.9 gave a report variant built in the same Gradle run as another the other's filters, so the
 # per-class check (koverVerifyPerClass) had to run in its own invocation.
