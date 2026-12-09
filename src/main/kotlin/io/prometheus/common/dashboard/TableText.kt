@@ -77,7 +77,10 @@ internal fun DIV.filteredTableStart(
   total: Int,
   drawn: Int = shown,
 ): Boolean {
-  val matchCount = "Showing $drawn of $total ${text.noun}"
+  // Said aloud as the cap's notice shows it, the rows drawn of those the filter leaves, so a capped search still says
+  // how many matched; uncapped, the rows the filter leaves of them all.
+  val matchCount =
+    if (drawn < shown) "Showing $drawn of $shown ${text.noun}" else "Showing $shown of $total ${text.noun}"
   attributes[MATCH_COUNT_ATTR] = matchCount
   val emptyState =
     when {

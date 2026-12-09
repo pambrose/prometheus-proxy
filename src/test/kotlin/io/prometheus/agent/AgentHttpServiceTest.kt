@@ -8,11 +8,8 @@ import io.kotest.inspectors.forAll
 import io.prometheus.common.CountingAgentMetrics
 import ch.qos.logback.classic.Level
 import io.kotest.assertions.fail
-import io.kotest.assertions.throwables.shouldNotThrowAny
-import io.kotest.assertions.withClue
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -75,13 +72,11 @@ import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
 import java.io.File
 import java.net.InetSocketAddress
-import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import java.util.zip.GZIPInputStream
-import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
@@ -2341,37 +2336,7 @@ class AgentHttpServiceTest : StringSpec() {
 
     // ==================== HTTP Client Tests ====================
 
-    // The JDK's client refuses a response whose headers pass jdk.http.maxHeaderSize, 384 KiB unless set; CIO, the
-    // agent's engine before, took any number of headers, which a target could fill the agent's heap with (December 4
-    // audit, #6). These are some 800 KiB.
-    "fetchScrapeUrl should fail a scrape whose response headers pass the JDK client's limit" {
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          get("/metrics") {
-            repeat(4_000) { call.response.headers.append("X-Pad-$it", "a".repeat(200)) }
-            call.respondText("up 1\n")
-          }
-        }
-      }
-
-      try {
-        val port = server.startAndAwaitReady()
-        val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
-        mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
-
-        val results = service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
-
-        results.srValidResponse.shouldBeFalse()
-        results.srStatusCode shouldBe HttpStatusCode.ServiceUnavailable.value
-        service.close()
-      } finally {
-        server.stop(0, 0)
-      }
-    }
-
-    // The JDK client's default, HTTP/2, asks a plain http:// target to upgrade to h2c in headers some targets
-    // mishandle; the agent asks in HTTP/1.1, as it did with CIO.
+    // In HTTP/1.1, with no request to upgrade to h2c, which some targets mishandle.
     "fetchScrapeUrl should ask a target in HTTP/1.1, with no upgrade" {
       var version = ""
       var upgrade: String? = "unread"
@@ -2401,23 +2366,27 @@ class AgentHttpServiceTest : StringSpec() {
       }
     }
 
-    // agent.http.enableTrustAllX509Certificates skips verification entirely, the host name included: the target's
-    // certificate, from an untrusted CA, names neither 127.0.0.1 nor localhost.
-    "fetchScrapeUrl should scrape an HTTPS target whose certificate names another host when trusting all" {
+    // agent.http.enableTrustAllX509Certificates trusts any chain, but CIO's TLS still checks the host name: the
+    // target's certificate, from a CA the JDK doesn't trust, names neither 127.0.0.1 nor localhost. Trusting all, it's
+    // refused for its name; by default, for its chain.
+    "fetchScrapeUrl should trust an untrusted CA but still check the host name when trusting all" {
       val target = httpsTarget()
       try {
-        val mockAgent = createMockAgentWithPaths()
-        // On the options mock itself: a chained stub would replace it with one of no settings.
-        val options = mockAgent.options
-        every { options.trustAllX509Certificates } returns true
-        val service = AgentHttpService(mockAgent)
-        mockAgent.pathManager.registerPath("metrics", "https://$LOOPBACK_HOST:${target.address.port}/metrics")
+        suspend fun failureReason(trustAll: Boolean): String {
+          val mockAgent = createMockAgentWithPaths()
+          // On the options mock itself: a chained stub would replace it with one of no settings.
+          val options = mockAgent.options
+          every { options.trustAllX509Certificates } returns trustAll
+          val service = AgentHttpService(mockAgent)
+          mockAgent.pathManager.registerPath("metrics", "https://$LOOPBACK_HOST:${target.address.port}/metrics")
+          val results = service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
+          service.close()
+          results.srValidResponse.shouldBeFalse()
+          return results.srFailureReason
+        }
 
-        val results = service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
-
-        results.srValidResponse.shouldBeTrue()
-        results.srContentAsText shouldBe "up 1\n"
-        service.close()
+        failureReason(trustAll = true) shouldContain "No server host"
+        failureReason(trustAll = false) shouldNotContain "No server host"
       } finally {
         target.stop(0)
       }
@@ -2443,80 +2412,11 @@ class AgentHttpServiceTest : StringSpec() {
         results.srValidResponse.shouldBeFalse()
         results.srStatusCode shouldBe HttpStatusCode.ServiceUnavailable.value
         // Refused for the host name, not the chain, which the trust store vouches for.
-        results.srFailureReason shouldContain "subject alternative names"
+        results.srFailureReason shouldContain "No server host"
         service.close()
       } finally {
         target.stop(0)
       }
-    }
-
-    // JDK-8328286 gave the JDK's HTTP client its header limit in October 2024's updates of 17, 21, and 23, and every
-    // release since; 18, 19, 20, and 22 never had it.
-    "hasHeaderLimit should be true from Java 17.0.13, 21.0.5, and 23.0.1, and false before them" {
-      mapOf(
-        "17.0.12" to false,
-        "17.0.13" to true,
-        "17.0.16" to true,
-        "18.0.2" to false,
-        "20.0.2" to false,
-        "21.0.4" to false,
-        "21.0.5" to true,
-        "22.0.2" to false,
-        "23" to false,
-        "23.0.1" to true,
-        "24" to true,
-        "25.0.1" to true,
-      ).forEach { (version, limited) ->
-        withClue(version) { AgentHttpService.hasHeaderLimit(Runtime.Version.parse(version)) shouldBe limited }
-      }
-    }
-
-    "warnOfHeaderLimit should warn on a Java version without the limit, naming it" {
-      val warnings =
-        captureLogs<AgentHttpService> {
-          AgentHttpService.warnOfHeaderLimit(version = Runtime.Version.parse("21.0.4"), maxHeaderSize = null)
-        }.filter { it.level == Level.WARN }
-
-      warnings.map { it.formattedMessage }.single() shouldContain "Java 21.0.4's HTTP client puts no limit"
-    }
-
-    // The JDK reads the property with Integer.decode, and takes a value it can't parse for the default.
-    "warnOfHeaderLimit should warn when jdk.http.maxHeaderSize turns the limit off, and not otherwise" {
-      val current = Runtime.Version.parse("25.0.1")
-
-      fun warningsFor(maxHeaderSize: String?) =
-        captureLogs<AgentHttpService> {
-          AgentHttpService.warnOfHeaderLimit(version = current, maxHeaderSize = maxHeaderSize)
-        }.filter { it.level == Level.WARN }.map { it.formattedMessage }
-
-      warningsFor("0").single() shouldContain "jdk.http.maxHeaderSize is 0"
-      warningsFor("-1").single() shouldContain "jdk.http.maxHeaderSize is -1"
-      listOf(null, "1024", "0x400", "lots").forEach { value -> withClue(value) { warningsFor(value).shouldBeEmpty() } }
-    }
-
-    "AgentHttpService should not warn of the header limit on a JVM that has it" {
-      val warnings =
-        captureLogs<AgentHttpService> { AgentHttpService(createMockAgentWithPaths()).close() }
-          .filter { it.level == Level.WARN && it.formattedMessage.contains("headers") }
-
-      warnings.shouldBeEmpty()
-    }
-
-    "TrustAllX509TrustManager should trust every chain, whichever check the TLS stack calls" {
-      val engine = SSLContext.getDefault().createSSLEngine()
-      shouldNotThrowAny {
-        TrustAllX509TrustManager.run {
-          checkServerTrusted(null, "RSA")
-          checkClientTrusted(null, "RSA")
-          checkServerTrusted(null, "RSA", engine)
-          checkClientTrusted(null, "RSA", engine)
-          Socket().use { socket ->
-            checkServerTrusted(null, "RSA", socket)
-            checkClientTrusted(null, "RSA", socket)
-          }
-        }
-      }
-      TrustAllX509TrustManager.acceptedIssuers.shouldBeEmpty()
     }
 
     "resolveHttpsTrustManager returns TrustAllX509TrustManager when trust-all is enabled" {

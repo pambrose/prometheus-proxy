@@ -1,8 +1,8 @@
 # Prometheus-Proxy Security Audit (OWASP Top 10:2025) — December 4, 2026
 
-**Status:** 44 findings — 43 resolved, 1 won't fix (9 medium, 20 low, 15 info; none high).
+**Status:** 44 findings — 41 resolved, 1 won't fix, 2 open (9 medium, 20 low, 15 info; none high).
 
-**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723; #24 in #724; #25 in GitHub's settings; #30 in #725 and #726; #31 in #725; #36 and #42 in #727; #43 in #728. #39 won't fix.
+**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709 and #710, reopened before 4.10.0 when the agent went back to Ktor CIO; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723; #24 in #724; #25 in GitHub's settings; #30 in #725 and #726; #31 in #725; #36 and #42 in #727; #43 in #728. #39 won't fix. #6 and #40 are open.
 
 **Date:** 2026-12-04
 
@@ -21,7 +21,7 @@
 | 3  | A WebSocket client changing `seq` beats the #40 throttle and gets the full Paths table on every message, on each of its sessions | A06 | Dashboard | medium | ✅ |
 | 4  | The default path limits let one agent connection hold more than the shipped chart's heap | A06 | Proxy | medium | ✅ |
 | 5  | A hostile proxy can split the agent's request to a target with CRLF in the query | A01 | Agent | medium | ✅ |
-| 6  | A hostile target can exhaust the agent's heap with endless response headers | A06 | Agent | medium | ✅ |
+| 6  | A hostile target can exhaust the agent's heap with endless response headers | A06 | Agent | medium | ⬜ |
 | 7  | A hostile proxy can exhaust the agent's heap through unbounded Scrape now replies and result queues | A06 | Agent | medium | ✅ |
 | 8  | Release JARs and images can't be verified, and the release can be overwritten | A08 | Release | medium | ✅ |
 | 9  | No Gradle dependency verification, while the release build holds the signing key | A03 | Build | medium | ✅ |
@@ -55,7 +55,7 @@
 | 37 | Responses advertise `Server: Ktor/3.6.2` | A02 | Proxy, dashboards | info | ✅ |
 | 38 | The HTTP catch-all swallows JVM Errors | A10 | Proxy | info | ✅ |
 | 39 | The scrape port has no client allowlist | A06 | Proxy | info | ➖ |
-| 40 | TLS to targets goes no higher than 1.2 and offers non-forward-secret suites | A04 | Agent | info | ✅ |
+| 40 | TLS to targets goes no higher than 1.2 and offers non-forward-secret suites | A04 | Agent | info | ⬜ |
 | 41 | Actuator's sanitizer misses keys ending in `pem` | A02 | Spring Boot starter | info | ✅ |
 | 42 | kotlinx-html passes `\&` through raw, a latent risk if agent text reaches a URL attribute | A05 | Dashboard | info | ✅ |
 | 43 | Dependency watch list: Jackson 2.23.1, the `ktor-server` umbrella artifact, Mermaid without SRI, CodeQL off | A03 | Build | info | ✅ |
@@ -97,7 +97,7 @@ Eleven steps, each sized for one pull request into `develop`. All nine Mediums l
 |------|----------|-------|---------|------|--------|
 | 1 | #1, #10, #32 (proxy side) | gRPC server limits, relay stream checks, proxy startup warnings | `ProxyGrpcService.kt`, `RelayStreams.kt`, `ProxyOptions.kt`, `config/config.conf`, the configuration pages | A | ✅ #707 |
 | 2 | #3, #20, #21, #34 (login logs), #37 | Dashboard push throttle, login limiter, security headers | `DashboardServer.kt`, `ProxyPageView.kt`, `ProxyDashboardHtml.kt`, `PathTableHtml.kt`, `LoginLimiter.kt`, `ProxyHttpConfig.kt` (`DefaultHeaders`) | A | ✅ #711 |
-| 4 | #5, #6, #7, #17 | The agent against a hostile proxy and target | `Utils.kt`, `AgentHttpService.kt`, `AgentRelay.kt`, `AgentConnectionContext.kt`, `Agent.kt`, `MetricFilter.kt` | A | ✅ #708, #709, #710 |
+| 4 | #5, #6, #7, #17 | The agent against a hostile proxy and target | `Utils.kt`, `AgentHttpService.kt`, `AgentRelay.kt`, `AgentConnectionContext.kt`, `Agent.kt`, `MetricFilter.kt` | A | 🔶 #708; #6 reopened |
 | 5 | #16, #18, #19, #32 (agent side), #33 | Config trust, the system trust store, agent and dashboard startup warnings | `FileDiscoverySource.kt`, `BaseOptions.kt`, `AgentOptions.kt`, `AgentGrpcService.kt` | A | ✅ #720 |
 | 6 | #8, #9, #29 | Release integrity and build verification | `Makefile`, `gradle/verification-metadata.xml`, `gradle-wrapper.properties`, `settings.gradle.kts`, `.github/dependabot.yml`, `docs/RELEASE.md` | A | ✅ #716 |
 | 10 | #24, #25 | CI and repository settings | `.github/workflows/claude.yml`, plus GitHub settings, changed by hand rather than in a PR | A | ✅ settings, #724 |
@@ -105,7 +105,7 @@ Eleven steps, each sized for one pull request into `develop`. All nine Mediums l
 | 7 | #26, #27, #28, #41, #44 | Deployment and docs defaults, the Quick Start's checksum check | `charts/*`, `getting-started.md`, `.gitignore`, `nginx/`, `spring-boot-starter.md` | B, after 6 | ✅ #718 |
 | 8 | #2, #22, #23 (relay), #35 | Relay update throttling, identity on tabs, relay logging | `RelayCopy.kt`, `AgentRelayRegistry.kt`, `RelayStreams.kt`, `RelayPages.kt`, `DashboardServer.kt` (`targetedChanges`), `screens.js`, `ScreensHtml.kt` | B, after 1 and 2 | ✅ #712 |
 | 9 | #12, #13, #14, #15, #23 (TLS), #34 (alerts), #38 | Log hygiene and alerting | `ProxyUtils.kt`, `ProxyServiceImpl.kt`, `ProxyHttpConfig.kt`, `ScrapeResults.kt`, `AgentHttpService.kt`, `AgentGrpcService.kt`, `AgentPathManager.kt`, `logback.xml`, `grafana/alerts.yml`, the security guide | B, after 4 and 5 | ✅ #722, #723 |
-| 11 | #30, #31, #36, #39, #40, #42, #43 | Info-level hardening | `ProxyServiceImpl.kt`, `ProxyPathManager.kt`, `AgentValues.kt`, `ProxyDashboardCss.kt`, `build.gradle.kts` | C, after 8 and 9 | ✅ #30 in #725 and #726; #31 in #725; #36 and #42 in #727; #43 in #728; #40 fixed by #709; #39 won't fix |
+| 11 | #30, #31, #36, #39, #40, #42, #43 | Info-level hardening | `ProxyServiceImpl.kt`, `ProxyPathManager.kt`, `AgentValues.kt`, `ProxyDashboardCss.kt`, `build.gradle.kts` | C, after 8 and 9 | ✅ #30 in #725 and #726; #31 in #725; #36 and #42 in #727; #43 in #728; #40 reopened; #39 won't fix |
 
 Step 1 goes first because it closes the cheapest attack on the proxy, #1, and adds the gRPC limits that later steps assume. Step 6's checksums have to exist before step 7's Quick Start can show the check. Step 10's settings, and turning on immutable releases and a tag ruleset from step 6, are clicks in GitHub, not code.
 
@@ -465,13 +465,13 @@ Every security-relevant library had no known advisory reaching this code as of 2
 
 ---
 
-### 40. ✅ The agent's TLS to targets goes no higher than 1.2 and offers non-forward-secret suites
+### 40. ⬜ The agent's TLS to targets goes no higher than 1.2 and offers non-forward-secret suites
 
 **Severity:** info · **Confidence:** confirmed · **Component:** Agent
 
 Ktor CIO's `ktor-network-tls` 3.6.2 stops at TLS 1.2 and offers static-RSA and CBC-SHA1 suites. Trust and host name checks are present. A JSSE-based engine, which #6 also suggests, would fix this.
 
-**Resolution:** Fixed in #709 (2026-12-05), which moved the agent's scrape client from Ktor CIO to the JDK's HTTP client (Ktor's Java engine). It negotiates TLS 1.3, and the JDK turns off the non-forward-secret `TLS_RSA_*` suites by default from Java 24, the images' 25 among them, and in later updates of 21 and 17 (21.0.11 and Corretto 17.0.21 do; 17.0.16 doesn't). An agent on an older update still offers them, after the forward-secret suites.
+**Resolution:** Reopened on 2026-12-09, with #6. #709 had fixed this by moving the agent's scrape client to the JDK's HTTP client, which negotiates TLS 1.3, but the agent went back to Ktor CIO before 4.10.0 (see #6). Apache 5 (Ktor's `apache5` engine), which #6 would move to, uses the JDK's TLS and would fix this too.
 
 ---
 
@@ -631,7 +631,7 @@ Its `escapeAppend` lets a relayed string carry character references. No current 
 
 ---
 
-### 6. ✅ A hostile target can exhaust the agent's heap with endless response headers
+### 6. ⬜ A hostile target can exhaust the agent's heap with endless response headers
 
 **Severity:** medium · **Confidence:** confirmed (reproduced) · **Component:** Agent
 
@@ -642,7 +642,7 @@ Its `escapeAppend` lets a relayed string carry character references. No current 
   - Use an engine with header limits (Java HttpClient, Apache 5, or OkHttp), or a socket wrapper that caps the bytes read before the body.
   - Report the missing limit to Ktor.
 
-**Resolution:** Fixed in #709 (2026-12-05). The agent's scrape client moved from Ktor's CIO engine to its Java engine, the JDK's HTTP client, which fails a response whose headers pass `jdk.http.maxHeaderSize` (384 KiB by default). The JDK has that limit from Java 17.0.13, 21.0.5, and 23.0.1, and since #710 an agent warns at startup on a Java version without it, or with the limit turned off. Not done: the report to Ktor.
+**Resolution:** Reopened on 2026-12-09. #709 moved the agent's scrape client to the JDK's HTTP client (Ktor's Java engine), which fails a response whose headers pass `jdk.http.maxHeaderSize`, and #710 warned at startup on a Java version without that limit. The agent went back to Ktor CIO before 4.10.0, undoing both, since the JDK's client refuses a target whose host name has an underscore, such as a Compose service's `node_exporter`: `java.net.URI` parses no host from it, and every scrape failed with "unsupported URI", where 4.9.0's CIO client scraped it. Apache 5 (Ktor's `apache5` engine) scrapes such a host and fails a response past its header limits, but only when the agent sets `Http1Config`'s `maxHeaderCount` and `maxLineLength` itself: httpcore5 5.4 limits them to 100 lines of 8 KiB by default, while 5.3, which Spring Boot 4.0 gives an app, has no limit. Nothing in CIO can add the limit: every response hook Ktor offers, a plugin's `onResponse`, `HttpSend` after `execute`, and the receive pipeline, runs only once CIO has parsed every header (a response with 32 MiB of them held about 220 MiB of heap by then, and endless headers exhaust the heap first), and the one hook at the socket, the connect function of CIO's `ConnectionFactory`, is internal to Ktor, set only by `CIOEngine` itself, and sits below TLS, so for an HTTPS target it would see only ciphertext. Next: move to Apache 5 with both set, after 4.10.0, and report the missing limit to Ktor. `ContainersSmokeTest` scrapes a host with an underscore, so an engine that refuses one fails the build.
 
 ---
 
