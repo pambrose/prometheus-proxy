@@ -25,6 +25,8 @@ opened to reach the agents' networks. From there:
   shows every thread's stack. They listen on every interface unless `admin.host` and `metrics.host` name another
   address, such as `127.0.0.1` where only the host's own health checks and scrapes read them; each logs a WARN at
   startup while it listens on every interface.
+- The agent limits each header line of a target's response to 8 KiB, but not how many lines there are, so a target
+  that sends headers without end can exhaust the agent's memory. Scrape only targets you trust.
 
 !!! warning "The agent gRPC port is unauthenticated by default"
 
@@ -385,7 +387,8 @@ point the agent at a trust store containing that CA so certificates are **still 
 An empty path uses the JDK default trust store. The trust store is process-wide: it applies
 to every HTTPS target the agent scrapes, and it is ignored when `trust_all_x509` is enabled.
 
-As a last resort, you can disable SSL verification entirely:
+As a last resort, you can trust any certificate chain. The agent still checks that a target's certificate names its
+host, so give a self-signed certificate the name the target's URL uses:
 
 ```text
 --8<-- "TlsExamples.txt:trust-all-x509"
@@ -393,8 +396,8 @@ As a last resort, you can disable SSL verification entirely:
 
 !!! warning "Development only"
 
-    Only use `trust_all_x509` in development or testing environments: it disables certificate
-    validation for **every** HTTPS target and takes precedence over the trust store. In
+    Only use `trust_all_x509` in development or testing environments: it turns off certificate
+    chain validation for **every** HTTPS target and takes precedence over the trust store. In
     production, configure a trust store, or give your metrics endpoints certificates the JDK
     already trusts, instead.
 

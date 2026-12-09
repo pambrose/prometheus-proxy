@@ -177,7 +177,7 @@ process reads them for its dashboard, as with `ADMIN_*` and `METRICS_*`.
 
 | CLI Option / Env Var                                                                                            | Setting                                     | Default | Description                   |
 |:----------------------------------------------------------------------------------------------------------------|:--------------------------------------------|:--------|:------------------------------|
-| <span id="agent.http.enableTrustAllX509Certificates"></span>`--trust_all_x509`<br>`TRUST_ALL_X509_CERTIFICATES` | `agent.http.enableTrustAllX509Certificates` | false   | Disable SSL verification      |
+| <span id="agent.http.enableTrustAllX509Certificates"></span>`--trust_all_x509`<br>`TRUST_ALL_X509_CERTIFICATES` | `agent.http.enableTrustAllX509Certificates` | false   | Trust any certificate chain   |
 | <span id="agent.http.trustStorePath"></span>`--https_truststore`<br>`HTTPS_TRUST_STORE_PATH`                    | `agent.http.trustStorePath`                 | ""      | Trust store for HTTPS targets |
 | <span id="agent.http.trustStorePassword"></span>`--https_truststore_password`<br>`HTTPS_TRUST_STORE_PASSWORD`   | `agent.http.trustStorePassword`             | ""      | Password for the trust store  |
 | <span id="agent.http.maxConcurrentClients"></span>`--max_concurrent_clients`<br>`MAX_CONCURRENT_CLIENTS`        | `agent.http.maxConcurrentClients`           | 1       | Max parallel scrapes          |
