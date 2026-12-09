@@ -1,8 +1,8 @@
 # Prometheus-Proxy Security Audit (OWASP Top 10:2025) — December 4, 2026
 
-**Status:** 44 findings — 40 resolved, 4 open (9 medium, 20 low, 15 info; none high).
+**Status:** 44 findings — 43 resolved, 1 won't fix (9 medium, 20 low, 15 info; none high).
 
-**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723; #24 in #724; #25 in GitHub's settings; #30 in #725 and #726; #31 in #725; #36 and #42 in #727; #43 in #728.
+**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709, with #710's startup warning for #6; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723; #24 in #724; #25 in GitHub's settings; #30 in #725 and #726; #31 in #725; #36 and #42 in #727; #43 in #728. #39 won't fix.
 
 **Date:** 2026-12-04
 
@@ -12,7 +12,7 @@
 
 ## 📋 Summary
 
-✅ = fixed · 🔶 = partly fixed · ⬜ = open
+✅ = fixed · 🔶 = partly fixed · ➖ = won't fix · ⬜ = open
 
 | #  | Finding | OWASP | Component | Severity | Status |
 |----|---------|-------|-----------|----------|--------|
@@ -54,7 +54,7 @@
 | 36 | The configured base path is written raw into a style block | A05 | Dashboard | info | ✅ |
 | 37 | Responses advertise `Server: Ktor/3.6.2` | A02 | Proxy, dashboards | info | ✅ |
 | 38 | The HTTP catch-all swallows JVM Errors | A10 | Proxy | info | ✅ |
-| 39 | The scrape port has no client allowlist | A06 | Proxy | info | ⬜ |
+| 39 | The scrape port has no client allowlist | A06 | Proxy | info | ➖ |
 | 40 | TLS to targets goes no higher than 1.2 and offers non-forward-secret suites | A04 | Agent | info | ✅ |
 | 41 | Actuator's sanitizer misses keys ending in `pem` | A02 | Spring Boot starter | info | ✅ |
 | 42 | kotlinx-html passes `\&` through raw, a latent risk if agent text reaches a URL attribute | A05 | Dashboard | info | ✅ |
@@ -105,7 +105,7 @@ Eleven steps, each sized for one pull request into `develop`. All nine Mediums l
 | 7 | #26, #27, #28, #41, #44 | Deployment and docs defaults, the Quick Start's checksum check | `charts/*`, `getting-started.md`, `.gitignore`, `nginx/`, `spring-boot-starter.md` | B, after 6 | ✅ #718 |
 | 8 | #2, #22, #23 (relay), #35 | Relay update throttling, identity on tabs, relay logging | `RelayCopy.kt`, `AgentRelayRegistry.kt`, `RelayStreams.kt`, `RelayPages.kt`, `DashboardServer.kt` (`targetedChanges`), `screens.js`, `ScreensHtml.kt` | B, after 1 and 2 | ✅ #712 |
 | 9 | #12, #13, #14, #15, #23 (TLS), #34 (alerts), #38 | Log hygiene and alerting | `ProxyUtils.kt`, `ProxyServiceImpl.kt`, `ProxyHttpConfig.kt`, `ScrapeResults.kt`, `AgentHttpService.kt`, `AgentGrpcService.kt`, `AgentPathManager.kt`, `logback.xml`, `grafana/alerts.yml`, the security guide | B, after 4 and 5 | ✅ #722, #723 |
-| 11 | #30, #31, #36, #39, #40, #42, #43 | Info-level hardening | `ProxyServiceImpl.kt`, `ProxyPathManager.kt`, `AgentValues.kt`, `ProxyDashboardCss.kt`, `build.gradle.kts` | C, after 8 and 9 | 🔶 #30 in #725 and #726; #31 in #725; #36 and #42 in #727; #43 in #728; #40 fixed by #709 |
+| 11 | #30, #31, #36, #39, #40, #42, #43 | Info-level hardening | `ProxyServiceImpl.kt`, `ProxyPathManager.kt`, `AgentValues.kt`, `ProxyDashboardCss.kt`, `build.gradle.kts` | C, after 8 and 9 | ✅ #30 in #725 and #726; #31 in #725; #36 and #42 in #727; #43 in #728; #40 fixed by #709; #39 won't fix |
 
 Step 1 goes first because it closes the cheapest attack on the proxy, #1, and adds the gRPC limits that later steps assume. Step 6's checksums have to exist before step 7's Quick Start can show the check. Step 10's settings, and turning on immutable releases and a tag ruleset from step 6, are clicks in GitHub, not code.
 
@@ -436,7 +436,7 @@ Every security-relevant library had no known advisory reaching this code as of 2
 
 **Resolution:** Fixed in #728 (2026-12-08), as far as each item allows:
 
-- **`io.ktor:ktor-server`:** replaced by the eight server modules the code uses, `ktor-server-core`, `-cio`, `-caching-headers`, `-call-logging`, `-compression`, `-html-builder`, `-status-pages`, and `-websockets`, of the 27 the umbrella brought. The 19 others leave the runtime classpath, the fat JARs, and the published POM, among them the forwarded-header plugin AGENTS.md says never to install, sessions, CORS, CSRF, and OpenAPI, and with them two YAML parsers (kaml and snakeyaml-engine-kmp). okio, which snakeyaml-engine-kmp raised to 3.12.0, is now the 3.6.0 okhttp 4.12.0 asks for, which no advisory touches. The build fails if the umbrella comes back onto the runtime classpath, as it does for an unpinned Jackson or Netty module.
+- **`io.ktor:ktor-server`:** replaced by the eight server modules the code uses, `ktor-server-core`, `-cio`, `-caching-headers`, `-call-logging`, `-compression`, `-html-builder`, `-status-pages`, and `-websockets`, of the 27 the umbrella brought. The 19 others leave the runtime classpath, the fat JARs, and the published POM, among them the forwarded-header plugin AGENTS.md says never to install, sessions, CORS, CSRF, and OpenAPI, and with them two YAML parsers (kaml and snakeyaml-engine-kmp). okio, which snakeyaml-engine-kmp raised to 3.12.0, is now the 3.6.0 okhttp 4.12.0 asks for, which no advisory touches. The build fails if a server module the `ktor` bundle doesn't name, the umbrella included, comes onto the runtime classpath, as it does for an unpinned Jackson or Netty module.
 - **Jackson:** the build has 2.23.0, the latest release on Maven Central, and GitHub's advisory database lists nothing for its core, databind, or annotations; 2.23.1 isn't published, so its notes' advisories wait for it, and Dependabot raises Jackson when it is.
 - **The Jackson comment** (in `libs.versions.toml`, which the build script points to) now names each CVE's module and fixed version, from GitHub's advisories: CVE-2025-52999 is jackson-core's, fixed in 2.15.0, and CVE-2026-54512/54513 jackson-databind's, fixed in 2.18.8 and 2.21.4.
 - **Mermaid@12** stays as chosen, and **CodeQL** stays off until it reads Kotlin 2.5, as documented.
@@ -695,11 +695,13 @@ Its `escapeAppend` lets a relayed string carry character references. No current 
 
 ---
 
-### 39. ⬜ The scrape port has no client allowlist
+### 39. ➖ The scrape port has no client allowlist
 
 **Severity:** info · **Confidence:** confirmed · **Component:** Proxy
 
 The open scrape port is by design and documented. An optional CIDR allowlist (`proxy.http.allowedClients`) would add the defense in depth an ASVS Level 2 reviewer expects.
+
+**Resolution:** Won't fix (2026-12-08). Who reaches the scrape port is the network's to decide, as for any Prometheus target. `SECURITY.md` and the security guide's Scrape Port Access say to bind `proxy.http.host` to a private address and firewall the port, and the proxy's Helm chart keeps it on a `ClusterIP` Service, with a `networkPolicy` value that admits only Prometheus. An allowlist in the proxy would repeat that, and behind a reverse proxy it would see only the reverse proxy's address.
 
 ---
 
