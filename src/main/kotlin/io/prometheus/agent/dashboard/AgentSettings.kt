@@ -1,7 +1,6 @@
 package io.prometheus.agent.dashboard
 
 import io.prometheus.Agent
-import io.prometheus.agent.AgentHttpService
 import io.prometheus.agent.AgentOptions
 import io.prometheus.common.ConfigVals
 import io.prometheus.common.ConfigWrappers.newZipkinConfig
@@ -86,9 +85,6 @@ internal object AgentSettings {
   // How the agent fetches its targets: its limits, its HTTP clients, and whether it verifies a target's certificate.
   private fun scraping(agent: Agent): SettingsGroup =
     with(agent.options) {
-      // The timeout the clients use, which the deprecated agent.internal.cioTimeoutSecs can still set.
-      val clientTimeout =
-        AgentHttpService.resolveTimeoutSecs(agent.agentConfigVals.internal.cioTimeoutSecs, httpClientTimeoutSecs)
       SettingsGroup(
         "Scraping",
         [
@@ -97,7 +93,7 @@ internal object AgentSettings {
           Setting("Chunked above", "$chunkContentSizeKbs KB"),
           Setting("Gzipped above", "$minGzipSizeBytes bytes"),
           Setting("Largest scrape", "$maxContentLengthMBytes MB"),
-          Setting("HTTP clients", "$maxConcurrentHttpClients at once, ${secs(clientTimeout)} timeout"),
+          Setting("HTTP clients", "$maxConcurrentHttpClients at once"),
           Setting(
             "HTTP client cache",
             "$maxCacheSize clients, $maxCacheAgeMins min old, $maxCacheIdleMins min idle, " +

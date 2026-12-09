@@ -445,7 +445,6 @@ A config file or a `Config` takes the place of the second and third: its keys, t
 | `agent.scrapeTimeoutSecs`              | 15      | How long the agent waits for a target's answer, in seconds                                                             |
 | `agent.scrapeMaxRetries`               | 0       | How many times it retries a failed scrape                                                                              |
 | `agent.http.maxConcurrentClients`      | 1       | How many scrapes it runs at once; raise it when it scrapes several slow targets                                        |
-| `agent.http.clientTimeoutSecs`         | 90      | Its HTTP client's timeout, in seconds                                                                                  |
 | `agent.http.maxContentLengthMBytes`    | 10      | The largest scrape it takes, in megabytes                                                                              |
 | `agent.http.trustStorePath`            | ""      | A trust store for HTTPS targets signed by a private CA, with `agent.http.trustStorePassword`                           |
 | `agent.transportFilterDisabled`        | false   | Set it, as on the proxy, when [nginx fronts the proxy](advanced.md#nginx-reverse-proxy)                                |

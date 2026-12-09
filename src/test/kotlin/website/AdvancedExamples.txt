@@ -48,7 +48,6 @@ grpcurl -plaintext -H 'agent-token: <token>' localhost:50051 list
 # Increase concurrent scraping capacity:
 java -jar prometheus-agent.jar \
   --max_concurrent_clients 10 \
-  --client_timeout_secs 30 \
   --chunk 64 \
   --config myconfig.conf
 
@@ -64,7 +63,6 @@ java -jar prometheus-agent.jar \
 agent {
   http {
     maxConcurrentClients = 10         // Parallel scrape limit
-    clientTimeoutSecs = 30            // HTTP client timeout
 
     clientCache {
       maxSize = 200                   // More cached clients

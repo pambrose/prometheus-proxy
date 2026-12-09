@@ -376,12 +376,12 @@ class EmbeddedAgentConfigTest : StringSpec() {
           name("from-the-builder")
           setting("name", "from-a-setting")
           setting("scrapeTimeoutSecs", 7)
-          setting("http.clientTimeoutSecs", 33)
+          setting("http.maxContentLengthMBytes", 33)
         }.options()
 
       options.agentName shouldBe "from-a-setting"
       options.scrapeTimeoutSecs shouldBe 7
-      options.httpClientTimeoutSecs shouldBe 33
+      options.maxContentLengthMBytes shouldBe 33
     }
 
     // An app may log its settings; the token, the private key, and a path's credentials stay out.

@@ -435,6 +435,7 @@ class EnvVarsTest : StringSpec() {
     // ==================== Agent Variables ====================
 
     "EnvVars enum should contain all expected agent variables" {
+      @Suppress("DEPRECATION") // CLIENT_TIMEOUT_SECS, deprecated but still read
       val agentVars = [
         EnvVars.AGENT_CONFIG,
         EnvVars.PROXY_HOSTNAME,

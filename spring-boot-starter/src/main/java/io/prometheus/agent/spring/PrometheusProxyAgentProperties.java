@@ -109,8 +109,8 @@ public class PrometheusProxyAgentProperties {
   private Duration stopTimeout = Duration.ofSeconds(30);
 
   /**
-   * Any other agent setting, keyed by its path under agent, such as scrapeTimeoutSecs or http.clientTimeoutSecs. It
-   * takes precedence over the properties above.
+   * Any other agent setting, keyed by its path under agent, such as scrapeTimeoutSecs or http.maxContentLengthMBytes.
+   * It takes precedence over the properties above.
    */
   private Map<String, String> settings = new LinkedHashMap<>();
 

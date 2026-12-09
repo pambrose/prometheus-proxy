@@ -51,7 +51,6 @@ class AgentSettingsTest : StringSpec() {
         trustStorePassword = "${trustStore.second}"
         clientCache.cleanupIntervalMins = 7
       }
-      internal.cioTimeoutSecs = 45
       tls {
         certChainFilePath = "${TestCerts.CLIENT_CERT}"
         privateKeyPem = "$keyBase64"
@@ -90,8 +89,8 @@ class AgentSettingsTest : StringSpec() {
       settings.value("Proxy connection", "Proxy endpoints") shouldBe "proxy-a:50051, proxy-b:50052"
       settings.value("Proxy connection", "Token") shouldBe "set"
       settings.value("Scraping", "Scrape timeout") shouldBe "7s"
-      // The deprecated cioTimeoutSecs, overridden while clientTimeoutSecs keeps its default, is the timeout in use.
-      settings.value("Scraping", "HTTP clients") shouldBe "1 at once, 45s timeout"
+      // No client timeout: each scrape sets its own, the scrape timeout above.
+      settings.value("Scraping", "HTTP clients") shouldBe "1 at once"
       settings.value("Scraping", "HTTP client cache") shouldContain "cleaned every 7 min"
       settings.value("Scraping", "Trust store") shouldBe trustStore.first
       settings.value("Scraping", "Trust store password") shouldBe "set"
@@ -112,7 +111,7 @@ class AgentSettingsTest : StringSpec() {
       settings.value("Proxy connection", "Token") shouldBe "not set"
       settings.value("Proxy connection", "Keepalive time") shouldBe "gRPC default"
       settings.value("Proxy connection", "Heartbeat") shouldBe "on, after 5s idle, checked every 500 ms"
-      settings.value("Scraping", "HTTP clients") shouldBe "1 at once, 90s timeout"
+      settings.value("Scraping", "HTTP clients") shouldBe "1 at once"
       settings.value("Scraping", "Target certificates") shouldBe "verified"
       settings.value("Scraping", "Trust store") shouldBe "JDK default"
       settings.value("Paths", "Refused path retry") shouldBe "after 10s, doubling up to 300s"

@@ -82,7 +82,6 @@ proxy {
 agent {
   http {
     maxConcurrentClients = 5
-    clientTimeoutSecs = 30
     maxContentLengthMBytes = 10
     enableTrustAllX509Certificates = false
     trustStorePath = ""
