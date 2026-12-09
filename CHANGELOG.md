@@ -186,6 +186,9 @@ All notable changes to this project are documented in this file.
 ### Dependencies
 
 - Update common-utils 5.5.0 → 6.0.0
+- Update Dokka 2.3.0 → 2.3.1
+- Depend on the Ktor server modules the proxy and agent use, not the `io.ktor:ktor-server` umbrella, which brought every
+  Ktor server plugin onto the fat JARs' and embedders' classpaths
 
 ## [4.9.0] - 2026-12-03
 
