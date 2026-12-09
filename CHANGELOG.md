@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 ---
 
-## [Unreleased]
+## [4.10.0] - 2026-12-09
 
 ### New Features
 
@@ -147,10 +147,6 @@ All notable changes to this project are documented in this file.
 - The docs no longer say `agent.http.enableTrustAllX509Certificates` turns off all HTTPS verification: it trusts any
   certificate chain, but the agent still checks that the certificate names the target's host. The Security page says
   the agent limits each header line of a target's response but not how many there are
-- The docs site's sidebar has Demos second, after Get Started, which now ends with Using a Coding Agent, and its Embed
-  section is named JVM Embed
-- The Basics Demo page has its Mermaid diagram back, the Quick Start's Next Steps begin with the demos, and Using a
-  Coding Agent no longer says Claude Code needs a `CLAUDE.md`
 - The Spring Boot Starter page shows a `SanitizingFunction` that masks the agent's secrets in Actuator's `env` and
   `configprops` endpoints, keys ending in `pem` among them, which Spring Boot's likely-sensitive keys miss
 - Add the December 4, 2026 security audit against the OWASP Top 10:2025 (`docs/CODE_REVIEW_DECEMBER_4_2026.md`): 44

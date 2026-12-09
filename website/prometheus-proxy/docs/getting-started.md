@@ -47,10 +47,10 @@ Choose how to run the proxy and the agent. Each step has a tab for each way, and
 === "JAR"
 
     Needs Java 17 or newer. Download the proxy's and the agent's JARs from the
-    [4.9.0 release](https://github.com/pambrose/prometheus-proxy/releases/tag/4.9.0):
+    [4.10.0 release](https://github.com/pambrose/prometheus-proxy/releases/tag/4.10.0):
 
     ```bash
-    BASE=https://github.com/pambrose/prometheus-proxy/releases/download/4.9.0
+    BASE=https://github.com/pambrose/prometheus-proxy/releases/download/4.10.0
     curl -fLO "$BASE/prometheus-proxy.jar"
     curl -fLO "$BASE/prometheus-agent.jar"
     ```
@@ -95,8 +95,8 @@ Choose how to run the proxy and the agent. Each step has a tab for each way, and
     Multi-platform images (amd64, arm64, s390x, ppc64le) are on Docker Hub:
 
     ```bash
-    docker pull pambrose/prometheus-proxy:4.9.0
-    docker pull pambrose/prometheus-agent:4.9.0
+    docker pull pambrose/prometheus-proxy:4.10.0
+    docker pull pambrose/prometheus-agent:4.10.0
     ```
 
 === "Helm"
@@ -106,7 +106,7 @@ Choose how to run the proxy and the agent. Each step has a tab for each way, and
     Docker Hub images; clone the repository at the release whose images they run to use them:
 
     ```bash
-    git clone -c advice.detachedHead=false --depth 1 --branch 4.9.0 \
+    git clone -c advice.detachedHead=false --depth 1 --branch 4.10.0 \
       https://github.com/pambrose/prometheus-proxy.git
     cd prometheus-proxy
     ```
@@ -179,7 +179,7 @@ TLS and a token, as in [Security](security/index.md).
 
     ```bash
     docker run --rm -p 127.0.0.1:8080:8080 -p 50051:50051 \
-      pambrose/prometheus-proxy:4.9.0
+      pambrose/prometheus-proxy:4.10.0
     ```
 
     For a Prometheus on another host, publish the scrape port on a private address it can reach instead
@@ -194,7 +194,7 @@ TLS and a token, as in [Security](security/index.md).
         ```bash
         docker run --detach --name prometheus-proxy --restart unless-stopped \
           -p 127.0.0.1:8080:8080 -p 50051:50051 \
-          pambrose/prometheus-proxy:4.9.0
+          pambrose/prometheus-proxy:4.10.0
         # Check that it started:
         docker logs prometheus-proxy
         ```
@@ -261,7 +261,7 @@ Create a file called `./agent.conf`. Each entry in its `pathConfigs` serves one 
     endpoint, with the agent's production settings ready to turn on:
 
     ```bash
-    curl -fL -o agent.conf https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.9.0/examples/agent.conf
+    curl -fL -o agent.conf https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.10.0/examples/agent.conf
     ```
 
 === "Homebrew"
@@ -274,7 +274,7 @@ Create a file called `./agent.conf`. Each entry in its `pathConfigs` serves one 
     endpoint, with the agent's production settings ready to turn on:
 
     ```bash
-    curl -fL -o agent.conf https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.9.0/examples/agent.conf
+    curl -fL -o agent.conf https://raw.githubusercontent.com/pambrose/prometheus-proxy/4.10.0/examples/agent.conf
     ```
 
 === "Docker"
@@ -387,7 +387,7 @@ Create a file called `./agent.conf`. Each entry in its `pathConfigs` serves one 
       --add-host=host.docker.internal:host-gateway \
       --mount type=bind,source="$(pwd)"/agent.conf,target=/app/agent.conf \
       --env AGENT_CONFIG=agent.conf \
-      pambrose/prometheus-agent:4.9.0
+      pambrose/prometheus-agent:4.10.0
     ```
 
     ??? info "Keep it running"
@@ -401,7 +401,7 @@ Create a file called `./agent.conf`. Each entry in its `pathConfigs` serves one 
           --add-host=host.docker.internal:host-gateway \
           --mount type=bind,source="$(pwd)"/agent.conf,target=/app/agent.conf \
           --env AGENT_CONFIG=agent.conf \
-          pambrose/prometheus-agent:4.9.0
+          pambrose/prometheus-agent:4.10.0
         # Check that it connected:
         docker logs prometheus-agent
         ```
@@ -581,7 +581,7 @@ it local: on the proxy's host, or, with Helm, behind a port-forward.
     ```bash
     docker run --rm -p 127.0.0.1:8080:8080 -p 50051:50051 \
       -p 127.0.0.1:8094:8094 --env DASHBOARD_ENABLED=true \
-      pambrose/prometheus-proxy:4.9.0
+      pambrose/prometheus-proxy:4.10.0
     ```
 
     The proxy warns that the dashboard has no login and listens on all interfaces. Inside the container it has to, for
