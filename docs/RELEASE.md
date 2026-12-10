@@ -31,11 +31,12 @@ Steps 1-3 are edits to merge to `develop`. After that, `make release` runs steps
   running.
 
 It then runs `make all-tests` (every test, Lincheck, the container suite, and `make tla-checks-full`, the full TLA+
-checks, whose slower reconnect config CI runs only when `specs/tla/` changes) and `make distro`, asks once, publishes to
-Maven Central and Docker Hub, checks the published images with `make docker-verify`, tags the commit as the version and
-pushes the tag with `make release-tag`, creates the GitHub release on the tag with the JARs and their signed checksums
-(`make github-release`, step 7), fast-forwards `master` to the release with `make release-promote`, and deploys the docs site from it with
-`make gh-docs`. The tag and the GitHub release come first because the site's
+checks, whose slower reconnect config CI runs only when `specs/tla/` changes) and `make distro`, asks whether to go
+on, asks for the release key's passphrase (step 6), publishes to Maven Central and Docker Hub, checks the published
+images with `make docker-verify`, tags the commit as the version and pushes the tag with `make release-tag`, creates
+the GitHub release on the tag with the JARs and their signed checksums (`make github-release`, step 7), fast-forwards
+`master` to the release with `make release-promote`, and deploys the docs site from it with `make gh-docs`. The tag and
+the GitHub release come first because the site's
 `git clone --branch` commands check out the tag, and its Quick Start downloads the release's JARs. It ends by printing
 the Homebrew step (step 9) and the evals (step 10), which stay manual. Run `make release-check` on its own to see what's
 still missing. If a release stops after publishing somewhere, finish it with the remaining targets, since
@@ -128,15 +129,9 @@ merged to `master`, `make gh-docs` deploys it.
    snapshot instead, use
    `make publish-snapshot`, which needs the same setup. Each target's prerequisites, which `make release-check`
    runs too, check that setup first and name what's missing:
-   - `_check-gpg-env`, the signing key: GPG holds the secret key of the release key, the one whose fingerprint the
-     security guide's Verifying a Release section gives (`RELEASE_KEY_FINGERPRINT`), and the keychain entry
-     `gradle-signing-password` (account `gpg-signing`) holds its passphrase, which it checks by signing with
-     `bin/release-gpg.sh`.
-
-   Gradle signs with gpg itself, through `bin/release-gpg.sh`, which hands gpg the passphrase from that keychain
-   entry. The build, and the third-party plugins that run in it, are given only the key's fingerprint, never the key
-   or its passphrase, and the publishing targets run it without a daemon, so the Maven Central credentials, which it is
-   given, leave with it.
+   - `_check-gpg-env`, the signing key: `GPG_SIGNING_KEY_ID` is set, to the release key, the one whose fingerprint the
+     security guide's Verifying a Release section gives (`RELEASE_KEY_FINGERPRINT`); GPG holds its secret key; and the
+     keychain entry `gradle-signing-password` (account `gpg-signing`) holds its passphrase.
    - `_check-maven-central-env`, the Maven Central credentials: the keychain entries `maven-central-username` and
      `maven-central-password` (account `maven-central`) hold a user token's name and password from
      central.sonatype.com. The targets pass them to Gradle in the publishing command's environment only, so keep
@@ -147,6 +142,12 @@ merged to `master`, `make gh-docs` deploys it.
      security add-generic-password -a maven-central -s maven-central-username -U -w
      security add-generic-password -a maven-central -s maven-central-password -U -w
      ```
+
+   The release signs as the maintainer's other projects do. The target exports the key from GPG, which asks for its
+   passphrase in the terminal, and gives it to Gradle in memory, with its passphrase from the keychain entry, so run
+   `make release` from a terminal. Gradle runs without a daemon, so the key and the Maven Central credentials leave
+   with the build. `make release` asks for the passphrase after you've said to go on, before it publishes to Maven
+   Central, and it signs `SHA256SUMS` with GPG, which asks again only if gpg-agent no longer holds it.
 
 7) The release on GitHub (https://github.com/pambrose/prometheus-proxy/releases), which `make release` creates with
    `make github-release` once it has pushed the tag, before it deploys the docs site, so the Quick Start's JAR
@@ -165,10 +166,14 @@ merged to `master`, `make gh-docs` deploys it.
      gives the SHA-256 of the JARs and `IMAGE_DIGESTS`; the security guide's Verifying a Release section shows how to
      check them.
 
-   The repository's releases are immutable: once published, a release's files can't change. `gh release create`
-   uploads them to a draft and publishes it once they're all there, so a run that stopped partway leaves a draft, which
-   `make github-release` finishes. A release it finds published is checked instead, and the target fails if one of
-   its files is missing or isn't this build's, or its `SHA256SUMS.asc` isn't the release key's signature.
+   The repository's releases are immutable: once published, a release's files can't change. So `make github-release`
+   creates the release as a draft, uploads the files to it one at a time, and publishes it only once the draft has every
+   one, the same as this build's. A run that a dropped connection stops leaves the draft, and running
+   `make github-release` again finishes it, uploading only the files it lacks. Each file gets three tries a run, and
+   counts once the draft has it, even when the upload reported a failure, as `gh` does when its retry of an upload whose
+   reply was lost finds the file there. A release it finds published is checked, as is one it just published: the
+   target fails if one of its files is missing or isn't this build's, or its `SHA256SUMS.asc` isn't the release key's
+   signature.
 
 8) Build and push the multi-arch Docker images: `make docker-push`. This tags both `:latest` and
    `:<version>`, and gives each platform an SBOM and the full provenance of its build; it refuses to push pre-release

@@ -133,22 +133,23 @@ class ReleaseCheckTest : StringSpec() {
       quickStart.windowed(check.size).any { it == check }.shouldBeTrue()
     }
 
-    // gpg signs, through bin/release-gpg.sh, which reads the key's passphrase from the keychain, so the Gradle build
-    // that publishes, and the third-party plugins in it, are given only the key's fingerprint. The build runs without a
-    // daemon, so the Maven Central credentials it's given leave with it.
-    "a release should be signed by gpg, never giving the build the key or its passphrase" {
+    // A release signs as the maintainer's other projects do: make exports the key, which has gpg ask for its
+    // passphrase in the terminal, and gives it to Gradle in memory with its passphrase from the keychain. Every
+    // published project signs only when given the key, so a local publish is unsigned. The build runs without a
+    // daemon, so the key and the Maven Central credentials it's given leave with it.
+    "a release should sign with the key make exports, as the maintainer's other projects do" {
       val makefile = File(MAKEFILE).readText()
-      makefile shouldNotContain "export-secret-keys"
-      makefile shouldNotContain IN_MEMORY_KEY
-      val signing = makeVariable("GPG_SIGNING")
-      signing shouldContain "-PsignAllPublications=true"
-      signing shouldContain "-Psigning.gnupg.keyName=${makeVariable("RELEASE_KEY_FINGERPRINT")}"
-      signing shouldContain Regex("""-Psigning\.gnupg\.executable="[^"]*/bin/release-gpg\.sh"""")
+      makefile shouldContain IN_MEMORY_EXPORT
+      makefile shouldContain KEYCHAIN_PASSPHRASE
       ["publish-maven-central", "publish-snapshot"].forEach { target ->
-        withClue(target) { recipe(makefile, target) shouldContain "--no-daemon $(GPG_SIGNING)" }
+        withClue(target) {
+          makefile shouldContain Regex("""(?m)^$target: [^#\n]*\b_check-gpg-env\b""")
+          recipe(makefile, target) shouldContain "\t$(GPG_ENV) $(MAVEN_CENTRAL_ENV) $(GRADLE) --no-daemon "
+        }
       }
-      File(BUILD_SCRIPT).readText() shouldContain GPG_EVERYWHERE
-      PUBLISHING_SCRIPTS.forEach { path -> withClue(path) { File(path).readText() shouldNotContain IN_MEMORY_KEY } }
+      PUBLISHING_SCRIPTS.forEach { path ->
+        withClue(path) { File(path).readText() shouldContain SIGNED_WITH_KEY }
+      }
     }
 
     // What the security guide's Verifying a Release section checks: each image's SBOM and provenance, which its digest
@@ -164,11 +165,11 @@ class ReleaseCheckTest : StringSpec() {
       makefile shouldContain Regex("""(?m)^github-release: [^#\n]*\brelease-sums\b""")
       val release = recipe(makefile, "github-release")
       release shouldContain RELEASE_FILES
-      Regex.fromLiteral(SIGNED_UPLOAD).findAll(release).count() shouldBe 2
+      release shouldContain SIGNED_UPLOAD
       release shouldContain "$(call release_signature_ok,"
       val sums = recipe(makefile, "release-sums")
       sums shouldContain "> $(RELEASE_IMAGES).tmp"
-      sums shouldContain "bin/release-gpg.sh --local-user $(RELEASE_KEY_FINGERPRINT)"
+      sums shouldContain "gpg --local-user $(RELEASE_KEY_FINGERPRINT)"
     }
 
     "the stale-version check should pass a tree bumped to the version" {
@@ -397,13 +398,19 @@ class ReleaseCheckTest : StringSpec() {
     private const val GRADLE_PROPERTIES = "gradle.properties"
     private const val GETTING_STARTED = "website/prometheus-proxy/docs/getting-started.md"
     private const val SECURITY_GUIDE = "website/prometheus-proxy/docs/security/index.md"
-    private const val IN_MEMORY_KEY = "signingInMemoryKey"
     private val PUBLISHING_SCRIPTS =
       ["build.gradle.kts", "spring-boot-starter/build.gradle.kts", "ktor-plugin/build.gradle.kts"]
 
-    // The root build script's signing of every project with gpg, and the files github-release gives the GitHub
-    // release, at its create and at a draft's upload.
-    private val GPG_EVERYWHERE = Regex("""allprojects \{[^\n]*\buseGpgCmd\(\)""")
+    // The key GPG_ENV exports, and its passphrase, the keychain's; each published project's signing, given that key;
+    // and the files github-release uploads to the GitHub release's draft, the signature with them (GithubReleaseTest
+    // runs it).
+    private const val IN_MEMORY_EXPORT =
+      """ORG_GRADLE_PROJECT_signingInMemoryKey="$$(gpg --armor --export-secret-keys"""
+    private const val KEYCHAIN_PASSPHRASE =
+      """ORG_GRADLE_PROJECT_signingInMemoryKeyPassword="$$(security find-generic-password """ +
+        """-a "gpg-signing" -s "gradle-signing-password" -w)""""
+    private val SIGNED_WITH_KEY =
+      Regex("""if \(project\.findProperty\("signingInMemoryKey"\) != null\) \{\s*signAllPublications\(\)""")
     private const val RELEASE_FILES = "files=\"$(GITHUB_RELEASE_ASSETS) $(RELEASE_IMAGES) $(RELEASE_SUMS)\""
     private const val SIGNED_UPLOAD = "\$\$files $(RELEASE_SUMS_SIGNATURE)"
     private const val RELEASE_GUIDE = "docs/RELEASE.md"

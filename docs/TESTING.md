@@ -1591,6 +1591,13 @@ These support helpers also live here (not test classes themselves):
   fails with the label to use, naming the page and line, and so does a label the spec doesn't list; and a tab set
   gives `Gradle (Kotlin DSL)` before `Maven`, and `Kotlin` before `Java`. It groups the tabs into sets as
   pymdownx.tabbed does, which a fixture checks
+- **GithubReleaseTest** — `make github-release`, run in a temporary directory against a stub `gh`, which keeps the
+  release in files, and a stub `gpg`: it creates the release as a draft with no files, uploads each, and publishes it
+  once the draft has them all, through an upload that's dropped and one whose reply is lost (the file kept, the upload
+  failed); a draft a stopped run left gets only the files it lacks or holds otherwise; a file whose uploads never land
+  fails the target after three tries and leaves the draft unpublished; and a published release is only checked, failing
+  on a file that isn't this build's or a signature that isn't the release key's. The stub runs `gh`'s `--jq` filters
+  with `jq`
 - **HomebrewFormulaTest** — every line of the Homebrew formulae in `etc/homebrew`, with the version and checksum
   `make homebrew-formulae` fills in, fits within 118 characters, the limit of the `brew style` check the tap's CI runs
   and this repository's 120 doesn't hold a formula to
@@ -1645,10 +1652,11 @@ These support helpers also live here (not test classes themselves):
   copy of the demos). `make github-release-notes` gives a release's `RELEASE_NOTES.md` section with each paragraph and
   list item on one line, its headings a level up, and the full changelog's link last. Step 2 of `docs/RELEASE.md` and
   the publishing-release skill name the website pages `RELEASE_VERSION_FILES` lists, no more and no fewer. The
-  security guide gives the release key's fingerprint, `RELEASE_KEY_FINGERPRINT`; the publish targets sign through
-  `bin/release-gpg.sh` and run Gradle without a daemon, the root build script has every project sign with gpg, and
-  nothing gives a build the key; `docker-push` gives each image an SBOM and provenance; and `github-release` gives the
-  GitHub release `release-sums`' `IMAGE_DIGESTS` and signed `SHA256SUMS`, and checks a published one's signature. Every file these checks read is an input of `unitTest` (`checkedFiles()` in
+  security guide gives the release key's fingerprint, `RELEASE_KEY_FINGERPRINT`; the publish targets sign as the
+  maintainer's other projects do, giving Gradle, run without a daemon, the key they export and its passphrase from the
+  keychain, and each published project signs only when given the key; `docker-push` gives each image an SBOM and
+  provenance; and `github-release` gives the GitHub release `release-sums`' `IMAGE_DIGESTS` and signed `SHA256SUMS`,
+  and checks a published one's signature. Every file these checks read is an input of `unitTest` (`checkedFiles()` in
   `build.gradle.kts`), so an edit to one reruns them
 - **ScreenshotsLibTest** — `bin/screenshots-lib.sh`, the code every demo's `bin/screenshots.sh` sources, run in bash
   in a copy of the repository's layout with stubs on the `PATH`: a `CHROME` that names no program, or names a
