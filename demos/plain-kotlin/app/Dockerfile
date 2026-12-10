@@ -9,7 +9,7 @@
 ARG APP_BUILD=compiled
 
 # The Gradle that matches the repository's wrapper most closely, on the JDK the runtime below ships.
-FROM gradle:9.9.2-jdk25@sha256:a16370cdf4fab2bdec80810ba7f7d577fc2ce86eb1332b067031fcc19d947ed5 AS compiled
+FROM gradle:9.9.3-jdk25@sha256:eac075c62b05b8129307dace8bdfd5da4e7c9c87ef0fc896324ef1608bab8742 AS compiled
 ARG PROXY_VERSION
 WORKDIR /src
 # catalog is the named build context above, not a stage, which hadolint can't see
