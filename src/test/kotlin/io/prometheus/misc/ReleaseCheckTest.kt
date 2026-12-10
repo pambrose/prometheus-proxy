@@ -133,9 +133,9 @@ class ReleaseCheckTest : StringSpec() {
       quickStart.windowed(check.size).any { it == check }.shouldBeTrue()
     }
 
-    // gpg signs, through bin/release-gpg.sh, which reads the key's passphrase from the keychain, so the Gradle build
-    // that publishes, and the third-party plugins in it, are given only the key's fingerprint. The build runs without a
-    // daemon, so the Maven Central credentials it's given leave with it.
+    // gpg signs, through bin/release-gpg.sh, with the passphrase gpg-agent holds, so the Gradle build that publishes,
+    // and the third-party plugins in it, are given only the key's fingerprint. The build runs without a daemon, so the
+    // Maven Central credentials it's given leave with it.
     "a release should be signed by gpg, never giving the build the key or its passphrase" {
       val makefile = File(MAKEFILE).readText()
       makefile shouldNotContain "export-secret-keys"
@@ -149,6 +149,25 @@ class ReleaseCheckTest : StringSpec() {
       }
       File(BUILD_SCRIPT).readText() shouldContain GPG_EVERYWHERE
       PUBLISHING_SCRIPTS.forEach { path -> withClue(path) { File(path).readText() shouldNotContain IN_MEMORY_KEY } }
+    }
+
+    // Nothing stores the release key's passphrase, as the keychain once did: every target that signs runs
+    // _unlock-gpg first, which asks for it in the terminal, so gpg-agent holds it for the Gradle build, which has no
+    // terminal to ask on. Without a terminal, it refuses rather than waiting for an answer that can't come.
+    "a release should ask for the signing key's passphrase, storing it nowhere" {
+      val makefile = File(MAKEFILE).readText()
+      [makefile, File(RELEASE_GPG).readText()].forEach { text ->
+        text shouldNotContain "gradle-signing-password"
+        text shouldNotContain "--passphrase"
+        text shouldNotContain "--pinentry-mode"
+      }
+      ["publish-maven-central", "publish-snapshot", "release-sums"].forEach { target ->
+        withClue(target) { makefile shouldContain Regex("""(?m)^$target: [^#\n]*\b_unlock-gpg\b""") }
+      }
+      make("-o", "_check-gpg-env", "_unlock-gpg").apply {
+        exitCode.shouldNotBeZero()
+        errors shouldContain "signing asks for the release key's passphrase in a terminal"
+      }
     }
 
     // What the security guide's Verifying a Release section checks: each image's SBOM and provenance, which its digest
@@ -392,6 +411,7 @@ class ReleaseCheckTest : StringSpec() {
   companion object {
     private const val MAKEFILE = "Makefile"
     private const val BUILD_SCRIPT = "build.gradle.kts"
+    private const val RELEASE_GPG = "bin/release-gpg.sh"
     private const val CHANGELOG = "CHANGELOG.md"
     private const val RELEASE_NOTES = "RELEASE_NOTES.md"
     private const val GRADLE_PROPERTIES = "gradle.properties"

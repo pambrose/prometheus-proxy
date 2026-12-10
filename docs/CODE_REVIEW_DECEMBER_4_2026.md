@@ -404,7 +404,7 @@ By default (`show-values: never`) actuator masks every value. When an app sets `
   - Filter the Plugin Portal with `exclusiveContent`.
   - Run the publish targets with `--no-daemon`.
 
-**Resolution:** Fixed in #716 (2026-12-06). The release build no longer holds the key. Gradle signs with gpg itself, through `bin/release-gpg.sh`, which hands gpg the passphrase from the keychain on a file descriptor of its own, so the build and its plugins are given only the key's fingerprint. The publish targets run Gradle with `--no-daemon`, and the wrapper pins its distribution's SHA-256, which `make upgrade-wrapper` writes. Not done: Gradle verification metadata, which was declined, and the Plugin Portal content filter.
+**Resolution:** Fixed in #716 (2026-12-06). The release build no longer holds the key. Gradle signs with gpg itself, through `bin/release-gpg.sh`, which hands gpg the passphrase from the keychain on a file descriptor of its own, so the build and its plugins are given only the key's fingerprint. Since 2026-12-09 no keychain entry holds the passphrase either: a release asks for it in the terminal, and gpg-agent holds it for the signing. The publish targets run Gradle with `--no-daemon`, and the wrapper pins its distribution's SHA-256, which `make upgrade-wrapper` writes. Not done: Gradle verification metadata, which was declined, and the Plugin Portal content filter.
 
 ---
 
