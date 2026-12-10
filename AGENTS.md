@@ -489,7 +489,8 @@ Releases are signed as the maintainer's other projects sign them: the publish ta
 `GPG_SIGNING_KEY_ID` names, which has gpg ask for its passphrase in the terminal, and give it to Gradle in memory
 (`GPG_ENV`), with the passphrase from the keychain entry `gradle-signing-password`; each published project signs only
 when given the key (`signingInMemoryKey`). Keep it that way: the maintainer chose it over gpg signing for the build
-(#716, #740).
+(#716, #740). `_check-gpg-env` fails unless `GPG_SIGNING_KEY_ID` names the release key (`RELEASE_KEY_FINGERPRINT`, the
+one the security guide gives) and no other.
 
 Releases follow `docs/RELEASE.md`: after the version bump and changelogs are merged to `develop`, `make release`
 publishes to Maven Central and Docker Hub, gated by `make release-check` (clean, up-to-date `develop`, which `master`

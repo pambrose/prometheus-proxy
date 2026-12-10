@@ -152,6 +152,27 @@ class ReleaseCheckTest : StringSpec() {
       }
     }
 
+    // The key GPG_SIGNING_KEY_ID names signs what goes to Maven Central, so _check-gpg-env passes it only when it names
+    // the release key and no other, by its primary key's fingerprint, never a subkey's.
+    "the GPG check should pass only a signing key ID that names the release key" {
+      val release = makeVariable("RELEASE_KEY_FINGERPRINT")
+      checkGpgEnv(release.takeLast(16), release).exitCode shouldBe 0
+
+      val other = checkGpgEnv(OTHER_KEY.takeLast(16), OTHER_KEY)
+      other.exitCode.shouldNotBeZero()
+      other.errors shouldContain "names $OTHER_KEY, not the release key, $release,"
+
+      val both = checkGpgEnv("Release Key", release, OTHER_KEY)
+      both.exitCode.shouldNotBeZero()
+      both.errors shouldContain "names $release $OTHER_KEY, not the release key"
+
+      val none = checkGpgEnv(OTHER_KEY.takeLast(16))
+      none.exitCode.shouldNotBeZero()
+      none.errors shouldContain "no GPG secret key found for GPG_SIGNING_KEY_ID=${OTHER_KEY.takeLast(16)}"
+
+      checkGpgEnv("", release).errors shouldContain "GPG_SIGNING_KEY_ID is not set"
+    }
+
     // What the security guide's Verifying a Release section checks: each image's SBOM and provenance, which its digest
     // covers, and the GitHub release's IMAGE_DIGESTS, its SHA256SUMS, of the JARs and IMAGE_DIGESTS, and its signature,
     // which github-release checks on a release published already.
@@ -371,11 +392,53 @@ class ReleaseCheckTest : StringSpec() {
       .trim()
   }
 
+  // Runs make _check-gpg-env for keyId with a gpg and a security, the keychain's command, first on the PATH, so it
+  // never reads the machine's: gpg lists a secret key with each of these primary fingerprints, as
+  // gpg --with-colons --list-secret-keys does, and the keychain holds a passphrase.
+  private fun checkGpgEnv(
+    keyId: String,
+    vararg fingerprints: String,
+  ): MakeResult {
+    val dir = createTempDirectory("gpg-check").toFile()
+    try {
+      val bin = File(dir, "bin").apply { mkdirs() }
+      File(bin, "gpg").writeStub(GPG_STUB)
+      File(bin, "security").writeStub(KEYCHAIN_STUB)
+      val keys = File(dir, "keys").apply { writeText(fingerprints.joinToString("") { secretKey(it) }) }
+      val env =
+        mapOf(
+          "PATH" to "${bin.path}${File.pathSeparator}${System.getenv("PATH")}",
+          "STUB_KEYS" to keys.path,
+          "GPG_SIGNING_KEY_ID" to keyId,
+        )
+      return make("_check-gpg-env", env = env)
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  // gpg --with-colons --list-secret-keys's records for a secret key with this primary fingerprint and a subkey, whose
+  // fingerprint follows its ssb record.
+  private fun secretKey(fingerprint: String) =
+    """
+    sec:u:255:22:${fingerprint.takeLast(16)}:1700000000:::u:::scESC:::+:::ed25519:::0:
+    fpr:::::::::$fingerprint:
+    uid:u::::1700000000::0::Release Key <release@example.invalid>::::::::::0:
+    ssb:u:255:18:${SUBKEY.takeLast(16)}:1700000000::::::e:::+:::cv25519::
+    fpr:::::::::$SUBKEY:
+    """.trimIndent() + "\n"
+
+  private fun File.writeStub(text: String) {
+    writeText(text)
+    setExecutable(true).shouldBeTrue()
+  }
+
   // Runs the project's Makefile from dir, with a parent make's flags left out, since the build can run under one (make
-  // ci-build).
+  // ci-build), and env's variables set.
   private fun make(
     vararg args: String,
     dir: File? = null,
+    env: Map<String, String> = emptyMap(),
   ): MakeResult {
     val makefile = File(MAKEFILE).absolutePath
     val process =
@@ -383,6 +446,7 @@ class ReleaseCheckTest : StringSpec() {
         .apply {
           dir?.let { directory(it) }
           environment().keys.removeAll(["MAKEFLAGS", "MAKELEVEL", "MFLAGS"])
+          environment().putAll(env)
         }.start()
     val output = process.inputStream.bufferedReader().use { it.readText() }
     val errors = process.errorStream.bufferedReader().use { it.readText() }
@@ -411,6 +475,19 @@ class ReleaseCheckTest : StringSpec() {
         """-a "gpg-signing" -s "gradle-signing-password" -w)""""
     private val SIGNED_WITH_KEY =
       Regex("""if \(project\.findProperty\("signingInMemoryKey"\) != null\) \{\s*signAllPublications\(\)""")
+
+    // _check-gpg-env's gpg, which lists the secret keys in $STUB_KEYS when asked for GPG_SIGNING_KEY_ID's, failing as
+    // gpg does when there are none, and its keychain, which holds a passphrase; a key that isn't the release key, and a
+    // subkey's fingerprint.
+    private val GPG_STUB =
+      $$"""
+      #!/bin/sh
+      [ "$*" = "--with-colons --list-secret-keys $GPG_SIGNING_KEY_ID" ] && [ -s "$STUB_KEYS" ] || exit 2
+      cat "$STUB_KEYS"
+      """.trimIndent() + "\n"
+    private const val KEYCHAIN_STUB = "#!/bin/sh\necho stub-passphrase\n"
+    private const val OTHER_KEY = "0123456789ABCDEF0123456789ABCDEF01234567"
+    private const val SUBKEY = "FEDCBA9876543210FEDCBA9876543210FEDCBA98"
     private const val RELEASE_FILES = "files=\"$(GITHUB_RELEASE_ASSETS) $(RELEASE_IMAGES) $(RELEASE_SUMS)\""
     private const val SIGNED_UPLOAD = "\$\$files $(RELEASE_SUMS_SIGNATURE)"
     private const val RELEASE_GUIDE = "docs/RELEASE.md"

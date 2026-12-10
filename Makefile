@@ -1038,14 +1038,21 @@ upgrade-wrapper: _require-gradle-version  ## Upgrade the Gradle wrapper to the c
 			|| exit 1; \
 	done
 
-# Fails, naming what's missing, unless GPG_SIGNING_KEY_ID is set, gpg holds its secret key, and the keychain holds its
-# passphrase, which GPG_ENV gives the publishing builds
+# Fails, naming what's missing or wrong, unless GPG_SIGNING_KEY_ID is set, names the release key and no other, whose
+# secret key gpg holds, and the keychain holds its passphrase, which GPG_ENV gives the publishing builds. It compares
+# the primary fingerprint of each secret key the ID names, the fpr record after its sec record, never a subkey's, so
+# Maven Central's signatures are made with the key the security guide gives, as SHA256SUMS.asc is (release-sums).
 _check-gpg-env:
 	@if [ -z "$$GPG_SIGNING_KEY_ID" ]; then \
 		echo "ERROR: GPG_SIGNING_KEY_ID is not set" >&2; exit 1; \
 	fi
-	@if ! gpg --list-secret-keys "$$GPG_SIGNING_KEY_ID" >/dev/null 2>&1; then \
+	@keys="$$(gpg --with-colons --list-secret-keys "$$GPG_SIGNING_KEY_ID" 2>/dev/null \
+		| awk -F: '$$1 == "sec" { primary = 1; next } primary && $$1 == "fpr" { printf "%s%s", sep, $$10; sep = " "; primary = 0 }')"; \
+	if [ -z "$$keys" ]; then \
 		echo "ERROR: no GPG secret key found for GPG_SIGNING_KEY_ID=$$GPG_SIGNING_KEY_ID" >&2; exit 1; \
+	elif [ "$$keys" != "$(RELEASE_KEY_FINGERPRINT)" ]; then \
+		echo "ERROR: GPG_SIGNING_KEY_ID=$$GPG_SIGNING_KEY_ID names $$keys, not the release key, $(RELEASE_KEY_FINGERPRINT), which the security guide gives" >&2; \
+		exit 1; \
 	fi
 	@if [ -z "$$(security find-generic-password -a 'gpg-signing' -s 'gradle-signing-password' -w 2>/dev/null)" ]; then \
 		echo "ERROR: keychain entry 'gradle-signing-password' (account 'gpg-signing') is missing or empty" >&2; exit 1; \
