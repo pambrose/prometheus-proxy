@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Build & Tooling
+
+- `make github-release` creates the GitHub release as a draft, uploads its files one at a time, and publishes it once
+  the draft has them all, so a dropped connection, which stopped the 4.10.0 release's uploads twice, leaves a draft
+  that running it again finishes, where `gh release create` deleted the release. An upload counts once the draft has
+  the file, even when `gh` reports a lost reply as a failure
+
 ### Dependencies
 
 - Update the images' `gcr.io/distroless/base-nossl-debian13` base to its latest digest, `f21fdfe` → `aab9cf5`, whose

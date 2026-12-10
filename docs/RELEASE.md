@@ -165,10 +165,14 @@ merged to `master`, `make gh-docs` deploys it.
      gives the SHA-256 of the JARs and `IMAGE_DIGESTS`; the security guide's Verifying a Release section shows how to
      check them.
 
-   The repository's releases are immutable: once published, a release's files can't change. `gh release create`
-   uploads them to a draft and publishes it once they're all there, so a run that stopped partway leaves a draft, which
-   `make github-release` finishes. A release it finds published is checked instead, and the target fails if one of
-   its files is missing or isn't this build's, or its `SHA256SUMS.asc` isn't the release key's signature.
+   The repository's releases are immutable: once published, a release's files can't change. So `make github-release`
+   creates the release as a draft, uploads the files to it one at a time, and publishes it only once the draft has every
+   one, the same as this build's. A run that a dropped connection stops leaves the draft, and running
+   `make github-release` again finishes it, uploading only the files it lacks. Each file gets three tries a run, and
+   counts once the draft has it, even when the upload reported a failure, as `gh` does when its retry of an upload whose
+   reply was lost finds the file there. A release it finds published is checked, as is one it just published: the
+   target fails if one of its files is missing or isn't this build's, or its `SHA256SUMS.asc` isn't the release key's
+   signature.
 
 8) Build and push the multi-arch Docker images: `make docker-push`. This tags both `:latest` and
    `:<version>`, and gives each platform an SBOM and the full provenance of its build; it refuses to push pre-release

@@ -1591,6 +1591,13 @@ These support helpers also live here (not test classes themselves):
   fails with the label to use, naming the page and line, and so does a label the spec doesn't list; and a tab set
   gives `Gradle (Kotlin DSL)` before `Maven`, and `Kotlin` before `Java`. It groups the tabs into sets as
   pymdownx.tabbed does, which a fixture checks
+- **GithubReleaseTest** — `make github-release`, run in a temporary directory against a stub `gh`, which keeps the
+  release in files, and a stub `gpg`: it creates the release as a draft with no files, uploads each, and publishes it
+  once the draft has them all, through an upload that's dropped and one whose reply is lost (the file kept, the upload
+  failed); a draft a stopped run left gets only the files it lacks or holds otherwise; a file whose uploads never land
+  fails the target after three tries and leaves the draft unpublished; and a published release is only checked, failing
+  on a file that isn't this build's or a signature that isn't the release key's. The stub runs `gh`'s `--jq` filters
+  with `jq`
 - **HomebrewFormulaTest** — every line of the Homebrew formulae in `etc/homebrew`, with the version and checksum
   `make homebrew-formulae` fills in, fits within 118 characters, the limit of the `brew style` check the tap's CI runs
   and this repository's 120 doesn't hold a formula to
