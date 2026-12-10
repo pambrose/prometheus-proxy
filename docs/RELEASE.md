@@ -31,11 +31,12 @@ Steps 1-3 are edits to merge to `develop`. After that, `make release` runs steps
   running.
 
 It then runs `make all-tests` (every test, Lincheck, the container suite, and `make tla-checks-full`, the full TLA+
-checks, whose slower reconnect config CI runs only when `specs/tla/` changes) and `make distro`, asks once, publishes to
-Maven Central and Docker Hub, checks the published images with `make docker-verify`, tags the commit as the version and
-pushes the tag with `make release-tag`, creates the GitHub release on the tag with the JARs and their signed checksums
-(`make github-release`, step 7), fast-forwards `master` to the release with `make release-promote`, and deploys the docs site from it with
-`make gh-docs`. The tag and the GitHub release come first because the site's
+checks, whose slower reconnect config CI runs only when `specs/tla/` changes) and `make distro`, asks whether to go
+on, asks for the release key's passphrase (step 6), publishes to Maven Central and Docker Hub, checks the published
+images with `make docker-verify`, tags the commit as the version and pushes the tag with `make release-tag`, creates
+the GitHub release on the tag with the JARs and their signed checksums (`make github-release`, step 7), fast-forwards
+`master` to the release with `make release-promote`, and deploys the docs site from it with `make gh-docs`. The tag and
+the GitHub release come first because the site's
 `git clone --branch` commands check out the tag, and its Quick Start downloads the release's JARs. It ends by printing
 the Homebrew step (step 9) and the evals (step 10), which stay manual. Run `make release-check` on its own to see what's
 still missing. If a release stops after publishing somewhere, finish it with the remaining targets, since
@@ -129,14 +130,16 @@ merged to `master`, `make gh-docs` deploys it.
    `make publish-snapshot`, which needs the same setup. Each target's prerequisites, which `make release-check`
    runs too, check that setup first and name what's missing:
    - `_check-gpg-env`, the signing key: GPG holds the secret key of the release key, the one whose fingerprint the
-     security guide's Verifying a Release section gives (`RELEASE_KEY_FINGERPRINT`), and the keychain entry
-     `gradle-signing-password` (account `gpg-signing`) holds its passphrase, which it checks by signing with
-     `bin/release-gpg.sh`.
+     security guide's Verifying a Release section gives (`RELEASE_KEY_FINGERPRINT`).
 
-   Gradle signs with gpg itself, through `bin/release-gpg.sh`, which hands gpg the passphrase from that keychain
-   entry. The build, and the third-party plugins that run in it, are given only the key's fingerprint, never the key
-   or its passphrase, and the publishing targets run it without a daemon, so the Maven Central credentials, which it is
-   given, leave with it.
+   The key's passphrase is stored nowhere, so a release can't be signed without you. Before a target signs,
+   `_unlock-gpg` asks for it in the terminal, unless gpg-agent holds it already, and the agent holds it for the signing
+   that follows: 10 minutes from its last use, and 2 hours at most. So `make release`, run from a terminal, asks for it
+   once, after you've said to go on and before it publishes to Maven Central, and again before it signs `SHA256SUMS`
+   only if the Docker push took longer than that. Gradle signs with gpg itself, through `bin/release-gpg.sh`, with the
+   passphrase the agent holds. The build, and the third-party plugins that run in it, are given only the key's
+   fingerprint, never the key or its passphrase, and the publishing targets run it without a daemon, so the Maven
+   Central credentials, which it is given, leave with it.
    - `_check-maven-central-env`, the Maven Central credentials: the keychain entries `maven-central-username` and
      `maven-central-password` (account `maven-central`) hold a user token's name and password from
      central.sonatype.com. The targets pass them to Gradle in the publishing command's environment only, so keep

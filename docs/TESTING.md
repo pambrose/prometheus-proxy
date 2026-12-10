@@ -1654,8 +1654,10 @@ These support helpers also live here (not test classes themselves):
   the publishing-release skill name the website pages `RELEASE_VERSION_FILES` lists, no more and no fewer. The
   security guide gives the release key's fingerprint, `RELEASE_KEY_FINGERPRINT`; the publish targets sign through
   `bin/release-gpg.sh` and run Gradle without a daemon, the root build script has every project sign with gpg, and
-  nothing gives a build the key; `docker-push` gives each image an SBOM and provenance; and `github-release` gives the
-  GitHub release `release-sums`' `IMAGE_DIGESTS` and signed `SHA256SUMS`, and checks a published one's signature. Every file these checks read is an input of `unitTest` (`checkedFiles()` in
+  nothing gives a build the key; nothing reads a stored passphrase, and every target that signs runs `_unlock-gpg`
+  first, which asks for it in the terminal and refuses without one; `docker-push` gives each image an SBOM and
+  provenance; and `github-release` gives the GitHub release `release-sums`' `IMAGE_DIGESTS` and signed `SHA256SUMS`,
+  and checks a published one's signature. Every file these checks read is an input of `unitTest` (`checkedFiles()` in
   `build.gradle.kts`), so an edit to one reruns them
 - **ScreenshotsLibTest** — `bin/screenshots-lib.sh`, the code every demo's `bin/screenshots.sh` sources, run in bash
   in a copy of the repository's layout with stubs on the `PATH`: a `CHROME` that names no program, or names a
