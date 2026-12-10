@@ -164,7 +164,7 @@ class ReleaseCheckTest : StringSpec() {
       makefile shouldContain Regex("""(?m)^github-release: [^#\n]*\brelease-sums\b""")
       val release = recipe(makefile, "github-release")
       release shouldContain RELEASE_FILES
-      Regex.fromLiteral(SIGNED_UPLOAD).findAll(release).count() shouldBe 2
+      release shouldContain SIGNED_UPLOAD
       release shouldContain "$(call release_signature_ok,"
       val sums = recipe(makefile, "release-sums")
       sums shouldContain "> $(RELEASE_IMAGES).tmp"
@@ -401,8 +401,8 @@ class ReleaseCheckTest : StringSpec() {
     private val PUBLISHING_SCRIPTS =
       ["build.gradle.kts", "spring-boot-starter/build.gradle.kts", "ktor-plugin/build.gradle.kts"]
 
-    // The root build script's signing of every project with gpg, and the files github-release gives the GitHub
-    // release, at its create and at a draft's upload.
+    // The root build script's signing of every project with gpg, and the files github-release uploads to the GitHub
+    // release's draft, the signature with them (GithubReleaseTest runs it).
     private val GPG_EVERYWHERE = Regex("""allprojects \{[^\n]*\buseGpgCmd\(\)""")
     private const val RELEASE_FILES = "files=\"$(GITHUB_RELEASE_ASSETS) $(RELEASE_IMAGES) $(RELEASE_SUMS)\""
     private const val SIGNED_UPLOAD = "\$\$files $(RELEASE_SUMS_SIGNATURE)"

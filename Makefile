@@ -857,37 +857,58 @@ release-sums: _require-version _check-gpg-env  ## Write and sign SHA256SUMS for 
 # runs it before gh-docs, so the deployed Quick Start's download links work from the start. The notes are written on a
 # line of their own, since make -n runs a line that names $(MAKE), and a dry run mustn't reach gh.
 #
-# Releases are immutable once published, so a run that finds one there can't change it. gh release create uploads the
-# files to a draft and publishes it once they're all there, so a run that stopped partway leaves a draft, which this
-# finishes: it uploads the files again and publishes it. A published release is checked instead: every file but the
-# signature, which signing again changes, must be there and the same as this checkout's, and its signature must be the
-# release key's of SHA256SUMS.
+# Releases are immutable once published, so a run that finds one there can't change it. This creates the release as a
+# draft with no files, uploads them to it one at a time, and publishes it once the draft has them all, so a run that a
+# dropped connection stops leaves a draft, which running it again finishes. A file counts as uploaded once the draft has
+# it, the same as this checkout's, whatever gh said: gh retries an upload whose reply was lost, and the retry fails as a
+# duplicate of the file it sent. So a file the draft has isn't uploaded again, and one it lacks gets three tries a run.
+# gh release create given the files, which this once ran, deleted the draft when one upload failed. A published
+# release, one this run published too, is then checked: every file but the signature, which signing again changes, must
+# be there and the same as this checkout's, and its signature must be the release key's of SHA256SUMS.
 github-release: _require-version release-sums  ## Create VERSION's GitHub release, with its notes, JARs, and signed SHA256SUMS (make release runs it)
 	@mkdir -p $(dir $(GITHUB_RELEASE_NOTES)) && $(MAKE) -s --no-print-directory github-release-notes >$(GITHUB_RELEASE_NOTES)
 	@files="$(GITHUB_RELEASE_ASSETS) $(RELEASE_IMAGES) $(RELEASE_SUMS)"; \
-	draft=$$(gh release view '$(VERSION)' --json isDraft --jq .isDraft 2>/dev/null); \
-	if [ -z "$$draft" ]; then \
-		gh release create '$(VERSION)' --verify-tag --title 'v$(VERSION)' --notes-file $(GITHUB_RELEASE_NOTES) \
-			$$files $(RELEASE_SUMS_SIGNATURE) && echo "Created the GitHub release $(VERSION)"; \
-	elif [ "$$draft" = true ]; then \
-		gh release upload '$(VERSION)' --clobber $$files $(RELEASE_SUMS_SIGNATURE) && gh release edit '$(VERSION)' --draft=false \
-			&& echo "Published the GitHub release $(VERSION), a draft until now, with its files"; \
-	else \
-		published=$$(gh release view '$(VERSION)' --json assets --jq '.assets[] | "\(.name) \(.digest)"') || exit 1; \
-		for f in $$files; do \
-			name=$$(basename "$$f"); \
-			digest=$$(echo "$$published" | awk -v n="$$name" '$$1 == n { print $$2 }'); \
-			[ -n "$$digest" ] \
-				|| { echo "ERROR: the published GitHub release $(VERSION) has no $$name, and can't be given one" >&2; exit 1; }; \
-			[ "$$digest" = "sha256:$$(shasum -a 256 "$$f" | cut -d' ' -f1)" ] \
-				|| { echo "ERROR: the published GitHub release $(VERSION) has another $$name than $$f" >&2; exit 1; }; \
+	uploaded() { gh release view '$(VERSION)' --json assets \
+		--jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.digest)"'; }; \
+	state=$$(gh release view '$(VERSION)' --json isDraft --jq 'if .isDraft then "draft" else "published" end' 2>&1) \
+		|| case "$$state" in \
+			*"release not found"*) state=none ;; \
+			*) echo "ERROR: could not read the GitHub release $(VERSION): $$state" >&2; exit 1 ;; \
+		esac; \
+	done_message="The GitHub release $(VERSION) was published already, with these files"; \
+	if [ "$$state" = none ]; then \
+		gh release create '$(VERSION)' --verify-tag --draft --title 'v$(VERSION)' --notes-file $(GITHUB_RELEASE_NOTES) \
+			>/dev/null || exit 1; \
+		state=draft; \
+	fi; \
+	if [ "$$state" = draft ]; then \
+		for f in $$files $(RELEASE_SUMS_SIGNATURE); do \
+			name=$$(basename "$$f"); want="$$name sha256:$$(shasum -a 256 "$$f" | cut -d' ' -f1)"; try=0; \
+			until uploaded | grep -qxF "$$want"; do \
+				try=$$((try + 1)); \
+				[ $$try -le 3 ] || { echo "ERROR: could not upload $$name to the GitHub release $(VERSION)," \
+					"a draft until all its files are there; run make github-release again" >&2; exit 1; }; \
+				gh release upload '$(VERSION)' --clobber "$$f" >/dev/null \
+					|| echo "Uploading $$name failed or wasn't confirmed (try $$try of 3); checking the draft" >&2; \
+			done; \
 		done; \
-		tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
-		{ gh release download '$(VERSION)' --pattern '$(notdir $(RELEASE_SUMS_SIGNATURE))' --dir "$$tmp" \
-			&& $(call release_signature_ok,$(RELEASE_SUMS),"$$tmp/$(notdir $(RELEASE_SUMS_SIGNATURE))"); } \
-			|| { echo "ERROR: the published GitHub release $(VERSION) has no release key's signature of $(RELEASE_SUMS)" >&2; exit 1; }; \
-		echo "The GitHub release $(VERSION) was published already, with these files"; \
-	fi
+		gh release edit '$(VERSION)' --draft=false --notes-file $(GITHUB_RELEASE_NOTES) >/dev/null || exit 1; \
+		done_message="Published the GitHub release $(VERSION) with its files"; \
+	fi; \
+	published=$$(uploaded) || exit 1; \
+	for f in $$files; do \
+		name=$$(basename "$$f"); \
+		digest=$$(echo "$$published" | awk -v n="$$name" '$$1 == n { print $$2 }'); \
+		[ -n "$$digest" ] \
+			|| { echo "ERROR: the published GitHub release $(VERSION) has no $$name, and can't be given one" >&2; exit 1; }; \
+		[ "$$digest" = "sha256:$$(shasum -a 256 "$$f" | cut -d' ' -f1)" ] \
+			|| { echo "ERROR: the published GitHub release $(VERSION) has another $$name than $$f" >&2; exit 1; }; \
+	done; \
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	{ gh release download '$(VERSION)' --pattern '$(notdir $(RELEASE_SUMS_SIGNATURE))' --dir "$$tmp" \
+		&& $(call release_signature_ok,$(RELEASE_SUMS),"$$tmp/$(notdir $(RELEASE_SUMS_SIGNATURE))"); } \
+		|| { echo "ERROR: the published GitHub release $(VERSION) has no release key's signature of $(RELEASE_SUMS)" >&2; exit 1; }; \
+	echo "$$done_message"
 
 # The notes github-release gives VERSION's GitHub release: RELEASE_NOTES.md's section for VERSION, without its
 # _Released_ line and with its headings a level up, then the full changelog's link, from the release section below
