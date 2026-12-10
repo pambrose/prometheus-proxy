@@ -15,6 +15,8 @@ All notable changes to this project are documented in this file.
 - A release signs as it did before 4.10.0, and as the maintainer's other projects do: the publish targets export the
   signing key, which has gpg ask for its passphrase in the terminal, and give it to Gradle in memory with its
   passphrase from the keychain, in place of 4.10.0's signing with gpg through `bin/release-gpg.sh`
+- `make release-check` and the publish targets fail unless `GPG_SIGNING_KEY_ID` names the release key, the one whose
+  fingerprint the security guide gives, and no other
 
 ### Dependencies
 
