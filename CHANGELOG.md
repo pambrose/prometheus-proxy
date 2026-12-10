@@ -13,6 +13,11 @@ All notable changes to this project are documented in this file.
   that running it again finishes, where `gh release create` deleted the release. An upload counts once the draft has
   the file, even when `gh` reports a lost reply as a failure
 
+### Dependencies
+
+- Update the images' `gcr.io/distroless/base-nossl-debian13` base to its latest digest, `f21fdfe` → `aab9cf5`, whose
+  `libc6` (`2.41-12+deb13u6`) fixes CVE-2026-136270, a HIGH finding the image scan fails on
+
 ## [4.10.0] - 2026-12-09
 
 ### New Features
