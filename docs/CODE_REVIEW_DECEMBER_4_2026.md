@@ -1,8 +1,8 @@
 # Prometheus-Proxy Security Audit (OWASP Top 10:2025) — December 4, 2026
 
-**Status:** 44 findings — 41 resolved, 1 won't fix, 2 open (9 medium, 20 low, 15 info; none high).
+**Status:** 44 findings — 40 resolved, 1 partly fixed, 1 won't fix, 2 open (9 medium, 20 low, 15 info; none high).
 
-**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709 and #710, reopened before 4.10.0 when the agent went back to Ktor CIO; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8, #9, and #29 in #716; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723; #24 in #724; #25 in GitHub's settings; #30 in #725 and #726; #31 in #725; #36 and #42 in #727; #43 in #728. #39 won't fix. #6 and #40 are open.
+**Progress:** resolved #1, #10, and #32 in #707; #5, #7, and #17 in #708; #6 and #40 in #709 and #710, reopened before 4.10.0 when the agent went back to Ktor CIO; #3, #20, #21, and #37 in #711; #2, #22, and #35 in #712; #4 in #714; #11 in #715; #8 and #29 in #716; #9 in part in #716, the signing it changed put back on 2026-12-09; #26, #27, #28, #41, and #44 in #718; #16, #18, #19, and #33 in #720; #12, #13, #14, #15, and #38 in #722; #23 in #712 and #723; #34 in #711 and #723; #24 in #724; #25 in GitHub's settings; #30 in #725 and #726; #31 in #725; #36 and #42 in #727; #43 in #728. #39 won't fix. #9 is partly fixed. #6 and #40 are open.
 
 **Date:** 2026-12-04
 
@@ -24,7 +24,7 @@
 | 6  | A hostile target can exhaust the agent's heap with endless response headers | A06 | Agent | medium | ⬜ |
 | 7  | A hostile proxy can exhaust the agent's heap through unbounded Scrape now replies and result queues | A06 | Agent | medium | ✅ |
 | 8  | Release JARs and images can't be verified, and the release can be overwritten | A08 | Release | medium | ✅ |
-| 9  | No Gradle dependency verification, while the release build holds the signing key | A03 | Build | medium | ✅ |
+| 9  | No Gradle dependency verification, while the release build holds the signing key | A03 | Build | medium | 🔶 |
 | 10 | The agent gRPC port runs on gRPC's defaults: no limit on streams, resets, idle time, or message size | A02 | Proxy | low | ✅ |
 | 11 | Consolidated fan-out and the global in-flight limit let one identity starve others | A06 | Proxy | low | ✅ |
 | 12 | WARN and ERROR lines with no throttle let anyone flood the logs | A09 | Proxy | low | ✅ |
@@ -99,7 +99,7 @@ Eleven steps, each sized for one pull request into `develop`. All nine Mediums l
 | 2 | #3, #20, #21, #34 (login logs), #37 | Dashboard push throttle, login limiter, security headers | `DashboardServer.kt`, `ProxyPageView.kt`, `ProxyDashboardHtml.kt`, `PathTableHtml.kt`, `LoginLimiter.kt`, `ProxyHttpConfig.kt` (`DefaultHeaders`) | A | ✅ #711 |
 | 4 | #5, #6, #7, #17 | The agent against a hostile proxy and target | `Utils.kt`, `AgentHttpService.kt`, `AgentRelay.kt`, `AgentConnectionContext.kt`, `Agent.kt`, `MetricFilter.kt` | A | 🔶 #708; #6 reopened |
 | 5 | #16, #18, #19, #32 (agent side), #33 | Config trust, the system trust store, agent and dashboard startup warnings | `FileDiscoverySource.kt`, `BaseOptions.kt`, `AgentOptions.kt`, `AgentGrpcService.kt` | A | ✅ #720 |
-| 6 | #8, #9, #29 | Release integrity and build verification | `Makefile`, `gradle/verification-metadata.xml`, `gradle-wrapper.properties`, `settings.gradle.kts`, `.github/dependabot.yml`, `docs/RELEASE.md` | A | ✅ #716 |
+| 6 | #8, #9, #29 | Release integrity and build verification | `Makefile`, `gradle/verification-metadata.xml`, `gradle-wrapper.properties`, `settings.gradle.kts`, `.github/dependabot.yml`, `docs/RELEASE.md` | A | 🔶 #716 |
 | 10 | #24, #25 | CI and repository settings | `.github/workflows/claude.yml`, plus GitHub settings, changed by hand rather than in a PR | A | ✅ settings, #724 |
 | 3 | #4, #11 | Path and in-flight byte budgets, cached discovery JSON | `ProxyPathManager.kt`, `ScrapeDispatch.kt`, `Proxy.kt`, `ProxyOptions.kt`, `charts/prometheus-proxy/values.yaml`; run `make tla-checks` if registration changes | B, after 1 | ✅ #714, #715 |
 | 7 | #26, #27, #28, #41, #44 | Deployment and docs defaults, the Quick Start's checksum check | `charts/*`, `getting-started.md`, `.gitignore`, `nginx/`, `spring-boot-starter.md` | B, after 6 | ✅ #718 |
@@ -384,7 +384,7 @@ By default (`show-values: never`) actuator masks every value. When an app sets `
 
 ## 📦 A03 Software Supply Chain Failures
 
-### 9. ✅ No Gradle dependency verification, while the release build holds the signing key
+### 9. 🔶 No Gradle dependency verification, while the release build holds the signing key
 
 **Severity:** medium · **Confidence:** confirmed (from the repository contents; exploitation is plausible) · **Component:** Build
 
@@ -404,7 +404,7 @@ By default (`show-values: never`) actuator masks every value. When an app sets `
   - Filter the Plugin Portal with `exclusiveContent`.
   - Run the publish targets with `--no-daemon`.
 
-**Resolution:** Fixed in #716 (2026-12-06). The release build no longer holds the key. Gradle signs with gpg itself, through `bin/release-gpg.sh`, which hands gpg the passphrase from the keychain on a file descriptor of its own, so the build and its plugins are given only the key's fingerprint. Since 2026-12-09 no keychain entry holds the passphrase either: a release asks for it in the terminal, and gpg-agent holds it for the signing. The publish targets run Gradle with `--no-daemon`, and the wrapper pins its distribution's SHA-256, which `make upgrade-wrapper` writes. Not done: Gradle verification metadata, which was declined, and the Plugin Portal content filter.
+**Resolution:** Partly fixed. #716 (2026-12-06) had Gradle sign with gpg itself, through `bin/release-gpg.sh`, so the build and its plugins were given only the key's fingerprint. On 2026-12-09 the maintainer chose to sign releases as their other projects do, so the release build holds the key again: make exports it, which has gpg ask for its passphrase in the terminal, and gives it to Gradle in memory with its passphrase from the keychain. What stays: the publish targets run Gradle with `--no-daemon`, so the key and the Maven Central credentials leave with the build, and the wrapper pins its distribution's SHA-256, which `make upgrade-wrapper` writes. Not done: Gradle verification metadata, which was declined, and the Plugin Portal content filter.
 
 ---
 

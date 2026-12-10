@@ -12,7 +12,7 @@
         release-tag tree depends lint detekt detekt-baseline \
         versions versions-all kdocs clean-site check-site upgrade-site build-site site readme-diagram \
         publish-local publish-local-snapshot publish-snapshot publish-maven-central \
-        upgrade-wrapper _check-gpg-env _unlock-gpg _check-maven-central-env _require-version _require-gradle-version \
+        upgrade-wrapper _check-gpg-env _check-maven-central-env _require-version _require-gradle-version \
         _tla-tools _check-demos-pull-release _check-changelogs _check-version-files github-release github-release-notes \
         release-sums
 
@@ -202,11 +202,14 @@ SCALE_SETTINGS = $(strip $(foreach v,$(SCALE_VARS),$(if $($(v)),$(v)=$($(v)))))
 # SHA256SUMS.asc are made with it, and the security guide's Verifying a Release section gives it (ReleaseCheckTest).
 RELEASE_KEY_FINGERPRINT := D2785BD75B11AC5F2C3CE3A4B91796202183BA57
 
-# The publishing builds sign every publication (signAllPublications, which the Maven publish plugin reads) with gpg
-# itself, bin/release-gpg.sh, so they're given only the key's fingerprint, never the key or its passphrase (December 4
-# audit, #9). Without these, as for publish-local, a build publishes unsigned.
-GPG_SIGNING := -PsignAllPublications=true -Psigning.gnupg.keyName=$(RELEASE_KEY_FINGERPRINT) \
-	-Psigning.gnupg.executable="$(CURDIR)/bin/release-gpg.sh"
+# The publishing builds sign as the maintainer's other projects do: with the key GPG_SIGNING_KEY_ID names, exported
+# from gpg, which asks for its passphrase in the terminal, and given to Gradle in memory with that passphrase, from the
+# keychain entry gradle-signing-password (account gpg-signing). Each build signs every publication only when given the
+# key, so publish-local, without it, publishes unsigned.
+GPG_ENV = \
+	ORG_GRADLE_PROJECT_signingInMemoryKey="$$(gpg --armor --export-secret-keys "$$GPG_SIGNING_KEY_ID")" \
+	ORG_GRADLE_PROJECT_signingInMemoryKeyId="$$GPG_SIGNING_KEY_ID" \
+	ORG_GRADLE_PROJECT_signingInMemoryKeyPassword="$$(security find-generic-password -a "gpg-signing" -s "gradle-signing-password" -w)"
 
 # A shell test of whether $(2) is a good signature of $(1) by the release key: the last field of gpg's VALIDSIG status
 # line is the signing key's primary fingerprint, so any other key in the keyring fails it.
@@ -836,7 +839,7 @@ GITHUB_RELEASE_NOTES := build/github-release-notes.md
 
 # Writes IMAGE_DIGESTS for the images docker-push published, and SHA256SUMS for it and the JARs, and signs it.
 # github-release runs it, after docker-verify, so the digests are the images' that release checked.
-release-sums: _require-version _unlock-gpg  ## Write and sign SHA256SUMS for VERSION's JARs and images (github-release runs it)
+release-sums: _require-version _check-gpg-env  ## Write and sign SHA256SUMS for VERSION's JARs and images (github-release runs it)
 	@for f in $(GITHUB_RELEASE_ASSETS); do \
 		[ -f "$$f" ] || { echo "ERROR: $$f is missing; make distro builds it" >&2; exit 1; }; \
 	done
@@ -848,8 +851,8 @@ release-sums: _require-version _unlock-gpg  ## Write and sign SHA256SUMS for VER
 	done > $(RELEASE_IMAGES).tmp && mv $(RELEASE_IMAGES).tmp $(RELEASE_IMAGES)
 	@(cd $(dir $(RELEASE_SUMS)) && shasum -a 256 $(notdir $(GITHUB_RELEASE_ASSETS) $(RELEASE_IMAGES))) > $(RELEASE_SUMS).tmp \
 		&& mv $(RELEASE_SUMS).tmp $(RELEASE_SUMS)
-	@bin/release-gpg.sh --local-user $(RELEASE_KEY_FINGERPRINT) --armor --detach-sign --yes \
-		--output $(RELEASE_SUMS_SIGNATURE) $(RELEASE_SUMS)
+	@gpg --local-user $(RELEASE_KEY_FINGERPRINT) --armor --detach-sign --yes --output $(RELEASE_SUMS_SIGNATURE) \
+		$(RELEASE_SUMS)
 	@echo "Wrote $(RELEASE_IMAGES) and $(RELEASE_SUMS), signed in $(RELEASE_SUMS_SIGNATURE)"
 
 # Step 7 of docs/RELEASE.md: VERSION's GitHub release, on the tag release-tag pushed, titled vVERSION, with
@@ -1018,11 +1021,11 @@ publish-local-snapshot: _require-version  ## Publish a -SNAPSHOT artifact to the
 
 # Both run Gradle without a daemon, so the Maven Central credentials, which the build is given, leave with it rather
 # than staying in a daemon that outlives the publish.
-publish-snapshot: _require-version _check-gpg-env _check-maven-central-env _unlock-gpg  ## Publish a -SNAPSHOT artifact to Maven Central
-	$(MAVEN_CENTRAL_ENV) $(GRADLE) --no-daemon $(GPG_SIGNING) -PoverrideVersion=$(SNAPSHOT_VERSION) publishToMavenCentral
+publish-snapshot: _require-version _check-gpg-env _check-maven-central-env  ## Publish a -SNAPSHOT artifact to Maven Central
+	$(GPG_ENV) $(MAVEN_CENTRAL_ENV) $(GRADLE) --no-daemon -PoverrideVersion=$(SNAPSHOT_VERSION) publishToMavenCentral
 
-publish-maven-central: _require-version _check-gpg-env _check-maven-central-env _unlock-gpg  ## Publish a release artifact to Maven Central
-	$(MAVEN_CENTRAL_ENV) $(GRADLE) --no-daemon $(GPG_SIGNING) publishAndReleaseToMavenCentral
+publish-maven-central: _require-version _check-gpg-env _check-maven-central-env  ## Publish a release artifact to Maven Central
+	$(GPG_ENV) $(MAVEN_CENTRAL_ENV) $(GRADLE) --no-daemon publishAndReleaseToMavenCentral
 
 # Gradle's documented upgrade procedure: the first run rewrites gradle-wrapper.properties using the *old* wrapper jar;
 # the second run regenerates the wrapper itself with the new version. Both give the distribution's SHA-256, from
@@ -1035,21 +1038,18 @@ upgrade-wrapper: _require-gradle-version  ## Upgrade the Gradle wrapper to the c
 			|| exit 1; \
 	done
 
-# Fails unless gpg holds the release key's secret key. Its passphrase is stored nowhere: _unlock-gpg asks for it.
+# Fails, naming what's missing, unless GPG_SIGNING_KEY_ID is set, gpg holds its secret key, and the keychain holds its
+# passphrase, which GPG_ENV gives the publishing builds
 _check-gpg-env:
-	@if ! gpg --list-secret-keys $(RELEASE_KEY_FINGERPRINT) >/dev/null 2>&1; then \
-		echo "ERROR: GPG has no secret key for the release key, $(RELEASE_KEY_FINGERPRINT)" >&2; exit 1; \
+	@if [ -z "$$GPG_SIGNING_KEY_ID" ]; then \
+		echo "ERROR: GPG_SIGNING_KEY_ID is not set" >&2; exit 1; \
 	fi
-
-# Asks for the release key's passphrase in the terminal, unless gpg-agent holds it already, by signing with the key, so
-# the agent holds it for the signing that follows: the publishing Gradle build runs gpg with no terminal to ask on, and
-# fails ("Inappropriate ioctl for device") unless the agent holds it. The agent keeps it 10 minutes from its last use,
-# and 2 hours at most (its default-cache-ttl and max-cache-ttl), so a release asks once, before Maven Central, and again
-# before signing SHA256SUMS only when its Docker push took longer than that. Every target that signs runs this first.
-_unlock-gpg: _check-gpg-env
-	@tty -s || { echo "ERROR: signing asks for the release key's passphrase in a terminal; run make from one" >&2; exit 1; }
-	@GPG_TTY="$$(tty)" bin/release-gpg.sh --local-user $(RELEASE_KEY_FINGERPRINT) --detach-sign --yes --output /dev/null \
-		Makefile || { echo "ERROR: could not sign with the release key" >&2; exit 1; }
+	@if ! gpg --list-secret-keys "$$GPG_SIGNING_KEY_ID" >/dev/null 2>&1; then \
+		echo "ERROR: no GPG secret key found for GPG_SIGNING_KEY_ID=$$GPG_SIGNING_KEY_ID" >&2; exit 1; \
+	fi
+	@if [ -z "$$(security find-generic-password -a 'gpg-signing' -s 'gradle-signing-password' -w 2>/dev/null)" ]; then \
+		echo "ERROR: keychain entry 'gradle-signing-password' (account 'gpg-signing') is missing or empty" >&2; exit 1; \
+	fi
 
 # Fails, naming the keychain entry and never its value, when either of Maven Central's credentials is missing or empty
 _check-maven-central-env:
