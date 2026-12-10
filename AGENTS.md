@@ -485,9 +485,11 @@ per-section `assign*` function it belongs to.
 
 `BuildConfig.APP_RELEASE_DATE` and `BuildConfig.BUILD_TIME` are the time of the commit the build is from (`git log -1 --format=%ct`, read by a `ValueSource`; the current time without git), and are not overridable. Every build of a commit therefore makes the same `BuildConfig`, so main isn't recompiled on each Gradle invocation, the configuration cache is reused, and compiled classes and test results can come from the build cache; a release shows the release commit's date. Stamped with the current time, as they once were, they defeated all three.
 
-Releases are signed by gpg itself, through `bin/release-gpg.sh`, which hands it the key's passphrase from the keychain,
-so the Gradle build that publishes is given only the key's fingerprint (`GPG_SIGNING`; the root build script has every
-project sign with `useGpgCmd()`); never give a build the key or its passphrase.
+Releases are signed as the maintainer's other projects sign them: the publish targets export the key
+`GPG_SIGNING_KEY_ID` names, which has gpg ask for its passphrase in the terminal, and give it to Gradle in memory
+(`GPG_ENV`), with the passphrase from the keychain entry `gradle-signing-password`; each published project signs only
+when given the key (`signingInMemoryKey`). Keep it that way: the maintainer chose it over gpg signing for the build
+(#716, #740).
 
 Releases follow `docs/RELEASE.md`: after the version bump and changelogs are merged to `develop`, `make release`
 publishes to Maven Central and Docker Hub, gated by `make release-check` (clean, up-to-date `develop`, which `master`

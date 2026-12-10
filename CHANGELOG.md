@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Build & Tooling
+
+- `make github-release` creates the GitHub release as a draft, uploads its files one at a time, and publishes it once
+  the draft has them all, so a dropped connection, which stopped the 4.10.0 release's uploads twice, leaves a draft
+  that running it again finishes, where `gh release create` deleted the release. An upload counts once the draft has
+  the file, even when `gh` reports a lost reply as a failure
+- A release signs as it did before 4.10.0, and as the maintainer's other projects do: the publish targets export the
+  signing key, which has gpg ask for its passphrase in the terminal, and give it to Gradle in memory with its
+  passphrase from the keychain, in place of 4.10.0's signing with gpg through `bin/release-gpg.sh`
+
+### Dependencies
+
+- Update the images' `gcr.io/distroless/base-nossl-debian13` base to its latest digest, `f21fdfe` → `aab9cf5`, whose
+  `libc6` (`2.41-12+deb13u6`) fixes CVE-2026-136270, a HIGH finding the image scan fails on
+
 ## [4.10.0] - 2026-12-09
 
 ### New Features
