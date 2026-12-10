@@ -12,6 +12,11 @@ All notable changes to this project are documented in this file.
   ngrok, frp, Chisel, inlets), Prometheus in agent mode and vmagent, the Pushgateway, and scraping through a Kubernetes
   API server, and says when each fits well
 
+### Dependencies
+
+- Update the images' `gcr.io/distroless/base-nossl-debian13` base to its latest digest, `f21fdfe` → `aab9cf5`, whose
+  `libc6` (`2.41-12+deb13u6`) fixes CVE-2026-136270, a HIGH finding the image scan fails on
+
 ## [4.10.0] - 2026-12-09
 
 ### New Features
