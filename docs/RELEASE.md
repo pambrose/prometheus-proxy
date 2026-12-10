@@ -129,17 +129,9 @@ merged to `master`, `make gh-docs` deploys it.
    snapshot instead, use
    `make publish-snapshot`, which needs the same setup. Each target's prerequisites, which `make release-check`
    runs too, check that setup first and name what's missing:
-   - `_check-gpg-env`, the signing key: GPG holds the secret key of the release key, the one whose fingerprint the
-     security guide's Verifying a Release section gives (`RELEASE_KEY_FINGERPRINT`).
-
-   The key's passphrase is stored nowhere, so a release can't be signed without you. Before a target signs,
-   `_unlock-gpg` asks for it in the terminal, unless gpg-agent holds it already, and the agent holds it for the signing
-   that follows: 10 minutes from its last use, and 2 hours at most. So `make release`, run from a terminal, asks for it
-   once, after you've said to go on and before it publishes to Maven Central, and again before it signs `SHA256SUMS`
-   only if the Docker push took longer than that. Gradle signs with gpg itself, through `bin/release-gpg.sh`, with the
-   passphrase the agent holds. The build, and the third-party plugins that run in it, are given only the key's
-   fingerprint, never the key or its passphrase, and the publishing targets run it without a daemon, so the Maven
-   Central credentials, which it is given, leave with it.
+   - `_check-gpg-env`, the signing key: `GPG_SIGNING_KEY_ID` is set, to the release key, the one whose fingerprint the
+     security guide's Verifying a Release section gives (`RELEASE_KEY_FINGERPRINT`); GPG holds its secret key; and the
+     keychain entry `gradle-signing-password` (account `gpg-signing`) holds its passphrase.
    - `_check-maven-central-env`, the Maven Central credentials: the keychain entries `maven-central-username` and
      `maven-central-password` (account `maven-central`) hold a user token's name and password from
      central.sonatype.com. The targets pass them to Gradle in the publishing command's environment only, so keep
@@ -150,6 +142,12 @@ merged to `master`, `make gh-docs` deploys it.
      security add-generic-password -a maven-central -s maven-central-username -U -w
      security add-generic-password -a maven-central -s maven-central-password -U -w
      ```
+
+   The release signs as the maintainer's other projects do. The target exports the key from GPG, which asks for its
+   passphrase in the terminal, and gives it to Gradle in memory, with its passphrase from the keychain entry, so run
+   `make release` from a terminal. Gradle runs without a daemon, so the key and the Maven Central credentials leave
+   with the build. `make release` asks for the passphrase after you've said to go on, before it publishes to Maven
+   Central, and it signs `SHA256SUMS` with GPG, which asks again only if gpg-agent no longer holds it.
 
 7) The release on GitHub (https://github.com/pambrose/prometheus-proxy/releases), which `make release` creates with
    `make github-release` once it has pushed the tag, before it deploys the docs site, so the Quick Start's JAR

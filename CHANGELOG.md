@@ -12,9 +12,9 @@ All notable changes to this project are documented in this file.
   the draft has them all, so a dropped connection, which stopped the 4.10.0 release's uploads twice, leaves a draft
   that running it again finishes, where `gh release create` deleted the release. An upload counts once the draft has
   the file, even when `gh` reports a lost reply as a failure
-- A release asks for the signing key's passphrase in the terminal, before it publishes to Maven Central, as it did
-  before 4.10.0, instead of reading it from a keychain entry, so nothing can sign a release without you. gpg-agent
-  holds it for the signing that follows, the Gradle build's included, which still gets only the key's fingerprint
+- A release signs as it did before 4.10.0, and as the maintainer's other projects do: the publish targets export the
+  signing key, which has gpg ask for its passphrase in the terminal, and give it to Gradle in memory with its
+  passphrase from the keychain, in place of 4.10.0's signing with gpg through `bin/release-gpg.sh`
 
 ### Dependencies
 
