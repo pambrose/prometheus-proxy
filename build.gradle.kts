@@ -16,7 +16,6 @@ import org.gradle.api.provider.ValueSourceParameters
 import org.gradle.api.specs.Spec
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.kotlin.dsl.withType
-import org.gradle.plugins.signing.SigningExtension
 import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
@@ -807,12 +806,12 @@ fun Project.configurePublishing() {
     }
 
     publishToMavenCentral(automaticRelease = true)
+    // Signed with the key make's publish targets export (signingInMemoryKey), and unsigned without it, as for a local
+    // publish
+    if (project.findProperty("signingInMemoryKey") != null) {
+      signAllPublications()
+    }
   }
-
-  // Every published project signs with gpg itself, the executable make's publish targets name (bin/release-gpg.sh), so
-  // a build is given only the key's fingerprint, never the key or its passphrase. Those targets also turn signing on
-  // (signAllPublications, which the Maven publish plugin reads); without it, as for a local publish, nothing is signed.
-  allprojects { pluginManager.withPlugin("signing") { extensions.configure<SigningExtension> { useGpgCmd() } } }
 
   // A variant of the published Gradle module with no files resolves to nothing for a consumer that selects it, as the
   // Shadow plugin's did (see configureJars), so every publish, local or to Maven Central, fails on one.

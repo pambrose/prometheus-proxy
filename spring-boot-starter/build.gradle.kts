@@ -164,6 +164,9 @@ mavenPublishing {
     // The URL, license, developer, and SCM come from the root's gradle.properties, as the root project's do
   }
 
-  // Signed, with gpg, only when make's publish targets ask, as the root project configures
   publishToMavenCentral(automaticRelease = true)
+  // As the root project does: unsigned when no GPG key is given, as for a local publish
+  if (project.findProperty("signingInMemoryKey") != null) {
+    signAllPublications()
+  }
 }
