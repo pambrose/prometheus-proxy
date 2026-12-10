@@ -12,8 +12,8 @@
         release-tag tree depends lint detekt detekt-baseline \
         versions versions-all kdocs clean-site check-site upgrade-site build-site site readme-diagram \
         publish-local publish-local-snapshot publish-snapshot publish-maven-central \
-        upgrade-wrapper _check-gpg-env _check-maven-central-env _require-version _require-gradle-version _tla-tools \
-        _check-demos-pull-release _check-changelogs _check-version-files github-release github-release-notes \
+        upgrade-wrapper _check-gpg-env _check-maven-central-env _require-version _require-gradle-version \
+        _tla-tools _check-demos-pull-release _check-changelogs _check-version-files github-release github-release-notes \
         release-sums
 
 # No built-in suffix rules, so a mistyped target fails rather than make building it from a file beside it: make's
@@ -202,11 +202,14 @@ SCALE_SETTINGS = $(strip $(foreach v,$(SCALE_VARS),$(if $($(v)),$(v)=$($(v)))))
 # SHA256SUMS.asc are made with it, and the security guide's Verifying a Release section gives it (ReleaseCheckTest).
 RELEASE_KEY_FINGERPRINT := D2785BD75B11AC5F2C3CE3A4B91796202183BA57
 
-# The publishing builds sign every publication (signAllPublications, which the Maven publish plugin reads) with gpg
-# itself, bin/release-gpg.sh, so they're given only the key's fingerprint, never the key or its passphrase (December 4
-# audit, #9). Without these, as for publish-local, a build publishes unsigned.
-GPG_SIGNING := -PsignAllPublications=true -Psigning.gnupg.keyName=$(RELEASE_KEY_FINGERPRINT) \
-	-Psigning.gnupg.executable="$(CURDIR)/bin/release-gpg.sh"
+# The publishing builds sign as the maintainer's other projects do: with the key GPG_SIGNING_KEY_ID names, exported
+# from gpg, which asks for its passphrase in the terminal, and given to Gradle in memory with that passphrase, from the
+# keychain entry gradle-signing-password (account gpg-signing). Each build signs every publication only when given the
+# key, so publish-local, without it, publishes unsigned.
+GPG_ENV = \
+	ORG_GRADLE_PROJECT_signingInMemoryKey="$$(gpg --armor --export-secret-keys "$$GPG_SIGNING_KEY_ID")" \
+	ORG_GRADLE_PROJECT_signingInMemoryKeyId="$$GPG_SIGNING_KEY_ID" \
+	ORG_GRADLE_PROJECT_signingInMemoryKeyPassword="$$(security find-generic-password -a "gpg-signing" -s "gradle-signing-password" -w)"
 
 # A shell test of whether $(2) is a good signature of $(1) by the release key: the last field of gpg's VALIDSIG status
 # line is the signing key's primary fingerprint, so any other key in the keyring fails it.
@@ -848,8 +851,8 @@ release-sums: _require-version _check-gpg-env  ## Write and sign SHA256SUMS for 
 	done > $(RELEASE_IMAGES).tmp && mv $(RELEASE_IMAGES).tmp $(RELEASE_IMAGES)
 	@(cd $(dir $(RELEASE_SUMS)) && shasum -a 256 $(notdir $(GITHUB_RELEASE_ASSETS) $(RELEASE_IMAGES))) > $(RELEASE_SUMS).tmp \
 		&& mv $(RELEASE_SUMS).tmp $(RELEASE_SUMS)
-	@bin/release-gpg.sh --local-user $(RELEASE_KEY_FINGERPRINT) --armor --detach-sign --yes \
-		--output $(RELEASE_SUMS_SIGNATURE) $(RELEASE_SUMS)
+	@gpg --local-user $(RELEASE_KEY_FINGERPRINT) --armor --detach-sign --yes --output $(RELEASE_SUMS_SIGNATURE) \
+		$(RELEASE_SUMS)
 	@echo "Wrote $(RELEASE_IMAGES) and $(RELEASE_SUMS), signed in $(RELEASE_SUMS_SIGNATURE)"
 
 # Step 7 of docs/RELEASE.md: VERSION's GitHub release, on the tag release-tag pushed, titled vVERSION, with
@@ -857,37 +860,58 @@ release-sums: _require-version _check-gpg-env  ## Write and sign SHA256SUMS for 
 # runs it before gh-docs, so the deployed Quick Start's download links work from the start. The notes are written on a
 # line of their own, since make -n runs a line that names $(MAKE), and a dry run mustn't reach gh.
 #
-# Releases are immutable once published, so a run that finds one there can't change it. gh release create uploads the
-# files to a draft and publishes it once they're all there, so a run that stopped partway leaves a draft, which this
-# finishes: it uploads the files again and publishes it. A published release is checked instead: every file but the
-# signature, which signing again changes, must be there and the same as this checkout's, and its signature must be the
-# release key's of SHA256SUMS.
+# Releases are immutable once published, so a run that finds one there can't change it. This creates the release as a
+# draft with no files, uploads them to it one at a time, and publishes it once the draft has them all, so a run that a
+# dropped connection stops leaves a draft, which running it again finishes. A file counts as uploaded once the draft has
+# it, the same as this checkout's, whatever gh said: gh retries an upload whose reply was lost, and the retry fails as a
+# duplicate of the file it sent. So a file the draft has isn't uploaded again, and one it lacks gets three tries a run.
+# gh release create given the files, which this once ran, deleted the draft when one upload failed. A published
+# release, one this run published too, is then checked: every file but the signature, which signing again changes, must
+# be there and the same as this checkout's, and its signature must be the release key's of SHA256SUMS.
 github-release: _require-version release-sums  ## Create VERSION's GitHub release, with its notes, JARs, and signed SHA256SUMS (make release runs it)
 	@mkdir -p $(dir $(GITHUB_RELEASE_NOTES)) && $(MAKE) -s --no-print-directory github-release-notes >$(GITHUB_RELEASE_NOTES)
 	@files="$(GITHUB_RELEASE_ASSETS) $(RELEASE_IMAGES) $(RELEASE_SUMS)"; \
-	draft=$$(gh release view '$(VERSION)' --json isDraft --jq .isDraft 2>/dev/null); \
-	if [ -z "$$draft" ]; then \
-		gh release create '$(VERSION)' --verify-tag --title 'v$(VERSION)' --notes-file $(GITHUB_RELEASE_NOTES) \
-			$$files $(RELEASE_SUMS_SIGNATURE) && echo "Created the GitHub release $(VERSION)"; \
-	elif [ "$$draft" = true ]; then \
-		gh release upload '$(VERSION)' --clobber $$files $(RELEASE_SUMS_SIGNATURE) && gh release edit '$(VERSION)' --draft=false \
-			&& echo "Published the GitHub release $(VERSION), a draft until now, with its files"; \
-	else \
-		published=$$(gh release view '$(VERSION)' --json assets --jq '.assets[] | "\(.name) \(.digest)"') || exit 1; \
-		for f in $$files; do \
-			name=$$(basename "$$f"); \
-			digest=$$(echo "$$published" | awk -v n="$$name" '$$1 == n { print $$2 }'); \
-			[ -n "$$digest" ] \
-				|| { echo "ERROR: the published GitHub release $(VERSION) has no $$name, and can't be given one" >&2; exit 1; }; \
-			[ "$$digest" = "sha256:$$(shasum -a 256 "$$f" | cut -d' ' -f1)" ] \
-				|| { echo "ERROR: the published GitHub release $(VERSION) has another $$name than $$f" >&2; exit 1; }; \
+	uploaded() { gh release view '$(VERSION)' --json assets \
+		--jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.digest)"'; }; \
+	state=$$(gh release view '$(VERSION)' --json isDraft --jq 'if .isDraft then "draft" else "published" end' 2>&1) \
+		|| case "$$state" in \
+			*"release not found"*) state=none ;; \
+			*) echo "ERROR: could not read the GitHub release $(VERSION): $$state" >&2; exit 1 ;; \
+		esac; \
+	done_message="The GitHub release $(VERSION) was published already, with these files"; \
+	if [ "$$state" = none ]; then \
+		gh release create '$(VERSION)' --verify-tag --draft --title 'v$(VERSION)' --notes-file $(GITHUB_RELEASE_NOTES) \
+			>/dev/null || exit 1; \
+		state=draft; \
+	fi; \
+	if [ "$$state" = draft ]; then \
+		for f in $$files $(RELEASE_SUMS_SIGNATURE); do \
+			name=$$(basename "$$f"); want="$$name sha256:$$(shasum -a 256 "$$f" | cut -d' ' -f1)"; try=0; \
+			until uploaded | grep -qxF "$$want"; do \
+				try=$$((try + 1)); \
+				[ $$try -le 3 ] || { echo "ERROR: could not upload $$name to the GitHub release $(VERSION)," \
+					"a draft until all its files are there; run make github-release again" >&2; exit 1; }; \
+				gh release upload '$(VERSION)' --clobber "$$f" >/dev/null \
+					|| echo "Uploading $$name failed or wasn't confirmed (try $$try of 3); checking the draft" >&2; \
+			done; \
 		done; \
-		tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
-		{ gh release download '$(VERSION)' --pattern '$(notdir $(RELEASE_SUMS_SIGNATURE))' --dir "$$tmp" \
-			&& $(call release_signature_ok,$(RELEASE_SUMS),"$$tmp/$(notdir $(RELEASE_SUMS_SIGNATURE))"); } \
-			|| { echo "ERROR: the published GitHub release $(VERSION) has no release key's signature of $(RELEASE_SUMS)" >&2; exit 1; }; \
-		echo "The GitHub release $(VERSION) was published already, with these files"; \
-	fi
+		gh release edit '$(VERSION)' --draft=false --notes-file $(GITHUB_RELEASE_NOTES) >/dev/null || exit 1; \
+		done_message="Published the GitHub release $(VERSION) with its files"; \
+	fi; \
+	published=$$(uploaded) || exit 1; \
+	for f in $$files; do \
+		name=$$(basename "$$f"); \
+		digest=$$(echo "$$published" | awk -v n="$$name" '$$1 == n { print $$2 }'); \
+		[ -n "$$digest" ] \
+			|| { echo "ERROR: the published GitHub release $(VERSION) has no $$name, and can't be given one" >&2; exit 1; }; \
+		[ "$$digest" = "sha256:$$(shasum -a 256 "$$f" | cut -d' ' -f1)" ] \
+			|| { echo "ERROR: the published GitHub release $(VERSION) has another $$name than $$f" >&2; exit 1; }; \
+	done; \
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	{ gh release download '$(VERSION)' --pattern '$(notdir $(RELEASE_SUMS_SIGNATURE))' --dir "$$tmp" \
+		&& $(call release_signature_ok,$(RELEASE_SUMS),"$$tmp/$(notdir $(RELEASE_SUMS_SIGNATURE))"); } \
+		|| { echo "ERROR: the published GitHub release $(VERSION) has no release key's signature of $(RELEASE_SUMS)" >&2; exit 1; }; \
+	echo "$$done_message"
 
 # The notes github-release gives VERSION's GitHub release: RELEASE_NOTES.md's section for VERSION, without its
 # _Released_ line and with its headings a level up, then the full changelog's link, from the release section below
@@ -998,10 +1022,10 @@ publish-local-snapshot: _require-version  ## Publish a -SNAPSHOT artifact to the
 # Both run Gradle without a daemon, so the Maven Central credentials, which the build is given, leave with it rather
 # than staying in a daemon that outlives the publish.
 publish-snapshot: _require-version _check-gpg-env _check-maven-central-env  ## Publish a -SNAPSHOT artifact to Maven Central
-	$(MAVEN_CENTRAL_ENV) $(GRADLE) --no-daemon $(GPG_SIGNING) -PoverrideVersion=$(SNAPSHOT_VERSION) publishToMavenCentral
+	$(GPG_ENV) $(MAVEN_CENTRAL_ENV) $(GRADLE) --no-daemon -PoverrideVersion=$(SNAPSHOT_VERSION) publishToMavenCentral
 
 publish-maven-central: _require-version _check-gpg-env _check-maven-central-env  ## Publish a release artifact to Maven Central
-	$(MAVEN_CENTRAL_ENV) $(GRADLE) --no-daemon $(GPG_SIGNING) publishAndReleaseToMavenCentral
+	$(GPG_ENV) $(MAVEN_CENTRAL_ENV) $(GRADLE) --no-daemon publishAndReleaseToMavenCentral
 
 # Gradle's documented upgrade procedure: the first run rewrites gradle-wrapper.properties using the *old* wrapper jar;
 # the second run regenerates the wrapper itself with the new version. Both give the distribution's SHA-256, from
@@ -1014,15 +1038,18 @@ upgrade-wrapper: _require-gradle-version  ## Upgrade the Gradle wrapper to the c
 			|| exit 1; \
 	done
 
+# Fails, naming what's missing, unless GPG_SIGNING_KEY_ID is set, gpg holds its secret key, and the keychain holds its
+# passphrase, which GPG_ENV gives the publishing builds
 _check-gpg-env:
-	@if ! gpg --list-secret-keys $(RELEASE_KEY_FINGERPRINT) >/dev/null 2>&1; then \
-		echo "ERROR: GPG has no secret key for the release key, $(RELEASE_KEY_FINGERPRINT)" >&2; exit 1; \
+	@if [ -z "$$GPG_SIGNING_KEY_ID" ]; then \
+		echo "ERROR: GPG_SIGNING_KEY_ID is not set" >&2; exit 1; \
+	fi
+	@if ! gpg --list-secret-keys "$$GPG_SIGNING_KEY_ID" >/dev/null 2>&1; then \
+		echo "ERROR: no GPG secret key found for GPG_SIGNING_KEY_ID=$$GPG_SIGNING_KEY_ID" >&2; exit 1; \
 	fi
 	@if [ -z "$$(security find-generic-password -a 'gpg-signing' -s 'gradle-signing-password' -w 2>/dev/null)" ]; then \
 		echo "ERROR: keychain entry 'gradle-signing-password' (account 'gpg-signing') is missing or empty" >&2; exit 1; \
 	fi
-	@printf 'check' | bin/release-gpg.sh --local-user $(RELEASE_KEY_FINGERPRINT) --detach-sign >/dev/null 2>&1 \
-		|| { echo "ERROR: bin/release-gpg.sh can't sign with the release key; is the keychain's passphrase the key's?" >&2; exit 1; }
 
 # Fails, naming the keychain entry and never its value, when either of Maven Central's credentials is missing or empty
 _check-maven-central-env:
