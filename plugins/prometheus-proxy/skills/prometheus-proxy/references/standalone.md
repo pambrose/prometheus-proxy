@@ -55,8 +55,13 @@ docker run --rm \
   pambrose/prometheus-agent:4.10.0
 ```
 
-A file and a PEM for the same piece are refused. [TLS Setup](https://prometheus-proxy.com/security/tls/) covers mutual
-TLS and creating certificates. [Running in Production](https://prometheus-proxy.com/production/) has the rest of a
+A file and a PEM for the same piece are refused. For a proxy certificate a public CA issued, as behind a cloud load
+balancer, the agent needs no CA file: `agent.tls.enabled = true` (`--tls`, `TLS_ENABLED`) trusts it by the JVM's trust
+store. [TLS Setup](https://prometheus-proxy.com/security/tls/) covers mutual TLS and creating certificates.
+
+The admin and metrics ports, when on, listen on every interface. To keep one on the host, set `proxy.admin.host` or
+`proxy.metrics.host` (`ADMIN_HOST`, `METRICS_HOST`) to `127.0.0.1`; the agent's are `agent.admin.host` and
+`agent.metrics.host`. [Running in Production](https://prometheus-proxy.com/production/) has the rest of a
 production setup, and the repository's `examples/proxy.conf` and `examples/agent.conf` are starting points with its
 settings.
 
@@ -108,7 +113,9 @@ java -jar prometheus-agent.jar \
 The repository's Helm charts, `charts/prometheus-proxy` and `charts/prometheus-agent`, install from a clone. The proxy's
 chart goes in the cluster with Prometheus, and the agent's in each cluster with targets, its config's `pathConfigs` in
 its values. A config that holds secrets, such as tokens, can come from a Secret (`existingSecret`) rather than the
-ConfigMap the chart renders. [Kubernetes](https://prometheus-proxy.com/kubernetes/) covers both.
+ConfigMap the chart renders. Either chart's `networkPolicy.enabled` adds a NetworkPolicy that admits each of the pod's
+ports only from the peers listed for it under `networkPolicy`. [Kubernetes](https://prometheus-proxy.com/kubernetes/)
+covers both.
 
 ## Prometheus
 

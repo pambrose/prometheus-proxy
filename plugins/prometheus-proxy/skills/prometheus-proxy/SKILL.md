@@ -74,7 +74,10 @@ Then read [references/embedding.md](references/embedding.md) for an embedded age
   `agentMetricsAt(path)`, or `agent.metrics.proxyPath` in a standalone agent's config.
 - **Labels** in an agent's `pathConfigs` are a JSON object in a string, as in `labels: "{\"team\": \"web\"}"`.
 - **Dashboards** are off by default, and serve plain HTTP with no login until `DASHBOARD_PASSWORD` is set. Set one,
-  and put TLS in front, before exposing either dashboard.
+  and put TLS in front, before exposing either dashboard. Without a login, a dashboard answers only to `localhost`, the
+  machine's own names, and IP addresses, and gives any other host name a 403: list the names viewers use in
+  `proxy.dashboard.allowedHosts` or `agent.dashboard.allowedHosts`. With a login and no `allowedHosts`, it answers to
+  any name.
 
 ## Examples
 

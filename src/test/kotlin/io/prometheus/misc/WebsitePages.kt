@@ -2,9 +2,9 @@ package io.prometheus.misc
 
 import java.io.File
 
-// The docs site's pages, and the plugin's skill and the Using a Coding Agent page's block for an app's AGENTS.md, which
-// a user's coding agent reads as a reader reads the pages, for the specs that check the metric names, config keys, and
-// defaults their prose gives; and the links to the pages.
+// The docs site's pages, and the plugin's skill, llms.txt, and the Using a Coding Agent page's block for an app's
+// AGENTS.md, which a user's coding agent reads as a reader reads the pages, for the specs that check the metric names,
+// config keys, and defaults their prose gives; and the links to the pages.
 internal object WebsitePages {
   private const val DOCS_DIR = "website/prometheus-proxy/docs"
   const val SKILL_DIR = "plugins/prometheus-proxy/skills/prometheus-proxy"
@@ -12,6 +12,9 @@ internal object WebsitePages {
   // The snippet file of the block the Using a Coding Agent page gives for an app's AGENTS.md, and its section's name.
   const val CODING_AGENT_BLOCK = "src/test/kotlin/website/CodingAgent.txt"
   private const val CODING_AGENT_SECTION = "agents-md"
+
+  // The file a coding agent without the skill reads first, which the site serves at /llms.txt.
+  private const val LLMS_TXT = "llms.txt"
 
   // A link to a page of the docs site, by its path, perhaps to a section of it: https://prometheus-proxy.com/<path>/
   // or .../<path>/#<section>, the path empty for the home page. A link to a page's Markdown, .../<path>/index.md, gives
@@ -28,7 +31,7 @@ internal object WebsitePages {
   private val INLINE_CODE = Regex("""`([^`]+)`""")
 
   // Each page without its fenced code blocks, keyed by the page's path under the docs directory, then each of the
-  // skill's files and the coding agent block, keyed by its path in the repository.
+  // skill's files, llms.txt, and the coding agent block, keyed by its path in the repository.
   val prose: Map<String, String> by lazy {
     val root = File(DOCS_DIR)
     val pages =
@@ -38,7 +41,7 @@ internal object WebsitePages {
         .sortedBy { it.path }
         .associate { page -> page.relativeTo(root).invariantSeparatorsPath to withoutCode(page) }
     pages + skillFiles.associate { file -> file.invariantSeparatorsPath to withoutCode(file) } +
-      (CODING_AGENT_BLOCK to codingAgentBlock)
+      (LLMS_TXT to withoutCode(File(LLMS_TXT))) + (CODING_AGENT_BLOCK to codingAgentBlock)
   }
 
   private fun withoutCode(file: File) = file.readText().replace(FENCED_BLOCK, "")
