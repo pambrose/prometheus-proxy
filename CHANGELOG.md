@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Documentation
+
+- `llms.txt` and the coding-agent skill give what 4.10.0 added: a dashboard without a login answering only to the
+  machine's own names unless `allowedHosts` lists others, `agent.tls.enabled` for a proxy whose certificate a public CA
+  issued, the admin and metrics ports' `host`, and the Helm charts' `networkPolicy`
+
 ### Build & Tooling
 
 - `make github-release` creates the GitHub release as a draft, uploads its files one at a time, and publishes it once

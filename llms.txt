@@ -96,7 +96,10 @@ The proxy always runs standalone. Pages:
 - **The agent's own metrics** go through the proxy at a path of their own, with no metrics port:
   `agentMetricsAt(path)` in an embedded agent, `agent.metrics.proxyPath` (`--metrics_proxy_path`) in a standalone one.
 - **Dashboards** are off by default, and serve plain HTTP with no login until `DASHBOARD_PASSWORD` is set. Set one,
-  and put TLS in front, before exposing either dashboard.
+  and put TLS in front, before exposing either dashboard. Without a login, a dashboard answers only to `localhost`,
+  the machine's own names, and IP addresses, and gives any other host name a 403: list the names viewers use in
+  `proxy.dashboard.allowedHosts` or `agent.dashboard.allowedHosts`. With a login and no `allowedHosts`, it answers to
+  any name.
 
 ## Quick Start
 
@@ -159,6 +162,9 @@ helm install prometheus-proxy ./charts/prometheus-proxy -n monitoring --create-n
 helm install prometheus-agent ./charts/prometheus-agent -f agent-values.yaml
 ```
 
+Either chart's `networkPolicy.enabled` adds a NetworkPolicy that admits each of the pod's ports only from the peers
+listed for it under `networkPolicy`. Each chart's README lists its values.
+
 ### Embedded
 
 ```kotlin
@@ -201,7 +207,9 @@ agent {
 | `--agent_token` | `AGENT_TOKEN` | | Pre-shared agent auth token; agents must present the same value (empty disables) |
 | `--config, -c` | `PROXY_CONFIG` | | Config file or URL |
 | `--admin, -r` | `ADMIN_ENABLED` | false | Enable admin endpoints |
+| `--admin_host` | `ADMIN_HOST` | 0.0.0.0 | The admin port's listen address; `127.0.0.1` keeps it on the host |
 | `--metrics, -e` | `METRICS_ENABLED` | false | Enable internal metrics |
+| `--metrics_host` | `METRICS_HOST` | 0.0.0.0 | The metrics port's listen address; `127.0.0.1` keeps it on the host |
 | `--sd_enabled` | `SD_ENABLED` | false | Service discovery endpoint |
 | `--sd_target_prefix` | `SD_TARGET_PREFIX` | localhost:8080 | Service discovery target: `host:port`, or an `http`/`https` URL |
 | `--dashboard` | `DASHBOARD_ENABLED` | false | Operational dashboard (own port, default 8094) |
@@ -211,8 +219,8 @@ agent {
 | `--key, -k` | `PRIVATE_KEY_FILE_PATH` | | TLS private key |
 | `--trust, -s` | `TRUST_CERT_COLLECTION_FILE_PATH` | | TLS trust certificates |
 
-The agent reads the same `--dashboard*` flags and `DASHBOARD_*` variables for a dashboard of its own (`agent.dashboard`,
-default port 8095).
+The agent reads the same `--admin*`, `--metrics*`, and `--dashboard*` flags and their variables for ports of its own
+(`agent.admin`, `agent.metrics`, and `agent.dashboard`, whose default port is 8095).
 
 ### Common Agent Options
 
@@ -223,6 +231,7 @@ default port 8095).
 | `--name, -n` | `AGENT_NAME` | | Agent name |
 | `--consolidated, -o` | `CONSOLIDATED` | false | Multiple agents per path |
 | `--agent_token` | `AGENT_TOKEN` | | Pre-shared token presented to the proxy; must match the proxy's value (empty disables) |
+| `--tls` | `TLS_ENABLED` | false | TLS to the proxy with no certificate set, trusting the JVM's trust store |
 | `--timeout` | `SCRAPE_TIMEOUT_SECS` | 15 | Scrape timeout (seconds) |
 | `--chunk` | `CHUNK_CONTENT_SIZE_KBS` | 32 | Chunking threshold (KB) |
 | `--trust_all_x509` | `TRUST_ALL_X509_CERTIFICATES` | false | Trust any certificate chain; the host name is still checked |
@@ -240,6 +249,10 @@ TLS without mutual auth requires:
 TLS with mutual auth additionally requires:
 - Proxy: `trustCertCollectionFilePath`
 - Agent: `certChainFilePath`, `privateKeyFilePath`
+
+For a proxy certificate a public CA issued, as behind a cloud load balancer, the agent needs no CA file:
+`agent.tls.enabled = true` (`--tls`, `TLS_ENABLED`) trusts it by the JVM's trust store. An embedded agent's builder
+sets it with `tls()`, and the Ktor plugin and the Spring Boot starter with their `tls` setting.
 
 Each can be given as PEM text, or its base64, instead of a file, for a platform that passes secrets as environment
 variables and for the shell-less Docker images: `tls.certChainPem`, `tls.privateKeyPem`, `tls.trustCertCollectionPem`
