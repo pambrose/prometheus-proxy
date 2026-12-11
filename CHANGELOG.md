@@ -26,6 +26,9 @@ All notable changes to this project are documented in this file.
   passphrase from the keychain, in place of 4.10.0's signing with gpg through `bin/release-gpg.sh`
 - `make release-check` and the publish targets fail unless `GPG_SIGNING_KEY_ID` names the release key, the one whose
   fingerprint the security guide gives, and no other
+- Fix a flaky `DashboardPushTest` case, "a page that stops reading should be closed once its buffer is full": its
+  stalled page now names its view in its route, so its large frame is the session's first, which the outbox always
+  takes, where a tick's frame still waiting could have the outbox refuse it and end the session
 
 ### Dependencies
 

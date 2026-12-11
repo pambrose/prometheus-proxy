@@ -66,7 +66,8 @@ class DashboardPushTest : StringSpec() {
   // the next [failures] collects throw. Each render is announced on [renders] and kept in [rendered], by the view it
   // was for, and the next [renderFailures] renders throw. A frame names its snapshot, and the view it was for when the
   // page has said. A page showing BIG is sent one frame larger than every buffer between the server and the page, and
-  // small ones after it, so a page that never reads stalls its socket's writer for good.
+  // small ones after it, so a page that never reads stalls its socket's writer for good. A page on STALLED_ROUTE shows
+  // the view its route names from the start, as a relayed agent's page shows its agent.
   private class CountingSite : DashboardSite<String, Int> {
     val changeFlow = MutableSharedFlow<Unit>()
     override val changes: Flow<Any?> = changeFlow
@@ -110,13 +111,13 @@ class DashboardPushTest : StringSpec() {
 
     override fun Route.pages(server: DashboardServer<String, Int>) = Unit
 
-    override val eventPaths: List<String> = []
+    override val eventPaths: List<String> = [STALLED_ROUTE]
 
     override val quietPaths: Set<String> = []
 
     override val targetedChanges: Flow<(String) -> Boolean> = emptyFlow()
 
-    override fun initialView(parameters: Parameters): String? = null
+    override fun initialView(parameters: Parameters): String? = parameters["view"]
 
     override fun parseView(
       message: String,
@@ -184,9 +185,12 @@ class DashboardPushTest : StringSpec() {
       site.changeFlow.emit(Unit)
     }
 
-    // A page's socket, with [token]'s login when there is one, that completes the handshake, says it shows BIG, and
-    // then never reads. Its receive buffer is a kilobyte, and BIG's frame is larger than every buffer between, so the
-    // server's writer for it stalls for good. Returns once that frame is queued for it.
+    // A page's socket, with [token]'s login when there is one, that shows BIG from the start and never reads. Its
+    // receive buffer is a kilobyte, and BIG's frame is larger than every buffer between, so the server's writer for it
+    // stalls for good. Returns once that frame is queued for it. BIG is named by the page's route, not a message, so
+    // its frame is the session's first, which the outbox takes whatever its size: said in a message, it could find a
+    // tick's frame, or the socket's first, still waiting there, and the outbox refuses a frame past its MAX_CHARS while
+    // another waits, which ended the session before the frame went.
     suspend fun stalledPage(token: String?): Socket {
       // Set before connecting, so the window it offers is that small from the start.
       val socket =
@@ -197,10 +201,6 @@ class DashboardPushTest : StringSpec() {
       socket.connect(InetSocketAddress(LOOPBACK_HOST, port), HANDSHAKE_TIMEOUT_MILLIS)
       try {
         socket.handshake(token?.let { "$cookie=$it" })
-        socket.getOutputStream().apply {
-          write(maskedText(BIG))
-          flush()
-        }
         withTimeout(PATIENCE) { site.bigRendered.await() }
         // The next push to the page renders after the big frame's send, which is then behind it.
         change()
@@ -212,11 +212,11 @@ class DashboardPushTest : StringSpec() {
       return socket
     }
 
-    // Opens the WebSocket, reading the server's answer up to its blank line and no further.
+    // Opens the stalled page's WebSocket, reading the server's answer up to its blank line and no further.
     private fun Socket.handshake(cookieValue: String?) {
       val request =
         buildString {
-          append("GET /dashboard/events HTTP/1.1\r\n")
+          append("GET $STALLED_PAGE HTTP/1.1\r\n")
           append("Host: $LOOPBACK_HOST:$port\r\n")
           append("Upgrade: websocket\r\nConnection: Upgrade\r\n")
           append("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n")
@@ -486,6 +486,11 @@ class DashboardPushTest : StringSpec() {
   companion object {
     private const val ROLE = "proxy"
     private const val BIG = "big"
+
+    // The socket of a page that shows the view its route names from the start, and the stalled page's, which shows BIG.
+    private const val STALLED_ROUTE = "/dashboard/stalled/{view}/events"
+    private const val STALLED_PAGE = "/dashboard/stalled/$BIG/events"
+
     private const val LOGOUT_FLOOD = 100
     private const val MESSAGE_BURST = 50
     private const val STALLED_RECEIVE_BUFFER_BYTES = 1024
@@ -513,15 +518,6 @@ class DashboardPushTest : StringSpec() {
         }
       }
       return closeReason.await()?.knownReason
-    }
-
-    // A client's text frame, masked as every frame a client sends must be.
-    private fun maskedText(text: String): ByteArray {
-      val payload = text.toByteArray()
-      require(payload.size < 126) { "a frame this short has a one-byte length" }
-      val mask = byteArrayOf(0x1d, 0x2c, 0x3b, 0x4a)
-      val masked = ByteArray(payload.size) { (payload[it].toInt() xor mask[it % mask.size].toInt()).toByte() }
-      return byteArrayOf(0x81.toByte(), (0x80 or payload.size).toByte()) + mask + masked
     }
   }
 }
