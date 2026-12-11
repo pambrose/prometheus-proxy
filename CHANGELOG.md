@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Documentation
+
+- The docs site's new Alternatives page compares Prometheus Proxy with PushProx, tunnels (Cloudflare Tunnel, Tailscale,
+  ngrok, frp, Chisel, inlets), Prometheus in agent mode and vmagent, the Pushgateway, and scraping through a Kubernetes
+  API server, and says when each fits well
+
 ## [4.10.0] - 2026-12-09
 
 ### New Features

@@ -44,6 +44,7 @@ nav = [
     "get-started/index.md",
     { "Quick Start" = "getting-started.md" },
     { "Architecture" = "architecture.md" },
+    { "Alternatives" = "alternatives.md" },
     { "Using a Coding Agent" = "coding-agents.md" },
   ]},
   { "Demos" = [
