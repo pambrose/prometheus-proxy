@@ -16,7 +16,7 @@ below say which.
 
 ## PushProx
 
-PushProx, a prometheus-community project that Prometheus's own [guide](https://prometheus.io/docs/practices/pushing/)
+PushProx, a prometheus-community project that Prometheus's [guide](https://prometheus.io/docs/practices/pushing/)
 suggests for a firewall or NAT, works on the same idea: a client inside the firewall dials out to a proxy outside it,
 and Prometheus scrapes through the proxy. How the two do it differs in almost every respect. What this section says
 about PushProx comes from its README and source, as of its 0.2.0 release.
@@ -173,7 +173,7 @@ endpoint can be an agent's path.
 ### Pushgateway
 
 The [Pushgateway](https://github.com/prometheus/pushgateway) is for batch jobs that end before Prometheus could scrape
-them: a job pushes its results, and Prometheus scrapes the gateway. Prometheus's own guide,
+them: a job pushes its results, and Prometheus scrapes the gateway. Prometheus's guide,
 [When to Use the Pushgateway](https://prometheus.io/docs/practices/pushing/), says its only valid use is usually
 capturing the outcome of a service-level batch job, not general metrics collection. It keeps every series it's sent
 until someone deletes it, so a service that's gone still looks present, and Prometheus's `up` describes the gateway,
