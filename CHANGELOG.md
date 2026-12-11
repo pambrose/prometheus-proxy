@@ -11,6 +11,9 @@ All notable changes to this project are documented in this file.
 - `llms.txt` and the coding-agent skill give what 4.10.0 added: a dashboard without a login answering only to the
   machine's own names unless `allowedHosts` lists others, `agent.tls.enabled` for a proxy whose certificate a public CA
   issued, the admin and metrics ports' `host`, and the Helm charts' `networkPolicy`
+- The docs site's new Alternatives page compares Prometheus Proxy with PushProx, tunnels (Cloudflare Tunnel, Tailscale,
+  ngrok, frp, Chisel, inlets), Prometheus in agent mode and vmagent, the Pushgateway, and scraping through a Kubernetes
+  API server, and says when each fits well
 
 ### Build & Tooling
 
