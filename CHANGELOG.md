@@ -34,6 +34,11 @@ All notable changes to this project are documented in this file.
 
 - Update the images' `gcr.io/distroless/base-nossl-debian13` base to its latest digest, `f21fdfe` → `aab9cf5`, whose
   `libc6` (`2.41-12+deb13u6`) fixes CVE-2026-136270, a HIGH finding the image scan fails on
+- Update netty-tcnative-boringssl-static 2.0.86.Final → 2.0.87.Final, natives included, for its TLS hardening: ALPN
+  protocol names capped at 255 bytes, non-certificate PEM blocks skipped in a certificate chain, and peer-supplied
+  strings decoded with a fixed charset
+- Update Gradle 9.9.3 → 9.9.4
+- Update detekt 2.0.0-alpha.7 → 2.0.0-alpha.8
 
 ## [4.10.0] - 2026-12-09
 

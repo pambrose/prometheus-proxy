@@ -1,6 +1,6 @@
 [versions]
 # Toolchain
-gradle-wrapper = "9.9.3"
+gradle-wrapper = "9.9.4"
 jvm = "17"
 # The JVM the tests run on: the runtime the Docker images ship (main code still compiles for `jvm`)
 testJvm = "25"
@@ -11,7 +11,7 @@ serialization = "1.13.0"
 
 # Build plugins
 config = "6.1.2"
-detekt = "2.0.0-alpha.7"
+detekt = "2.0.0-alpha.8"
 dokka = "2.3.1"
 gradle-plugins = "1.1.10"
 # 0.9.10 or later: 0.9.9 gave a report variant built in the same Gradle run as another the other's filters, so the
@@ -32,15 +32,18 @@ gengrpc = "1.5.0"
 # code protoc 4.x generates needs a 4.x runtime at least as new, so the `protobuf` bundle declares protobuf-java and
 # protobuf-java-util directly, and the published POM pins them for builds that embed the agent: Maven would otherwise
 # choose between this version and grpc's 3.25.9 by declaration order. `make consumer-check` checks what Maven resolves.
+# Keep it at or below the protobuf-java Spring Boot manages (`protobuf-java.version`, 4.36.2 in 4.1.x and 4.2.0), which
+# an app's dependency management enforces over that pin: code from a newer protoc refuses the older runtime, so the
+# starter would fail in a Spring Boot 4.1 or 4.2 app, as its tests do.
 protoc = "4.36.2"
 # Ahead of the netty-tcnative grpc-java is built and tested with (2.0.81.Final for grpc 1.84.x through 1.86.x, per its
-# SECURITY.md) for the native fixes in 2.0.82-2.0.86, among them a use-after-free on session-key rotation, NUL bytes
-# accepted in SNI names, an out-of-bounds read in ALPN protocol selection, and session ticket keys left in freed memory.
-# That is one release ahead of 2.0.85.Final, the version Netty 4.2.21.Final, below, is built against. tcnative 2.0.x
-# keeps its API stable, so grpc and Netty work with it unchanged. Go back to tracking grpc's version once it reaches
-# 2.0.86.Final or later. common-utils' grpc-utils also brings tcnative, with its per-platform natives;
-# build.gradle.kts declares the classes and every native at this version.
-tcnative = "2.0.86.Final"
+# SECURITY.md) for the native fixes in 2.0.82-2.0.87, among them a use-after-free on session-key rotation, NUL bytes
+# accepted in SNI names, an out-of-bounds read in ALPN protocol selection, session ticket keys left in freed memory, and
+# ALPN protocol names past 255 bytes. That is two releases ahead of 2.0.85.Final, the version Netty 4.2.21.Final,
+# below, is built against. tcnative 2.0.x keeps its API stable, so grpc and Netty work with it unchanged. Go back to
+# tracking grpc's version once it reaches 2.0.87.Final or later. common-utils' grpc-utils also brings tcnative, with its
+# per-platform natives; build.gradle.kts declares the classes and every native at this version.
+tcnative = "2.0.87.Final"
 # grpc-netty 1.86.0 brings Netty 4.2.17.Final, which has CVE-2026-93492 (HTTP/2 HPACK encoder DoS) and the other
 # advisories 4.2.18.Final, 4.2.19.Final, and 4.2.20.Final fix. build.gradle.kts raises every Netty module except
 # netty-tcnative (pinned above) to this release, and declares them through the `netty` bundle so the published POM pins
