@@ -364,8 +364,8 @@ class DashboardMetricNamesTest : StringSpec() {
 
     // The words with a series' prefix that the pages give as label values and label names, not series: the scrape
     // outcomes the proxy records in proxy_scrape_requests_total's type label, taken from the code that records them,
-    // the label agent_scrape_request_latency_seconds carries the agent's name in, and the nginx directives the pages
-    // on running behind nginx name.
+    // the label agent_scrape_request_latency_seconds carries the agent's name in, the nginx directives the pages on
+    // running behind nginx name, and Prometheus's proxy_url scrape setting, which the Alternatives page names.
     private val NOT_SERIES =
       buildSet {
         addAll(ProxyFailure.entries.map { it.label }.toSet())
@@ -373,7 +373,7 @@ class DashboardMetricNamesTest : StringSpec() {
         add(ScrapeDispatch.IDENTITY_IN_FLIGHT_LIMIT_LABEL)
         add(ScrapeDispatch.BACKLOG_FULL_LABEL)
         add("agent_name")
-        addAll(["proxy_pass", "proxy_set_header"])
+        addAll(["proxy_pass", "proxy_set_header", "proxy_url"])
       }
 
     private val SNIPPET =
