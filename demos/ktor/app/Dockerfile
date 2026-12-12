@@ -29,7 +29,7 @@ COPY build/install/coffee-shop /app
 FROM ${APP_BUILD} AS app
 
 # The JRE the proxy and agent images take theirs from (etc/docker), with a shell, for the health check.
-FROM eclipse-temurin:25-jre-noble@sha256:f3dd0838e69b881cc382237d5901e74ae3705b1056ad964b2e0e523b174fef99
+FROM eclipse-temurin:25-jre-noble@sha256:22979b66470fe2b26bfe2716793388ddcc131cc6965772f1d0383c8154138fdd
 RUN useradd --system --uid 1001 --home-dir /app coffee
 COPY --from=app /app /app
 USER coffee
