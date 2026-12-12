@@ -79,7 +79,7 @@ services:
   # The order queue, a Redis list. Not published: demo.sh reaches it with docker compose exec. It keeps nothing on
   # disk: the queue starts empty each time.
   redis:
-    image: redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
     command: [redis-server, --save, "", --appendonly, "no"]
     tmpfs: [/data]
     healthcheck:
@@ -92,7 +92,7 @@ services:
   # The counter, where the customers' orders come in (../counter/counter.sh): a steady trickle onto the queue, which
   # one oven keeps up with. `demo.sh rush` runs a rush beside it, in this container. The Redis image, for its redis-cli.
   counter:
-    image: redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
     entrypoint: [sh, /counter.sh]
     volumes:
       - ../counter/counter.sh:/counter.sh:ro
