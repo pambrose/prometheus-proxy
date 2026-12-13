@@ -29,11 +29,9 @@ All notable changes to this project are documented in this file.
 - Fix a flaky `DashboardPushTest` case, "a page that stops reading should be closed once its buffer is full": its
   stalled page now names its view in its route, so its large frame is the session's first, which the outbox always
   takes, where a tick's frame still waiting could have the outbox refuse it and end the session
-- No branch can read CI's secrets. The Claude Code workflow takes its token from a `claude` environment that only
-  `master` may use, so it no longer answers @claude in pull request reviews and review comments, which run on the pull
-  request's merge ref; a mention in a pull request's conversation still works. Coverage goes to Codecov from a job of
-  its own, authenticated with the run's OIDC token in place of a stored token, so the job that runs the build has
-  neither a secret nor an OIDC token
+- CI keeps no secrets. The Claude Code workflow (`claude.yml`), which answered @claude in issues and pull requests, is
+  removed along with its token. Coverage goes to Codecov from a job of its own, authenticated with the run's OIDC
+  token in place of a stored token, so the job that runs the build has neither a secret nor an OIDC token
 
 ### Dependencies
 
