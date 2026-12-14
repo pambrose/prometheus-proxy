@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Behavior Changes
+
+- The proxy refuses a path past its path budgets, `proxy.internal.maxPathMBytes` or `maxPathMBytesPerIdentity`, with
+  a new cause, `PATH_BUDGET_FULL` (`path_budget_full` in `proxy_path_rejections_total` and
+  `agent_path_rejections_total`), in place of `PATH_LIMIT_REACHED`, and the agent retries it, with its usual backoff,
+  registering the path once enough paths go to make room. An agent of an earlier release, which didn't retry the old
+  cause either, counts the new one as `unspecified` and tries the path again only when it reconnects
+
 ### Documentation
 
 - `llms.txt` and the coding-agent skill give what 4.10.0 added: a dashboard without a login answering only to the

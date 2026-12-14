@@ -1649,7 +1649,7 @@ class ProxyPathManagerTest : StringSpec() {
 
     // The path limits count paths, while a path's labels alone can take 18 KiB, so the proxy also bounds what the paths
     // hold, in bytes, as PathFootprint estimates it (December 4 audit, #4).
-    "an identity's registrations past maxPathMBytesPerIdentity should be refused as PATH_LIMIT_REACHED" {
+    "an identity's registrations past maxPathMBytesPerIdentity should be refused as PATH_BUDGET_FULL" {
       val one = chargeOf("a")
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = 10 * one to 2 * one + one / 2)
       val agent = createMockAgentContext()
@@ -1658,7 +1658,7 @@ class ProxyPathManagerTest : StringSpec() {
 
       val rejection = manager.addPath("c", "{}", agent, asIdentity("team_a"))
 
-      rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.PATH_LIMIT_REACHED
+      rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.PATH_BUDGET_FULL
       rejection.reason shouldContain "/c"
       rejection.reason shouldContain "identity 'team_a'"
       rejection.reason shouldContain "maxPathMBytesPerIdentity"
@@ -1681,7 +1681,7 @@ class ProxyPathManagerTest : StringSpec() {
         }.map { it.formattedMessage }
 
       val rejection = refused.shouldNotBeNull()
-      rejection.cause shouldBe PathRejectionCause.PATH_LIMIT_REACHED
+      rejection.cause shouldBe PathRejectionCause.PATH_BUDGET_FULL
       rejection.reason shouldContain "proxy.internal.maxPathMBytes allows"
       // Every identity's paths count toward the total, so its figures stay in the proxy's log (December 4 audit, #30).
       rejection.reason shouldNotContain IdentityBytes.shown(2 * one)
@@ -1701,7 +1701,7 @@ class ProxyPathManagerTest : StringSpec() {
       val labeled = """{"team":"${"x".repeat(200)}"}"""
       val rejection = manager.addPath("a", labeled, agent)
 
-      rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.PATH_LIMIT_REACHED
+      rejection.shouldNotBeNull().cause shouldBe PathRejectionCause.PATH_BUDGET_FULL
       manager.pathBytes.held shouldBe one
       manager.getAgentContextInfo("a").shouldNotBeNull().labels shouldBe Proxy.NO_LABELS
       manager.addPath("a", "{}", agent).shouldBeNull()
@@ -1734,7 +1734,7 @@ class ProxyPathManagerTest : StringSpec() {
 
       manager.pathBytes.heldBy("team_a") shouldBe 2 * one
       manager.addPath("c", "{}", redeployed, asIdentity("team_a")).shouldNotBeNull().cause shouldBe
-        PathRejectionCause.PATH_LIMIT_REACHED
+        PathRejectionCause.PATH_BUDGET_FULL
     }
 
     // A consolidated path keeps its first agent's labels, whatever a joining agent sends, and keeps them after that

@@ -345,7 +345,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   in the elapsed time log one, while a rejection for another reason is warned about again; so do a static path's
   repeating failed retry, until the proxy answers in between, and a stale discovered path's repeating failed unregister,
   until the path returns to the file; a static path whose retries fail in transport backs off as a rejected one does,
-  and still registers once the proxy accepts it; a lookup strips a requested path's leading slashes, and only them; and
+  and still registers once the proxy accepts it; a static or discovered path refused for a full path budget
+  (`PATH_BUDGET_FULL`) retried and registered once the budget frees; a lookup strips a requested path's leading slashes, and only them; and
   for the activity feed, a path registered, refused once with the proxy's reason, and unregistered, static or
   discovered, paths refused for one cause one line, and filters failing open for different reasons apart; and a JVM
   `Error` in a static path's retry, a discovered path's registration or unregister, or a reclaim propagated, not
@@ -662,7 +663,7 @@ Three support helpers also live here (not test classes themselves):
   reclaims, unregisters, and disconnects; and the snapshots the gauges read give each identity's paths, the busiest
   agent's, and each consolidated path's agents as they leave, and stay whole, only growing, while agents register on
   many threads; an identity's paths refused past `maxPathMBytesPerIdentity`, and every path past `maxPathMBytes`, as
-  `PATH_LIMIT_REACHED`, a re-registration holding more than before refused past them and one holding as much accepted,
+  `PATH_BUDGET_FULL`, a re-registration holding more than before refused past them and one holding as much accepted,
   a redeploy at its budget still taking over its own paths, a consolidated joiner charged for the labels the path
   keeps, what a path held given back by unregister, displacement, and disconnect, and its ring of recent scrapes
   charged with the dashboard on; and an agent's registration moving the path map's version, for service discovery,

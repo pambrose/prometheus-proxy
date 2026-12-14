@@ -347,7 +347,8 @@ identities or more, one identity's paths may hold half that, so no one of them c
 at startup.
 
 A registration that would take its identity's paths, or every path, past its budget is refused as
-`PATH_LIMIT_REACHED`. A re-registration is checked only on what it holds past its last one, and a takeover within an
+`PATH_BUDGET_FULL`, and the agent retries, registering the path once enough paths go to make room; an agent of a
+release before the cause doesn't know it, so it tries the path again only when it reconnects. A re-registration is checked only on what it holds past its last one, and a takeover within an
 identity gives back what the displaced agent's registration held, so a redeploy at its budget still registers. An
 agent that joins a [consolidated](../advanced.md#consolidated-mode) path counts the path's labels, which its first
 agent set. Past a budget, a path's new metric series aren't recorded, though its scrapes still succeed, and the proxy

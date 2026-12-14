@@ -1639,8 +1639,9 @@ class AgentPathManagerTest : StringSpec() {
       events[2].throwableProxy.shouldNotBeNull()
     }
 
-    // Only a rejection by a live agent holding the path, or filling it, clears while the agent stays connected. No
-    // other cause does, including none (a proxy predating the field) and one this agent doesn't recognize.
+    // Only a rejection by a live agent holding the path, or filling it, or by a full path budget, clears while the
+    // agent stays connected. No other cause does, including none (a proxy predating the field) and one this agent
+    // doesn't recognize.
     "registerPaths should keep a rejected static path for retrying only for a cause that can clear" {
       val clearing: Set<PathRejectionCause> =
         [
@@ -1648,12 +1649,40 @@ class AgentPathManagerTest : StringSpec() {
           PathRejectionCause.CONSOLIDATION_MISMATCH,
           PathRejectionCause.HELD_BY_ANOTHER_AGENT,
           PathRejectionCause.PATH_FULL,
+          PathRejectionCause.PATH_BUDGET_FULL,
         ]
       for (cause in PathRejectionCause.entries) {
         val (manager, _) = managerRejectingMetrics2(cause)
         manager.registerPaths()
         withClue(cause) { manager.hasRejectedStaticPaths shouldBe (cause in clearing) }
       }
+    }
+
+    // A path budget fills with every path of the agent's identity, or of the proxy, and frees as they go, so a path it
+    // refused registers once there's room, without the agent reconnecting. A proxy before PATH_BUDGET_FULL refused it
+    // as PATH_LIMIT_REACHED, which the agent didn't retry.
+    "a path the proxy refuses for a full path budget should register once the budget frees" {
+      val (manager, grpcService) = managerRejectingMetrics2(PathRejectionCause.PATH_BUDGET_FULL)
+      manager.registerPaths()
+      manager.hasRejectedStaticPaths.shouldBeTrue()
+      manager.pathFailures.getValue("metrics2").retrying.shouldBeTrue()
+
+      acceptMetrics2(grpcService)
+      manager.retryRejectedStaticPaths()
+      manager["metrics2"].shouldNotBeNull()
+      manager.hasRejectedStaticPaths.shouldBeFalse()
+
+      val clock = TestTimeSource()
+      val (discovering, grpc) = managerRejectingDiscovered(PathRejectionCause.PATH_BUDGET_FULL, clock)
+      discovering.reconcileDiscoveredPaths(dMetrics)
+      discovering["d_metrics"].shouldBeNull()
+      coEvery { grpc.registerPathOnProxy("d_metrics", any(), any(), any()) } returns registerPathResponse {
+        valid = true
+        pathId = 2L
+      }
+      clock += 30.seconds
+      discovering.reconcileDiscoveredPaths(dMetrics)
+      discovering["d_metrics"].shouldNotBeNull()
     }
 
     // Retrying a rejection that can't clear would only repeat it on the proxy every interval.
