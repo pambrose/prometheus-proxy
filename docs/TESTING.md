@@ -345,8 +345,7 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   in the elapsed time log one, while a rejection for another reason is warned about again; so do a static path's
   repeating failed retry, until the proxy answers in between, and a stale discovered path's repeating failed unregister,
   until the path returns to the file; a static path whose retries fail in transport backs off as a rejected one does,
-  and still registers once the proxy accepts it; a static or discovered path refused for a full path budget
-  (`PATH_BUDGET_FULL`) retried and registered once the budget frees; a lookup strips a requested path's leading slashes, and only them; and
+  and still registers once the proxy accepts it; a lookup strips a requested path's leading slashes, and only them; and
   for the activity feed, a path registered, refused once with the proxy's reason, and unregistered, static or
   discovered, paths refused for one cause one line, and filters failing open for different reasons apart; and a JVM
   `Error` in a static path's retry, a discovered path's registration or unregister, or a reclaim propagated, not

@@ -346,15 +346,15 @@ about 192 MiB in the Helm chart's 384 MiB heap, room for about 30,000 scraped pa
 identities or more, one identity's paths may hold half that, so no one of them can fill it. The proxy logs both budgets
 at startup.
 
-A registration that would take its identity's paths, or every path, past its budget is refused as
-`PATH_BUDGET_FULL`, and the agent retries, registering the path once enough paths go to make room; an agent of a
-release before the cause doesn't know it, so it tries the path again only when it reconnects. A re-registration is checked only on what it holds past its last one, and a takeover within an
-identity gives back what the displaced agent's registration held, so a redeploy at its budget still registers. An
-agent that joins a [consolidated](../advanced.md#consolidated-mode) path counts the path's labels, which its first
-agent set. Past a budget, a path's new metric series aren't recorded, though its scrapes still succeed, and the proxy
-warns of that once a minute for each identity. It warns as the paths reach 80% of either budget, and reports them in
-`proxy_identity_path_bytes`, `proxy_path_max_bytes`, and `proxy_identity_path_max_bytes`, which the Grafana
-dashboard's Paths & Limits row shows and the `ProxyIdentityNearPathBudget` and `ProxyNearPathBudget` alerts watch.
+A registration that would take its identity's paths, or every path, past its budget is refused as `PATH_BUDGET_FULL`,
+which the agent retries until enough paths go to make room; an older agent tries the path again only when it reconnects.
+A re-registration is checked only on what it holds past its last one, and a takeover within an identity gives back what
+the displaced agent's registration held, so a redeploy at its budget still registers. An agent that joins a
+[consolidated](../advanced.md#consolidated-mode) path counts the path's labels, which its first agent set. Past a
+budget, a path's new metric series aren't recorded, though its scrapes still succeed, and the proxy warns of that once a
+minute for each identity. It warns as the paths reach 80% of either budget, and reports them in
+`proxy_identity_path_bytes`, `proxy_path_max_bytes`, and `proxy_identity_path_max_bytes`, which the Grafana dashboard's
+Paths & Limits row shows and the `ProxyIdentityNearPathBudget` and `ProxyNearPathBudget` alerts watch.
 
 Each scrape the proxy sends an agent holds an in-flight slot until the agent answers or the scrape times out, and holds
 its result as it arrives, a chunked one up to `maxZippedContentSizeMBytes`. So one identity's agents may hold at most

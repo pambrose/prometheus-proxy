@@ -532,8 +532,7 @@ internal class ProxyPathManager(
   }
 
   // Why a check that must hold the lock refuses [agentContext]'s registration of [path] as [entry], a [reclaim] or not,
-  // or null: the path limits for a path it doesn't serve yet, and the path budgets for any, whose refusal, unlike a
-  // path limit's, the agent retries, since other paths' going frees room. Callers MUST hold pathMap.
+  // or null: the path limits for a path it doesn't serve yet, and the path budgets for any. Callers MUST hold pathMap.
   private fun lockedRejection(
     path: String,
     agentContext: AgentContext,
