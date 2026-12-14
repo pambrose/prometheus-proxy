@@ -32,6 +32,9 @@ All notable changes to this project are documented in this file.
 - CI keeps no secrets. The Claude Code workflow (`claude.yml`), which answered @claude in issues and pull requests, is
   removed along with its token. Coverage goes to Codecov from a job of its own, authenticated with the run's OIDC
   token in place of a stored token, so the job that runs the build has neither a secret nor an OIDC token
+- Pushes to `develop` save the Gradle cache, as pushes to `master` did alone: pull requests restored one as old as the
+  last release and downloaded what had changed since from Maven Central, whose rate limit (429) failed jobs. A pull
+  request's run still only reads it
 
 ### Dependencies
 
