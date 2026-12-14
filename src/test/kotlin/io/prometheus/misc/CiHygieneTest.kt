@@ -217,15 +217,7 @@ class CiHygieneTest : StringSpec() {
     // release and no diff here (November #25). And docs-site checks the build docs.yml deploys only if both install the
     // same one.
     "every setup-uv step should pin uv's version, and all of them the same one" {
-      val setupUv =
-        jobs.flatMap { (name, job) ->
-          job
-            .get<YamlList>("steps")
-            ?.items
-            .orEmpty()
-            .filter { step -> (step as YamlMap).get<YamlScalar>("uses")?.content.orEmpty().startsWith(SETUP_UV) }
-            .map { step -> name to step }
-        }
+      val setupUv = stepsUsing(SETUP_UV)
       setupUv.shouldNotBeEmpty()
 
       setupUv
@@ -233,6 +225,20 @@ class CiHygieneTest : StringSpec() {
         .map { (name, _) -> name }
         .shouldBeEmpty()
       setupUv.map { (_, step) -> step.input("version") ?: step.input("version-file") }.distinct() shouldHaveSize 1
+    }
+
+    // setup-gradle saves its cache only on the default branch unless told otherwise, and master moves only at a
+    // release, so pull requests to develop restored a cache as old as the last release and downloaded the rest from
+    // Maven Central, whose rate limit failed jobs. Develop's pushes save it too, and no pull request's run does, so a
+    // branch's build leaves nothing in a cache another run restores.
+    "every setup-gradle step should save its cache on develop and master alone" {
+      val setupGradle = stepsUsing(SETUP_GRADLE)
+      setupGradle.shouldNotBeEmpty()
+
+      setupGradle
+        .filter { (_, step) -> step.input("cache-read-only") != SAVE_ON_RUN_BRANCHES }
+        .map { (name, _) -> name }
+        .shouldBeEmpty()
     }
 
     // A job renamed, or a matrix value changed, without RELEASE_REQUIRED_JOBS following it would stop the next release
@@ -394,6 +400,17 @@ class CiHygieneTest : StringSpec() {
     }
   }
 
+  // Every step that runs an action, as workflow-file/job-name to the step, given the action's name up to its @.
+  private fun stepsUsing(action: String) =
+    jobs.flatMap { (name, job) ->
+      job
+        .get<YamlList>("steps")
+        ?.items
+        .orEmpty()
+        .filter { step -> (step as YamlMap).get<YamlScalar>("uses")?.content.orEmpty().startsWith(action) }
+        .map { step -> name to step }
+    }
+
   // Dependabot's update entries.
   private fun dependabotUpdates() =
     (Yaml.default.parseToYamlNode(File(DEPENDABOT).readText()) as YamlMap)
@@ -444,6 +461,9 @@ class CiHygieneTest : StringSpec() {
     private val KUBERNETES_DEMO_IMAGE_DIRS = ["$DEMOS_DIR/kubernetes/k8s", "$DEMOS_DIR/kubernetes/kind"]
     private val YAML_EXTENSIONS: Set<String> = ["yaml", "yml"]
     private const val SETUP_UV = "astral-sh/setup-uv@"
+    private const val SETUP_GRADLE = "gradle/actions/setup-gradle@"
+    private const val SAVE_ON_RUN_BRANCHES =
+      "\${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}"
     private const val DOCS_WORKFLOW = "docs.yml"
     private const val UPLOAD_PAGES = "actions/upload-pages-artifact@"
     private const val DISPATCH_ONLY = "github.event_name == 'workflow_dispatch'"

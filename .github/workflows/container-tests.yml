@@ -41,7 +41,10 @@ jobs:
             17
             25
 
+      # Saves the cache on develop and master only; the build job in ci.yml says why.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
 
       # One Gradle invocation: with RUN_CONTAINER_TESTS set, the test task depends on the fat JARs the images are built
       # from, and the specs run three at a time (ContainerTestsConfig). Meanwhile the images' base layers are pulled in
@@ -80,7 +83,10 @@ jobs:
             17
             25
 
+      # Saves the cache on develop and master only; the build job in ci.yml says why.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' && github.ref != 'refs/heads/master' }}
 
       - name: Build the fat JARs and images
         run: |

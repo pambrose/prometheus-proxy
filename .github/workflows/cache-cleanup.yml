@@ -10,7 +10,7 @@ name: Actions Cleanup
 # kept until a weekly cleanup, reached the 10 GB limit, and its eviction reached master's Gradle caches. A schedule rather than a pull request's closed event: pull_request gives
 # Dependabot pull requests a read-only token, and pull_request_target is a trigger zizmor flags. It also deletes the
 # workflow runs older than the repository's log retention (LOG_RETENTION_DAYS, below), which leaves them listed with no
-# logs, and the runs that were skipped (a Claude Code comment trigger that didn't mention @claude never runs a job). The
+# logs, and the runs that were skipped, which ran no job. The
 # file keeps its cache-cleanup.yml name, since GitHub identifies a workflow by its path. No untrusted event payloads are
 # referenced.
 on:
