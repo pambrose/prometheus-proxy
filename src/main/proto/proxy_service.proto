@@ -112,6 +112,10 @@ enum PathRejectionCause {
   HELD_BY_ANOTHER_AGENT = 8;
   // The path is consolidated and proxy.internal.maxAgentsPerPath live agents already serve it. Clears once one leaves.
   PATH_FULL = 9;
+  // The path would take the memory the paths of the agent's identity hold past proxy.internal.maxPathMBytesPerIdentity,
+  // or every path's past maxPathMBytes. Clears as other paths go, so an agent retries it. An older proxy sends
+  // PATH_LIMIT_REACHED instead, which an agent doesn't retry.
+  PATH_BUDGET_FULL = 10;
 }
 
 message UnregisterPathRequest {

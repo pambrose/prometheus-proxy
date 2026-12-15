@@ -281,7 +281,7 @@ In rough priority order:
   heap: a connection at `maxPathsPerAgent` with paths at every other limit still holds about 400 MiB, more than the
   chart's 384 MiB heap. Since then, `proxy.internal.maxPathMBytes`, half the heap by default, and
   `maxPathMBytesPerIdentity` bound what the paths hold in bytes, metric series and dashboard history included, and
-  refuse more as `PATH_LIMIT_REACHED`.
+  refuse more as `PATH_BUDGET_FULL`, which an agent retries until paths go.
 
 ## References
 

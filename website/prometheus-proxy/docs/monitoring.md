@@ -193,11 +193,11 @@ Since 4.3.0, three more groups are available, also off by default:
   proxy that disagree on `transportFilterDisabled`. A refused connect isn't in `proxy_connect_count_total`.
 - `proxy_path_rejections_total`'s `cause` is the reason the agent is told, lowercased: `held_by_another_identity`,
   `consolidation_mismatch`, `not_authorized`, `invalid_path`, `invalid_agent`, `binding_mismatch`,
-  `path_limit_reached`, `path_full`, a consolidated path `proxy.internal.maxAgentsPerPath` agents serve, or
+  `path_limit_reached`, `path_full`, a consolidated path `proxy.internal.maxAgentsPerPath` agents serve,
+  `path_budget_full`, a path past `proxy.internal.maxPathMBytes` or `maxPathMBytesPerIdentity`, or
   `held_by_another_agent`, a displaced agent's attempt to take back a path another agent still serves; an agent repeats
-  either of the last two until an agent leaves. Every rejection counts, retries included, while the dashboard's
-  Activity view shows a path's first, and leaves out `held_by_another_agent`, which the path's `taken over` line
-  already explains.
+  each of the last three until it clears. Every rejection counts, retries included, while the dashboard's Activity view
+  shows a path's first, and leaves out `held_by_another_agent`, which the path's `taken over` line already explains.
 - `proxy_agent_auth_failures_total` counts every refused call, though the proxy's warning about a host's bad token is
   logged at most once a minute. An agent with a wrong token reconnects every few seconds, so it climbs steadily.
 - `proxy_binding_mismatches_total` stays at zero for the stock agent. Its `rpc` label names the call, such as

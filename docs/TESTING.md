@@ -662,7 +662,7 @@ Three support helpers also live here (not test classes themselves):
   reclaims, unregisters, and disconnects; and the snapshots the gauges read give each identity's paths, the busiest
   agent's, and each consolidated path's agents as they leave, and stay whole, only growing, while agents register on
   many threads; an identity's paths refused past `maxPathMBytesPerIdentity`, and every path past `maxPathMBytes`, as
-  `PATH_LIMIT_REACHED`, a re-registration holding more than before refused past them and one holding as much accepted,
+  `PATH_BUDGET_FULL`, a re-registration holding more than before refused past them and one holding as much accepted,
   a redeploy at its budget still taking over its own paths, a consolidated joiner charged for the labels the path
   keeps, what a path held given back by unregister, displacement, and disconnect, and its ring of recent scrapes
   charged with the dashboard on; and an agent's registration moving the path map's version, for service discovery,

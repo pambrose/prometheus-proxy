@@ -13,6 +13,7 @@ import io.prometheus.grpc.PathRejectionCause.HELD_BY_ANOTHER_AGENT
 import io.prometheus.grpc.PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
 import io.prometheus.grpc.PathRejectionCause.INVALID_AGENT
 import io.prometheus.grpc.PathRejectionCause.INVALID_PATH
+import io.prometheus.grpc.PathRejectionCause.PATH_BUDGET_FULL
 import io.prometheus.grpc.PathRejectionCause.PATH_FULL
 import io.prometheus.grpc.PathRejectionCause.PATH_LIMIT_REACHED
 import io.prometheus.grpc.UnregisterPathResponse
@@ -546,7 +547,7 @@ internal class ProxyPathManager(
       }
       ?: (if (agentInfo?.serves(agentContext) == true) null else quotaRejection(path, agentContext, agentInfo, entry))
       ?: budget.rejection(path, agentContext.agentId, agentInfo, entry)?.let {
-        rejectPath(agentContext, path, it.reason, PATH_LIMIT_REACHED, it.toAgent)
+        rejectPath(agentContext, path, it.reason, PATH_BUDGET_FULL, it.toAgent)
       }
   }
 
