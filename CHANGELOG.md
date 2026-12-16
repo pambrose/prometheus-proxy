@@ -55,6 +55,7 @@ All notable changes to this project are documented in this file.
 - Update detekt 2.0.0-alpha.7 → 2.0.0-alpha.8
 - Update the `com.pambrose` Gradle plugins (`envvar`, `kotlinter`, and `testing`) 1.1.10 → 1.2.0, whose newer ktlint
   wants braces on every entry of a `when` with a braced or multiline entry (`when-entry-bracing`)
+- Update the docs site's Zensical 0.1.5 → 0.1.6, with zensical-ui 0.0.44 → 0.0.45, in `website/uv.lock`
 
 ## [4.10.0] - 2026-12-09
 
