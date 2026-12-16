@@ -286,15 +286,10 @@ enum class EnvVars {
       envName: String,
       value: String,
     ): Boolean =
-      when (value.lowercase()) {
-        "true" -> true
-
-        "false" -> false
-
-        else -> throw IllegalArgumentException(
+      value.lowercase().toBooleanStrictOrNull()
+        ?: throw IllegalArgumentException(
           "Environment variable $envName has invalid boolean value: '$value' (expected 'true' or 'false')",
         )
-      }
 
     internal fun parseIntStrict(
       envName: String,

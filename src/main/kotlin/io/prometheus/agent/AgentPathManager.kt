@@ -555,13 +555,17 @@ internal class AgentPathManager(
       }?.takenOver ?: return
     val retryIn = updated.backoff.wait
     when {
-      rejection == null -> logger.debug {
-        "Failed to take back path /$path, ${retryingIn(retryIn)}: ${e.simpleClassName}"
+      rejection == null -> {
+        logger.debug { "Failed to take back path /$path, ${retryingIn(retryIn)}: ${e.simpleClassName}" }
       }
 
-      cause == HELD_BY_ANOTHER_AGENT -> logRejection(source, path, rejection, repeat = true, retryIn = retryIn)
+      cause == HELD_BY_ANOTHER_AGENT -> {
+        logRejection(source, path, rejection, repeat = true, retryIn = retryIn)
+      }
 
-      else -> logRejection(source, path, rejection, repeat = tried.refusal == cause, retryIn = retryIn)
+      else -> {
+        logRejection(source, path, rejection, repeat = tried.refusal == cause, retryIn = retryIn)
+      }
     }
   }
 
