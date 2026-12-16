@@ -15,6 +15,8 @@ import org.gradle.api.provider.ValueSource
 import org.gradle.api.provider.ValueSourceParameters
 import org.gradle.api.specs.Spec
 import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
@@ -40,10 +42,8 @@ plugins {
   alias(libs.plugins.buildconfig)
   alias(libs.plugins.kover)
   alias(libs.plugins.detekt)
-  alias(libs.plugins.pambrose.envvar)
   alias(libs.plugins.ben.manes.versions)
-  alias(libs.plugins.pambrose.kotlinter)
-  alias(libs.plugins.pambrose.testing)
+  alias(libs.plugins.kotlinter)
   alias(libs.plugins.dokka)
   alias(libs.plugins.maven.publish)
   alias(libs.plugins.taskinfo) apply false
@@ -125,15 +125,6 @@ buildConfig {
   // The same for the Simple Icons WebJar the dashboard's brand icons are extracted from (configureDashboardIcons): the
   // URL they are served at carries it, so a browser's year-long cache of one never outlives a change to it.
   buildConfigField("String", "SIMPLE_ICONS_VERSION", "\"${libs.versions.simple.icons.get()}\"")
-}
-
-// By default the testing plugin also adds kotlin-test, kotest-runner-junit5, and logback-classic at its own versions,
-// so the test classpath took the higher of each and the catalog's, and kotlin-test, with kotlin-test-junit5 and a JUnit
-// Jupiter engine no spec uses, stayed after this build stopped declaring it. The catalog's are then the only versions.
-pambroseTesting {
-  addKotlinTest.set(false)
-  addKotest.set(false)
-  addLogbackClassic.set(false)
 }
 
 // The platforms netty-tcnative-boringssl-static has natives for (see dependencies).
@@ -270,6 +261,7 @@ check(libs.versions.jacksonAnnotations.get() == libs.versions.jackson.get().subs
 configureKotlin()
 configureTesting()
 configureLlmEvalsCheck()
+configureDotEnv()
 configureGrpc()
 configureDashboardIcons()
 configureSettingsSchema()
@@ -372,6 +364,9 @@ fun Project.configureTesting() {
   val checkedFiles = checkedFiles()
 
   tasks.withType<Test>().configureEach {
+    // Kotest runs on the JUnit Platform
+    useJUnitPlatform()
+
     // Main code compiles for Java 17 (`jvm` in libs.versions.toml), the floor the published artifact supports, but
     // the tests run on Java 25 (`testJvm`), the runtime the Docker images ship.
     javaLauncher.set(
@@ -440,12 +435,34 @@ fun Project.configureTesting() {
     // -PkotestTags=Lincheck to run only them.
     systemProperty("kotest.tags", providers.gradleProperty("kotestTags").getOrElse("!Lincheck"))
 
+    // Each test's result and a failure's full stack trace, but not what the specs write to stdout or stderr
     testLogging {
+      events(TestLogEvent.PASSED, TestLogEvent.SKIPPED, TestLogEvent.FAILED)
+      exceptionFormat = TestExceptionFormat.FULL
       showStandardStreams = false
     }
   }
 
   configureTestPartitions()
+}
+
+// The variables a .env file in the project directory sets, a developer's own, which git ignores, for the Test and
+// JavaExec tasks. Each line but a blank one or a # comment is a NAME=value, split at its first =. It's read through a
+// provider, so the configuration cache is rebuilt when the file changes, and after configureTesting, so its values win.
+fun Project.configureDotEnv() {
+  val dotEnv = providers.fileContents(layout.projectDirectory.file(".env")).asText.orNull ?: return
+  val vars =
+    dotEnv
+      .lines()
+      .map { it.trim() }
+      .filter { it.isNotEmpty() && !it.startsWith("#") }
+      .mapNotNull { line ->
+        val idx = line.indexOf('=')
+        if (idx > 0) line.substring(0, idx).trim() to line.substring(idx + 1).trim() else null
+      }.toMap()
+
+  tasks.withType<Test>().configureEach { environment(vars) }
+  tasks.withType<JavaExec>().configureEach { environment(vars) }
 }
 
 // The files outside the source sets that the specs read, by the tasks whose specs read them (configureTesting); see
