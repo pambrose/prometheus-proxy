@@ -53,6 +53,8 @@ All notable changes to this project are documented in this file.
   strings decoded with a fixed charset
 - Update Gradle 9.9.3 → 9.9.4
 - Update detekt 2.0.0-alpha.7 → 2.0.0-alpha.8
+- Update the `com.pambrose` Gradle plugins (`envvar`, `kotlinter`, and `testing`) 1.1.10 → 1.2.0, whose newer ktlint
+  wants braces on every entry of a `when` with a braced or multiline entry (`when-entry-bracing`)
 
 ## [4.10.0] - 2026-12-09
 

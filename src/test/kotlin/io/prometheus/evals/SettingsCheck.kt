@@ -43,21 +43,33 @@ private fun unknownIn(
   val name = file.name
   val text = file.readText()
   return when {
-    name.endsWith(".conf") -> confUnknowns(text, release)
-
-    name.endsWith(".kt") || name.endsWith(".java") -> settingCallUnknowns(text, release)
-
-    name == "application.properties" -> propertiesUnknowns(text, release)
-
-    name == "application.yml" || name == "application.yaml" -> yamlUnknowns(text) { springUnknowns(it, release) }
-
-    COMPOSE_FILE.matches(name) -> yamlUnknowns(text) { composeUnknowns(it, release) }
-
-    name.endsWith("values.yaml") || name.endsWith("values.yml") -> yamlUnknowns(text) {
-      valuesUnknowns(name, it, release)
+    name.endsWith(".conf") -> {
+      confUnknowns(text, release)
     }
 
-    else -> []
+    name.endsWith(".kt") || name.endsWith(".java") -> {
+      settingCallUnknowns(text, release)
+    }
+
+    name == "application.properties" -> {
+      propertiesUnknowns(text, release)
+    }
+
+    name == "application.yml" || name == "application.yaml" -> {
+      yamlUnknowns(text) { springUnknowns(it, release) }
+    }
+
+    COMPOSE_FILE.matches(name) -> {
+      yamlUnknowns(text) { composeUnknowns(it, release) }
+    }
+
+    name.endsWith("values.yaml") || name.endsWith("values.yml") -> {
+      yamlUnknowns(text) { valuesUnknowns(name, it, release) }
+    }
+
+    else -> {
+      []
+    }
   }
 }
 

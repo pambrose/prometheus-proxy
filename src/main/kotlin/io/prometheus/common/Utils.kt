@@ -76,7 +76,7 @@ internal object Utils {
    * HTTP client exceptions embed the request URL verbatim (Ktor's timeout messages read
    * `[url=http://user:pass@host/path?token=..., ...]`). A URL runs to the next whitespace rather than
    * to the next comma, since a comma is legal inside a query value and stopping there would leave the
-   * rest of the query unredacted. Punctuation trailing the URL (`,`, `]`, `.` …) is kept outside it.
+   * rest of the query unredacted. Punctuation trailing the URL (a comma, `]`, `.` …) is kept outside it.
    */
   fun sanitizeUrlsInText(text: String): String =
     URL_IN_TEXT_REGEX.replace(text) { match ->

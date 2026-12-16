@@ -478,11 +478,15 @@ internal fun prepareCompose(
 
 private fun envFiles(node: YamlNode?): List<String> =
   when (node) {
-    is YamlScalar -> listOf(node.content)
-
-    is YamlList -> node.items.flatMap { item ->
-      if (item is YamlMap) envFiles(item.resolved("path")) else envFiles(item)
+    is YamlScalar -> {
+      listOf(node.content)
     }
 
-    else -> []
+    is YamlList -> {
+      node.items.flatMap { item -> if (item is YamlMap) envFiles(item.resolved("path")) else envFiles(item) }
+    }
+
+    else -> {
+      []
+    }
   }

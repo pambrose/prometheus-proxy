@@ -746,14 +746,20 @@ internal class ProxyServiceImpl(
       // and on a slow link one transfer can take longer than maxAgentInactivitySecs. Only a header names the agent.
       sender.markActive(if (response.hasHeader()) response.header.headerAgentId else null)
       when (response.chunkOneOfCase) {
-        ChunkOneOfCase.HEADER -> readHeader(response)
+        ChunkOneOfCase.HEADER -> {
+          readHeader(response)
+        }
 
-        ChunkOneOfCase.CHUNK -> readChunk(response.chunk)
+        ChunkOneOfCase.CHUNK -> {
+          readChunk(response.chunk)
+        }
 
-        ChunkOneOfCase.SUMMARY -> readSummary(response.summary)
+        ChunkOneOfCase.SUMMARY -> {
+          readSummary(response.summary)
+        }
 
-        ChunkOneOfCase.CHUNKONEOF_NOT_SET, null -> logger.warn {
-          "Received chunked response with no field set, skipping"
+        ChunkOneOfCase.CHUNKONEOF_NOT_SET, null -> {
+          logger.warn { "Received chunked response with no field set, skipping" }
         }
       }
     }
