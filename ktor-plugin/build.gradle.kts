@@ -11,7 +11,7 @@ plugins {
   id("org.jetbrains.dokka")
   id("org.jetbrains.kotlinx.kover")
   id("dev.detekt")
-  id("com.pambrose.kotlinter")
+  id("org.jmailen.kotlinter")
 }
 
 // As the root project takes it, for a snapshot or the consumer check's throwaway version

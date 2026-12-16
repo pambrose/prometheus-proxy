@@ -1,8 +1,12 @@
 plugins {
   alias(libs.plugins.kotlin.jvm)
   // The repository's linter, which `build` runs (CI does), with the repository's .editorconfig
-  alias(libs.plugins.pambrose.kotlinter)
+  alias(libs.plugins.kotlinter)
   application
+}
+
+kotlinter {
+  reporters = arrayOf("checkstyle", "plain")
 }
 
 // The agent: a release from Maven Central, the one -PproxyVersion names (the Docker build passes the latest release),

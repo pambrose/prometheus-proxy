@@ -43,6 +43,9 @@ All notable changes to this project are documented in this file.
 - Pushes to `develop` save the Gradle cache, as pushes to `master` did alone: pull requests restored one as old as the
   last release and downloaded what had changed since from Maven Central, whose rate limit (429) failed jobs. A pull
   request's run still only reads it
+- The build no longer uses the `com.pambrose` convention plugins (`envvar`, `kotlinter`, and `testing`). It applies
+  kotlinter itself, as the Ktor plugin and the Ktor and plain Kotlin demos do, and `build.gradle.kts` sets the test
+  tasks' JUnit Platform and logging and reads a developer's `.env` into the `Test` and `JavaExec` tasks, as they did
 
 ### Dependencies
 
@@ -53,8 +56,8 @@ All notable changes to this project are documented in this file.
   strings decoded with a fixed charset
 - Update Gradle 9.9.3 → 9.9.4
 - Update detekt 2.0.0-alpha.7 → 2.0.0-alpha.8
-- Update the `com.pambrose` Gradle plugins (`envvar`, `kotlinter`, and `testing`) 1.1.10 → 1.2.0, whose newer ktlint
-  wants braces on every entry of a `when` with a braced or multiline entry (`when-entry-bracing`)
+- Update kotlinter 5.7.0 → 6.0.0, whose newer ktlint wants braces on every entry of a `when` with a braced or
+  multiline entry (`when-entry-bracing`)
 - Update the docs site's Zensical 0.1.5 → 0.1.6, with zensical-ui 0.0.44 → 0.0.45, in `website/uv.lock`
 
 ## [4.10.0] - 2026-12-09

@@ -13,7 +13,7 @@ serialization = "1.13.0"
 config = "6.1.2"
 detekt = "2.0.0-alpha.8"
 dokka = "2.3.1"
-gradle-plugins = "1.2.0"
+kotlinter = "6.0.0"
 # 0.9.10 or later: 0.9.9 gave a report variant built in the same Gradle run as another the other's filters, so the
 # per-class check (koverVerifyPerClass) had to run in its own invocation.
 kover = "0.9.11"
@@ -315,13 +315,9 @@ taskinfo = { id = "org.barfuin.gradle.taskinfo", version.ref = "taskinfo" }
 
 # Quality / coverage
 detekt = { id = "dev.detekt", version.ref = "detekt" }
+kotlinter = { id = "org.jmailen.kotlinter", version.ref = "kotlinter" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
 
 # Docs / publishing
 dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
 maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "maven-publish" }
-
-# pambrose convention plugins
-pambrose-envvar = { id = "com.pambrose.envvar", version.ref = "gradle-plugins" }
-pambrose-kotlinter = { id = "com.pambrose.kotlinter", version.ref = "gradle-plugins" }
-pambrose-testing = { id = "com.pambrose.testing", version.ref = "gradle-plugins" }
