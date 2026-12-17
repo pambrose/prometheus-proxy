@@ -5,6 +5,7 @@ package io.prometheus.proxy.dashboard
 import com.pambrose.common.util.zip
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -108,6 +109,25 @@ class ScrapeNowTest : StringSpec() {
         ScrapeNowResult.Refused(HttpStatusCode.ServiceUnavailable, "/gone has no agent connected")
       ScrapeNow(proxy(running = false)).scrape("orders_metrics", "c") shouldBe
         ScrapeNowResult.Refused(HttpStatusCode.ServiceUnavailable, "The proxy isn't running")
+    }
+
+    // The path manager's lookup drops a leading slash of its own, so "//orders" was scraped as orders, outside orders'
+    // cooldown, and named //orders in the feed and the panel (December 16 review, #58).
+    "a path with a slash left after its leading one should be refused as unregistered, and never scraped" {
+      val log = ActivityLog(100)
+      var scraped = 0
+      val scrapes =
+        ScrapeNow(proxy(log)) { _, key ->
+          scraped += 1
+          ScrapeSummary.of(key, [ok])
+        }
+
+      scrapes.scrape("//orders_metrics", "c") shouldBe
+        ScrapeNowResult.Refused(HttpStatusCode.NotFound, "//orders_metrics isn't registered")
+      scraped shouldBe 0
+      log.entries().shouldBeEmpty()
+      // Nor does it hold up its key's own, whose cooldown it never took.
+      scrapes.scrape("/orders_metrics", "c").shouldBeInstanceOf<ScrapeNowResult.Done>()
     }
 
     "a path should be scraped from the dashboard at most once a cooldown" {

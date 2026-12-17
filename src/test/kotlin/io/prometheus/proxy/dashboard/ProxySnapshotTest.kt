@@ -11,6 +11,8 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
+import io.mockk.every
+import io.mockk.spyk
 import io.prometheus.Proxy
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.AgentContext
@@ -492,6 +494,32 @@ class ProxySnapshotTest : StringSpec() {
       ProxySnapshot.collect(proxy).activityChangeCount shouldBe first.activityChangeCount + 1
     }
 
+    // An agent may register again on its connection, naming another launch, between two reads of its context's: the
+    // view named the launch of the first read and was relayed by the second's, so the agent detail's Dashboard link
+    // could name a launch the registry had never checked (December 16 review, #59).
+    "a collect should read each agent's launch once, so the launch it names is the one it found relayed" {
+      val proxy =
+        Proxy(
+          options = ProxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true")),
+          inProcessServerName = "snapshot-test-${System.nanoTime()}",
+          testMode = true,
+        )
+      val agent = spyk(AgentContext("10.0.0.1"))
+      proxy.agentContextManager.addAgentContext(agent)
+      proxy.relayRegistry.apply {
+        register(agent.agentId, RELAYED_LAUNCH, "agent-1", "").shouldBeNull()
+        openRequests(agent.agentId).shouldNotBeNull()
+        openUpdates(agent.agentId)
+      }
+      // The agent registers again, naming a launch the registry doesn't relay, once its launch has been read.
+      every { agent.launchId } returnsMany [RELAYED_LAUNCH, OTHER_LAUNCH]
+
+      ProxySnapshot.collect(proxy).agents.single().apply {
+        launchId shouldBe RELAYED_LAUNCH
+        relayed.shouldBeTrue()
+      }
+    }
+
     // The detail counts down to an eviction only while the stale-agent check runs. A disabled transport filter forces
     // it on, which ProxySettingsTest covers through the same Proxy.isStaleAgentCheckRunning.
     "a collect should carry the eviction delay while the stale-agent check runs, and none with it off" {
@@ -512,5 +540,7 @@ class ProxySnapshotTest : StringSpec() {
 
   companion object {
     private val START = Instant.parse("2026-11-15T01:00:00Z")
+    private const val RELAYED_LAUNCH = "L1"
+    private const val OTHER_LAUNCH = "L2"
   }
 }

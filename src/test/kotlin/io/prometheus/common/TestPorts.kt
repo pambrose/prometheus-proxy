@@ -311,6 +311,8 @@ object TestPorts {
   const val DASHBOARD_PUSH_RENDER_FAILURE_PORT = 11416
   const val DASHBOARD_PUSH_VIEW_BURST_PORT = 11417
   const val DASHBOARD_PUSH_VIEW_COUNT_PORT = 11418
+  const val DASHBOARD_PUSH_COLLECT_PAGE_PORT = 11426
+  const val DASHBOARD_PUSH_BASIC_LOGIN_PORT = 11427
 
   // DashboardResponsesTest: a DashboardServer per case, serving a site the spec stands in for, with no proxy or agent.
   const val DASHBOARD_RESPONSES_FRAMING_PORT = 11430

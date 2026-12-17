@@ -310,15 +310,24 @@ internal object PathTableHtml {
   ) {
     td("dim links ${LINKS.alignment}") {
       // Each link keeps its place in proxy.dashboard.links, which its id carries, though an earlier one is left out.
-      val urls = links.withIndex().mapNotNull { (place, link) -> link.urlFor(path)?.let { Triple(place, link, it) } }
-      if (urls.isEmpty()) +DASH
-      urls.forEachIndexed { index, (place, link, url) ->
-        val previous = urls.getOrNull(index - 1)?.second
-        if (previous.isName && link.isName) +" · "
-        pathLink(path, place, link, url)
+      val shown =
+        links.withIndex().mapNotNull { (place, link) -> link.urlFor(path)?.let { ShownLink(place, link, it) } }
+      if (shown.isEmpty()) +DASH
+      var previous: PathLink? = null
+      for (each in shown) {
+        if (previous.isName && each.link.isName) +" · "
+        pathLink(path, each.place, each.link, each.url)
+        previous = each.link
       }
     }
   }
+
+  // A link the path's row shows: its place in proxy.dashboard.links, and its URL for the path.
+  private class ShownLink(
+    val place: Int,
+    val link: PathLink,
+    val url: String,
+  )
 
   // Whether a link shows its name rather than a brand mark; no link, as before the first, is neither.
   private val PathLink?.isName: Boolean get() = this != null && icon == null

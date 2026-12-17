@@ -413,6 +413,17 @@ class RelayPagesTest : StringSpec() {
         HttpStatusCode.TooManyRequests
     }
 
+    // The agent drops a leading slash, and its path manager another, so "//orders" was scraped as orders, under a
+    // cooldown apart from orders', and the proxy's log named //orders (December 16 review, #58).
+    "a relayed Scrape now of a path with a slash left after its leading one should be refused, never sent" {
+      val relayed = Relayed()
+      val answer = withTimeoutOrNull(2.seconds) { relayed.pages.scrape(LAUNCH, "//orders", "10.0.0.1") }
+
+      answer shouldBe
+        ScrapeNowResult.Refused(HttpStatusCode.NotFound, "//orders isn't configured, discovered, or registered")
+      relayed.requests.tryReceive().getOrNull().shouldBeNull()
+    }
+
     "each agent's Scrape nows should be counted on their own, so one agent's never refuse another's" {
       val relayed = Relayed(relaySnapshot((1..5).map { relayView("p$it") }))
       val pages = relayed.pages

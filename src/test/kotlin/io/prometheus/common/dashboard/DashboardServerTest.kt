@@ -237,6 +237,16 @@ class DashboardServerTest : StringSpec() {
       allowed("dash.example.com", ["dash.internal"], ["https://dash.example.com"]).shouldBeTrue()
     }
 
+    // The Origin check reads an entry's authority raw, so it takes a host name with an underscore, as a browser does,
+    // but the allowlist read it with URI.getHost, which gives none for one, so its Host was refused with a 403 though
+    // its Origin was allowed (December 16 review, #61).
+    "with allowedHosts configured the host of an allowedOrigins entry with an underscore should be allowed" {
+      val origins = ["https://dash_proxy.example.com/"]
+      isOriginAllowed("https://dash_proxy.example.com", "dash_proxy.example.com", origins).shouldBeTrue()
+      hostAllowlist(["dash.internal"], origins) shouldBe ["localhost", "dash.internal", "dash_proxy.example.com"]
+      allowed("Dash_Proxy.example.com:443", ["dash.internal"], origins).shouldBeTrue()
+    }
+
     "an allowedHosts or allowedOrigins entry that does not parse should be ignored" {
       hostAllowlist(["dash.internal", ""], ["not a url"]) shouldBe ["localhost", "dash.internal"]
     }
