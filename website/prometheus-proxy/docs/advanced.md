@@ -161,7 +161,10 @@ agent.consolidated = true
 
 When a scrape request arrives for a consolidated path, the proxy sends it to every agent serving the
 path, waits for all of them, and merges their responses into one. If one agent disconnects, the
-remaining agents continue serving the path. At most `proxy.internal.maxAgentsPerPath` (100) live agents may serve
+remaining agents continue serving the path. An agent that reconnects before the proxy has seen its old
+connection close, as when a NAT drops it, takes the old connection's place on each path it registers, so no
+scrape waits on a connection the agent has left, and the old connection is disconnected once it serves no
+path. At most `proxy.internal.maxAgentsPerPath` (100) live agents may serve
 one path; another is refused until one of them leaves, and retries until then (see
 [Internal Settings](configuration/proxy.md#internal-settings)). The agents' bodies are held to
 `proxy.internal.maxUnzippedContentSizeMBytes` together, so an agent whose body is past what the others' leave answers

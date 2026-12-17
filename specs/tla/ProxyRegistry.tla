@@ -61,12 +61,14 @@ CONSTANTS
                     \* TLC catch the reconnect registering one the usual way
     DropGone,       \* FALSE has a consolidated registration join the path's agents that are gone, as before November 26
                     \* #2's fix, to see TLC catch the path keeping a gone agent's labels under another identity
+    DropStale,      \* FALSE has a consolidated registration join its own launch's other connections on the path, as
+                    \* before December 16 #1's fix, to see TLC catch the path holding two live connections of one agent
     RemoveOrphans   \* FALSE leaves a context a registration orphans invalidated but registered, as before November 26
                     \* #3's fix, to see TLC catch a scrape it was sent waiting on an agent that has left it
 
 ASSUME UseTimeout \in BOOLEAN /\ CheckOwnership \in BOOLEAN /\ SameLookup \in BOOLEAN /\ StreamSameLookup \in BOOLEAN
 ASSUME UseReclaim \in BOOLEAN /\ CheckHolder \in BOOLEAN /\ KeepTold \in BOOLEAN
-ASSUME DropGone \in BOOLEAN /\ RemoveOrphans \in BOOLEAN
+ASSUME DropGone \in BOOLEAN /\ DropStale \in BOOLEAN /\ RemoveOrphans \in BOOLEAN
 ASSUME Modes \subseteq BOOLEAN /\ Modes # {}
 
 VARIABLES
@@ -251,20 +253,25 @@ RegisterLocked(c, p) ==
            \* registration of its own launch, on another connection, may have taken the path back after the reclaim
            \* started, and lost it again.
            toldAgain == valid[c] /\ ~conflict /\ heldOff
-           \* withoutGoneAgents: a consolidated registration takes the path's agents that are gone, invalidated but not
+           \* ConsolidatedJoin: a consolidated registration takes the path's agents that are gone, invalidated but not
            \* yet swept, off the path and their counts first, and the path starts afresh, with the registering agent's
            \* labels, when none is left. Joined as they were, they kept the path's labels, another identity's perhaps.
            gone == IF consol[c] /\ DropGone THEN {o \in others : ~valid[o]} ELSE {}
-           kept == e.ctxs \ gone
+           \* It takes its own launch's other live connections off too, the stale ones its agent has left, as an
+           \* exclusive registration takes every agent off. Joined beside them, each scrape of the path waited on a
+           \* connection that would never answer until its eviction.
+           stale == IF consol[c] /\ DropStale THEN {o \in others : valid[o] /\ launch[o] = launch[c]} ELSE {}
+           kept == e.ctxs \ (gone \cup stale)
            \* A displaced agent left with no paths is invalidated inside the lock when it is a stale connection of the
            \* registering agent's launch, an orphan, and removed once the lock is let go of (RemoveOrphan). One of
            \* another launch stays connected without paths: invalidating it only made it reconnect and displace the
-           \* registering agent in turn.
+           \* registering agent in turn. A consolidated registration displaces only its stale connections.
            newCount == [x \in Conns |->
                           IF x = c THEN IF already THEN pathCount[x] ELSE pathCount[x] + 1
-                          ELSE IF (~consol[c] /\ x \in others) \/ x \in gone THEN pathCount[x] - 1
+                          ELSE IF (~consol[c] /\ x \in others) \/ x \in gone \/ x \in stale THEN pathCount[x] - 1
                           ELSE pathCount[x]]
-           orphans == IF consol[c] THEN {} ELSE {o \in others : newCount[o] = 0 /\ valid[o] /\ launch[o] = launch[c]}
+           displaced == IF consol[c] THEN stale ELSE others
+           orphans == {o \in displaced : newCount[o] = 0 /\ valid[o] /\ launch[o] = launch[c]}
            \* takeOverPath tells each displaced agent of another launch, which stays connected, that the path is taken.
            tellees == IF UseReclaim /\ ~consol[c] THEN {o \in others : valid[o] /\ launch[o] # launch[c]} ELSE {}
        IN IF rejected
@@ -625,6 +632,11 @@ IdentityIsolation ==
 \* Only the agent a scrape was sent to can answer it.
 AnswerFromOwner ==
     \A s \in Scrapes : completedBy[s] # NoConn => completedBy[s] = target[s]
+
+\* A path holds at most one live connection of each agent: a reconnect takes its stale connection's place, so a
+\* scrape is never sent to a connection its agent has left.
+OneConnectionPerLaunch ==
+    \A p \in Paths : \A x, y \in pathMap[p].ctxs : x # y /\ valid[x] /\ valid[y] => launch[x] # launch[y]
 
 \* A path serves the labels of its own identity's agents: never those of an agent of another identity that is gone,
 \* which a consolidated registration kept when it joined the gone agent rather than taking it off the path.
