@@ -16,14 +16,18 @@ import kotlinx.serialization.json.JsonPrimitive
  * keeps, its first agent's, so they count once for each: more than the path holds, never less. A path's metric series
  * count as a scrape first records each ([series]): a scraped path has two, about 4 KiB, but there is one for each
  * outcome a scrape can end in and each encoding of its body, 17 in all, about 36 KiB, which an agent and a client can
- * make every path hold, labels or none.
+ * make every path hold, labels or none. An exclusive path's waiting list, the agents it was taken from that wait to
+ * take it back, counts as it changes ([waiting]): a full one, of `MAX_WAITERS_PER_PATH` agents of one identity, holds
+ * about 900 bytes, twice what a path with no labels does, and counted nothing, so an identity that kept every list full
+ * held that much more than its budget (December 16 #8).
  *
  * Each allowance is at least the heap measured for its objects, on a 64-bit JVM with compressed references, the default
  * below a 32 GiB heap, unlike [RelayFootprint]'s, which are two thirds of it, so the estimate bounds what the paths
  * hold rather than tracking it: measured, the heap was 0.95 to 0.98 of the estimate for a path with no labels, one
  * label, or 64 short or long ones, 0.91 for ten labels of which service discovery leaves one out, 1.0 for a metric
- * series, and 0.95 for a ring of 20 scrapes. A JVM without compressed references, above a 32 GiB heap, holds about half
- * as much again.
+ * series, 0.95 for a ring of 20 scrapes, 0.95 for a full waiting list and 0.80 for a list of one, and 0.94 for a path
+ * with no labels and a full waiting list together. A JVM without compressed references, above a 32 GiB heap, holds
+ * about half as much again.
  */
 internal object PathFootprint {
   /**
@@ -54,6 +58,18 @@ internal object PathFootprint {
   const val SERIES_BUCKET = 64L
 
   /**
+   * A path's waiting list, but for each agent on it: the list and its array, and the copy of the path that the index of
+   * the lists, `PathEntries`, holds for all of them, which [waiting] counts as text too. Measured with a path of 22
+   * characters, a list of one agent held 136 bytes, and a full one 900, its agents' included. The index's set of paths
+   * for each agent that waits on any counts with the agent, not its paths: one for each agent, like its connection's
+   * context, which the agent limits bound.
+   */
+  const val WAITING = 64L
+
+  /** An agent on a path's waiting list: its slot in the list, and its node and slot in the index, 49 bytes measured. */
+  const val WAITER = 52L
+
+  /**
    * A registration of the path [key], whose entry keeps [labels], of which service discovery serves [served], and
    * [targetUrl] and [pathSource] as they were bounded; with the dashboard on, [historySize] is the scrapes each path's
    * ring keeps, `proxy.dashboard.pathHistorySize`, and 0 with it off.
@@ -69,6 +85,16 @@ internal object PathFootprint {
     ENTRY + text(key) + text(targetUrl) + text(pathSource) + labels(labels) +
       (if (served === labels) 0L else LABELS + served.size * SERVED_LABEL) +
       (if (historySize > 0) RING + historySize * RECORD else 0L)
+
+  /**
+   * The waiting list of the path [key] with [count] agents on it, which an exclusive path keeps of the agents it was
+   * taken from, or whose reclaim it refused, to tell once no agent serves it; nothing for an empty one, which is the
+   * one empty list every entry shares.
+   */
+  fun waiting(
+    key: String,
+    count: Int,
+  ): Long = if (count == 0) 0L else WAITING + text(key) + count * WAITER
 
   /** A metric series of a histogram with [buckets] buckets, its `+Inf` one included. */
   fun series(buckets: Int): Long = SERIES + buckets * SERIES_BUCKET

@@ -40,8 +40,14 @@ without relabelings that check nothing new. An orphan may still answer a scrape 
 will, since its agent has left it, so `Fairness` covers only a valid connection's `Emit` and `Respond`.
 
 A consolidated registration takes the path's agents that are gone, invalidated but not yet swept, off the path first,
-and the path starts afresh, with the registering agent's labels, when none is left. Each path entry's `labels` is the
-identity of the agent whose registration its labels came from, which is all of a path's labels the model needs.
+and its own launch's older live connections, the stale ones its agent has left, which it orphans when they serve no
+other path, as an exclusive registration orphans one; the path starts afresh, with the registering agent's labels,
+when none is left. A registration from a connection older than one of its launch on the path, which its agent sent
+before it left that connection, is refused. `Connect` opens a launch's connections in `Rank`'s order, as the proxy's
+agentIds rise with each context and an agent opens a connection only once it has left the one before, and `Older`
+compares them as the code compares agentIds. Each path entry's `labels` is the identity of the agent whose registration
+its labels came from, which is all of a path's labels the model needs. An agent always sends a launch id, so the model
+leaves out the code's case of a blank one, which names no launch and takes no connection off a consolidated path.
 
 ### Properties
 
@@ -54,6 +60,7 @@ identity of the agent whose registration its labels came from, which is all of a
 | `AnswerFromOwner` | Only the agent a scrape was sent to can answer it, even when another agent names it before it is tracked |
 | `ModesNeverMix` | Consolidated and non-consolidated agents never share a path |
 | `LabelsOfPathIdentity` | A path serves the labels of its own identity's agents, never those of another identity's agent that is gone |
+| `OneConnectionPerLaunch` | A path holds at most one live connection of each agent, so a reconnect takes its stale connection's place on a consolidated path rather than joining it |
 | `StreamIdentity` | With the transport filter disabled, a scrape-request stream reads, and as it ends removes, only a context of its caller's identity, even when it named the agentId before that context was registered |
 | `InvalidatedHasNoNotices` | An invalidated connection, removed or orphaned, holds no unread notices, which `invalidate()` clears and `queuePathNotice` refuses after it |
 | `EveryScrapeFinishes` | With the handler timeout off, every started scrape still finishes, one sent to an orphan too |
@@ -106,10 +113,20 @@ identities, so letting each connection intrude only doubles the states.
 `DropGone = FALSE` has a consolidated registration join the path's gone agents, as before November 26 #2's fix: TLC
 then reports `LabelsOfPathIdentity` violated, in `ProxyRegistry.cfg`, by an agent of one identity leaving a consolidated
 path, invalidated and not yet swept, and an agent of the other identity joining it, which keeps the first one's labels.
+`DropStale = FALSE` has a consolidated registration join its own launch's other live connections on the path, an older
+connection's late registration included, as before December 16 #1's fix: TLC then reports `OneConnectionPerLaunch`
+violated, in `ProxyRegistry.cfg`, at depth 7, by two connections of one launch joining a consolidated path, as an
+agent's reconnect did before the proxy saw its old connection close, and each scrape waited on the old one. Joining the
+older connection's late registration beside the newer one, rather than refusing it, violates it at depth 7 too; taking
+the newer one off in its place would keep the invariant but leave the path to a connection that never answers, which
+the model, holding no agent's view of its paths, can't show. Taking the older ones off and ordering a
+launch's connections grew `ProxyRegistry.cfg`'s states by 5% and `ProxyRegistryReclaim.cfg`'s by 5%, the behaviors of
+the connections it orphans, and shrank `ProxyRegistryReconnect.cfg`'s by 1%, which, with exclusive connections only,
+where `ExclusivePathHasOneAgent` implies the invariant, doesn't check it.
 `RemoveOrphans = FALSE` leaves an orphan invalidated but registered, as before November 26 #3's fix: TLC then reports
 `EveryScrapeFinishes` violated, in `ProxyRegistry.cfg`, by a scrape sent to a connection that a registration of its own
 launch then orphans, which waits on it for good, since nothing removes the orphan and the orphan needn't answer. The
-configs set both `TRUE`, but for `ProxyRegistryReconnect.cfg`'s `RemoveOrphans = FALSE`: there an orphan is left to
+configs set all three `TRUE`, but for `ProxyRegistryReconnect.cfg`'s `RemoveOrphans = FALSE`: there an orphan is left to
 `Disconnect`, whose removal is `RemoveOrphan`'s, so the config's behaviors include those with the step, and none of its
 properties depends on what becomes of a connection already invalidated. The step grew its states by 60%.
 

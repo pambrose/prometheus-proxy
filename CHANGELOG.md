@@ -21,6 +21,15 @@ All notable changes to this project are documented in this file.
 
 ### Bug Fixes
 
+- A consolidated agent that reconnects before the proxy has seen its old connection close, as when a NAT drops it,
+  takes the old connection's place on each path it registers. It joined the path beside it, so every scrape of the
+  path waited on the old connection, which never answered, until the proxy evicted it, while the old connection held
+  one of the path's `maxAgentsPerPath` slots and counted against its identity's `maxPathsPerIdentity` and path budgets
+  a second time
+- The path budgets, `proxy.internal.maxPathMBytes` and `maxPathMBytesPerIdentity`, count each exclusive path's list of
+  the agents waiting to take it back, up to about 900 bytes a path, which they left out; an agent the budgets have no
+  room for is left off the list, and takes the path back on its next retry once the path is free
+- The path budgets could undercount a consolidated path's labels when its last agent left as another joined
 - A consolidated path whose agents answer in different formats, OpenMetrics and the text format, is served in the
   format of the first successful agent with any metrics, with only the bodies in it, and the proxy warns, at most once a
   minute, naming each agent it left out and its format. It joined every body and served the mix as one format, which

@@ -5,6 +5,7 @@ package io.prometheus.proxy
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.spi.ILoggingEvent
 import com.google.protobuf.LazyStringArrayList
+import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
@@ -34,6 +35,7 @@ import io.prometheus.grpc.unregisterPathResponse
 import io.prometheus.grpc.RegisterAgentRequest
 import io.prometheus.grpc.pathNotice
 import io.prometheus.grpc.registerAgentRequest
+import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
 import io.prometheus.proxy.ProxyPathManager.PathMetadata
 import io.prometheus.proxy.ProxyPathManager.PathRejection
 import kotlinx.serialization.json.JsonObject
@@ -1789,6 +1791,119 @@ class ProxyPathManagerTest : StringSpec() {
       manager.pathBytes.held shouldBe chargeOf("a") + PathFootprint.RING + 20 * PathFootprint.RECORD
     }
 
+    // An exclusive path keeps up to MAX_WAITERS_PER_PATH of the agents it was taken from waiting to take it back, a
+    // full list about twice what a path with no labels holds, and counted nothing (December 16 #8). The list now counts
+    // against the path's identity as it changes, and gives back what it held as agents leave it or the path goes.
+    "a path's waiting list should count against its identity, and give back what it held as agents leave it" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val team = asIdentity("team_a")
+      val teamReclaim = PathMetadata(identityName = "team_a", reclaim = true)
+      val holder = noticed("launch-holder")
+      val taker = noticed("launch-taker")
+      val reclaimer = noticed("launch-reclaimer")
+      manager.addPath("metrics", "{}", holder, team).shouldBeNull()
+      val one = manager.pathBytes.heldBy("team_a")
+
+      // The agent the path was taken from waits on it, and so does one whose reclaim the path refused.
+      manager.addPath("metrics", "{}", taker, team).shouldBeNull()
+      manager.pathBytes.heldBy("team_a") shouldBe one + PathFootprint.waiting("metrics", 1)
+      manager.addPath("metrics", "{}", reclaimer, teamReclaim).shouldNotBeNull().cause shouldBe
+        PathRejectionCause.HELD_BY_ANOTHER_AGENT
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [holder, reclaimer]
+      manager.pathBytes.heldBy("team_a") shouldBe one + PathFootprint.waiting("metrics", 2)
+
+      manager.removePath("metrics", reclaimer.agentId)
+      manager.pathBytes.heldBy("team_a") shouldBe one + PathFootprint.waiting("metrics", 1)
+      holder.invalidate()
+      manager.removeFromPathManager(holder.agentId, RemovalReason.TERMINATION)
+      manager.pathBytes.heldBy("team_a") shouldBe one
+
+      // A path that goes gives back its list with it.
+      manager.addPath("metrics", "{}", reclaimer, teamReclaim).shouldNotBeNull()
+      manager.pathBytes.heldBy("team_a") shouldBe one + PathFootprint.waiting("metrics", 1)
+      manager.removePath("metrics", taker.agentId)
+      manager.pathBytes.held shouldBe 0
+      manager.pathBytes.snapshot() shouldBe emptyMap()
+    }
+
+    // PathFootprint.waiting charges an empty waiting list nothing, as it is the one every entry shares. The last agent
+    // to leave a list, by unregistering the path or by disconnecting, left the entry a new empty list of its own, which
+    // no budget counted.
+    "an entry whose last waiting agent leaves should hold the empty list every entry shares" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val shared = AgentContextInfo(isConsolidated = false, agentContexts = []).waiting
+      val holder = noticed("launch-holder")
+      val unregistering = noticed("launch-unregistering")
+      val disconnecting = noticed("launch-disconnecting")
+      manager.addPath("a_metrics", "{}", unregistering).shouldBeNull()
+      manager.addPath("a_metrics", "{}", holder).shouldBeNull()
+      manager.addPath("b_metrics", "{}", disconnecting).shouldBeNull()
+      manager.addPath("b_metrics", "{}", holder).shouldBeNull()
+      manager.getAgentContextInfo("a_metrics").shouldNotBeNull().waiting shouldBe [unregistering]
+      manager.getAgentContextInfo("b_metrics").shouldNotBeNull().waiting shouldBe [disconnecting]
+
+      manager.removePath("a_metrics", unregistering.agentId).valid.shouldBeFalse()
+      disconnecting.invalidate()
+      manager.removeFromPathManager(disconnecting.agentId, RemovalReason.TERMINATION)
+
+      manager.getAgentContextInfo("a_metrics").shouldNotBeNull().waiting shouldBeSameInstanceAs shared
+      manager.getAgentContextInfo("b_metrics").shouldNotBeNull().waiting shouldBeSameInstanceAs shared
+    }
+
+    // Past a budget, an agent is left off the list, as one past MAX_WAITERS_PER_PATH is: the latest are kept, and one
+    // left off isn't told once the path is free, so its reclaim loop takes the path back without the notice.
+    "an agent the path budgets have no room for should be left off the path's waiting list" {
+      val budget = chargeOf("metrics") + PathFootprint.waiting("metrics", 1)
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = budget to budget)
+      val holder = noticed("launch-holder")
+      val taker = noticed("launch-taker")
+      val reclaimer = noticed("launch-reclaimer")
+      manager.addPath("metrics", "{}", holder).shouldBeNull()
+      manager.addPath("metrics", "{}", taker).shouldBeNull()
+
+      manager.addPath("metrics", "{}", reclaimer, reclaim).shouldNotBeNull().cause shouldBe
+        PathRejectionCause.HELD_BY_ANOTHER_AGENT
+
+      manager.getAgentContextInfo("metrics").shouldNotBeNull().waiting shouldBe [reclaimer]
+      manager.pathBytes.held shouldBe budget
+      waitingNotices(holder)
+      waitingNotices(reclaimer)
+      manager.removePath("metrics", taker.agentId)
+      waitingNotices(holder).shouldBeEmpty()
+      waitingNotices(reclaimer) shouldBe [noticeOf("metrics")]
+    }
+
+    // A takeover's waiting list was checked against the budgets before the takeover was counted, beside the displaced
+    // agent's registration rather than the new one's: a list fitted that a larger registration then took past a budget,
+    // and one a smaller registration had room for was cut. It's now checked as the takeover leaves the budgets.
+    "a takeover's waiting list should be checked against the budgets as the takeover leaves them" {
+      val labeled = """{"team":"${"x".repeat(200)}"}"""
+      val large = chargeOf("metrics", labeled)
+      val small = chargeOf("metrics")
+      // The small registration and one waiter fit within the large registration's bytes, which the budgets are.
+      (small + PathFootprint.waiting("metrics", 1) < large).shouldBeTrue()
+      val growing = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = large to large)
+      val shrinking = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = large to large)
+      val smallHolder = noticed("launch-small")
+      val largeHolder = noticed("launch-large")
+      growing.addPath("metrics", "{}", smallHolder).shouldBeNull()
+      shrinking.addPath("metrics", labeled, largeHolder).shouldBeNull()
+
+      growing.addPath("metrics", labeled, noticed("launch-larger")).shouldBeNull()
+      shrinking.addPath("metrics", "{}", noticed("launch-smaller")).shouldBeNull()
+
+      assertSoftly {
+        withClue("a larger registration, which leaves no room for the list") {
+          growing.getAgentContextInfo("metrics")?.waiting.orEmpty().shouldBeEmpty()
+          growing.pathBytes.held shouldBe large
+        }
+        withClue("a smaller registration, which leaves room for it") {
+          shrinking.getAgentContextInfo("metrics")?.waiting shouldBe [largeHolder]
+          shrinking.pathBytes.held shouldBe small + PathFootprint.waiting("metrics", 1)
+        }
+      }
+    }
+
     // Service discovery shows an agent's name only for its paths: a fresh connection, which registers before its paths,
     // has it build nothing again.
     "noteAgentChanged should move the path map's version only for an agent serving a path" {
@@ -3014,6 +3129,155 @@ class ProxyPathManagerTest : StringSpec() {
       manager.identityPathCountFor("team_a") shouldBe 2
     }
 
+    // An agent that reconnects before the proxy sees its old connection close, as when a NAT drops it, registers its
+    // consolidated paths again on the new connection. Joined beside the old one, which never answered, each scrape of
+    // the path waited on it until the old one was evicted (December 16 #1). The new connection now takes the old one's
+    // place on each path it registers, as on an exclusive path, and the old one, left with none, is removed.
+    "a consolidated agent's new connection should take its stale connection's place on each path it registers" {
+      val proxy = createMockProxy()
+      val manager = ProxyPathManager(proxy, isTestMode = true)
+      val replica = launched("remote-replica", "launch-replica", consolidated = true)
+      val stale = launched("remote-old", "launch-1", consolidated = true)
+      val fresh = launched("remote-new", "launch-1", consolidated = true)
+      manager.addPath("a_metrics", "{}", replica).shouldBeNull()
+      manager.addPath("a_metrics", "{}", stale).shouldBeNull()
+      manager.addPath("b_metrics", "{}", stale).shouldBeNull()
+      val held = manager.pathBytes.held
+
+      manager.addPath("a_metrics", "{}", fresh).shouldBeNull()
+
+      manager.getAgentContextInfo("a_metrics").shouldNotBeNull().agentContexts shouldBe [replica, fresh]
+      manager.pathCountFor(stale.agentId) shouldBe 1
+      manager.pathBytes.held shouldBe held
+      // It still serves b_metrics, so it stays until the agent registers that path again too.
+      stale.isValid().shouldBeTrue()
+      verify(exactly = 0) { proxy.removeAgentContextIfCurrent(any(), any()) }
+
+      manager.addPath("b_metrics", "{}", fresh).shouldBeNull()
+
+      manager.getAgentContextInfo("b_metrics").shouldNotBeNull().agentContexts shouldBe [fresh]
+      manager.pathCountFor(stale.agentId) shouldBe 0
+      manager.pathCountFor(fresh.agentId) shouldBe 2
+      manager.pathBytes.held shouldBe held
+      stale.isValid().shouldBeFalse()
+      verify(exactly = 1) { proxy.removeAgentContextIfCurrent(stale, RemovalReason.REPLACED) }
+      replica.isValid().shouldBeTrue()
+    }
+
+    // The stale connection held a maxAgentsPerPath slot and counted against its identity's paths and budget a second
+    // time, so a reconnect at a limit was refused: past maxPathsPerIdentity as PATH_LIMIT_REACHED, which the agent
+    // doesn't retry, and past the others until the proxy evicted the stale connection.
+    "a consolidated agent's new connection should take its stale connection's place within the path limits" {
+      val full = ProxyPathManager(createLimitedProxy(maxAgentsPerPath = 1), isTestMode = true)
+      val counted = ProxyPathManager(createLimitedProxy(maxPathsPerIdentity = 1), isTestMode = true)
+      val one = chargeOf("shared")
+      val budgeted = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = one to one)
+
+      assertSoftly {
+        [full, counted, budgeted].forEachIndexed { i, manager ->
+          val stale = launched("remote-old-$i", "launch-$i", consolidated = true)
+          val fresh = launched("remote-new-$i", "launch-$i", consolidated = true)
+          manager.addPath("shared", "{}", stale, asIdentity("team_a")).shouldBeNull()
+
+          withClue("manager $i") {
+            manager.addPath("shared", "{}", fresh, asIdentity("team_a")).shouldBeNull()
+            manager.getAgentContextInfo("shared")?.agentContexts shouldBe [fresh]
+            manager.identityPathCountFor("team_a") shouldBe 1
+            manager.pathBytes.held shouldBe one
+          }
+        }
+      }
+    }
+
+    // An agent keeps its launch ID across reconnects, so it tells a stale connection from a replica. Agents send one,
+    // but a blank one names no launch: two such agents are two agents.
+    // It guards that rule in ConsolidatedJoin.isOfLaunch, and fails if its launchId.isNotEmpty() check is dropped.
+    "consolidated agents with no launch ID should not take each other off a path" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val first = createAgentContext(consolidated = true)
+      val second = createAgentContext(consolidated = true)
+
+      manager.addPath("shared", "{}", first).shouldBeNull()
+      manager.addPath("shared", "{}", second).shouldBeNull()
+
+      manager.getAgentContextInfo("shared").shouldNotBeNull().agentContexts shouldBe [first, second]
+      first.isValid().shouldBeTrue()
+    }
+
+    // A registration the agent sent on its old connection, before it left it, can be handled after its new connection
+    // registered the path. Taken off as a stale connection, the new one left the path to the old one, which never
+    // answers, and the path went with it, while the agent, never told, served it on the new one. The old connection is
+    // refused, as one going away, and the path keeps the new one.
+    "a consolidated agent's old connection should be refused a path its new connection serves" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val old = launched("remote-old", "launch-1", consolidated = true)
+      val fresh = launched("remote-new", "launch-1", consolidated = true)
+      manager.addPath("a_metrics", "{}", fresh).shouldBeNull()
+      manager.addPath("b_metrics", "{}", fresh).shouldBeNull()
+      val held = manager.pathBytes.held
+
+      manager.addPath("a_metrics", "{}", old).shouldNotBeNull().cause shouldBe PathRejectionCause.INVALID_AGENT
+
+      manager.getAgentContextInfo("a_metrics").shouldNotBeNull().agentContexts shouldBe [fresh]
+      manager.pathCountFor(old.agentId) shouldBe 0
+      manager.pathCountFor(fresh.agentId) shouldBe 2
+      manager.pathBytes.held shouldBe held
+      // Its sweep leaves the path to the new connection.
+      old.invalidate()
+      manager.removeFromPathManager(old.agentId, RemovalReason.TERMINATION)
+      manager.getAgentContextInfo("a_metrics").shouldNotBeNull().agentContexts shouldBe [fresh]
+    }
+
+    // A consolidated registration read its path's agents' validity once for the entry it stores, and the identity
+    // check read it again. Validity changes without the path map's lock, so an agent of another identity that the
+    // first read found live and the second found gone passed the check, and the path kept the first identity's labels
+    // under the second's. The check now reads the registration's one read, and refuses the join.
+    "a consolidated agent of another identity should be refused while the path's agent is live as it registers" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val owner = createMockAgentContext(consolidated = true)
+      val joiner = createMockAgentContext(consolidated = true)
+      manager.addPath("shared", """{"team":"a"}""", owner, asIdentity("team_a")).shouldBeNull()
+      // Live as the joiner's registration first reads it, through either method, and gone from then on.
+      var reads = 0
+      every { owner.isNotValid() } answers { reads++ > 0 }
+      every { owner.isValid() } answers { reads++ == 0 }
+
+      manager.addPath("shared", "{}", joiner, asIdentity("team_b")).shouldNotBeNull().cause shouldBe
+        PathRejectionCause.HELD_BY_ANOTHER_IDENTITY
+
+      val info = manager.getAgentContextInfo("shared").shouldNotBeNull()
+      info.agentContexts shouldBe [owner]
+      info.identityName shouldBe "team_a"
+      info.labels shouldBe JsonObject(mapOf("team" to JsonPrimitive("a")))
+    }
+
+    // Validity changes without the path map's lock. A joiner was charged for the path's labels on one read of the
+    // path's agents' validity, and stored with its own labels on a second, when the path's last agent went between the
+    // two, so the budgets understated what the path held until the joiner left (December 16 #7). A registration now
+    // reads each agent's validity once, and is charged for the labels it is stored with.
+    "a consolidated joiner should be charged for the labels it's stored with, though the path's last agent goes" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val labeled = """{"team":"${"x".repeat(200)}"}"""
+      val first = createMockAgentContext(consolidated = true)
+      val joiner = createMockAgentContext(consolidated = true)
+      manager.addPath("shared", labeled, first).shouldBeNull()
+      // Live as the joiner's registration first reads it, and gone from then on.
+      every { first.isNotValid() } returnsMany [false, true]
+
+      manager.addPath("shared", "{}", joiner).shouldBeNull()
+
+      val info = manager.getAgentContextInfo("shared").shouldNotBeNull()
+      info.bytesOf(joiner.agentId) shouldBe
+        PathFootprint.registration(
+          key = "shared",
+          labels = info.labels,
+          served = info.sdLabels,
+          targetUrl = "",
+          pathSource = "",
+          historySize = 0,
+        )
+    }
+
     // An orphaned context of the agent's own launch was only invalidated: it stayed in the context manager, and a
     // scrape it had already been sent, or a chunked transfer it had begun, waited for its eviction or its timeout. The
     // registration that orphans it now removes it, as a disconnect would, once it has let go of the path map, since the
@@ -3127,6 +3391,118 @@ class ProxyPathManagerTest : StringSpec() {
           }
         }
         withClue("step $step") { checkIndex() }
+      }
+    }
+
+    // What the paths hold is what their registrations and waiting lists were charged, and each registration is charged
+    // for the labels its path keeps, whatever happens to the paths: takeovers, refused reclaims, consolidated joins
+    // beside agents that are gone and in place of an agent's stale connections, late registrations from connections
+    // agents have left, unregisters, and disconnects, swept at once or later, in any order. A charge never given back,
+    // or given back twice, leaves the budgets off for as long as the proxy runs. No path keeps two live connections of
+    // one agent, and an agent's newest connection keeps the consolidated paths it registered.
+    "what the paths hold should always be what their registrations and waiting lists were charged" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val random = Random(seed = 16)
+      val exclusivePaths = ["e1", "e2", "e3"]
+      val consolidatedPaths = ["c1", "c2"]
+      // Each agent's latest connection; a reconnect replaces it, and a disconnect is swept now or later.
+      val exclusive = (1..4).map { noticed("e-launch-$it") }.toMutableList()
+      val consolidated = (1..3).map { launched("remote-c$it", "c-launch-$it", consolidated = true) }.toMutableList()
+      val unswept = mutableListOf<AgentContext>()
+      // Consolidated connections their agents have left, which the proxy still holds, and the consolidated paths each
+      // agent's newest connection registered, by launch.
+      val left = mutableListOf<AgentContext>()
+      val served = HashMap<String, MutableSet<String>>()
+
+      fun labels() = """{"team":"${"x".repeat(random.nextInt(0, 40))}"}"""
+
+      // A new connection of [old]'s agent, of its launch.
+      fun reconnected(old: AgentContext): AgentContext =
+        if (old.consolidated)
+          launched("remote-${old.launchId}", old.launchId, consolidated = true)
+        else
+          noticed(old.launchId)
+
+      fun checkCharges() {
+        val infos = manager.allPathContextInfos()
+        infos.forEach { (path, info) ->
+          info.agentTargets.keys shouldBe info.agentContexts.map { it.agentId }.toSet()
+          info.agentTargets.values.forEach { target ->
+            target.bytes shouldBe
+              PathFootprint.registration(
+                key = path,
+                labels = info.labels,
+                served = info.sdLabels,
+                targetUrl = target.targetUrl,
+                pathSource = target.pathSource,
+                historySize = 0,
+              )
+          }
+          info.agentContexts.filter { it.isValid() }.groupBy { it.launchId }.values.forEach { it shouldHaveSize 1 }
+        }
+        served.forEach { (launch, paths) ->
+          val newest = consolidated.first { it.launchId == launch }
+          paths.forEach { manager.getAgentContextInfo(it)?.agentContexts.orEmpty() shouldContain newest }
+        }
+        manager.pathBytes.held shouldBe
+          infos.entries.sumOf { (path, info) ->
+            info.agentTargets.values.sumOf { it.bytes } + PathFootprint.waiting(path, info.waiting.size)
+          }
+      }
+
+      repeat(600) { step ->
+        when (random.nextInt(9)) {
+          0, 1 -> {
+            manager.addPath(exclusivePaths.random(random), labels(), exclusive.random(random))
+          }
+
+          2 -> {
+            manager.addPath(exclusivePaths.random(random), labels(), exclusive.random(random), reclaim)
+          }
+
+          3 -> {
+            val agent = consolidated.random(random)
+            val path = consolidatedPaths.random(random)
+            if (manager.addPath(path, labels(), agent) == null)
+              served.getOrPut(agent.launchId) { HashSet() } += path
+          }
+
+          4 -> {
+            val agent = (exclusive + consolidated).random(random)
+            val path = (exclusivePaths + consolidatedPaths).random(random)
+            manager.removePath(path, agent.agentId)
+            served[agent.launchId]?.remove(path)
+          }
+
+          5 -> {
+            // A reconnect before the proxy sees the old connection close: the old one stays as it was.
+            val agents = if (random.nextBoolean()) exclusive else consolidated
+            val i = random.nextInt(agents.size)
+            if (agents[i].consolidated) left += agents[i]
+            served.remove(agents[i].launchId)
+            agents[i] = reconnected(agents[i])
+          }
+
+          6 -> {
+            // A connection goes, invalidated now and swept later, and its agent reconnects.
+            val agents = if (random.nextBoolean()) exclusive else consolidated
+            val i = random.nextInt(agents.size)
+            agents[i].invalidate()
+            unswept += agents[i]
+            served.remove(agents[i].launchId)
+            agents[i] = reconnected(agents[i])
+          }
+
+          7 -> {
+            // A registration the agent sent on a connection before it left it, handled only now.
+            left.randomOrNull(random)?.also { manager.addPath(consolidatedPaths.random(random), labels(), it) }
+          }
+
+          else -> {
+            unswept.removeFirstOrNull()?.also { manager.removeFromPathManager(it.agentId, RemovalReason.TERMINATION) }
+          }
+        }
+        withClue("step $step") { checkCharges() }
       }
     }
   }

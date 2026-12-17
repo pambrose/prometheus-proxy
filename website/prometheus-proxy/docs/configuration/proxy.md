@@ -333,18 +333,20 @@ counts and limits are on the proxy's `/metrics` too, in `proxy_identity_paths`, 
 the transport filter is on. With agent auth off, or every agent on the legacy `agentToken`, all agents share one
 identity, and the limit counts the paths of the whole fleet. An agent that takes over a path from another agent of its
 identity leaves the count as it was, so a redeploy at the limit still registers, but an agent that joins a consolidated
-path adds to it, and one that rejoins before the proxy has dropped its old connection counts twice until the proxy does.
+path adds to it. An agent that reconnects takes its old connection's place on a consolidated path, so it counts once
+even before the proxy has seen the old connection close, but a restarted agent, a launch of its own, counts twice until
+the proxy drops its old connection.
 
 The path counts don't bound memory on their own: a path with no labels costs at most about 3 KiB, with
 `maxPathLength` and `maxTargetUrlLength` at their defaults, and one with 64 labels filling `maxLabelsSizeBytes` about
 20 KiB, or 28 KiB with non-Latin text. Each metric series a path's scrapes record costs about 2 KiB more: a path that's
 scraped has two, and up to 17, one for each way a scrape can end and each encoding of its body. So `maxPathMBytes` and
 `maxPathMBytesPerIdentity` bound what the paths hold, as the proxy estimates their memory: each path's entry, labels,
-and target, its metric series, and, with the [dashboard](../web-dashboard.md) on, its ring of
-`proxy.dashboard.pathHistorySize` recent scrapes. By default every path together may hold half the JVM's max heap,
-about 192 MiB in the Helm chart's 384 MiB heap, room for about 30,000 scraped paths with the dashboard on; with two
-identities or more, one identity's paths may hold half that, so no one of them can fill it. The proxy logs both budgets
-at startup.
+and target, the agents it was taken from that wait to take it back, its metric series, and, with the
+[dashboard](../web-dashboard.md) on, its ring of `proxy.dashboard.pathHistorySize` recent scrapes. By default every
+path together may hold half the JVM's max heap, about 192 MiB in the Helm chart's 384 MiB heap, room for about 30,000
+scraped paths with the dashboard on; with two identities or more, one identity's paths may hold half that, so no one of
+them can fill it. The proxy logs both budgets at startup.
 
 A registration that would take its identity's paths, or every path, past its budget is refused as `PATH_BUDGET_FULL`,
 which the agent retries until enough paths go to make room; an older agent tries the path again only when it reconnects.
