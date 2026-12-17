@@ -226,9 +226,9 @@ The path is known but cannot be served right now, or the agent couldn't reach th
   for the agent; see [408 Request Timeout and Other Timeouts](#scrape-hangs-then-times-out).
 - **Agent or proxy busy** (`agent_backlog_full`, `proxy_in_flight_limit`, `proxy_identity_in_flight_limit`,
   `proxy_result_bytes_limit`): the agent's queue already holds twice `proxy.internal.scrapeRequestBacklogUnhealthySize`
-  scrapes, `proxy.internal.maxInFlightScrapeRequests` scrapes are in flight across all agents, or the agents of the
-  path's identity hold their share of them, `maxInFlightScrapeRequestsPerIdentity`, or the results in flight, all of
-  them or the identity's, hold as much as `maxInFlightResultMBytes` allows. See
+  scrapes, `proxy.internal.maxInFlightScrapeRequests` scrapes are in flight across all agents, or the scrapes counted
+  against the path's identity hold their share of them, `maxInFlightScrapeRequestsPerIdentity`, or the results and
+  unzipped bodies in flight, all of them or the identity's, hold as much as `maxInFlightResultMBytes` allows. See
   [Performance Tuning](advanced.md#performance-tuning) and [Internal Settings](configuration/proxy.md#internal-settings).
 - **Target unreachable** (`upstream_error`): the agent couldn't connect to the target, as when it is down or its name
   doesn't resolve, and answered 503 itself. The agent counts these in
@@ -252,8 +252,9 @@ The scrape body exceeded a configured size limit.
 - **Agent side:** raise `agent.http.maxContentLengthMBytes` (default `10`). Outcome label
   `content_too_large`.
 - **Proxy side:** raise `proxy.internal.maxUnzippedContentSizeMBytes`, the limit on a result's size once it's
-  unzipped, which holds a body the agent sent without gzip too; `0` rejects every result. Outcome label
-  `payload_too_large`.
+  unzipped, which holds a body the agent sent without gzip too; `0` rejects every result. It holds the bodies of a
+  [consolidated](advanced.md#consolidated-mode) path's agents together, so only the agent whose body passes what the
+  others' leave answers 413, and the path answers with the rest. Outcome label `payload_too_large`.
 - The two limits are independent, and both answer with a 413: the outcome label tells you which one rejected the
   scrape.
 
@@ -306,8 +307,9 @@ instead.
 | `Path /… already has N agents, the proxy.internal.maxAgentsPerPath limit (…); agent … refused` | The [consolidated](advanced.md#consolidated-mode) path has as many live agents as the limit allows. The agent retries, and registers the path once one of them leaves. Raise the limit, or serve the path from fewer agents. |
 | `The agents of identity '…' already serve N paths, the proxy.internal.maxPathsPerIdentity limit (…); path /… refused` (or `with no auth identity`) | The agents that share the identity hold that many paths together; with agent auth off, or only the legacy `agentToken`, that's every agent. Raise the limit, or split the agents across identities. |
 | `Path /…, about N KB of memory, refused: the paths of the agents of identity '…' hold … of the … proxy.internal.maxPathMBytesPerIdentity allows` (or `the proxy's paths hold … proxy.internal.maxPathMBytes allows`) | The identity's paths, or every path, hold as much memory as their [budget](configuration/proxy.md#internal-settings) allows, as the proxy estimates it. The agent retries, and registers the path once enough paths go to make room. Trim the paths' labels, split the agents across identities, or raise the budget. |
-| `The result of scrapeId: …, of path /…, isn't kept: the in-flight results from the agents of identity '…' hold … of the … proxy.internal.maxInFlightResultMBytesPerIdentity allows` (or `the in-flight results hold … proxy.internal.maxInFlightResultMBytes allows`; proxy, at most once a minute for each identity) | The results of the scrapes in flight, the identity's or every one, hold as much as their [budget](configuration/proxy.md#internal-settings) allows, so the scrape failed with a 503 `proxy_result_bytes_limit`. Raise the budget or the proxy's heap, or have fewer large scrapes in flight at once. |
+| `The result of scrapeId: …, of path /…, isn't kept: the in-flight results from the agents of identity '…' hold … of the … proxy.internal.maxInFlightResultMBytesPerIdentity allows` (or `the in-flight results hold … proxy.internal.maxInFlightResultMBytes allows`; proxy, at most once a minute for each identity) | The results of the scrapes in flight and their unzipped bodies, the identity's or every one, hold as much as their [budget](configuration/proxy.md#internal-settings) allows, so the scrape failed with a 503 `proxy_result_bytes_limit`. Raise the budget or the proxy's heap, or have fewer large scrapes in flight at once. |
 | `A metric series of path /…, for …, isn't recorded: …` (proxy, at most once a minute for each identity) | A path's scrape ended in a way, or sent a body in an encoding, it has no metric series for yet, with its identity's paths, or every path, at their budget. The scrape succeeds; only its series is missing. As above. |
+| `The agents of /… answered in more than one format: serving …, and leaving out the bodies of agentId … (…, …)` (proxy, at most once a minute for the path) | The agents of a [consolidated](advanced.md#consolidated-mode) path answered in different formats, OpenMetrics and the text format, which Prometheus can't parse joined, so the proxy served only the bodies in the format of the first that answered with metrics, and the named agents' series are missing. Have the path's agents scrape targets that serve the same format. |
 | `Invalid path: /… is the service discovery path, which the proxy serves itself` | The proxy serves that path itself, as it does `favicon.ico` and, when enabled, the [Blitz verification path](service-discovery.md#labels). Rename it. |
 
 See [Consolidated Mode](advanced.md#consolidated-mode) for the all-or-nothing rule. The agent retries the

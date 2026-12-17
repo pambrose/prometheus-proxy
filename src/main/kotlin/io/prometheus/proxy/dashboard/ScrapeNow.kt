@@ -11,6 +11,7 @@ import io.prometheus.common.dashboard.ScrapeSummary
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.ProxyPathManager
 import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
+import io.prometheus.proxy.ScrapeBodies
 import io.prometheus.proxy.ScrapeDispatch
 import io.prometheus.proxy.ScrapeHeaders
 import io.prometheus.proxy.ScrapeOrigin
@@ -33,13 +34,15 @@ import kotlin.time.TimeSource
  * Bounded, so clicks can't take the in-flight slots Prometheus's scrapes need: within [ScrapeNowLimits], and each agent
  * is waited on for at most [TIMEOUT] and a grace, the timeout the agent is told too.
  *
- * @param submit how a path's agents are scraped; the real scrape unless a test stands in for it
+ * @param submit how a path's agents are scraped, and their answers summarized; the real scrape unless a test stands in
+ *   for it, whose bodies count against the in-flight result budgets until they've been merged and summarized
+ *   ([summarized]), the limits bounding how many it holds
  */
 internal class ScrapeNow(
   private val proxy: Proxy,
   timeSource: TimeSource = TimeSource.Monotonic,
-  private val submit: suspend (AgentContextInfo, String) -> List<ScrapeRequestResponse> = { info, path ->
-    ScrapeDispatch.submitScrapeRequests(info, proxy, scrapeOf(path))
+  private val submit: suspend (AgentContextInfo, String) -> ScrapeSummary = { info, key ->
+    summarized(key, ScrapeBodies.of(proxy)) { ScrapeDispatch.submitScrapeRequests(info, proxy, scrapeOf(key), it) }
   },
 ) {
   private val limits = ScrapeNowLimits(timeSource)
@@ -68,7 +71,7 @@ internal class ScrapeNow(
   )
 
   private suspend fun scraped(request: Request): ScrapeNowResult =
-    Done(ScrapeSummary.of(request.key, submit(request.info, request.key))).also { record(request, it.summary) }
+    Done(submit(request.info, request.key)).also { record(request, it.summary) }
 
   private fun record(
     request: Request,
@@ -97,6 +100,15 @@ internal class ScrapeNow(
     // the scrape metrics it reports to Prometheus.
     internal fun scrapeOf(path: String) =
       ScrapeSpec(path, headers = HEADERS, timeout = TIMEOUT + TIMEOUT_GRACE, origin = ScrapeOrigin.DASHBOARD)
+
+    // The summary of a scrape-now of [key] whose agents [scrape] asks, holding their bodies in [bodies], which counts
+    // them against the in-flight result budgets until the merge that summarizes them is done, as the scrape route holds
+    // them until it has answered.
+    internal suspend fun summarized(
+      key: String,
+      bodies: ScrapeBodies,
+      scrape: suspend (ScrapeBodies) -> List<ScrapeRequestResponse>,
+    ): ScrapeSummary = bodies.use { ScrapeSummary.of(key, scrape(it)) }
   }
 }
 

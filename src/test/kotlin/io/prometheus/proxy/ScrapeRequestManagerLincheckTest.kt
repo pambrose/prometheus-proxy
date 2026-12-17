@@ -127,7 +127,6 @@ class ScrapeRequestManagerOps {
     val wrapper = admitted.getOrNull(index) ?: return
     if (!finished.add(wrapper)) return
     wrapper.awaitCompleted(Duration.ZERO)
-    wrapper.closeChannel()
     manager.removeFromScrapeRequestMap(wrapper.scrapeId)
     checkLimit()
   }
@@ -163,7 +162,8 @@ class ScrapeRequestManagerOps {
     manager.failAllScrapeRequests(agentA.agentId, FAIL_ALL, ProxyFailure.AGENT_DISCONNECTED)
   }
 
-  private fun newWrapper(agent: AgentContext) = ScrapeRequestWrapper(agent, "metrics", "", "", null, false)
+  private fun newWrapper(agent: AgentContext) =
+    ScrapeRequestWrapper(agent, "metrics", "", "", null, false, identity = agent.identityName)
 
   private fun checkLimit() {
     val size = manager.scrapeMapSize

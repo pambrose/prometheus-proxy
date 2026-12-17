@@ -140,8 +140,9 @@ without limit by opening more connections. A path past either limit, or with mor
 labels, is refused once the patterns have passed it. Nor can its paths hold more of the proxy's memory, as the proxy
 estimates it, than `proxy.internal.maxPathMBytesPerIdentity`, by default half of `maxPathMBytes`, itself half the heap,
 when two identities or more can connect, so large labels, or scrapes that leave a path a metric series for every
-outcome, can't fill the heap either. Its agents may hold only their share of the scrapes in flight,
-`maxInFlightScrapeRequestsPerIdentity`, and of what the results in flight hold, `maxInFlightResultMBytesPerIdentity`,
+outcome, can't fill the heap either. The scrapes for its paths may hold only their share of the in-flight slots,
+`maxInFlightScrapeRequestsPerIdentity`, and of what the results and their unzipped bodies in flight hold,
+`maxInFlightResultMBytesPerIdentity`,
 by default half of each with two identities or more, so agents that hold back their answers, or send them slowly,
 can't keep the other identities' scrapes from going. With agent auth off, or only the legacy `agentToken`, every agent
 shares one identity, and the limits count them all; see [Internal Settings](../configuration/proxy.md#internal-settings).

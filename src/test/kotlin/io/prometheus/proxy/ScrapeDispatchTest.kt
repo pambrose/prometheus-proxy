@@ -87,6 +87,24 @@ class ScrapeDispatchTest : StringSpec() {
     return proxy
   }
 
+  // [agentContext]'s part of a scrape of a path registered under [identity], as ScrapeDispatch.submitScrapeRequests
+  // sends it, its body given back as it returns.
+  private suspend fun submitOne(
+    agentContext: AgentContext,
+    proxy: Proxy,
+    scrape: ScrapeSpec,
+    identity: String = "",
+  ): ScrapeRequestResponse =
+    ScrapeBodies.of(proxy).use { ScrapeDispatch.submitScrapeRequest(agentContext, proxy, scrape, identity, it) }
+
+  // A scrape of [info]'s agents, as ScrapeDispatch.submitScrapeRequests sends it, its bodies given back as it returns.
+  private suspend fun submitAll(
+    info: ProxyPathManager.AgentContextInfo,
+    proxy: Proxy,
+    scrape: ScrapeSpec,
+  ): List<ScrapeRequestResponse> =
+    ScrapeBodies.of(proxy).use { ScrapeDispatch.submitScrapeRequests(info, proxy, scrape, it) }
+
   // Runs one successful scrape whose target answered with Content-Type [contentType], and returns the proxy's response.
   private suspend fun submitWithContentType(contentType: String): ScrapeRequestResponse =
     submitPlainResult(contentType = contentType)
@@ -116,7 +134,7 @@ class ScrapeDispatchTest : StringSpec() {
           ),
         ) { true }
       }
-      ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      submitOne(agentContext, proxy, ScrapeSpec("metrics"))
     }
 
   // Runs [handler] while [agentContext]'s agent opens a chunked transfer for the scrape it is sent, a header and one
@@ -184,18 +202,65 @@ class ScrapeDispatchTest : StringSpec() {
       wrapper.scrapeRequest
     }
 
-  // A successful plain-text result for [wrapper]'s scrape, as [agentContext]'s agent would send it.
+  // A successful plain-text result for [wrapper]'s scrape, as [agentContext]'s agent would send it, of [contentType].
   private fun plainResults(
     agentContext: AgentContext,
     wrapper: ScrapeRequestWrapper,
     body: String,
+    contentType: String = "text/plain; charset=utf-8",
   ) = ScrapeResults(
     srAgentId = agentContext.agentId,
     srScrapeId = wrapper.scrapeId,
     srValidResponse = true,
     srStatusCode = 200,
-    srContentType = "text/plain; charset=utf-8",
+    srContentType = contentType,
     srContentAsText = body,
+  )
+
+  // Plays [agentContext]'s agent for one scrape, answering it with [body] gzipped, as the agent sends a body past
+  // agent.minGzipSizeBytes.
+  private fun CoroutineScope.answerZipped(
+    proxy: Proxy,
+    agentContext: AgentContext,
+    body: String,
+  ) = launch {
+    val wrapper = agentContext.readScrapeRequest()!!
+    proxy.scrapeRequestManager.assignScrapeResults(
+      ScrapeResults(
+        srAgentId = agentContext.agentId,
+        srScrapeId = wrapper.scrapeId,
+        srValidResponse = true,
+        srStatusCode = 200,
+        srContentType = "text/plain; charset=utf-8",
+        srZipped = true,
+        srContentAsZipped = body.zip(),
+      ),
+    ) { true }
+  }
+
+  // Plays [agentContext]'s agent for one scrape, answering it with [body] of [contentType].
+  private fun CoroutineScope.answerTyped(
+    proxy: Proxy,
+    agentContext: AgentContext,
+    contentType: String,
+    body: String,
+  ) = launch {
+    val wrapper = agentContext.readScrapeRequest()!!
+    proxy.scrapeRequestManager.assignScrapeResults(plainResults(agentContext, wrapper, body, contentType)) { true }
+  }
+
+  private val openMetrics = ContentType("application", "openmetrics-text").withParameter("version", "1.0.0")
+
+  // A successful response of [body], in [contentType].
+  private fun ok(
+    contentType: ContentType,
+    body: String,
+  ) = ScrapeRequestResponse(
+    statusCode = HttpStatusCode.OK,
+    updateMsg = "success",
+    contentType = contentType,
+    contentText = body,
+    fetchDuration = 10.milliseconds,
   )
 
   init {
@@ -327,7 +392,7 @@ class ScrapeDispatchTest : StringSpec() {
       val agentContext = AgentContext("test-remote")
       agentContext.invalidate()
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       response.statusCode shouldBe HttpStatusCode.ServiceUnavailable
       response.updateMsg shouldBe "agent_disconnected"
@@ -337,7 +402,7 @@ class ScrapeDispatchTest : StringSpec() {
       val proxy = createSpyProxyForSubmit(timeoutSecs = 1)
       val agentContext = AgentContext("test-remote")
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       response.statusCode shouldBe HttpStatusCode.ServiceUnavailable
       response.updateMsg shouldBe "timed_out"
@@ -350,7 +415,7 @@ class ScrapeDispatchTest : StringSpec() {
 
       val elapsed =
         measureTime {
-          ScrapeDispatch.submitScrapeRequest(
+          submitOne(
             AgentContext("test-remote"),
             proxy,
             ScrapeSpec("metrics", timeout = 100.milliseconds),
@@ -367,10 +432,10 @@ class ScrapeDispatchTest : StringSpec() {
       val agentContext = AgentContext("test-remote")
 
       val first =
-        async { ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics")) }
+        async { submitOne(agentContext, proxy, ScrapeSpec("metrics")) }
       eventually(2.seconds) { proxy.scrapeRequestManager.scrapeMapSize shouldBe 1 }
 
-      val refused = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val refused = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       refused.statusCode shouldBe HttpStatusCode.ServiceUnavailable
       refused.updateMsg shouldBe "proxy_in_flight_limit"
@@ -379,22 +444,20 @@ class ScrapeDispatchTest : StringSpec() {
       first.await()
     }
 
-    // One identity's agents may hold only their share of the in-flight slots, so others' scrapes still go (December 4
-    // audit, #11).
+    // The scrapes for one identity's paths may hold only their share of the in-flight slots, so others' scrapes still
+    // go (December 4 audit, #11).
     "submitScrapeRequest should return 503 when its identity's share of the in-flight scrapes is reached" {
       val proxy =
         createSpyProxyForSubmit(timeoutSecs = 5, args = ["-Dproxy.internal.maxInFlightScrapeRequestsPerIdentity=1"])
 
-      fun agentOf(identity: String) =
-        AgentContext("test-remote").apply { assignProperties(registerAgentRequest { }, identity) }
-      val teamA = agentOf("team_a")
-      val teamB = agentOf("team_b")
+      val teamA = AgentContext("team-a-remote")
+      val teamB = AgentContext("team-b-remote")
 
-      val first = async { ScrapeDispatch.submitScrapeRequest(teamA, proxy, ScrapeSpec("metrics")) }
+      val first = async { submitOne(teamA, proxy, ScrapeSpec("metrics"), identity = "team_a") }
       eventually(2.seconds) { proxy.scrapeRequestManager.scrapeMapSize shouldBe 1 }
 
-      val refused = ScrapeDispatch.submitScrapeRequest(teamA, proxy, ScrapeSpec("metrics"))
-      val other = async { ScrapeDispatch.submitScrapeRequest(teamB, proxy, ScrapeSpec("metrics")) }
+      val refused = submitOne(teamA, proxy, ScrapeSpec("metrics"), identity = "team_a")
+      val other = async { submitOne(teamB, proxy, ScrapeSpec("metrics"), identity = "team_b") }
 
       refused.statusCode shouldBe HttpStatusCode.ServiceUnavailable
       refused.updateMsg shouldBe ScrapeDispatch.IDENTITY_IN_FLIGHT_LIMIT_LABEL
@@ -417,6 +480,45 @@ class ScrapeDispatchTest : StringSpec() {
       response.failureReason shouldContain "maxInFlightResultMBytes"
     }
 
+    // December 16 review #3: a result counted against the in-flight result budgets only at its gzipped size, and only
+    // until its agent had answered, so the body it unzipped to, up to about a thousand times larger, was held outside
+    // every budget. The body counts as it's unzipped, and one past the budget fails its scrape.
+    "a gzipped body that unzips past the in-flight result budget should fail its scrape" {
+      val proxy = createSpyProxyForSubmit(timeoutSecs = 30, args = ["-Dproxy.internal.maxInFlightResultMBytes=1"])
+      val agentContext = AgentContext("test-remote")
+      val info = ProxyPathManager.AgentContextInfo(isConsolidated = false, agentContexts = [agentContext])
+      val body = "a".repeat(2 shl 20)
+      answerZipped(proxy, agentContext, body)
+
+      val response = submitAll(info, proxy, ScrapeSpec("metrics")).single()
+
+      body.zip().size shouldBeLessThan (64 * 1024)
+      response.statusCode shouldBe HttpStatusCode.ServiceUnavailable
+      response.updateMsg shouldBe ProxyFailure.RESULT_BYTES_LIMIT.label
+      response.failureReason shouldContain "maxInFlightResultMBytes"
+      proxy.scrapeRequestManager.resultBytes.held shouldBe 0L
+    }
+
+    // December 16 review #3: maxUnzippedContentSizeMBytes held each agent's body alone, so a scrape of a consolidated
+    // path held that much for each of its agents, up to maxAgentsPerPath of them, and then merged them all into one
+    // more copy. The agents' bodies are held to it together: an agent whose body is past what the others' leave fails
+    // its part of the scrape with a 413, and the path answers with the rest.
+    "a consolidated scrape's bodies should be held to maxUnzippedContentSizeMBytes together" {
+      val proxy =
+        createSpyProxyForSubmit(timeoutSecs = 30, args = ["-Dproxy.internal.maxUnzippedContentSizeMBytes=1"])
+      val agents = [AgentContext("first-remote"), AgentContext("second-remote")]
+      val info = ProxyPathManager.AgentContextInfo(isConsolidated = true, agentContexts = agents)
+      val body = "a".repeat(600 * 1024)
+      agents.forEach { answerZipped(proxy, it, body) }
+
+      val responses = submitAll(info, proxy, ScrapeSpec("metrics"))
+
+      responses.map { it.updateMsg } shouldContainExactlyInAnyOrder ["success", "payload_too_large"]
+      responses.single { it.statusCode == HttpStatusCode.PayloadTooLarge }.failureReason shouldContain "exceeds"
+      ScrapeDispatch.mergeResponseResults(responses).contentText shouldBe body
+      proxy.scrapeRequestManager.resultBytes.held shouldBe 0L
+    }
+
     // Each agent's queue is capped at twice scrapeRequestBacklogUnhealthySize; here that is 2.
     "submitScrapeRequest should return 503 when the agent's backlog cap is reached" {
       val proxy =
@@ -425,11 +527,11 @@ class ScrapeDispatchTest : StringSpec() {
 
       val queued =
         List(2) {
-          async { ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics")) }
+          async { submitOne(agentContext, proxy, ScrapeSpec("metrics")) }
         }
       eventually(2.seconds) { agentContext.scrapeRequestBacklogSize shouldBe 2 }
 
-      val refused = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val refused = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       refused.statusCode shouldBe HttpStatusCode.ServiceUnavailable
       refused.updateMsg shouldBe "agent_backlog_full"
@@ -447,7 +549,7 @@ class ScrapeDispatchTest : StringSpec() {
         agentContext.invalidate()
       }
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       // invalidate() fails the buffered wrapper as the proxy's own AGENT_DISCONNECTED failure. It was reported as a
       // 502 upstream_error, which sent operators to the target instead of the agent connection.
@@ -465,7 +567,7 @@ class ScrapeDispatchTest : StringSpec() {
         proxy.removeAgentContext(agentContext.agentId, RemovalReason.TERMINATION)
       }
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       // Proxy.removeAgentContext fails the agent's in-flight scrapes as AGENT_DISCONNECTED, the same outcome as a
       // disconnect before the request was queued.
@@ -481,7 +583,7 @@ class ScrapeDispatchTest : StringSpec() {
 
       val (response, openDuring, openAfter) =
         withUnfinishedTransfer(proxy, agentContext) {
-          ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+          submitOne(agentContext, proxy, ScrapeSpec("metrics"))
         }
 
       response.updateMsg shouldBe "timed_out"
@@ -499,7 +601,7 @@ class ScrapeDispatchTest : StringSpec() {
 
       val (response, _, _) =
         withUnfinishedTransfer(proxy, agentContext) {
-          ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+          submitOne(agentContext, proxy, ScrapeSpec("metrics"))
         }
 
       response.updateMsg shouldBe "timed_out"
@@ -513,7 +615,7 @@ class ScrapeDispatchTest : StringSpec() {
       val (_, openDuring, openAfter) =
         withUnfinishedTransfer(proxy, agentContext) { transferOpen ->
           val handler =
-            async { ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics")) }
+            async { submitOne(agentContext, proxy, ScrapeSpec("metrics")) }
           transferOpen.await()
           handler.cancelAndJoin()
         }
@@ -534,7 +636,7 @@ class ScrapeDispatchTest : StringSpec() {
         proxy.agentContextManager.invalidateAllAgentContexts()
       }
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       // The same outcome as a scrape that arrives once the proxy has stopped.
       response.statusCode shouldBe HttpStatusCode.ServiceUnavailable
@@ -556,7 +658,7 @@ class ScrapeDispatchTest : StringSpec() {
         )
       }
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       response.statusCode shouldBe HttpStatusCode.BadGateway
       response.updateMsg shouldBe "invalid_response"
@@ -581,7 +683,7 @@ class ScrapeDispatchTest : StringSpec() {
         proxy.scrapeRequestManager.assignScrapeResults(results) { true }
       }
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       response.statusCode shouldBe HttpStatusCode.OK
       response.updateMsg shouldBe "success"
@@ -609,7 +711,7 @@ class ScrapeDispatchTest : StringSpec() {
         proxy.scrapeRequestManager.assignScrapeResults(results) { true }
       }
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       response.statusCode shouldBe HttpStatusCode.OK
       response.updateMsg shouldBe "success"
@@ -635,7 +737,7 @@ class ScrapeDispatchTest : StringSpec() {
         proxy.scrapeRequestManager.assignScrapeResults(results) { true }
       }
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       response.statusCode shouldBe HttpStatusCode.BadGateway
       response.updateMsg shouldBe "invalid_gzip"
@@ -667,7 +769,7 @@ class ScrapeDispatchTest : StringSpec() {
         proxy.scrapeRequestManager.assignScrapeResults(results) { true }
       }
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       response.statusCode shouldBe HttpStatusCode.PayloadTooLarge
       response.updateMsg shouldBe "payload_too_large"
@@ -692,7 +794,7 @@ class ScrapeDispatchTest : StringSpec() {
         proxy.scrapeRequestManager.assignScrapeResults(results) { true }
       }
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       response.statusCode shouldBe HttpStatusCode.OK
       response.updateMsg shouldBe "success"
@@ -875,7 +977,7 @@ class ScrapeDispatchTest : StringSpec() {
         proxy.scrapeRequestManager.assignScrapeResults(results) { true }
       }
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       response.statusCode shouldBe HttpStatusCode.InternalServerError
       response.updateMsg shouldBe "upstream_error"
@@ -901,7 +1003,7 @@ class ScrapeDispatchTest : StringSpec() {
         proxy.scrapeRequestManager.assignScrapeResults(results) { true }
       }
 
-      val response = ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics"))
+      val response = submitOne(agentContext, proxy, ScrapeSpec("metrics"))
 
       response.statusCode shouldBe HttpStatusCode.NotFound
       response.updateMsg shouldBe "path_not_found"
@@ -980,6 +1082,78 @@ class ScrapeDispatchTest : StringSpec() {
       val merged = ScrapeDispatch.mergeResponseResults(results)
 
       merged.contentType shouldBe firstContentType
+    }
+
+    // December 16 review #4: the merge joined every agent's body whatever its format, and served the mix as the first
+    // OK agent's, so a consolidated path whose agents answered in OpenMetrics and in the text format served a body that
+    // Prometheus's parser for either format refuses, and the path's every series went stale. Only the bodies in the
+    // format served are merged.
+    "mergeResponseResults should merge only the bodies in the format it serves" {
+      val merged =
+        ScrapeDispatch.mergeResponseResults(
+          [
+            ok(openMetrics, "a_total 1\n# EOF"),
+            ok(ContentType.Text.Plain.withParameter("version", "0.0.4"), "# TYPE b untyped\nb 2"),
+            ok(openMetrics.withParameter("charset", "utf-8"), "c_total 3\n# EOF"),
+          ],
+        )
+
+      merged.statusCode shouldBe HttpStatusCode.OK
+      merged.contentType shouldBe openMetrics
+      merged.contentText shouldBe "a_total 1\nc_total 3\n# EOF"
+      merged.updateMsgs shouldBe List(3) { "success" }
+    }
+
+    // An agent whose body holds nothing, from an empty registry or a filter that dropped every family, decided the
+    // format when it answered first, so the path was served as its empty body, and every other agent's series left out.
+    // The first OK body that holds anything but whitespace and `# EOF` decides it.
+    "mergeResponseResults should serve the format of the first OK body that holds anything" {
+      val text = ContentType.Text.Plain.withParameter("version", "0.0.4")
+
+      val afterEmptyText = ScrapeDispatch.mergeResponseResults([ok(text, ""), ok(openMetrics, "a_total 1\n# EOF")])
+      val afterBareEof = ScrapeDispatch.mergeResponseResults([ok(openMetrics, "# EOF\n"), ok(text, "b 2")])
+      val allEmpty = ScrapeDispatch.mergeResponseResults([ok(text, " "), ok(openMetrics, "# EOF")])
+
+      (afterEmptyText.contentType to afterEmptyText.contentText) shouldBe (openMetrics to "a_total 1\n# EOF")
+      (afterBareEof.contentType to afterBareEof.contentText) shouldBe (text to "b 2")
+      // With nothing in any body, the first OK one's format is served, as before.
+      allEmpty.contentType shouldBe text
+    }
+
+    // holdsAnything is asked of each body on every scrape, so it reads the body in place rather than trimming a copy of
+    // it, and must still say what the trimmed copy would: whether anything but whitespace and a trailing # EOF is left.
+    "holdsAnything should be whether a body holds more than whitespace and a trailing # EOF" {
+      fun holds(body: String) =
+        ScrapeRequestResponse(
+          statusCode = HttpStatusCode.OK,
+          updateMsg = "success",
+          contentText = body,
+          fetchDuration = 10.milliseconds,
+        ).holdsAnything
+
+      val bodies =
+        [
+          "" to false,
+          " \n\t" to false,
+          "# EOF" to false,
+          "# EOF\n" to false,
+          " \n# EOF \n" to false,
+          "EOF" to true,
+          "a 1" to true,
+          "a 1\n# EOF\n" to true,
+          "a 1# EOF" to true,
+          "# EOF\n# EOF" to true,
+          "# EOF\na 1" to true,
+          "\u00a0a\u00a0" to true,
+        ]
+
+      bodies.forEach { (body, expected) ->
+        withClue(body) {
+          holds(body) shouldBe expected
+          // What the merge, which trims a copy, would leave.
+          holds(body) shouldBe body.trimEnd().removeSuffix("# EOF").isNotBlank()
+        }
+      }
     }
 
     // ==================== Bug #13: Consolidated OpenMetrics EOF Handling Tests ====================
@@ -1415,9 +1589,55 @@ class ScrapeDispatchTest : StringSpec() {
         secondAnswered.complete(Unit)
       }
 
-      val responses = ScrapeDispatch.submitScrapeRequests(info, proxy, ScrapeSpec("metrics"))
+      val responses = submitAll(info, proxy, ScrapeSpec("metrics"))
 
       responses.map { it.contentText } shouldBe ["first_metric 1", "second_metric 2"]
+    }
+
+    // The merge leaves out a body in another format than the one it serves, so the path's series from that agent go
+    // missing while its part of the scrape counts as a success: the proxy warns of it, naming the agent and its format,
+    // at most once a minute for the path.
+    "a scrape whose agents answer in more than one format should warn of the bodies left out, once a minute" {
+      val proxy = createSpyProxyForSubmit(timeoutSecs = 30)
+      val first = AgentContext("first-remote")
+      val second = AgentContext("second-remote")
+      val info = ProxyPathManager.AgentContextInfo(isConsolidated = true, agentContexts = [first, second])
+
+      val warnings =
+        captureLogs<ScrapeDispatch>(Level.WARN) {
+          repeat(2) {
+            answerTyped(proxy, first, "application/openmetrics-text; version=1.0.0", "a_total 1\n# EOF")
+            answerTyped(proxy, second, "text/plain; version=0.0.4", "b 2")
+            submitAll(info, proxy, ScrapeSpec("metrics"))
+              .map { it.updateMsg } shouldBe ["success", "success"]
+          }
+        }.map { it.formattedMessage }
+
+      warnings.size shouldBe 1
+      warnings.single().apply {
+        this shouldContain "/metrics"
+        this shouldContain "agentId ${second.agentId} (Unassigned, text/plain)"
+        this shouldContain "application/openmetrics-text"
+        this shouldNotContain first.agentId
+      }
+    }
+
+    // A body that holds nothing but `# EOF`, from an empty registry, loses no series when it's left out, so it's no
+    // cause for a warning, in whichever format it came.
+    "a scrape whose body in another format holds nothing should not warn" {
+      val proxy = createSpyProxyForSubmit(timeoutSecs = 30)
+      val first = AgentContext("first-remote")
+      val second = AgentContext("second-remote")
+      val info = ProxyPathManager.AgentContextInfo(isConsolidated = true, agentContexts = [first, second])
+
+      val warnings =
+        captureLogs<ScrapeDispatch>(Level.WARN) {
+          answerTyped(proxy, first, "text/plain; version=0.0.4", "b 2")
+          answerTyped(proxy, second, "application/openmetrics-text; version=1.0.0", "# EOF\n")
+          submitAll(info, proxy, ScrapeSpec("metrics")).map { it.updateMsg } shouldBe ["success", "success"]
+        }
+
+      warnings.shouldBeEmpty()
     }
 
     // The dashboard's scrape-now submits through here, and must leave no trace in what the proxy reports: only the
@@ -1439,7 +1659,7 @@ class ScrapeDispatchTest : StringSpec() {
         proxy.scrapeRequestManager.assignScrapeResults(plainResults(agentContext, wrapper, "metric_value 1.0")) { true }
       }
 
-      val responses = ScrapeDispatch.submitScrapeRequests(info, proxy, ScrapeSpec("metrics"))
+      val responses = submitAll(info, proxy, ScrapeSpec("metrics"))
 
       responses.single().updateMsg shouldBe "success"
       verify(exactly = 0) { proxy.logActivity(any()) }
@@ -1466,7 +1686,7 @@ class ScrapeDispatchTest : StringSpec() {
         }
 
       origins.forEach { origin ->
-        ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics", "a=1", headers, origin = origin))
+        submitOne(agentContext, proxy, ScrapeSpec("metrics", "a=1", headers, origin = origin))
           .updateMsg shouldBe "success"
       }
 
@@ -1491,7 +1711,7 @@ class ScrapeDispatchTest : StringSpec() {
         val sent = agents.map { agent -> answerOne(proxy, agent) }
         val scrape = tracing.newTrace(SCRAPE_SPAN)
 
-        ScrapeDispatch.submitScrapeRequests(info, proxy, ScrapeSpec("metrics", trace = scrape.context()))
+        submitAll(info, proxy, ScrapeSpec("metrics", trace = scrape.context()))
           .map { it.updateMsg } shouldBe ["success", "success"]
 
         val forwards = spans.filter { it.name() == FORWARD_SPAN }
@@ -1517,7 +1737,7 @@ class ScrapeDispatchTest : StringSpec() {
         val trace = tracing.newTrace(SCRAPE_SPAN).context()
 
         [silent, gone].forEach { agent ->
-          ScrapeDispatch.submitScrapeRequest(
+          submitOne(
             agent,
             proxy,
             ScrapeSpec("metrics", timeout = 200.milliseconds, trace = trace),
@@ -1540,7 +1760,7 @@ class ScrapeDispatchTest : StringSpec() {
         val agent = AgentContext("test-remote")
         val sent = answerOne(proxy, agent)
 
-        ScrapeDispatch.submitScrapeRequest(agent, proxy, ScrapeSpec("metrics", origin = ScrapeOrigin.DASHBOARD))
+        submitOne(agent, proxy, ScrapeSpec("metrics", origin = ScrapeOrigin.DASHBOARD))
           .updateMsg shouldBe "success"
 
         sent.await().traceContextMap.shouldBeEmpty()
@@ -1559,7 +1779,7 @@ class ScrapeDispatchTest : StringSpec() {
         val agent = AgentContext("test-remote").apply { assignProperties(registerAgentRequest { agentName = name }) }
         val trace = tracing.newTrace(SCRAPE_SPAN).context()
 
-        ScrapeDispatch.submitScrapeRequest(
+        submitOne(
           agent,
           proxy,
           ScrapeSpec("metrics", timeout = 50.milliseconds, trace = trace),
@@ -1589,7 +1809,7 @@ class ScrapeDispatchTest : StringSpec() {
         captureLogs<ScrapeDispatch>(Level.WARN) {
           repeat(2) {
             val headers = ScrapeHeaders(authorization = "Bearer token")
-            ScrapeDispatch.submitScrapeRequest(agentContext, proxy, ScrapeSpec("metrics", headers = headers))
+            submitOne(agentContext, proxy, ScrapeSpec("metrics", headers = headers))
               .updateMsg shouldBe "agent_disconnected"
           }
         }.map { it.formattedMessage }

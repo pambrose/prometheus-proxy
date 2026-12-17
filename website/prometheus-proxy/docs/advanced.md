@@ -163,7 +163,16 @@ When a scrape request arrives for a consolidated path, the proxy sends it to eve
 path, waits for all of them, and merges their responses into one. If one agent disconnects, the
 remaining agents continue serving the path. At most `proxy.internal.maxAgentsPerPath` (100) live agents may serve
 one path; another is refused until one of them leaves, and retries until then (see
-[Internal Settings](configuration/proxy.md#internal-settings)).
+[Internal Settings](configuration/proxy.md#internal-settings)). The agents' bodies are held to
+`proxy.internal.maxUnzippedContentSizeMBytes` together, so an agent whose body is past what the others' leave answers
+413 and is left out of the merge (see [Content Size Limits](configuration/proxy.md#content-size-limits)).
+
+The merged response is in the format of the first agent that answered successfully with any metrics: the text format
+or OpenMetrics, whichever Prometheus's `Accept` header and that agent's target chose. The proxy merges only the bodies
+in that format and leaves out the others, since Prometheus can't parse the two joined, and logs a warning naming each
+agent it left out and its format, at most once a minute. A body with no metrics, from an empty registry or a filter that
+dropped every family, decides nothing and is left out without a warning. The agents of a path should scrape targets
+that serve the same formats.
 
 Use cases:
 

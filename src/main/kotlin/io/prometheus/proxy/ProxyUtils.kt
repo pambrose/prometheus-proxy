@@ -15,6 +15,7 @@ import io.prometheus.proxy.ProxyConstants.CACHE_CONTROL_VALUE
 import io.prometheus.proxy.ProxyConstants.MISSING_PATH_MSG
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.zip.GZIPInputStream
 
 internal object ProxyUtils {
@@ -26,29 +27,53 @@ internal object ProxyUtils {
     val byteCount: Long,
   )
 
+  // How much of a body unzip decodes between the parts it gives its take, so a large body is charged as it grows in a
+  // few hundred steps rather than once for each read, which can yield as little as one input buffer inflates to.
+  private const val TAKE_STEP = 64L * 1024L
+
   // Decompress and return both the text and its byte length. The byte count is the running total
   // computed for the zip-bomb guard anyway, so callers can record the response-size metric without
-  // re-encoding the (potentially multi-MB) decoded String with a throwaway toByteArray() call.
-  fun ByteArray.unzip(maxSize: Long): DecodedContent {
+  // re-encoding the (potentially multi-MB) decoded String with a throwaway toByteArray() call. Each part of the body is
+  // given to [take] as it's decoded, before it's kept, a step at a time and the rest at the end, so a caller can
+  // charge it, or stop the decoding by throwing, before the body is held whole.
+  fun ByteArray.unzip(
+    maxSize: Long,
+    take: (Long) -> Unit = {},
+  ): DecodedContent {
     if (isEmpty()) return DecodedContent("", 0L)
-    GZIPInputStream(ByteArrayInputStream(this)).use { gzis ->
-      ByteArrayOutputStream().use { baos ->
-        val buffer = ByteArray(1024)
-        var totalBytes = 0L
-        while (true) {
-          val len = gzis.read(buffer)
-          if (len <= 0) break
-          totalBytes += len
-          if (totalBytes > maxSize) {
-            val msg = "Unzipped content size exceeds limit of $maxSize bytes"
-            logger.error { msg }
-            throw ContentTooLargeException(msg)
-          }
-          baos.write(buffer, 0, len)
-        }
-        return DecodedContent(baos.toString(Charsets.UTF_8), totalBytes)
+    val decoded = ByteArrayOutputStream()
+    val byteCount = GZIPInputStream(ByteArrayInputStream(this)).use { it.copyWithin(decoded, maxSize, take) }
+    return DecodedContent(decoded.toString(Charsets.UTF_8), byteCount)
+  }
+
+  // Copies this stream into [out], giving each part to [take] before it's kept, and returns how many bytes it copied;
+  // throws ContentTooLargeException past [maxSize].
+  private fun InputStream.copyWithin(
+    out: ByteArrayOutputStream,
+    maxSize: Long,
+    take: (Long) -> Unit,
+  ): Long {
+    val buffer = ByteArray(1024)
+    var totalBytes = 0L
+    var taken = 0L
+    while (true) {
+      val len = read(buffer)
+      if (len <= 0) break
+      totalBytes += len
+      if (totalBytes > maxSize) {
+        val msg = "Unzipped content size exceeds limit of $maxSize bytes"
+        logger.error { msg }
+        throw ContentTooLargeException(msg)
       }
+      if (totalBytes - taken >= TAKE_STEP) {
+        take(totalBytes - taken)
+        taken = totalBytes
+      }
+      out.write(buffer, 0, len)
     }
+    if (totalBytes > taken)
+      take(totalBytes - taken)
+    return totalBytes
   }
 
   // A body the agent sent plain, and its UTF-8 byte length, held to the [maxSize] an unzipped body is held to: it is

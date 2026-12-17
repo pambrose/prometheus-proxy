@@ -16,7 +16,7 @@ import kotlin.concurrent.atomics.minusAssign
  * waiting HTTP handler can return. Also supports failing individual or bulk requests
  * (e.g., on agent disconnect or chunk validation failure).
  *
- * @param maxInFlightPerIdentity the most scrapes in flight to the agents of one auth identity, as [perIdentityLimit]
+ * @param maxInFlightPerIdentity the most scrapes in flight for the paths of one auth identity, as [perIdentityLimit]
  *   works it out; unbounded unless given
  * @param resultBytes what the in-flight scrapes' results hold, against the in-flight result budgets; unbounded unless
  *   given
@@ -29,7 +29,7 @@ internal class ScrapeRequestManager(
 ) {
   init {
     logger.info {
-      "Scrapes in flight: $maxInFlightPerIdentity for one identity's agents " +
+      "Scrapes in flight: $maxInFlightPerIdentity for one identity's paths " +
         "(proxy.internal.maxInFlightScrapeRequestsPerIdentity); in-flight results: " +
         "${IdentityBytes.shown(resultBytes.maxTotal)} for all of them (maxInFlightResultMBytes), " +
         "${IdentityBytes.shown(resultBytes.maxPerIdentity)} for one identity's (maxInFlightResultMBytesPerIdentity)"
@@ -175,13 +175,13 @@ internal class ScrapeRequestManager(
 
   /**
    * Adds [scrapeRequest] only while fewer than [maxInFlight] requests are in flight across all agents, and fewer than
-   * [maxInFlightPerIdentity] to the agents of its identity.
+   * [maxInFlightPerIdentity] for the paths of its identity, the one its path was registered under.
    *
-   * Bounds how many scrapes the proxy works on at once across all agents, and for one identity's, so an identity whose
-   * agents withhold their answers, many on each of its consolidated paths, can't take every slot and leave the others'
-   * scrapes refused (December 4 audit, #11). It is a concurrency limit; what the results hold is bounded by
-   * [chargeChunk] and [assignScrapeResults]. Returns which limit refused the request, without tracking it, when one is
-   * reached.
+   * Bounds how many scrapes the proxy works on at once across all agents, and for one identity's paths, so an identity
+   * whose agents withhold their answers, many on each of its consolidated paths, can't take every slot and leave the
+   * others' scrapes refused (December 4 audit, #11). It is a concurrency limit; what the results hold is bounded by
+   * [chargeChunk] and [assignScrapeResults], and what their bodies hold once decoded by the scrape's [ScrapeBodies].
+   * Returns which limit refused the request, without tracking it, when one is reached.
    */
   fun admit(
     scrapeRequest: ScrapeRequestWrapper,
@@ -232,7 +232,7 @@ internal class ScrapeRequestManager(
       get() = srContentAsZipped.size + RelayFootprint.text(srContentAsText)
 
     /**
-     * The most scrapes in flight to the agents of one identity: [setting], `maxInFlightScrapeRequestsPerIdentity`,
+     * The most scrapes in flight for the paths of one identity: [setting], `maxInFlightScrapeRequestsPerIdentity`,
      * when positive; at 0, [IdentityBytes.share] of [maxInFlight] for [identityCount] identities, and at least one.
      */
     fun perIdentityLimit(

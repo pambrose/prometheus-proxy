@@ -254,20 +254,23 @@ your queries.
 
 Start from the defaults and adjust against the backlog and latency metrics:
 
-| Parameter                                     | Default | When to change                                    |
-|:----------------------------------------------|:--------|:--------------------------------------------------|
-| `agent.http.maxConcurrentClients`             | 1       | Raise for many endpoints or slow targets          |
-| `agent.scrapeTimeoutSecs`                     | 15      | Raise for slow targets                            |
-| `agent.chunkContentSizeKbs`                   | 32      | Raise for large payloads to cut chunk count       |
-| `agent.minGzipSizeBytes`                      | 512     | Lower to compress more aggressively               |
-| `agent.http.maxContentLengthMBytes`           | 10      | Raise for large scrape bodies (guards agent heap) |
-| `proxy.internal.maxZippedContentSizeMBytes`   | 5       | Raise for large payloads sent in chunks           |
-| `proxy.internal.maxUnzippedContentSizeMBytes` | 10      | Raise for large decompressed payloads             |
-| `proxy.internal.maxAgentInactivitySecs`       | 60      | Tune stale-agent eviction window                  |
-| `proxy.dashboard.agentScreensMaxMBytes`       | 96      | Lower on a small heap (up to 1.6x it in heap)     |
+| Parameter                                     | Default | When to change                                                        |
+|:----------------------------------------------|:--------|:----------------------------------------------------------------------|
+| `agent.http.maxConcurrentClients`             | 1       | Raise for many endpoints or slow targets                              |
+| `agent.scrapeTimeoutSecs`                     | 15      | Raise for slow targets                                                |
+| `agent.chunkContentSizeKbs`                   | 32      | Raise for large payloads to cut chunk count                           |
+| `agent.minGzipSizeBytes`                      | 512     | Lower to compress more aggressively                                   |
+| `agent.http.maxContentLengthMBytes`           | 10      | Raise for large scrape bodies (guards agent heap)                     |
+| `proxy.internal.maxZippedContentSizeMBytes`   | 5       | Raise for large payloads sent in chunks                               |
+| `proxy.internal.maxUnzippedContentSizeMBytes` | 10      | Raise for large decompressed payloads, a consolidated path's together |
+| `proxy.internal.maxAgentInactivitySecs`       | 60      | Tune stale-agent eviction window                                      |
+| `proxy.dashboard.agentScreensMaxMBytes`       | 96      | Lower on a small heap (up to 1.6x it in heap)                         |
 
-Size the JVM heap for the largest **decompressed** payload times the scrape concurrency, and
-watch `agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`: a steadily growing
+Size the JVM heap for the largest **decompressed** payload times the scrape concurrency. The
+unzipped bodies in flight count against `proxy.internal.maxInFlightResultMBytes`, a quarter of the
+heap by default, until each scrape is answered, and a scrape past it fails with a 503
+`proxy_result_bytes_limit`, so raise the budget with the heap where it's set. Watch
+`agent_scrape_backlog_size` and `proxy_cumulative_agent_backlog_size`: a steadily growing
 backlog means agents can't keep up. See [Performance Tuning](advanced.md#performance-tuning).
 
 ## Observability

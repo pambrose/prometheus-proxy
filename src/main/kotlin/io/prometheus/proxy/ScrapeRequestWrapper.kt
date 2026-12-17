@@ -7,9 +7,8 @@ import com.pambrose.common.dsl.GuavaDsl.toStringElements
 import io.prometheus.common.Messages.BLANK_AGENT_ID_MSG
 import io.prometheus.common.ScrapeResults
 import io.prometheus.grpc.scrapeRequest
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.fetchAndIncrement
 import kotlin.time.Duration
@@ -26,11 +25,16 @@ internal class ScrapeRequestWrapper(
   dashboardScrapeVal: Boolean = false,
   val traceSpan: Span? = null,
   traceContextVal: Map<String, String> = emptyMap(),
+  /**
+   * The auth identity the scrape's path was registered under, which its in-flight slot and its result count against;
+   * empty for a path with no auth identity. The path's, not the agent's: an agent's identity is set only when it calls
+   * `registerAgent`, which nothing makes it do before it registers paths, so a connection that never called it had its
+   * scrapes counted under no identity, outside its own identity's share (December 16 review, #2).
+   */
+  val identity: String = "",
 ) {
   private val clock = Monotonic
   private val createTimeMark = clock.markNow()
-  private val completeChannel = Channel<Boolean>()
-  private val completed = AtomicBoolean(false)
 
   val scrapeRequest =
     scrapeRequest {
@@ -51,24 +55,34 @@ internal class ScrapeRequestWrapper(
         traceContext.putAll(traceContextVal)
     }
 
-  @Volatile
-  var scrapeResults: ScrapeResults? = null
+  // What completed the request: its results, and why the proxy failed it itself, null for the agent's own results.
+  private class Completion(
+    val results: ScrapeResults,
+    val failure: ProxyFailure?,
+  )
 
-  // Why the proxy failed this request itself, or null when the results came from the agent. Written with the results
-  // behind the completion CAS, so it always describes the published results.
-  @Volatile
-  var proxyFailure: ProxyFailure? = null
-    private set
+  // The request's one completion, which complete() publishes, results and failure together, only from its first call.
+  private val completion = CompletableDeferred<Completion>()
+
+  /** The results that completed the request, or null until it's completed. */
+  val scrapeResults: ScrapeResults?
+    get() = completed()?.results
+
+  /**
+   * Why the proxy failed the request itself, or null when the agent's own results completed it, or nothing has yet.
+   * Always the failure of the results [scrapeResults] reads, as both come from the one completion.
+   */
+  val proxyFailure: ProxyFailure?
+    get() = completed()?.failure
+
+  private fun completed(): Completion? = if (completion.isCompleted) completion.getCompleted() else null
 
   val scrapeId: Long
     get() = scrapeRequest.scrapeId
 
-  // The auth identity the scrape's agent registered as, which its slot and its result count against; empty for agents
-  // with no auth identity. Taken once, as the scrape starts, so what it charged goes back to the same identity.
-  val identity: String = agentContext.identityName
-
   // What this scrape's result holds against the in-flight result budgets, and whether it has given it back, after
-  // which nothing more is charged. Guarded by resultLock.
+  // which nothing more is charged. Guarded by resultLock, which a handover holds while it takes ScrapeBodies' monitor
+  // and then the budgets', never the other way round.
   private val resultLock = Any()
   private var resultBytes = 0L
   private var resultReleased = false
@@ -99,11 +113,27 @@ internal class ScrapeRequestWrapper(
     if (resultReleased || bytes <= 0) {
       null
     } else {
-      budget
-        .tryAdd(identity, bytes) {
-          "The result of scrapeId: $scrapeId, of path /${ProxyPathManager.shownPath(scrapeRequest.path)}, isn't kept"
-        }.also { if (it == null) resultBytes += bytes }
+      budget.tryAdd(identity, bytes) { notKept() }.also { if (it == null) resultBytes += bytes }
     }
+
+  /** The start of the line the in-flight result budgets warn with when they refuse this scrape's result. */
+  fun notKept(): String =
+    "The result of scrapeId: $scrapeId, of path /${ProxyPathManager.shownPath(scrapeRequest.path)}, isn't kept"
+
+  /**
+   * Hands what this scrape's result holds of the in-flight result budgets to [takeOver], which charges for the body the
+   * result is, in its place, given what the result holds, and says whether it did; after which the result holds
+   * nothing. Under the result's lock, so no chunk is charged in between, and the move is one change to the budgets,
+   * which no other scrape can take a part of. The result isn't released: a chunk that comes after is charged to it as
+   * before, and given back as the scrape ends, where a release first let a hostile agent's chunks for the scrape
+   * through uncharged (December 16 review, #3).
+   */
+  fun handOverResult(takeOver: (held: Long) -> Boolean) {
+    synchronized(resultLock) {
+      if (takeOver(if (resultReleased) 0L else resultBytes))
+        resultBytes = 0L
+    }
+  }
 
   /** Gives back to [budget] what this scrape's result held, once, as the scrape ends. */
   fun releaseResult(budget: ResultBytes) {
@@ -117,37 +147,23 @@ internal class ScrapeRequestWrapper(
 
   fun ageDuration() = createTimeMark.elapsedNow()
 
-  // Publishes [results] and completes the request, but ONLY if this call wins the completion CAS. Folding
-  // the result write and the completion flag together means a losing racer (e.g. failScrapeRequest racing
-  // a real assignScrapeResults) can't clobber the winning result before the HTTP handler reads it
-  // (finding 16). The volatile scrapeResults write happens-before closeChannel(), which unblocks
-  // awaitCompleted(). [failure] says why the proxy failed the request itself; it is null for the agent's own results.
-  // Returns true if this call completed the request.
+  /**
+   * Completes the request with [results], and [failure], why the proxy failed it itself, null for the agent's own
+   * results; returns whether this call did. Only the first call does, publishing both at once, so a losing racer
+   * (failScrapeRequest racing a real assignScrapeResults, say) can't clobber the result the HTTP handler reads
+   * (finding 16).
+   */
   fun complete(
     results: ScrapeResults,
     failure: ProxyFailure? = null,
-  ): Boolean =
-    if (completed.compareAndSet(expectedValue = false, newValue = true)) {
-      // Before the volatile scrapeResults write, which publishes it to a reader that sees the results.
-      proxyFailure = failure
-      scrapeResults = results
-      closeChannel()
-      true
-    } else {
-      false
-    }
+  ): Boolean = completion.complete(Completion(results, failure))
 
-  fun closeChannel() {
-    completeChannel.close()
-  }
-
-  suspend fun awaitCompleted(timeout: Duration): Boolean {
-    withTimeoutOrNull(timeout) {
-      // Suspends until the completeChannel is closed by complete() or closeChannel(), or times out (November #6)
-      completeChannel.receiveCatching()
-    }
-    return scrapeResults != null
-  }
+  /**
+   * Waits at most [timeout] for the request to complete, and returns whether it did, one that completes as the wait
+   * times out included. Returns as soon as complete() has run (November #6).
+   */
+  suspend fun awaitCompleted(timeout: Duration): Boolean =
+    withTimeoutOrNull(timeout) { completion.await() } != null || completion.isCompleted
 
   override fun toString() =
     toStringElements {
