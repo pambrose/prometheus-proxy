@@ -268,9 +268,8 @@ class BaseOptionsTest : StringSpec() {
     }
 
     // ==================== Config File Loading over HTTP (URL branch) ====================
-    // The file-based tests above go through ConfigFactory.parseFileAnySyntax, which skips
-    // the URL branch of readConfig() and getConfigSyntax(). These serve a config over HTTP
-    // to exercise the URL branch and the JSON/CONF syntax detection.
+    // The file-based tests above skip the URL branch of readConfig(). These serve a config over HTTP to exercise it and
+    // the JSON/CONF syntax detection.
 
     "should load conf config from http url" {
       verifyHttpConfigLoads("config.conf", "proxy { http.port = 4444 }", expectedPort = 4444)

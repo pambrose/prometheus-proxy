@@ -52,6 +52,11 @@ Typesafe Config supports three formats:
 | **JSON**       | `.json`       | Standard JSON format                       |
 | **Properties** | `.properties` | Java properties format                     |
 
+A config file's extension picks its format: `.json` or `.jsn` is JSON, `.properties` or `.props` is properties, and
+any other, or none, is HOCON, so a file such as `/etc/prometheus-proxy/agent.hocon`, or a Kubernetes Secret mounted as
+`/config/agent`, is read as HOCON. A path that names no file is a basename, with `.conf`, `.json`, and `.properties`
+tried after it: `--config /etc/prometheus-proxy/agent` reads whichever of those three files are there.
+
 ## Loading Configuration
 
 ### From a Local File
@@ -100,6 +105,10 @@ variable for the same setting overrides it:
 java -jar prometheus-proxy.jar -Dproxy.http.port=9090 -Dproxy.admin.enabled=true
 java -jar prometheus-agent.jar -Dagent.proxy.hostname=myproxy.com --config agent.conf
 ```
+
+A value is taken as written, a backslash in a Windows path or a password included, but for double quotes around it,
+which are dropped. It's a string, which a number or boolean setting converts as it reads it, so a list or an object
+goes in the config file.
 
 ## Environment Variables
 

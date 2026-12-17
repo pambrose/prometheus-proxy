@@ -73,9 +73,29 @@ class LogbackConfigTest : StringSpec() {
         configured(config) { it.getLogger(JDK_HTTP_LOGGER).level } shouldBe Level.INFO
       }
     }
+
+    // --log_level sets the io.prometheus logger's level (Utils.setLogLevel), which a logger under it follows only while
+    // it has no level of its own. Both configs gave AgentHttpService INFO, so at debug its per-scrape lines never
+    // showed, and at error or off its warnings still did (December 16 review, #51).
+    "every io.prometheus logger in both logback configs should follow the level --log_level sets" {
+      listOf(bundledConfig(), dockerConfig).forEach { config ->
+        listOf(Level.DEBUG, Level.OFF).forEach { level ->
+          // The loggers that don't follow it, by name, with the level they keep
+          configured(config) { context ->
+            context.getLogger(PROJECT_LOGGER).level = level
+            val names = context.loggerList.map { it.name }.filter { it.startsWith("$PROJECT_LOGGER.") }
+            (names + AGENT_HTTP_SERVICE)
+              .associateWith { context.getLogger(it).effectiveLevel }
+              .filterValues { it != level }
+          } shouldBe emptyMap()
+        }
+      }
+    }
   }
 
   companion object {
     private const val JDK_HTTP_LOGGER = "sun.net.www.protocol.http.HttpURLConnection"
+    private const val PROJECT_LOGGER = "io.prometheus"
+    private const val AGENT_HTTP_SERVICE = "io.prometheus.agent.AgentHttpService"
   }
 }

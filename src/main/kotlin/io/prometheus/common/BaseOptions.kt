@@ -124,8 +124,9 @@ abstract class BaseOptions protected constructor(
   private val suppliedConfig: Config? = null,
 ) {
   /**
-   * Path or URL to the HOCON config file. Accepts a local filesystem path, an `http://`/`https://` URL, or a
-   * `.json`/`.properties` file (syntax inferred from the extension).
+   * Path or URL to the config file, HOCON unless its extension is `.json` (or `.jsn`) or `.properties` (or `.props`).
+   * Accepts a local filesystem path, of any name, or an `http://`/`https://` URL. A path that names no file is a
+   * basename, with `.conf`, `.json`, and `.properties` tried after it, so `agent` reads `agent.conf`.
    * Empty falls back to the env var named by the subclass-specific `envConfig` parameter
    * (`PROXY_CONFIG` for the Proxy, `AGENT_CONFIG` for the Agent).
    */
@@ -348,16 +349,22 @@ abstract class BaseOptions protected constructor(
   @Parameter(names = ["-u", "--usage"], help = true)
   private var usage = false
 
-  /**
-   * Dynamic HOCON property overrides accepted as `-Dkey=value` (multiple `-D` flags allowed). Each pair is
-   * merged into the resolved config with highest precedence over the loaded config file, and any surrounding
-   * double-quotes on the value are stripped. Useful for one-off overrides that don't have a dedicated flag.
-   */
+  // The -D options, which JCommander puts in this map as it parses them. A var, since JCommander refuses a final field.
   @DynamicParameter(names = ["-D"], description = "Dynamic property assignment")
-  var dynamicParams = mutableMapOf<String, String>()
-    private set
+  private var dynamicParamsMap = LinkedHashMap<String, String>()
 
-  private var cliArgs: Array<String> = emptyArray()
+  /**
+   * Dynamic HOCON property overrides accepted as `-Dkey=value` (multiple `-D` flags allowed), by key. Each pair is
+   * merged into the resolved config with highest precedence over the loaded config file, its key read as a path and its
+   * value as a string, as written, but for any surrounding double-quotes, which are stripped. Useful for one-off
+   * overrides that don't have a dedicated flag. Read once, as the config loads.
+   */
+  val dynamicParams: Map<String, String>
+    get() = dynamicParamsMap
+
+  // The names of the options JCommander assigned, lowercased: from the command line, an @file it lists, or an argument
+  // in quotes, which JCommander reads as the option.
+  private var givenOptionNames: Set<String> = emptySet()
 
   private lateinit var config: Config
 
@@ -418,8 +425,10 @@ abstract class BaseOptions protected constructor(
   private val configName: String
     get() = configSource.ifEmpty { System.getenv(envConfig).orEmpty() }
 
-  private fun isFlagInArgs(vararg names: String): Boolean =
-    cliArgs.any { arg -> names.any { name -> arg.equals(name, ignoreCase = true) } }
+  // Whether the option [names] name was given, as JCommander parsed the arguments. The raw arguments, read in its
+  // place, held neither an @file's options nor a quoted option as JCommander reads it, so a flag given either way lost
+  // to its environment variable or the config (December 16 review, #50).
+  private fun isOptionGiven(vararg names: String): Boolean = names.any { it.lowercase() in givenOptionNames }
 
   protected fun resolveBooleanOption(
     cliValue: Boolean,
@@ -427,7 +436,7 @@ abstract class BaseOptions protected constructor(
     configDefault: Boolean,
     vararg cliNames: String,
   ): Boolean {
-    val cliExplicitlySet = isFlagInArgs(*cliNames)
+    val cliExplicitlySet = isOptionGiven(*cliNames)
     return resolveBoolean(cliValue, cliExplicitlySet, envVar.name, System.getenv(envVar.name), configDefault)
   }
 
@@ -476,8 +485,6 @@ abstract class BaseOptions protected constructor(
   protected abstract fun assignConfigVals()
 
   protected fun parseOptions(parseOnly: Boolean) {
-    cliArgs = args
-
     // exitProcess() would kill an embedding host's JVM, so embedded callers get a catchable
     // ConfigLoadException instead; a standalone CLI keeps the exit-code behavior.
     //
@@ -505,6 +512,12 @@ abstract class BaseOptions protected constructor(
               setCaseSensitiveOptions(false)
               parse(*args)
             }
+        givenOptionNames =
+          jcom.parameters
+            .filter { it.isAssigned }
+            .flatMap { it.parameter.names().asList() }
+            .map { it.lowercase() }
+            .toSet()
 
         if (usage) {
           // Not jcom.usage(): it writes with print, which the console's writer doesn't flush, so on JDK 17 with a
@@ -859,7 +872,7 @@ abstract class BaseOptions protected constructor(
     exitOnMissingConfig: Boolean,
   ) {
     // A supplied config takes the place of the file or URL, and of envConfig, with the same fallback a file gets.
-    val fallback = ConfigFactory.load().resolve()
+    val fallback = defaultConfig()
     val loaded =
       suppliedConfig?.withFallback(fallback) ?: readConfig(
         configName,
@@ -870,13 +883,14 @@ abstract class BaseOptions protected constructor(
       )
     config = loaded.resolve(ConfigResolveOptions.defaults())
 
-    dynamicParams
+    // Each value as written, from a map, whose keys Typesafe reads as paths and whose values stay strings. Parsed as a
+    // line of a .properties file, as it was, a backslash in it was an escape: C:\certs became C:certs, and a \u not
+    // followed by four hex digits stopped startup (December 16 review, #48).
+    dynamicParamsMap
       .forEach { (k, v) ->
         // Strip quotes
         val qval = v.removeSurrounding("\"")
-        val prop = "$k=$qval"
-        val newConfig = ConfigFactory.parseString(prop, PROPS)
-        config = newConfig.withFallback(config).resolve()
+        config = ConfigFactory.parseMap(mapOf(k to qval), "-D$k").withFallback(config).resolve()
       }
   }
 
@@ -892,6 +906,22 @@ abstract class BaseOptions protected constructor(
       configName.isPropertiesSuffix() -> ConfigSyntax.PROPERTIES
       else -> ConfigSyntax.CONF
     }
+
+  // The config file [configName] names, its syntax from its extension, HOCON unless it says JSON or properties; or,
+  // when there's no such file, the ones a basename names, as --config agent reads agent.conf, agent.json, and
+  // agent.properties, whichever are there. Typesafe's parseFileAnySyntax alone takes every name without one of those
+  // three extensions for a basename, so a file named agent.hocon, or a mounted secret with no extension, couldn't be
+  // read (December 16 review, #49).
+  private fun parseConfigFile(
+    configName: String,
+    configParseOptions: ConfigParseOptions,
+  ): Config {
+    val file = File(configName)
+    return if (file.isFile)
+      ConfigFactory.parseFile(file, configParseOptions.setSyntax(getConfigSyntax(configName)))
+    else
+      ConfigFactory.parseFileAnySyntax(file, configParseOptions)
+  }
 
   private fun readConfig(
     configName: String,
@@ -964,7 +994,7 @@ abstract class BaseOptions protected constructor(
 
       else -> {
         runCatchingCancellable {
-          ConfigFactory.parseFileAnySyntax(File(configName), configParseOptions).withFallback(fallback)
+          parseConfigFile(configName, configParseOptions).withFallback(fallback)
         }.getOrElse { e ->
           // A parse error quotes the text it stopped at, which can hold a URL with credentials, as can an include's
           // error (November 26 #42), so both the message and the exception are logged redacted. The redacted
@@ -1015,6 +1045,22 @@ abstract class BaseOptions protected constructor(
     // This machine's host name, or null when common-utils' lookup failed, which it reports as "Unknown".
     private fun machineName(): String? = hostInfo.hostName.takeUnless { it == "Unknown" }
 
+    /**
+     * The config a config file, a config URL, or a host's in-memory config falls back to: `ConfigFactory.load` through
+     * [contextLoader], the calling thread's context class loader, or this class's loader when it has none, for the
+     * app's `application.conf` and the `reference.conf` files that loader sees, then this jar's own `reference.conf`,
+     * through this class's loader. The context loader alone can miss this jar's defaults, the lists `ConfigVals`
+     * requires among them, as a ForkJoinPool thread's does in a Spring Boot fat JAR, where the agent is in
+     * `BOOT-INF/lib`, and a thread with none failed to load any config (December 16 review, #53).
+     */
+    internal fun defaultConfig(contextLoader: ClassLoader? = Thread.currentThread().contextClassLoader): Config {
+      val ownLoader = BaseOptions::class.java.classLoader
+      return ConfigFactory
+        .load(contextLoader ?: ownLoader)
+        .withFallback(ConfigFactory.defaultReference(ownLoader))
+        .resolve()
+    }
+
     /** True when [configName] is a config URL fetched over plain HTTP, without TLS. */
     internal fun isPlainHttpUrl(configName: String): Boolean = configName.startsWith(HTTP_PREFIX, ignoreCase = true)
 
@@ -1031,7 +1077,6 @@ abstract class BaseOptions protected constructor(
     }
 
     private val logger = logger {}
-    private val PROPS = ConfigParseOptions.defaults().setSyntax(ConfigSyntax.PROPERTIES)
     const val DEBUG = "debug"
     const val HTTP_PREFIX = "http://"
     const val HTTPS_PREFIX = "https://"

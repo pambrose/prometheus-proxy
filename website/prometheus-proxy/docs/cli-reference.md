@@ -11,7 +11,9 @@ hide:
 # CLI Reference
 
 Each row is one setting: its command-line option over its environment variable, its config key, and its default. An
-option overrides the variable, which overrides the config file (see [Configuration](configuration/index.md)).
+option overrides the variable, which overrides the config file (see [Configuration](configuration/index.md)). An
+argument `@<file>` reads more arguments from the file, each line an option, or an option and its value, which override
+the variables as they do on the command line.
 
 A variable set to an empty string counts as set, as a `${?VAR}` substitution in a config file reads it. An empty
 string variable replaces the config file's value: an empty `DASHBOARD_PASSWORD` turns the dashboard's login off, and an
@@ -250,7 +252,8 @@ opaque bind or builder error:
 ## Dynamic Properties
 
 Use `-D` to set any scalar configuration value. It overrides the config file, but a CLI option or environment variable
-for the same setting overrides it:
+for the same setting overrides it. Its value is taken as written, a backslash included, but for double quotes around
+it, which are dropped:
 
 ```bash
 java -jar prometheus-proxy.jar \

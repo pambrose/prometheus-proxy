@@ -101,10 +101,14 @@ internal object TlsMaterial {
     Regex("-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", RegexOption.DOT_MATCHES_ALL)
 
   /**
-   * [value], the setting named [setting], as PEM text: the value itself when it is PEM, or the base64 of it decoded.
-   * A blank value is empty. A PEM written on one line with literal `\n` escapes, as some platforms' variable fields
-   * keep it, gets its line breaks back. Anything else is refused, without the value in the message, since it may be a
-   * private key.
+   * [value], the setting named [setting], as PEM text: the value itself when it holds a PEM block, or the base64 of it
+   * decoded, either from its first `-----BEGIN` line on. A blank value is empty. A PEM written on one line with literal
+   * `\n` escapes, as some platforms' variable fields keep it, gets its line breaks back. Anything else is refused,
+   * without the value in the message, since it may be a private key.
+   *
+   * Text before the first block is dropped, as Netty's reader skips it in a file: OpenSSL's `pkcs12` output begins
+   * with `Bag Attributes` lines, and `x509 -text`'s with the certificate as text. A value had to begin with its block,
+   * so material that worked as a file was refused as PEM text (December 16 review, #52).
    */
   fun pemText(
     setting: String,
@@ -116,16 +120,15 @@ internal object TlsMaterial {
         ""
       }
 
-      trimmed.startsWith(PEM_BEGIN) -> {
-        if ('\n' in trimmed) trimmed else trimmed.replace("\\n", "\n")
+      PEM_BEGIN in trimmed -> {
+        val pem = trimmed.substring(trimmed.indexOf(PEM_BEGIN))
+        if ('\n' in pem) pem else pem.replace("\\n", "\n")
       }
 
       else -> {
-        val decoded = runCatching { Base64.getMimeDecoder().decode(trimmed).decodeToString().trim() }.getOrNull()
-        require(decoded != null && decoded.startsWith(PEM_BEGIN)) {
-          "$setting is neither PEM text nor the base64 of PEM text"
-        }
-        decoded
+        val decoded = runCatching { Base64.getMimeDecoder().decode(trimmed).decodeToString() }.getOrDefault("")
+        require(PEM_BEGIN in decoded) { "$setting is neither PEM text nor the base64 of PEM text" }
+        decoded.substring(decoded.indexOf(PEM_BEGIN)).trim()
       }
     }
   }

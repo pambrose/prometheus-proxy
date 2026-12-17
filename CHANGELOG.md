@@ -156,6 +156,24 @@ All notable changes to this project are documented in this file.
 - The Spring Boot starter reads a blank `prometheus-proxy.agent.dashboard.username`, as `${DASHBOARD_USER:}` sets one
   with the variable unset, as unset, so the dashboard's login keeps its `admin` default, as the Ktor plugin's does.
   The agent refused the blank username and stayed off
+- A `-D` value is taken as written. It was read as a line of a `.properties` file, so a backslash was an escape: a
+  Windows path such as `-Dagent.tls.trustCertCollectionFilePath=C:\certs\ca.pem` became `C:certsca.pem`, a password
+  or token lost its backslashes, and a `\u` not followed by four hex digits stopped startup
+- A config file of any name is read, as HOCON unless its extension is `.json`, `.jsn`, `.properties`, or `.props`. A
+  file such as `agent.hocon`, or a Kubernetes Secret mounted with no extension, failed to load with an error naming a
+  file that doesn't exist, `agent.hocon.conf`
+- A boolean option, such as `--admin` or `--tf-disabled`, given in an `@file` argument or in quotes takes effect. It
+  was set, then lost to its environment variable or the config file, with nothing logged
+- `--log_level`, `AGENT_LOG_LEVEL`, and `agent.logLevel` set the level of the agent's scraping logger in its JAR and
+  image too, whose Logback config held it at INFO: at `debug` its per-scrape lines never showed, and at `error` or
+  `off` its warnings still did. Remove the same line, a `<logger>` for `io.prometheus.agent.AgentHttpService`, from a
+  copy of `logback/docker-logback.xml`
+- A certificate or key given as PEM text, or its base64, in `CERT_CHAIN_PEM`, `PRIVATE_KEY_PEM`,
+  `TRUST_CERT_COLLECTION_PEM`, or a `tls.*Pem` setting, is read past any text before its first `-----BEGIN` line, such
+  as the `Bag Attributes` lines `openssl pkcs12` writes. Such a value, which worked as a file, was refused
+- An embedded agent started on a thread whose context class loader can't see the agent's jar, such as a `ForkJoinPool`
+  thread in a Spring Boot fat JAR, or that has none, gets the agent's defaults. It failed to start, naming a setting
+  the app never set, or saying the thread's context class loader wasn't set
 - `agent_scrape_request_count_total` starts each of its types (`success`, `unsuccessful`, `timed_out`, `failure`, and
   `invalid_path`) at zero, and `agent_dashboard_scrapes_total` starts at zero too, as the agent's other counters do, so
   `increase()` and `rate()`, and the agents dashboard's Unsuccessful Scrapes panel, see a single timeout or failure.
@@ -201,6 +219,11 @@ All notable changes to this project are documented in this file.
 - With service discovery on, a `proxy.service.discovery.targetPrefix` whose port is outside 1-65535, such as
   `proxy:0`, or whose URL has an encoded `/` (`%2F`) in its path, which Prometheus would send as a `/`, now fails the
   proxy's startup
+- A `-D` value whose backslashes were doubled to survive the escapes, such as `C:\\certs`, now keeps both: write each
+  backslash once
+- `BaseOptions.dynamicParams`, the `-D` options, is a read-only `Map`, so Kotlin code that changed it, which changed
+  only the dashboard's "Overrides (-D)" row, no longer compiles. Its getter still returns a `java.util.Map`, so code
+  compiled against an earlier release runs unchanged
 
 ### Documentation
 

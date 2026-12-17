@@ -70,6 +70,17 @@ class TlsMaterialTest : StringSpec() {
       TlsMaterial.pemText("certChainPem", CA_PEM.replace("\n", "\\n")) shouldBe CA_PEM
     }
 
+    // OpenSSL's `pkcs12 -nokeys` output begins with Bag Attributes lines, and `x509 -text`'s with the certificate as
+    // text, before the PEM block. Netty finds the blocks past them in a file, but as PEM text, or its base64, such a
+    // value was refused (December 16 review, #52).
+    "PEM text after other text is taken from its first block" {
+      val bagged = "Bag Attributes\n    friendlyName: ca\n    localKeyID: 01 02\nsubject=CN = ca\n$CA_PEM"
+      TlsMaterial.pemText("certChainPem", bagged) shouldBe CA_PEM
+      TlsMaterial.pemText("certChainPem", encoded(bagged)) shouldBe CA_PEM
+      TlsMaterial.pemText("certChainPem", bagged.replace("\n", "\\n")) shouldBe CA_PEM
+      TlsMaterial.checkTrustCollection("trustCertCollectionPem", bagged)
+    }
+
     // The value may be a private key, so the message names the setting and never the value.
     "a value that is neither PEM nor base64 of PEM is refused without the value in the message" {
       ["not a certificate at all", encoded("not PEM either"), "%%%"].forEach { value ->

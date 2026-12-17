@@ -1409,6 +1409,10 @@ Three support helpers also live here (not test classes themselves):
 - **NonFatalTest** — `runCatchingNonFatal`, which the agent's connection tasks and per-path calls catch failures
   with: a result, or an exception as a failure, returned, but a JVM `Error` (`OutOfMemoryError`, `StackOverflowError`,
   `AssertionError`) and a `CancellationException` rethrown
+- **OptionsInputTest** — how the options read what they're given: a flag given in an `@file`, or quoted, counts as
+  given; a `-D` value keeps its backslashes; a config file of any other extension, or none, is read as HOCON, a
+  `.props` file as properties, and a name that isn't a file as a basename; and an in-memory config gets the built-in
+  defaults on a thread whose context class loader is none, or one that can't see them
 - **PlainHttpConfigTest** — a config read over plain `http://` still loading, with a startup warning naming its URL,
   credentials masked, which says, for a URL with user info alone, that its credentials go in the clear; and only a URL
   without TLS counting as plain HTTP
@@ -1484,8 +1488,9 @@ Three support helpers also live here (not test classes themselves):
   tests (`*_PORT = <n>`, in Kotlin or Java), which can't use `TestPorts`, is a `TestPorts` port that no root test
   source uses, as `STARTER_PROXY_*` and `KTOR_PLUGIN_PROXY_*` are, so a subproject's spec never binds a harness port
 - **TlsMaterialTest** — TLS material given as PEM text (`*Pem` settings, `*_PEM` env vars): a value is read as PEM,
-  as base64 of PEM (wrapped in lines or not), or as PEM on one line with literal `\n` escapes, and anything else is
-  refused without the value in the message; a file and a PEM for the same material are refused; server and client
+  as base64 of PEM (wrapped in lines or not), or as PEM on one line with literal `\n` escapes, each from its first
+  `-----BEGIN` line on, past text such as OpenSSL's `Bag Attributes`, and anything else is refused without the value
+  in the message; a file and a PEM for the same material are refused; server and client
   contexts from PEM, from a mix of PEM and files, and, with no PEM, from common-utils' file builders (MockK); malformed
   PEM armor refused without its content; a file that exists but can't be read, and a context the TLS builder can't
   build (a MockK static mock of `GrpcSslContexts`), refused as an invalid setting, naming the settings; and the options
@@ -1737,7 +1742,8 @@ These support helpers also live here (not test classes themselves):
 - **LogbackConfigTest** — the fat JARs' `logback.xml` (`src/shadow/resources`, kept out of the library jar), loaded
   from inside a JAR, and `logback/docker-logback.xml`, loaded from disk, configure without a WARN status, so neither
   makes logback print its status list at every start, and give the JDK's HTTP client logger a level of its own, INFO,
-  so a root at DEBUG doesn't log a config URL's `Authorization` header
+  so a root at DEBUG doesn't log a config URL's `Authorization` header; and every `io.prometheus` logger in both
+  follows the level `--log_level` sets, at DEBUG and at OFF, none keeping a level of its own
 - **LogoTest** — the website's header (`zensical.toml`'s `logo`), the README's title, and the dashboards' login pages
   show the logo, `website/prometheus-proxy/docs/images/logo.svg`, and the website's tabs (`favicon`) and the
   dashboards' tabs and bars show its small-size cut, `favicon.svg`; the dashboards carry both inline

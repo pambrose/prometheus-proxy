@@ -27,8 +27,6 @@
       -->
     <logger name="sun.net.www.protocol.http.HttpURLConnection" level="INFO"/>
 
-    <logger name="io.prometheus.agent.AgentHttpService" level="INFO"/>
-
     <root level="INFO">
         <appender-ref ref="STDOUT"/>
     </root>

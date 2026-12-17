@@ -3,6 +3,7 @@
 package io.prometheus.agent
 
 import ch.qos.logback.classic.Level
+import com.typesafe.config.ConfigException
 import com.typesafe.config.ConfigFactory
 import com.typesafe.config.ConfigValueFactory
 import io.kotest.assertions.assertSoftly
@@ -750,15 +751,14 @@ class AgentOptionsTest : StringSpec() {
       e.message shouldContain "scrapeTimeoutSecs"
     }
 
-    // A -D pair is parsed as a properties line, and java.util.Properties rejects a malformed \u escape with an
-    // IllegalArgumentException.
+    // A -D key is read as a path, which a leading dot doesn't make. Its value, taken as written, can't fail to parse.
     "a -D override that doesn't parse should throw ConfigLoadException when embedded" {
       val e =
         shouldThrow<ConfigLoadException> {
-          agentOptions(["--name", "test", "--proxy", "host", "-Dagent.name=\\u12zz"], false)
+          agentOptions(["--name", "test", "--proxy", "host", "-D.agent.name=test"], false)
         }
-      e.cause.shouldBeInstanceOf<IllegalArgumentException>()
-      e.message shouldContain "Malformed"
+      e.cause.shouldBeInstanceOf<ConfigException.BadPath>()
+      e.message shouldContain ".agent.name"
     }
 
     // ==================== In-memory config ====================
@@ -785,7 +785,8 @@ class AgentOptionsTest : StringSpec() {
       options.overrideAuthority shouldBe "prometheus-proxy"
     }
 
-    // As a config file does, it falls back to ConfigFactory.load(), which carries the built-in defaults.
+    // As a config file does, it falls back to the built-in defaults, the agent's reference.conf
+    // (BaseOptions.defaultConfig).
     "an in-memory config should fall back to the built-in defaults" {
       val options = AgentOptions(ConfigFactory.parseString("agent.name = in-memory"))
       options.scrapeTimeoutSecs shouldBe testConfigVals("").agent.scrapeTimeoutSecs
