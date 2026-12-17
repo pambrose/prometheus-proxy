@@ -1,8 +1,10 @@
 # Prometheus-Proxy Test Suite Review — December 16, 2026
 
-**Status:** 72 findings, all open: 10 high, 48 medium, 14 low. Three are product issues the review turned up (#11, #59,
-#60), and one is documentation drift (#61); the rest are tests that wouldn't catch the regression they're named for, or
-behavior no test asserts.
+**Status:** 72 findings: 3 fixed, 69 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
+(#11, #59, #60), and one is documentation drift (#61); the rest are tests that wouldn't catch the regression they're
+named for, or behavior no test asserts.
+
+**Progress:** fixed #11, #59, and #61 in #765, step 1 of the plan.
 
 **Date:** 2026-12-16
 
@@ -17,7 +19,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 
 ## 📋 Summary
 
-⬜ = open · 🐞 = product issue · 📄 = documentation
+✅ = fixed · ⬜ = open · 🐞 = product issue · 📄 = documentation
 
 | #  | Finding | Kind | Area | Severity | Status |
 |----|---------|------|------|----------|--------|
@@ -31,7 +33,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 8  | A consolidated join giving back the gone agents' path bytes is never asserted | Gap | Proxy registry | high | ⬜ |
 | 9  | Nothing in CI checks that path counts and bytes stay in step with the path map | Gap | Proxy registry | high | ⬜ |
 | 10 | No test checks that an embedded start runs the runtime-library check | Gap | Embedded agent | high | ⬜ |
-| 11 | 🐞 An empty `PROXY_HOSTNAME` overrides the configured proxy and fails startup, while `namesProxy()` reads it as unset | Bug | Agent options | medium | ⬜ |
+| 11 | 🐞 An empty `PROXY_HOSTNAME` overrides the configured proxy and fails startup, while `namesProxy()` reads it as unset | Bug | Agent options | medium | ✅ |
 | 12 | Two "happy path" chunked-response tests run the refusal path through a relaxed mock | Weak test | Proxy gRPC | medium | ⬜ |
 | 13 | The path manager spec's mock-context helper answers `isValid()` and `isNotValid()` both false | Weak test | Proxy registry | medium | ⬜ |
 | 14 | CI's MINI harness profile never has two scrapes or registrations in flight at once | Weak test | Harness | medium | ⬜ |
@@ -79,9 +81,9 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 56 | The release check sees only the files already on its list | Gap | Release checks | medium | ⬜ |
 | 57 | The starter's stop is tested only through `toString()` and the bean's own flags | Gap | Spring Boot starter | medium | ⬜ |
 | 58 | `agent/AgentContextTest.kt` and `agent/AgentContextManagerTest.kt` are weaker copies of the proxy's specs | Weak test | Agent | medium | ⬜ |
-| 59 | 🐞 The starter refuses to start with a blank dashboard username, which the Ktor plugin reads as `admin` | Bug | Spring Boot starter | low | ⬜ |
+| 59 | 🐞 The starter refuses to start with a blank dashboard username, which the Ktor plugin reads as `admin` | Bug | Spring Boot starter | low | ✅ |
 | 60 | 🐞 A login's `next` with `%2e%2e` segments lands outside the dashboard's base | Bug | Dashboard | low | ⬜ |
-| 61 | 📄 `AGENTS.md` names `recount` and `dropCopy`, which no longer exist | Docs | Agent screens | low | ⬜ |
+| 61 | 📄 `AGENTS.md` names `recount` and `dropCopy`, which no longer exist | Docs | Agent screens | low | ✅ |
 | 62 | A dashboard socket whose write fails ending its session is untested | Gap | Dashboard | low | ⬜ |
 | 63 | Proxy gRPC, auth, and chunking: smaller gaps and weak tests | Mixed | Proxy gRPC | low | ⬜ |
 | 64 | Proxy registry and budgets: smaller gaps and weak tests | Mixed | Proxy registry | low | ⬜ |
@@ -429,7 +431,7 @@ naming `kotlin-coroutines.version`, and that `startIfConfigured()` returns null 
 
 ## 🐞 Medium: Product Issue
 
-### 11. ⬜ 🐞 An empty `PROXY_HOSTNAME` overrides the configured proxy and fails startup, while `namesProxy()` reads it as unset
+### 11. ✅ 🐞 An empty `PROXY_HOSTNAME` overrides the configured proxy and fails startup, while `namesProxy()` reads it as unset
 
 **Where:** `AgentOptions.kt:471` passes `System.getenv(PROXY_HOSTNAME.name)` to `proxyHostnameSpec` (`:701-710`), whose
 `envValue ?: …` keeps an empty string over the config's endpoints. `parseEndpointList("")` at `:476` then throws
@@ -446,6 +448,11 @@ fake launch, and `AgentOptionsTest` never passes `""`.
 
 **Fix:** read a blank variable as unset (`envValue?.ifBlank { null }`), as `namesProxy` does. Test
 `proxyHostnameSpec("", "", proxy)` and a real start with `PROXY_HOSTNAME=" "` beside a builder's proxy.
+
+**Resolution:** Fixed in #765 (2026-12-16). `proxyHostnameSpec` reads a blank `PROXY_HOSTNAME` as unset, and
+`AgentOptionsTest` checks that `""`, `" "`, and a tab leave configured endpoints in place and, with none configured,
+resolve as an unset variable does. A real start with the variable set can't be tested in-process, since a test can't set
+one.
 
 ## 🧪 Medium: Weak Tests and Gaps
 
@@ -1082,7 +1089,7 @@ pairs.
 
 ## 🔧 Low
 
-### 59. ⬜ 🐞 The starter refuses to start with a blank dashboard username, which the Ktor plugin reads as `admin`
+### 59. ✅ 🐞 The starter refuses to start with a blank dashboard username, which the Ktor plugin reads as `admin`
 
 **Where:** `PrometheusProxyAgent.java:224` (`builder.dashboardLogin(dashboard.getPassword(),
 orEmpty(dashboard.getUsername()))`); `FileSettings.kt:70` (`?: "admin"`); `BaseOptions.kt:769`.
@@ -1095,6 +1102,10 @@ the Ktor plugin reads a missing username as `admin`. Neither subproject tests th
 **Fix:** read a blank username as unset (`blankToNull`, then the builder's default), and test a blank username with a
 password in both subprojects.
 
+**Resolution:** Fixed in #765 (2026-12-16). The starter calls the builder's `dashboardLogin(password)` for a blank
+username, so the login keeps `admin`. A test in each subproject checks a blank username with a password; the Ktor
+plugin's `FileSettings.string` already read a blank value as unset.
+
 ### 60. ⬜ 🐞 A login's `next` with `%2e%2e` segments lands outside the dashboard's base
 
 **Where:** `DashboardServer.kt:1296` (`isDashboardPage`).
@@ -1105,7 +1116,7 @@ base the `"/dashboard/../other"` test case means to keep. Found by reading; not 
 
 **Fix:** compare segments after percent-decoding them, ignoring case. Test `%2e%2e`, `.%2E`, and `%2e`.
 
-### 61. ⬜ 📄 `AGENTS.md` names `recount` and `dropCopy`, which no longer exist
+### 61. ✅ 📄 `AGENTS.md` names `recount` and `dropCopy`, which no longer exist
 
 **Where:** `AGENTS.md:376-377` (Agent screens).
 
@@ -1115,6 +1126,9 @@ the source. `AgentRelayRegistry.heldBytes` adds up the copies each time it's rea
 checks every way a copy goes.
 
 **Fix:** describe the total as `heldBytes` computes it.
+
+**Resolution:** Fixed in #765 (2026-12-16). `AGENTS.md` says the registry reads the total from the copies, under its
+lock, as each update applies (`heldBytes`).
 
 ### 62. ⬜ A dashboard socket whose write fails ending its session is untested
 
