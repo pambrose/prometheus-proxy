@@ -273,18 +273,19 @@ internal class MetricFilter private constructor(
           Exposition.familyComment(text.substring(first, inspectEnd))
         else
           null
+      if (comment == null) {
+        settle()
+        take(start, next, keepsLine(first, inspectEnd))
+        return
+      }
+      // A comment of another family opens it, its verdict left to its TYPE line or another line (see settle), so a
+      // family's regexes are matched once, at the line that decides it, not at each of its HELP, TYPE, and UNIT lines.
+      if (comment.family != family) {
+        settle()
+        family = comment.family
+        decided = false
+      }
       when {
-        comment == null -> {
-          settle()
-          take(start, next, keepsLine(first, inspectEnd))
-        }
-
-        comment.family != family -> {
-          settle()
-          open(comment)
-          if (decided) take(start, next, verdict) else hold(start, next)
-        }
-
         decided -> {
           take(start, next, verdict)
         }
@@ -293,7 +294,7 @@ internal class MetricFilter private constructor(
           hold(start, next)
         }
 
-        // The open family's TYPE line, after its HELP or UNIT lines: it decides the verdict, theirs too.
+        // The open family's TYPE line: it decides the verdict, that of the HELP or UNIT lines held before it too.
         else -> {
           decide(keepFamily(comment.family, comment.type))
           take(start, next, verdict)
@@ -304,16 +305,6 @@ internal class MetricFilter private constructor(
     fun result(): FilterResult {
       settle()
       return FilterResult(kept.toString(), linesDropped)
-    }
-
-    // Opens the family [comment] names, its verdict decided at once by a TYPE line, and otherwise left until its TYPE
-    // line or another line decides it (see settle). Guarded on a name change by the caller, so a family's regexes are
-    // matched once, at the line that decides it, not at each of its HELP, TYPE, and UNIT lines.
-    private fun open(comment: Exposition.FamilyComment) {
-      family = comment.family
-      decided = comment.type != null
-      if (decided)
-        verdict = keepFamily(comment.family, comment.type)
     }
 
     // Keeps text[start, next) when [keep], and counts it dropped otherwise
