@@ -33,13 +33,19 @@ class ScrapeBodiesTest : StringSpec() {
   private fun zipped(
     request: ScrapeRequestWrapper,
     body: String,
+  ) = zipped(request, body.zip())
+
+  // [request]'s result, with [bytes] as its gzipped body.
+  private fun zipped(
+    request: ScrapeRequestWrapper,
+    bytes: ByteArray,
   ) = ScrapeResults(
     srAgentId = request.agentContext.agentId,
     srScrapeId = request.scrapeId,
     srValidResponse = true,
     srStatusCode = 200,
     srZipped = true,
-    srContentAsZipped = body.zip(),
+    srContentAsZipped = bytes,
   )
 
   // [request]'s result, with [body] plain.
@@ -177,15 +183,7 @@ class ScrapeBodiesTest : StringSpec() {
       val budget = ResultBytes(Long.MAX_VALUE, Long.MAX_VALUE)
       val request = requestOf()
       val whole = (0 until 200_000).joinToString("") { (it % 97).toString() }.zip()
-      val cut =
-        ScrapeResults(
-          srAgentId = request.agentContext.agentId,
-          srScrapeId = request.scrapeId,
-          srValidResponse = true,
-          srStatusCode = 200,
-          srZipped = true,
-          srContentAsZipped = whole.copyOf(whole.size / 2),
-        )
+      val cut = zipped(request, whole.copyOf(whole.size / 2))
 
       ScrapeBodies(budget, maxBytes = 16L shl 20).use { bodies ->
         runCatching { bodies.decode(request, cut) }.exceptionOrNull().shouldBeInstanceOf<IOException>()

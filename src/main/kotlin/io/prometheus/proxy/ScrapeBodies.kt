@@ -59,30 +59,25 @@ internal class ScrapeBodies(
 
   // Unzips [zipped], charging each part as it's decoded, and then what its text holds past its bytes, which a string
   // past Latin-1 does, holding two bytes a character; a body whose decoding throws is kept by no one, so what it was
-  // charged goes back.
+  // charged goes back: its parts, since the charge for the rest either fits or changes nothing.
   private fun unzipped(
     scrapeRequest: ScrapeRequestWrapper,
     zipped: ByteArray,
   ): DecodedContent {
-    val identity = scrapeRequest.identity
-    var takenBytes = 0L
-    var takenHeld = 0L
+    var taken = 0L
     var kept = false
     try {
       val decoded =
         zipped.unzip(maxBytes) { bytes ->
-          charge(identity, bytes = bytes, held = bytes, notKept = scrapeRequest::notKept)
-          takenBytes += bytes
-          takenHeld += bytes
+          charge(scrapeRequest, bytes = bytes, held = bytes)
+          taken += bytes
         }
-      val more = (RelayFootprint.text(decoded.text) - takenHeld).coerceAtLeast(0L)
-      charge(identity, bytes = 0L, held = more, notKept = scrapeRequest::notKept)
-      takenHeld += more
+      charge(scrapeRequest, bytes = 0L, held = (RelayFootprint.text(decoded.text) - taken).coerceAtLeast(0L))
       kept = true
       return decoded
     } finally {
       if (!kept)
-        giveBack(identity, takenBytes, takenHeld)
+        giveBack(scrapeRequest.identity, taken)
     }
   }
 
@@ -93,27 +88,21 @@ internal class ScrapeBodies(
   ): DecodedContent {
     val decoded = text.toDecodedContent(maxBytes)
     scrapeRequest.handOverResult { resultHeld ->
-      charge(
-        identity = scrapeRequest.identity,
-        bytes = decoded.byteCount,
-        held = RelayFootprint.text(text),
-        notKept = scrapeRequest::notKept,
-        handedOver = resultHeld,
-      )
+      charge(scrapeRequest, bytes = decoded.byteCount, held = RelayFootprint.text(text), handedOver = resultHeld)
     }
     return decoded
   }
 
-  // Charges [identity] for [held] more of the budgets, less [handedOver], what a result held of them for the same text
-  // and now hands over, and counts [bytes] more against maxBytes; returns whether it did, not once the scrape has been
-  // answered. Throws, changing nothing, when they don't fit.
+  // Charges [scrapeRequest]'s identity for [held] more of the budgets, less [handedOver], what a result held of them
+  // for the same text and now hands over, and counts [bytes] more against maxBytes; returns whether it did, not once
+  // the scrape has been answered. Throws, changing nothing, when they don't fit.
   private fun charge(
-    identity: String,
+    scrapeRequest: ScrapeRequestWrapper,
     bytes: Long,
     held: Long,
-    notKept: () -> String,
     handedOver: Long = 0L,
   ): Boolean {
+    val identity = scrapeRequest.identity
     synchronized(this) {
       if (closed)
         return false
@@ -123,7 +112,7 @@ internal class ScrapeBodies(
         )
       val more = held - handedOver
       if (more > 0)
-        budget.tryAdd(identity, more, notKept)?.also { throw RefusedException(it) }
+        budget.tryAdd(identity, more, scrapeRequest::notKept)?.also { throw RefusedException(it) }
       else if (more < 0)
         budget.release(identity, -more)
       this.held[identity] = (this.held[identity] ?: 0L) + held
@@ -132,18 +121,18 @@ internal class ScrapeBodies(
     }
   }
 
-  // Gives back [bytes] and [held] of what [identity]'s bodies hold, unless the scrape has been answered.
+  // Gives back [bytes] of what [identity]'s bodies hold, of the budgets and against maxBytes alike, unless the scrape
+  // has been answered.
   private fun giveBack(
     identity: String,
     bytes: Long,
-    held: Long,
   ) {
     synchronized(this) {
       if (closed)
         return
-      budget.release(identity, held)
-      val left = (this.held[identity] ?: 0L) - held
-      if (left > 0) this.held[identity] = left else this.held.remove(identity)
+      budget.release(identity, bytes)
+      val left = (held[identity] ?: 0L) - bytes
+      if (left > 0) held[identity] = left else held.remove(identity)
       totalBytes -= bytes
     }
   }

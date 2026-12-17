@@ -249,6 +249,20 @@ class ScrapeDispatchTest : StringSpec() {
     proxy.scrapeRequestManager.assignScrapeResults(plainResults(agentContext, wrapper, body, contentType)) { true }
   }
 
+  private val openMetrics = ContentType("application", "openmetrics-text").withParameter("version", "1.0.0")
+
+  // A successful response of [body], in [contentType].
+  private fun ok(
+    contentType: ContentType,
+    body: String,
+  ) = ScrapeRequestResponse(
+    statusCode = HttpStatusCode.OK,
+    updateMsg = "success",
+    contentType = contentType,
+    contentText = body,
+    fetchDuration = 10.milliseconds,
+  )
+
   init {
     afterTest {
       testProxies.forEach { proxy ->
@@ -1075,19 +1089,6 @@ class ScrapeDispatchTest : StringSpec() {
     // Prometheus's parser for either format refuses, and the path's every series went stale. Only the bodies in the
     // format served are merged.
     "mergeResponseResults should merge only the bodies in the format it serves" {
-      val openMetrics = ContentType("application", "openmetrics-text").withParameter("version", "1.0.0")
-
-      fun ok(
-        contentType: ContentType,
-        body: String,
-      ) = ScrapeRequestResponse(
-        statusCode = HttpStatusCode.OK,
-        updateMsg = "success",
-        contentType = contentType,
-        contentText = body,
-        fetchDuration = 10.milliseconds,
-      )
-
       val merged =
         ScrapeDispatch.mergeResponseResults(
           [
@@ -1107,19 +1108,7 @@ class ScrapeDispatchTest : StringSpec() {
     // format when it answered first, so the path was served as its empty body, and every other agent's series left out.
     // The first OK body that holds anything but whitespace and `# EOF` decides it.
     "mergeResponseResults should serve the format of the first OK body that holds anything" {
-      val openMetrics = ContentType("application", "openmetrics-text").withParameter("version", "1.0.0")
       val text = ContentType.Text.Plain.withParameter("version", "0.0.4")
-
-      fun ok(
-        contentType: ContentType,
-        body: String,
-      ) = ScrapeRequestResponse(
-        statusCode = HttpStatusCode.OK,
-        updateMsg = "success",
-        contentType = contentType,
-        contentText = body,
-        fetchDuration = 10.milliseconds,
-      )
 
       val afterEmptyText = ScrapeDispatch.mergeResponseResults([ok(text, ""), ok(openMetrics, "a_total 1\n# EOF")])
       val afterBareEof = ScrapeDispatch.mergeResponseResults([ok(openMetrics, "# EOF\n"), ok(text, "b 2")])
