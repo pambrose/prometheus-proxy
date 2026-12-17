@@ -23,9 +23,10 @@ All notable changes to this project are documented in this file.
 
 - A config URL's user info, as in `--config https://user:pass@host/agent.conf`, is sent as HTTP Basic auth, to that
   host and port alone. It was never sent, so a config server that required it answered 401 and the agent or proxy
-  didn't start. A user name with a `:` (`%3A`), which Basic auth can't send, is refused
-- Fetching a config URL is bounded: 10 seconds to connect, 30 seconds for each read, a minute in all, and 16 MiB. A
-  config server that stalled held the agent's or proxy's startup forever, and an embedded agent's host's with it
+  didn't start
+- Fetching a config URL is bounded: 10 seconds to connect, 30 seconds for each read, and 16 MiB, and it stops a minute
+  after it began, or, waiting then for more of the body, once that read's 30 seconds are up. A config server that
+  stalled held the agent's or proxy's startup forever, and an embedded agent's host's with it
 - A config URL that fails to load logs why, such as a refused connection, an unknown host, a TLS failure, an HTTP 401,
   or a timeout, where it logged only `Cannot load config from URL`
 - An agent with `agent.discovery.enabled` stays connected, and registers its discovered paths, when the proxy refuses
@@ -118,6 +119,10 @@ All notable changes to this project are documented in this file.
   `agent_path_rejections_total`), in place of `PATH_LIMIT_REACHED`, and the agent retries it, with its usual backoff,
   registering the path once enough paths go to make room. An agent of an earlier release, which didn't retry the old
   cause either, counts the new one as `unspecified` and tries the path again only when it reconnects
+- A config URL's user info now reaches its server, as HTTP Basic auth, where it was dropped before, so a server that
+  refuses credentials it doesn't expect, as some do even for a file anyone may read, answers 401 and the agent or proxy
+  doesn't start: take user info the server doesn't need out of the URL. A config URL with a `:` (`%3A`) in its user
+  name, which Basic auth can't send, and which loaded before, is refused
 - With service discovery on, a `proxy.service.discovery.targetPrefix` whose port is outside 1-65535, such as
   `proxy:0`, or whose URL has an encoded `/` (`%2F`) in its path, which Prometheus would send as a `/`, now fails the
   proxy's startup

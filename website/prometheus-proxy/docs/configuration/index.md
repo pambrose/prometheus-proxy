@@ -75,11 +75,11 @@ A URL's user info, as in `https://ops:secret@config.example/agent.conf`, is sent
 and password each percent-decoded, so percent-encode a character a URL reserves in them, such as an `@` as `%40`. The
 user name ends at the first `:`, and Basic auth can't send one in it, so the agent or proxy refuses a URL whose user
 name holds a `%3A`; a password can hold a `:`. A redirect takes the credentials only to the same host and port. The
-agent or proxy waits at most 10 seconds to connect and 30 seconds for each read, stops a fetch that hasn't finished a
-minute after it began, wherever it is, and reads at most 16 MiB of the config, so a server that stalls ends startup
-with an error rather than holding it. The error says why the fetch failed: a refused connection, an unknown host, a TLS
-failure, an HTTP status such as 401, or a timeout. An `include` inside the config is fetched without the URL's
-credentials or these limits.
+agent or proxy waits at most 10 seconds to connect and 30 seconds for each read, and reads at most 16 MiB of the
+config. It stops a fetch that hasn't finished a minute after it began, or, if it's waiting then for more of the body,
+by the time that read's 30 seconds are up. So a server that stalls ends startup with an error rather than holding it.
+The error says why the fetch failed: a refused connection, an unknown host, a TLS failure, an HTTP status such as 401,
+or a timeout. An `include` inside the config is fetched without the URL's credentials or these limits.
 
 ### Dynamic Properties
 

@@ -13,7 +13,10 @@ import java.net.URLStreamHandler
 import java.util.Base64
 import java.util.concurrent.Future
 import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -28,10 +31,12 @@ import kotlin.time.TimeSource.Monotonic
  *   redirect to the same host and port, and follows none to another scheme, so the credentials reach only the URL's
  *   own origin.
  * - The connection gets [connectTimeout] to open and each read [readTimeout] to return, and the fetch ends
- *   [fetchTimeout] after it begins, wherever it is then: in a TLS handshake, the response's headers, a redirect, or
- *   the body. A watchdog disconnects it, which fails the read in progress, and each read of the body checks the time
- *   too, so a server that stalls, or sends without end, fails the load with a [SocketTimeoutException] in place of
- *   holding startup, the host's too for an embedded agent.
+ *   [fetchTimeout] after it begins. A watchdog disconnects it then, which fails a read in progress in a TLS handshake,
+ *   the response's headers, a redirect, or a body sent without a length, and each read of the body checks the time
+ *   too. A read of a body sent with a length or in chunks, as most servers send one, holds a lock the disconnect waits
+ *   on, so one that waits at the deadline ends at its own [readTimeout], up to that long past [fetchTimeout]. So a
+ *   server that stalls, or sends without end, fails the load with a [SocketTimeoutException] in place of holding
+ *   startup, the host's too for an embedded agent.
  * - A body past [maxBytes] fails the load with an [IOException].
  *
  * Typesafe opens an `include` in the config with the JDK's handler, so an include gets neither the credentials nor the
@@ -85,6 +90,9 @@ internal class ConfigUrlHandler(
     private lateinit var deadline: TimeMark
     private var watchdog: Future<*>? = null
 
+    // Whether a disconnect the watchdog began is still waiting to close the connection
+    private val disconnecting = AtomicBoolean()
+
     override fun connect() {
       fetching { connection.connect() }
       connected = true
@@ -114,12 +122,27 @@ internal class ConfigUrlHandler(
         deadline = Monotonic.markNow() + fetchTimeout
         watchdog =
           deadlines.scheduleWithFixedDelay(
-            { (connection as? HttpURLConnection)?.disconnect() },
+            ::disconnectAside,
             fetchTimeout.inWholeMilliseconds,
             WATCHDOG_REPEAT_MILLIS,
             TimeUnit.MILLISECONDS,
           )
       }
+    }
+
+    // Disconnects on a thread of [disconnects], one disconnect at a time. Closing a body sent with a length or in
+    // chunks waits for a read of it in progress to return, at its read timeout, and that wait mustn't hold the
+    // watchdog's one thread, which every fetch's deadline shares. A disconnect that fails is let go: the JDK's isn't
+    // thread-safe, and the next, a second later, tries again.
+    private fun disconnectAside() {
+      if (disconnecting.compareAndSet(false, true))
+        disconnects.execute {
+          try {
+            runCatchingNonFatal { (connection as? HttpURLConnection)?.disconnect() }
+          } finally {
+            disconnecting.set(false)
+          }
+        }
     }
 
     /** Ends the watchdog: the fetch failed, or its body was closed. */
@@ -128,17 +151,16 @@ internal class ConfigUrlHandler(
     }
 
     /**
-     * Runs [step] of the fetch: one begun past the deadline fails as the timeout, one that fails ends the watchdog, and
-     * one that fails past the deadline, as the watchdog's disconnecting fails it, fails as the timeout too.
+     * Runs [step] of the fetch: one begun past the deadline fails as the timeout, one that fails, however it fails,
+     * ends the watchdog, and one whose exception comes past the deadline, as the watchdog's disconnecting fails it,
+     * fails as the timeout too.
      */
     fun <T> fetching(step: () -> T): T {
       started()
       checkDeadline()
-      return try {
-        step()
-      } catch (e: IOException) {
+      return runCatching(step).getOrElse { e ->
         finished()
-        throw if (deadline.hasPassedNow()) timeout(e) else e
+        throw if (e is Exception && deadline.hasPassedNow()) timeout(e) else e
       }
     }
 
@@ -149,8 +171,13 @@ internal class ConfigUrlHandler(
       }
     }
 
-    private fun timeout(cause: IOException?) =
-      SocketTimeoutException("The config was still arriving after $fetchTimeout").apply { initCause(cause) }
+    // The deadline's failure. What the deadline cut off, such as a read the disconnect's closed socket failed, is
+    // suppressed, not its cause, so the timeout is the chain's last cause, which the log names (#47); and it's shown
+    // as a log shows it, its URLs redacted, since the redaction of what's logged leaves suppressed exceptions out.
+    private fun timeout(cutOff: Exception?) =
+      SocketTimeoutException("The config was still arriving after $fetchTimeout").apply {
+        cutOff?.let { addSuppressed(ShownThrowable.of(it)) }
+      }
   }
 
   // A response body whose every read is a step of [fetch], and that fails a read past maxBytes
@@ -189,7 +216,10 @@ internal class ConfigUrlHandler(
     /** How long each read of a config URL's response, its headers' included, may wait for data. */
     val READ_TIMEOUT: Duration = 30.seconds
 
-    /** How long after it begins a config URL's fetch ends, whether or not its response has all come. */
+    /**
+     * How long after it begins a config URL's fetch ends, whether or not its response has all come, or, for a read of a
+     * body sent with a length or in chunks that's waiting then, at that read's [READ_TIMEOUT].
+     */
     val FETCH_TIMEOUT: Duration = 60.seconds
 
     /** The most of a config URL's body that's read: 16 MiB. */
@@ -207,6 +237,13 @@ internal class ConfigUrlHandler(
         removeOnCancelPolicy = true
         setKeepAliveTime(WATCHDOG_IDLE_SECS, TimeUnit.SECONDS)
         allowCoreThreadTimeOut(true)
+      }
+
+    // Runs the watchdog's disconnects, which can wait, each fetch's one at a time: daemon threads, each ended after a
+    // few idle seconds
+    private val disconnects =
+      ThreadPoolExecutor(0, Int.MAX_VALUE, WATCHDOG_IDLE_SECS, TimeUnit.SECONDS, SynchronousQueue()) { task ->
+        Thread(task, "config-url-disconnect").apply { isDaemon = true }
       }
 
     /** How many fetches the watchdog watches now: none once each has ended, failed, or had its body closed. */

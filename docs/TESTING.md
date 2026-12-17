@@ -1215,8 +1215,12 @@ Three support helpers also live here (not test classes themselves):
   name with a `:` refused, naming why, without the password; a body past 16 MiB failing the load, and one read a byte
   at a time stopping at its cap; a load that fails logging why, an HTTP 401 here, with no credentials in the line or
   the exception; a server that never answers failing at the read timeout, and a body or headers still arriving at the
-  fetch timeout failing then, the headers through the watchdog, whose thread is a daemon; no fetch left watched once
-  each ends; the default limits; and a URL whose raw `@` leaves it no host refused, naming `%40`, without the password
+  fetch timeout failing then, the timeout the chain's last cause, the headers through the watchdog, whose thread is a
+  daemon; a body sent with a length or in chunks that stops partway failing by its read timeout, its disconnect, on a
+  daemon thread, holding up no other fetch's deadline; a fetch cut off at its deadline failing as the timeout, with
+  what it cut off suppressed, redacted; a step failing with no IOException ending its watchdog, and past the deadline
+  failing as the timeout; no fetch left watched once each ends; the default limits; and a URL whose raw `@` leaves it
+  no host refused, naming `%40`, without the password
 - **CommonSettingsTest** (`dashboard/`) — the Settings groups both dashboards share (`CommonSettings`): the About
   group with only the keys of the `-D` overrides; each TLS file named and a PEM only as set; the admin endpoints, the
   metrics endpoint and its JVM metrics, an embedded agent's metrics served in-process with or without the endpoint,
