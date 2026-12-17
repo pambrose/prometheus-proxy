@@ -71,7 +71,9 @@ import brave.handler.MutableSpan
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
 import java.io.File
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
@@ -80,6 +82,7 @@ import java.util.zip.GZIPInputStream
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
@@ -219,6 +222,61 @@ class AgentHttpServiceTest : StringSpec() {
   // invalid-UTF-8 payload can actually be asserted rather than accidentally re-corrupted by the
   // test's own verification step.
   private fun gunzipToBytes(zipped: ByteArray): ByteArray = GZIPInputStream(zipped.inputStream()).use { it.readBytes() }
+
+  // A target on a raw socket, on the loopback address, that answers every request with [response] and then closes the
+  // connection, so a test can send what no HTTP server would: a body cut short, as a target that crashes or restarts
+  // partway through its answer sends.
+  private fun rawTarget(response: String): ServerSocket {
+    val server = ServerSocket(0, 50, InetAddress.getByName(LOOPBACK_HOST))
+    thread(isDaemon = true) {
+      while (!server.isClosed) {
+        val socket = runCatching { server.accept() }.getOrNull() ?: break
+        socket.use {
+          // The request's headers, through the blank line that ends them
+          val request = it.getInputStream().bufferedReader()
+          while (request.readLine()?.isNotEmpty() == true) {
+            // Read past each header line
+          }
+          it.getOutputStream().apply {
+            write(response.encodeToByteArray())
+            flush()
+          }
+        }
+      }
+    }
+    return server
+  }
+
+  // A target's [response], whose body the client reads whole, though not by its Content-Length, and which should reach
+  // the proxy with the target's [status] and [body]
+  private class UncutBody(
+    val what: String,
+    val response: String,
+    val status: HttpStatusCode,
+    val body: String,
+  )
+
+  // [agent]'s scrape of a path served by a raw target that answers with [response], however malformed
+  private suspend fun scrapeOfRawTarget(
+    agent: Agent,
+    response: String,
+  ): ScrapeResults =
+    rawTarget(response).use { target ->
+      val service = AgentHttpService(agent)
+      try {
+        agent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:${target.localPort}/metrics")
+        service.fetchScrapeUrl(
+          scrapeRequest {
+            agentId = "agent-1"
+            scrapeId = 205L
+            path = "metrics"
+            debugEnabled = true
+          },
+        )
+      } finally {
+        service.close()
+      }
+    }
 
   private val openMetrics = mutableListOf<AgentMetrics>()
 
@@ -2242,6 +2300,77 @@ class AgentHttpServiceTest : StringSpec() {
       }
     }
 
+    // A target that restarts, crashes, or has its connection reset partway through its body sends less than its
+    // Content-Length. The client stops at the connection's end without a word, so the agent served the part it got,
+    // often nothing, as a successful scrape.
+    "fetchScrapeUrl should fail a scrape whose body is shorter than its Content-Length" {
+      val agent = createMockAgentWithPaths()
+      val results =
+        scrapeOfRawTarget(
+          agent,
+          "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 1000\r\n\r\n" + CUT_BODY,
+        )
+
+      results.srStatusCode shouldBe HttpStatusCode.ServiceUnavailable.value
+      results.srValidResponse.shouldBeFalse()
+      results.srFailureReason shouldContain "1000"
+      results.scrapeCounterMsg shouldBe "failure"
+      verify(exactly = 0) { agent.updateScrapeCounter("success") }
+    }
+
+    // A chunked body that ends with no last chunk closes the client's channel with a cause, which the bounded read
+    // didn't rethrow, so a body whose connection dropped between two of its reads came back as a successful scrape. How
+    // far the read got when the connection dropped varies, so the scrape is repeated.
+    "fetchScrapeUrl should fail every scrape whose chunked body ends before its last chunk" {
+      val agent = createMockAgentWithPaths()
+      val response =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n" +
+          "${CUT_BODY.length.toString(16)}\r\n$CUT_BODY\r\n"
+
+      val outcomes = List(CUT_BODY_SCRAPES) { scrapeOfRawTarget(agent, response) }
+
+      outcomes.map { it.srStatusCode }.toSet() shouldBe [HttpStatusCode.ServiceUnavailable.value]
+      outcomes.map { it.scrapeCounterMsg }.toSet() shouldBe ["failure"]
+      // Failed by the body's check, not by a connection that never got an answer
+      outcomes.forEach { it.srFailureReason shouldContain "ended early" }
+      verify(exactly = 0) { agent.updateScrapeCounter("success") }
+    }
+
+    // The client reads a body by its Content-Length only where the response has no chunked Transfer-Encoding, isn't a
+    // 204, and the length isn't negative: it reads a chunked body by its chunks, whatever a Content-Length beside them
+    // says, no body for a 204, and a body whose Content-Length is negative to the connection's close, as with none. So
+    // the body read is checked against its Content-Length only where the client read it by that length.
+    listOf(
+      UncutBody(
+        "a negative Content-Length, read to the connection's close",
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: -1\r\nConnection: close\r\n\r\n$CUT_BODY",
+        HttpStatusCode.OK,
+        CUT_BODY,
+      ),
+      UncutBody(
+        "a chunked body beside a Content-Length its chunks don't match",
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n" +
+          "${CUT_BODY.length.toString(16)}\r\n$CUT_BODY\r\n0\r\n\r\n",
+        HttpStatusCode.OK,
+        CUT_BODY,
+      ),
+      UncutBody(
+        "a 204 with a Content-Length",
+        "HTTP/1.1 204 No Content\r\nContent-Length: 10\r\n\r\n",
+        HttpStatusCode.NoContent,
+        "",
+      ),
+    ).forEach { case ->
+      "fetchScrapeUrl should take whole the body of a response with ${case.what}" {
+        val results = scrapeOfRawTarget(createMockAgentWithPaths(), case.response)
+
+        results.srFailureReason shouldBe ""
+        results.srStatusCode shouldBe case.status.value
+        results.srValidResponse.shouldBeTrue()
+        results.srContentAsText shouldBe case.body
+      }
+    }
+
     "fetchScrapeUrl decodes a multi-byte UTF-8 body correctly on the text path" {
       // Guards the switch from bodyAsText() (response charset) to contentBytes.decodeToString()
       // (always UTF-8): a multi-byte body under the gzip threshold must round-trip byte-for-byte.
@@ -2930,5 +3059,14 @@ class AgentHttpServiceTest : StringSpec() {
         server.stop(0, 0)
       }
     }
+  }
+
+  private companion object {
+    // What a cut-short target sends of its body: whole lines, so the part is a body Prometheus could parse
+    val CUT_BODY = "cut_metric 1\n".repeat(10)
+
+    // How many times the chunked case is scraped: the unfixed read came back with no error only when the connection
+    // dropped between two of its reads
+    const val CUT_BODY_SCRAPES = 40
   }
 }

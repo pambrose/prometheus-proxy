@@ -41,6 +41,7 @@ import io.ktor.http.Url
 import io.ktor.http.takeFrom
 import io.ktor.http.isSuccess
 import io.ktor.http.parseQueryString
+import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
 import io.ktor.utils.io.readBuffer
 import io.prometheus.Agent
@@ -316,7 +317,10 @@ internal class AgentHttpService(
       logger.warn { "$msg for $label (scrapeId: ${req.scrapeId})" }
       return tooLarge(req, label, msg)
     }
-    val contentType = written.getOrThrow().ifBlank { TEXT_FORMAT }
+    // A source in Java can return null, which Kotlin doesn't check a call's result for. It names no content type, as an
+    // empty one does, so it's taken for the text format; it failed every scrape with a NullPointerException from the
+    // stdlib (December 16 review, #32).
+    val contentType = written.getOrThrow().takeUnless { it.isNullOrBlank() } ?: TEXT_FORMAT
     return scrapedResults(ScrapedBody(out.toByteArray(), contentType, HttpStatusCode.OK.value), label, req, filter)
   }
 
@@ -324,18 +328,21 @@ internal class AgentHttpService(
   // waiting for it, so a source stuck in a call that ignores interrupts, such as a socket read, holds a thread of its
   // own, but not the scrape, the agent's other scrapes, or its shutdown. Until every call so abandoned returns, the
   // source isn't called again, so stuck calls don't pile up. What the source throws, short of a VirtualMachineError,
-  // fails only the scrape (see sourceFailure).
+  // fails only the scrape (see sourceFailure). Returns what the source returned, its content type, null from a source
+  // in Java that returns it, though the interface's type says it can't.
   private suspend fun callSource(
     source: MetricsSource,
     req: ScrapeRequest,
     out: CappedBytes,
-  ): String {
+  ): String? {
     if (stuckSources.containsKey(source))
       throw IOException("A call to the source that outlasted its scrape's timeout hasn't returned")
     val call =
       sourceScope.async {
         try {
-          runInterruptible { source.write(textOnlyAccept(req.accept), requestedNames(req.encodedQueryParams), out) }
+          runInterruptible<String?> {
+            source.write(textOnlyAccept(req.accept), requestedNames(req.encodedQueryParams), out)
+          }
         } catch (e: Throwable) {
           throw sourceFailure(e, cancelled = !isActive)
         }
@@ -455,17 +462,8 @@ internal class AgentHttpService(
       }
 
       val contentType = response.headers[CONTENT_TYPE].orEmpty()
-
-      // Read at most maxContentLength + 1 bytes straight from the response channel. A response with
-      // no Content-Length header (e.g. chunked transfer encoding) or an understated one bypasses the
-      // header guard above, and bodyAsText() would buffer the entire body into the heap before the
-      // size check below — a memory-exhaustion vector. readBuffer caps the read, so the guard
-      // runs against a bounded buffer; fetchContent's request streams, so nothing read the body before
-      // this. The bytes are reused for both the size check and gzip;
-      // ByteArray.zip() avoids the second UTF-8 encode that String.zip() would do.
-      val contentBytes = response.bodyAsChannel().readBuffer(maxContentLength + 1).readByteArray()
-      val contentByteSize = contentBytes.size.toLong()
-      if (contentByteSize > maxContentLength) {
+      val contentBytes = readBody(response, contentLength)
+      if (contentBytes.size > maxContentLength) {
         val msg = "Content size exceeds maximum allowed size of $maxContentLength bytes"
         logger.warn { "$msg for $safeUrl (scrapeId: ${scrapeRequest.scrapeId})" }
         return tooLarge(scrapeRequest, safeUrl, msg)
@@ -481,6 +479,77 @@ internal class AgentHttpService(
         scrapeCounterMsg = UNSUCCESSFUL_MSG,
       )
     }
+  }
+
+  // The target's body, read straight from the response channel, up to maxContentLength + 1 bytes, which the caller
+  // refuses. A response with no Content-Length header (e.g. chunked transfer encoding) or an understated one bypasses
+  // the caller's header guard, and bodyAsText() would buffer the entire body into the heap before the size check -- a
+  // memory-exhaustion vector. readBuffer caps the read; fetchContent's request streams, so nothing read the body before
+  // this. The bytes are reused for both the size check and gzip; ByteArray.zip() avoids the second UTF-8 encode that
+  // String.zip() would do.
+  //
+  // A body the target cut short, as a target that crashes, restarts, or has its connection reset partway through its
+  // answer does, throws, failing the scrape as an unreachable target fails it. Neither the client nor the bounded read
+  // always says so: the read stops at a channel closed with a cause without rethrowing it, and the engine stops a body
+  // at the connection's end however much of its Content-Length is still to come. So the read is checked as Ktor's own
+  // checkContentLength checks a body it reads whole, against the Content-Length the engine read it by (December 16
+  // review, #24).
+  private suspend fun readBody(
+    response: HttpResponse,
+    contentLength: Long?,
+  ): ByteArray {
+    val channel = response.bodyAsChannel()
+    val bytes =
+      try {
+        channel.readBuffer(maxContentLength + 1).readByteArray()
+      } catch (e: CancellationException) {
+        throw endedEarly(e)
+      } catch (e: IOException) {
+        // The read itself can throw for a cut body too, as a ClosedByteChannelException for a chunked one, depending
+        // on when the connection's end reaches the channel.
+        throw endedEarly(e)
+      }
+    if (bytes.size <= maxContentLength)
+      requireWhole(channel, bytes.size, framingLength(response, contentLength))
+    return bytes
+  }
+
+  // Throws when the body read from [channel], [size] bytes of it, ended before the target had sent all of it: the
+  // channel was closed with a cause, or the size isn't the [framingLength] the engine read it by.
+  private suspend fun requireWhole(
+    channel: ByteReadChannel,
+    size: Int,
+    framingLength: Long?,
+  ) {
+    channel.closedCause?.also { throw endedEarly(it) }
+    if (framingLength != null && size.toLong() != framingLength)
+      throw IOException("Content-Length mismatch: expected $framingLength bytes, received $size")
+  }
+
+  // The Content-Length the engine read [response]'s body by, or null where it read the body otherwise: CIO reads a
+  // chunked body by its chunks, whatever a Content-Length beside them says (RFC 9112, section 6.3), reads no body for a
+  // 204, and reads a body whose Content-Length is negative as one with none, to the connection's close. Ktor's
+  // checkContentLength skips a negative one too.
+  private fun framingLength(
+    response: HttpResponse,
+    contentLength: Long?,
+  ): Long? {
+    val chunked =
+      response.headers[HttpHeaders.TransferEncoding]
+        ?.split(',')
+        ?.any { it.trim().equals("chunked", ignoreCase = true) } == true
+    return contentLength?.takeIf { it >= 0 && !chunked && response.status != HttpStatusCode.NoContent }
+  }
+
+  // What a target's body that ended with [cause] fails its scrape with. The scrape's own cancellation, its timeout
+  // among the causes, closes the body too, and goes on as it is. Anything else is the body's failure, a cancellation of
+  // the response included, which Ktor gives when the body's connection drops: as it is, it would pass for the scrape's
+  // own cancellation, which failedResults lets through, and end the scrape with no results.
+  private suspend fun endedEarly(cause: Throwable): IOException {
+    currentCoroutineContext().ensureActive()
+    // A cancellation's message, Ktor's "Receive failed", says nothing: why the body failed is in its causes.
+    val why = cause.causeChain().firstOrNull { it !is CancellationException } ?: cause
+    return IOException("The target's body ended early: ${why.message ?: why.simpleClassName}", cause)
   }
 
   // agent.http.maxContentLengthMBytes, in bytes: the most of a target's body, or of what a source writes, that's read.

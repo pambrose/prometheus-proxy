@@ -1,6 +1,7 @@
 package io.prometheus.agent
 
 import io.prometheus.agent.AgentMetrics.Companion.LAUNCH_ID
+import io.prometheus.metrics.config.EscapingScheme
 import io.prometheus.metrics.expositionformats.ExpositionFormats
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.metrics.model.snapshots.CounterSnapshot
@@ -12,9 +13,10 @@ import io.prometheus.metrics.model.snapshots.MetricSnapshots
 import java.io.OutputStream
 
 // A PrometheusRegistry served by the agent in-process (MetricsSource.of): each scrape gets the registry's metrics in
-// the text format it accepts, Prometheus's or OpenMetrics, and only the families it names, when it names any. A source
-// of the default registry leaves out the agent metrics while an agent collects them, which puts them there: they're
-// served at the agent's proxy path (agentMetricsAt), or on its metrics port, so each series is served once.
+// the text format it accepts, Prometheus's or OpenMetrics, with names escaped as it asks (see write, below), and only
+// the families it names, when it names any. A source of the default registry leaves out the agent metrics while an
+// agent collects them, which puts them there: they're served at the agent's proxy path (agentMetricsAt), or on its
+// metrics port, so each series is served once.
 internal class RegistryMetricsSource(
   private val registry: PrometheusRegistry,
 ) : MetricsSource {
@@ -82,13 +84,18 @@ internal class AgentMetricsSource(
   }
 }
 
-// Writes [snapshots] to [out] in the format [accept] allows, and returns its content type.
+// Writes [snapshots] to [out] in the format [accept] allows, and returns its content type. Names are escaped as
+// [accept] asks, as the client's own scrape handler escapes them: Prometheus 3 offers escaping=allow-utf-8, and gets a
+// name outside the legacy character set, such as http.server.duration, as it is. Written without a scheme, which is
+// underscore escaping, the name came out http_server_duration, so moving an app's registry from a URL target to
+// source() renamed its series (December 16 review, #39). EscapingScheme.fromAcceptHeader and the three-argument write
+// are in the oldest client the agent runs on, 1.7.0 (RuntimeLibraries.MIN_PROMETHEUS_CLIENT).
 private fun ExpositionFormats.write(
   accept: String,
   out: OutputStream,
   snapshots: MetricSnapshots,
 ): String {
   val writer = findWriter(accept)
-  writer.write(out, snapshots)
+  writer.write(out, snapshots, EscapingScheme.fromAcceptHeader(accept))
   return writer.contentType
 }

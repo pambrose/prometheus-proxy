@@ -77,6 +77,36 @@ class RegistryMetricsSourceTest : StringSpec() {
       }
     }
 
+    // Prometheus 3 offers escaping=allow-utf-8, and the client's own scrape handler, serving the same registry over
+    // HTTP, keeps a name outside the legacy character set as it is. The source wrote every name with underscores, so
+    // moving an app from a URL target to source() renamed such a series.
+    "writes a name outside the legacy character set as it is when the scrape allows UTF-8 names" {
+      val dotted = PrometheusRegistry()
+      Counter.builder().name("my.requests").help("Requests").register(dotted).inc()
+      val dottedSource = MetricsSource.of(dotted)
+
+      dottedSource.written(accept = UTF8_TEXT).second.also {
+        it shouldContain """# TYPE "my.requests_total" counter"""
+        it shouldContain """{"my.requests_total"} 1.0"""
+        it shouldNotContain "my_requests"
+      }
+      dottedSource.written(accept = UTF8_OPEN_METRICS).second.also {
+        it shouldContain """# TYPE "my.requests" counter"""
+        it shouldContain """{"my.requests_total"} 1.0"""
+        it shouldNotContain "my_requests"
+      }
+    }
+
+    "writes a name outside the legacy character set with underscores when the scrape doesn't allow UTF-8 names" {
+      val dotted = PrometheusRegistry()
+      Counter.builder().name("my.requests").help("Requests").register(dotted).inc()
+
+      MetricsSource.of(dotted).written().second.also {
+        it shouldContain "my_requests_total 1.0"
+        it shouldNotContain "my.requests"
+      }
+    }
+
     "MetricsSource.of, called from Java, gives the same source" {
       RegistrySourceFromJava.of(registry).written() shouldBe source.written()
     }
@@ -190,5 +220,11 @@ class RegistryMetricsSourceTest : StringSpec() {
   private companion object {
     const val TEXT = "text/plain;version=0.0.4;q=0.5,*/*;q=0.1"
     const val OPEN_METRICS = "application/openmetrics-text;version=1.0.0;q=0.9,$TEXT"
+
+    // What Prometheus 3 offers by default, and with its scrape_protocols set to the text format alone
+    const val UTF8_TEXT = "text/plain;version=1.0.0;escaping=allow-utf-8;q=0.3,text/plain;version=0.0.4;q=0.2,*/*;q=0.1"
+    const val UTF8_OPEN_METRICS =
+      "application/openmetrics-text;version=1.0.0;escaping=allow-utf-8;q=0.5," +
+        "application/openmetrics-text;version=0.0.1;q=0.4,$UTF8_TEXT"
   }
 }

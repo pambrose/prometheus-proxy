@@ -33,7 +33,7 @@ fun interface MetricsSource {
    *   read them; empty for all of them.
    * @param out where the metrics go. The agent closes nothing: it reads what was written once [write] returns.
    * @return the content type of what was written, such as `text/plain; version=0.0.4; charset=utf-8`; empty for the
-   *   Prometheus text format.
+   *   Prometheus text format, as is `null`, which a source in Java may return.
    * @throws IOException when the metrics can't be written, which fails the scrape, as a target that can't be reached
    *   does. Any other exception or error does too: only a `VirtualMachineError`, such as `OutOfMemoryError`, isn't
    *   kept to its scrape.
@@ -52,7 +52,8 @@ fun interface MetricsSource {
     /**
      * A source of [registry]'s metrics, such as Micrometer's `PrometheusMeterRegistry.prometheusRegistry` or the
      * Prometheus Java client's `PrometheusRegistry.defaultRegistry`, read for each scrape: written in the text format
-     * the scrape accepts, Prometheus's or OpenMetrics, and only the families it names, when it names any.
+     * the scrape accepts, Prometheus's or OpenMetrics, with its names escaped as the scrape asks, as the client's own
+     * scrape handler writes them, and only the families it names, when it names any.
      *
      * It leaves out the agent's own metrics, which an agent with its metrics on puts in the default registry: they're
      * served at the path [agentMetricsAt][EmbeddedAgentConfig.Builder.agentMetricsAt] gives them, or on the agent's

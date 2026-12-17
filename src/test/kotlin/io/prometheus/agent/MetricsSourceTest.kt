@@ -164,6 +164,18 @@ class MetricsSourceTest : StringSpec() {
       }.srContentType shouldBe TEXT_FORMAT
     }
 
+    // Java's way of naming no content type, which Kotlin doesn't check a call's result for: it failed every scrape with
+    // a NullPointerException from the stdlib, though the source wrote its metrics.
+    "a source in Java that returns null for its content type should be taken to have written the text format" {
+      scraped(source = NullContentTypeSource(BODY)).apply {
+        srStatusCode shouldBe 200
+        srValidResponse.shouldBeTrue()
+        srContentType shouldBe TEXT_FORMAT
+        srContentAsText shouldContain "kept_metric 1"
+        scrapeCounterMsg shouldBe "success"
+      }
+    }
+
     // Prometheus asks for protobuf first when native histograms are on, which the agent can't carry, and asks an
     // exporter for some families only with name[] parameters, as the Prometheus client libraries read them.
     "the source should be asked for a text format the scrape accepts, and for the families named with name[]" {

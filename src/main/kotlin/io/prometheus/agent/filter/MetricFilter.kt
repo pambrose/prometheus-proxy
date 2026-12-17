@@ -51,7 +51,9 @@ internal class FilterOutcome(
  * Drops metric families from a Prometheus text exposition payload by metric name.
  *
  * Stateful and family-scoped rather than a full exposition parser: a `# HELP`/`# TYPE`/`# UNIT`
- * comment line opens a family and the allow/deny verdict is computed once against the family name;
+ * comment line opens a family and the allow/deny verdict is computed once against the family name,
+ * and for a counter or an info family against its other name too, with or without its `_total` or
+ * `_info`, which the Prometheus text format and OpenMetrics write differently (see [keepFamily]);
  * every subsequent sample line that belongs to that family (exact name match, or the family name plus
  * a recognized histogram/summary/OpenMetrics suffix -- see [belongsToFamily]) inherits the verdict
  * without being matched again. A sample line that does not belong to the open family closes it and is
@@ -214,94 +216,202 @@ internal class MetricFilter private constructor(
     if (text.isEmpty())
       return FilterResult(text, 0)
 
-    val sb = StringBuilder(text.length)
-    var linesDropped = 0
-    var currentFamily: String? = null
-    var currentVerdict = true
-
-    // Judges a sample line by its name, name[nameStart, nameEnd): it inherits the open family's verdict when it belongs
-    // to that family, and is judged on its own name otherwise, which closes the family.
-    fun keepSample(
-      name: String,
-      nameStart: Int,
-      nameEnd: Int,
-    ): Boolean {
-      val family = currentFamily
-      if (family != null && belongsToFamily(name, nameStart, nameEnd, family))
-        return currentVerdict
-      // Not part of the open family. This is the only branch that has to materialize the name, since keepFamily
-      // matches regexes.
-      currentFamily = null
-      return keepFamily(name.substring(nameStart, nameEnd))
-    }
-
     // Scanned by index rather than text.split('\n'): a multi-megabyte payload would otherwise
     // materialize one String per line plus the backing List before a single line is judged.
+    val pass = FilterPass(text)
     var start = 0
     while (start <= text.length) {
       ensureActive()
       val newline = text.indexOf('\n', start)
-      val end = if (newline < 0) text.length else newline
-      // Inspect without a trailing \r, but emit the original line verbatim so CRLF survives.
+      if (newline < 0) {
+        pass.line(start, text.length, text.length)
+        break
+      }
+      pass.line(start, newline, newline + 1)
+      start = newline + 1
+    }
+    return pass.result()
+  }
+
+  // One filterText call's pass over [text], a line at a time: the lines it keeps, the count it drops, and the family
+  // open at the current line, with its verdict.
+  //
+  // A HELP, TYPE, or UNIT line opens a family, and its verdict is decided once, against the family's names, which every
+  // line of the family takes, so histograms and summaries stay intact. A counter's and an info family's names depend on
+  // their type (see keepFamily), which only the TYPE line gives, and which can come after the family's HELP line, as it
+  // does in the Prometheus text format: so the family's comment lines before its TYPE line are held, neither kept nor
+  // dropped, until the TYPE line, or any other line, decides the verdict (December 16 review, #25). They're
+  // consecutive, so they're held as one range of the text, however many there are.
+  private inner class FilterPass(
+    private val text: String,
+  ) {
+    private val kept = StringBuilder(text.length)
+    private var linesDropped = 0
+    private var family: String? = null
+    private var verdict = true
+
+    // Whether the open family's verdict is final: its TYPE line came, or a line that isn't one of its comments did
+    private var decided = true
+
+    // The open family's comment lines that came before its verdict was decided, text[heldStart, heldEnd)
+    private var heldStart = 0
+    private var heldEnd = 0
+    private var heldLines = 0
+
+    // Judges the line text[start, end), whose newline, if it has one, ends at [next]
+    fun line(
+      start: Int,
+      end: Int,
+      next: Int,
+    ) {
+      // Inspected without a trailing \r, but kept verbatim, so CRLF survives.
       val inspectEnd = if (end > start && text[end - 1] == '\r') end - 1 else end
       // The text format allows blanks before a line's first token.
       val first = Exposition.firstNonBlank(text, start, inspectEnd)
-
-      val keep =
-        when {
-          first == inspectEnd -> {
-            true
-          }
-
-          text[first] == '#' -> {
-            val family = Exposition.commentFamily(text.substring(first, inspectEnd))
-            if (family == null) {
-              true // Unrecognized comment (e.g. "# EOF") passes through untouched.
-            } else {
-              // A HELP/TYPE/UNIT line opens a family: decide once here, then every sample line of the
-              // family inherits the verdict, so histograms and summaries stay intact. Guarded on a
-              // name change so a family's HELP, TYPE, and UNIT lines don't each re-run every regex.
-              if (family != currentFamily) {
-                currentFamily = family
-                currentVerdict = keepFamily(family)
-              }
-              currentVerdict
-            }
-          }
-
-          else -> {
-            // A quoted name, written as the first thing in the braces ({"a.b",...}), is unescaped first; a plain one is
-            // compared in place.
-            val quoted = quotedSampleName(text, first, inspectEnd)
-            if (quoted != null)
-              keepSample(quoted, 0, quoted.length)
-            else
-              keepSample(text, first, sampleNameEnd(text, first, inspectEnd))
-          }
+      val comment =
+        if (isComment(first, inspectEnd))
+          Exposition.familyComment(text.substring(first, inspectEnd))
+        else
+          null
+      if (comment == null) {
+        settle()
+        take(start, next, keepsLine(first, inspectEnd))
+        return
+      }
+      // A comment of another family opens it, its verdict left to its TYPE line or another line (see settle), so a
+      // family's regexes are matched once, at the line that decides it, not at each of its HELP, TYPE, and UNIT lines.
+      if (comment.family != family) {
+        settle()
+        family = comment.family
+        decided = false
+      }
+      when {
+        decided -> {
+          take(start, next, verdict)
         }
 
-      if (keep) {
-        sb.append(text, start, end)
-        if (newline >= 0)
-          sb.append('\n')
-      } else {
-        linesDropped++
-      }
+        comment.type == null -> {
+          hold(start, next)
+        }
 
-      if (newline < 0) break
-      start = newline + 1
+        // The open family's TYPE line: it decides the verdict, that of the HELP or UNIT lines held before it too.
+        else -> {
+          decide(keepFamily(comment.family, comment.type))
+          take(start, next, verdict)
+        }
+      }
     }
 
-    return FilterResult(sb.toString(), linesDropped)
+    fun result(): FilterResult {
+      settle()
+      return FilterResult(kept.toString(), linesDropped)
+    }
+
+    // Keeps text[start, next) when [keep], and counts it dropped otherwise
+    private fun take(
+      start: Int,
+      next: Int,
+      keep: Boolean,
+    ) {
+      if (keep)
+        kept.append(text, start, next)
+      else
+        linesDropped++
+    }
+
+    // Holds text[start, next), a comment line of the open family, until its verdict is decided
+    private fun hold(
+      start: Int,
+      next: Int,
+    ) {
+      if (heldLines == 0)
+        heldStart = start
+      heldEnd = next
+      heldLines++
+    }
+
+    // Decides the open family's verdict by its name alone, when no TYPE line has decided it: a line that isn't one of
+    // its comments came first.
+    private fun settle() {
+      val open = family
+      if (!decided && open != null)
+        decide(keepFamily(open))
+    }
+
+    // Decides the open family's verdict, [keep], keeping or dropping the lines held for it.
+    private fun decide(keep: Boolean) {
+      verdict = keep
+      decided = true
+      if (heldLines > 0) {
+        if (verdict)
+          kept.append(text, heldStart, heldEnd)
+        else
+          linesDropped += heldLines
+        heldLines = 0
+      }
+    }
+
+    // Whether text[first, inspectEnd), a line cut to start at its first non-blank character, is a comment
+    private fun isComment(
+      first: Int,
+      inspectEnd: Int,
+    ) = first < inspectEnd && text[first] == '#'
+
+    // Whether to keep a line that opens no family, text[first, inspectEnd) once its leading blanks are cut: a blank
+    // line or another comment (e.g. "# EOF") is kept, and a sample is judged by its name.
+    private fun keepsLine(
+      first: Int,
+      inspectEnd: Int,
+    ): Boolean {
+      if (first == inspectEnd || isComment(first, inspectEnd))
+        return true
+      // A quoted name, written as the first thing in the braces ({"a.b",...}), is unescaped first; a plain one is
+      // compared in place.
+      val quoted = quotedSampleName(text, first, inspectEnd)
+      return if (quoted != null)
+        keepSample(quoted, 0, quoted.length)
+      else
+        keepSample(text, first, sampleNameEnd(text, first, inspectEnd))
+    }
+
+    // Judges a sample line by its name, name[nameStart, nameEnd): it takes the open family's verdict when it belongs
+    // to that family, and is judged on its own name otherwise, which closes the family.
+    private fun keepSample(
+      name: String,
+      nameStart: Int,
+      nameEnd: Int,
+    ): Boolean {
+      val open = family
+      if (open != null && belongsToFamily(name, nameStart, nameEnd, open))
+        return verdict
+      // Not part of the open family. This is the only branch that has to materialize the name, since keepFamily
+      // matches regexes.
+      family = null
+      return keepFamily(name.substring(nameStart, nameEnd))
+    }
   }
 
-  // An empty allow list allows everything; deny is evaluated after allow, so deny wins on overlap. A name longer than
+  // Whether to keep a family named [family], whose type is [type], or null when it isn't known. An empty allow list
+  // allows everything; deny is evaluated after allow, so deny wins on overlap. A name longer than
   // MAX_MATCHED_NAME_LENGTH, which no real metric's is, is dropped unmatched: a regex with two wildcards takes time
   // quadratic in a name's length, and one that can't be stopped (December 4 audit, #17).
-  private fun keepFamily(family: String): Boolean =
-    family.length <= MAX_MATCHED_NAME_LENGTH &&
-      (allow.isEmpty() || allow.any { it.matches(family) }) &&
-      deny.none { it.matches(family) }
+  //
+  // A counter and an info family are judged by both their names, with and without their suffix (otherNameOf), since
+  // the two text formats write them differently: the Prometheus text format names a counter's family
+  // http_requests_total, and OpenMetrics names it http_requests, whose samples are http_requests_total. Judged by the
+  // name its TYPE line wrote, a counter's family was kept or dropped by a different rule as Prometheus negotiated one
+  // format or the other with the target. So a family is kept when either name is allowed, and dropped when either is
+  // denied, and a rule written in either spelling matches it in both formats. The other name is held to the length
+  // limit on its own: one past it is left unmatched, and the family judged by the name its line wrote.
+  private fun keepFamily(
+    family: String,
+    type: String? = null,
+  ): Boolean {
+    if (family.length > MAX_MATCHED_NAME_LENGTH)
+      return false
+    val other = otherNameOf(family, type)?.takeIf { it.length <= MAX_MATCHED_NAME_LENGTH }
+    return (allow.isEmpty() || allow.matchesEither(family, other)) && !deny.matchesEither(family, other)
+  }
 
   companion object {
     /** The longest metric name the filter's regexes are matched against; a longer one is dropped. */
@@ -378,6 +488,37 @@ internal class MetricFilter private constructor(
       }
       return end
     }
+
+    // The suffix one of a family of [type]'s two names has: a counter's _total, and an info family's _info; null for a
+    // family of another type, or one whose type isn't known, which has one name.
+    private fun suffixOf(type: String?): String? =
+      when (type) {
+        COUNTER_TYPE -> "_total"
+        INFO_TYPE -> "_info"
+        else -> null
+      }
+
+    // The other name of the family of [type] named [family], as the other of the two text formats writes it: with its
+    // suffix, or without it when [family] has it; null for a family with one name.
+    private fun otherNameOf(
+      family: String,
+      type: String?,
+    ): String? =
+      suffixOf(type)?.let { suffix ->
+        if (family.length > suffix.length && family.endsWith(suffix))
+          family.dropLast(suffix.length)
+        else
+          family + suffix
+      }
+
+    private const val COUNTER_TYPE = "counter"
+    private const val INFO_TYPE = "info"
+
+    // Whether any of these regexes matches [name], or [other] when there is one
+    private fun List<Regex>.matchesEither(
+      name: String,
+      other: String?,
+    ): Boolean = any { it.matches(name) || (other != null && it.matches(other)) }
 
     // Suffixes a histogram, summary, or OpenMetrics counter family appends to its family name.
     private val FAMILY_SUFFIXES: Set<String> =

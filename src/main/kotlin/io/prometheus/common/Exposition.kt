@@ -3,7 +3,8 @@ package io.prometheus.common
 /**
  * Reads the lines of a Prometheus text exposition body, as the agent's metric filter and the dashboard's scrape-now
  * both read them, so the two agree on which bodies are text, where a line's first token starts, and which comment
- * lines open a metric family under what name. Not a full exposition parser: a family's name is all either needs from a
+ * lines open a metric family under what name. Not a full exposition parser: a family's name, and the type a TYPE line
+ * gives it, which the filter reads a counter's and an info family's other name from, are all either needs from a
  * comment.
  *
  * The metric filter calls [firstNonBlank] on every line of every scrape it filters, so it works on the caller's indexes
@@ -13,8 +14,11 @@ internal object Exposition {
   /** The OpenMetrics end-of-stream marker, a body's last line. */
   const val EOF_MARKER = "# EOF"
 
+  // The keyword of the comment line that gives a family's type
+  private const val TYPE_KEYWORD = "TYPE"
+
   // Keywords whose comment line opens a metric family.
-  private val FAMILY_KEYWORDS = ["HELP", "TYPE", "UNIT"]
+  private val FAMILY_KEYWORDS = ["HELP", TYPE_KEYWORD, "UNIT"]
 
   /**
    * Whether a body of [contentType] is in one of the text formats, and so can be read line by line. Blank,
@@ -50,18 +54,43 @@ internal object Exposition {
    * counter" opens the family just like "# TYPE foo counter". A quoted name, such as `# TYPE "a.b" counter`, is
    * unquoted (see [unquote]), so it matches as written in a config, and a space inside it doesn't end it.
    */
-  fun commentFamily(line: String): String? {
+  fun commentFamily(line: String): String? = familyComment(line)?.family
+
+  /**
+   * What a comment [line] that opens a metric family says of it, as [commentFamily] reads it: the family's name, and on
+   * a TYPE line, its type, such as `counter`, which the two text formats name a counter or an info family by
+   * differently (see [FamilyComment]); null for any other line.
+   */
+  fun familyComment(line: String): FamilyComment? {
     if (!line.startsWith('#')) return null
     val body = line.substring(1).trimStart()
     val keyword = FAMILY_KEYWORDS.firstOrNull { body.startsWith("$it ") || body.startsWith("$it\t") } ?: return null
     val rest = body.substring(keyword.length + 1).trimStart()
-    val name =
+    val name = StringBuilder()
+    // Just past the name: its closing quote for a quoted name, or its first blank for a plain one; 0 for a quote that
+    // isn't closed
+    val nameEnd =
       if (rest.startsWith('"'))
-        unquote(rest, 0)
+        scanQuoted(rest, 0, rest.length) { name.append(it) } + 1
       else
-        rest.substringBefore(' ').substringBefore('\t')
-    return name?.takeIf { it.isNotEmpty() }
+        firstBlank(rest).also { name.append(rest, 0, it) }
+    return if (nameEnd > 0 && name.isNotEmpty())
+      FamilyComment(name.toString(), if (keyword == TYPE_KEYWORD) firstToken(rest, nameEnd) else null)
+    else
+      null
   }
+
+  /**
+   * A metric family a comment line opens: its [family] name, and its [type], such as `counter` or `info`, when the line
+   * is a TYPE line, or null for a HELP or UNIT line. The Prometheus text format names a counter's family with its
+   * `_total` suffix, `# TYPE http_requests_total counter`, and OpenMetrics without it, `# TYPE http_requests counter`,
+   * whose samples are `http_requests_total`; OpenMetrics names an info family without its `_info`, which the text
+   * format writes as a gauge named with it.
+   */
+  class FamilyComment(
+    val family: String,
+    val type: String?,
+  )
 
   /**
    * The quoted string that opens at text[[quote]], unescaped as the text format escapes a name (`\\`, `\"`, and `\n`),
@@ -74,24 +103,50 @@ internal object Exposition {
     end: Int = text.length,
   ): String? {
     val name = StringBuilder()
+    return if (scanQuoted(text, quote, end) { name.append(it) } < 0) null else name.toString()
+  }
+
+  // Gives [append] each character of the quoted string that opens at text[quote], unescaped, and returns the index of
+  // the quote that closes it, or -1 when it isn't closed before [end].
+  private inline fun scanQuoted(
+    text: String,
+    quote: Int,
+    end: Int,
+    append: (Char) -> Unit,
+  ): Int {
     var i = quote + 1
     while (i < end) {
       when (val c = text[i]) {
         '"' -> {
-          return name.toString()
+          return i
         }
 
         '\\' if i + 1 < end -> {
-          name.append(if (text[i + 1] == 'n') '\n' else text[i + 1])
+          append(if (text[i + 1] == 'n') '\n' else text[i + 1])
           i++
         }
 
         else -> {
-          name.append(c)
+          append(c)
         }
       }
       i++
     }
-    return null
+    return -1
+  }
+
+  // The index of the first space or tab in [text], or its length when it has none
+  private fun firstBlank(text: String): Int =
+    text.indexOfFirst { it == ' ' || it == '\t' }.let { if (it < 0) text.length else it }
+
+  // The first token in text[from, text.length), between blanks, or null when it's blank
+  private fun firstToken(
+    text: String,
+    from: Int,
+  ): String? {
+    val start = firstNonBlank(text, from, text.length)
+    var end = start
+    while (end < text.length && !text[end].isWhitespace()) end++
+    return if (end > start) text.substring(start, end) else null
   }
 }
