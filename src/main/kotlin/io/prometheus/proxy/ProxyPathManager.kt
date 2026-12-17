@@ -426,7 +426,7 @@ internal class ProxyPathManager(
     join: ConsolidatedJoin?,
   ): PathRejection? {
     val max = proxy.maxAgentsPerPath
-    val count = join?.kept?.takeIf { max > 0 }?.agentContexts?.size ?: 0
+    val count = join?.kept?.agentContexts?.size ?: 0
     if (max !in 1..count)
       return null
     val reason =
@@ -530,18 +530,18 @@ internal class ProxyPathManager(
     join: ConsolidatedJoin?,
     orphans: MutableList<AgentContext>,
   ): AgentContextInfo {
-    if (join != null) {
-      join.gone.forEach { countPaths(it.agentId, -1, -join.held.bytesOf(it.agentId)) }
-      join.stale.forEach { stale ->
-        logger.debug {
-          "Taking agentId ${stale.agentId} off consolidated path /$path for agentId ${agentContext.agentId}, " +
-            "of its launch"
-        }
-        if (settleDisplaced(path, agentContext, stale, join.held.bytesOf(stale.agentId), told = false))
-          orphans += stale
+    if (join == null)
+      return entry
+    join.gone.forEach { countPaths(it.agentId, -1, -join.held.bytesOf(it.agentId)) }
+    join.stale.forEach { stale ->
+      logger.debug {
+        "Taking agentId ${stale.agentId} off consolidated path /$path for agentId ${agentContext.agentId}, " +
+          "of its launch"
       }
+      if (settleDisplaced(path, agentContext, stale, join.held.bytesOf(stale.agentId), told = false))
+        orphans += stale
     }
-    return join?.kept?.joinedBy(agentContext, entry) ?: entry
+    return join.kept?.joinedBy(agentContext, entry) ?: entry
   }
 
   // Why a check that must hold the lock refuses [agentContext]'s registration of [path] as [entry], a [reclaim] or not,

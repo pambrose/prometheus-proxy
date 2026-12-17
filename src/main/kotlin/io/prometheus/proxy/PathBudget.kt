@@ -56,7 +56,7 @@ internal class PathBudget(
     registration: AgentContextInfo,
   ): AgentContextInfo {
     val target = registration.agentTargets[agentId] ?: return registration
-    val kept = joined?.takeIf { registration.isConsolidated } ?: return registration
+    val kept = joined ?: return registration
     val bytes = charge(path, kept.labels, kept.sdLabels, target.targetUrl, target.pathSource)
     return registration.copy(agentTargets = mapOf(agentId to target.copy(bytes = bytes)))
   }
@@ -74,7 +74,7 @@ internal class PathBudget(
     agentId: String,
     held: AgentContextInfo?,
     entry: AgentContextInfo,
-    dropped: List<AgentContext> = emptyList(),
+    dropped: List<AgentContext>,
   ): PathBytes.Refusal? {
     val identity = counts.identityOf(agentId) ?: entry.identityName
     val droppedIds = dropped.mapTo(HashSet()) { it.agentId }
