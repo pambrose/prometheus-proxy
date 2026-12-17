@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 12 resolved, 66 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 16 resolved, 62 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #5, #6, and #12 in #767; #16 and #21 in #768; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773.
 
 **Date:** 2026-12-16
 
@@ -39,22 +39,22 @@
 | 21 | A relayed Scrape now that races the relay's start skips the relayed limits and the proxy's log line | Relay | correctness | low | ✅ |
 | 22 | Predicates with side effects apply relay state in `failPending`, `put`, and `takeChange` | Relay | idiom | low | ⬜ |
 | 23 | `registerPaths` fails a connect that discovery could serve, though `servesNothing` keeps it | Agent | correctness | medium | ⬜ |
-| 24 | `buildScrapeResults` serves a target's truncated body as a successful scrape | Agent | correctness | medium | ⬜ |
-| 25 | `MetricFilter` matches a counter family by a name that changes with the negotiated format | Agent | correctness | medium | ⬜ |
+| 24 | `buildScrapeResults` serves a target's truncated body as a successful scrape | Agent | correctness | medium | ✅ |
+| 25 | `MetricFilter` matches a counter family by a name that changes with the negotiated format | Agent | correctness | medium | ✅ |
 | 26 | `triggerShutdown` swallows the `InterruptedException` from `awaitTermination` | Agent | correctness | low | ⬜ |
 | 27 | A connect or heartbeat cut short by the agent's own stop is logged and counted as a failure | Agent | correctness | low | ⬜ |
 | 28 | The assigned agent ID, a request's path, and discovery's unusable paths reach the agent's log unescaped | Agent | correctness | low | ⬜ |
 | 29 | A reclaim refused as `INVALID_AGENT` logs "not retrying", though the takeover is kept and retried | Agent | correctness | low | ⬜ |
 | 30 | Two agent counters don't start at zero, and `startAtZero` casts every metric to `Counter` | Agent | correctness | low | ⬜ |
 | 31 | `AgentOptions`' messages name `maxCacheAgeMins` and `maxCacheIdleMins`, keys that don't exist | Agent | correctness | low | ⬜ |
-| 32 | A Java `MetricsSource` that returns null fails every scrape with an NPE | Agent | correctness | low | ⬜ |
+| 32 | A Java `MetricsSource` that returns null fails every scrape with an NPE | Agent | correctness | low | ✅ |
 | 33 | `processScrapeRequests` is both `suspend` and a `CoroutineScope` extension, under the wrong task name | Agent | idiom | low | ⬜ |
 | 34 | Three branches of `handleConnectionFailure` can't be reached | Agent | idiom | low | ⬜ |
 | 35 | The chunking loop copies each chunk twice | Agent | idiom | low | ⬜ |
 | 36 | File-wide `@file:Suppress("TooGenericExceptionCaught")` covers one catch in each file | Agent | idiom | low | ⬜ |
 | 37 | `startTimer()` skips the `collectsMetrics` guard and declares a `Timer?` it never returns | Agent | idiom | low | ⬜ |
 | 38 | A message-less exception shows as `null` in `ShownFailure.of` and in a debug scrape's failure reason | Agent | idiom | low | ⬜ |
-| 39 | `RegistryMetricsSource` ignores `escaping=`, renaming UTF-8 metric names a direct scrape keeps | Embedding | correctness | medium | ⬜ |
+| 39 | `RegistryMetricsSource` ignores `escaping=`, renaming UTF-8 metric names a direct scrape keeps | Embedding | correctness | medium | ✅ |
 | 40 | The starter's health indicator shows a `FAILED` agent as `proxy: reconnecting` | Embedding | correctness | low | ⬜ |
 | 41 | `FileSettings.boolean` rejects HOCON's `yes`, `on`, `no`, and `off` | Embedding | correctness | low | ⬜ |
 | 42 | No `@DslMarker` on the Ktor plugin's config, so the outer properties compile inside `agent { }` | Embedding | idiom | low | ⬜ |
@@ -143,7 +143,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 2 | #1, #7, #8 | Consolidated registration and path budgets | `ProxyPathManager.kt`, `PathBudget.kt`, `PathFootprint.kt`, `PathEntries.kt`, `specs/tla/ProxyRegistry.tla`; run `make tla-checks-full` | A | ✅ |
 | 3 | #5, #6, #12 | Service discovery targets, the proxy's field order, and percent-encoded paths | `SdTarget.kt`, `ProxyHttpRoutes.kt`, `Proxy.kt` | A | ✅ |
 | 4 | #16, #21 | The relay's grant on a reconnect, and the relayed Scrape now's race | `AgentRelayRegistry.kt`, `RelayStreams.kt`, `ProxyServiceImpl.kt`, `RelayPages.kt` | A | ✅ |
-| 5 | #24, #25, #32, #39 | Agent scrape bodies and formats | `AgentHttpService.kt`, `MetricFilter.kt`, `MetricsSource.kt`, `RegistryMetricsSource.kt`, the agent configuration page's filters section | A | ⬜ |
+| 5 | #24, #25, #32, #39 | Agent scrape bodies and formats | `AgentHttpService.kt`, `MetricFilter.kt`, `MetricsSource.kt`, `RegistryMetricsSource.kt`, the agent configuration page's filters section | A | ✅ |
 | 6 | #23, #26, #27, #29, #33, #34 | The agent's connection lifecycle | `Agent.kt`, `AgentPathManager.kt`, `AgentGrpcService.kt`, `AgentTest.kt`, a comment in `specs/tla/AgentFailover.tla` | A | ⬜ |
 | 7 | #44, #45, #47 | Fetching a config from a URL | `BaseOptions.kt`, the configuration page's section on config URLs | A | ⬜ |
 | 8 | #40, #41, #42, #43, #46 | Blank variables and the embedding surfaces | `AgentOptions.kt`, `EnvVars.kt` (its KDoc), the CLI Reference, `EmbeddedAgentInfo.kt`, `EnvironmentSetting.kt`, `FileSettings.kt` and `PrometheusProxyAgentConfig.kt` in `ktor-plugin/`, `PrometheusProxyAgentHealthIndicator.java` | A | ⬜ |
@@ -696,7 +696,7 @@ Three places hide a mutation inside a predicate. `failPending` adds to `fx.done`
 
 ---
 
-### 24. ⬜ `buildScrapeResults` serves a target's truncated body as a successful scrape
+### 24. ✅ `buildScrapeResults` serves a target's truncated body as a successful scrape
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed (reproduced against Ktor 3.6.2 CIO)
 
@@ -719,9 +719,11 @@ if (contentLength != null && contentByteSize <= maxContentLength && contentByteS
 ```
 The scrape then fails through `fetchGuarded` as a `failure`, a 503 to Prometheus, as an unreachable target does. The close cause in the chunked case is the body writer's `ClosedByteChannelException`, not a CancellationException, so `failedResults` handles it rather than letting it propagate. Add Kotest cases to `AgentHttpServiceTest` with a raw `ServerSocket` target: a body shorter than its Content-Length and an unterminated chunked body, asserting that both fail and neither is counted as `success`.
 
+**Resolution:** Fixed in #766. `AgentHttpService.readBody` now fails the scrape when the target's body was cut short. That covers a channel closed with a cause and a body whose size differs from the Content-Length the engine read it by, so the scrape counts as a `failure` (503). The new `framingLength` skips the comparison where CIO doesn't read the body by its Content-Length: a chunked body (RFC 9112 §6.3), a 204, and a negative length, which Ktor's `checkContentLength` also skips. The review's `channel.closedCause?.let { throw it }` was not enough: Ktor often closes the channel with a CancellationException ("Receive failed"), which `failedResults` would have rethrown. `endedEarly` checks `ensureActive()` and wraps any other cause in an IOException named after the body's real failure.
+
 ---
 
-### 25. ⬜ `MetricFilter` matches a counter family by a name that changes with the exposition format Prometheus negotiates
+### 25. ✅ `MetricFilter` matches a counter family by a name that changes with the exposition format Prometheus negotiates
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -735,6 +737,8 @@ A `# HELP`/`# TYPE` line opens a family and `currentVerdict = keepFamily(family)
 **Impact:** An operator who writes a filter from what `curl` shows, the `_total` name, gets the counter dropped from every Prometheus scrape (an allow rule) or not dropped at all (a deny rule), and the agent's Scrape now and the proxy's, which show the text format, don't reproduce it. The same filter also changes meaning when a target's client library is upgraded to one that serves OpenMetrics, or when Prometheus's `scrape_protocols` change. Info metrics (`foo` vs `foo_info`) have the same split.
 
 **Fix:** Judge a counter or info family by both of its names: when the TYPE line names a `counter` (or `info`) whose name lacks the suffix, as OpenMetrics writes it, evaluate `keepFamily` against the family name and the name with `_total` (or `_info`) appended, keeping the family when either is allowed and dropping it when either is denied, so a rule written in either spelling works in both formats. This needs the TYPE line's type, which `Exposition.commentFamily` discards today, so return the type alongside the name (or parse it in `filterText`), and decide a family opened by HELP alone at its TYPE line. Document which names a rule matches, and add `MetricFilterTest` cases running the same allow and deny rules over a counter in both formats.
+
+**Resolution:** Fixed in #766. `Exposition.familyComment` now returns a TYPE line's type along with the family name. `MetricFilter.keepFamily` judges a counter by both its names, with and without `_total`, and an `info` family by both, with and without `_info`. It keeps the family when either name is allowed and drops it when either is denied. Each name is held to MAX_MATCHED_NAME_LENGTH on its own. `FilterPass` holds a family's HELP and UNIT lines that come before its TYPE line, and leaves its verdict undecided until the TYPE line or another line decides it, so each rule is matched once per name per family. The filter section of the agent configuration page documents the matching.
 
 ---
 
@@ -853,7 +857,7 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 
 ---
 
-### 32. ⬜ `fetchFromSource` fails every scrape with an NPE when a Java `MetricsSource` returns null for the text format
+### 32. ✅ `fetchFromSource` fails every scrape with an NPE when a Java `MetricsSource` returns null for the text format
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed (checked with `javap`)
 
@@ -867,6 +871,8 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 **Impact:** An embedding Java app whose source returns null fails every scrape of that path with a 503 and a message about Kotlin's stdlib, with nothing pointing at the source's return value, though its metrics were written correctly. It's a contract violation, but this is the public API's Java face, and the failure is hard to diagnose.
 
 **Fix:** Make `callSource` return `String?`, so the compiler treats a source's result as possibly null, and write `val contentType = written.getOrThrow().takeUnless { it.isNullOrBlank() } ?: TEXT_FORMAT`. Say in `write`'s KDoc that null, like empty, means the Prometheus text format. Add a case with a source returning null, in `MetricsSourceTest` or in a Java test source beside the website's Java examples, asserting a 200 in the text format.
+
+**Resolution:** Fixed in #766. `callSource` now returns `String?` (`runInterruptible<String?>`), and `fetchFromSource` takes a null or blank content type as the text format. The KDoc of `MetricsSource.write` and the Embedding page both say that null from Java, like an empty string, means the Prometheus text format.
 
 ---
 
@@ -972,7 +978,7 @@ Every call in the run loop that can fail with a gRPC status or a proxy refusal a
 
 ## 🔌 Embedding, Ktor Plugin & Spring Boot Starter
 
-### 39. ⬜ `RegistryMetricsSource` ignores the scrape's `escaping=` parameter, so a registry served with `source()` renames UTF-8 metric names that a direct scrape keeps
+### 39. ✅ `RegistryMetricsSource` ignores the scrape's `escaping=` parameter, so a registry served with `source()` renames UTF-8 metric names that a direct scrape keeps
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed (reproduced against Prometheus client 1.10.0)
 
@@ -1002,6 +1008,8 @@ return writer.contentType
 ```
 
 `io.prometheus.metrics.config.EscapingScheme` is in `prometheus-metrics-config`, which the client already brings. Add a `RegistryMetricsSourceTest` case with a counter named `my.requests`. With an Accept that carries `escaping=allow-utf-8`, the source should serve `# TYPE "my.requests" counter` and `{"my.requests_total"} 1.0`, as the client's own handler does. Without it, the source should serve `my_requests_total`. Neither `RegistryMetricsSourceTest` nor `MetricsSourceTest` covers escaping today.
+
+**Resolution:** Fixed in #766. The shared `ExpositionFormats.write` helper in RegistryMetricsSource.kt now calls `writer.write(out, snapshots, EscapingScheme.fromAcceptHeader(accept))`. Both APIs exist in client 1.7.0. A name outside the legacy character set is kept as it is when the scrape allows UTF-8 names, and written with underscores otherwise. A changelog Behavior Changes item warns that such series take their UTF-8 names after the upgrade. It says to update queries, rules, alerts, and dashboards, or to set the scrape job's `metric_name_escaping_scheme` to `underscores` to keep the old names.
 
 ---
 
