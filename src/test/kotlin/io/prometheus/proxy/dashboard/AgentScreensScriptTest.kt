@@ -205,6 +205,24 @@ class AgentScreensScriptTest : StringSpec() {
       js shouldContain "if (!panes[picked]) return;"
     }
 
+    // unobserve doesn't take back an entry the observer queued, so the loader's next callback can still bring one for a
+    // pane removeScreen took out, as can a frame's load queued before it. Its screen has no pane, so show and tellShown
+    // threw, and the rest of the callback's entries went unhandled, a tile coming near left blank. The loader passes
+    // over an entry whose pane isn't its screen's, before near names the screen again, and tellShown a screen with no
+    // pane.
+    "an entry or a load queued for a removed screen's pane should be passed over" {
+      js.substringAfter("var loader = new IntersectionObserver(").substringBefore("}, {").apply {
+        this shouldContain "if (panes[id] !== entry.target) return;"
+        indexOf("var id = entry.target.getAttribute('data-screen');") shouldBeLessThan
+          indexOf("if (panes[id] !== entry.target) return;")
+        indexOf("if (panes[id] !== entry.target) return;") shouldBeLessThan indexOf("near[id] = entry.isIntersecting;")
+      }
+      body("tellShown").apply {
+        this shouldContain "if (!panes[id]) return;"
+        indexOf("if (!panes[id]) return;") shouldBeLessThan indexOf("var frame = frameOf(id);")
+      }
+    }
+
     // Each pane's picker holds its own screen alone until it's about to open, when it's filled with every screen, the
     // listed ones' options first, then the agents' in their group, its own selected: on a press, before the browser
     // opens it, as it takes focus, before a key can, and on a key. An add, takeover, or removal walks no picker, so a

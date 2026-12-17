@@ -59,8 +59,7 @@ class ScreensScriptTest : StringSpec() {
     // #nope or #nope+grafana: the page still opens, on the proxy's tab, with no script error (Review Focus 5).
     "a link to a screen the page doesn't have should fall back to the proxy's tab" {
       body("paneOf") shouldContain "var id = screenOf(pane.id);"
-      body("paneOf") shouldContain "if (!id) {"
-      body("paneOf") shouldContain "return { id: PROXY_ID, path: null };"
+      body("paneOf") shouldContain "if (!id) return { id: PROXY_ID, path: null, missing: true };"
       body("paneOf") shouldContain "return { id: id, path: pane.path };"
     }
 
@@ -156,8 +155,10 @@ class ScreensScriptTest : StringSpec() {
 
     // A query alone follows the url with no slash: the dashboards don't ignore a trailing slash, so
     // #agent-east/?q=orders as /dashboard/?q=orders would be a 404; at a root mount, / and the query make /?q=orders.
-    "a link's query alone should follow its screen's url with no slash between" {
-      body("pathUrl") shouldContain "if (rest.charAt(0) === '?') return url + rest;"
+    // A fragment alone does too, so a Paths row's link to a tool that routes by its fragment, as Kibana's
+    // /app/discover#/ does, loads that and not /app/discover/#/ (PathLink.screensLinkFor joins a link as this does).
+    "a link's query or fragment alone should follow its screen's url with no slash between" {
+      body("pathUrl") shouldContain "if (rest.charAt(0) === '?' || rest.charAt(0) === '#') return url + rest;"
     }
 
     // At a root mount the proxy's url is /, so #proxy//evil.example would join to //evil.example, which a browser
@@ -534,17 +535,25 @@ class ScreensScriptTest : StringSpec() {
     }
 
     // A hash, or a handoff link, that names an agent the page doesn't have yet (one that connected within the last
-    // poll) is remembered, and followed once the list adds it, unless the reader went elsewhere meanwhile.
-    "a link to an agent the page lacks should be followed when the list adds it, unless the reader moved on" {
-      body("paneOf") shouldContain "if (!wanted && agentList) wanted = { id: pane.id, path: pane.path };"
-      body("parseLink") shouldContain "wanted = null;"
+    // poll) is remembered, and followed once the list adds it, unless the reader went elsewhere meanwhile. The whole
+    // link is remembered, and read again as the list adds screens: #proxy+orders didn't split while orders wasn't a
+    // screen, so remembering its pane's id, proxy+orders, named no screen ever, and #orders+proxy came back as orders
+    // alone. Read again, it splits and opens both, in its Split, once every pane names a screen.
+    "a link to an agent the page lacks should be followed whole once listed, unless the reader moved on" {
+      body("parseLink").apply {
+        this shouldContain "wanted = null;"
+        this shouldContain "if (agentList && parts.some(function (pane) { return pane.missing; })) wanted = text;"
+        indexOf("wanted = null;") shouldBeLessThan indexOf("wanted = text;")
+      }
+      body("paneOf") shouldNotContain "wanted"
       for (name in ["select", "fillRight", "setLayout"]) body(name) shouldContain "wanted = null;"
       body("screensChanged").apply {
-        this shouldContain "var id = wanted ? screenOf(wanted.id) : null;"
-        this shouldContain "wanted = null;"
-        this shouldContain "follow({ layout: 'one', panes: [{ id: id, path: path }] });"
-        indexOf("measureTabs();") shouldBeLessThan indexOf("follow({")
+        this shouldContain "var link = wanted === null ? null : parseLink(wanted);"
+        this shouldContain "if (link && wanted === null) follow(link);"
+        this shouldContain "else render();"
+        indexOf("measureTabs();") shouldBeLessThan indexOf("parseLink(wanted)")
       }
+      js shouldNotContain "wanted.id"
     }
 
     "probes should skip agent panes, which take their state from the agent list" {
