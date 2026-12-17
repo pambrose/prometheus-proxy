@@ -4,6 +4,8 @@ package io.prometheus.common
 
 import com.typesafe.config.ConfigFactory
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.engine.spec.tempdir
+import io.kotest.engine.spec.tempfile
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
@@ -11,8 +13,6 @@ import io.kotest.matchers.shouldBe
 import io.prometheus.agent.AgentOptions
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.io.path.createTempDirectory
-import kotlin.io.path.createTempFile
 
 // How the options read what they're given (December 16 review, #48, #49, #50, #53): a flag in an @file or in quotes,
 // a -D value as written, a config file of any name, and the built-in defaults whatever the thread's context class
@@ -23,15 +23,11 @@ class OptionsInputTest : StringSpec() {
     // set. Whether it was given was read from the raw arguments, which held neither, so the flag lost to its
     // environment variable or the config.
     "a flag given in an @file, or quoted, should count as given" {
-      val argsFile = createTempFile("options", ".args").toFile().apply { writeText("--tf-disabled\n-r\n") }
-      try {
-        val fromFile = proxyOptions(["@${argsFile.absolutePath}"])
-        fromFile.transportFilterDisabled.shouldBeTrue()
-        fromFile.adminEnabled.shouldBeTrue()
-        proxyOptions(["\"--metrics\""]).metricsEnabled.shouldBeTrue()
-      } finally {
-        argsFile.delete()
-      }
+      val argsFile = tempfile("options", ".args").apply { writeText("--tf-disabled\n-r\n") }
+      val fromFile = proxyOptions(["@${argsFile.absolutePath}"])
+      fromFile.transportFilterDisabled.shouldBeTrue()
+      fromFile.adminEnabled.shouldBeTrue()
+      proxyOptions(["\"--metrics\""]).metricsEnabled.shouldBeTrue()
     }
 
     // A -D value is taken as written. Read as a line of a .properties file, a backslash was an escape: C:\certs\ca.pem
@@ -71,14 +67,10 @@ class OptionsInputTest : StringSpec() {
 
     // A name that isn't a file is a basename, so --config agent reads agent.conf
     "a config name that isn't a file should be read as a basename" {
-      val dir = createTempDirectory("config-basename").toFile()
-      try {
-        File(dir, "agent.conf").writeText("agent { name = from-basename }")
-        agentOptions(["--config", File(dir, "agent").absolutePath], exitOnMissingConfig = false)
-          .agentName shouldBe "from-basename"
-      } finally {
-        dir.deleteRecursively()
-      }
+      val dir = tempdir("config-basename")
+      File(dir, "agent.conf").writeText("agent { name = from-basename }")
+      agentOptions(["--config", File(dir, "agent").absolutePath], exitOnMissingConfig = false)
+        .agentName shouldBe "from-basename"
     }
 
     // The agent's defaults, its reference.conf, come through its own class loader too, so an agent started on a thread
