@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 0 resolved, 78 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 4 resolved, 74 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** none yet.
+**Progress:** resolved #2, #3, #4, and #14 in #773.
 
 **Date:** 2026-12-16
 
@@ -17,9 +17,9 @@
 | #  | Finding | Area | Kind | Severity | Status |
 |----|---------|------|------|----------|--------|
 | 1  | A consolidated registration keeps the agent's stale context of the same launch on the path, so scrapes wait until eviction | Proxy | correctness | medium | ⬜ |
-| 2  | An agent that never called `registerAgent` is charged to the empty identity, outside the per-identity share | Proxy | correctness | medium | ⬜ |
-| 3  | `ScrapeDispatch` gives back a scrape's slot and result budget before it decodes the body | Proxy | correctness | medium | ⬜ |
-| 4  | Consolidated merges mix OpenMetrics and text bodies under the first OK agent's content type | Proxy | correctness | medium | ⬜ |
+| 2  | An agent that never called `registerAgent` is charged to the empty identity, outside the per-identity share | Proxy | correctness | medium | ✅ |
+| 3  | `ScrapeDispatch` gives back a scrape's slot and result budget before it decodes the body | Proxy | correctness | medium | ✅ |
+| 4  | Consolidated merges mix OpenMetrics and text bodies under the first OK agent's content type | Proxy | correctness | medium | ✅ |
 | 5  | `SdTarget.parse` refuses a host name with an underscore, so a Compose service name fails startup | Proxy | correctness | medium | ⬜ |
 | 6  | `formatter` and `sdBuilding` are set after the `init` block, so a proxy started from `initBlock` reads them as null | Proxy | correctness | low | ⬜ |
 | 7  | `PathBudget.charged` and `withoutGoneAgents` read a path's validity at different moments | Proxy | correctness | low | ⬜ |
@@ -29,7 +29,7 @@
 | 11 | The proto's comments on `BINDING_MISMATCH` and `INVALID_AGENT` are stale | Proxy | correctness | low | ⬜ |
 | 12 | The scrape route looks paths up percent-encoded, and service discovery advertises raw paths | Proxy | correctness | low | ⬜ |
 | 13 | The scrape port's call log resolves each client's address by reverse DNS on the request's thread | Proxy | correctness | low | ⬜ |
-| 14 | `ScrapeRequestWrapper` hand-rolls a one-shot completion, with `scrapeResults` publicly settable | Proxy | idiom | low | ⬜ |
+| 14 | `ScrapeRequestWrapper` hand-rolls a one-shot completion, with `scrapeResults` publicly settable | Proxy | idiom | low | ✅ |
 | 15 | `ProxyMetrics`' lambdas shadow `PathSeries`' properties and hide a mutation in a condition | Proxy | idiom | low | ⬜ |
 | 16 | With auth off, the relay refuses an agent's own reconnect as `CONNECTED`, so it stays down | Relay | correctness | medium | ⬜ |
 | 17 | `RelayDiffer.activityChange` keeps a tail the agent cut, so the relayed feed grows to 1,000 lines | Relay | correctness | low | ⬜ |
@@ -139,7 +139,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 
 | Step | Findings | Theme | Touches | Wave | Status |
 |------|----------|-------|---------|------|--------|
-| 1 | #2, #3, #4, #14 | Scrape admission, result budgets, and consolidated merges | `ScrapeRequestWrapper.kt`, `ScrapeRequestManager.kt`, `ScrapeDispatch.kt`, `ProxyUtils.kt` | A | ⬜ |
+| 1 | #2, #3, #4, #14 | Scrape admission, result budgets, and consolidated merges | `ScrapeRequestWrapper.kt`, `ScrapeRequestManager.kt`, `ScrapeDispatch.kt`, `ProxyUtils.kt` | A | ✅ |
 | 2 | #1, #7, #8 | Consolidated registration and path budgets | `ProxyPathManager.kt`, `PathBudget.kt`, `PathFootprint.kt`, `PathEntries.kt`, `specs/tla/ProxyRegistry.tla`; run `make tla-checks-full` | A | ⬜ |
 | 3 | #5, #6, #12 | Service discovery targets, the proxy's field order, and percent-encoded paths | `SdTarget.kt`, `ProxyHttpRoutes.kt`, `Proxy.kt` | A | ⬜ |
 | 4 | #16, #21 | The relay's grant on a reconnect, and the relayed Scrape now's race | `AgentRelayRegistry.kt`, `RelayStreams.kt`, `ProxyServiceImpl.kt`, `RelayPages.kt` | A | ⬜ |
@@ -246,7 +246,7 @@ For an exclusive path, `takeOverPath` displaces every other agent, and `settleDi
 
 ---
 
-### 2. ⬜ `ScrapeRequestWrapper.identity` charges an agent that never called `registerAgent` to the empty identity, so one identity can take every in-flight slot and the whole result budget
+### 2. ✅ `ScrapeRequestWrapper.identity` charges an agent that never called `registerAgent` to the empty identity, so one identity can take every in-flight slot and the whole result budget
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -262,9 +262,11 @@ A scrape's in-flight slot and its result bytes are charged to `ScrapeRequestWrap
 
 **Fix:** Charge a scrape to the identity its path was registered under, the same identity the path budgets count against. One way is to have `ScrapeDispatch` pass the path's `AgentContextInfo.identityName` (or `PathCounts.identityOf(agentId)`) into `ScrapeRequestWrapper` in place of `agentContext.identityName`. Another is to have `registerPath` refuse a context whose `registerAgent` hasn't run; the stock agent always registers first, so that changes nothing for it. Add a `ProxyServiceImplTest` case in which a connection registers a path without calling `registerAgent`, and check that its scrape is admitted and charged under its token's identity.
 
+**Resolution:** Fixed in #773. A scrape's in-flight slot, its result, and its decoded body now count against `AgentContextInfo.identityName`, the identity the path was registered under, which submitScrapeRequests passes to each agent's part of the scrape, whether or not the agent called registerAgent. The route also records each scrape under that identity (recordScrapeOutcome takes it), matching the path's live row and its departure, so the dashboard no longer shows these scrapes under no identity.
+
 ---
 
-### 3. ⬜ `ScrapeDispatch` gives back a scrape's in-flight slot and result budget before it decodes the body, so decoded and merged bodies are held outside every budget
+### 3. ✅ `ScrapeDispatch` gives back a scrape's in-flight slot and result budget before it decodes the body, so decoded and merged bodies are held outside every budget
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed (the gzip ratio measured)
 
@@ -279,9 +281,11 @@ A scrape's in-flight slot and its result bytes are charged to `ScrapeRequestWrap
 
 **Fix:** Decode while the scrape still holds its slot and its charge: call `responseTo` inside `dispatchScrapeRequest`'s `try`, before the `finally`, and charge the decoded bytes to the wrapper as `unzip` / `toDecodedContent` produce them (as `chargeResult` does, failing the scrape as `ProxyFailure.RESULT_BYTES_LIMIT` when they don't fit), keeping the charge until the route has merged and answered (released after `respondWith`). Also bound a consolidated scrape's merged body, for example by decoding each agent's body against what remains of one limit for the whole scrape, answering 413 `payload_too_large` past it. A `ScrapeDispatchTest` case with agents answering a gzip of 10 MiB of one character can check the charge.
 
+**Resolution:** Fixed in #773. The body is decoded while the scrape is still tracked, into a ScrapeBodies that the scrape route and the dashboard's scrape-now keep open until they have answered. ScrapeBodies charges each body to the in-flight result budgets as it is unzipped, for what its text holds (RelayFootprint.text). It holds a scrape's bodies to maxUnzippedContentSizeMBytes together, counted in bytes. A plain body takes over its result's charge in one change (ScrapeRequestWrapper.handOverResult), without releasing the result, so chunks that arrive later are still charged.
+
 ---
 
-### 4. ⬜ `mergeResponseResults` joins consolidated agents' bodies whatever their formats, and serves the mix under the first OK agent's content type
+### 4. ✅ `mergeResponseResults` joins consolidated agents' bodies whatever their formats, and serves the mix under the first OK agent's content type
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** plausible
 
@@ -312,6 +316,8 @@ Whether Prometheus fails the whole scrape for a given mix rests on its parsers, 
 Another option keeps every agent's series: for a path with more than one agent, forward an `Accept` narrowed to the text format, so every target answers in the format the merge serves.
 
 Add a `ScrapeDispatchTest` case with one OpenMetrics body and one text body.
+
+**Resolution:** Fixed in #773. mergeResponseResults serves the type and subtype of the first OK response whose body holds anything but whitespace and `# EOF` (falling back to the first OK response, then the first response), and merges only the bodies in that format. submitScrapeRequests logs a throttled WARN naming each agent it left out and that agent's format, but only for a left-out body that holds anything. The troubleshooting page's table of log messages lists the WARN.
 
 ---
 
@@ -490,7 +496,7 @@ Add route tests for `métriques` requested as `/m%C3%A9triques`.
 
 ---
 
-### 14. ⬜ `ScrapeRequestWrapper` hand-rolls a one-shot completion, and leaves `scrapeResults` publicly settable around the CAS that guards it
+### 14. ✅ `ScrapeRequestWrapper` hand-rolls a one-shot completion, and leaves `scrapeResults` publicly settable around the CAS that guards it
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -503,6 +509,8 @@ Completion is spread over four pieces of state: an `AtomicBoolean completed`, a 
 **Impact:** No bug today, since the only write is in `complete()`. But a later edit or a test can set the results without the CAS, bringing back the clobbering race that finding 16 fixed. A reader also has to check four fields to follow a one-shot handoff.
 
 **Fix:** At least make the setter private (`var scrapeResults: ScrapeResults? = null; private set`), as `proxyFailure` already is, and drop the setter stub at ScrapeRequestManagerTest.kt:30. Better, replace `completed`, the two volatiles, and `completeChannel` with one `CompletableDeferred<Pair<ScrapeResults, ProxyFailure?>>`. `complete()` becomes `deferred.complete(results to failure)`, which returns false to the loser. `awaitCompleted` becomes `withTimeoutOrNull(timeout) { deferred.await() } != null || deferred.isCompleted`, which keeps today's answer for results that land right at the timeout. `scrapeResults` and `proxyFailure` become getters that read `deferred.getCompleted()` once `deferred.isCompleted`. Remove `closeChannel()` from ScrapeDispatch.kt:290's finally, since an incomplete Deferred needs no closing. Remove or rewrite the "closed without results" case at ScrapeRequestWrapperTest.kt:162-171.
+
+**Resolution:** Fixed in #773. The wrapper's completion is one CompletableDeferred holding the results and the failure together. scrapeResults and proxyFailure are read-only getters, complete() calls the deferred's complete, and awaitCompleted waits on await() with a timeout, then checks isCompleted. closeChannel() and its call in ScrapeDispatch's finally are removed.
 
 ---
 
