@@ -598,7 +598,11 @@ internal class AgentGrpcService(
     val message =
       "Cannot connect to proxy at $proxyHost using ${tlsContext.desc()} - ${e.shownSummary}"
     val refused = Status.fromThrowable(e).code == Status.Code.UNAUTHENTICATED
-    val refusal = if (refused) tokenRefusal(proxyHost, ShownFailure.of(e)) else null
+    val refusal =
+      if (refused)
+        tokenRefusal(proxyHost, hasToken = options.agentToken.isNotEmpty(), said = ShownFailure.of(e).message)
+      else
+        null
     return when {
       last?.key != failure || (refusal != null && news) -> {
         logAboveDebug(e, message, refusal, reminder = false)
@@ -632,12 +636,6 @@ internal class AgentGrpcService(
       else -> logger.warn(ShownThrowable.of(e)) { message }
     }
   }
-
-  // What a call the proxy at [proxyHost] refused with UNAUTHENTICATED logs, at ERROR, with what it [said].
-  private fun tokenRefusal(
-    proxyHost: String,
-    said: ShownFailure,
-  ): String = tokenRefusal(proxyHost, hasToken = options.agentToken.isNotEmpty(), said = said.message)
 
   suspend fun registerAgent(initialConnectionLatch: CountDownLatch) {
     // Only this registration's answer grants the relay.

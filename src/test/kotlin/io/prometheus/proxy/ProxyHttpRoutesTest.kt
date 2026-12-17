@@ -134,8 +134,10 @@ class ProxyHttpRoutesTest : StringSpec() {
 
     // A departed path's row is attributed by its last scrape when the proxy no longer holds its departure, so the
     // record carries what the row and the search show: the agent's name, and the identity the path was registered
-    // under.
-    "recordScrapeOutcome should record the agent's id and name, and the path's identity, on the scrape" {
+    // under. December 16 review #2: the record carried the identity the agent registered as, which an agent that
+    // registered its paths without calling registerAgent left empty, so the dashboard showed its scrapes under no
+    // identity while they counted against the path's. The agent's mock has no identity to read, so reading it fails.
+    "recordScrapeOutcome should record the agent's id and name, and the identity the path was registered under" {
       val (proxy, _) = bookkeepingProxy(debugEnabled = false, dashboardEnabled = true)
 
       ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
@@ -144,31 +146,13 @@ class ProxyHttpRoutesTest : StringSpec() {
         proxy.recordScrape(match { it.agentId == "agent-1" && it.agentName == "agent" && it.identity == "team-a" })
       }
     }
-
-    // December 16 review #2: the record carried the identity the agent registered as, which an agent that registered
-    // its paths without calling registerAgent left empty, so the dashboard showed its scrapes under no identity while
-    // they counted against the path's. The record carries the path's, as the path's live row and its departure do.
-    "recordScrapeOutcome should record the identity the path was registered under, not the agent's" {
-      val (proxy, _) = bookkeepingProxy(debugEnabled = false, dashboardEnabled = true)
-      val unregistered =
-        mockk<AgentContext> {
-          every { agentId } returns "agent-2"
-          every { agentName } returns "agent"
-          every { identityName } returns ""
-        }
-
-      ProxyHttpRoutes.recordScrapeOutcome("metrics", unregistered, "team-b", scrapedResponse(), proxy)
-
-      verify(exactly = 1) { proxy.recordScrape(match { it.agentId == "agent-2" && it.identity == "team-b" }) }
-    }
   }
 
-  // The agent a bookkeeping test's scrape went to, connected as the identity team-a.
+  // The agent a bookkeeping test's scrape went to
   private fun scrapingAgent(): AgentContext =
     mockk {
       every { agentId } returns "agent-1"
       every { agentName } returns "agent"
-      every { identityName } returns "team-a"
     }
 
   // Calls recordScrapeOutcome on [proxy] with debug switched on, so the /debug activity line these tests assert is
@@ -278,12 +262,13 @@ class ProxyHttpRoutesTest : StringSpec() {
     return metrics to bus
   }
 
-  // Plays [agentContext]'s agent for [count] scrapes, answering each with a small plain-text body, and returns the
-  // scrape requests it was sent, in order.
+  // Plays [agentContext]'s agent for [count] scrapes, answering each with a small plain-text body, or with [zipped], a
+  // gzipped one, and returns the scrape requests it was sent, in order.
   private fun CoroutineScope.answerScrapes(
     proxy: Proxy,
     agentContext: AgentContext,
     count: Int,
+    zipped: ByteArray? = null,
   ): Deferred<List<ScrapeRequest>> =
     async {
       List(count) {
@@ -295,7 +280,9 @@ class ProxyHttpRoutesTest : StringSpec() {
             srValidResponse = true,
             srStatusCode = 200,
             srContentType = "text/plain; charset=utf-8",
-            srContentAsText = "metric_value 1.0",
+            srZipped = zipped != null,
+            srContentAsText = if (zipped == null) "metric_value 1.0" else "",
+            srContentAsZipped = zipped ?: byteArrayOf(),
           ),
         ) { true }
         wrapper.scrapeRequest
@@ -750,21 +737,7 @@ class ProxyHttpRoutesTest : StringSpec() {
       val agentContext = AgentContext("test-remote")
       proxy.pathManager.addPath("test-metrics", "", agentContext)
       val zipped = "a".repeat(2 shl 20).zip()
-      val answered =
-        async {
-          val wrapper = agentContext.readScrapeRequest()!!
-          proxy.scrapeRequestManager.assignScrapeResults(
-            ScrapeResults(
-              srAgentId = agentContext.agentId,
-              srScrapeId = wrapper.scrapeId,
-              srValidResponse = true,
-              srStatusCode = 200,
-              srContentType = "text/plain; charset=utf-8",
-              srZipped = true,
-              srContentAsZipped = zipped,
-            ),
-          ) { true }
-        }
+      val answered = answerScrapes(proxy, agentContext, 1, zipped)
 
       withScrapeRoutes(proxy) { port, client ->
         client.get("http://localhost:$port/test-metrics").status shouldBe HttpStatusCode.ServiceUnavailable
@@ -1030,7 +1003,7 @@ class ProxyHttpRoutesTest : StringSpec() {
   }
 
   companion object {
-    // The identity a bookkeeping test's path was registered under, which its agent connected as too.
+    // The identity a bookkeeping test's path was registered under
     private const val PATH_IDENTITY = "team-a"
   }
 }

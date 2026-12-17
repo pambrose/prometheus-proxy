@@ -87,8 +87,10 @@ internal class ScrapeBodies(
     text: String,
   ): DecodedContent {
     val decoded = text.toDecodedContent(maxBytes)
+    // Measured before the result's lock is taken, so the lock isn't held for a pass over the whole body
+    val held = RelayFootprint.text(text)
     scrapeRequest.handOverResult { resultHeld ->
-      charge(scrapeRequest, bytes = decoded.byteCount, held = RelayFootprint.text(text), handedOver = resultHeld)
+      charge(scrapeRequest, bytes = decoded.byteCount, held = held, handedOver = resultHeld)
     }
     return decoded
   }

@@ -484,9 +484,8 @@ class Agent(
     // then refused the agent counted as a success. Not as the agent stops, whose stop fails the call in flight.
     runCatchingNonFatal { grpcService.registerAgent(initialConnectionLatch) }
       .also { result ->
-        val outcome = connectOutcome(result.exceptionOrNull())
         if (isRunning)
-          metrics { connectCount.labelValues(launchId, outcome).inc() }
+          metrics { connectCount.labelValues(launchId, connectOutcome(result.exceptionOrNull())).inc() }
       }.onFailure { e ->
         grpcService.registrationFailed("registerAgent", e, attempt)
         return
@@ -605,11 +604,8 @@ class Agent(
   }
 
   // Runs the scrape requests the proxy sends for the connection's lifetime, at most maxConcurrentHttpClients at once,
-  // and returns once each has ended. Each scrape is a child of this function's own scope, so a scrape's failure is
-  // thrown from here, to launchConnectionTask, which logs it under the task's name and ends the connection. As a
-  // CoroutineScope extension that was also suspend, it launched the scrapes into its caller's scope, where a failure
-  // cancelled the task instead, and reached the run loop past the task's own handling (December 16 #33). Internal for
-  // its tests.
+  // and returns once each has ended. The scrapes run in this function's own scope, so a scrape's failure is thrown to
+  // launchConnectionTask, as its KDoc says (December 16 #33). Internal for its tests.
   internal suspend fun processScrapeRequests(connectionContext: AgentConnectionContext) =
     coroutineScope {
       val max = options.maxConcurrentHttpClients
@@ -693,12 +689,8 @@ class Agent(
     }
   }
 
-  // What the run loop does with a failure that left a connection attempt. Each call that can fail with a gRPC status
-  // or a proxy's refusal handles its own: connectAgent and the registrations log a failed connect, naming the token's
-  // setting for a refused one, each connection task's failure is logged under its name (launchConnectionTask), and a
-  // heartbeat's is counted toward a reconnect. Only a JVM Error or an unexpected failure comes here: branches for a
-  // status, a refusal, and a refused token, which nothing reached, described handling the agent doesn't have
-  // (December 16 #34).
+  // What the run loop does with a failure that left a connection attempt. Only a JVM Error or a failure no call handled
+  // comes here: each call that can fail with a gRPC status or a proxy's refusal handles its own (December 16 #34).
   internal fun handleConnectionFailure(e: Throwable) {
     // Re-throw JVM Errors (OutOfMemoryError, StackOverflowError, etc.)
     // so the agent terminates instead of running in a corrupted state.

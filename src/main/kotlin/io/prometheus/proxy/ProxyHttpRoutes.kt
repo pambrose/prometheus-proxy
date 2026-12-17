@@ -139,10 +139,15 @@ internal object ProxyHttpRoutes {
   ): ResponseResults {
     val (key, agentContextInfo) =
       registeredPath(proxy.pathManager, path) ?: return ProxyUtils.invalidPathResponse(path, proxy)
-    return if (agentContextInfo.isNotValid())
-      ProxyUtils.invalidAgentContextResponse(key, proxy)
-    else
-      processRequests(agentContextInfo, proxy, key, queryParams, bodies)
+    if (agentContextInfo.isNotValid())
+      return ProxyUtils.invalidAgentContextResponse(key, proxy)
+    // One response per agent. The path map never holds an empty agent list, and isNotValid() is true for one, so there
+    // is always at least one. The scrape is Prometheus's, ScrapeSpec's default origin, so the agent counts it in its
+    // own scrape metrics too.
+    val scrape = ScrapeSpec(key, queryParams, ScrapeHeaders.of(call.request))
+    val results: List<ScrapeRequestResponse> =
+      executeScrapeRequests(agentContextInfo, proxy, scrape, call.request.origin, bodies)
+    return ScrapeDispatch.mergeResponseResults(results)
   }
 
   // The registered key a scrape's [path] names, with what the path map holds for it, or null when it names none. The
@@ -170,22 +175,6 @@ internal object ProxyHttpRoutes {
     } catch (_: URLDecodeException) {
       null
     }
-
-  private suspend fun RoutingContext.processRequests(
-    agentContextInfo: ProxyPathManager.AgentContextInfo,
-    proxy: Proxy,
-    path: String,
-    queryParams: String,
-    bodies: ScrapeBodies,
-  ): ResponseResults {
-    // One response per agent. The path map never holds an empty agent list, and the caller has already answered
-    // invalid_agent_context for one (isNotValid() is true for it), so there is always at least one. The scrape is
-    // Prometheus's, ScrapeSpec's default origin, so the agent counts it in its own scrape metrics too.
-    val scrape = ScrapeSpec(path, queryParams, ScrapeHeaders.of(call.request))
-    val results: List<ScrapeRequestResponse> =
-      executeScrapeRequests(agentContextInfo, proxy, scrape, call.request.origin, bodies)
-    return ScrapeDispatch.mergeResponseResults(results)
-  }
 
   private suspend fun executeScrapeRequests(
     agentContextInfo: ProxyPathManager.AgentContextInfo,
