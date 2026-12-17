@@ -538,7 +538,9 @@ class ScreensScriptTest : StringSpec() {
     // poll) is remembered, and followed once the list adds it, unless the reader went elsewhere meanwhile. The whole
     // link is remembered, and read again as the list adds screens: #proxy+orders didn't split while orders wasn't a
     // screen, so remembering its pane's id, proxy+orders, named no screen ever, and #orders+proxy came back as orders
-    // alone. Read again, it splits and opens both, in its Split, once every pane names a screen.
+    // alone. Read again, it splits and opens both, in its Split, once every pane names a screen. The reader moves on
+    // with a tab, a layout, or a pane's picker, the right one's too, which calls no select: without it, #nope+grafana,
+    // its right pane then set to prometheus, became #nope+grafana again once nope connected.
     "a link to an agent the page lacks should be followed whole once listed, unless the reader moved on" {
       body("parseLink").apply {
         this shouldContain "wanted = null;"
@@ -547,6 +549,12 @@ class ScreensScriptTest : StringSpec() {
       }
       body("paneOf") shouldNotContain "wanted"
       for (name in ["select", "fillRight", "setLayout"]) body(name) shouldContain "wanted = null;"
+      js.substringAfter("stage.addEventListener('change', function (evt) {").substringBefore("\n  });").apply {
+        this shouldContain "if (!panes[picked]) return;"
+        this shouldContain "wanted = null;"
+        indexOf("if (!panes[picked]) return;") shouldBeLessThan indexOf("wanted = null;")
+        indexOf("wanted = null;") shouldBeLessThan indexOf("if (own === first) {")
+      }
       body("screensChanged").apply {
         this shouldContain "var link = wanted === null ? null : parseLink(wanted);"
         this shouldContain "if (link && wanted === null) follow(link);"
@@ -554,6 +562,32 @@ class ScreensScriptTest : StringSpec() {
         indexOf("measureTabs();") shouldBeLessThan indexOf("parseLink(wanted)")
       }
       js shouldNotContain "wanted.id"
+    }
+
+    // Split with one screen on the page, as a proxy with agent screens on and no screens listed has until an agent
+    // connects: #orders+proxy, both of whose panes come to the proxy's screen while orders isn't there, #proxy+proxy,
+    // and the Split button left the right pane no screen (otherThan), and render threw on it, leaving the page half
+    // drawn, and, from a link, its probes never started, so the agent the link waited for never came. The page shows
+    // the one screen alone, and the link's Split once orders connects.
+    "Split on a page with one screen should show that screen alone, never a right pane of no screen" {
+      val guard = "if (layout === 'split' && !second) layout = 'one';"
+      body("follow").apply {
+        this shouldContain guard
+        indexOf("if (layout === 'split') second = ") shouldBeLessThan indexOf(guard)
+        indexOf(guard) shouldBeLessThan indexOf("render();")
+      }
+      body("setLayout").apply {
+        this shouldContain guard
+        this shouldContain "if (layout === 'split' && lacksSecond()) second = otherThan(first);"
+        indexOf("second = otherThan(first);") shouldBeLessThan indexOf(guard)
+        indexOf(guard) shouldBeLessThan indexOf("render();")
+      }
+      // A link whose render fails still leaves the page checking its screens and asking for the agent list.
+      body("becomeThePage").apply {
+        this shouldContain "startProbing();"
+        this shouldContain "follow(parseLink(link || PROXY_ID));"
+        indexOf("startProbing();") shouldBeLessThan indexOf("follow(parseLink(link || PROXY_ID));")
+      }
     }
 
     "probes should skip agent panes, which take their state from the agent list" {

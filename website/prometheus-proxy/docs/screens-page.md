@@ -199,7 +199,8 @@ A link names an agent's tab by the agent's name, as it names a listed screen by 
 - An agent names itself. While two connected agents give the same name, a link to it opens the proxy's tab rather
   than either, so neither can stand in for the other.
 - A link to an agent that hasn't connected yet opens the proxy's tab, then, once the agent appears, what the link
-  names, side by side with the other screen for a link that names two, unless you choose another tab or layout first.
+  names, side by side with the other screen for a link that names two, unless you first choose another tab or
+  layout, or another screen in a pane.
 
 ### Which Agents Appear
 

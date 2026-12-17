@@ -363,11 +363,15 @@
     return { layout: parts.length > 1 ? 'split' : 'one', panes: parts };
   }
   // Follows a link: its layout and its screens, loading each pane's path when it has one, and bringing up a bare
-  // id's screen as it was.
+  // id's screen as it was. A Split whose panes name one screen takes another for the right, and, on a page with no
+  // other, as a proxy with agent screens on and no screens listed has until an agent connects, shows that screen
+  // alone: render can't draw a right pane of no screen, and threw, so #orders+proxy, before orders connected, left
+  // the page half drawn.
   function follow(link) {
     layout = link.layout;
     if (link.panes.length) first = link.panes[0].id;
     if (layout === 'split') second = link.panes[1].id === first ? otherThan(first) : link.panes[1].id;
+    if (layout === 'split' && !second) layout = 'one';
     link.panes.forEach(function (pane) {
       if (pane.path !== null) load(pane.id, pane.path);
     });
@@ -391,11 +395,14 @@
     layout = 'split';
     render();
   }
+  // A layout button's click: Split with its right screen, or another, and, on a page with one screen, that screen
+  // alone, as a link's Split there (follow).
   function setLayout(next) {
     if (!isThePage) return;
     wanted = null;
     layout = next;
     if (layout === 'split' && lacksSecond()) second = otherThan(first);
+    if (layout === 'split' && !second) layout = 'one';
     render();
   }
   // Whether Split lacks a right screen of its own: none chosen yet, or the left one's.
@@ -520,6 +527,9 @@
     picker.value = own;
     // A screen removed while the picker was open, which it listed still.
     if (!panes[picked]) return;
+    // The reader chose, in either pane, so a link waiting for an agent (wanted) doesn't replace the choice once the
+    // agent connects, as a tab's click doesn't (select).
+    wanted = null;
     if (own === first) {
       select(picked);
     } else {
@@ -1051,11 +1061,13 @@
   } catch (e) {
     // No channel, where the browser has none or won't open one here: no handoff, and this copy is the page.
   }
+  // The probes start before the link is followed, so a link whose render fails can't keep the page from checking its
+  // screens or asking for the agent list, which adds the screens a link waits for (screensChanged).
   function becomeThePage() {
     isThePage = true;
     handoff.hidden = true;
-    follow(parseLink(link || PROXY_ID));
     startProbing();
+    follow(parseLink(link || PROXY_ID));
   }
   // A link another copy hands this one, if it's the page: followed, and answered, so that copy closes.
   function takeLink(data) {

@@ -28,7 +28,11 @@ All notable changes to this project are documented in this file.
   `/`, as a query does
 - A screens page link to an agent that hasn't connected yet, such as `/screens#proxy+orders`, opens what it names once
   the agent appears, side by side for a link that names two screens. It kept the proxy's tab alone for
-  `#proxy+orders`, and opened the agent alone for `#orders+proxy`
+  `#proxy+orders`, and opened the agent alone for `#orders+proxy`. A screen picked for Split's right pane while the
+  link waits now stays, as a tab chosen then does
+- Split on a screens page that holds one screen, as a proxy with `proxy.dashboard.agentScreens` on and no screens
+  listed does until an agent connects, stopped the page with a script error, and, opened from a link such as
+  `#orders+proxy`, kept it from adding any agent's screen until it was reloaded. It shows the one screen alone
 - The screens page's All layout could stop handling its tiles with a script error when an agent's screen left the page
   just as its tile came near the view, leaving a tile coming into view blank until it was scrolled again
 - Selecting a path in an agent dashboard's Paths view, on the agent's own port or relayed by the proxy, keeps the
