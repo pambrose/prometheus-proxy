@@ -27,10 +27,9 @@ All notable changes to this project are documented in this file.
   one of the path's `maxAgentsPerPath` slots and counted against its identity's `maxPathsPerIdentity` and path budgets
   a second time
 - The path budgets, `proxy.internal.maxPathMBytes` and `maxPathMBytesPerIdentity`, count each exclusive path's list of
-  the agents waiting to take it back, which holds up to about 900 bytes, twice what a path with no labels does, and
-  counted nothing; an agent the budgets have no room for is left off the list, and takes the path back on its next
-  retry once the path is free. An agent that joined a consolidated path as its last agent left was charged for the
-  labels the path had, not its own, which the path kept
+  the agents waiting to take it back, up to about 900 bytes a path, which they left out; an agent the budgets have no
+  room for is left off the list, and takes the path back on its next retry once the path is free
+- The path budgets could undercount a consolidated path's labels when its last agent left as another joined
 - A consolidated path whose agents answer in different formats, OpenMetrics and the text format, is served in the
   format of the first successful agent with any metrics, with only the bodies in it, and the proxy warns, at most once a
   minute, naming each agent it left out and its format. It joined every body and served the mix as one format, which

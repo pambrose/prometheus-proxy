@@ -9,10 +9,11 @@ import io.github.oshai.kotlinlogging.KLogger
  * held more than the chart's whole heap (December 4 audit, #4).
  *
  * A registration is checked with [rejection] and then added with [add], under the path map's lock, by
- * [ProxyPathManager], whose `PathCounts` add and release each agent's. A metric series is added with [tryAdd] as a
- * scrape of its path first records it ([ProxyMetrics]), and refused once a budget is full: past it, a path's new series
- * aren't recorded, rather than the proxy holding more than its budgets allow, since an agent can have a scrape of each
- * of its paths end in each outcome there is. [release] gives either back.
+ * [ProxyPathManager], whose `PathCounts` add and release each agent's, and whose `PathEntries` add and release each
+ * path's waiting list as it changes, once the registration that changes it is counted. A metric series is added with
+ * [tryAdd] as a scrape of its path first records it ([ProxyMetrics]), and refused once a budget is full: past it, a
+ * path's new series aren't recorded, rather than the proxy holding more than its budgets allow, since an agent can have
+ * a scrape of each of its paths end in each outcome there is. [release] gives any of them back.
  *
  * With one identity, the agents with no auth identity, or a per-identity budget no smaller than the whole, the whole is
  * the only budget checked and warned of. The proxy warns as an identity's paths, or all of them, reach 80% of a budget,

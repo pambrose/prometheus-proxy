@@ -270,12 +270,14 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
 - **Chunking**: Large metric payloads are split into `ChunkedScrapeResponse` messages to stay within gRPC limits. Configurable via `chunkContentSizeKbs`.
 - **Stale agent cleanup**: `AgentContextCleanupService` evicts inactive agents after `maxAgentInactivitySecs` (default 60s).
 - **Consolidated mode**: Multiple agents can register the same path for redundancy. A registration first takes the
-  path's gone agents, invalidated but not yet swept, off it, and its own agent's stale connections, live contexts of
-  its launch that it has left (a blank launch ID names none), orphaning one left serving nothing, as `takeOverPath`
-  does (`ConsolidatedJoin`, which reads each agent's validity once, for the charge, the limits, and the entry it
-  stores alike). With none left the path starts afresh, so it never keeps a gone agent's labels, another identity's
-  perhaps (`ProxyRegistry.tla`'s `LabelsOfPathIdentity`), nor two connections of one agent, each scrape waiting on the
-  one it left (`OneConnectionPerLaunch`).
+  path's gone agents, invalidated but not yet swept, off it, and its own agent's stale connections, older live
+  contexts of its launch, which it has left (a blank launch ID names none; agentIds rise with each context), orphaning
+  one left serving nothing, as `takeOverPath` does; an older connection's late registration is refused as
+  `INVALID_AGENT` while a newer one of its launch serves the path (`ConsolidatedJoin`, which reads each agent's
+  validity once, for the identity check, the charge, the limits, and the entry it stores alike). With none left the
+  path starts afresh, so it never keeps a gone agent's labels, another identity's perhaps (`ProxyRegistry.tla`'s
+  `LabelsOfPathIdentity`), nor two connections of one agent, each scrape waiting on the one it left
+  (`OneConnectionPerLaunch`).
 - **Embedded agent**: Agents can run inside other JVM apps via `startAsyncAgent()`. One started that way
   (`Agent.startEmbedded`, which `EmbeddedAgentConfig` uses too) sets `isEmbedded`, so it registers no JVM shutdown
   hook (common-utils' `registersShutDownHook`): its host stops it after the work that needs it, where the hook stopped
@@ -322,10 +324,12 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   measured for each object. Each agent's registration of a path is charged in its `PathTarget.bytes` (`PathBudget`,
   which charges a consolidated joiner for the labels the path keeps), checked under the path map's lock, and added or
   given back through `countPaths` with every change to the counts; each path's waiting list is charged to the path's
-  identity in `PathEntries.store` (`PathFootprint.waiting`), which leaves off an agent the budgets have no room for;
-  `ProxyMetrics` charges each per-path series as a scrape first records it, refusing one past a budget. Re-measure
-  `PathFootprint`'s allowances when a path's entry, waiting list, ring, or series gains an object. Service discovery's response is rebuilt only once `PathEntries.version` moves, which
-  `store` and the registration of an agent serving paths (`noteAgentChanged`) move.
+  identity in `PathEntries.store` (`PathFootprint.waiting`), which leaves off an agent the budgets have no room for,
+  and a registration's entry is stored only once what it holds and gives back is counted (`recordRegistration`), so
+  the list is checked as the registration leaves the budgets; `ProxyMetrics` charges each per-path series as a scrape
+  first records it, refusing one past a budget. Re-measure `PathFootprint`'s allowances when a path's entry, waiting
+  list, ring, or series gains an object. Service discovery's response is rebuilt only once `PathEntries.version`
+  moves, which `store` and the registration of an agent serving paths (`noteAgentChanged`) move.
 - **In-flight fairness**: `ScrapeRequestManager.admit` claims a scrape's global in-flight slot, then its identity's
   (the path's, `AgentContextInfo.identityName`, which `ScrapeDispatch.submitScrapeRequests` gives each
   `ScrapeRequestWrapper` as its `identity`, and the route records on each `ScrapeRecord`, never the agent's

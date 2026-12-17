@@ -100,6 +100,8 @@ internal class PathEntries(
 
   // [info], [path]'s next entry, with only the latest of its waiting agents that the path budgets have room for, given
   // what the list of [old], its entry now, gives back. A list that holds no more than the one it replaces always fits.
+  // ProxyPathManager stores a registration's entry once it has counted what the registration holds and gives back, so
+  // the budgets are as the change leaves them, but for the list.
   // An agent left off is told nothing once the path is free, as one past MAX_WAITERS_PER_PATH isn't; its reclaim loop
   // still takes the path back, without the notice to bring it forward.
   private fun withinBudget(

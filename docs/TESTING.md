@@ -667,9 +667,11 @@ Three support helpers also live here (not test classes themselves):
   that leaves starting over; a consolidated registration takes the path's gone agents off it first, starting the path
   afresh with its own labels when none is left, and its agent's stale connections, of its launch, which it orphans,
   within `maxAgentsPerPath`, `maxPathsPerIdentity`, and the path budgets, though agents with no launch ID stay side by
-  side; a registration that orphans a context of its own launch removes it, and only it, once it lets go of the path
-  map; removing an agent that serves and waits on no path reads no entry of the
-  map; the index of the paths each agent waits on agrees with the waiting lists through random takeovers,
+  side, while a registration from an agent's old connection, handled after its new one registered the path, is refused
+  as `INVALID_AGENT`, and one of another identity is refused while the path's agent is live as it registers, though
+  the agent goes as it's checked; a registration that orphans a context of its own launch removes it, and only it,
+  once it lets go of the path map; removing an agent that serves and waits on no path reads no entry of the map; the
+  index of the paths each agent waits on agrees with the waiting lists through random takeovers,
   reclaims, unregisters, and disconnects; and the snapshots the gauges read give each identity's paths, the busiest
   agent's, and each consolidated path's agents as they leave, and stay whole, only growing, while agents register on
   many threads; an identity's paths refused past `maxPathMBytesPerIdentity`, and every path past `maxPathMBytes`, as
@@ -677,10 +679,12 @@ Three support helpers also live here (not test classes themselves):
   a redeploy at its budget still taking over its own paths, a consolidated joiner charged for the labels the path
   keeps, even when the path's last agent goes as it joins, what a path held given back by unregister, displacement,
   and disconnect, and its ring of recent scrapes charged with the dashboard on; a path's waiting list charged to its
-  identity and given back as agents leave it, an agent the budgets have no room for left off it, and, through random
-  registrations, takeovers, reconnects, unregisters, and disconnects, what the paths hold always what their
-  registrations and waiting lists were charged; and an agent's registration moving the path map's version, for
-  service discovery, only while it serves a path
+  identity and given back as agents leave it, an agent the budgets have no room for left off it, a takeover's list
+  checked against the budgets as the takeover leaves them, and, through random registrations, takeovers, reconnects,
+  late registrations from connections agents have left, unregisters, and disconnects, what the paths hold always what
+  their registrations and waiting lists were charged, and each agent's newest connection keeping its consolidated
+  paths; and an agent's registration moving the path map's version, for service discovery, only while it serves a
+  path
 - **NearLimitWarningsTest** — when the proxy warns that a count nears its limit: as it reaches 80%, and again only
   once it has fallen below 70%, for each key on its own; the first whole count past 80% of a small limit, never for a
   limit of 0, without overflow near `Long.MAX_VALUE`, and each threshold rounding as 80% and 70% of every small limit

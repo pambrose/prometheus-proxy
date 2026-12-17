@@ -506,29 +506,28 @@ internal class ProxyPathManager(
       val heldDelta = entry.bytesOf(agentContext.agentId) - (agentInfo?.bytesOf(agentContext.agentId) ?: 0L)
       val rejection = lockedRejection(path, agentContext, entry, reclaim, join)
       if (rejection == null) {
-        val displaced =
-          if (entry.isConsolidated) {
+        val stored =
+          if (entry.isConsolidated)
             joinPath(path, agentContext, entry, join, orphans)
-            null
-          } else {
+          else
             takeOverPath(path, agentContext, agentInfo, entry, orphans)
-          }
-        recordRegistration(path, agentContext, entry.identityName, alreadyServes, heldDelta, displaced)
+        recordRegistration(path, agentContext, agentInfo, stored, alreadyServes, heldDelta)
       }
       return rejection
     }
   }
 
-  // Joins [agentContext] to the consolidated [path] as [entry], once the agents [join] drops are off the path and their
-  // counts; [join] is null for a path no agent serves. A stale connection left with no paths is orphaned, as
-  // takeOverPath orphans one, and added to [orphans]. Callers MUST hold pathMap.
+  // Takes the agents [join] drops off the consolidated [path] and their counts, and returns the path's entry with
+  // [agentContext] joined to it as [entry], for recordRegistration to store; [join] is null for a path no agent serves.
+  // A stale connection left with no paths is orphaned, as takeOverPath orphans one, and added to [orphans]. Callers
+  // MUST hold pathMap.
   private fun joinPath(
     path: String,
     agentContext: AgentContext,
     entry: AgentContextInfo,
     join: ConsolidatedJoin?,
     orphans: MutableList<AgentContext>,
-  ) {
+  ): AgentContextInfo {
     if (join != null) {
       join.gone.forEach { countPaths(it.agentId, -1, -join.held.bytesOf(it.agentId)) }
       join.stale.forEach { stale ->
@@ -540,12 +539,13 @@ internal class ProxyPathManager(
           orphans += stale
       }
     }
-    pathMap.store(path, join?.kept?.joinedBy(agentContext, entry) ?: entry)
+    return join?.kept?.joinedBy(agentContext, entry) ?: entry
   }
 
   // Why a check that must hold the lock refuses [agentContext]'s registration of [path] as [entry], a [reclaim] or not,
   // or null: the path limits for a path it doesn't serve yet, and the path budgets for any. [join] is the consolidated
-  // path's agents as a consolidated registration found them. Callers MUST hold pathMap.
+  // path's agents as a consolidated registration found them, which refuses one from a connection its agent has left,
+  // as one going away, while a newer connection of its launch serves the path. Callers MUST hold pathMap.
   private fun lockedRejection(
     path: String,
     agentContext: AgentContext,
@@ -556,7 +556,10 @@ internal class ProxyPathManager(
     val agentInfo = pathMap[path]
     return invalidatedRejection(agentContext, path)
       ?: agentInfo?.let {
-        conflictRejection(path, agentContext, it, entry)
+        conflictRejection(path, agentContext, it, entry, join)
+          ?: join?.supersededReason(agentContext, path)?.let { reason ->
+            rejectPath(agentContext, path, reason, INVALID_AGENT)
+          }
           ?: if (reclaim) reclaimRejection(path, agentContext, it, entry) else null
       }
       ?: (
@@ -608,12 +611,14 @@ internal class ProxyPathManager(
   }
 
   // Rejects [entry]'s registration of [path], which [agentInfo] already holds, when the two disagree on consolidation,
-  // or when another identity's live agent serves the path. Callers MUST hold pathMap.
+  // or when another identity's live agent serves the path; [join] is the consolidated path's agents as a consolidated
+  // registration found them. Callers MUST hold pathMap.
   private fun conflictRejection(
     path: String,
     agentContext: AgentContext,
     agentInfo: AgentContextInfo,
     entry: AgentContextInfo,
+    join: ConsolidatedJoin?,
   ): PathRejection? {
     if (agentInfo.isConsolidated != entry.isConsolidated) {
       val reason =
@@ -628,8 +633,11 @@ internal class ProxyPathManager(
     // consolidated path, join it: a redeploy reclaims its paths at once, but one identity can neither replace
     // another's metrics nor merge its own into them. With no agent auth, or only the legacy shared token, every agent
     // has the same identity, so nothing changes there. A path whose agents are no longer valid is nobody's, which is
-    // how such a conflict clears. An agent re-registering a path it already backs never conflicts with itself.
-    val otherAgentLive = agentInfo.agentContexts.any { it.agentId != agentContext.agentId && it.isValid() }
+    // how such a conflict clears. An agent re-registering a path it already backs never conflicts with itself. A
+    // consolidated join reads the agents' validity from [join], as the entry it stores does: read again here, an agent
+    // [join] found live could be gone, and the join kept its labels under the registering agent's identity.
+    val present = join?.present ?: agentInfo.agentContexts.filter { it.isValid() }
+    val otherAgentLive = present.any { it.agentId != agentContext.agentId }
     if (agentInfo.identityName == entry.identityName || !otherAgentLive)
       return null
     // The proxy's log and activity feed name the identity serving the path; the agent is told only that it's another,
@@ -707,35 +715,33 @@ internal class ProxyPathManager(
     ).showingFirstAgent()
   }
 
-  // Gives the exclusive [path], which [agentInfo] held, to [agentContext] alone as [entry], and returns the agent it
-  // displaced, or null. Every other agent on the path is displaced; re-registering its own path is neither logged nor
-  // counted. A displaced agent of another launch that reads path notices is told who holds the path, and waits on it,
-  // with the agents already waiting, to be told once no agent serves it. Adds each displaced context left orphaned to
-  // [orphans]. Callers MUST hold pathMap.
+  // Takes every other agent off the exclusive [path], which [agentInfo] held, and their counts, and returns the path's
+  // entry with [agentContext] alone on it as [entry], for recordRegistration to store; re-registering its own path is
+  // neither logged nor counted. A displaced agent of another launch that reads path notices is told who holds the path,
+  // and waits on it, with the agents already waiting, to be told once no agent serves it. Adds each displaced context
+  // left orphaned to [orphans]. Callers MUST hold pathMap.
   private fun takeOverPath(
     path: String,
     agentContext: AgentContext,
     agentInfo: AgentContextInfo?,
     entry: AgentContextInfo,
     orphans: MutableList<AgentContext>,
-  ): AgentContext? {
+  ): AgentContextInfo {
     val displacedContexts = agentInfo?.agentContexts.orEmpty().filterNot { it.agentId == agentContext.agentId }
-    val displaced = displacedContexts.firstOrNull()
-    if (displaced != null) {
+    displacedContexts.firstOrNull()?.also { displaced ->
       logger.info { "Overwriting path /$path for agentId ${displaced.agentId}" }
       proxy.metrics { agentDisplacementCount.inc() }
     }
     // The agents already waiting on the path are told too, so none names an agent that no longer holds it. Oldest
     // first, so the waiting list keeps the agents displaced last.
     val told = tellHolder(path, agentContext, agentInfo?.waiting.orEmpty() + displacedContexts)
-    // tellHolder kept only agents that can wait: valid, of another launch, and reading notices.
-    pathMap.store(path, if (told.isEmpty()) entry else entry.copy(waiting = told.takeLast(MAX_WAITERS_PER_PATH)))
     displacedContexts.forEach { displacedContext ->
       val bytes = agentInfo?.bytesOf(displacedContext.agentId) ?: 0L
       if (settleDisplaced(path, agentContext, displacedContext, bytes, told = displacedContext in told))
         orphans += displacedContext
     }
-    return displaced
+    // tellHolder kept only agents that can wait: valid, of another launch, and reading notices.
+    return if (told.isEmpty()) entry else entry.copy(waiting = told.takeLast(MAX_WAITERS_PER_PATH))
   }
 
   // Tells each valid one of [contexts] of another launch that reads path notices that [agentContext] holds [path], and
@@ -798,18 +804,27 @@ internal class ProxyPathManager(
     return false
   }
 
-  // Counts, reports, and announces [agentContext]'s registration of [path], as [identity], once pathMap holds it, with
-  // [heldDelta] more than the agent's registration of it held before. The activity feed has it as a take-over when it
-  // [displaced] another agent, and as a registration when it is new. Callers MUST hold pathMap.
+  // Counts [agentContext]'s registration of [path], with [heldDelta] more than the agent's registration of it held
+  // before, stores [stored] as the path's entry in place of [held], and reports and announces the registration. The
+  // activity feed has it as a take-over when it displaced another agent from the exclusive path, and as a registration
+  // when it is new. Callers MUST hold pathMap, and have taken the agents the registration displaces off their counts.
   private fun recordRegistration(
     path: String,
     agentContext: AgentContext,
-    identity: String,
+    held: AgentContextInfo?,
+    stored: AgentContextInfo,
     alreadyServes: Boolean,
     heldDelta: Long,
-    displaced: AgentContext?,
   ) {
+    val identity = stored.identityName
     countPaths(agentContext.agentId, if (alreadyServes) 0 else 1, heldDelta, identity)
+    // Stored once what the registration gives back and holds is counted, so the path's waiting list is checked against
+    // the budgets as the registration leaves them: stored first, a list that fitted only beside the displaced agent's
+    // registration took the paths past a budget, and one the displaced agent's left no room for was cut, though the
+    // registration held less (December 16 #8).
+    pathMap.store(path, stored)
+    val displaced =
+      held?.takeUnless { stored.isConsolidated }?.agentContexts?.firstOrNull { it.agentId != agentContext.agentId }
     proxy.activityLog?.also { log ->
       when {
         displaced != null -> log.record(ActivityKind.PATH_TAKEN_OVER, agentContext, path, "From ${displaced.agentName}")

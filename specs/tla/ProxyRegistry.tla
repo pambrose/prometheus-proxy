@@ -61,8 +61,9 @@ CONSTANTS
                     \* TLC catch the reconnect registering one the usual way
     DropGone,       \* FALSE has a consolidated registration join the path's agents that are gone, as before November 26
                     \* #2's fix, to see TLC catch the path keeping a gone agent's labels under another identity
-    DropStale,      \* FALSE has a consolidated registration join its own launch's other connections on the path, as
-                    \* before December 16 #1's fix, to see TLC catch the path holding two live connections of one agent
+    DropStale,      \* FALSE has a consolidated registration join its own launch's other connections on the path, an
+                    \* older connection's late one included, as before December 16 #1's fix, to see TLC catch the path
+                    \* holding two live connections of one agent
     RemoveOrphans   \* FALSE leaves a context a registration orphans invalidated but registered, as before November 26
                     \* #3's fix, to see TLC catch a scrape it was sent waiting on an agent that has left it
 
@@ -146,6 +147,12 @@ Remove(seq, s) == SelectSeq(seq, LAMBDA x : x # s)
 \* completes.
 OwnedBy(s, c) == ~CheckOwnership \/ target[s] = c
 
+\* The order the proxy made the connections' contexts in, for those of one launch: agentIds rise with each context
+\* (AgentContext's AGENT_ID_GENERATOR), and an agent opens a connection only once it has left the one before, so Connect
+\* opens a launch's connections in this order. ConsolidatedJoin compares agentIds as Older does.
+Rank == CHOOSE f \in [Conns -> 1..Cardinality(Conns)] : \A x, y \in Conns : x # y => f[x] # f[y]
+Older(o, c) == Rank[o] < Rank[c]
+
 -----------------------------------------------------------------------------
 (* Agent connection lifecycle *)
 
@@ -153,6 +160,7 @@ OwnedBy(s, c) == ~CheckOwnership \/ target[s] = c
 \* (AgentPathManager.clear).
 Connect(c) ==
     /\ phase[c] = "unborn"
+    /\ \A o \in Conns : launch[o] = launch[c] /\ Older(o, c) => phase[o] # "unborn"
     /\ phase' = [phase EXCEPT ![c] = "live"]
     /\ inMgr' = inMgr \cup {c}
     /\ valid' = [valid EXCEPT ![c] = TRUE]
@@ -247,7 +255,11 @@ RegisterLocked(c, p) ==
            \* reclaimRejection: a reclaim waits while a live agent of another launch holds the exclusive path.
            heldByOtherLaunch == \E o \in others : valid[o] /\ launch[o] # launch[c]
            heldOff == CheckHolder /\ <<c, p>> \in regReclaim /\ ~consol[c] /\ heldByOtherLaunch
-           rejected == ~valid[c] \/ conflict \/ heldOff
+           \* conflictRejection refuses a consolidated registration from a connection its agent has left, sent before it
+           \* left it, while a newer connection of its launch serves the path: taking that one off as stale left the
+           \* path to a connection that never answers.
+           superseded == consol[c] /\ DropStale /\ \E o \in others : valid[o] /\ launch[o] = launch[c] /\ Older(c, o)
+           rejected == ~valid[c] \/ conflict \/ heldOff \/ superseded
            \* lockedRejection reaches reclaimRejection only past the validity and conflict checks, and a reclaim refused
            \* there is told again that the path is taken (tellHolder). The agent's told can lack the path by then: a
            \* registration of its own launch, on another connection, may have taken the path back after the reclaim
@@ -257,10 +269,11 @@ RegisterLocked(c, p) ==
            \* yet swept, off the path and their counts first, and the path starts afresh, with the registering agent's
            \* labels, when none is left. Joined as they were, they kept the path's labels, another identity's perhaps.
            gone == IF consol[c] /\ DropGone THEN {o \in others : ~valid[o]} ELSE {}
-           \* It takes its own launch's other live connections off too, the stale ones its agent has left, as an
+           \* It takes its own launch's older live connections off too, the stale ones its agent has left, as an
            \* exclusive registration takes every agent off. Joined beside them, each scrape of the path waited on a
            \* connection that would never answer until its eviction.
-           stale == IF consol[c] /\ DropStale THEN {o \in others : valid[o] /\ launch[o] = launch[c]} ELSE {}
+           stale == IF consol[c] /\ DropStale THEN {o \in others : valid[o] /\ launch[o] = launch[c] /\ Older(o, c)}
+                    ELSE {}
            kept == e.ctxs \ (gone \cup stale)
            \* A displaced agent left with no paths is invalidated inside the lock when it is a stale connection of the
            \* registering agent's launch, an orphan, and removed once the lock is let go of (RemoveOrphan). One of
