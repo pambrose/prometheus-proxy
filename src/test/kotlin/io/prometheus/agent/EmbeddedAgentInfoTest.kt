@@ -65,9 +65,8 @@ class EmbeddedAgentInfoTest : StringSpec() {
       every { agent.failureCause() } returns OutOfMemoryError("Java heap space")
 
       val info = EmbeddedAgentInfo(agent)
-      val seen = [info.isRunning to info.failure, info.isRunning to info.failure, info.isRunning to info.failure]
 
-      seen.map { (running, failure) -> running to failure?.javaClass } shouldBe
+      List(3) { info.isRunning to info.failure?.javaClass } shouldBe
         [true to null, false to null, false to OutOfMemoryError::class.java]
     }
 

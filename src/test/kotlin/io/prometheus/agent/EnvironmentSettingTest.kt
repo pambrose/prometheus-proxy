@@ -3,7 +3,7 @@
 package io.prometheus.agent
 
 import ch.qos.logback.classic.Level
-import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
@@ -103,27 +103,19 @@ class EnvironmentSettingTest : StringSpec() {
     // The agent reads a blank PROXY_HOSTNAME as unset, and dials PROMETHEUS_PROXY's endpoints, so they're checked as
     // the variable's, as without PROXY_HOSTNAME; any other variable of the agent's, empty, is its value
     "a blank PROXY_HOSTNAME leaves PROMETHEUS_PROXY the agent's to check" {
-      val thrown =
-        runCatching {
-          EnvironmentSetting.check(
-            mapOf(EnvironmentSetting.PROXY to "proxy:abc"),
-            env = mapOf("PROXY_HOSTNAME" to " ")::get,
-          )
-        }.exceptionOrNull()
-      val unchecked =
-        runCatching {
-          EnvironmentSetting.check(
-            mapOf(EnvironmentSetting.CERT to "not PEM"),
-            env = mapOf("TRUST_CERT_COLLECTION_PEM" to "")::get,
-          )
-        }.exceptionOrNull()
+      shouldThrow<ConfigLoadException> {
+        EnvironmentSetting.check(
+          mapOf(EnvironmentSetting.PROXY to "proxy:abc"),
+          env = mapOf("PROXY_HOSTNAME" to " ")::get,
+        )
+      }.message shouldBe
+        "Invalid configuration: PROMETHEUS_PROXY, read by fromEnvironment() for agent.proxy.endpoints: " +
+        "Invalid port in 'proxy:abc': 'abc' is not a valid integer"
 
-      assertSoftly {
-        thrown.shouldBeInstanceOf<ConfigLoadException>().message shouldBe
-          "Invalid configuration: PROMETHEUS_PROXY, read by fromEnvironment() for agent.proxy.endpoints: " +
-          "Invalid port in 'proxy:abc': 'abc' is not a valid integer"
-        unchecked.shouldBeNull()
-      }
+      EnvironmentSetting.check(
+        mapOf(EnvironmentSetting.CERT to "not PEM"),
+        env = mapOf("TRUST_CERT_COLLECTION_PEM" to "")::get,
+      )
     }
 
     // As BaseOptions.failOnInvalidConfig reads the agent's own check of the same material: only a value a check
