@@ -10,8 +10,12 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.http.HttpStatusCode
+import io.prometheus.agent.PathSource
+import io.prometheus.agent.dashboard.AgentDashboardFixtures
 import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.agent.dashboard.AgentLayout
+import io.prometheus.agent.dashboard.AgentPathView
+import io.prometheus.agent.dashboard.PathState
 import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.common.dashboard.DashboardPage
@@ -206,6 +210,40 @@ class DashboardScriptTest : StringSpec() {
     // %2B, so every + it writes is a space.
     "the search should write a space in the page's URL as %20, never +" {
       body("applyFilter") shouldContain "var search = params.toString().replace(/\\+/g, '%20');"
+    }
+
+    // A row's link carries the filter its list was drawn with, so a row clicked after a search edit and before the
+    // frame drawn from it pushed the old filter, which the page sent back: the list came back unfiltered under the
+    // search box, until the next edit. The script gives the row's request the page's filter, which applyFilter wrote,
+    // in place of the row's own. The agent's Paths rows are the only ones in a list the search filters; the proxy's
+    // agent rows, in a view with no search, keep their link as it is.
+    "a row of a filtered list should select with the page's filter, not the one it was drawn with" {
+      val opens = "document.body.addEventListener('htmx:config:request', function (evt) {"
+      val listener = js.substringAfter(opens).substringBefore("});")
+      listener shouldContain "if (!row || !row.matches || !row.matches(FILTERED_ROW)) return;"
+      listener shouldContain "ctx.request.action = ctx.request.action.split('?')[0] + window.location.search;"
+      js shouldContain "var FILTERED_ROW = '[${DashboardPage.MATCH_COUNT_ATTR}] .md-row';"
+
+      val agentList =
+        AgentDashboardFixtures
+          .page(AgentDashboardFixtures.snapshot([AgentPathView("orders", PathSource.STATIC, "", PathState.PENDING)]))
+          .substringAfter("""id="${AgentDashboardHtml.PATH_LIST_ID}"""")
+      agentList.substringBefore(">") shouldContain DashboardPage.MATCH_COUNT_ATTR
+      agentList shouldContain """<button class="md-row""""
+      renderFullPage(snapshot(), DashboardLayout.AGENT)
+        .substringAfter("""id="${ProxyDashboardHtml.AGENT_LIST_ID}"""")
+        .substringBefore(">") shouldNotContain DashboardPage.MATCH_COUNT_ATTR
+
+      // What it relies on, in the htmx the dashboards serve: the event comes before the GET's URL is built from the
+      // action, and the URL pushed is the one fetched.
+      val htmx = htmxText("htmx.js")
+      val trigger = htmx.substringAfter("async #handleTriggerEvent(ctx) {").substringBefore("await this.#issueRequest")
+      val configured = "if (!this.#trigger(elt, \"htmx:config:request\", {ctx: ctx})) return"
+      trigger shouldContain configured
+      trigger.indexOf(configured) shouldBeLessThan
+        trigger.indexOf("let url = new URL(ctx.request.action, document.baseURI);")
+      htmx.substringAfter("#resolveHistoryAction(ctx) {").substringBefore("#handleHistoryUpdate(") shouldContain
+        "let finalUrl = response?.raw?.url || ctx.request.action;"
     }
 
     // Light, dark, or auto, from the bar's button, kept in this browser; the head applies it before the page draws. The

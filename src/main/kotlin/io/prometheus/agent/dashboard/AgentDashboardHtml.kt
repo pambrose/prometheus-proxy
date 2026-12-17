@@ -146,12 +146,14 @@ internal object AgentDashboardHtml {
   /**
    * A selected path's URL, under [routeBase], with the Paths view's [filter] as its query: a row's `hx-push-url` puts
    * this URL in the address bar, and the page sends its query back, so selecting a row of a filtered list keeps the
-   * filter, in the pushed list, a reload, and a copied link.
+   * filter, in the pushed list, a reload, and a copied link. No default, so a new link to a selection says which filter
+   * it keeps ([RowFilter.NONE] for none). The page's script gives a row's request the page's current filter in place
+   * of this one (dashboard.js's `htmx:config:request` listener), for a row drawn before the search last changed.
    */
   fun selectionHref(
     routeBase: String,
     path: String,
-    filter: RowFilter = RowFilter.NONE,
+    filter: RowFilter,
   ) = "$routeBase/$SELECTION_SEGMENT/${path.encodeURLPathPart()}${filter.urlQuery()}"
 
   /**

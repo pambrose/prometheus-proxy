@@ -279,6 +279,18 @@
     clearTimeout(filterTimer);
     applyFilter();
   });
+  // A row of a list the search filters, the agent's Paths list, selects with the page's filter, the query applyFilter
+  // last wrote, not the one the list was drawn with. The server gives each row's link the filter it drew the list for,
+  // so a reload or a copied link keeps it, but a row clicked after a search edit and before the frame drawn from it
+  // still has the old one, which htmx would push and the page send back, leaving the search box above a list it no
+  // longer filters. htmx fires this before it builds the request's URL, and the one it pushes, from the action.
+  var FILTERED_ROW = '[data-match-count] .md-row';
+  document.body.addEventListener('htmx:config:request', function (evt) {
+    var ctx = evt.detail.ctx;
+    var row = ctx && ctx.sourceElement;
+    if (!row || !row.matches || !row.matches(FILTERED_ROW)) return;
+    ctx.request.action = ctx.request.action.split('?')[0] + window.location.search;
+  });
   // Spoken once per change of filter, the user's own act, as a copy's result is; never per push. Once the frame
   // shown, whose stamp the status bar carries, is one rendered from the change.
   function sayCount() {

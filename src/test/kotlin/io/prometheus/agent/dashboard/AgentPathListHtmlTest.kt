@@ -17,12 +17,12 @@ import kotlinx.html.html
 import kotlinx.html.stream.createHTML
 
 /**
- * The agent dashboard's Paths view list ([AgentPathListHtml]), from snapshots built here: each row's selection link,
- * percent-encoded and carrying a filtered list's filter, on the agent's own page and on one the proxy draws; the rows
- * drawn, at most 500, and the search's count; the search outside the pushed list; a selected path's detail past the
- * last row drawn; and which pushes carry the list ([AgentDashboardHtml.agentFrame]): left out while unchanged, and
- * sent again when it changes, when the page has sent a message since, or when the page comes back to the view. The
- * rest of the agent's markup is `AgentDashboardHtmlTest`'s.
+ * The agent dashboard's Paths view list ([AgentPathListHtml]), from snapshots built with [AgentDashboardFixtures]:
+ * each row's selection link, percent-encoded and carrying a filtered list's filter, on the agent's own page and on one
+ * the proxy draws; the rows drawn, at most 500, and the search's count; the search outside the pushed list; a selected
+ * path's detail past the last row drawn; and which pushes carry the list ([AgentDashboardHtml.agentFrame]): left out
+ * while unchanged, and sent again when it changes, when the page has sent a message since, or when the page comes back
+ * to the view. The rest of the agent's markup is `AgentDashboardHtmlTest`'s.
  */
 class AgentPathListHtmlTest : StringSpec() {
   init {

@@ -913,23 +913,25 @@ Four support helpers also live here (not test classes themselves):
 - **DashboardScriptTest** (`dashboard/`) — the dashboards' script, `dashboard.js`, read through `DashboardAssets`, and
   the htmx it runs on: frames stamped below its message count dropped, the arrow keys switching views from anywhere but
   a text field, and left to a focused region that scrolls sideways (`scrollsSideways`, the stylesheet's scroller and
-  Scrape now excerpt among them), the column guide opened and closed from its button, its close button, and Escape from
-  anywhere but a text field (`bar.js`'s `typingIn`), the scrape-now request through `bar.js`'s `request`, each layout
-  named by its route, an ended session sent to the login page (a session check on the socket's close, and a reload on a
-  refused scrape, after a stale one's answer is dropped, both through `bar.js`'s `sessionEnded`), the WebSocket
-  connection indicator (both labels in the status region, the lifecycle events it flips on and the ones it must not, a
-  close while the tab is hidden ignored, a lost connection announced once per outage, the capped reconnect backoff, and
-  the stylesheet's disconnected treatment), the socket closed while the screens page hides the page's pane, told only by
-  a message from the page's own origin, through htmx's own teardown, its connects cancelled meanwhile, never marked
-  down, and connected again when shown, a page shown again from the back/forward cache connected again at once while its
-  socket is closing or closed, never one the screens page has paused, nothing said of the close of the socket hidden
-  with the page, and the WebSocket extension's closing and reopening that needs it (read from the served extension's
-  source), no htmx 2 WebSocket names, history pushes heard on the document, copy clicks from one listener on the body
-  (the clipboard fallback outside a secure context, a proxy URL from the page's own host and the scrape port, and the
-  result announced and put back after each push), scrape times in the viewer's zone before each swap, its tags deferred
-  in every view's head with no script in the body and no re-run guard, htmx's history swap cutting a page's head before
-  it runs the scripts it swaps in (read from the served htmx's source), error responses kept from being swapped in, and
-  the htmx config ahead of the versioned htmx script; the four values it reads from its tag's config
+  Scrape now excerpt among them), a row of the list the search filters (the agent's Paths list, not the proxy's agent
+  list) selected with the page's filter in place of the one it was drawn with, before htmx builds the URL it fetches and
+  pushes (read from the served htmx's source), the column guide opened and closed from its button, its close button, and
+  Escape from anywhere but a text field (`bar.js`'s `typingIn`), the scrape-now request through `bar.js`'s `request`,
+  each layout named by its route, an ended session sent to the login page (a session check on the socket's close, and a
+  reload on a refused scrape, after a stale one's answer is dropped, both through `bar.js`'s `sessionEnded`), the
+  WebSocket connection indicator (both labels in the status region, the lifecycle events it flips on and the ones it
+  must not, a close while the tab is hidden ignored, a lost connection announced once per outage, the capped reconnect
+  backoff, and the stylesheet's disconnected treatment), the socket closed while the screens page hides the page's pane,
+  told only by a message from the page's own origin, through htmx's own teardown, its connects cancelled meanwhile,
+  never marked down, and connected again when shown, a page shown again from the back/forward cache connected again at
+  once while its socket is closing or closed, never one the screens page has paused, nothing said of the close of the
+  socket hidden with the page, and the WebSocket extension's closing and reopening that needs it (read from the served
+  extension's source), no htmx 2 WebSocket names, history pushes heard on the document, copy clicks from one listener on
+  the body (the clipboard fallback outside a secure context, a proxy URL from the page's own host and the scrape port,
+  and the result announced and put back after each push), scrape times in the viewer's zone before each swap, its tags
+  deferred in every view's head with no script in the body and no re-run guard, htmx's history swap cutting a page's
+  head before it runs the scripts it swaps in (read from the served htmx's source), error responses kept from being
+  swapped in, and the htmx config ahead of the versioned htmx script; the four values it reads from its tag's config
   (`DashboardScript.config()`: `subject`, `layouts`, `defaultLayout`, `selectionSegment`), a selected row's id matched
   by prefix and never by a `RegExp`, and htmx and the bar's script named through `window`; and the stored theme applied
   in the head and each press of the theme button setting the next (light, dark, auto), its name and tooltip naming the
