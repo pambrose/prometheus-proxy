@@ -472,7 +472,8 @@ fun Project.configureDotEnv() {
 fun Project.testConfigFiles(): FileCollection = files(fileTree("config/test-configs"), fileTree("testing"))
 
 // What the specs that check the docs, CI, and demos against the code read: misc/, TestingGuideTest among them, and
-// TestPortsTest. Not the code reviews, which no spec reads, or what a demo's build, its Python, or demo.sh writes.
+// TestPortsTest. Not the code and test reviews, which no spec reads, or what a demo's build, its Python, or demo.sh
+// writes.
 // ReleaseCheckTest checks that every file release-check reads is here.
 fun Project.checkedFiles(): FileCollection =
   files(
@@ -497,7 +498,7 @@ fun Project.checkedFiles(): FileCollection =
     // The evals' results, which `claude plugin eval` writes and no spec reads.
     fileTree("plugins") { exclude("**/evals/results/**") },
     fileTree(".github"),
-    fileTree("docs") { exclude("**/CODE_REVIEW_*.md") },
+    fileTree("docs") { exclude("**/*_REVIEW_*.md") },
     fileTree("website/prometheus-proxy/docs"),
     "website/prometheus-proxy/zensical.toml",
     fileTree("demos") {

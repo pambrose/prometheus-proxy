@@ -51,10 +51,10 @@ and the certificates in `testing`. `unitTest` (and `test`) also takes what the s
 read: the top-level `Makefile`, `README.md`, `AGENTS.md`, changelogs, `llms.txt`, `gradle.properties`,
 `settings.gradle.kts`, the build scripts (`build.gradle.kts` and both subprojects'), and the Gradle wrapper's
 properties; `config/config.conf`; the publishing-release skill
-(`.claude/skills/publishing-release/SKILL.md`); `.github`; `docs` (not the code reviews); the docs site's pages and
-`zensical.toml`; `demos` (not what a demo's build, its Python, or `demo.sh` writes); `plugins` (not the evals'
-results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`, and
-`src/shadow/resources`; and the text of the sources, main and test, both subprojects'
+(`.claude/skills/publishing-release/SKILL.md`); `.github`; `docs` (not the code and test reviews); the docs site's
+pages and `zensical.toml`; `demos` (not what a demo's build, its Python, or `demo.sh` writes); `plugins` (not the
+evals' results, which `make llm-evals` writes); `charts`; `examples`, `nginx`, `etc`, `grafana`, `bin`, `logback`,
+and `src/shadow/resources`; and the text of the sources, main and test, both subprojects'
 included, and of the docs site's snippet files beside the test sources. An edit to any of them reruns `unitTest`, but
 not the harness specs. A spec that reads a file outside those needs it added there; `ReleaseCheckTest` fails on a file
 `make release-check` reads that isn't.

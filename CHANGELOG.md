@@ -22,6 +22,11 @@ All notable changes to this project are documented in this file.
 - The docs site's new Alternatives page compares Prometheus Proxy with PushProx, tunnels (Cloudflare Tunnel, Tailscale,
   ngrok, frp, Chisel, inlets), Prometheus in agent mode and vmagent, the Pushgateway, and scraping through a Kubernetes
   API server, and says when each fits well
+- Add the December 16, 2026 test suite review (`docs/TESTS_REVIEW_DECEMBER_16_2026.md`): 72 findings (10 high, 48
+  medium, 14 low) on tests that wouldn't catch the regression they're named for and behavior no test asserts, backed by
+  a Kover run, with an 11-step fix plan in waves. It turned up three product issues: an empty `PROXY_HOSTNAME` that
+  fails startup beside a configured proxy, the starter refusing a blank dashboard username, and a login's `next` with
+  `%2e%2e` segments
 
 ### Build & Tooling
 
