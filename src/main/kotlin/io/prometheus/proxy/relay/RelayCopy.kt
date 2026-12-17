@@ -505,7 +505,7 @@ private fun sizesOf(entries: List<RelayActivityEntry>): LongArray =
 private fun keptTail(
   rest: Int,
   tailCount: Int,
-): Int = if (tailCount > 0) minOf(rest, tailCount) else rest.coerceAtLeast(0)
+): Int = if (tailCount > 0) minOf(rest, tailCount) else rest
 
 /**
  * What the proxy's total for the agents' copies leaves one [RelayCopy] as it applies an update: the room the other

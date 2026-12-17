@@ -19,6 +19,7 @@ import io.prometheus.grpc.relayActivityEntry
 import io.prometheus.grpc.relayConnection
 import io.prometheus.grpc.relayEndpoint
 import io.prometheus.grpc.relayFailure
+import io.prometheus.grpc.relayHeader
 import io.prometheus.grpc.relayPath
 import io.prometheus.proxy.relay.RelayFootprint.ELEMENT
 import io.prometheus.proxy.relay.RelayFootprint.ENTRY
@@ -130,17 +131,13 @@ class RelayFootprintTest : StringSpec() {
     "a header should count a string with a character past Latin-1 at two bytes a character" {
       val message = "x".repeat(RelayLimits.TEXT - 1) + "\u0100"
       val header =
-        RelayHeader.newBuilder()
-          .setAgentName("\u0100")
-          .setConnection(
+        relayHeader {
+          agentName = "\u0100"
+          connection =
             relayConnection {
-              endpoints.add(
-                relayEndpoint {
-                  failure = relayFailure { this.message = message }
-                },
-              )
-            },
-          ).build()
+              endpoints += relayEndpoint { failure = relayFailure { this.message = message } }
+            }
+        }
       RelayFootprint.header(header) shouldBe
         HEADER + (STRING + 2) + HEADER_ELEMENT + (STRING + 2L * RelayLimits.TEXT)
       RelayFootprint.header(header) shouldBeGreaterThan 2L * header.serializedSize
