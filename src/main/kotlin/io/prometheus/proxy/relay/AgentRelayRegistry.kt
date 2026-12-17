@@ -175,7 +175,7 @@ internal class AgentRelayRegistry(
     val reply: CompletableDeferred<ScrapeNowResult>,
   )
 
-  // The launch an agent the registry refused as [Refusal.CONNECTED] waits for, with what it registered as.
+  // What an agent registered as: the launch it waits for while the registry refuses it as [Refusal.CONNECTED].
   private class Waiting(
     val launch: String,
     val name: String,
@@ -241,14 +241,7 @@ internal class AgentRelayRegistry(
     val refusal =
       synchronized(lock) {
         sweep(fx)
-        waiting.remove(agentId)
-        val held = byLaunch[launch]
-        val refused = refusalOf(held, tombstones[launch], agentId, identity)
-        when {
-          refused == null -> takeLaunch(held, agentId, launch, name, identity, fx)
-          refused.waits -> waiting[agentId] = Waiting(launch, cut.field(name), identity)
-        }
-        refused
+        claim(agentId, Waiting(launch, cut.field(name), identity), fx)
       }
     flush(fx)
     return refusal
@@ -276,7 +269,7 @@ internal class AgentRelayRegistry(
     name: String,
     identity: String,
     fx: Effects,
-  ): Entry {
+  ) {
     // An agent ID serves one launch: a registration under a new launch lets go of the old one.
     byAgent[agentId]?.takeIf { it.launch != launch }?.also { disconnect(it, fx) }
     // A page already open is counted in sockets, so the new entry's first request channel queues the watch.
@@ -293,7 +286,6 @@ internal class AgentRelayRegistry(
     entry.agentId = agentId
     byAgent[agentId] = entry
     bump(entry, fx)
-    return entry
   }
 
   // The entry [agentId] serves: its own, or the launch it waits for, once it can take it; null while it still waits,
@@ -301,19 +293,21 @@ internal class AgentRelayRegistry(
   private fun entryOf(
     agentId: String,
     fx: Effects,
-  ): Entry? = byAgent[agentId] ?: waiting[agentId]?.let { claim(agentId, it, fx) }
+  ): Entry? =
+    byAgent[agentId] ?: waiting[agentId]?.let { if (claim(agentId, it, fx) == null) byAgent[agentId] else null }
 
-  // Takes the launch [agentId] waits for once refusalOf lets it, its agent gone, or says no with null. A refusal that
-  // can't clear ends the wait.
+  // Takes [wanted]'s launch for [agentId] if refusalOf lets it, or says why not: the agent waits for the launch while
+  // the refusal may clear ([Refusal.waits]), its agent still connected, and a refusal that can't ends the wait.
   private fun claim(
     agentId: String,
     wanted: Waiting,
     fx: Effects,
-  ): Entry? {
+  ): Refusal? {
     val held = byLaunch[wanted.launch]
     val refused = refusalOf(held, tombstones[wanted.launch], agentId, wanted.identity)
-    if (refused?.waits != true) waiting.remove(agentId)
-    return if (refused == null) takeLaunch(held, agentId, wanted.launch, wanted.name, wanted.identity, fx) else null
+    if (refused?.waits == true) waiting[agentId] = wanted else waiting.remove(agentId)
+    if (refused == null) takeLaunch(held, agentId, wanted.launch, wanted.name, wanted.identity, fx)
+    return refused
   }
 
   /** [agentId]'s connection ended: its launch is disconnected, and its Scrape nows fail; or it waits no more. */
