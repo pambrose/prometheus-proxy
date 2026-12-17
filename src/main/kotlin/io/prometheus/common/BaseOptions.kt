@@ -1045,18 +1045,16 @@ abstract class BaseOptions protected constructor(
     // This machine's host name, or null when common-utils' lookup failed, which it reports as "Unknown".
     private fun machineName(): String? = hostInfo.hostName.takeUnless { it == "Unknown" }
 
-    /**
-     * The config a config file, a config URL, or a host's in-memory config falls back to: `ConfigFactory.load` through
-     * [contextLoader], the calling thread's context class loader, or this class's loader when it has none, for the
-     * app's `application.conf` and the `reference.conf` files that loader sees, then this jar's own `reference.conf`,
-     * through this class's loader. The context loader alone can miss this jar's defaults, the lists `ConfigVals`
-     * requires among them, as a ForkJoinPool thread's does in a Spring Boot fat JAR, where the agent is in
-     * `BOOT-INF/lib`, and a thread with none failed to load any config (December 16 review, #53).
-     */
-    internal fun defaultConfig(contextLoader: ClassLoader? = Thread.currentThread().contextClassLoader): Config {
+    // The config a config file, a config URL, or a host's in-memory config falls back to: ConfigFactory.load through
+    // the calling thread's context class loader, or this class's loader when it has none, for the app's
+    // application.conf and the reference.conf files that loader sees, then this jar's own reference.conf, through this
+    // class's loader. The context loader alone can miss this jar's defaults, the lists ConfigVals requires among them,
+    // as a ForkJoinPool thread's does in a Spring Boot fat JAR, where the agent is in BOOT-INF/lib, and a thread with
+    // none failed to load any config (December 16 review, #53).
+    private fun defaultConfig(): Config {
       val ownLoader = BaseOptions::class.java.classLoader
       return ConfigFactory
-        .load(contextLoader ?: ownLoader)
+        .load(Thread.currentThread().contextClassLoader ?: ownLoader)
         .withFallback(ConfigFactory.defaultReference(ownLoader))
         .resolve()
     }

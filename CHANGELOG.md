@@ -221,6 +221,8 @@ All notable changes to this project are documented in this file.
   proxy's startup
 - A `-D` value whose backslashes were doubled to survive the escapes, such as `C:\\certs`, now keeps both: write each
   backslash once
+- A `-D` key that isn't a config path, such as `-D.agent.name` with its leading dot, or one with a character a path
+  can't hold unquoted, such as `$` or `{`, now stops startup naming the key. It was ignored
 - `BaseOptions.dynamicParams`, the `-D` options, is a read-only `Map`, so Kotlin code that changed it, which changed
   only the dashboard's "Overrides (-D)" row, no longer compiles. Its getter still returns a `java.util.Map`, so code
   compiled against an earlier release runs unchanged
