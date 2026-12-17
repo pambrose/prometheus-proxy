@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 4 resolved, 74 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 7 resolved, 71 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #2, #3, #4, and #14 in #773.
+**Progress:** resolved #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773.
 
 **Date:** 2026-12-16
 
@@ -16,14 +16,14 @@
 
 | #  | Finding | Area | Kind | Severity | Status |
 |----|---------|------|------|----------|--------|
-| 1  | A consolidated registration keeps the agent's stale context of the same launch on the path, so scrapes wait until eviction | Proxy | correctness | medium | ⬜ |
+| 1  | A consolidated registration keeps the agent's stale context of the same launch on the path, so scrapes wait until eviction | Proxy | correctness | medium | ✅ |
 | 2  | An agent that never called `registerAgent` is charged to the empty identity, outside the per-identity share | Proxy | correctness | medium | ✅ |
 | 3  | `ScrapeDispatch` gives back a scrape's slot and result budget before it decodes the body | Proxy | correctness | medium | ✅ |
 | 4  | Consolidated merges mix OpenMetrics and text bodies under the first OK agent's content type | Proxy | correctness | medium | ✅ |
 | 5  | `SdTarget.parse` refuses a host name with an underscore, so a Compose service name fails startup | Proxy | correctness | medium | ⬜ |
 | 6  | `formatter` and `sdBuilding` are set after the `init` block, so a proxy started from `initBlock` reads them as null | Proxy | correctness | low | ⬜ |
-| 7  | `PathBudget.charged` and `withoutGoneAgents` read a path's validity at different moments | Proxy | correctness | low | ⬜ |
-| 8  | `PathFootprint` charges nothing for a path's waiting list or its `PathEntries` index | Proxy | correctness | low | ⬜ |
+| 7  | `PathBudget.charged` and `withoutGoneAgents` read a path's validity at different moments | Proxy | correctness | low | ✅ |
+| 8  | `PathFootprint` charges nothing for a path's waiting list or its `PathEntries` index | Proxy | correctness | low | ✅ |
 | 9  | Eight caller-repeatable WARN and ERROR lines are unthrottled: five on the agent port, three on the scrape port | Proxy | correctness | low | ⬜ |
 | 10 | `pathGlobs` accepts a blank pattern, or one with a character no path may hold | Proxy | correctness | low | ⬜ |
 | 11 | The proto's comments on `BINDING_MISMATCH` and `INVALID_AGENT` are stale | Proxy | correctness | low | ⬜ |
@@ -140,7 +140,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | Step | Findings | Theme | Touches | Wave | Status |
 |------|----------|-------|---------|------|--------|
 | 1 | #2, #3, #4, #14 | Scrape admission, result budgets, and consolidated merges | `ScrapeRequestWrapper.kt`, `ScrapeRequestManager.kt`, `ScrapeDispatch.kt`, `ProxyUtils.kt` | A | ✅ |
-| 2 | #1, #7, #8 | Consolidated registration and path budgets | `ProxyPathManager.kt`, `PathBudget.kt`, `PathFootprint.kt`, `PathEntries.kt`, `specs/tla/ProxyRegistry.tla`; run `make tla-checks-full` | A | ⬜ |
+| 2 | #1, #7, #8 | Consolidated registration and path budgets | `ProxyPathManager.kt`, `PathBudget.kt`, `PathFootprint.kt`, `PathEntries.kt`, `specs/tla/ProxyRegistry.tla`; run `make tla-checks-full` | A | ✅ |
 | 3 | #5, #6, #12 | Service discovery targets, the proxy's field order, and percent-encoded paths | `SdTarget.kt`, `ProxyHttpRoutes.kt`, `Proxy.kt` | A | ⬜ |
 | 4 | #16, #21 | The relay's grant on a reconnect, and the relayed Scrape now's race | `AgentRelayRegistry.kt`, `RelayStreams.kt`, `ProxyServiceImpl.kt`, `RelayPages.kt` | A | ⬜ |
 | 5 | #24, #25, #32, #39 | Agent scrape bodies and formats | `AgentHttpService.kt`, `MetricFilter.kt`, `MetricsSource.kt`, `RegistryMetricsSource.kt`, the agent configuration page's filters section | A | ⬜ |
@@ -228,7 +228,7 @@ Nothing in the repository was edited, built, or run.
 
 ## 📡 Proxy
 
-### 1. ⬜ A consolidated registration keeps the agent's stale connection of the same launch on the path, so every scrape of the path waits on a dead context until eviction
+### 1. ✅ A consolidated registration keeps the agent's stale connection of the same launch on the path, so every scrape of the path waits on a dead context until eviction
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -243,6 +243,8 @@ For an exclusive path, `takeOverPath` displaces every other agent, and `settleDi
 **Impact:** After a half-open reconnect, every scrape of each consolidated path the agent serves waits on A1, which never answers. Prometheus gives up at its own scrape timeout, so it gets no result, A2's included, until the stale-agent check evicts A1. That is up to about 70 seconds at the defaults. With `staleAgentCheckEnabled = false` and the transport filter on, it lasts until TCP gives up on the dead connection, which takes minutes. An exclusive path recovers as soon as the agent re-registers it. Service discovery's `agentName` and `hostName` labels for the path change to the name listed twice (`a, a`) and back when A1 goes, so Prometheus sees the target's labels change twice and starts new series each time. The dashboard lists the agent twice. A1 holds a `maxAgentsPerPath` slot and an in-flight slot per scrape. Its paths and bytes are counted against the identity a second time, so an identity near `maxPathsPerIdentity` has the joins refused as `PATH_LIMIT_REACHED`, which the agent doesn't retry until it reconnects again.
 
 **Fix:** In `addValidatedPath`'s consolidated branch, take the path's valid contexts of the registering agent's launch (other agentIds) off the entry, as `withoutGoneAgents` does for gone ones. Settle each one with `settleDisplaced`, so a context left with no paths is invalidated under the lock and added to `orphans` for `addPath` to remove as `REPLACED`. Leave those contexts out of `agentsPerPathRejection`'s count. Give `quotaRejection` the exemption `replacesOwn` gives an exclusive takeover. Credit their bytes in `PathBudget.rejection`'s `freed`. In `ProxyRegistry.tla`, extend `RegisterLocked`'s `gone` and `orphans` to a consolidated registration's same-launch contexts, add a check that no path holds two valid contexts of one launch, and run `make tla-checks-full`.
+
+**Resolution:** Fixed in #772. A consolidated registration takes its own launch's older live connections off the path, as takeOverPath does on an exclusive path, and orphans one left serving nothing, which addPath removes as REPLACED; they no longer count against maxAgentsPerPath, maxPathsPerIdentity, or the path budgets. A registration the agent sent on an older connection, handled after a newer one of its launch registered the path, is refused as INVALID_AGENT, so the path keeps the newer connection. ProxyRegistry.tla orders a launch's connections and checks a new OneConnectionPerLaunch invariant.
 
 ---
 
@@ -354,7 +356,7 @@ Kotlin runs property initializers and `init` blocks in declaration order. `Proxy
 
 ---
 
-### 7. ⬜ `PathBudget.charged` and `withoutGoneAgents` read the path's validity at different moments, so a joiner can be stored with its own labels but charged for the path's
+### 7. ✅ `PathBudget.charged` and `withoutGoneAgents` read the path's validity at different moments, so a joiner can be stored with its own labels but charged for the path's
 
 **Severity:** low · **Kind:** correctness · **Confidence:** plausible
 
@@ -369,9 +371,11 @@ Kotlin runs property initializers and `init` blocks in declaration order. `Proxy
 
 **Fix:** Take the partition once, before `budget.charged`: `val (gone, live) = agentInfo?.agentContexts.orEmpty().partition { it.isNotValid() }`. Have `charged` decide whether the registration joins from `live.isNotEmpty()`, not from its own `isNotValid()` read. After `lockedRejection` passes, give back the `gone` agents' counts and bytes and build the joined entry from `live`, in place of a second `withoutGoneAgents` read. Then the labels the registration is charged for and the labels stored always come from the same snapshot.
 
+**Resolution:** Fixed in #772. ConsolidatedJoin reads each path agent's validity once. The identity check, the charge, the limit checks, and the stored entry all use that one read. A joiner is charged for the labels it is stored with, and an agent of another identity that the read found live can't be found gone by a second read and leave its labels under the joiner's identity.
+
 ---
 
-### 8. ⬜ `PathFootprint` charges nothing for a path's waiting list or its `PathEntries` index, so full waiting lists hold memory no budget counts
+### 8. ✅ `PathFootprint` charges nothing for a path's waiting list or its `PathEntries` index, so full waiting lists hold memory no budget counts
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -386,6 +390,8 @@ An exclusive path keeps up to `MAX_WAITERS_PER_PATH` (16) displaced agents in `A
 **Impact:** An identity that keeps every waiting list full holds about 750 bytes per exclusive path that no budget charges. For paths with no labels and the dashboard off, that is up to about 2.4 times what `maxPathMBytesPerIdentity` and `maxPathMBytes` charge. For paths with labels or a history ring the multiple is lower. At the default `maxPathsPerIdentity` of 100,000, that is about 75 MB uncounted. The budgets' KDoc and AGENTS.md promise that the estimate bounds what the paths hold, and here it doesn't.
 
 **Fix:** Charge for the waiters. The accurate option is a measured `PathFootprint.WAITER` allowance, about 48 bytes for the list slot and the index node, charged to the path's identity through `pathBytes` when `store` adds a waiter and given back when it drops one. A waiter the budget has no room for is left off the list, as one past `MAX_WAITERS_PER_PATH` is today, and is told nothing. The simpler option is to add `MAX_WAITERS_PER_PATH * WAITER` plus the list's own allowance to every exclusive registration in `PathFootprint.registration`. That costs honest deployments about 770 bytes more per exclusive path, more than doubling a minimal path's charge, so fewer paths fit the default budgets. Either way, re-measure `ENTRY` with a full waiting list and add the result to the KDoc's measurements.
+
+**Resolution:** Fixed in #772. PathEntries.store charges each waiting list to its path's identity, using the PathFootprint.waiting allowance measured on the heap, and leaves off any agent the budgets have no room for, keeping the latest. A registration's entry is stored only after its own bytes and the displaced agents' are counted, so the list is checked against the budgets as the registration leaves them.
 
 ---
 
