@@ -634,25 +634,25 @@ Three support helpers also live here (not test classes themselves):
   or `traceparent` headers the request carries; a scrape's bodies held against the in-flight result budgets while the
   route answers, read by a probe as it responds, and given back once it has; a body that unzips past the budget answered
   503 and counted as `proxy_result_bytes_limit`; and the defaults of `ResponseResults`, the route's answer
-- **ScrapeDispatchTest** — sending a scrape to a path's agents and merging their answers, which the scrape route and
-  the dashboard's scrape-now share: each outcome `submitScrapeRequest` labels (the agent disconnecting before or during
-  the scrape, the proxy's timeout or one it is given, the in-flight limit, the agent's backlog cap, the proxy stopping,
-  an invalid response, a target's 404 or 500, invalid gzip, a zip bomb, and a success, plain or gzipped), the labels a
+- **ScrapeDispatchTest** — sending a scrape to a path's agents and merging their answers, which the scrape route and the
+  dashboard's scrape-now share: each outcome `submitScrapeRequest` labels (the agent disconnecting before or during the
+  scrape, the proxy's timeout or one it is given, the in-flight limit, the agent's backlog cap, the proxy stopping, an
+  invalid response, a target's 404 or 500, invalid gzip, a zip bomb, and a success, plain or gzipped), the labels a
   target's status maps to, and a non-exposition content type served as text/plain; a huge agent content type is logged
   cut and escaped; a handler that times out or is cancelled drops its scrape's unfinished chunked transfer, counted as
   abandoned once; a scrape counted against its path's identity's share of the in-flight slots; a gzipped body that
   unzips past the in-flight result budget failing its scrape as `proxy_result_bytes_limit`, and a consolidated scrape's
-  bodies held to `maxUnzippedContentSizeMBytes` together, the agent past it answering 413;
-  `submitScrapeRequests` answers in the agents' order and records nothing the proxy reports, and warns once a minute of
-  the bodies a merge leaves out, naming each one's agent and format, but for a body that holds nothing; a scrape
-  request carries
-  its `ScrapeSpec`'s query, headers, and origin (Prometheus or the dashboard) to the agent; an Authorization header
-  sent without TLS is warned about once; `ScrapeHeaders` reads Prometheus's scrape timeout; and `mergeResponseResults`
-  and `mergeContentTexts` pick the merged status and content type, the format served the first OK body's that holds
-  anything, merge only the bodies in the format served, keep one
-  `# EOF` at the end, and add no blank line for a failed agent; each agent of a consolidated path gets a forward span under the scrape's, carried in its own
-  request, a forward that timed out or found its agent gone ends as an error tagged with how, a scrape without a trace
-  gets none and sends none, and a forward span shows the agent's name cut and escaped
+  bodies held to `maxUnzippedContentSizeMBytes` together, the agent past it answering 413; `submitScrapeRequests`
+  answers in the agents' order and records nothing the proxy reports, and warns once a minute of the bodies a merge
+  leaves out, naming each one's agent and format, but for a body that holds nothing; a scrape request carries its
+  `ScrapeSpec`'s query, headers, and origin (Prometheus or the dashboard) to the agent; an Authorization header sent
+  without TLS is warned about once; `ScrapeHeaders` reads Prometheus's scrape timeout; `holdsAnything` says, reading a
+  body in place, what trimming a copy of it would; and `mergeResponseResults` and `mergeContentTexts` pick the merged
+  status and content type, the format served the first OK body's that holds anything, merge only the bodies in the
+  format served, keep one `# EOF` at the end, and add no blank line for a failed agent; each agent of a consolidated
+  path gets a forward span under the scrape's, carried in its own request, a forward that timed out or found its agent
+  gone ends as an error tagged with how, a scrape without a trace gets none and sends none, and a forward span shows the
+  agent's name cut and escaped
 - **ProxyPathManagerTest** — Path registration/unregistration, consolidated mode, agent selection, concurrent access;
   a live agent's path is taken over only by the same auth identity; the activity feed gets a new registration but not
   a repeat, a take-over as one naming the agent it displaced, a rejection the first time the agent is told it, a path
@@ -1005,8 +1005,9 @@ Three support helpers also live here (not test classes themselves):
   of a surrogate pair with none; and control characters escaped but for line breaks, tabs, and carriage returns
 - **ScrapeNowTest** (`dashboard/`) — scrape-now with its scrape stood in for: the summary and the activity feed's line
   naming the browser; a path not registered, without an agent, or on a proxy not running refused; a path at most once a
-  cooldown; at most a few at once; a failed scrape-now kept apart from a successful one in the feed; and a scrape-now
-  asking for text and marked as the dashboard's, so the agent leaves it out of its scrape metrics
+  cooldown; at most a few at once; a failed scrape-now kept apart from a successful one in the feed; a scrape-now's
+  bodies charged to the in-flight result budgets until their merge has been summarized (`ScrapeNow.summarized`); and a
+  scrape-now asking for text and marked as the dashboard's, so the agent leaves it out of its scrape metrics
 - **RelayPagesTest** (`dashboard/`) — a relayed agent's pages on the proxy (`RelayPages`, `RelayPageHtml`), drawn from a
   relay registry fed the full state an agent's differ sends: the agent's renderers under the proxy, with the tab's
   title, the links and socket at the agent's relay base and the assets, the scripts (`bar.js` and `dashboard.js`, naming

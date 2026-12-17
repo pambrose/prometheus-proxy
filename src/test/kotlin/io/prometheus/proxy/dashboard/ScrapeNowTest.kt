@@ -2,25 +2,34 @@
 
 package io.prometheus.proxy.dashboard
 
+import com.pambrose.common.util.zip
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.http.HttpStatusCode
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import io.prometheus.Proxy
+import io.prometheus.common.ScrapeResults
 import io.prometheus.common.dashboard.ScrapeNowLimits
 import io.prometheus.common.dashboard.ScrapeNowResult
+import io.prometheus.common.dashboard.ScrapeSummary
 import io.prometheus.grpc.registerAgentRequest
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.ActivityLog
 import io.prometheus.proxy.AgentContext
 import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
+import io.prometheus.proxy.ResultBytes
+import io.prometheus.proxy.ScrapeBodies
 import io.prometheus.proxy.ScrapeHeaders
 import io.prometheus.proxy.ScrapeOrigin
 import io.prometheus.proxy.ScrapeRequestResponse
+import io.prometheus.proxy.ScrapeRequestWrapper
 import io.prometheus.proxy.ScrapeSpec
+import io.prometheus.proxy.relay.RelayFootprint
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -60,7 +69,7 @@ class ScrapeNowTest : StringSpec() {
   init {
     "a scrape should summarize what came back and go in the activity feed, naming the browser it came from" {
       val log = ActivityLog(100)
-      val scrapes = ScrapeNow(proxy(log), submit = { _, _ -> [ok] })
+      val scrapes = ScrapeNow(proxy(log), submit = { _, key -> ScrapeSummary.of(key, [ok]) })
 
       val result = scrapes.scrape("orders_metrics", "10.9.9.9")
 
@@ -103,7 +112,7 @@ class ScrapeNowTest : StringSpec() {
 
     "a path should be scraped from the dashboard at most once a cooldown" {
       val time = TestTimeSource()
-      val scrapes = ScrapeNow(proxy(), time, submit = { _, _ -> [ok] })
+      val scrapes = ScrapeNow(proxy(), time, submit = { _, key -> ScrapeSummary.of(key, [ok]) })
 
       scrapes.scrape("orders_metrics", "c").shouldBeInstanceOf<ScrapeNowResult.Done>()
       scrapes.scrape("orders_metrics", "c") shouldBe
@@ -123,10 +132,10 @@ class ScrapeNowTest : StringSpec() {
       val gate = CompletableDeferred<Unit>()
       val started = AtomicInt(0)
       val scrapes =
-        ScrapeNow(proxy()) { _, _ ->
+        ScrapeNow(proxy()) { _, key ->
           started.incrementAndFetch()
           gate.await()
-          [ok]
+          ScrapeSummary.of(key, [ok])
         }
 
       coroutineScope {
@@ -145,6 +154,52 @@ class ScrapeNowTest : StringSpec() {
       scrapes.scrape("one_more", "c").shouldBeInstanceOf<ScrapeNowResult.Done>()
     }
 
+    // A scrape-now's bodies count against the in-flight result budgets until their merge has been summarized, as the
+    // scrape route holds Prometheus's until it has answered: given back as the scrape returned, they were merged, and
+    // copied, outside the budgets, up to ScrapeNowLimits.MAX_CONCURRENT scrapes' at once.
+    "a scrape-now's bodies should stay charged until their merge has been summarized" {
+      val budget = ResultBytes(Long.MAX_VALUE, Long.MAX_VALUE)
+      val body = "# TYPE up gauge\nup 1\n"
+      val heldAsMerged = mutableListOf<Long>()
+
+      val summary =
+        ScrapeNow.summarized("orders_metrics", ScrapeBodies(budget, maxBytes = 1L shl 20)) { bodies ->
+          val request =
+            ScrapeRequestWrapper(
+              agentContext = AgentContext("10.0.1.14:5555"),
+              pathVal = "orders_metrics",
+              encodedQueryParamsVal = "",
+              authHeaderVal = "",
+              acceptVal = null,
+              debugEnabledVal = false,
+              identity = TEAM,
+            )
+          val results =
+            ScrapeResults(
+              srAgentId = request.agentContext.agentId,
+              srScrapeId = request.scrapeId,
+              srValidResponse = true,
+              srStatusCode = 200,
+              srZipped = true,
+              srContentAsZipped = body.zip(),
+            )
+          val decoded = bodies.decode(request, results).text
+          [
+            spyk(DashboardFixtures.scrapeResponse(decoded)) {
+              every { contentText } answers {
+                heldAsMerged += budget.heldBy(TEAM)
+                callOriginal()
+              }
+            },
+          ]
+        }
+
+      heldAsMerged.shouldNotBeEmpty()
+      heldAsMerged.forEach { it shouldBe RelayFootprint.text(body) }
+      summary.samples shouldBe 1
+      budget.held shouldBe 0L
+    }
+
     // The feed folds a burst of one browser's scrapes into a line, but only while they end alike.
     "a failed scrape-now should not fold into a successful one in the activity feed" {
       val log = ActivityLog(100)
@@ -155,7 +210,7 @@ class ScrapeNowTest : StringSpec() {
           fetchDuration = 5.milliseconds,
         )
       var answer = ok
-      val scrapes = ScrapeNow(proxy(log)) { _, _ -> [answer] }
+      val scrapes = ScrapeNow(proxy(log)) { _, key -> ScrapeSummary.of(key, [answer]) }
 
       scrapes.scrape("orders_metrics", "10.9.9.9")
       answer = failed
@@ -163,5 +218,9 @@ class ScrapeNowTest : StringSpec() {
 
       log.entries().map { it.detail.substringBefore(" in ") } shouldBe ["503 upstream_error", "200 success"]
     }
+  }
+
+  companion object {
+    private const val TEAM = "team-a"
   }
 }

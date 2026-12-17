@@ -172,18 +172,20 @@ internal object ScrapeDispatch {
   // Warns, at most once a minute for the line, of the bodies of [responses] that mergeResponseResults leaves out, in
   // another format than the one it serves, naming each one's agent and format: the path's series from those agents go
   // missing, though their part of the scrape counts as a success. An exposition type, as parseContentType keeps it, is
-  // safe to log.
+  // safe to log. A path with one agent leaves nothing out, so its scrape isn't looked at.
   private fun warnOfOtherFormats(
     proxy: Proxy,
     path: String,
     agentContexts: List<AgentContext>,
     responses: List<ScrapeRequestResponse>,
   ) {
+    if (responses.size < 2)
+      return
     val served = responses.servedContentType.withoutParameters()
     val leftOut =
       agentContexts
         .zip(responses)
-        .filter { (_, response) -> response.holdsAnything && !response.isIn(served) }
+        .filter { (_, response) -> !response.isIn(served) && response.holdsAnything }
     if (leftOut.isNotEmpty()) {
       val agents =
         leftOut.joinToString { (agentContext, response) ->
@@ -596,7 +598,16 @@ internal data class ScrapeRequestResponse(
   /** Whether the body is in the format of [format]: of its type and subtype, whatever either's parameters. */
   fun isIn(format: ContentType): Boolean = contentType.match(format.withoutParameters())
 
-  /** Whether the body holds anything but whitespace and OpenMetrics' `# EOF`, which a merge strips. */
+  /**
+   * Whether the body holds anything but whitespace and OpenMetrics' `# EOF`, which a merge strips. Read in place, since
+   * each scrape asks it of each body, and a copy of the body, as trimming it makes, is as large as the body.
+   */
   val holdsAnything: Boolean
-    get() = contentText.trimEnd().removeSuffix(Exposition.EOF_MARKER).isNotBlank()
+    get() {
+      val text = contentText
+      val end = text.indexOfLast { !it.isWhitespace() } + 1
+      val eof = Exposition.EOF_MARKER
+      val bodyEnd = if (text.regionMatches(end - eof.length, eof, 0, eof.length)) end - eof.length else end
+      return (0 until bodyEnd).any { !text[it].isWhitespace() }
+    }
 }

@@ -31,6 +31,11 @@ All notable changes to this project are documented in this file.
 
 ### Behavior Changes
 
+- Unzipped scrape bodies count against `proxy.internal.maxInFlightResultMBytes` and its per-identity share,
+  `maxInFlightResultMBytesPerIdentity`, until the proxy has answered each scrape, where only the results as sent, most
+  of them gzipped, counted. A proxy with many large scrapes in flight at once can answer 503
+  (`proxy_result_bytes_limit`) where it answered 200: raise the budgets, above all where they were set explicitly, or
+  the heap, a quarter of which is the default
 - A consolidated path's agents' bodies are held to `proxy.internal.maxUnzippedContentSizeMBytes` (10 MiB) together,
   where each agent's was held to it alone. An agent whose body is past what the others' bodies leave answers 413
   (`payload_too_large`) and is left out of the merge, so the path's series from that agent go missing, and which agent

@@ -19,7 +19,8 @@ import io.prometheus.proxy.relay.RelayFootprint
  * is charged here instead, as it's decoded, to the identity its path was registered under, for what its text holds as
  * [RelayFootprint.text] counts it, two bytes a character past Latin-1, and given back only once the scrape is answered
  * ([close]), whatever ends it. [maxBytes] counts the bodies' bytes, as the setting always has. The merged body and the
- * response's bytes, which the bodies bound, aren't charged again.
+ * response's bytes, which the bodies bound, aren't charged again, nor is the buffer a body is unzipped into, up to
+ * twice the body until its text is made.
  *
  * Thread-safe: every call takes the object's monitor, and then the budget's, a leaf; a plain body's handover takes its
  * result's lock first ([ScrapeRequestWrapper.handOverResult]).

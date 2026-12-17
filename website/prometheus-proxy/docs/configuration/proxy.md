@@ -298,7 +298,7 @@ variable: set them in the config file, or with `-D`, as `-Dproxy.internal.maxAge
 | `proxy.internal.scrapeRequestTimeoutSecs`             | 90      | Timeout for individual scrape requests                                                                                 |
 | `proxy.internal.scrapeRequestBacklogUnhealthySize`    | 25      | Backlog that marks the proxy unhealthy; each agent's queue is capped at twice this                                     |
 | `proxy.internal.maxInFlightScrapeRequests`            | 1000    | Max scrapes in flight across all agents; more get a 503                                                                |
-| `proxy.internal.maxInFlightScrapeRequestsPerIdentity` | 0       | Max scrapes in flight to one identity's agents; more get a 503 (0 = half the total with 2+ identities)                 |
+| `proxy.internal.maxInFlightScrapeRequestsPerIdentity` | 0       | Max scrapes in flight for one identity's paths; more get a 503 (0 = half the total with 2+ identities)                 |
 | `proxy.internal.maxInFlightResultMBytes`              | 0       | Max MiB in-flight results may hold, chunks and unzipped bodies too; more get a 503 (0 = a quarter of the max heap)     |
 | `proxy.internal.maxInFlightResultMBytesPerIdentity`   | 0       | Max MiB the in-flight results and bodies of one identity's paths may hold (0 = half the total with 2+ identities)      |
 | `proxy.internal.scrapeRequestMapUnhealthySize`        | 0       | Scrapes in flight that mark the proxy unhealthy (0 = 80% of `proxy.internal.maxInFlightScrapeRequests`)                |
@@ -358,9 +358,9 @@ Paths & Limits row shows and the `ProxyIdentityNearPathBudget` and `ProxyNearPat
 
 Each scrape the proxy sends an agent holds an in-flight slot until the agent answers or the scrape times out, and holds
 its result as it arrives, a chunked one up to `maxZippedContentSizeMBytes`, and then its body, unzipped, until the
-proxy has answered the scrape. Both count against the identity the scrape's path was registered under. So one
-identity's agents may hold at most `maxInFlightScrapeRequestsPerIdentity` of the `maxInFlightScrapeRequests` slots, by
-default half of them with two identities or more, and a scrape past that share gets a 503
+proxy has answered the scrape. Both count against the identity the scrape's path was registered under. So the scrapes
+for one identity's paths may hold at most `maxInFlightScrapeRequestsPerIdentity` of the `maxInFlightScrapeRequests`
+slots, by default half of them with two identities or more, and a scrape past that share gets a 503
 `proxy_identity_in_flight_limit`. The results and bodies in flight may hold at most `maxInFlightResultMBytes`, by
 default a quarter of the JVM's max heap, about 96 MiB in the Helm chart's 384 MiB heap, and one identity's at most
 `maxInFlightResultMBytesPerIdentity`, by default half that with two identities or more. A result, a chunk of one, or a

@@ -226,9 +226,9 @@ The path is known but cannot be served right now, or the agent couldn't reach th
   for the agent; see [408 Request Timeout and Other Timeouts](#scrape-hangs-then-times-out).
 - **Agent or proxy busy** (`agent_backlog_full`, `proxy_in_flight_limit`, `proxy_identity_in_flight_limit`,
   `proxy_result_bytes_limit`): the agent's queue already holds twice `proxy.internal.scrapeRequestBacklogUnhealthySize`
-  scrapes, `proxy.internal.maxInFlightScrapeRequests` scrapes are in flight across all agents, or the agents of the
-  path's identity hold their share of them, `maxInFlightScrapeRequestsPerIdentity`, or the results and unzipped bodies
-  in flight, all of them or the identity's, hold as much as `maxInFlightResultMBytes` allows. See
+  scrapes, `proxy.internal.maxInFlightScrapeRequests` scrapes are in flight across all agents, or the scrapes counted
+  against the path's identity hold their share of them, `maxInFlightScrapeRequestsPerIdentity`, or the results and
+  unzipped bodies in flight, all of them or the identity's, hold as much as `maxInFlightResultMBytes` allows. See
   [Performance Tuning](advanced.md#performance-tuning) and [Internal Settings](configuration/proxy.md#internal-settings).
 - **Target unreachable** (`upstream_error`): the agent couldn't connect to the target, as when it is down or its name
   doesn't resolve, and answered 503 itself. The agent counts these in

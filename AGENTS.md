@@ -335,8 +335,11 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   its text holds (`RelayFootprint.text`, two bytes a character past Latin-1), a plain body taking over its result's
   charge in one change (`ScrapeRequestWrapper.handOverResult`, which leaves the result charged for a chunk that comes
   after, never released while tracked), holds a scrape's bodies to `maxUnzippedContentSizeMBytes` together, in bytes,
-  and gives them back only once the route has answered (`ScrapeBodies.of(proxy).use { }` around `respondWith`), so no
-  decoded or merged body is held outside the budgets. `ResultBytes` and `PathBytes` share their two-level budget,
+  and holds each decoded body against the budgets until the route has answered (`ScrapeBodies.of(proxy).use { }`
+  around `respondWith`), or the dashboard's scrape-now has merged and summarized them (`ScrapeNow.summarized`). The
+  merged copy `mergeContentTexts` makes for a consolidated path and the response's bytes, which the bodies bound,
+  aren't charged, nor is the buffer `unzip` decodes into, up to twice the body until its text is made, so a decode
+  peaks near three times its charge. `ResultBytes` and `PathBytes` share their two-level budget,
   its refusals, and the per-identity share at 0 (`IdentityBytes`). `maxAgentsPerPath` refuses a
   consolidated joiner as `PATH_FULL`, which the agent's `RETRYABLE_CAUSES` retries.
 - **Shared metrics**: `AgentMetrics` / `ProxyMetrics` build their collectors once per JVM in their companion objects and share them through `SharedCollectors`, since the default registry rejects a second collector with the same name and label names, which kept a second agent in a JVM from connecting. Add a new metric to its companion's `SHARED` list (the agent's `COLLECTORS`, whose names `agent.metrics.proxyPath` serves and a registry source of the default registry leaves out); an agent metric takes `launch_id` as its first label and goes in `PER_LAUNCH`, which `COLLECTORS` includes, so a stopped agent's series are removed (and, given the label values, start at zero).

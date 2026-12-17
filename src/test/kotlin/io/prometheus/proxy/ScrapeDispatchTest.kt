@@ -430,8 +430,8 @@ class ScrapeDispatchTest : StringSpec() {
       first.await()
     }
 
-    // One identity's agents may hold only their share of the in-flight slots, so others' scrapes still go (December 4
-    // audit, #11).
+    // The scrapes for one identity's paths may hold only their share of the in-flight slots, so others' scrapes still
+    // go (December 4 audit, #11).
     "submitScrapeRequest should return 503 when its identity's share of the in-flight scrapes is reached" {
       val proxy =
         createSpyProxyForSubmit(timeoutSecs = 5, args = ["-Dproxy.internal.maxInFlightScrapeRequestsPerIdentity=1"])
@@ -1129,6 +1129,42 @@ class ScrapeDispatchTest : StringSpec() {
       (afterBareEof.contentType to afterBareEof.contentText) shouldBe (text to "b 2")
       // With nothing in any body, the first OK one's format is served, as before.
       allEmpty.contentType shouldBe text
+    }
+
+    // holdsAnything is asked of each body on every scrape, so it reads the body in place rather than trimming a copy of
+    // it, and must still say what the trimmed copy would: whether anything but whitespace and a trailing # EOF is left.
+    "holdsAnything should be whether a body holds more than whitespace and a trailing # EOF" {
+      fun holds(body: String) =
+        ScrapeRequestResponse(
+          statusCode = HttpStatusCode.OK,
+          updateMsg = "success",
+          contentText = body,
+          fetchDuration = 10.milliseconds,
+        ).holdsAnything
+
+      val bodies =
+        [
+          "" to false,
+          " \n\t" to false,
+          "# EOF" to false,
+          "# EOF\n" to false,
+          " \n# EOF \n" to false,
+          "EOF" to true,
+          "a 1" to true,
+          "a 1\n# EOF\n" to true,
+          "a 1# EOF" to true,
+          "# EOF\n# EOF" to true,
+          "# EOF\na 1" to true,
+          "\u00a0a\u00a0" to true,
+        ]
+
+      bodies.forEach { (body, expected) ->
+        withClue(body) {
+          holds(body) shouldBe expected
+          // What the merge, which trims a copy, would leave.
+          holds(body) shouldBe body.trimEnd().removeSuffix("# EOF").isNotBlank()
+        }
+      }
     }
 
     // ==================== Bug #13: Consolidated OpenMetrics EOF Handling Tests ====================

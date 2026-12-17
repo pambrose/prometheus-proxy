@@ -3,11 +3,11 @@ package io.prometheus.proxy
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 
 /**
- * What the results of the scrapes in flight hold, for each auth identity's agents and for all of them, against the
- * in-flight result budgets: [maxPerIdentity], `proxy.internal.maxInFlightResultMBytesPerIdentity`, and [maxTotal],
- * `maxInFlightResultMBytes`. Each in-flight scrape may hold up to `maxZippedContentSizeMBytes` of its result, so the
- * in-flight limit alone let the scrapes hold gigabytes, and one identity's agents, sending their chunks slowly, all of
- * it (December 4 audit, #11).
+ * What the results of the scrapes in flight and their bodies hold, for the paths of each auth identity and for all of
+ * them, against the in-flight result budgets: [maxPerIdentity], `proxy.internal.maxInFlightResultMBytesPerIdentity`,
+ * and [maxTotal], `maxInFlightResultMBytes`. Each in-flight scrape may hold up to `maxZippedContentSizeMBytes` of its
+ * result, so the in-flight limit alone let the scrapes hold gigabytes, and one identity's agents, sending their chunks
+ * slowly, all of it (December 4 audit, #11).
  *
  * A result is charged through its scrape's [ScrapeRequestWrapper] as it reaches the proxy, each chunk of a chunked
  * transfer and then the whole result, and given back when its agent's part of the scrape ends. Its body, once decoded,
@@ -18,7 +18,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
  * Thread-safe: every call takes its own monitor, a leaf.
  *
  * @param maxTotal the most every in-flight result may hold together, in bytes
- * @param maxPerIdentity the most the in-flight results from the agents of one identity may hold, in bytes
+ * @param maxPerIdentity the most the in-flight results and bodies for the paths of one identity may hold, in bytes
  */
 internal class ResultBytes(
   maxTotal: Long,
