@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 49 resolved, 29 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 56 resolved, 22 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #30, #31, #37, and #38 in #778; #28, #35, and #36 in #781.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #30, #31, #37, and #38 in #778; #48, #49, #50, #51, #52, #53, and #71 in #779; #28, #35, and #36 in #781.
 
 **Date:** 2026-12-16
 
@@ -63,12 +63,12 @@
 | 45 | A config URL is fetched with no connect or read timeout, so a server that stalls hangs startup forever | Common | correctness | medium | ✅ |
 | 46 | A blank `PROXY_HOSTNAME` names no proxy to `namesProxy` but overrides the proxy in `AgentOptions` | Common | correctness | low | ✅ |
 | 47 | A config URL that fails for any reason but a 404 logs no cause | Common | correctness | low | ✅ |
-| 48 | `-D` values are parsed as Java properties text, so a backslash is dropped or turned into an escape | Common | correctness | low | ⬜ |
-| 49 | A config file not named `.conf`, `.json`, or `.properties` can't be read | Common | correctness | low | ⬜ |
-| 50 | A boolean flag read from an `@file`, or given quoted, is ignored | Common | correctness | low | ⬜ |
-| 51 | `--log_level` never reaches `AgentHttpService`: the fat JARs' `logback.xml` pins that logger at INFO | Common | correctness | low | ⬜ |
-| 52 | PEM text is refused when anything comes before its first `-----BEGIN` | Common | correctness | low | ⬜ |
-| 53 | The config fallback finds the agent's `reference.conf` only through the context class loader | Common | correctness | low | ⬜ |
+| 48 | `-D` values are parsed as Java properties text, so a backslash is dropped or turned into an escape | Common | correctness | low | ✅ |
+| 49 | A config file not named `.conf`, `.json`, or `.properties` can't be read | Common | correctness | low | ✅ |
+| 50 | A boolean flag read from an `@file`, or given quoted, is ignored | Common | correctness | low | ✅ |
+| 51 | `--log_level` never reaches `AgentHttpService`: the fat JARs' `logback.xml` pins that logger at INFO | Common | correctness | low | ✅ |
+| 52 | PEM text is refused when anything comes before its first `-----BEGIN` | Common | correctness | low | ✅ |
+| 53 | The config fallback finds the agent's `reference.conf` only through the context class loader | Common | correctness | low | ✅ |
 | 54 | Selecting a path on the agent dashboard's Paths view drops the filter | Dashboards | correctness | medium | ✅ |
 | 55 | A Paths row's screens link can load a different URL in its screen than its own `href` | Dashboards | correctness | low | ✅ |
 | 56 | A Split link to an agent not yet on `/screens` is dropped for good | Dashboards | correctness | low | ✅ |
@@ -86,7 +86,7 @@
 | 68 | `Pair`s of same-typed or meaning-laden values cross function and class boundaries | Idioms | idiom | low | ⬜ |
 | 69 | `Credentials` and `AuthEntry` are data classes whose generated `toString()` prints the secret | Idioms | idiom | low | ⬜ |
 | 70 | Bounded increments are hand-rolled `load`/`compareAndSet` loops where `fetchAndUpdate` does it | Idioms | idiom | low | ⬜ |
-| 71 | `BaseOptions.dynamicParams` exposes a `MutableMap` on a public API type | Idioms | idiom | low | ⬜ |
+| 71 | `BaseOptions.dynamicParams` exposes a `MutableMap` on a public API type | Idioms | idiom | low | ✅ |
 | 72 | What a pushed frame keeps for the next push is typed `Any?` and recovered with `as?` at each layer | Idioms | idiom | low | ⬜ |
 | 73 | `AgentTest`'s `currentCacheSize` thread check asserts on another thread, so its failure is lost | Tests | correctness | low | ⬜ |
 | 74 | Several specs test local copies of a pattern or stdlib primitives instead of the production code they name | Tests | correctness | low | ⬜ |
@@ -152,7 +152,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 11 | #17, #18, #19, #20, #22 | The relayed feed and a copy's budget | `RelayDiffer.kt`, `RelayCopy.kt`, `RelayFootprint.kt`, `RelayDecoder.kt`, `proxy_service.proto` (`tail_count`), `AgentRelayRegistry.kt` (`failPending`) | B, after 4 | ✅ |
 | 12 | #28, #35, #36 | Agent log text and the gRPC streams' idioms | `AgentGrpcService.kt`, `AgentClientInterceptor.kt`, `FileDiscoverySource.kt`, `proxy/AgentContext.kt` | B, after 6 | ✅ |
 | 13 | #30, #31, #37, #38 | Agent metrics and messages | `AgentMetrics.kt`, `AgentHttpService.kt`, `AgentOptions.kt`, `Agent.kt`, `ShownFailure.kt`, the Monitoring page | B, after 5, 6, and 8 | ✅ |
-| 14 | #48, #49, #50, #51, #52, #53, #71 | Options, config files, and the shipped log config | `BaseOptions.kt`, `SettingsSchema.kt`, `TlsMaterial.kt`, `src/shadow/resources/logback.xml`, `logback/docker-logback.xml` | B, after 7 | ⬜ |
+| 14 | #48, #49, #50, #51, #52, #53, #71 | Options, config files, and the shipped log config | `BaseOptions.kt`, `SettingsSchema.kt`, `TlsMaterial.kt`, `src/shadow/resources/logback.xml`, `logback/docker-logback.xml` | B, after 7 | ✅ |
 | 15 | #58, #59, #60, #61, #62, #66 | The proxy dashboard's server and Scrape now | `ScrapeNow.kt`, `RelayPages.kt`, `ProxySnapshot.kt`, `PathTableHtml.kt`, `DashboardServer.kt` | B, after 4 and 9 | ⬜ |
 | 16 | #9, #10, #11, #13, #69 | Proxy log throttles, auth patterns, and the proto's comments | `ProxyServiceImpl.kt`, `ScrapeDispatch.kt`, `ProxyUtils.kt`, `ProxyHttpConfig.kt`, `AgentAuthManager.kt`, `HttpClientCache.kt`, `proxy_service.proto` | C, after 1, 4, and 11 | ⬜ |
 | 17 | #15, #67, #68, #70, #72 | Typed values, monotonic time, and atomics | `ProxyMetrics.kt`, `proxy/AgentContext.kt`, `Proxy.kt`, `ActivityLog.kt`, `AgentActivityLog.kt`, `AgentRelayRegistry.kt`, `ProxyDashboardHtml.kt`, `ScrapeRequestManager.kt`, `DashboardServer.kt`, `IdentityBytes.kt`, `PathBytes.kt`, `ProxyPathManager.kt`, `ResultBytes.kt`, `DashboardPage.kt`, `ProxySnapshot.kt`, `AgentSnapshot.kt`, `ProxyDashboardService.kt`, `AgentDashboardHtml.kt`, `RelayPages.kt` | C, after 1, 2, 3, 4, 9, 11, 12, and 15 | ⬜ |
@@ -1259,7 +1259,7 @@ Typesafe wraps every `IOException` from fetching a URL, except the `FileNotFound
 
 ---
 
-### 48. ⬜ `-D` values are parsed as Java properties text, so a backslash is dropped or turned into an escape
+### 48. ✅ `-D` values are parsed as Java properties text, so a backslash is dropped or turned into an escape
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed (reproduced with Typesafe Config 1.4.10)
 
@@ -1273,9 +1273,11 @@ Each `-Dkey=value` becomes `ConfigFactory.parseString("$k=$qval", PROPS)` with `
 
 **Fix:** Build each override from the map, with no text parse: `config = ConfigFactory.parseMap(mapOf(k to qval), "-D$k").withFallback(config).resolve()`. The keys are still read as paths, and the values stay strings, which Typesafe converts to numbers and booleans on read, as it does now. Test a value that holds a backslash and a `\u`.
 
+**Resolution:** Fixed in #779. Each -D override is now built with ConfigFactory.parseMap(mapOf(k to qval), "-D$k"). Its key is still read as a path, and its value stays a string, taken as written apart from the surrounding quotes, which are still stripped. Reproduced first: on the base code a value of ops\u00zz stopped startup with "Malformed \uxxxx encoding". The configuration page and the CLI Reference now say a value is taken as written. Because the key goes through Typesafe's path parser, a key that isn't a path (a leading, trailing, or doubled dot, or an unquoted $ or {) now stops startup with a BadPath error naming the key, where before it was ignored. The CHANGELOG's Behavior Changes now says so.
+
 ---
 
-### 49. ⬜ A config file whose name doesn't end in `.conf`, `.json`, or `.properties` can't be read: `parseFileAnySyntax` looks for other files
+### 49. ✅ A config file whose name doesn't end in `.conf`, `.json`, or `.properties` can't be read: `parseFileAnySyntax` looks for other files
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed (reproduced with Typesafe Config 1.4.10)
 
@@ -1289,9 +1291,11 @@ The file branch calls `ConfigFactory.parseFileAnySyntax(File(configName), config
 
 **Fix:** Read the named file when it exists: `if (File(configName).isFile) ConfigFactory.parseFile(File(configName), configParseOptions.setSyntax(getConfigSyntax(configName)))`. Keep `parseFileAnySyntax` for a name that isn't a file as given, so `--config agent` still finds `agent.conf`. Test with a `.hocon` file and a file with no extension.
 
+**Resolution:** Fixed in #779. A new BaseOptions.parseConfigFile reads a name that is an existing file with ConfigFactory.parseFile, taking the syntax from getConfigSyntax: .json or .jsn is JSON, .properties or .props is properties, anything else is HOCON. A name that isn't a file still goes through parseFileAnySyntax, so `--config agent` still reads agent.conf. The configuration page describes both cases.
+
 ---
 
-### 50. ⬜ A boolean flag read from an `@file`, or given quoted, is ignored: `isFlagInArgs` scans the raw arguments, not what JCommander parsed
+### 50. ✅ A boolean flag read from an `@file`, or given quoted, is ignored: `isFlagInArgs` scans the raw arguments, not what JCommander parsed
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1305,9 +1309,11 @@ JCommander 3.0 expands `@file` arguments by default (`expandAtSign = true`), tri
 
 **Fix:** Ask JCommander whether the option was given. Keep the `JCommander` instance and check `jcom.parameters.any { it.isAssigned && cliNames.any { name -> name in it.parameter.names() } }`. Or, if `@file` isn't meant to be supported, call `setExpandAtSign(false)`, so an `@file` argument fails parsing rather than being half applied.
 
+**Resolution:** Fixed in #779. After parsing, BaseOptions records the names of every parameter JCommander assigned (lowercased). resolveBooleanOption now checks against those names instead of scanning the raw args, so a flag from an @file or a quoted flag counts as given. The CLI Reference now says what an @file argument does.
+
 ---
 
-### 51. ⬜ `--log_level` never reaches `AgentHttpService`: the fat JARs' `logback.xml` pins that logger at INFO
+### 51. ✅ `--log_level` never reaches `AgentHttpService`: the fat JARs' `logback.xml` pins that logger at INFO
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed (reproduced with Logback 1.6.8)
 
@@ -1324,9 +1330,11 @@ JCommander 3.0 expands `@file` arguments by default (`expandAtSign = true`), tri
 
 **Fix:** Remove both `io.prometheus.agent.*` `<logger>` lines from `src/shadow/resources/logback.xml` and `logback/docker-logback.xml`. The root logger's INFO already gives these loggers INFO. Add a test that loads the shipped `logback.xml`, calls `setLogLevel`, and checks that every `io.prometheus` logger follows it.
 
+**Resolution:** Fixed in #779. Removed the io.prometheus.agent.AgentHttpService and io.prometheus.agent.Agent <logger> pins from src/shadow/resources/logback.xml, and the AgentHttpService pin from logback/docker-logback.xml. Every io.prometheus logger now follows the level --log_level sets. The HttpURLConnection logger stays pinned at INFO in both files.
+
 ---
 
-### 52. ⬜ A PEM given as text is refused when anything comes before its first `-----BEGIN`: `TlsMaterial.pemText` requires it at the start
+### 52. ✅ A PEM given as text is refused when anything comes before its first `-----BEGIN`: `TlsMaterial.pemText` requires it at the start
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1340,9 +1348,11 @@ JCommander 3.0 expands `@file` arguments by default (`expandAtSign = true`), tri
 
 **Fix:** Find the block instead of requiring it first: `val begin = trimmed.indexOf(PEM_BEGIN)`, and take the value as PEM text from `begin` on when `begin >= 0`, then unescape `\n` as now. Check the decoded base64 the same way.
 
+**Resolution:** Fixed in #779. TlsMaterial.pemText now accepts a value that contains '-----BEGIN ' anywhere, and also checks the decoded base64 the same way. In both cases it keeps the text from the first BEGIN line on, so a prefix such as OpenSSL's Bag Attributes is dropped. The \n unescaping still applies. The TLS page says this.
+
 ---
 
-### 53. ⬜ The config fallback, `ConfigFactory.load()`, finds the agent's `reference.conf` only through the calling thread's context class loader
+### 53. ✅ The config fallback, `ConfigFactory.load()`, finds the agent's `reference.conf` only through the calling thread's context class loader
 
 **Severity:** low · **Kind:** correctness · **Confidence:** plausible
 
@@ -1357,6 +1367,8 @@ JCommander 3.0 expands `@file` arguments by default (`expandAtSign = true`), tri
 **Impact:** An embedded agent started from a thread with a foreign or null context class loader fails to start with a missing-key or "context class loader is not set" error, about settings the app never touched.
 
 **Fix:** Keep the context loader for the host's `application.conf`, fall back to the agent's loader when it is null, and always add the agent's own `reference.conf` as the last fallback. For example: `val agentLoader = BaseOptions::class.java.classLoader`, `val loader = Thread.currentThread().contextClassLoader ?: agentLoader`, then `ConfigFactory.load(loader).withFallback(ConfigFactory.defaultReference(agentLoader)).resolve()`. Add a test that runs `startAsyncAgent(Config)` with the thread's context loader set to one that can't see `reference.conf`.
+
+**Resolution:** Fixed in #779. readConfig's fallback is now a private BaseOptions.defaultConfig(). It calls ConfigFactory.load with the thread's context class loader (or BaseOptions' own loader when the context loader is null), then adds ConfigFactory.defaultReference(BaseOptions' own loader) as the last fallback. Before this, on a thread whose context loader couldn't see the agent's reference.conf, the load failed with "No configuration setting found for key 'allowedHosts'", and with a null context loader it failed with BugOrBroken. After the round-1 review, defaultConfig takes no parameter and is private, since its only caller passed nothing. The startAsyncAgent(Config) KDoc is updated.
 
 ---
 
@@ -1677,7 +1689,7 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 
 ---
 
-### 71. ⬜ `BaseOptions.dynamicParams` exposes a `MutableMap` on a public API type
+### 71. ✅ `BaseOptions.dynamicParams` exposes a `MutableMap` on a public API type
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -1691,6 +1703,8 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 **Impact:** API wart only; no misbehavior unless a caller mutates it, and then only a stale dashboard row.
 
 **Fix:** `@DynamicParameter(names = ["-D"], description = "Dynamic property assignment") private val dynamicParamsMap = LinkedHashMap<String, String>()` and `val dynamicParams: Map<String, String> get() = dynamicParamsMap`, with `readConfig` reading `dynamicParamsMap`. The getter's JVM signature is unchanged, so the change is binary compatible; only Kotlin callers that mutate the map stop compiling.
+
+**Resolution:** Fixed in #779. The -D map is now a private LinkedHashMap field (dynamicParamsMap) carrying @DynamicParameter, and the public `val dynamicParams: Map<String, String>` getter returns it. The field is a private var rather than the review's private val, because JCommander 3.0 refuses a final field. javap shows the same getDynamicParams()Ljava/util/Map; in the 4.10.0 jar and after the change.
 
 ---
 
