@@ -81,8 +81,9 @@
   var near = Object.create(null);
   // Whether this copy is the page, which follows links other copies hand it; false while it waits to hand its own.
   var isThePage = false;
-  // The agent screen a link named, by its id or its agent's name, before the page had it (paneOf), which the agent
-  // list may add; null once the reader chooses another screen or layout.
+  // A link one of whose panes named a screen the page didn't have, as an agent's, by its screen's id or its agent's
+  // name, before the agent list added it, kept whole (parseLink) to be read again as the list adds screens
+  // (screensChanged); null once the reader chooses another screen or layout.
   var wanted = null;
   var handedOver = false;
   // The row's fit (fitTabs): each tab's width with the gap after it, measured once, and the More button's at its
@@ -131,15 +132,16 @@
   function startUrl(frame) {
     return frame.getAttribute('data-start');
   }
-  // A link's path, after the screen's url with one slash between; empty is the url itself, and a query alone
-  // follows it with none, since the dashboards don't take /dashboard/ for /dashboard. Its leading slashes and
-  // backslashes go, so at a root mount, where the proxy's url is /, a path can't join to //host, which a browser
-  // reads as another site.
+  // A link's path, after the screen's url with one slash between; empty is the url itself, and a query or a fragment
+  // alone follows it with none, since the dashboards don't take /dashboard/ for /dashboard, nor a tool that routes by
+  // its fragment /app/#/ for /app#/. Its leading slashes and backslashes go, so at a root mount, where the proxy's url
+  // is /, a path can't join to //host, which a browser reads as another site. PathLink.screensLinkFor joins a Paths
+  // row's link as this does, to tell whether the screen would load the link's own URL.
   function pathUrl(frame, path) {
     var url = frame.getAttribute('data-url');
     var rest = path.replace(/^[\/\\]+/, '');
     if (rest === '') return url;
-    if (rest.charAt(0) === '?') return url + rest;
+    if (rest.charAt(0) === '?' || rest.charAt(0) === '#') return url + rest;
     return url.replace(/\/+$/, '') + '/' + rest;
   }
   // The one place a frame's src is set: by the load rule (load), and for a screen that answers again (mark). The
@@ -224,8 +226,10 @@
   // Posted whether or not the page set the frame's src: a Back the back/forward cache doesn't serve loads this page
   // afresh, and the browser puts back in each frame the page it last showed, from its history, a hidden pane's too,
   // with no src, so that page must hear it's hidden as well; a frame still on its first blank page is of this origin,
-  // and has no listener for the message.
+  // and has no listener for the message. Nothing for a screen removeScreen took out, whose frame's load, queued before,
+  // can still come.
   function tellShown(id) {
+    if (!panes[id]) return;
     var frame = frameOf(id);
     if (!frame.contentWindow || !ofThisOrigin(frame)) return;
     var shown = panes[id].classList.contains('shown') && (layout !== 'all' || near[id] === true);
@@ -324,15 +328,12 @@
       if (menuOpen()) placeMenu();
     });
   }
-  // A link's pane, on the screen its id names (screenOf), or the proxy's tab, with no path, for an id that names none.
+  // A link's pane, on the screen its id names (screenOf), or the proxy's tab, with no path, for an id that names none,
+  // marked missing: an agent that connected within the last poll isn't on the page yet, named by its screen's id or
+  // its agent's name, so parseLink keeps the link for when the agent list adds it.
   function paneOf(pane) {
     var id = screenOf(pane.id);
-    if (!id) {
-      // An agent that connected within the last poll isn't on the page yet, named by its screen's id or its agent's
-      // name: its link is followed once the agent list adds it (applyAgents), unless the reader goes elsewhere first.
-      if (!wanted && agentList) wanted = { id: pane.id, path: pane.path };
-      return { id: PROXY_ID, path: null };
-    }
+    if (!id) return { id: PROXY_ID, path: null, missing: true };
     return { id: id, path: pane.path };
   }
   // A link's panes, split at the first + that a screen's id follows, alone or before its path: a + elsewhere is
@@ -347,7 +348,10 @@
     }
     return [text];
   }
-  // A link into the page: all, <id>, <id>/<path>, or two of those joined by +, the left pane's first.
+  // A link into the page: all, <id>, <id>/<path>, or two of those joined by +, the left pane's first. With agent
+  // screens on, a link with a pane that names no screen (paneOf) is kept whole (wanted), not just that pane's id, and
+  // read again once the agent list adds a screen (screensChanged): a + that no screen's id followed, so the link wasn't
+  // split, as in proxy+orders before orders connects, may split then.
   function parseLink(text) {
     wanted = null;
     if (text === 'all') return { layout: 'all', panes: [] };
@@ -355,14 +359,19 @@
       var slash = part.indexOf('/');
       return paneOf({ id: slash < 0 ? part : part.slice(0, slash), path: slash < 0 ? null : part.slice(slash + 1) });
     });
+    if (agentList && parts.some(function (pane) { return pane.missing; })) wanted = text;
     return { layout: parts.length > 1 ? 'split' : 'one', panes: parts };
   }
   // Follows a link: its layout and its screens, loading each pane's path when it has one, and bringing up a bare
-  // id's screen as it was.
+  // id's screen as it was. A Split whose panes name one screen takes another for the right, and, on a page with no
+  // other, as a proxy with agent screens on and no screens listed has until an agent connects, shows that screen
+  // alone: render can't draw a right pane of no screen, and threw, so #orders+proxy, before orders connected, left
+  // the page half drawn.
   function follow(link) {
     layout = link.layout;
     if (link.panes.length) first = link.panes[0].id;
     if (layout === 'split') second = link.panes[1].id === first ? otherThan(first) : link.panes[1].id;
+    if (layout === 'split' && !second) layout = 'one';
     link.panes.forEach(function (pane) {
       if (pane.path !== null) load(pane.id, pane.path);
     });
@@ -386,11 +395,14 @@
     layout = 'split';
     render();
   }
+  // A layout button's click: Split with its right screen, or another, and, on a page with one screen, that screen
+  // alone, as a link's Split there (follow).
   function setLayout(next) {
     if (!isThePage) return;
     wanted = null;
     layout = next;
     if (layout === 'split' && lacksSecond()) second = otherThan(first);
+    if (layout === 'split' && !second) layout = 'one';
     render();
   }
   // Whether Split lacks a right screen of its own: none chosen yet, or the left one's.
@@ -515,6 +527,9 @@
     picker.value = own;
     // A screen removed while the picker was open, which it listed still.
     if (!panes[picked]) return;
+    // The reader chose, in either pane, so a link waiting for an agent (wanted) doesn't replace the choice once the
+    // agent connects, as a tab's click doesn't (select).
+    wanted = null;
     if (own === first) {
       select(picked);
     } else {
@@ -594,10 +609,13 @@
   // All: a tile's frame loads once the tile comes near the grid's view, within half the grid's height above or below
   // it, by the load rule (show), so the grid starts the screens a reader can see, not every one at once. A tile that
   // comes near, or leaves, tells its page (tellShown), in every layout, since a hidden pane leaves it too. A frame
-  // never unloads.
+  // never unloads. An entry the browser queued for a pane before removeScreen took it out, which unobserve leaves
+  // queued, as the spec has it, is passed over before near names its screen again: the screen has no pane, or, for a
+  // launch the list adds again, another.
   var loader = new IntersectionObserver(function (entries) {
     entries.forEach(function (entry) {
       var id = entry.target.getAttribute('data-screen');
+      if (panes[id] !== entry.target) return;
       near[id] = entry.isIntersecting;
       if (entry.isIntersecting && isThePage && layout === 'all') show(id);
       tellShown(id);
@@ -898,16 +916,12 @@
     screensVersion++;
     filterMenu();
     measureTabs();
-    // A link that named an agent added just now, by its screen's id or its agent's name: followed as if the hash had
-    // named it from the start.
-    var id = wanted ? screenOf(wanted.id) : null;
-    if (id) {
-      var path = wanted.path;
-      wanted = null;
-      follow({ layout: 'one', panes: [{ id: id, path: path }] });
-    } else {
-      render();
-    }
+    // A link that named an agent the page didn't have, by its screen's id or its agent's name, read again against the
+    // screens there now: once each of its panes names one, which leaves nothing wanted, followed, Split and all, as if
+    // the hash had named them from the start; until then kept.
+    var link = wanted === null ? null : parseLink(wanted);
+    if (link && wanted === null) follow(link);
+    else render();
   }
   // A new element, of tag, with cls its class and text its text, each if given.
   function element(tag, cls, text) {
@@ -1047,11 +1061,13 @@
   } catch (e) {
     // No channel, where the browser has none or won't open one here: no handoff, and this copy is the page.
   }
+  // The probes start before the link is followed, so a link whose render fails can't keep the page from checking its
+  // screens or asking for the agent list, which adds the screens a link waits for (screensChanged).
   function becomeThePage() {
     isThePage = true;
     handoff.hidden = true;
-    follow(parseLink(link || PROXY_ID));
     startProbing();
+    follow(parseLink(link || PROXY_ID));
   }
   // A link another copy hands this one, if it's the page: followed, and answered, so that copy closes.
   function takeLink(data) {

@@ -41,27 +41,59 @@ internal class PathLink private constructor(
   /**
    * The link the screens page follows to open this link's URL for [path] in the screen it falls under, beside the
    * proxy's dashboard, `proxy+<id>/<the rest of the URL>`, or null to open it in a new tab: the URL falls under no
-   * screen the page lists, the path has no URL ([urlFor]), or the page would read a `+` in it as the start of a second
-   * pane, as it does one a screen's id follows (`splitPanes` in screens.js).
+   * screen the page lists, the path has no URL ([urlFor]), the page would load another URL in the screen than the
+   * link's own ([OnScreen.loads]), or the page would read a `+` in it as the start of a second pane, as it does one a
+   * screen's id follows (`splitPanes` in screens.js).
    */
   fun screensLinkFor(path: PathView): String? {
     val on = screen ?: return null
-    val rest = urlFor(path)?.substring(on.urlLength)?.trimStart('/') ?: return null
-    return "${Screen.PROXY_ID}+${on.id}/$rest".takeUnless { on.splitsPanes(rest) }
+    val url = urlFor(path) ?: return null
+    val rest = url.substring(on.urlLength).trimStart('/', '\\')
+    return "${Screen.PROXY_ID}+${on.id}/$rest".takeIf { on.loads(rest, url) && !on.splitsPanes(rest) }
   }
 
   /**
-   * A screen a link's URL falls under: its [id], how many of the URL's characters its url takes ([urlLength]), and the
-   * [ids] the screens page reads after a `+` as a second pane's, the listed screens' and the proxy's.
+   * A screen a link's URL falls under: its [id], its [url] as the screens page has it, and the [ids] the page reads
+   * after a `+` as a second pane's, the listed screens' and the proxy's.
    */
   private class OnScreen(
     val id: String,
-    val urlLength: Int,
+    val url: String,
     val ids: Set<String>,
   ) {
+    /** How many of a link's characters the screen's url takes: all of it but its trailing slashes ([covers]). */
+    val urlLength: Int = url.trimEnd('/').length
+
+    // Whether the url is its scheme and host alone, as http://host:3000/ is, whose path a browser reads as / whether or
+    // not the url ends with one.
+    private val isOrigin: Boolean = url.substring(0, urlLength).substringAfter(SCHEME_END).none { it in BOUNDARIES }
+
     // Whether a + in rest has a screen's id after it, alone or before a slash, as the page reads a link (splitPanes).
     fun splitsPanes(rest: String): Boolean =
       rest.indices.any { rest[it] == '+' && rest.substring(it + 1).substringBefore('/') in ids }
+
+    /**
+     * Whether the page, given [rest], loads [link] itself: what it joins after the screen's url ([pageUrl]) the same
+     * as what the link has there, since the url covers the link's start. A link that adds or drops the url's trailing
+     * slash before a query, or a slash before a fragment, would load another URL, which a tool may route elsewhere.
+     */
+    fun loads(
+      rest: String,
+      link: String,
+    ): Boolean = asBrowserReads(pageUrl(rest).substring(urlLength)) == asBrowserReads(link.substring(urlLength))
+
+    // The URL the page loads in the screen for rest, a link's URL after the url with its leading slashes gone, as
+    // screens.js's pathUrl joins them: the url itself for none, the url and rest for a query or a fragment, and
+    // otherwise the url without its trailing slashes, a slash, and rest.
+    private fun pageUrl(rest: String): String =
+      when {
+        rest.isEmpty() -> url
+        rest[0] in "?#" -> url + rest
+        else -> url.trimEnd('/') + "/" + rest
+      }
+
+    // What follows the url, as a browser reads it: after a scheme and host alone, a slash for an empty path.
+    private fun asBrowserReads(tail: String): String = if (isOrigin && !tail.startsWith('/')) "/$tail" else tail
   }
 
   /** How the startup log names the link: by its name, and its icon when it has one. */
@@ -154,7 +186,7 @@ internal class PathLink private constructor(
         .map { it to it.url.trimEnd('/') }
         .filter { (_, url) -> covers(url, fixed, whole) }
         .maxByOrNull { (_, url) -> url.length }
-        ?.let { (screen, url) -> OnScreen(screen.id, url.length, ids) }
+        ?.let { (screen, _) -> OnScreen(screen.id, screen.url, ids) }
     }
 
     // Whether a screen's url, its trailing slashes gone, covers a link's fixed start: its scheme and host ignoring

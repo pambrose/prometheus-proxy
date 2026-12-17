@@ -196,13 +196,39 @@ class PathLinkTest : StringSpec() {
       link("http://localhost:3000/d/demo").screensLinkFor(orders).shouldBeNull()
     }
 
-    // A screen at /d isn't the one at /dash, and a link to the screen's url itself, or to a query on it, opens it.
-    "a screen's url should match a link only where a path segment, a query, or the link ends" {
+    // A screen at /d isn't the one at /dash, and a link to the screen's url itself, or to a query or fragment on it,
+    // opens it.
+    "a screen's url should match a link only where a path segment, a query, a fragment, or the link ends" {
       val d = Screen.Entry("D", "http://localhost:3000/d")
       screensLink("http://localhost:3000/dash/x", d).shouldBeNull()
       screensLink("http://localhost:3000/d/x", d) shouldBe "proxy+d/x"
       screensLink("http://localhost:3000/d?x=1", d) shouldBe "proxy+d/?x=1"
+      screensLink("http://localhost:3000/d#x", d) shouldBe "proxy+d/#x"
       screensLink("http://localhost:3000/d", d) shouldBe "proxy+d/"
+    }
+
+    // The page joins what follows the screen's url in the link to the url as screens.js's pathUrl does: a query or a
+    // fragment right after the url, anything else after one slash. A link that join can't give back opens a new tab,
+    // where the tool gets the link's own URL, rather than its screen loading another, which a tool may route elsewhere.
+    "a link should open in its screen only where the page would load the link's own URL" {
+      val discover = Screen.Entry("Kibana", "http://kibana:5601/app/discover")
+      val abc = Screen.Entry("Grafana", "http://grafana:3000/d/abc/")
+      val app = Screen.Entry("App", "http://x.example.com/app")
+      // A fragment follows the url with no slash, as a query does.
+      screensLink("http://kibana:5601/app/discover#/?_a=(query:'{label.job}')", discover) shouldBe
+        "proxy+kibana/#/?_a=(query:'orders')"
+      // A query right after a url that ends with a slash would load the slash too.
+      screensLink("http://grafana:3000/d/abc?var-job={label.job}", abc).shouldBeNull()
+      screensLink("http://grafana:3000/d/abc/?var-job={label.job}", abc) shouldBe "proxy+grafana/?var-job=orders"
+      // A slash before a query or a fragment, after a url without one, would be dropped.
+      screensLink("http://x.example.com/app/?q={label.job}", app).shouldBeNull()
+      screensLink("http://x.example.com/app/#/q={label.job}", app).shouldBeNull()
+      screensLink("http://x.example.com/app?q={label.job}", app) shouldBe "proxy+app/?q=orders"
+      // A url that is a scheme and host alone has the path / whether or not it ends with one, as a browser reads it.
+      val rootWithSlash = Screen.Entry("Grafana", "http://localhost:3000/")
+      screensLink("http://localhost:3000?orgId={label.job}", rootWithSlash) shouldBe "proxy+grafana/?orgId=orders"
+      screensLink("http://localhost:3000/?orgId={label.job}", GRAFANA) shouldBe "proxy+grafana/?orgId=orders"
+      screensLink("http://localhost:3000", rootWithSlash) shouldBe "proxy+grafana/"
     }
 
     "the screen with the longest url a link falls under should open it" {

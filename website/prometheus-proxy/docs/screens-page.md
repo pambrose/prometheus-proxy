@@ -29,8 +29,9 @@ appended to `url`, and an optional `probe`, the path the page checks it answers 
 A proxy dashboard [link](web-dashboard.md#links) into a listed tool opens in that tool's tab, beside the proxy's
 dashboard in Split, rather than in a new browser tab. With Grafana listed as above, a Paths row's Grafana link opens
 the row's dashboard in the Grafana tab. A link opens there when its `url` starts with the screen's `url` and continues
-with a `/`, a `?`, or nothing. Ctrl-click or Cmd-click still opens a new tab, as does a link into a tool the page doesn't
-list.
+with a `/`, a `?`, a `#`, or nothing. It opens a new tab where the tool's tab would load a different URL: a screen
+`url` whose path ends with a `/` and a link with none before its query or `#`, or the other way round. Ctrl-click or
+Cmd-click still opens a new tab, as does a link into a tool the page doesn't list.
 
 The dashboard's top bar links to the page, and the port's root, `http://proxy-host:8094/`, leads to it. When no screens
 are listed and [relayed agent dashboards](#agent-screens) are off, the root leads to the proxy dashboard instead. The
@@ -86,6 +87,8 @@ A screen's id in a link is its name in lowercase, each run of other characters a
 `/screens#coffee-shop-1-0` opens `coffee-shop-1.0`'s, unless a listed screen has that id.
 
 - A link with a path loads it, reloading a screen already open. A bare id only brings the screen up.
+- A path that's a query or a fragment alone, such as `#grafana/?orgId=1` or `#kibana/#/discover`, follows the
+  screen's `url` with no `/` added.
 - A `+` followed by a screen's id starts the second pane, so write a space in a query as `%20`, as the dashboards'
   search does in their address.
 - A link opened while the page is already open in another tab goes to that tab. The new tab closes itself, or, where
@@ -195,7 +198,9 @@ A link names an agent's tab by the agent's name, as it names a listed screen by 
 - A listed screen of the same id comes first.
 - An agent names itself. While two connected agents give the same name, a link to it opens the proxy's tab rather
   than either, so neither can stand in for the other.
-- A link that names two screens, the first an agent that hasn't connected yet, opens that agent alone once it appears.
+- A link to an agent that hasn't connected yet opens the proxy's tab, then, once the agent appears, what the link
+  names, side by side with the other screen for a link that names two, unless you first choose another tab or
+  layout, or another screen in a pane.
 
 ### Which Agents Appear
 

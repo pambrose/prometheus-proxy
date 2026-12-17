@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 34 resolved, 44 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 37 resolved, 41 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775.
 
 **Date:** 2026-12-16
 
@@ -70,9 +70,9 @@
 | 52 | PEM text is refused when anything comes before its first `-----BEGIN` | Common | correctness | low | ⬜ |
 | 53 | The config fallback finds the agent's `reference.conf` only through the context class loader | Common | correctness | low | ⬜ |
 | 54 | Selecting a path on the agent dashboard's Paths view drops the filter | Dashboards | correctness | medium | ✅ |
-| 55 | A Paths row's screens link can load a different URL in its screen than its own `href` | Dashboards | correctness | low | ⬜ |
-| 56 | A Split link to an agent not yet on `/screens` is dropped for good | Dashboards | correctness | low | ⬜ |
-| 57 | The All loader's callback throws for a pane `removeScreen` just took out, aborting the rest of its batch | Dashboards | correctness | low | ⬜ |
+| 55 | A Paths row's screens link can load a different URL in its screen than its own `href` | Dashboards | correctness | low | ✅ |
+| 56 | A Split link to an agent not yet on `/screens` is dropped for good | Dashboards | correctness | low | ✅ |
+| 57 | The All loader's callback throws for a pane `removeScreen` just took out, aborting the rest of its batch | Dashboards | correctness | low | ✅ |
 | 58 | `?path=//orders` loses two slashes in the proxy's Scrape now | Dashboards | correctness | low | ⬜ |
 | 59 | `ProxySnapshot` reads `launchId` twice, so a Dashboard link can name another launch | Dashboards | correctness | low | ⬜ |
 | 60 | A snapshot collect that throws escapes the socket's first push, logging ERROR on each reconnect | Dashboards | correctness | low | ⬜ |
@@ -148,7 +148,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 7 | #44, #45, #47 | Fetching a config from a URL | `BaseOptions.kt`, the configuration page's section on config URLs | A | ✅ |
 | 8 | #40, #41, #42, #43, #46 | Blank variables and the embedding surfaces | `AgentOptions.kt`, `EnvVars.kt` (its KDoc), the CLI Reference, `EmbeddedAgentInfo.kt`, `EnvironmentSetting.kt`, `FileSettings.kt` and `PrometheusProxyAgentConfig.kt` in `ktor-plugin/`, `PrometheusProxyAgentHealthIndicator.java` | A | ✅ |
 | 9 | #54, #63, #64, #65 | The agent dashboard's Paths view and route parameters | `AgentPathListHtml.kt`, `AgentDashboardHtml.kt`, `AgentDashboardService.kt`, `RowFilter.kt`, `PathTableShown.kt` (moved to `common/dashboard`), `ProxyDashboardService.kt`, `DashboardServer.kt` (its asset route), `dashboard.js` | A | ✅ |
-| 10 | #55, #56, #57 | `/screens` links and panes | `screens.js`, `PathLink.kt` | A | ⬜ |
+| 10 | #55, #56, #57 | `/screens` links and panes | `screens.js`, `PathLink.kt` | A | ✅ |
 | 11 | #17, #18, #19, #20, #22 | The relayed feed and a copy's budget | `RelayDiffer.kt`, `RelayCopy.kt`, `RelayFootprint.kt`, `RelayDecoder.kt`, `proxy_service.proto` (`tail_count`), `AgentRelayRegistry.kt` (`failPending`) | B, after 4 | ⬜ |
 | 12 | #28, #35, #36 | Agent log text and the gRPC streams' idioms | `AgentGrpcService.kt`, `AgentClientInterceptor.kt`, `FileDiscoverySource.kt`, `proxy/AgentContext.kt` | B, after 6 | ⬜ |
 | 13 | #30, #31, #37, #38 | Agent metrics and messages | `AgentMetrics.kt`, `AgentHttpService.kt`, `AgentOptions.kt`, `Agent.kt`, `ShownFailure.kt`, the Monitoring page | B, after 5, 6, and 8 | ⬜ |
@@ -1359,7 +1359,7 @@ JCommander 3.0 expands `@file` arguments by default (`expandAtSign = true`), tri
 
 ---
 
-### 55. ⬜ A Paths row's screens link can load a different URL in its screen than the link's own `href`: `pathUrl` puts a `/` before a fragment, and joins a query to the screen's untrimmed url
+### 55. ✅ A Paths row's screens link can load a different URL in its screen than the link's own `href`: `pathUrl` puts a `/` before a fragment, and joins a query to the screen's untrimmed url
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed (run in Node)
 
@@ -1374,9 +1374,11 @@ JCommander 3.0 expands `@file` arguments by default (`expandAtSign = true`), tri
 
 **Fix:** Have `screensLinkFor` emit a link only when the page would load exactly the link's URL. Keep the screen's untrimmed url in `OnScreen`, mirror `pathUrl`'s join in Kotlin (drop the path's leading slashes; empty gives the url; a leading `?` appends to the url; otherwise the url without trailing slashes, a slash, and the rest), and return null when the result differs from `urlFor(path)`, so such a link opens in a new tab as before. Optionally also have `pathUrl` treat a leading `#` as it treats `?`. Add `PathLinkTest` cases for a fragment boundary, a screen url with a trailing slash followed by a query, and a link with `/?` after a screen url that has none.
 
+**Resolution:** Fixed in #771. `PathLink.screensLinkFor` now keeps the screen's untrimmed url in `OnScreen` and joins the rest of the link to it the way screens.js's `pathUrl` does. It returns a link only when the result is the link's own URL. A url that is only a scheme and host reads as having the path `/`, as a browser reads it, so a root url with a trailing slash still works. `pathUrl` now joins a fragment the way it joins a query, so a hash-routed tool's `/app/discover#/...` link opens in its screen. A link that adds or drops a slash before a query, compared with the screen url, now opens in a new tab.
+
 ---
 
-### 56. ⬜ A Split link whose right pane names an agent not yet on `/screens` is dropped for good: `wanted` records the whole `proxy+<alias>` text, which never names a screen
+### 56. ✅ A Split link whose right pane names an agent not yet on `/screens` is dropped for good: `wanted` records the whole `proxy+<alias>` text, which never names a screen
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed (run in Node)
 
@@ -1390,9 +1392,11 @@ JCommander 3.0 expands `@file` arguments by default (`expandAtSign = true`), tri
 
 **Fix:** Keep the whole link while a pane of it names an agent not on the page yet: in `parseLink`, when `paneOf` meets an unknown id with `agentList` set, record `wanted = { link: text }`. In `screensChanged`, parse it again with `parseLink` (which re-runs `splitPanes` against the screens now present) and follow it once every pane names a screen, keeping its Split. Alternatively, let `splitPanes` also split at a `+` followed by text in an alias's characters (`ALIAS`) or the `agent.` prefix when no screen matches, so each pane is resolved and remembered on its own, and have `screensChanged` follow the remembered layout rather than always One.
 
+**Resolution:** Fixed in #771. `paneOf` now marks a pane whose id names no screen as `missing`. When agent screens are on and any pane is missing, `parseLink` keeps the whole link text in `wanted`, and `screensChanged` parses it again as screens arrive. Once every pane names a screen it follows the link, Split included. That fixes `#proxy+orders` and `#orders+proxy`. Following the review, a Split with no screen for its right pane now falls back to One in `follow` and `setLayout`. That case is a page holding only the proxy's screen, where `#orders+proxy`, `#proxy+proxy`, or the Split button used to make render throw. Probes now start before the first link is followed, and a pick in either pane's picker now clears `wanted`, as a tab's click does.
+
 ---
 
-### 57. ⬜ The All loader's callback throws for a pane `removeScreen` just took out, aborting the rest of its batch
+### 57. ✅ The All loader's callback throws for a pane `removeScreen` just took out, aborting the rest of its batch
 
 **Severity:** low · **Kind:** correctness · **Confidence:** plausible
 
@@ -1405,6 +1409,8 @@ JCommander 3.0 expands `@file` arguments by default (`expandAtSign = true`), tri
 **Impact:** In Safari or Firefox, rarely: an uncaught TypeError, and every entry after the removed pane's in that batch goes unhandled. In All, a tile coming into view then neither loads its frame nor tells its page it's shown, and stays blank until its intersection changes again.
 
 **Fix:** Skip an entry whose pane is gone at the top of the loader's callback, before `near[id]` is written, so a removed id isn't added back to `near`: `if (!panes[id]) return;`. Optionally guard `tellShown` the same way, since the frame `load` listener also reaches it by id.
+
+**Resolution:** Fixed in #771. The loader callback now skips any entry whose target isn't its screen's current pane (`if (panes[id] !== entry.target) return;`) before writing `near[id]`. That covers a removed pane and a reused launch id with a new pane. `tellShown` now returns early for an id with no pane, which covers a removed frame's `load` queued before removal. Per the IntersectionObserver spec, `unobserve` leaves already-queued entries in place, so the defect is real in any browser that follows the spec.
 
 ---
 

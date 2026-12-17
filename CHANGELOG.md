@@ -21,6 +21,20 @@ All notable changes to this project are documented in this file.
 
 ### Bug Fixes
 
+- On the screens page, a Paths row's link into a listed tool (`proxy.dashboard.links`) loads the link's own URL in the
+  tool's tab. One with a fragment, as a hash-routed tool's has, gained a `/` before its `#`; one with a `/` before its
+  query where the screen's `url` has none, or the reverse, now opens a new tab, where the tab loaded the other form. A
+  screens page link whose path is a fragment alone, such as `#kibana/#/discover`, follows the screen's `url` with no
+  `/`, as a query does
+- A screens page link to an agent that hasn't connected yet, such as `/screens#proxy+orders`, opens what it names once
+  the agent appears, side by side for a link that names two screens. It kept the proxy's tab alone for
+  `#proxy+orders`, and opened the agent alone for `#orders+proxy`. A screen picked for Split's right pane while the
+  link waits now stays, as a tab chosen then does
+- Split on a screens page that holds one screen, as a proxy with `proxy.dashboard.agentScreens` on and no screens
+  listed does until an agent connects, stopped the page with a script error, and, opened from a link such as
+  `#orders+proxy`, kept it from adding any agent's screen until it was reloaded. It shows the one screen alone
+- The screens page's All layout could stop handling its tiles with a script error when an agent's screen left the page
+  just as its tile came near the view, leaving a tile coming into view blank until it was scrolled again
 - Selecting a path in an agent dashboard's Paths view, on the agent's own port or relayed by the proxy, keeps the
   view's search and **Problems only**, in the list, a reload, and a copied link; the list came back whole while the
   search box still showed the search
