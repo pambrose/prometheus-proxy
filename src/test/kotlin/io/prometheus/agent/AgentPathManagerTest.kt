@@ -924,6 +924,46 @@ class AgentPathManagerTest : StringSpec() {
       text shouldContain "metrics"
     }
 
+    // December 16 #28: the same DEBUG line names a discovered path's URL and labels, the discovery file writer's text.
+    "PathContext toString should show the URL and labels escaped" {
+      val context =
+        AgentPathManager.PathContext(
+          pathId = 1L,
+          path = "metrics",
+          url = "http://app1.local/m\n2026-12-17 INFO forged",
+          labels = """{"a":${"\n"}"x"}""",
+          source = PathSource.DISCOVERED,
+        )
+
+      context.toString() shouldBe
+        """PathContext(pathId=1, path=metrics, url=http://app1.local/m\n2026-12-17 INFO forged, """ +
+        """labels={"a":\n"x"}, source=DISCOVERED, filter=null)"""
+    }
+
+    // December 16 #28: the agent registers a discovered entry's URL and labels as its discovery file's writer wrote
+    // them, which only a blank URL keeps from being usable, and JSON takes a line break between labels as whitespace.
+    // The INFO lines as the path registers and unregisters named both raw, so either could forge lines in the log.
+    "a discovered path's URL and labels should be logged escaped as it registers and unregisters" {
+      val agent = createMockAgent()
+      every { agent.isTestMode } returns false
+      val manager = AgentPathManager(agent)
+      val labels = """{"a":${"\n"}"x"}"""
+      val entry = DiscoveredPath("d", "ok", "http://app1.local/m\n2026-12-17 INFO forged", labels)
+
+      val events =
+        captureLogs<AgentPathManager>(Level.INFO) {
+          manager.reconcileDiscoveredPaths([entry])
+          manager.reconcileDiscoveredPaths([])
+        }
+
+      val lines = events.map { it.formattedMessage }
+      lines.single { it.startsWith("Registered ") } shouldBe
+        """Registered http://app1.local/m\n2026-12-17 INFO forged as /ok with labels {"a":\n"x"} (discovered)"""
+      lines.single { it.startsWith("Unregistered ") } shouldBe
+        """Unregistered /ok for http://app1.local/m\n2026-12-17 INFO forged"""
+      lines.forEach { it shouldNotContain "\n" }
+    }
+
     // Path registration logs name the target URL at INFO, so its credentials must be redacted there too.
     "path registration logs should redact credentials in the target URL" {
       val agent = createMockAgent()

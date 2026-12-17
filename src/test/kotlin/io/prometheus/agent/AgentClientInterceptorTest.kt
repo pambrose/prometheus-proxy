@@ -226,6 +226,38 @@ class AgentClientInterceptorTest : StringSpec() {
       currentAgentId shouldBe ""
     }
 
+    // December 16 #28: an agentId holding a line break let a hostile proxy, or anyone on a plaintext connection, forge
+    // lines in the agent's log, which logs the ID it's assigned, and one of any length made each line naming it as
+    // long. Neither reaches the agent: the call is cancelled, as for a missing header, so the connect fails.
+    "onHeaders should cancel, assigning no agentId, when the header holds one the agent can't take" {
+      ["7\n2026-12-16 INFO forged", "7".repeat(AssignedAgentId.MAX_CHARS + 1)].forEach { assigned ->
+        var currentAgentId = ""
+        val mockAgent = mockk<Agent>(relaxed = true)
+        every { mockAgent.agentId } answers { currentAgentId }
+        every { mockAgent.agentId = any() } answers { currentAgentId = firstArg() }
+
+        val listenerSlot = slot<ClientCall.Listener<Any>>()
+        val mockUnderlyingCall = mockk<ClientCall<Any, Any>>(relaxed = true)
+        every { mockUnderlyingCall.start(capture(listenerSlot), any()) } answers {}
+        val mockNextChannel = mockk<Channel>(relaxed = true)
+        every { mockNextChannel.newCall(any<MethodDescriptor<Any, Any>>(), any()) } returns mockUnderlyingCall
+
+        val originalListener = mockk<ClientCall.Listener<Any>>(relaxed = true)
+        val call =
+          AgentClientInterceptor(mockAgent)
+            .interceptCall(mockk<MethodDescriptor<Any, Any>>(relaxed = true), CallOptions.DEFAULT, mockNextChannel)
+        call.start(originalListener, Metadata())
+
+        val headers = Metadata()
+        headers.put(GrpcConstants.META_AGENT_ID_KEY, assigned)
+        listenerSlot.captured.onHeaders(headers)
+
+        verify { mockUnderlyingCall.cancel(match { it.contains("AGENT_ID") }, any<StatusRuntimeException>()) }
+        verify(exactly = 0) { originalListener.onHeaders(any()) }
+        currentAgentId shouldBe ""
+      }
+    }
+
     "onHeaders missing agent ID should cancel with INTERNAL status and descriptive message" {
       val mockAgent = mockk<Agent>(relaxed = true)
       every { mockAgent.agentId } returns ""

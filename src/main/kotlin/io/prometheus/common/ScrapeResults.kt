@@ -2,6 +2,7 @@
 
 package io.prometheus.common
 
+import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.Utils.causeChain
 import com.google.protobuf.ByteString
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
@@ -123,14 +124,17 @@ internal class ScrapeResults(
       // redacted, cut, and escaped (December 4 audit, #14). The throwable itself is never logged: a rendered stack
       // trace would print the raw message.
       val detail = "[${e.shownSummary}]"
+      // The target's URL, a discovered path's as its discovery file's writer wrote it, is escaped and cut too, so a
+      // line break in it can't forge a line on each failed scrape (December 16 #28).
+      val target = shownMessage(url)
 
       // Detect wrapped timeout exceptions (Ktor sometimes wraps them) via the shared cause-walk.
       if (e.hasTimeoutCause()) {
-        logger.warn { "Scrape of $url timed out $detail" }
+        logger.warn { "Scrape of $target timed out $detail" }
         return RequestTimeout.value
       }
 
-      logger.warn { "Scrape of $url failed $detail" }
+      logger.warn { "Scrape of $target failed $detail" }
       return ServiceUnavailable.value
     }
   }

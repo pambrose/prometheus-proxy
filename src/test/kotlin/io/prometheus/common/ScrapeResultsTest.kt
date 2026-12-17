@@ -339,6 +339,24 @@ class ScrapeResultsTest : StringSpec() {
       warning.length shouldBeLessThan 700
     }
 
+    // December 16 #28: the URL is a discovered path's as its discovery file's writer wrote it, so a line break in it
+    // forged lines in the agent's log on every failed scrape, as one timed out and as one failed otherwise.
+    "errorCode should log the target's URL escaped" {
+      val url = "http://host/m#\n2026-12-17 INFO forged"
+      val events =
+        captureLogs<ScrapeResults>(Level.WARN) {
+          errorCode(SocketTimeoutException("socket timeout"), url)
+          errorCode(IOException("connection refused"), url)
+        }
+
+      events.map { it.formattedMessage.substringBefore(" [") } shouldBe
+        listOf(
+          """Scrape of http://host/m#\n2026-12-17 INFO forged timed out""",
+          """Scrape of http://host/m#\n2026-12-17 INFO forged failed""",
+        )
+      events.forEach { it.formattedMessage.none { c -> c.isISOControl() }.shouldBeTrue() }
+    }
+
     // Exception messages embed the request URL, credentials included. Nothing errorCode logs, at any level, may carry
     // them: the message text is redacted, and no event renders the raw throwable, whose message is not.
     "errorCode should not log credentials from exception messages at any level" {

@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 42 resolved, 36 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 45 resolved, 33 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #28, #35, and #36 in #781.
 
 **Date:** 2026-12-16
 
@@ -43,15 +43,15 @@
 | 25 | `MetricFilter` matches a counter family by a name that changes with the negotiated format | Agent | correctness | medium | ✅ |
 | 26 | `triggerShutdown` swallows the `InterruptedException` from `awaitTermination` | Agent | correctness | low | ✅ |
 | 27 | A connect or heartbeat cut short by the agent's own stop is logged and counted as a failure | Agent | correctness | low | ✅ |
-| 28 | The assigned agent ID, a request's path, and discovery's unusable paths reach the agent's log unescaped | Agent | correctness | low | ⬜ |
+| 28 | The assigned agent ID, a request's path, and discovery's unusable paths reach the agent's log unescaped | Agent | correctness | low | ✅ |
 | 29 | A reclaim refused as `INVALID_AGENT` logs "not retrying", though the takeover is kept and retried | Agent | correctness | low | ✅ |
 | 30 | Two agent counters don't start at zero, and `startAtZero` casts every metric to `Counter` | Agent | correctness | low | ⬜ |
 | 31 | `AgentOptions`' messages name `maxCacheAgeMins` and `maxCacheIdleMins`, keys that don't exist | Agent | correctness | low | ⬜ |
 | 32 | A Java `MetricsSource` that returns null fails every scrape with an NPE | Agent | correctness | low | ✅ |
 | 33 | `processScrapeRequests` is both `suspend` and a `CoroutineScope` extension, under the wrong task name | Agent | idiom | low | ✅ |
 | 34 | Three branches of `handleConnectionFailure` can't be reached | Agent | idiom | low | ✅ |
-| 35 | The chunking loop copies each chunk twice | Agent | idiom | low | ⬜ |
-| 36 | File-wide `@file:Suppress("TooGenericExceptionCaught")` covers one catch in each file | Agent | idiom | low | ⬜ |
+| 35 | The chunking loop copies each chunk twice | Agent | idiom | low | ✅ |
+| 36 | File-wide `@file:Suppress("TooGenericExceptionCaught")` covers one catch in each file | Agent | idiom | low | ✅ |
 | 37 | `startTimer()` skips the `collectsMetrics` guard and declares a `Timer?` it never returns | Agent | idiom | low | ⬜ |
 | 38 | A message-less exception shows as `null` in `ShownFailure.of` and in a debug scrape's failure reason | Agent | idiom | low | ⬜ |
 | 39 | `RegistryMetricsSource` ignores `escaping=`, renaming UTF-8 metric names a direct scrape keeps | Embedding | correctness | medium | ✅ |
@@ -150,7 +150,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 9 | #54, #63, #64, #65 | The agent dashboard's Paths view and route parameters | `AgentPathListHtml.kt`, `AgentDashboardHtml.kt`, `AgentDashboardService.kt`, `RowFilter.kt`, `PathTableShown.kt` (moved to `common/dashboard`), `ProxyDashboardService.kt`, `DashboardServer.kt` (its asset route), `dashboard.js` | A | ✅ |
 | 10 | #55, #56, #57 | `/screens` links and panes | `screens.js`, `PathLink.kt` | A | ✅ |
 | 11 | #17, #18, #19, #20, #22 | The relayed feed and a copy's budget | `RelayDiffer.kt`, `RelayCopy.kt`, `RelayFootprint.kt`, `RelayDecoder.kt`, `proxy_service.proto` (`tail_count`), `AgentRelayRegistry.kt` (`failPending`) | B, after 4 | ✅ |
-| 12 | #28, #35, #36 | Agent log text and the gRPC streams' idioms | `AgentGrpcService.kt`, `AgentClientInterceptor.kt`, `FileDiscoverySource.kt`, `proxy/AgentContext.kt` | B, after 6 | ⬜ |
+| 12 | #28, #35, #36 | Agent log text and the gRPC streams' idioms | `AgentGrpcService.kt`, `AgentClientInterceptor.kt`, `FileDiscoverySource.kt`, `proxy/AgentContext.kt` | B, after 6 | ✅ |
 | 13 | #30, #31, #37, #38 | Agent metrics and messages | `AgentMetrics.kt`, `AgentHttpService.kt`, `AgentOptions.kt`, `Agent.kt`, `ShownFailure.kt`, the Monitoring page | B, after 5, 6, and 8 | ⬜ |
 | 14 | #48, #49, #50, #51, #52, #53, #71 | Options, config files, and the shipped log config | `BaseOptions.kt`, `SettingsSchema.kt`, `TlsMaterial.kt`, `src/shadow/resources/logback.xml`, `logback/docker-logback.xml` | B, after 7 | ⬜ |
 | 15 | #58, #59, #60, #61, #62, #66 | The proxy dashboard's server and Scrape now | `ScrapeNow.kt`, `RelayPages.kt`, `ProxySnapshot.kt`, `PathTableHtml.kt`, `DashboardServer.kt` | B, after 4 and 9 | ⬜ |
@@ -793,7 +793,7 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 
 ---
 
-### 28. ⬜ Three agent log lines still write outside text unescaped: the agent ID the proxy assigns, a scrape request's path, and a discovery file's unusable paths
+### 28. ✅ Three agent log lines still write outside text unescaped: the agent ID the proxy assigns, a scrape request's path, and a discovery file's unusable paths
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -813,6 +813,8 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 **From the proxy.** Validate the assigned ID where it is stored, in `connectAgent` and in the interceptor. Refuse one that is blank, longer than a sane bound, or contains a control character, and fail the connect as the interceptor already does for a missing header. Log `shownValue(agentId)` in the two log lines, and `shownValue(grpcRequest.path)` in the DEBUG line.
 
 **From a discovery file.** Escape and cut each value as the activity log does: `"(path='${shownValue(it.path)}', url='${shownMessage(sanitizeUrl(it.url))}')"` (or `shownValue(sanitizeUrl(it.url))`), so the log line and the activity entry show the same safe text. Add a `FileDiscoverySourceTest` case with a path holding `\n` that asserts the logged message has `\\n`.
+
+**Resolution:** Fixed in #781. The agent now checks the agentId the proxy assigns before keeping it (the new AssignedAgentId). It checks both AgentClientInterceptor's header and, with the transport filter disabled, connectAgent's answer. A blank ID, one over 64 characters, or one with a character shownValue escapes fails the connect. The heartbeat WARN, the interceptor's INFO line and the scrape request's DEBUG path go through shownValue. A discovery file entry's url and labels, which the agent registers as written, are now redacted, escaped and cut in every agent log line that names them: the skipped-entry WARN, AgentPathManager's Registered and Unregistered INFO lines, PathContext.toString (each scrape's DEBUG line), the 413 WARNs, ScrapeResults.errorCode's WARN on each failed scrape, and the cross-origin redirect WARN in followSameOriginRedirects, which names the URL the redirect came from.
 
 ---
 
@@ -931,7 +933,7 @@ Every call in the run loop that can fail with a gRPC status or a proxy refusal a
 
 ---
 
-### 35. ⬜ The chunking loop copies each chunk twice, through a `ByteArrayInputStream` and an assignment inside `also`
+### 35. ✅ The chunking loop copies each chunk twice, through a `ByteArrayInputStream` and an assignment inside `also`
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -945,9 +947,11 @@ Every call in the run loop that can fail with a gRPC status or a proxy refusal a
 
 **Fix:** Iterate over offsets into the array: `for (offset in zipped.indices step chunkContentSize) { val length = minOf(chunkContentSize, zipped.size - offset); totalChunkCount++; totalByteCount += length; checksum.update(zipped, offset, length); chunkedScrapeResponse { chunk = chunkData { ...; chunkByteCount = length; chunkBytes = copyFrom(zipped, offset, length) } }.also { chunkedChannel.send(...) } }`. Then drop `bais`, `buffer`, `readByteCount`, the `java.io.ByteArrayInputStream` import, and the comment about `bais` never blocking.
 
+**Resolution:** Fixed in #781. forwardScrapeResult now steps through offsets into the zipped array (for offset in zipped.indices step chunkContentSize) and copies each chunk once with copyFrom(zipped, offset, length). Removed: the ByteArrayInputStream, the scratch buffer, the readByteCount var, its import, and the comment about the stream never blocking. chunkContentSizeBytes is validated positive, so step can't throw.
+
 ---
 
-### 36. ⬜ File-wide `@file:Suppress("TooGenericExceptionCaught")` in `AgentGrpcService.kt` and `AgentContext.kt` covers one catch-and-rethrow each
+### 36. ✅ File-wide `@file:Suppress("TooGenericExceptionCaught")` in `AgentGrpcService.kt` and `AgentContext.kt` covers one catch-and-rethrow each
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -961,6 +965,8 @@ Every call in the run loop that can fail with a gRPC status or a proxy refusal a
 **Impact:** detekt can't flag a new broad catch anywhere in these two files. Both run coroutine streams, the agent's response streams and connect path and the proxy's per-agent queue, where a `catch (e: Exception)` that doesn't rethrow would swallow `CancellationException` and leave a stream running after its scope was cancelled. Both existing catches are correct, so this is latent.
 
 **Fix:** Move the suppression onto the one function in each file: `@Suppress("TooGenericExceptionCaught")` on `AgentGrpcService.readRequestsFromProxy` and on `AgentContext.writeScrapeRequest`. Then delete both `@file:Suppress` lines. Rewriting each catch as `try { ...; queued = true } finally { if (!queued) undo() }` would also remove the need for the suppression. It also releases the slot on an `Error`, which is harmless.
+
+**Resolution:** Fixed in #781. Both file-wide @file:Suppress("TooGenericExceptionCaught") lines are gone. The suppression now sits only on AgentGrpcService.readRequestsFromProxy and the proxy's AgentContext.writeScrapeRequest, the one catch-and-rethrow in each file, so detekt checks every other catch in both files again. The catches themselves are unchanged; the try/finally rewrite was not taken.
 
 ---
 

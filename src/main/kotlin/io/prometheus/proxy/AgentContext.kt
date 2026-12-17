@@ -1,5 +1,3 @@
-@file:Suppress("TooGenericExceptionCaught")
-
 package io.prometheus.proxy
 
 import com.pambrose.common.delegate.AtomicDelegates.atomicBoolean
@@ -195,6 +193,7 @@ internal class AgentContext(
    * Returns false, without queueing, when the cap is reached, so one slow agent cannot pile up requests without
    * bound. Throws [ClosedSendChannelException] once the agent has disconnected, even when the cap is reached.
    */
+  @Suppress("TooGenericExceptionCaught")
   suspend fun writeScrapeRequest(
     scrapeRequest: ScrapeRequestWrapper,
     maxBacklog: Int = Int.MAX_VALUE,
