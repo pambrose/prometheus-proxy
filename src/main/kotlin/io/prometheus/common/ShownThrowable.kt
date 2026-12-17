@@ -64,3 +64,10 @@ internal fun Throwable.withMessagesShown(
 /** This throwable as one log line names it: its class's simple name and its message as [shownMessage] shows one. */
 internal val Throwable.shownSummary: String
   get() = "$simpleClassName: ${shownMessage(message)}"
+
+/**
+ * The last throwable of this one's cause chain, which says why where a wrapper doesn't, as [shownSummary] names it. A
+ * chain longer than [MAX_CAUSES], or one that loops, is cut there, as [withMessagesShown] cuts it.
+ */
+internal val Throwable.shownRootCause: String
+  get() = causeChain().take(MAX_CAUSES).last().shownSummary

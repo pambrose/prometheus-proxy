@@ -21,6 +21,13 @@ All notable changes to this project are documented in this file.
 
 ### Bug Fixes
 
+- A config URL's user info, as in `--config https://user:pass@host/agent.conf`, is sent as HTTP Basic auth, to that
+  host and port alone. It was never sent, so a config server that required it answered 401 and the agent or proxy
+  didn't start
+- Fetching a config URL is bounded: 10 seconds to connect, 30 seconds for each read, a minute in all, and 16 MiB. A
+  config server that stalled held the agent's or proxy's startup forever, and an embedded agent's host's with it
+- A config URL that fails to load logs why, such as a refused connection, an unknown host, a TLS failure, an HTTP 401,
+  or a timeout, where it logged only `Cannot load config from URL`
 - An agent with `agent.discovery.enabled` stays connected, and registers its discovered paths, when the proxy refuses
   every one of its static paths for a cause that can't clear, such as its `agent.metrics.proxyPath` outside the paths
   its identity's `proxy.auth` entry allows. It failed each connect instead, reconnecting every few seconds or moving on

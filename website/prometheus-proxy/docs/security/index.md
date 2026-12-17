@@ -275,14 +275,15 @@ A target URL can carry credentials, such as `http://user:pass@host/metrics?api_k
 redacts the user info and query values everywhere a target URL is sent, logged, or displayed: in its
 logs, in what it sends the proxy, and so on the dashboard and `/debug` pages. It also redacts them
 inside HTTP client error messages, which embed the request URL. The proxy redacts target URLs from
-older agents as well. A config URL (`--config http://user:pass@host/agent.conf`) is redacted from the
+older agents as well. A config URL (`--config https://user:pass@host/agent.conf`) is redacted from the
 error the agent or proxy reports when the config fails to load, and when it loads but holds a setting
 that is rejected, such as a value of the wrong type or an unresolved `${…}` substitution, whose message
 names the URL the value came from. That covers the error log, which is all a standalone agent or proxy
 reports before it exits, and the `ConfigLoadException` an embedding application catches, every message
-in its cause chain included. A config read over plain `http://` logs a startup warning, since anyone on its network
-path can change any setting; serve it over `https`. An `include url("http://…")` inside a config logs none, so include
-over `https` too.
+in its cause chain included. The agent or proxy sends a config URL's user info as HTTP Basic auth to the URL's own
+host and port alone: a redirect to another gets none. A config read over plain `http://` logs a startup warning,
+since anyone on its network path can change any setting, or read its credentials; serve it over `https`. An
+`include url("http://…")` inside a config logs none, so include over `https` too.
 
 The agent sends a URL's credentials as HTTP Basic auth with the first request to the target, and follows a
 redirect only within the target's origin, so they reach only that host. An `Authorization` header that

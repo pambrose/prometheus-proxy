@@ -480,6 +480,12 @@ Two load-bearing constraint sets live in `.claude/rules/` (Claude Code loads the
 
 Uses Typesafe Config (HOCON). Precedence: CLI args → env vars → config file → built-in defaults. Reference schema: `config/config.conf`. Example configs in `examples/`.
 
+A config URL is opened through `ConfigUrlHandler` (`BaseOptions.readConfig`), which sends its user info as Basic auth
+and bounds the fetch: 10 seconds to connect, 30 a read, a minute in all, and 16 MiB, the limits the configuration page
+gives. Never hand `ConfigFactory.parseURL` a URL with the JDK's own handler, which sends neither and can wait forever;
+an `include` in the config still goes through it, as the page says. A load that fails logs its last cause
+(`shownRootCause`), since Typesafe wraps all but a 404 as "Cannot load config from URL".
+
 The `ConfigVals` class is auto-generated from the HOCON schema using tscfg (`make tsconfig`). The build also copies
 `config/config.conf` into the jar as `io/prometheus/common/settings-schema.conf` (`configureSettingsSchema`), from which
 `SettingsSchema` warns at startup, in `BaseOptions.loadConfig()` before `ConfigVals` reads the config, about each key of

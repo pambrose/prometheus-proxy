@@ -71,6 +71,14 @@ Serve it over `https`. Anyone on a plain `http://` fetch's network path can chan
 agent connects to and so where its token goes, so the agent or proxy warns at startup when it reads one. An
 `include url("http://…")` inside a config is fetched the same way with no warning, so give it an `https` URL too.
 
+A URL's user info, as in `https://ops:secret@config.example/agent.conf`, is sent as HTTP Basic auth, percent-decoded,
+so percent-encode a character a URL reserves in the user name or password: an `@` as `%40`, or a `:` in the user name
+as `%3A`. A redirect takes the credentials only to the same host and port. The agent or proxy waits at most 10 seconds
+to connect and 30 seconds for each read, gives up on a config still arriving a minute after the fetch began, and reads
+at most 16 MiB of it, so a server that stalls ends startup with an error rather than holding it. The error says why
+the fetch failed: a refused connection, an unknown host, a TLS failure, an HTTP status such as 401, or a timeout. An
+`include` inside the config is fetched without the URL's credentials or these limits.
+
 ### Dynamic Properties
 
 Set any scalar configuration value with a `-D` flag. It overrides the config file, but a CLI option or environment

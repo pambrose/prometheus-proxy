@@ -68,6 +68,18 @@ class ShownThrowableTest : StringSpec() {
       generateSequence<Throwable>(ShownThrowable.of(first)) { it.cause }.toList() shouldHaveSize 16
     }
 
+    // A config URL that fails to load logs why with it, the reason Typesafe's "Cannot load config from URL" wraps
+    "shownRootCause should name the chain's last cause, shown, and stop on a chain that loops" {
+      val wrapped =
+        IllegalStateException("Cannot load config", IOException("Server returned 401 for https://ops:pw@host/a.conf"))
+      val first = RuntimeException("first")
+      first.initCause(RuntimeException("second", first))
+
+      wrapped.shownRootCause shouldBe "IOException: Server returned 401 for https://***@host/a.conf"
+      IOException("alone\r\nFORGED").shownRootCause shouldBe """IOException: alone\r\nFORGED"""
+      first.shownRootCause shouldBe "RuntimeException: second"
+    }
+
     "a logged ShownThrowable should carry no control character from the throwable's message" {
       val logger = KotlinLogging.logger(LOGGER_NAME)
       val e = IllegalArgumentException("bad\u001b[2J\r\nFORGED", IOException("cause\u0007"))

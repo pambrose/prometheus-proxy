@@ -48,7 +48,6 @@ import io.prometheus.common.dashboard.TrustedProxies
 import org.slf4j.Logger.ROOT_LOGGER_NAME
 import java.io.File
 import java.io.FileNotFoundException
-import java.net.URI
 import kotlin.system.exitProcess
 
 /**
@@ -937,17 +936,24 @@ abstract class BaseOptions protected constructor(
             "Reading the config from ${sanitizeUrl(configName)} over plain HTTP, so anyone on the network path can " +
               "change any setting; serve it over https"
           }
+        // Opened through ConfigUrlHandler, which sends the URL's user info and bounds the fetch (December 16 review,
+        // #44, #45), never through the JDK's handler, which sends neither and can wait without end.
         runCatchingCancellable {
           val configSyntax = getConfigSyntax(configName)
           ConfigFactory
-            .parseURL(URI(configName).toURL(), configParseOptions.setSyntax(configSyntax))
+            .parseURL(ConfigUrlHandler().urlOf(configName), configParseOptions.setSyntax(configSyntax))
             .withFallback(fallback)
         }.getOrElse { e ->
-          // No stack trace: its first line is the exception's raw message, which can hold the URL.
+          // Typesafe leaves a 404 or 410 as a FileNotFoundException, and wraps every other failure, a refused
+          // connection, an unknown host, a TLS failure, a 401, a timeout, as "Cannot load config from URL", with the
+          // reason in the cause, so the line names the last cause, and the exception, redacted as a config file's is,
+          // carries the chain (December 16 review, #47).
           if (e.cause is FileNotFoundException)
             logger.error { "Invalid config url: ${sanitizeUrl(configName)}" }
           else
-            logger.error { "Exception: ${e.simpleClassName} - ${sanitizeUrlsInText(e.message.orEmpty())}" }
+            logger.error(redacted(e)) {
+              "Unable to load configuration from ${sanitizeUrl(configName)}: ${e.shownRootCause}"
+            }
           fail(e)
         }
       }

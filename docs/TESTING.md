@@ -1208,6 +1208,13 @@ Three support helpers also live here (not test classes themselves):
   once, even with no time to wait; the channel's closing returned with its cause; and an infinite timeout waiting with
   none
 - **ConfigLoadExceptionTest** — The public exception embedded hosts catch: message-only and with-cause constructors
+- **ConfigUrlTest** — a config URL fetched through `ConfigUrlHandler`: its user info sent as Basic auth,
+  percent-decoded, a user name alone with an empty password, and no header for a URL without user info; the
+  credentials kept on a redirect within the URL's origin and dropped on one to another port; a body past 16 MiB
+  failing the load, and one read a byte at a time stopping at its cap; a load that fails logging why, an HTTP 401
+  here, with no credentials in the line or the exception; a server that never answers failing at the read timeout, and
+  a body still arriving at the fetch timeout failing then; the default limits; and a URL whose raw `@` leaves it no
+  host refused, naming `%40`, without the password
 - **CommonSettingsTest** (`dashboard/`) — the Settings groups both dashboards share (`CommonSettings`): the About
   group with only the keys of the `-D` overrides; each TLS file named and a PEM only as set; the admin endpoints, the
   metrics endpoint and its JVM metrics, an embedded agent's metrics served in-process with or without the endpoint,
@@ -1394,8 +1401,9 @@ Three support helpers also live here (not test classes themselves):
 - **ShownThrowableTest** — a throwable as a log shows it (`ShownThrowable.of`): one whose messages need nothing done
   given back as it is, and otherwise each message in its chain, a looping chain's to a bound, with its class, its
   URL's credentials redacted, and its control characters escaped, keeping each stack, so a logged stack trace carries
-  no control character from a message; and `logStreamFailure` showing a status's description and an exception's
-  message escaped, in its line and its stack trace
+  no control character from a message; `logStreamFailure` showing a status's description and an exception's message
+  escaped, in its line and its stack trace; and `shownRootCause` naming a chain's last cause as shown, stopping on a
+  chain that loops
 - **SharedCollectorsTest** — the collectors every agent (or proxy) in a JVM shares register on the first acquire
   and unregister, with their series cleared, on the last release; register again after a registry clear; create a
   counter's series that start at zero again at each registration, after a release cleared them; and, when the registry
