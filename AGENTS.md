@@ -482,15 +482,20 @@ Uses Typesafe Config (HOCON). Precedence: CLI args → env vars → config file 
 
 A config URL is opened through `ConfigUrlHandler` (`BaseOptions.readConfig`), which sends its user info as Basic auth
 and bounds the fetch: 10 seconds to connect, 30 a read, 16 MiB, and a minute in all, the limits the configuration page
-gives. A watchdog thread enforces the minute by disconnecting the fetch, on a thread of the `disconnects` pool, since
-the disconnect of a body sent with a length or in chunks waits for the read in progress, which ends at its read
-timeout, up to 30 seconds past the minute, and must not hold the watchdog meanwhile. Never hand
-`ConfigFactory.parseURL` a URL with the JDK's own handler, which sends neither and can wait forever; an `include` in
-the config still goes through it, as the page says. Its `urlOf` parses the URL with the `URL` class, and its user info
-from `URL.userInfo`: `URI` finds no host, and so no user info, in a host with an underscore, a Compose service's name,
-which a config URL can name. A load that fails logs its last cause (`shownRootCause`), since Typesafe wraps all but a
-404 as "Cannot load config from URL", so the deadline's `SocketTimeoutException` keeps the failure it cut off as a
-suppressed exception, redacted (`ShownThrowable.of`), never as its cause.
+gives. The fetch, which connects and reads the whole body into memory, runs on a daemon thread of its `fetches` pool,
+and the caller waits for it a minute at most, then disconnects it on another and throws the timeout, leaving it
+behind. Keep the caller off the socket: the JDK's read of a chunked body loops, holding the stream's lock, for as long
+as the server sends its framing, a byte at a time if it likes, and the disconnect waits on that lock, so neither a
+deadline checked between reads nor a watchdog that disconnects can end it. Never hand `ConfigFactory.parseURL` a URL
+with the JDK's own handler, which sends neither and can wait forever; an `include` in the config still goes through
+it, as the page says. Its `urlOf` parses the URL with the `URL` class, and its user info from `URL.userInfo`: `URI`
+finds no host, and so no user info, in a host with an underscore, a Compose service's name, which a config URL can
+name. It words a `URISyntaxException` itself, since its message quotes the URL whole, where a space in the user info
+keeps `sanitizeUrlsInText` from finding the credentials. A load that fails logs its last cause (`shownRootCause`),
+since Typesafe wraps all but a 404 as "Cannot load config from URL", so the timeout has no cause. Both shipped Logback
+configs keep `sun.net.www.protocol.http.HttpURLConnection` at INFO (`LogbackConfigTest`): at FINE it logs each
+request's headers, the `Authorization` header among them, which `LevelChangePropagator` and the launchers' bridge pass
+on with the root at DEBUG.
 
 The `ConfigVals` class is auto-generated from the HOCON schema using tscfg (`make tsconfig`). The build also copies
 `config/config.conf` into the jar as `io/prometheus/common/settings-schema.conf` (`configureSettingsSchema`), from which

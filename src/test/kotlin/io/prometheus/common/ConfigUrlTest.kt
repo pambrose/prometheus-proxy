@@ -3,10 +3,12 @@
 package io.prometheus.common
 
 import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.spi.ILoggingEvent
 import com.typesafe.config.ConfigFactory
 import io.kotest.assertions.assertSoftly
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
@@ -28,6 +30,7 @@ import io.ktor.server.routing.routing
 import io.prometheus.common.Utils.causeChain
 import java.io.IOException
 import java.io.InputStream
+import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -36,7 +39,9 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URL
 import java.util.Base64
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -46,8 +51,8 @@ import kotlin.time.Duration.Companion.seconds
 import io.ktor.server.cio.CIO as ServerCIO
 
 // December 16 review, #44, #45, #47: a config URL's user info went nowhere, so the documented
-// https://user:pass@host/agent.conf got a 401; its fetch had no time limit, so a server that stalled held startup
-// forever; and a load that failed for any reason but a 404 logged only "Cannot load config from URL".
+// https://user:pass@host/agent.conf got a 401; its fetch had no time limit, so a server that stalled, or kept sending,
+// held startup forever; and a load that failed for any reason but a 404 logged only "Cannot load config from URL".
 class ConfigUrlTest : StringSpec() {
   init {
     "a config URL's user info should be sent as Basic auth, percent-decoded, and a user name alone with no password" {
@@ -76,8 +81,6 @@ class ConfigUrlTest : StringSpec() {
           noUserInfo shouldBe "fetched"
           noUserInfoAuth shouldBe NONE
           plusAndColonsAuth shouldBe basic("ops:a+b:c:d")
-          // Each load closed its body, which ended its watchdog
-          ConfigUrlHandler.watchedFetches shouldBe 0
         }
       }
     }
@@ -177,14 +180,10 @@ class ConfigUrlTest : StringSpec() {
           }
 
         val error = events.single { it.level == Level.ERROR }
-        val logged =
-          listOf(error.formattedMessage) +
-            generateSequence(error.throwableProxy) { it.cause }.map { it.message.orEmpty() }
         assertSoftly {
           error.formattedMessage shouldContain "Unable to load configuration from http://***@$LOOPBACK_HOST:$port"
           error.formattedMessage shouldContain "HTTP response code: 401"
-          ConfigUrlHandler.watchedFetches shouldBe 0
-          logged.forEach { line ->
+          loggedLines(error).forEach { line ->
             line shouldNotContain SECRET
             line shouldNotContain TOKEN
           }
@@ -209,129 +208,108 @@ class ConfigUrlTest : StringSpec() {
             "http://$LOOPBACK_HOST:$port/x.conf",
           )
 
-        // The last cause, which the log names, is the timeout, not the closed socket the watchdog's disconnect left
+        // The last cause, which the log names, is the timeout
         failure.shouldNotBeNull().shownRootCause shouldBe STILL_ARRIVING_300
-        ConfigUrlHandler.watchedFetches shouldBe 0
       }
     }
 
-    // A server that sends a header byte every 50 ms never lets the read timeout pass, so only the fetch's deadline,
-    // which the watchdog enforces by disconnecting, ends it
-    "a config URL whose response headers are still arriving at the fetch timeout should fail" {
-      rawServer(respond = dripping(HEADER_DRIP)) { port ->
-        val started = System.nanoTime()
-        val failure =
-          parseWithin(
-            ConfigUrlHandler(readTimeout = 5.seconds, fetchTimeout = 300.milliseconds),
-            "http://$LOOPBACK_HOST:$port/x.conf",
-          )
-        val elapsedMillis = (System.nanoTime() - started) / NANOS_PER_MILLI
-        val watchdogThreads = Thread.getAllStackTraces().keys.filter { it.name == "config-url-deadline" }
+    // A server that sends a byte every 50 ms never lets the read timeout pass, and a read of a body sent with a length
+    // or in chunks that stops partway holds a lock the disconnect waits on until the read times out, so only a deadline
+    // the caller keeps itself ends them then. A chunk extension dripped a byte at a time kept one such read going, the
+    // lock held, for as long as the bytes came, so the fetch never ended while it ran on the caller's thread.
+    "a config URL whose response is still arriving, or stalled in its body, at the fetch timeout should fail then" {
+      rawServer(respond = dripping(HEADER_DRIP)) { headerPort ->
+        rawServer(respond = stalling(LENGTH_STALL)) { lengthPort ->
+          rawServer(respond = stalling(CHUNKED_STALL)) { chunkedPort ->
+            rawServer(respond = dripping(CHUNK_EXTENSION_DRIP)) { extensionPort ->
+              val handler = ConfigUrlHandler(readTimeout = 5.seconds, fetchTimeout = 300.milliseconds)
+              val fetches =
+                parsedTogether(
+                  handler to "http://$LOOPBACK_HOST:$headerPort/x.conf",
+                  handler to "http://$LOOPBACK_HOST:$lengthPort/x.conf",
+                  handler to "http://$LOOPBACK_HOST:$chunkedPort/x.conf",
+                  handler to "http://$LOOPBACK_HOST:$extensionPort/x.conf",
+                )
+              val fetchThreads = Thread.getAllStackTraces().keys.filter { it.name == "config-url-fetch" }
 
-        assertSoftly {
-          failure.shouldNotBeNull().shownRootCause shouldBe STILL_ARRIVING_300
-          elapsedMillis shouldBeLessThan 5_000L
-          ConfigUrlHandler.watchedFetches shouldBe 0
-          // Kept alive a few seconds after its last fetch, and never one that holds the JVM
-          watchdogThreads.shouldNotBeEmpty()
-          watchdogThreads.all { it.isDaemon }.shouldBeTrue()
-        }
-      }
-    }
-
-    // A body sent with a length or in chunks, as most servers send one, holds a lock while a read of it waits, and the
-    // watchdog's disconnect waits on that lock, so a body that stops partway ends at its read timeout, past the
-    // deadline. The disconnect waits on a thread of its own, so the watchdog still ends another fetch at its deadline.
-    "a config URL whose body stops partway should fail by its read timeout, holding up no other fetch's deadline" {
-      rawServer(respond = stalling(LENGTH_STALL)) { lengthPort ->
-        rawServer(respond = stalling(CHUNKED_STALL)) { chunkedPort ->
-          rawServer(respond = dripping(HEADER_DRIP)) { dripPort ->
-            val stalled = ConfigUrlHandler(readTimeout = STALL_READ_TIMEOUT, fetchTimeout = 300.milliseconds)
-            val (byLength, inChunks, headers) =
-              parsedTogether(
-                stalled to "http://$LOOPBACK_HOST:$lengthPort/x.conf",
-                stalled to "http://$LOOPBACK_HOST:$chunkedPort/x.conf",
-                ConfigUrlHandler(readTimeout = 5.seconds, fetchTimeout = 600.milliseconds) to
-                  "http://$LOOPBACK_HOST:$dripPort/x.conf",
-              )
-            val disconnectThreads = Thread.getAllStackTraces().keys.filter { it.name == "config-url-disconnect" }
-
-            assertSoftly {
-              listOf(byLength, inChunks).forEach { stall ->
-                stall.failure?.shownRootCause shouldBe STILL_ARRIVING_300
-                stall.elapsedMillis shouldBeLessThan (300.milliseconds + STALL_READ_TIMEOUT + SLACK).inWholeMilliseconds
+              assertSoftly {
+                fetches.forEach { fetch ->
+                  fetch.failure?.shownRootCause shouldBe STILL_ARRIVING_300
+                  fetch.elapsedMillis shouldBeLessThan (300.milliseconds + SLACK).inWholeMilliseconds
+                }
+                // The fetches left behind run on, until the server closes their connections, on threads that never
+                // hold the JVM
+                fetchThreads.shouldNotBeEmpty()
+                fetchThreads.all { it.isDaemon }.shouldBeTrue()
               }
-              headers.failure?.shownRootCause shouldBe
-                "SocketTimeoutException: The config was still arriving after 600ms"
-              // Ended at its deadline, where the stalled fetches' disconnects, run on the watchdog's thread, held it
-              // until their reads timed out
-              headers.elapsedMillis shouldBeLessThan (600.milliseconds + SLACK).inWholeMilliseconds
-              disconnectThreads.shouldNotBeEmpty()
-              disconnectThreads.all { it.isDaemon }.shouldBeTrue()
-              ConfigUrlHandler.watchedFetches shouldBe 0
             }
           }
         }
       }
     }
 
-    // The JDK's failure the deadline caused, such as a closed socket, is the timeout's suppressed exception, not its
-    // cause, so the timeout is the chain's last cause, which the log names. The log's redaction leaves a suppressed
-    // exception out, so it's held redacted.
-    "a config URL's fetch cut off at its deadline should fail as the timeout, keeping the failure it caused, redacted" {
+    // The caller stops waiting at the deadline, so the timeout is the chain's only cause, which the log names, and the
+    // fetch, left behind, is disconnected
+    "a config URL's fetch still running at its deadline should fail then, as the timeout, and be disconnected" {
+      val release = CountDownLatch(1)
+      val disconnected = CountDownLatch(1)
       val handler =
         ConfigUrlHandler(
           fetchTimeout = 100.milliseconds,
           connectionTo = { url ->
-            FakeConnection(url) {
-              Thread.sleep(CUT_OFF_MILLIS)
-              throw IOException("Server returned HTTP response code: 401 for URL: $url")
+            FakeConnection(url, onDisconnect = disconnected::countDown) {
+              release.await()
+              throw IOException("released")
             }
           },
         )
-      val failure =
-        runCatching {
-          handler.urlOf("http://config.example/agent.conf?token=$TOKEN").openConnection().getInputStream()
-        }.exceptionOrNull()
+      try {
+        val started = System.nanoTime()
+        val failure = runCatching { handler.urlOf(UNREACHED_URL).openConnection().getInputStream() }.exceptionOrNull()
+        val elapsedMillis = (System.nanoTime() - started) / NANOS_PER_MILLI
 
-      failure.shouldBeInstanceOf<SocketTimeoutException>()
-      val cut = failure.suppressed.single()
-      assertSoftly {
-        failure.shownRootCause shouldBe "SocketTimeoutException: The config was still arriving after 100ms"
-        failure.cause.shouldBeNull()
-        cut.message.orEmpty() shouldContain "401 for URL: http://config.example/agent.conf?token="
-        cut.message.orEmpty() shouldNotContain TOKEN
-        ConfigUrlHandler.watchedFetches shouldBe 0
+        failure.shouldBeInstanceOf<SocketTimeoutException>()
+        assertSoftly {
+          failure.message shouldBe "The config was still arriving after 100ms"
+          failure.cause.shouldBeNull()
+          failure.suppressed.toList().shouldBeEmpty()
+          elapsedMillis shouldBeLessThan (100.milliseconds + SLACK).inWholeMilliseconds
+          disconnected.await(PARSE_LIMIT_SECS, TimeUnit.SECONDS).shouldBeTrue()
+        }
+      } finally {
+        release.countDown()
       }
     }
 
-    // A failure but an IOException, such as one the JDK's disconnect, which isn't thread-safe, makes a read throw,
-    // ended no watchdog, which then disconnected every second for the life of the JVM
-    "a config URL's fetch failing with no IOException should end its watchdog, and time out past its deadline" {
-      fun failingAfter(millis: Long) =
-        ConfigUrlHandler(
-          fetchTimeout = 100.milliseconds,
-          connectionTo = { url ->
-            FakeConnection(url) {
-              Thread.sleep(millis)
-              throw IllegalStateException("broken")
-            }
-          },
-        )
+    "a config URL's fetch failing on its own should fail with its own exception" {
+      val handler =
+        ConfigUrlHandler(connectionTo = { url -> FakeConnection(url) { throw IllegalStateException("broken") } })
+      val failure = runCatching { handler.urlOf(UNREACHED_URL).openConnection().connect() }.exceptionOrNull()
 
-      val early =
-        runCatching { failingAfter(0).urlOf(UNREACHED_URL).openConnection().getInputStream() }.exceptionOrNull()
-      val watchedAfterEarly = ConfigUrlHandler.watchedFetches
-      val late =
-        runCatching { failingAfter(CUT_OFF_MILLIS).urlOf(UNREACHED_URL).openConnection().getInputStream() }
-          .exceptionOrNull()
+      failure.shouldBeInstanceOf<IllegalStateException>()
+      failure.message shouldBe "broken"
+    }
 
-      early.shouldBeInstanceOf<IllegalStateException>()
-      late.shouldBeInstanceOf<SocketTimeoutException>()
-      assertSoftly {
-        watchedAfterEarly shouldBe 0
-        late.suppressed.single().message shouldBe "broken"
-        ConfigUrlHandler.watchedFetches shouldBe 0
+    // An embedded agent's host may interrupt the thread loading the config as it stops
+    "a config URL's fetch should end when its caller is interrupted, keeping the interrupt" {
+      rawServer(respond = {}) { port ->
+        val outcome = CompletableFuture<Pair<Throwable?, Boolean>>()
+        val caller =
+          thread(isDaemon = true) {
+            val failure =
+              runCatching {
+                ConfigFactory.parseURL(ConfigUrlHandler().urlOf("http://$LOOPBACK_HOST:$port/x.conf"))
+              }.exceptionOrNull()
+            outcome.complete(failure to Thread.currentThread().isInterrupted)
+          }
+        Thread.sleep(INTERRUPT_AFTER_MILLIS)
+        caller.interrupt()
+        val (failure, interrupted) = outcome.get(PARSE_LIMIT_SECS, TimeUnit.SECONDS)
+
+        assertSoftly {
+          failure.shouldNotBeNull().causeChain().any { it is InterruptedIOException }.shouldBeTrue()
+          interrupted.shouldBeTrue()
+        }
       }
     }
 
@@ -345,26 +323,26 @@ class ConfigUrlTest : StringSpec() {
         ConfigUrlHandler.CONNECT_TIMEOUT shouldBe 10.seconds
         ConfigUrlHandler.READ_TIMEOUT shouldBe 30.seconds
         ConfigUrlHandler.FETCH_TIMEOUT shouldBe 60.seconds
-        ConfigUrlHandler.MAX_BYTES shouldBe 16L * 1024 * 1024
+        ConfigUrlHandler.MAX_BYTES shouldBe 16 * 1024 * 1024
       }
     }
 
-    "a config URL's body read a byte at a time should stop at the cap too" {
-      servingFile("x.conf", "x".repeat(MIB + 1)) { port ->
-        val body =
-          ConfigUrlHandler(maxBytes = MIB.toLong())
-            .urlOf("http://$LOOPBACK_HOST:$port/x.conf")
-            .openConnection()
-            .getInputStream()
-        var read = 0
+    "a config URL's body should load at its cap, and fail a byte past it" {
+      val head = "agent { name = capped }\n#"
+      val atCap = head + "x".repeat(MIB - head.length)
+      serving({
+        get("/at.conf") { call.respondText(atCap) }
+        get("/over.conf") { call.respondText(atCap + "x") }
+      }) { port ->
+        val handler = ConfigUrlHandler(maxBytes = MIB)
+        val name = ConfigFactory.parseURL(handler.urlOf("http://$LOOPBACK_HOST:$port/at.conf")).getString("agent.name")
         val failure =
-          body.use {
-            runCatching { while (it.read() >= 0) read++ }.exceptionOrNull()
-          }
+          runCatching { ConfigFactory.parseURL(handler.urlOf("http://$LOOPBACK_HOST:$port/over.conf")) }
+            .exceptionOrNull()
 
         assertSoftly {
-          read shouldBe MIB
-          failure?.message shouldBe "The config is larger than 1 MiB"
+          name shouldBe "capped"
+          failure.shouldNotBeNull().shownRootCause shouldBe "IOException: The config is larger than 1 MiB"
         }
       }
     }
@@ -381,11 +359,39 @@ class ConfigUrlTest : StringSpec() {
         failure.message.orEmpty() shouldNotContain SECRET
       }
     }
+
+    // The URI class refuses a space, and its message quoted the URL whole, where the redaction, which ends a URL in
+    // text at whitespace, found no user info before the space, so the password after it was logged and thrown
+    "a config URL with a space in its password should be refused, naming why, without the password" {
+      var failure: Throwable? = null
+      val events =
+        captureLogs<BaseOptions> {
+          failure =
+            runCatching {
+              agentOptions(
+                ["-c", "https://ops:$SECRET $SECRET@config.example/agent.conf"],
+                exitOnMissingConfig = false,
+              )
+            }.exceptionOrNull()
+        }
+
+      val error = events.single { it.level == Level.ERROR }
+      val thrown = failure.shouldNotBeNull().causeChain().map { it.message.orEmpty() }.toList()
+      assertSoftly {
+        error.formattedMessage shouldContain
+          "https://***@config.example/agent.conf isn't a valid URL: Illegal character"
+        (loggedLines(error) + thrown).forEach { it shouldNotContain SECRET }
+      }
+    }
   }
 
   // The agent name an embedded agent's options read from the config at [url]
   private fun loadAgentName(url: String): String =
     agentOptions(["-c", url], exitOnMissingConfig = false).configVals.agent.name
+
+  // An ERROR event's line and each message of the exception it logged
+  private fun loggedLines(event: ILoggingEvent): List<String> =
+    listOf(event.formattedMessage) + generateSequence(event.throwableProxy) { it.cause }.map { it.message.orEmpty() }
 
   // Serves [routes] on a loopback port for the length of [block], which is given the port
   private suspend fun <T> serving(
@@ -455,14 +461,15 @@ class ConfigUrlTest : StringSpec() {
   )
 
   // A connection whose body is what [body] gives, in place of a JDK one, which can't be made to fail as a case needs;
-  // disconnecting it does nothing
+  // disconnecting it runs [onDisconnect]
   private class FakeConnection(
     url: URL,
+    private val onDisconnect: () -> Unit = {},
     private val body: () -> InputStream,
   ) : HttpURLConnection(url) {
     override fun connect() = Unit
 
-    override fun disconnect() = Unit
+    override fun disconnect() = onDisconnect()
 
     override fun usingProxy() = false
 
@@ -521,11 +528,14 @@ class ConfigUrlTest : StringSpec() {
     // A response's headers, sending the body in chunks, and its first chunk
     private const val CHUNKED_STALL = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n# abc\r\n"
 
+    // A response's headers, sending the body in chunks, and the start of its first chunk's size line, whose extension
+    // the drip goes on with
+    private const val CHUNK_EXTENSION_DRIP = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5;"
+
     private const val STILL_ARRIVING_300 = "SocketTimeoutException: The config was still arriving after 300ms"
     private const val UNREACHED_URL = "http://config.example/agent.conf"
-    private val STALL_READ_TIMEOUT = 3.seconds
     private val SLACK = 1.seconds
-    private const val CUT_OFF_MILLIS = 300L
+    private const val INTERRUPT_AFTER_MILLIS = 200L
     private const val DRIP_MILLIS = 50L
     private const val NANOS_PER_MILLI = 1_000_000L
   }

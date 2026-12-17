@@ -285,6 +285,13 @@ host and port alone: a redirect to another gets none. A config read over plain `
 since anyone on its network path can change any setting, or read its credentials; serve it over `https`. An
 `include url("http://…")` inside a config logs none, so include over `https` too.
 
+The JDK's HTTP client, which fetches a config URL, logs each request's headers at its debug level, `FINE`, the
+`Authorization` header among them, whose credentials are only base64-encoded. The Logback config in the agent's and
+proxy's JARs and images keeps its logger, `sun.net.www.protocol.http.HttpURLConnection`, at `INFO` whatever the root
+logger's level. Keep it there in a Logback config of your own. An application that embeds the agent and logs at debug
+level should set that logger to `INFO` too: a Spring Boot app with `logging.level.root=debug`, for one, with
+`logging.level.sun.net.www.protocol.http.HttpURLConnection=info`.
+
 The agent sends a URL's credentials as HTTP Basic auth with the first request to the target, and follows a
 redirect only within the target's origin, so they reach only that host. An `Authorization` header that
 Prometheus sends with the scrape takes precedence; the URL's credentials then answer only a 401 challenge.

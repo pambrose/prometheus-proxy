@@ -1212,15 +1212,15 @@ Three support helpers also live here (not test classes themselves):
   percent-decoded, a user name alone with an empty password, a `+` and a second `:` kept in the password, and no
   header for a URL without user info; the credentials kept on a redirect within the URL's origin and dropped on one
   to another port; a host with an underscore, as a Compose service's is, loading with its credentials sent; a user
-  name with a `:` refused, naming why, without the password; a body past 16 MiB failing the load, and one read a byte
-  at a time stopping at its cap; a load that fails logging why, an HTTP 401 here, with no credentials in the line or
-  the exception; a server that never answers failing at the read timeout, and a body or headers still arriving at the
-  fetch timeout failing then, the timeout the chain's last cause, the headers through the watchdog, whose thread is a
-  daemon; a body sent with a length or in chunks that stops partway failing by its read timeout, its disconnect, on a
-  daemon thread, holding up no other fetch's deadline; a fetch cut off at its deadline failing as the timeout, with
-  what it cut off suppressed, redacted; a step failing with no IOException ending its watchdog, and past the deadline
-  failing as the timeout; no fetch left watched once each ends; the default limits; and a URL whose raw `@` leaves it
-  no host refused, naming `%40`, without the password
+  name with a `:` refused, naming why, without the password; a body past 16 MiB failing the load, and one at its cap
+  loading where a byte more fails; a load that fails logging why, an HTTP 401 here, with no credentials in the line or
+  the exception; a server that never answers failing at the read timeout; a body or headers still arriving, a body
+  sent with a length or in chunks that stops partway, and a chunk extension dripped a byte at a time, which kept one
+  JDK read going, failing at the fetch timeout, the timeout the chain's last cause, and the fetches left behind on
+  daemon threads; a fetch still running at its deadline failing then as the timeout alone, and disconnected; one
+  failing on its own failing with its own exception; an interrupted caller ending its wait, the interrupt kept; the
+  default limits; and a URL whose raw `@` leaves it no host refused, naming `%40`, and one with a space in its
+  password refused, naming why, both without the password
 - **CommonSettingsTest** (`dashboard/`) — the Settings groups both dashboards share (`CommonSettings`): the About
   group with only the keys of the `-D` overrides; each TLS file named and a PEM only as set; the admin endpoints, the
   metrics endpoint and its JVM metrics, an embedded agent's metrics served in-process with or without the endpoint,
@@ -1702,7 +1702,8 @@ These support helpers also live here (not test classes themselves):
   reads its config from the checkout, and a renamed or deleted one fails instead of testing a copy on GitHub `master`
 - **LogbackConfigTest** — the fat JARs' `logback.xml` (`src/shadow/resources`, kept out of the library jar), loaded
   from inside a JAR, and `logback/docker-logback.xml`, loaded from disk, configure without a WARN status, so neither
-  makes logback print its status list at every start
+  makes logback print its status list at every start, and give the JDK's HTTP client logger a level of its own, INFO,
+  so a root at DEBUG doesn't log a config URL's `Authorization` header
 - **LogoTest** — the website's header (`zensical.toml`'s `logo`), the README's title, and the dashboards' login pages
   show the logo, `website/prometheus-proxy/docs/images/logo.svg`, and the website's tabs (`favicon`) and the
   dashboards' tabs and bars show its small-size cut, `favicon.svg`; the dashboards carry both inline
