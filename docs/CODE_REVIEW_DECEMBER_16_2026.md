@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 45 resolved, 33 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 49 resolved, 29 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #28, #35, and #36 in #781.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #30, #31, #37, and #38 in #778; #28, #35, and #36 in #781.
 
 **Date:** 2026-12-16
 
@@ -45,15 +45,15 @@
 | 27 | A connect or heartbeat cut short by the agent's own stop is logged and counted as a failure | Agent | correctness | low | ✅ |
 | 28 | The assigned agent ID, a request's path, and discovery's unusable paths reach the agent's log unescaped | Agent | correctness | low | ✅ |
 | 29 | A reclaim refused as `INVALID_AGENT` logs "not retrying", though the takeover is kept and retried | Agent | correctness | low | ✅ |
-| 30 | Two agent counters don't start at zero, and `startAtZero` casts every metric to `Counter` | Agent | correctness | low | ⬜ |
-| 31 | `AgentOptions`' messages name `maxCacheAgeMins` and `maxCacheIdleMins`, keys that don't exist | Agent | correctness | low | ⬜ |
+| 30 | Two agent counters don't start at zero, and `startAtZero` casts every metric to `Counter` | Agent | correctness | low | ✅ |
+| 31 | `AgentOptions`' messages name `maxCacheAgeMins` and `maxCacheIdleMins`, keys that don't exist | Agent | correctness | low | ✅ |
 | 32 | A Java `MetricsSource` that returns null fails every scrape with an NPE | Agent | correctness | low | ✅ |
 | 33 | `processScrapeRequests` is both `suspend` and a `CoroutineScope` extension, under the wrong task name | Agent | idiom | low | ✅ |
 | 34 | Three branches of `handleConnectionFailure` can't be reached | Agent | idiom | low | ✅ |
 | 35 | The chunking loop copies each chunk twice | Agent | idiom | low | ✅ |
 | 36 | File-wide `@file:Suppress("TooGenericExceptionCaught")` covers one catch in each file | Agent | idiom | low | ✅ |
-| 37 | `startTimer()` skips the `collectsMetrics` guard and declares a `Timer?` it never returns | Agent | idiom | low | ⬜ |
-| 38 | A message-less exception shows as `null` in `ShownFailure.of` and in a debug scrape's failure reason | Agent | idiom | low | ⬜ |
+| 37 | `startTimer()` skips the `collectsMetrics` guard and declares a `Timer?` it never returns | Agent | idiom | low | ✅ |
+| 38 | A message-less exception shows as `null` in `ShownFailure.of` and in a debug scrape's failure reason | Agent | idiom | low | ✅ |
 | 39 | `RegistryMetricsSource` ignores `escaping=`, renaming UTF-8 metric names a direct scrape keeps | Embedding | correctness | medium | ✅ |
 | 40 | The starter's health indicator shows a `FAILED` agent as `proxy: reconnecting` | Embedding | correctness | low | ✅ |
 | 41 | `FileSettings.boolean` rejects HOCON's `yes`, `on`, `no`, and `off` | Embedding | correctness | low | ✅ |
@@ -151,7 +151,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 10 | #55, #56, #57 | `/screens` links and panes | `screens.js`, `PathLink.kt` | A | ✅ |
 | 11 | #17, #18, #19, #20, #22 | The relayed feed and a copy's budget | `RelayDiffer.kt`, `RelayCopy.kt`, `RelayFootprint.kt`, `RelayDecoder.kt`, `proxy_service.proto` (`tail_count`), `AgentRelayRegistry.kt` (`failPending`) | B, after 4 | ✅ |
 | 12 | #28, #35, #36 | Agent log text and the gRPC streams' idioms | `AgentGrpcService.kt`, `AgentClientInterceptor.kt`, `FileDiscoverySource.kt`, `proxy/AgentContext.kt` | B, after 6 | ✅ |
-| 13 | #30, #31, #37, #38 | Agent metrics and messages | `AgentMetrics.kt`, `AgentHttpService.kt`, `AgentOptions.kt`, `Agent.kt`, `ShownFailure.kt`, the Monitoring page | B, after 5, 6, and 8 | ⬜ |
+| 13 | #30, #31, #37, #38 | Agent metrics and messages | `AgentMetrics.kt`, `AgentHttpService.kt`, `AgentOptions.kt`, `Agent.kt`, `ShownFailure.kt`, the Monitoring page | B, after 5, 6, and 8 | ✅ |
 | 14 | #48, #49, #50, #51, #52, #53, #71 | Options, config files, and the shipped log config | `BaseOptions.kt`, `SettingsSchema.kt`, `TlsMaterial.kt`, `src/shadow/resources/logback.xml`, `logback/docker-logback.xml` | B, after 7 | ⬜ |
 | 15 | #58, #59, #60, #61, #62, #66 | The proxy dashboard's server and Scrape now | `ScrapeNow.kt`, `RelayPages.kt`, `ProxySnapshot.kt`, `PathTableHtml.kt`, `DashboardServer.kt` | B, after 4 and 9 | ⬜ |
 | 16 | #9, #10, #11, #13, #69 | Proxy log throttles, auth patterns, and the proto's comments | `ProxyServiceImpl.kt`, `ScrapeDispatch.kt`, `ProxyUtils.kt`, `ProxyHttpConfig.kt`, `AgentAuthManager.kt`, `HttpClientCache.kt`, `proxy_service.proto` | C, after 1, 4, and 11 | ⬜ |
@@ -836,7 +836,7 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 
 ---
 
-### 30. ⬜ `agent_scrape_request_count_total` and `agent_dashboard_scrapes_total` don't start at zero, and `PerLaunch.startAtZero` casts every metric to `Counter`
+### 30. ✅ `agent_scrape_request_count_total` and `agent_dashboard_scrapes_total` don't start at zero, and `PerLaunch.startAtZero` casts every metric to `Counter`
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed (the cast's fix checked with `javap`)
 
@@ -859,9 +859,11 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 
 **The cast.** Drop the cast: `fun startAtZero(launchId: String) = atZero.forEach { metric.initLabelValues(launchId, *it.toTypedArray()) }`. `StatefulMetric` declares `initLabelValues(String...)` in prometheus-metrics-core 1.10.0, and in 1.7.0, the oldest the agent supports, so this compiles on `StatefulMetric<*, *>` and is correct for any stateful metric, counter or not.
 
+**Resolution:** Fixed in #778. `agent_scrape_request_count_total` now starts each of its types (`success`, `unsuccessful`, `timed_out`, `failure`, `invalid_path`) at zero, and `agent_dashboard_scrapes_total` starts its `launch_id`-only series at zero. The scrape types moved out of `AgentHttpService` into `AgentMetrics` as constants beside the metric. `PerLaunch.startAtZero` now calls `StatefulMetric.initLabelValues`, which prometheus-metrics-core 1.7.0 already has, with no cast to `Counter`. The Monitoring page's list of counters that start at zero now includes these counters.
+
 ---
 
-### 31. ⬜ `AgentOptions` validation messages name `http.clientCache.maxCacheAgeMins` and `maxCacheIdleMins`, keys that don't exist
+### 31. ✅ `AgentOptions` validation messages name `http.clientCache.maxCacheAgeMins` and `maxCacheIdleMins`, keys that don't exist
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -874,6 +876,8 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 **Impact:** An operator who sets `agent.http.clientCache.maxAgeMins = 0` gets a startup failure saying `http.clientCache.maxCacheAgeMins must be > 0: 0`, a key they can't find in their config or the docs, and `SettingsSchema` would warn that the name it suggests is unknown if they used it.
 
 **Fix:** Pass the real keys, as the neighboring checks do: `logger.requirePositive("http.clientCache.maxAgeMins", maxCacheAgeMins)` and `logger.requirePositive("http.clientCache.maxIdleMins", maxCacheIdleMins)`. In `AgentOptionsTest`'s "maxCacheAgeMins of 0 should be rejected" and "maxCacheIdleMins of 0 should be rejected", assert that `shouldBeRejected { ... }.cause?.message` contains the real key.
+
+**Resolution:** Fixed in #778. `AgentOptions` now checks the client cache settings under their real config keys, `http.clientCache.maxAgeMins` and `http.clientCache.maxIdleMins`, as the `maxSize` and `cleanupIntervalMins` checks beside them do. A 0 now fails startup naming a key that `config/config.conf` and the docs have.
 
 ---
 
@@ -970,7 +974,7 @@ Every call in the run loop that can fail with a gRPC status or a proxy refusal a
 
 ---
 
-### 37. ⬜ `Agent.startTimer()` reads the lazy `metrics` without the `collectsMetrics` guard and declares `Timer?` it never returns
+### 37. ✅ `Agent.startTimer()` reads the lazy `metrics` without the `collectsMetrics` guard and declares `Timer?` it never returns
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -985,9 +989,11 @@ Every call in the run loop that can fail with a gRPC status or a proxy refusal a
 
 **Fix:** Move the guard into the function: `internal fun startTimer(): Timer? = if (collectsMetrics) metrics.scrapeRequestLatency.labelValues(launchId, agentName).startTimer() else null`. `latencyTimer` then keeps only its dashboard check: `if (request.dashboardScrape) null else agent.startTimer()`. This adds no method to `Agent`. Keep the `metrics` property `internal`, because `AgentTest` reads it.
 
+**Resolution:** Fixed in #778. `Agent.startTimer()` now returns null unless `collectsMetrics` is true, so no caller can build `AgentMetrics` for an agent with its metrics off. `AgentHttpService.latencyTimer` keeps only its dashboard-scrape check. No function was added to `Agent`, and `metrics` stays internal.
+
 ---
 
-### 38. ⬜ A message-less exception shows as `null` in `ShownFailure.of` and in a debug scrape's failure reason
+### 38. ✅ A message-less exception shows as `null` in `ShownFailure.of` and in a debug scrape's failure reason
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -1001,6 +1007,8 @@ Every call in the run loop that can fail with a gRPC status or a proxy refusal a
 **Impact:** The agent dashboard's connection and discovery failures, the Activity feed's connect entries, and the relay's log lines read `ClosedChannelException: null` or `EOFException: null` for the JDK and Ktor exceptions that carry no message. With the proxy's `admin.debugEnabled` on, a scrape's failure reason, shown in the debug results and the agent's scrape history, reads `EOFException - null`. Both look as if a value was null, when there is simply no detail.
 
 **Fix:** Leave the separator out when there's no message. In `ShownFailure.of`, write `val detail = e.message?.let(::firstLine).orEmpty()`, then `shownMessage(if (detail.isEmpty()) e.simpleClassName else "${e.simpleClassName}: $detail", SHOWN_EXCEPTION_CHARS)`. In `scrapeFailureReason`, write `safeMessage?.let { "${e.simpleClassName} - $it" } ?: e.simpleClassName` for the debug branch.
+
+**Resolution:** Fixed in #778. An exception whose message is null or blank now shows as its class alone. This covers `ShownFailure.of` (the dashboard, the Activity view, and the relay's log lines), `scrapeFailureReason` with debug on or off, and the IOException that `sourceFailure` builds when an in-process source throws an Error, which becomes the scrape's failure reason. Before, they showed `X: null`, `X - null`, or `X: `.
 
 ---
 
