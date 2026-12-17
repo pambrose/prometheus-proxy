@@ -157,8 +157,9 @@ All notable changes to this project are documented in this file.
   with the variable unset, as unset, so the dashboard's login keeps its `admin` default, as the Ktor plugin's does.
   The agent refused the blank username and stayed off
 - A Scrape now request naming a path with a second leading slash, such as `//orders`, which only a hand-made request
-  sends, is refused as an unknown path, on the proxy's dashboard and a relayed agent's. It scraped `orders` outside
-  that path's 5-second cooldown, and named `//orders` in the Activity feed, the result, and the proxy's log
+  sends, is refused as an unknown path, on the proxy's dashboard and a relayed agent's. On the proxy's dashboard it
+  scraped `orders` outside that path's 5-second cooldown, and named `//orders` in the Activity feed and the result. On
+  a relayed page the agent refused it, but the proxy's log named `//orders`
 - With `allowedHosts` set, or a dashboard with no login and none set, the host of an `allowedOrigins` entry whose name
   has an underscore, such as `https://dash_proxy.example.com`, is allowed, as its Origin is. Its requests were refused
   with `403 Host not allowed` unless `allowedHosts` listed it too
@@ -232,6 +233,12 @@ All notable changes to this project are documented in this file.
 - With service discovery on, a `proxy.service.discovery.targetPrefix` whose port is outside 1-65535, such as
   `proxy:0`, or whose URL has an encoded `/` (`%2F`) in its path, which Prometheus would send as a `/`, now fails the
   proxy's startup
+- With `allowedHosts` set, or a dashboard with no login and none set, an `allowedOrigins` entry adds its host to the
+  names the dashboard answers to only when it's an origin, as the Origin check reads one: `http` or `https`, a host,
+  and an optional port. The host of an entry with a path, such as the dashboard's own URL
+  (`https://dash.example.com/dashboard`), user info, a query, or another scheme was allowed, though the entry matched
+  no browser's Origin, so behind a reverse proxy that passes the browser's Host on, such a name now gets
+  `403 Host not allowed`: list the origin alone in `allowedOrigins`, or the name in `allowedHosts`
 - A `-D` value whose backslashes were doubled to survive the escapes, such as `C:\\certs`, now keeps both: write each
   backslash once
 - A `-D` key that isn't a config path, such as `-D.agent.name` with its leading dot, or one with a character a path

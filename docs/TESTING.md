@@ -1060,9 +1060,10 @@ Five support helpers also live here (not test classes themselves):
   of a surrogate pair with none; and control characters escaped but for line breaks, tabs, and carriage returns
 - **ScrapeNowTest** (`dashboard/`) — scrape-now with its scrape stood in for: the summary and the activity feed's line
   naming the browser; a path not registered, without an agent, or on a proxy not running refused, and one with a slash
-  left after its leading one refused as not registered, never scraped; a path at most once a cooldown; at most a few at once; a failed scrape-now kept apart from a successful one in the feed; a scrape-now's
-  bodies charged to the in-flight result budgets until their merge has been summarized (`ScrapeNow.summarized`); and a
-  scrape-now asking for text and marked as the dashboard's, so the agent leaves it out of its scrape metrics
+  left after its leading one refused as not registered, never scraped; a path at most once a cooldown; at most a few
+  at once; a failed scrape-now kept apart from a successful one in the feed; a scrape-now's bodies charged to the
+  in-flight result budgets until their merge has been summarized (`ScrapeNow.summarized`); and a scrape-now asking for
+  text and marked as the dashboard's, so the agent leaves it out of its scrape metrics
 - **RelayPagesTest** (`dashboard/`) — a relayed agent's pages on the proxy (`RelayPages`, `RelayPageHtml`), drawn from a
   relay registry fed the full state an agent's differ sends: the agent's renderers under the proxy, with the tab's
   title, the links and socket at the agent's relay base and the assets, the scripts (`bar.js` and `dashboard.js`, naming
@@ -1275,21 +1276,22 @@ Three support helpers also live here (not test classes themselves):
   port, so a proxy's and an agent's on one host differ, the WebSocket Origin check (own host, over http or https,
   `allowedOrigins`, an entry pinning the scheme of the host it names, foreign or malformed origins refused, and one of
   another scheme, or with a path, a query, a fragment, or user info), and the `allowedHosts` Host check against
-  DNS rebinding, an `allowedOrigins` host with an underscore allowed as its Origin is; changes waking the push loop at once, then at most once an interval, with the latest; and targeted
-  changes gathered, the first at once, then every distinct one at most once an interval (`batched`)
+  DNS rebinding, an `allowedOrigins` host with an underscore allowed as its Origin is, and an entry that isn't an
+  origin adding no host; changes waking the push loop at once, then at most once an interval, with the latest; and
+  targeted changes gathered, the first at once, then every distinct one at most once an interval (`batched`)
 - **DashboardPushTest** (`dashboard/`) — `DashboardServer`'s push loop over real sockets, serving a site the spec
   stands in for, with no proxy or agent, and ticking once an hour, so a frame comes only from the wake each case tests,
   within 5 seconds: a change pushing a fresh snapshot to every page at once; a collect that throws logged once at ERROR,
-  the loop pushing at its next wake, and costing a page's first push and its message's push alone, its socket kept open,
-  unlogged, for the loop's next good collect; a render that throws logged at ERROR once a run and at DEBUG for the rest of it, a
-  render between two runs ending the first; a page's message that repeats what it shows rendering nothing, as does a
-  run of messages that change only their count, the next frame carrying the latest count, and a burst
-  of 50 messages rendering a few times at most, the latest last; a Log out naming no session, 100 of them, collecting
-  and pushing nothing, and one naming a session closing its page (`VIOLATED_POLICY`) and no other; a script's socket let
-  in by its Basic login kept open across ticks, though it sent a stale session cookie too; a page whose socket
-  never reads, after a frame larger than every buffer, holding up no other page's pushes when Log out or the push loop
-  (its login past its age) closes it; and, on a 50 ms tick, such a page closed once its buffer is full, giving up its
-  `maxSessions` slot
+  the loop pushing at its next wake, and costing a page's first push and its message's push alone, logged only at
+  DEBUG, its socket kept open for the loop's next good collect; a render that throws logged at ERROR once a run and at
+  DEBUG for the rest of it, a render between two runs ending the first; a page's message that repeats what it shows
+  rendering nothing, as does a run of messages that change only their count, the next frame carrying the latest count,
+  and a burst of 50 messages rendering a few times at most, the latest last; a Log out naming no session, 100 of them,
+  collecting and pushing nothing, and one naming a session closing its page (`VIOLATED_POLICY`) and no other; a
+  script's socket let in by its Basic login kept open across the push loop's pushes, though it sent a stale session
+  cookie too; a page whose socket never reads, after a frame larger than every buffer, holding up no other page's
+  pushes when Log out or the push loop (its login past its age) closes it; and, on a 50 ms tick, such a page closed
+  once its buffer is full, giving up its `maxSessions` slot
 - **DashboardResponsesTest** (`dashboard/`) — what `DashboardServer` answers over real sockets, serving a site the spec
   stands in for, with no proxy or agent: with framing refused (`framingEnabled = false`), every response refusing it
   and carrying the script policy, `nosniff`, and `Referrer-Policy: same-origin`, each once (`SecurityHeaders`, with

@@ -247,6 +247,24 @@ class DashboardServerTest : StringSpec() {
       allowed("Dash_Proxy.example.com:443", ["dash.internal"], origins).shouldBeTrue()
     }
 
+    // The allowlist takes an entry's host only where the Origin check takes the entry for an origin, as the docs define
+    // one. Read with URI.getHost, an entry with a path, such as the dashboard's own URL, user info, a query, or another
+    // scheme matched no browser's Origin, but its host was let in (December 16 review, #61; a Behavior Change).
+    "with allowedHosts configured an allowedOrigins entry that isn't an origin should add no host" {
+      val entries =
+        [
+          "https://dash.example.com/dashboard",
+          "https://user@dash.example.com",
+          "https://dash.example.com?x=1",
+          "ftp://dash.example.com",
+        ]
+      entries.forEach { entry ->
+        isOriginAllowed("https://dash.example.com", "10.0.0.5:8094", [entry]).shouldBeFalse()
+        hostAllowlist(["dash.internal"], [entry]) shouldBe ["localhost", "dash.internal"]
+      }
+      allowed("dash.example.com", ["dash.internal"], entries).shouldBeFalse()
+    }
+
     "an allowedHosts or allowedOrigins entry that does not parse should be ignored" {
       hostAllowlist(["dash.internal", ""], ["not a url"]) shouldBe ["localhost", "dash.internal"]
     }
