@@ -42,7 +42,9 @@ internal data class SdTarget(
       val uri = toUri(prefix)
       val scheme = uri.scheme.lowercase()
       require(scheme == "http" || scheme == "https") { "sdTargetPrefix '$prefix' must use http or https" }
-      require(!hasUserInfo(uri) && uri.rawQuery == null && uri.rawFragment == null) {
+      // User info is an '@' in the raw authority: the URI class keeps a host it can't parse as a server's, such as a
+      // name with an underscore, in a registry's authority, from which it never splits user info.
+      require('@' !in uri.rawAuthority.orEmpty() && uri.rawQuery == null && uri.rawFragment == null) {
         "sdTargetPrefix '$prefix' can't have user info, a query, or a fragment"
       }
       val address = requireNotNull(addressOf(uri)) { "sdTargetPrefix '$prefix' has no host, or a port not in $PORTS" }
@@ -67,10 +69,6 @@ internal data class SdTarget(
       }
       return SdTarget(prefix, null, "")
     }
-
-    // Whether [uri] has user info. The URI class keeps a host it can't parse as a server's, such as a name with an
-    // underscore, in a registry's authority, from which it never splits user info, so an '@' there counts too.
-    private fun hasUserInfo(uri: URI) = uri.rawUserInfo != null || '@' in uri.rawAuthority.orEmpty()
 
     // The target, host[:port], read from [uri]'s raw authority, or null when that names no host, has user info, or has
     // a port not in 1-65535. Not from the URI's host and port, which the URI class leaves null and -1 for a host it

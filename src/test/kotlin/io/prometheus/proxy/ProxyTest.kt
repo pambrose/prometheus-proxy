@@ -69,12 +69,15 @@ import io.kotest.matchers.maps.shouldBeEmpty
 
 @Suppress("LargeClass")
 class ProxyTest : StringSpec() {
-  private fun createTestProxy(vararg extraArgs: String) =
-    Proxy(
-      options = ProxyOptions(extraArgs.asList()),
-      inProcessServerName = "proxy-test-${System.nanoTime()}",
-      testMode = true,
-    )
+  private fun createTestProxy(
+    vararg extraArgs: String,
+    initBlock: (Proxy.() -> Unit)? = null,
+  ) = Proxy(
+    options = ProxyOptions(extraArgs.asList()),
+    inProcessServerName = "proxy-test-${System.nanoTime()}",
+    testMode = true,
+    initBlock = initBlock,
+  )
 
   private fun createAgentContext(
     name: String = "test-agent",
@@ -217,21 +220,13 @@ class ProxyTest : StringSpec() {
     // that starts the proxy, as the harness's do, serves requests that read them: an unregistered path's /debug line
     // and a service discovery request threw a NullPointerException, answered as a 500.
     "an initBlock should be able to log activity and build service discovery's response" {
-      var failure: Throwable? = null
+      // Either one's NullPointerException escapes the constructor and fails the test.
       var sdText: String? = null
-      Proxy(
-        options = ProxyOptions(listOf()),
-        inProcessServerName = "proxy-test-${System.nanoTime()}",
-        testMode = true,
-      ) {
-        failure =
-          runCatching {
-            logActivity("Invalid path request /unknown-metrics")
-            sdText = runBlocking { serviceDiscoveryText() }
-          }.exceptionOrNull()
+      createTestProxy {
+        logActivity("Invalid path request /unknown-metrics")
+        sdText = runBlocking { serviceDiscoveryText() }
       }
 
-      failure.shouldBeNull()
       sdText shouldBe "[]"
     }
 
