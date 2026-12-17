@@ -573,10 +573,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   the relay up while its streams are open and down while it waits to retry; the update stream opening with a keepalive
   that names the agent, and sending one at the proxy's interval; and nothing opened while the connection isn't live
 
-Four support helpers also live here (not test classes themselves):
+Five support helpers also live here (not test classes themselves):
 
 - **AgentDashboardFixtures** (`dashboard/`) — `snapshot`, an agent's dashboard snapshot with every field defaulted, and
-  `page`, the agent's own page of one, for `AgentDashboardHtmlTest` and `AgentPathListHtmlTest`
+  `page`, the agent's own page of one, for `AgentDashboardHtmlTest`, `AgentPathListHtmlTest`, and the proxy's
+  `DashboardScriptTest`
 - **KeyStoreTestSupport** — `createTempKeyStore()`, a keystore in an auto-deleted temp file, empty or holding a
   certificate, with its password, for the `SslSettings` and `AgentHttpService` trust-store tests and
   `AgentSettingsTest`, whose agent loads one as it's built
