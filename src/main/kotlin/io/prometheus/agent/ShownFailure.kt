@@ -29,12 +29,11 @@ internal data class ShownFailure(
      * nginx answering a gRPC stream with a 504 gives a status whose description carries its whole HTML error page.
      */
     fun of(e: Throwable): ShownFailure {
-      val detail = e.message?.let(::firstLine).orEmpty()
-      val shown = if (detail.isEmpty()) e.simpleClassName else "${e.simpleClassName}: $detail"
+      val shown = listOfNotNull(e.simpleClassName, e.message?.let(::firstLine)).joinToString(": ")
       return ShownFailure(shownMessage(shown, SHOWN_EXCEPTION_CHARS), Clock.System.now())
     }
 
-    // The first line of [message] with anything on it, or nothing when none has.
-    private fun firstLine(message: String): String = message.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+    // The first line of [message] with anything on it, or null when none has.
+    private fun firstLine(message: String): String? = message.lineSequence().firstOrNull { it.isNotBlank() }
   }
 }
