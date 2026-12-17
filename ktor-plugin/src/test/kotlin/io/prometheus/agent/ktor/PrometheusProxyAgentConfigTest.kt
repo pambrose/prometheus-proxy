@@ -167,12 +167,23 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
       config.builder().build().toConfig() shouldBe expectedTree(timeout = "5", clientTimeout = "10")
     }
 
+    // A blank dashboard username keeps admin, as the starter reads one, since the agent refuses it with a password
     "a blank value counts as unset, as an unset environment variable gives" {
-      val config = PrometheusProxyAgentConfig(MapApplicationConfig("proxy" to "", "token" to " ", "path" to ""))
+      val config =
+        PrometheusProxyAgentConfig(
+          MapApplicationConfig(
+            "proxy" to "",
+            "token" to " ",
+            "path" to "",
+            "dashboard.username" to " ",
+            "dashboard.password" to "pw",
+          ),
+        )
 
       config.path.shouldBeNull()
       config.builder().proxy.shouldBeNull()
       config.builder().token.shouldBeNull()
+      config.builder().build().toString() shouldContain "username=admin"
     }
 
     "a client key alone still sets the client certificate, for the agent to reject" {

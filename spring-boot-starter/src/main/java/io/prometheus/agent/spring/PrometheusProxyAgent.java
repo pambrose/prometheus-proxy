@@ -220,8 +220,14 @@ public class PrometheusProxyAgent implements SmartLifecycle {
     if (dashboard.getPort() != null) {
       builder.dashboard(dashboard.getPort(), blankToNull(dashboard.getHost()));
     }
+    // A blank username, as ${DASHBOARD_USER:} sets one with the variable unset, is unset, as the Ktor plugin reads one,
+    // so the login keeps the builder's admin: passed on, the agent refused it and stayed off
     if (!isBlank(dashboard.getPassword())) {
-      builder.dashboardLogin(dashboard.getPassword(), orEmpty(dashboard.getUsername()));
+      if (isBlank(dashboard.getUsername())) {
+        builder.dashboardLogin(dashboard.getPassword());
+      } else {
+        builder.dashboardLogin(dashboard.getPassword(), dashboard.getUsername());
+      }
     }
   }
 

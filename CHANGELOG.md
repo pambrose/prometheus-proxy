@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- The Spring Boot starter reads a blank `prometheus-proxy.agent.dashboard.username`, as `${DASHBOARD_USER:}` sets one
+  with the variable unset, as unset, so the dashboard's login keeps its `admin` default, as the Ktor plugin's does.
+  The agent refused the blank username and stayed off
+
 ### Behavior Changes
 
 - The proxy refuses a path past its path budgets, `proxy.internal.maxPathMBytes` or `maxPathMBytesPerIdentity`, with
