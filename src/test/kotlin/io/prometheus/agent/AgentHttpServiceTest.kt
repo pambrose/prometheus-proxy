@@ -2306,6 +2306,38 @@ class AgentHttpServiceTest : StringSpec() {
       }
     }
 
+    // December 16 #28: the warning for a redirect to another origin names the URL it came from, the path's target URL,
+    // which a discovery file's writer chooses along with the server that answers it, so it can redirect every scrape.
+    // That URL is escaped as the one it redirects to is: shown as written, a line break in its fragment forged lines.
+    "fetchScrapeUrl should log the URL a redirect to another origin came from escaped" {
+      val elsewhere = "http://$LOOPBACK_HOST:$AGENT_HTTP_REFUSED_PORT/elsewhere"
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        routing { get("/metrics") { call.respondRedirect(elsewhere) } }
+      }
+
+      try {
+        val port = server.startAndAwaitReady()
+        val mockAgent = createMockAgentWithPaths()
+        val service = AgentHttpService(mockAgent)
+        mockAgent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/metrics#\n2026-12-17 INFO forged")
+
+        val warnings =
+          captureLogs<AgentHttpService>(Level.WARN) {
+            service.fetchScrapeUrl(redirectScrapeRequest()).srStatusCode shouldBe HttpStatusCode.Found.value
+          }.map { it.formattedMessage }
+
+        val redirect = warnings.filter { it.startsWith("Not following redirect from ") }
+        redirect shouldHaveSize 1
+        redirect.single() shouldContain """http://$LOOPBACK_HOST:$port/metrics#\n2026-12-17"""
+        redirect.single() shouldContain " to another origin: $elsewhere"
+        warnings.forEach { it shouldNotContain "\n2026-12-17" }
+
+        service.close()
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
     "fetchScrapeUrl reads the full chunked body (no Content-Length) when under the limit" {
       // respondTextWriter streams with chunked transfer-encoding and no Content-Length, so the
       // bounded readBuffer(maxContentLength + 1) path is exercised. The body is well under the

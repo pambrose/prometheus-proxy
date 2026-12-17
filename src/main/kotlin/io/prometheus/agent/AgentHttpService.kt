@@ -707,8 +707,10 @@ internal class AgentHttpService(
       val from = call.request.url
       val to = URLBuilder(from).apply { parameters.clear() }.takeFrom(location).build()
       if (!from.hasSameOrigin(to)) {
+        // Both URLs are escaped and cut: the first is the path's target URL, a discovered path's as its discovery
+        // file's writer wrote it, whose server can answer every scrape with this redirect (December 16 #28).
         logger.warn {
-          "Not following redirect from ${sanitizeUrl(from.toString())} to another origin: " +
+          "Not following redirect from ${shownMessage(sanitizeUrl(from.toString()))} to another origin: " +
             shownMessage(sanitizeUrl(to.toString()))
         }
         return call
