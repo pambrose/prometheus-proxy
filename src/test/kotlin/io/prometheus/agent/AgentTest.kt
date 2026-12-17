@@ -9,9 +9,9 @@ import com.pambrose.common.service.AbstractGenericService
 import com.pambrose.common.util.runCatchingCancellable
 import io.grpc.Status
 import io.grpc.StatusException
-import io.grpc.StatusRuntimeException
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.assertions.withClue
 import io.kotest.assertions.throwables.shouldNotThrow
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
@@ -23,7 +23,6 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotBeEmpty
-import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldNotBeInstanceOf
 import io.ktor.client.HttpClient
@@ -52,22 +51,21 @@ import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.agentOptions
 import io.prometheus.common.ConfigLoadException
+import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.TestPorts.AGENT_FAILED_SHUTDOWN_ADMIN_PORT
 import io.prometheus.common.TestPorts.AGENT_FAILED_SHUTDOWN_METRICS_PORT
 import io.prometheus.common.TestPorts.AGENT_FAILED_START_METRICS_PORT
 import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
 import io.prometheus.grpc.ProxyServiceGrpcKt
+import io.prometheus.metrics.core.metrics.Counter
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
@@ -79,6 +77,7 @@ import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.concurrent.atomics.minusAssign
 import kotlin.concurrent.atomics.plusAssign
 import kotlin.concurrent.atomics.update
+import kotlin.concurrent.thread
 import kotlin.io.path.createTempFile
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -420,6 +419,100 @@ class AgentTest : StringSpec() {
         try {
           if (agent.isRunning) agent.stopSync()
         } catch (_: Exception) {
+        }
+      }
+    }
+
+    // Guava runs triggerShutdown() on the thread that calls stop(), an embedder's own, where the wait for the gRPC
+    // channel to terminate threw an interrupted caller's InterruptedException, which cleared its flag, though stop()
+    // promises to keep it, and was logged at WARN as a failure to shut the channel down (December 16 #26).
+    "stop() should keep its caller's interrupt, and log no failure to shut the channel down" {
+      val agent =
+        Agent(
+          options = agentOptions(["--proxy", "localhost:$PROXY_AGENT_PORT"], exitOnMissingConfig = false),
+          inProcessServerName = "interrupted-stop-test-${System.nanoTime()}",
+          testMode = true,
+        ) { startAsync() }
+      var keptInterrupt = false
+
+      try {
+        eventually(5.seconds) { agent.isRunning.shouldBeTrue() }
+        val warnings =
+          captureLogs<Agent>(Level.WARN) {
+            thread {
+              Thread.currentThread().interrupt()
+              agent.stop()
+              keptInterrupt = Thread.currentThread().isInterrupted
+            }.join()
+          }
+
+        keptInterrupt.shouldBeTrue()
+        warnings.map { it.formattedMessage }.shouldBeEmpty()
+        agent.state() shouldBe Service.State.TERMINATED
+      } finally {
+        runCatching { if (agent.isRunning) agent.stopSync() }
+      }
+    }
+
+    // A stop fails every call in flight, so a connect or registration it caught failed through no fault of the
+    // proxy's: a connect cut short logged "Cannot connect to proxy" at WARN with a stack trace, and either counted as a
+    // failed connect (December 16 #27). The agent's metrics are its own collectors here, which its stop doesn't remove.
+    "a connect or registration the agent's stop cuts short should be counted and logged as no failed connect" {
+      for (step in ["connectAgent", "registerAgent"]) {
+        val connects = Counter.builder().name("connects").labelNames("launch_id", "type").build()
+        mockkConstructor(AgentMetrics::class)
+        try {
+          every { anyConstructed<AgentMetrics>().connectCount } returns connects
+          lateinit var agent: Agent
+          val calling = CompletableDeferred<Unit>()
+          // The call the stop catches, which fails once the agent stops, as a stopping channel's calls do
+          val cutShort: suspend () -> Nothing = {
+            calling.complete(Unit)
+            while (agent.isRunning) {
+              delay(10.milliseconds)
+            }
+            throw StatusException(Status.UNAVAILABLE.withDescription("Channel shutdownNow invoked"))
+          }
+          val stub = mockk<ProxyServiceGrpcKt.ProxyServiceCoroutineStub>()
+          if (step == "connectAgent") {
+            coEvery { stub.connectAgent(any(), any()) } coAnswers { cutShort() }
+          } else {
+            coEvery { stub.connectAgent(any(), any()) } answers {
+              agent.agentId = "agent-1"
+              EMPTY_INSTANCE
+            }
+            coEvery { stub.registerAgent(any(), any()) } coAnswers { cutShort() }
+          }
+
+          val warnings =
+            captureLogs("io.prometheus", Level.WARN) {
+              Agent(
+                options =
+                  agentOptions(
+                    ["--proxy", "localhost:$PROXY_AGENT_PORT", "--metrics_proxy_path", "agent_metrics"],
+                    exitOnMissingConfig = false,
+                  ),
+                inProcessServerName = "agent-stop-cut-short-test-${System.nanoTime()}",
+                testMode = true,
+              ) {
+                agent = this
+                // No JVM metric groups registered in the default registry, which later specs in the JVM read
+                isEmbedded = true
+                grpcService.grpcStub = stub
+                grpcService.unaryDeadlineSecs = 0
+                startAsync()
+              }
+              withTimeout(5.seconds) { calling.await() }
+              agent.stop()
+            }
+
+          withClue(step) {
+            agent.state() shouldBe Service.State.TERMINATED
+            warnings.map { it.formattedMessage }.shouldBeEmpty()
+            connects.collect().dataPoints.shouldBeEmpty()
+          }
+        } finally {
+          unmockkConstructor(AgentMetrics::class)
         }
       }
     }
@@ -920,79 +1013,17 @@ class AgentTest : StringSpec() {
       }
     }
 
-    "Bug #8: handleConnectionFailure should not throw for RequestFailureException" {
-      val agent = createTestAgent()
-
-      shouldNotThrow<Throwable> {
-        agent.handleConnectionFailure(RequestFailureException("invalid response"))
-      }
-    }
-
-    "Bug #8: handleConnectionFailure should not throw for StatusRuntimeException" {
-      val agent = createTestAgent()
-
-      shouldNotThrow<Throwable> {
-        agent.handleConnectionFailure(StatusRuntimeException(Status.UNAVAILABLE))
-      }
-    }
-
-    // A call the proxy refuses after the connect it took, as once its token changes, is the agent's token, at ERROR,
-    // as a refused connect is; any other status is the disconnect it always was, at INFO.
-    "handleConnectionFailure should log a refused token at ERROR, naming the setting, and another status at INFO" {
-      val agent = createTestAgent("--agent_token", "wrong-token")
-
-      val events =
-        captureLogs<Agent>(Level.INFO) {
-          agent.handleConnectionFailure(
-            StatusRuntimeException(Status.UNAUTHENTICATED.withDescription("Missing or invalid agent token")),
-          )
-          agent.handleConnectionFailure(StatusException(Status.UNAUTHENTICATED))
-          agent.handleConnectionFailure(StatusRuntimeException(Status.UNAVAILABLE))
-        }
-
-      events.map { it.level } shouldBe [Level.ERROR, Level.ERROR, Level.INFO]
-      events[0].formattedMessage.apply {
-        this shouldStartWith "The proxy at localhost:$PROXY_AGENT_PORT refused the agent's token " +
-          "(StatusRuntimeException: UNAUTHENTICATED: Missing or invalid agent token)"
-        this shouldContain "PROMETHEUS_AGENT_TOKEN"
-        this shouldNotContain "wrong-token"
-      }
-      events[2].formattedMessage shouldContain "Disconnected from proxy"
-    }
-
-    // A status's description and an exception's message are the proxy's, or a reverse proxy's, which the agent logged
-    // whole, control characters and all, so they could forge lines in its log (December 4 audit, #14).
-    "handleConnectionFailure should log what the proxy said escaped, a stack trace's messages too" {
+    // A status's description and an exception's message can be the proxy's, or a reverse proxy's, which the agent
+    // logged whole, control characters and all, so they could forge lines in its log (December 4 audit, #14).
+    "handleConnectionFailure should log an unexpected failure's message escaped, its stack trace's too" {
       val agent = createTestAgent()
       val said = "bad\u001b[2J\r\nFORGED"
 
-      val events =
-        captureLogs<Agent>(Level.INFO) {
-          agent.handleConnectionFailure(RequestFailureException.fromProxy("registerAgent", said))
-          agent.handleConnectionFailure(StatusRuntimeException(Status.UNAVAILABLE.withDescription(said)))
-          agent.handleConnectionFailure(StatusRuntimeException(Status.UNAVAILABLE))
-          agent.handleConnectionFailure(StatusException(Status.INTERNAL.withDescription(said)))
-          agent.handleConnectionFailure(IllegalStateException(said))
-        }
+      val events = captureLogs<Agent>(Level.INFO) { agent.handleConnectionFailure(IllegalStateException(said)) }
 
       val shown = """bad\u001b[2J\r\nFORGED"""
-      events.map { it.formattedMessage } shouldBe
-        [
-          "Disconnected from proxy at localhost:$PROXY_AGENT_PORT after invalid response registerAgent() - $shown",
-          "Disconnected from proxy at localhost:$PROXY_AGENT_PORT - UNAVAILABLE: $shown",
-          "Disconnected from proxy at localhost:$PROXY_AGENT_PORT - UNAVAILABLE",
-          "Cannot connect to proxy at localhost:$PROXY_AGENT_PORT StatusException INTERNAL: $shown",
-          "Throwable caught IllegalStateException $shown",
-        ]
-      events.last().throwableProxy.message shouldBe "java.lang.IllegalStateException: $shown"
-    }
-
-    "Bug #8: handleConnectionFailure should not throw for StatusException" {
-      val agent = createTestAgent()
-
-      shouldNotThrow<Throwable> {
-        agent.handleConnectionFailure(StatusException(Status.UNAVAILABLE))
-      }
+      events.map { it.formattedMessage } shouldBe ["Throwable caught IllegalStateException $shown"]
+      events.single().throwableProxy.message shouldBe "java.lang.IllegalStateException: $shown"
     }
 
     "Bug #8: handleConnectionFailure should not throw for RuntimeException" {
@@ -1034,7 +1065,7 @@ class AgentTest : StringSpec() {
 
       withTimeout(10.seconds) {
         coroutineScope {
-          val scrapes = launch(Dispatchers.Default) { with(agent) { processScrapeRequests(context) } }
+          val scrapes = launch(Dispatchers.Default) { agent.processScrapeRequests(context) }
           val sender =
             launch(Dispatchers.Default) {
               repeat(floodSize) { i ->
@@ -1093,7 +1124,7 @@ class AgentTest : StringSpec() {
 
       withTimeout(10.seconds) {
         coroutineScope {
-          val scrapes = launch(Dispatchers.Default) { with(agent) { processScrapeRequests(context) } }
+          val scrapes = launch(Dispatchers.Default) { agent.processScrapeRequests(context) }
           // The first result queued, the second waiting for room with the only permit
           eventually(5.seconds) { scraped.load() shouldBe 2 }
           delay(200.milliseconds)
@@ -1108,29 +1139,35 @@ class AgentTest : StringSpec() {
       agent.scrapeRequestBacklogSize.load() shouldBe 0
     }
 
-    // A scrape that throws still gives back its permit and its place in the backlog: with one permit, the next scrape
-    // runs only once the failed one has released it. The scope is a supervisor's here, so the failure doesn't cancel
-    // the loop, as it ends the connection in Agent.
-    "processScrapeRequests should release a failed scrape's permit and its place in the backlog" {
-      val agent = createTestAgent("--max_concurrent_clients", "1")
+    // A scrape that throws ends the scrapes, and is thrown from processScrapeRequests, so launchConnectionTask logs it
+    // under the task's name and ends the connection; launched into its caller's scope, it cancelled the task instead,
+    // and went past the task's handling (December 16 #33). Each scrape still gives back its permit and its place in
+    // the backlog first: the failed one, and the one it cancels, which has started, so its finally runs.
+    "processScrapeRequests should throw a failed scrape's failure once each scrape has given back its place" {
+      val agent = createTestAgent("--max_concurrent_clients", "2")
       val context = AgentConnectionContext(backlogCapacity = 4)
       agent.scrapeRequestBacklogSize.store(2)
-      val failures = mutableListOf<Throwable>()
-      val handler = CoroutineExceptionHandler { _, e -> synchronized(failures) { failures += e } }
-      context.sendScrapeRequestAction { throw IOException("scrape failed") }
-      context.sendScrapeRequestAction { ScrapeResults(srAgentId = "agent", srScrapeId = 2) }
+      val otherStarted = CompletableDeferred<Unit>()
+      val otherCancelled = CompletableDeferred<Unit>()
+      context.sendScrapeRequestAction {
+        otherStarted.await()
+        throw IOException("scrape failed")
+      }
+      context.sendScrapeRequestAction {
+        otherStarted.complete(Unit)
+        try {
+          awaitCancellation()
+        } finally {
+          otherCancelled.complete(Unit)
+        }
+      }
       context.scrapeRequestActions().close()
 
-      val finished =
-        withTimeoutOrNull(5.seconds) {
-          withContext(handler) {
-            supervisorScope { with(agent) { processScrapeRequests(context) } }
-          }
-        }
+      val failure = withTimeoutOrNull(5.seconds) { runCatching { agent.processScrapeRequests(context) } }
 
-      finished.shouldNotBeNull()
-      failures.map { it.message } shouldBe ["scrape failed"]
-      context.scrapeResults().tryReceive().getOrNull()?.srScrapeId shouldBe 2L
+      failure.shouldNotBeNull().exceptionOrNull()?.message shouldBe "scrape failed"
+      otherCancelled.isCompleted.shouldBeTrue()
+      context.scrapeResults().tryReceive().getOrNull().shouldBeNull()
       agent.scrapeRequestBacklogSize.load() shouldBe 0
     }
   }

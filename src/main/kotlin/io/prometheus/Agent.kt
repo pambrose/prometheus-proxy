@@ -21,9 +21,6 @@ import com.pambrose.common.util.runCatchingCancellable
 import com.pambrose.common.util.simpleClassName
 import com.typesafe.config.Config
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
-import io.grpc.Status
-import io.grpc.StatusException
-import io.grpc.StatusRuntimeException
 import io.prometheus.agent.AgentConnectionContext
 import io.prometheus.agent.newConnectionContext
 import io.prometheus.agent.AgentGrpcService
@@ -35,7 +32,6 @@ import io.prometheus.agent.AgentScrapeHistory
 import io.prometheus.agent.EmbeddedAgentInfo
 import io.prometheus.agent.EndpointFailover
 import io.prometheus.agent.HeartBeatResult
-import io.prometheus.agent.RequestFailureException
 import io.prometheus.agent.RuntimeLibraries
 import io.prometheus.agent.connectOutcome
 import io.prometheus.agent.dashboard.AgentDashboardService
@@ -461,7 +457,9 @@ class Agent(
     val attempt = activityLog?.holdAttempt()
     try {
       if (!grpcService.connectAgent()) {
-        metrics { connectCount.labelValues(launchId, AgentMetrics.FAILURE).inc() }
+        // Not as the agent stops, whose stop cut the connect short (see AgentGrpcService.connectAgent).
+        if (isRunning)
+          metrics { connectCount.labelValues(launchId, AgentMetrics.FAILURE).inc() }
         return
       }
       registerAndServe(endpointFailover, attempt)
@@ -483,11 +481,12 @@ class Agent(
     attempt: AgentActivityLog.Hold?,
   ) {
     // The connect attempt counts once the proxy has answered the registration: a proxy that took the connection and
-    // then refused the agent counted as a success.
+    // then refused the agent counted as a success. Not as the agent stops, whose stop fails the call in flight.
     runCatchingNonFatal { grpcService.registerAgent(initialConnectionLatch) }
       .also { result ->
         val outcome = connectOutcome(result.exceptionOrNull())
-        metrics { connectCount.labelValues(launchId, outcome).inc() }
+        if (isRunning)
+          metrics { connectCount.labelValues(launchId, outcome).inc() }
       }.onFailure { e ->
         grpcService.registrationFailed("registerAgent", e, attempt)
         return
@@ -571,7 +570,7 @@ class Agent(
       logger.info { "writeResponsesToProxyUntilDisconnected() completed" }
     }
 
-    launchConnectionTask(connectionContext, "scrapeResultsChannel.send") {
+    launchConnectionTask(connectionContext, "processScrapeRequests") {
       processScrapeRequests(connectionContext)
     }
 
@@ -605,28 +604,33 @@ class Agent(
       awaitCancellation()
   }
 
-  // Runs the scrape requests the proxy sends for the connection's lifetime, at most maxConcurrentHttpClients at once.
-  // A CoroutineScope extension so each scrape is a child of the task's scope. Internal for its tests.
-  internal suspend fun CoroutineScope.processScrapeRequests(connectionContext: AgentConnectionContext) {
-    val max = options.maxConcurrentHttpClients
-    logger.info { "Starting scrape request processing with maxConcurrentClients: $max" }
-    // Limits the number of concurrent scrapes below
-    val semaphore = Semaphore(max)
+  // Runs the scrape requests the proxy sends for the connection's lifetime, at most maxConcurrentHttpClients at once,
+  // and returns once each has ended. Each scrape is a child of this function's own scope, so a scrape's failure is
+  // thrown from here, to launchConnectionTask, which logs it under the task's name and ends the connection. As a
+  // CoroutineScope extension that was also suspend, it launched the scrapes into its caller's scope, where a failure
+  // cancelled the task instead, and reached the run loop past the task's own handling (December 16 #33). Internal for
+  // its tests.
+  internal suspend fun processScrapeRequests(connectionContext: AgentConnectionContext) =
+    coroutineScope {
+      val max = options.maxConcurrentHttpClients
+      logger.info { "Starting scrape request processing with maxConcurrentClients: $max" }
+      // Limits the number of concurrent scrapes below
+      val semaphore = Semaphore(max)
 
-    for (scrapeRequestAction in connectionContext.scrapeRequestActions()) {
-      // Acquisition must happen before launch to provide backpressure to the channel
-      // and avoid creating unbounded waiting coroutines (Bug #1).
-      semaphore.acquire()
-      launch {
-        try {
-          scrape(scrapeRequestAction, connectionContext)
-        } finally {
-          semaphore.release()
-          decrementBacklog(1)
+      for (scrapeRequestAction in connectionContext.scrapeRequestActions()) {
+        // Acquisition must happen before launch to provide backpressure to the channel
+        // and avoid creating unbounded waiting coroutines (Bug #1).
+        semaphore.acquire()
+        launch {
+          try {
+            scrape(scrapeRequestAction, connectionContext)
+          } finally {
+            semaphore.release()
+            decrementBacklog(1)
+          }
         }
       }
     }
-  }
 
   // Runs one scrape request and sends its result to the proxy.
   private suspend fun scrape(
@@ -653,8 +657,8 @@ class Agent(
    * Launches one connection-lifetime task on [Dispatchers.IO]: runs [block], logs any
    * non-cancellation failure (only while the agent is still running) tagged with [name], and on
    * completion closes the shared [connectionContext], decrementing the backlog by whatever it
-   * drained. [block] is a [CoroutineScope] extension so a task (e.g. scrape processing) can launch
-   * its own child coroutines against the task's scope.
+   * drained. A task that launches coroutines gives them a scope of its own, as processScrapeRequests
+   * does its scrapes, so a failure of one is thrown from [block] and handled here.
    *
    * A JVM [Error] isn't logged here but rethrown, so it fails the connection's scope and reaches
    * handleConnectionFailure, which stops the agent, as a scrape's does. Caught here, it ended only the connection, and
@@ -668,7 +672,7 @@ class Agent(
   internal fun CoroutineScope.launchConnectionTask(
     connectionContext: AgentConnectionContext,
     name: String,
-    block: suspend CoroutineScope.() -> Unit,
+    block: suspend () -> Unit,
   ): Job {
     val connectionJob = coroutineContext.job
     return launch(Dispatchers.IO) {
@@ -689,46 +693,21 @@ class Agent(
     }
   }
 
+  // What the run loop does with a failure that left a connection attempt. Each call that can fail with a gRPC status
+  // or a proxy's refusal handles its own: connectAgent and the registrations log a failed connect, naming the token's
+  // setting for a refused one, each connection task's failure is logged under its name (launchConnectionTask), and a
+  // heartbeat's is counted toward a reconnect. Only a JVM Error or an unexpected failure comes here: branches for a
+  // status, a refusal, and a refused token, which nothing reached, described handling the agent doesn't have
+  // (December 16 #34).
   internal fun handleConnectionFailure(e: Throwable) {
-    // The proxy refused a call after the connect it took, as when its token changed meanwhile: the agent's token, at
-    // ERROR, as connectAgent logs a connect the proxy refuses. A connect always comes first, so it isn't a repeat.
-    val refused = e is StatusRuntimeException || e is StatusException
-    if (refused && Status.fromThrowable(e).code == Status.Code.UNAUTHENTICATED) {
-      logger.error { grpcService.tokenRefusal(proxyHost, ShownFailure.of(e)) }
-      return
+    // Re-throw JVM Errors (OutOfMemoryError, StackOverflowError, etc.)
+    // so the agent terminates instead of running in a corrupted state.
+    if (e is Error) {
+      logger.error(e) { "Fatal JVM error ${e.simpleClassName}: ${e.message}" }
+      throw e
     }
-    when (e) {
-      is RequestFailureException -> {
-        // Its message shows the proxy's reason as shownMessage does (RequestFailureException.fromProxy).
-        logger.warn { "Disconnected from proxy at $proxyHost after invalid response ${e.message}" }
-      }
-
-      is StatusRuntimeException -> {
-        // Include the gRPC status so UNAVAILABLE / UNAUTHENTICATED / RESOURCE_EXHAUSTED reconnect loops
-        // are distinguishable in the logs (finding 22).
-        // The status's description is the proxy's, or a reverse proxy's, so it's shown cut and escaped.
-        logger.info {
-          "Disconnected from proxy at $proxyHost - ${e.status.code}" +
-            e.status.description?.let { ": ${shownMessage(it)}" }.orEmpty()
-        }
-      }
-
-      is StatusException -> {
-        logger.warn { "Cannot connect to proxy at $proxyHost ${e.simpleClassName} ${shownMessage(e.message)}" }
-      }
-
-      // Re-throw JVM Errors (OutOfMemoryError, StackOverflowError, etc.)
-      // so the agent terminates instead of running in a corrupted state.
-      is Error -> {
-        logger.error(e) { "Fatal JVM error ${e.simpleClassName}: ${e.message}" }
-        throw e
-      }
-
-      // Catch anything else to avoid exiting the retry loop
-      else -> {
-        logger.warn(ShownThrowable.of(e)) { "Throwable caught ${e.simpleClassName} ${shownMessage(e.message)}" }
-      }
-    }
+    // Catch anything else to avoid exiting the retry loop
+    logger.warn(ShownThrowable.of(e)) { "Throwable caught ${e.simpleClassName} ${shownMessage(e.message)}" }
   }
 
   internal val proxyHost get() = grpcService.currentEndpoint.spec

@@ -21,6 +21,22 @@ All notable changes to this project are documented in this file.
 
 ### Bug Fixes
 
+- An agent with `agent.discovery.enabled` stays connected, and registers its discovered paths, when the proxy refuses
+  every one of its static paths for a cause that can't clear, such as its `agent.metrics.proxyPath` outside the paths
+  its identity's `proxy.auth` entry allows. It failed each connect instead, reconnecting every few seconds or moving on
+  to the next endpoint in `agent.proxy.endpoints`, so that proxy never served its discovered paths. An agent with
+  discovery off still fails over at such a connect.
+- `EmbeddedAgentInfo.shutdown()`, `close()`, and `Agent.stop()` keep an interrupted caller's interrupt status, as their
+  docs say. The wait for the gRPC channel to close cleared it, and the agent logged a WARN that it had failed to shut
+  the channel down.
+- Stopping an agent while a connect, a registration, a heartbeat, or a path's registration or unregister is in flight
+  no longer logs it at WARN with a stack trace (`Cannot connect to proxy`, `Heartbeat failure`, and the like), counts a
+  failure in `agent_connect_count_total` or `agent_heartbeats_total`, or shows it as the path's failure on the agent's
+  dashboard: the agent's own stop ended the call, not the proxy.
+- When the proxy refuses an agent's reclaim of a taken-over path because it has already dropped the agent's connection
+  (`invalid_agent` in `agent_path_rejections_total`), the agent logs at INFO that its next connection takes the path
+  back. It logged a WARN on every try that it wasn't retrying the path, and added a refusal to its Activity view,
+  though it kept the path and its dashboard showed it retrying.
 - A target that cuts its body short, by crashing, restarting, or having its connection reset partway through its
   answer, fails the scrape, as an unreachable target does: a body shorter than its `Content-Length`, or a chunked body
   with no last chunk, reaches Prometheus as a 503 and counts as a `failure` in `agent_scrape_request_count_total`. The

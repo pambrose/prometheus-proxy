@@ -164,10 +164,10 @@ its admin and metrics ports, so no restart policy ever fired. See
 ## High Availability
 
 - For **proxy** redundancy, give the agent an ordered list of proxy endpoints. It uses the first that
-  accepts it, and moves to the next on a failed connect or when a proxy rejects its registration (or
-  every one of its static paths, for a cause that can't clear); when a registered connection drops it
-  returns to the head of the list, so a recovered primary is picked up on the next reconnect without any
-  manual step.
+  accepts it, and moves to the next on a failed connect or when a proxy rejects its registration (or,
+  with `agent.discovery.enabled` off, every one of its static paths, for a cause that can't clear); when
+  a registered connection drops it returns to the head of the list, so a recovered primary is picked up
+  on the next reconnect without any manual step.
 
     ```hocon
     agent {
