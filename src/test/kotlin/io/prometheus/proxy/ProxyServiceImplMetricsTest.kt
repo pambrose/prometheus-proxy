@@ -272,6 +272,48 @@ class ProxyServiceImplMetricsTest : StringSpec() {
       }
     }
 
+    // With agent auth off, an agent reconnecting while the proxy still holds its old connection waits for its launch:
+    // the wait counts once, as connected, and each of its relay's update streams until then as the routine
+    // not_registered, never not_granted, which ProxyAgentScreensRefusals alerts on (December 16 review, #16). Each
+    // stream ends normally at its first update, unread past it, so the agent's relay counts and logs no failure.
+    "an agent waiting for its launch should count connected once, and its update streams as not_registered" {
+      val fixture = Fixture(transportFilterDisabled = true).withRelay()
+      val old = fixture.connectedAgent()
+      val reconnected = fixture.connectedAgent()
+      val registrations =
+        [old, reconnected].map { agent ->
+          fixture.service.registerAgent(
+            registerAgentRequest {
+              agentId = agent.agentId
+              agentName = "relay-agent"
+              launchId = "launch-1"
+              dashboardRelay = true
+            },
+          )
+        }
+
+      val ends =
+        List(3) {
+          fixture.service.writeDashboardUpdatesToProxy(
+            flowOf(
+              dashboardUpdate {
+                agentId = reconnected.agentId
+                keepalive = true
+              },
+              dashboardUpdate { agentId = reconnected.agentId },
+            ),
+          )
+        }
+
+      registrations.map { it.dashboardRelay } shouldBe [true, true]
+      ends shouldBe List(3) { EMPTY_INSTANCE }
+      fixture.counts.agentScreensRefusals.apply {
+        labelValues("connected").get() shouldBe 1.0
+        labelValues("not_registered").get() shouldBe 3.0
+        labelValues("not_granted").get() shouldBe 0.0
+      }
+    }
+
     "a dashboard update stream whose first update names no agent should count a relay refusal as no_agent" {
       val fixture = Fixture(transportFilterDisabled = true).withRelay()
 

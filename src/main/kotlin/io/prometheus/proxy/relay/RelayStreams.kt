@@ -19,6 +19,8 @@ import io.prometheus.proxy.ProxyPathManager
 import io.prometheus.proxy.ProxyServerInterceptor
 import io.prometheus.proxy.relay.AgentRelayRegistry.Refusal
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.takeWhile
 import kotlin.time.Duration
 
 private val KEEPALIVE_DASHBOARD_REQUEST: DashboardRequest = dashboardRequest { keepalive = true }
@@ -42,7 +44,10 @@ internal class RelayStreams(
   private val warnings: KeyedThrottle<String> = KeyedThrottle.forWarnings(),
 ) {
   // Whether the proxy wants the dashboard of the agent that registered as [registration]: agent screens are on, the
-  // agent offered it, and the relay registry accepts its launch.
+  // agent offered it, and the relay registry accepts its launch, or has it wait for the launch's agent to go, with
+  // agent auth off, as when the agent reconnects before the proxy has dropped the connection it lost: its relay's
+  // streams then open again every few seconds until they take the launch (December 16 review, #16). The grant is
+  // decided here alone, so a launch refused for good would leave the agent no relay for the whole connection.
   fun grantRelay(
     agentContext: AgentContext,
     registration: RegisterAgentRequest,
@@ -60,7 +65,8 @@ internal class RelayStreams(
     return current
   }
 
-  // Whether the registry takes [agentId]'s launch, logging why not.
+  // Whether the registry takes [agentId]'s launch, or has it wait for the launch, logging why not, once for a wait,
+  // which its streams' retries don't count or log again.
   private fun accepted(
     agentId: String,
     registration: RegisterAgentRequest,
@@ -69,13 +75,14 @@ internal class RelayStreams(
     val refusal = proxy.relayRegistry.register(agentId, registration.launchId, registration.agentName, identity)
     if (refusal != null) {
       counted(refusal)
+      val outcome = if (refusal.waits) "waits for its dashboard relay" else "gets no dashboard relay"
       warn(
         "launch/${refusal.name}",
         identity,
-        "Agent $agentId's launch ${shownValue(registration.launchId)} gets no dashboard relay: ${refusal.reason}",
+        "Agent $agentId's launch ${shownValue(registration.launchId)} $outcome: ${refusal.reason}",
       )
     }
-    return refusal == null
+    return refusal == null || refusal.waits
   }
 
   // Counts [refusal] in proxy_agent_screens_refusals_total.
@@ -109,7 +116,8 @@ internal class RelayStreams(
   // Sends the agent the requests of the proxy's screens page for its dashboard, with a keepalive after keepaliveIdle
   // with none (see Proxy.streamKeepalive), until the channel closes (the agent was removed, or a newer stream took its
   // place) or the proxy stops. Every agent that reads the stream ignores a keepalive, so no flag is needed. Its end
-  // takes down the relay, not the agent's connection.
+  // takes down the relay, not the agent's connection. An agent still waiting for its launch gets a stream that ends at
+  // once, which its relay opens again after its pause.
   suspend fun readRequests(
     agentContext: AgentContext,
     emit: suspend (DashboardRequest) -> Unit,
@@ -135,11 +143,12 @@ internal class RelayStreams(
   // its streams share (AgentContext.relayPacer). The agent is the connection's; with the transport filter disabled, it
   // is the one the first update names, which the caller must be bound to, and no later update may name another. The
   // registry refusing an update (the stream was superseded, or the agent is gone) ends the stream. A stream's end takes
-  // down the relay, not the agent's connection.
+  // down the relay, not the agent's connection. The stream of an agent still waiting for its launch ends at once, as
+  // its request stream does (readRequests), reading no more of it.
   suspend fun writeUpdates(requests: Flow<DashboardUpdate>) {
     val stream = openUpdates()
     try {
-      requests.collect { stream.accept(it) }
+      if (!stream.waits) requests.takeWhile { stream.accept(it) }.collect()
     } finally {
       // The sweep doesn't suspend, so it is safe to run while cancelled.
       stream.end()
@@ -156,11 +165,26 @@ internal class RelayStreams(
   }
 
   // A new generation of [agentId]'s update stream, which the relay registry gives only an agent the proxy granted the
-  // relay; a stream for any other is refused.
+  // relay; a stream for any other is refused as NOT_GRANTED. An agent the proxy granted it that gets none, as it still
+  // waits for its launch, or has just gone, gets 0, and its stream ends (endWaiting). The grant is read first, so an
+  // agent that takes its launch in between gets its generation.
   private fun grantedGeneration(agentId: String): Long {
+    val granted = proxy.relayRegistry.isGranted(agentId)
     val generation = proxy.relayRegistry.openUpdates(agentId)
-    if (generation == 0L) refuse(Refusal.NOT_GRANTED, agentId)
+    if (generation == 0L) {
+      if (!granted) refuse(Refusal.NOT_GRANTED, agentId)
+      endWaiting(agentId)
+    }
     return generation
+  }
+
+  // Ends the update stream of [agentId], granted the relay but given no generation, as it waits for its launch,
+  // normally, as its request stream ends (readRequests), never with a status: the agent's relay counts a status as a
+  // failure, and logs one at WARN, which a reconnect that waits would bring about every few seconds until the proxy
+  // drops the old connection. It's counted as the routine NOT_REGISTERED, and logged at DEBUG.
+  private fun endWaiting(agentId: String) {
+    counted(Refusal.NOT_REGISTERED)
+    logger.debug { "Agent $agentId's dashboard update stream ended: it waits for its launch's connected agent to go" }
   }
 
   // One update stream's agent, generation, and pacer, each set once the stream is bound to its agent. Confined to the
@@ -172,15 +196,21 @@ internal class RelayStreams(
     private var generation = 0L
     private var pacer: RelayPacer? = null
 
-    suspend fun accept(update: DashboardUpdate) {
+    // Whether the stream ended as it was bound, its agent still waiting for its launch (endWaiting): it reads no more.
+    var waits = false
+      private set
+
+    // Applies [update], and says whether the stream reads on: not once it ended as it was bound, for a waiting agent.
+    suspend fun accept(update: DashboardUpdate): Boolean {
       pacer?.admit()
       // An update past the relay's limit, which RelayUpdateLimit leaves unparsed, as its mark; never a stock agent's.
       if (update === RelayUpdateLimit.OVERSIZED) refuse(Refusal.TOO_LARGE, agentId)
       // Without the transport filter, the first message binds the stream to its agent, and the relay comes up then:
       // every agent's stream opens with a keepalive naming it. A later message naming another agent ends the stream.
       if (connectionAgentId == null) fixOrMatch(update)
-      if (update.keepalive) return
-      proxy.relayRegistry.apply(agentId.orEmpty(), generation, update)?.also { refuse(it, agentId) }
+      if (!waits && !update.keepalive)
+        proxy.relayRegistry.apply(agentId.orEmpty(), generation, update)?.also { refuse(it, agentId) }
+      return !waits
     }
 
     // Takes the relay down, if this stream brought it up: the registry ignores a generation that isn't current.
@@ -190,11 +220,14 @@ internal class RelayStreams(
 
     // Binds the stream to [boundAgentId], which the caller must be bound to and the proxy must have granted the relay,
     // as a new generation of its updates, paced by its agent's pacer: its opening counts as a message, so an agent
-    // opening streams in a loop is held to its rate too.
+    // opening streams in a loop is held to its rate too. A stream that gets no generation, its agent still waiting for
+    // its launch, ends, bound to none.
     suspend fun bind(boundAgentId: String) {
       val agentPacer = readableAgent(boundAgentId, WRITE_UPDATES).relayPacer
       agentPacer.admit()
       generation = grantedGeneration(boundAgentId)
+      waits = generation == 0L
+      if (waits) return
       agentId = boundAgentId
       pacer = agentPacer
     }

@@ -21,6 +21,14 @@ All notable changes to this project are documented in this file.
 
 ### Bug Fixes
 
+- With agent auth off, an agent that reconnects before the proxy has dropped the connection it lost, as after a
+  half-open drop, gets its relayed dashboard on the screens page once the old connection goes, within seconds, where it
+  got none for the whole new connection, its tab shown down. The wait still logs one warning and counts one `connected`
+  in `proxy_agent_screens_refusals_total`; its relay's streams meanwhile end at once, normally, so the agent counts and
+  logs no relay failure, and the proxy counts each of its update streams as the routine `not_registered`
+- A relayed agent's Scrape now sent just as the agent's relay came up skipped the proxy's limits for relayed scrapes
+  and its INFO line; it's now refused once, as the relay was down when asked. One the relay going down refused before
+  it was sent no longer spends the path's 5-second cooldown
 - The scrape port finds a path Prometheus percent-encodes, such as `métriques`, which it asks for as
   `/m%C3%A9triques`, or one with `!`, `*`, or `%`, by looking the path up again with its escapes decoded once: every
   Prometheus scrape of such a path was a 404 `invalid_path`, though the dashboard and service discovery showed it

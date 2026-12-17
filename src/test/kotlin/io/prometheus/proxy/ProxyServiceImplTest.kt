@@ -1199,6 +1199,38 @@ class ProxyServiceImplTest : StringSpec() {
       registry.tabs().shouldBeEmpty()
     }
 
+    // With agent auth off, an agent reconnecting after its connection went half-open registers while the proxy still
+    // holds the old one. Refused the relay at registration, it had none for the whole new connection; granted it, its
+    // streams wait out the old one, each ending at once, normally, so its relay counts and logs no failure, and the
+    // relay comes up once it's gone (December 16 review, #16).
+    "registerAgent should grant the relay to an agent whose launch its earlier connection still holds" {
+      val (proxy, old, registry) = proxyWithRelay()
+      val service = ProxyServiceImpl(proxy)
+      service.registerAgent(relayRequest(old.agentId)).dashboardRelay.shouldBeTrue()
+      val reconnected = AgentContext("remote-addr")
+      every { proxy.agentContextManager.getAgentContext(reconnected.agentId) } returns reconnected
+
+      service.registerAgent(relayRequest(reconnected.agentId)).dashboardRelay.shouldBeTrue()
+
+      // While the old connection is held, the request stream ends at once, and the update stream too, unread.
+      withTimeoutOrNull(2.seconds) {
+        service.readDashboardRequestsFromProxy(agentInfo { agentId = reconnected.agentId }).toList()
+      }.shouldNotBeNull().shouldBeEmpty()
+      var collected = false
+      withConnectionAgent(reconnected.agentId) {
+        service.writeDashboardUpdatesToProxy(flow { collected = true })
+      } shouldBe EMPTY_INSTANCE
+      collected.shouldBeFalse()
+
+      // The old connection goes, and the relay's next streams take the launch.
+      registry.removed(old.agentId)
+      registry.viewers(mapOf("launch-1" to 1))
+      withTimeoutOrNull(2.seconds) {
+        service.readDashboardRequestsFromProxy(agentInfo { agentId = reconnected.agentId }).first()
+      }.shouldNotBeNull().hasWatch().shouldBeTrue()
+      registry.page("launch-1").shouldNotBeNull().connected.shouldBeTrue()
+    }
+
     "readDashboardRequestsFromProxy should send the registry's requests, and a keepalive when idle" {
       val (proxy, context, registry) = proxyWithRelay()
       every { proxy.streamKeepalive } returns 50.milliseconds

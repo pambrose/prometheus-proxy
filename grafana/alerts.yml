@@ -108,8 +108,9 @@ groups:
         annotations:
           summary: "Proxy keeps failing agent TLS handshakes ({{ $labels.reason }})"
 
-      # A relayed agent's launch or update stream refused for a reason no stock agent gives: not_registered and
-      # superseded come with an agent's reconnect, so they are left out.
+      # A relayed agent's launch or update stream refused for a reason other than a reconnect's: not_registered and
+      # superseded come with every reconnect, so they are left out. connected, with agent auth off, also comes once
+      # with a reconnect the proxy sees before it has dropped the connection the agent lost.
       - alert: ProxyAgentScreensRefusals
         expr: |
           sum by (reason) (increase(proxy_agent_screens_refusals_total{reason!~"not_registered|superseded"}[15m])) > 0

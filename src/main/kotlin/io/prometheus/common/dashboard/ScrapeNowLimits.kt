@@ -47,6 +47,13 @@ internal class ScrapeNowLimits(
     }
   }
 
+  /**
+   * Gives back the path's cooldown that [within] took for the scrape it runs of [key], for a scrape that was never
+   * sent, as a relayed agent's whose relay went down meanwhile, so a retry isn't refused for a scrape that didn't
+   * happen. Only that scrape may give it back: no other holds the path's cooldown while it runs.
+   */
+  fun giveBack(key: String) = cooldowns.forget(key)
+
   /** How many groups have a scrape running. */
   val runningGroups: Int get() = synchronized(running) { running.size }
 

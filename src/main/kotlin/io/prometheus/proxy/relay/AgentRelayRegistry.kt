@@ -40,7 +40,9 @@ import kotlin.time.Instant
  * dropped first, so no other identity can take its launch by pushing it out. An entry's identity is pinned for its
  * whole life, so a launch ID can't be taken over by an agent of another identity, as long as the entry or its
  * tombstone is kept. With agent auth off, where every agent's identity is empty, a launch whose agent is still
- * connected can't be taken over at all, since anyone who reaches the agent port could take it (December 4 audit, #22).
+ * connected can't be taken over at all, since anyone who reaches the agent port could take it (December 4 audit, #22):
+ * another agent naming it waits, and takes it once that agent has gone, as the launch's own agent does when it
+ * reconnects before the proxy has dropped the connection it lost (December 16 review, #16).
  *
  * The relay is up while the agent has a current request channel ([openRequests]) and a current update generation
  * ([openUpdates]), and neither has ended. A generation is never 0, which marks none.
@@ -85,13 +87,15 @@ internal class AgentRelayRegistry(
 
   /**
    * Why the relay refused an agent's launch ([register]) or ended an update stream, the registry refusing an update
-   * ([apply]) or `RelayStreams` its stream ([TOO_LARGE], [NOT_GRANTED], [NO_AGENT]), in words for its log line, and
-   * whether it's [routine], an update stream's end that a reconnect brings about, which isn't worth a WARN. Its
-   * `reason` in `proxy_agent_screens_refusals_total`.
+   * ([apply]) or `RelayStreams` its stream ([TOO_LARGE], [NOT_GRANTED], [NO_AGENT]), in words for its log line,
+   * whether it's [routine], an update stream's end that a reconnect brings about, which isn't worth a WARN, and whether
+   * the agent it refuses a launch [waits] for it, taking it as its relay's streams open once it clears. Its `reason` in
+   * `proxy_agent_screens_refusals_total`.
    */
   enum class Refusal(
     val reason: String,
     val routine: Boolean = false,
+    val waits: Boolean = false,
   ) {
     /** The launch ID isn't one: [LAUNCH_ID]. */
     INVALID_LAUNCH("its launch ID isn't one the proxy accepts"),
@@ -99,8 +103,8 @@ internal class AgentRelayRegistry(
     /** An entry, or the tombstone of one, of another identity holds the launch. */
     OTHER_IDENTITY("an agent of another identity holds the launch"),
 
-    /** With agent auth off, the launch's agent is still connected. */
-    CONNECTED("the launch's agent is still connected, and agent auth is off"),
+    /** With agent auth off, the launch's agent is still connected: the agent waits for it to go. */
+    CONNECTED("the launch's agent is still connected, and agent auth is off", waits = true),
 
     /** The agent isn't registered for the relay, or has gone. */
     NOT_REGISTERED("the agent isn't registered for the relay", routine = true),
@@ -171,6 +175,13 @@ internal class AgentRelayRegistry(
     val reply: CompletableDeferred<ScrapeNowResult>,
   )
 
+  // What an agent registered as: the launch it waits for while the registry refuses it as [Refusal.CONNECTED].
+  private class Waiting(
+    val launch: String,
+    val name: String,
+    val identity: String,
+  )
+
   // What is done after the lock is released.
   private class Effects {
     val changed = mutableListOf<String>()
@@ -182,6 +193,7 @@ internal class AgentRelayRegistry(
   private val byAgent = HashMap<String, Entry>()
   private val tombstones = LinkedHashMap<String, Tombstone>()
   private val pending = HashMap<Long, Pending>()
+  private val waiting = HashMap<String, Waiting>()
 
   // The open sockets of each launch's page as last told, those of a launch not yet registered included, so an agent
   // that registers while its page is open, as after a proxy restart, is told to watch.
@@ -214,7 +226,9 @@ internal class AgentRelayRegistry(
   /**
    * Registers [agentId] as the agent serving [launch], or says why not: the launch ID isn't one, an entry (or the
    * tombstone of one) of another identity holds it, or, with agent auth off, its agent is still connected. An agent of
-   * the same identity takes the launch over: the newest context wins.
+   * the same identity takes the launch over: the newest context wins. One refused as [Refusal.CONNECTED] waits for the
+   * launch until it's [removed]: its streams ([openRequests], [openUpdates]) take the launch once its agent has gone,
+   * and get nothing before.
    */
   fun register(
     agentId: String,
@@ -227,10 +241,7 @@ internal class AgentRelayRegistry(
     val refusal =
       synchronized(lock) {
         sweep(fx)
-        val held = byLaunch[launch]
-        refusalOf(held, tombstones[launch], agentId, identity).also {
-          if (it == null) takeLaunch(held, agentId, launch, name, identity, fx)
-        }
+        claim(agentId, Waiting(launch, cut.field(name), identity), fx)
       }
     flush(fx)
     return refusal
@@ -277,22 +288,54 @@ internal class AgentRelayRegistry(
     bump(entry, fx)
   }
 
-  /** [agentId]'s connection ended: its launch is disconnected, and its Scrape nows fail. */
+  // The entry [agentId] serves: its own, or the launch it waits for, once it can take it; null while it still waits,
+  // and for an agent the registry doesn't know.
+  private fun entryOf(
+    agentId: String,
+    fx: Effects,
+  ): Entry? =
+    byAgent[agentId] ?: waiting[agentId]?.let { if (claim(agentId, it, fx) == null) byAgent[agentId] else null }
+
+  // Takes [wanted]'s launch for [agentId] if refusalOf lets it, or says why not: the agent waits for the launch while
+  // the refusal may clear ([Refusal.waits]), its agent still connected, and a refusal that can't ends the wait.
+  private fun claim(
+    agentId: String,
+    wanted: Waiting,
+    fx: Effects,
+  ): Refusal? {
+    val held = byLaunch[wanted.launch]
+    val refused = refusalOf(held, tombstones[wanted.launch], agentId, wanted.identity)
+    if (refused?.waits == true) waiting[agentId] = wanted else waiting.remove(agentId)
+    if (refused == null) takeLaunch(held, agentId, wanted.launch, wanted.name, wanted.identity, fx)
+    return refused
+  }
+
+  /** [agentId]'s connection ended: its launch is disconnected, and its Scrape nows fail; or it waits no more. */
   fun removed(agentId: String) {
     val fx = Effects()
     synchronized(lock) {
+      waiting.remove(agentId)
       byAgent[agentId]?.also { disconnect(it, fx) }
       sweep(fx)
     }
     flush(fx)
   }
 
-  /** A new channel of requests to [agentId], the previous one closed; null for an agent not registered. */
+  /**
+   * Whether the proxy granted [agentId] the relay: it serves a launch, or waits for one whose agent is still connected
+   * ([register]).
+   */
+  fun isGranted(agentId: String): Boolean = synchronized(lock) { agentId in byAgent || agentId in waiting }
+
+  /**
+   * A new channel of requests to [agentId], the previous one closed; null for an agent not registered, or one that
+   * still waits for its launch ([register]), which this takes once the launch's agent has gone.
+   */
   fun openRequests(agentId: String): ReceiveChannel<DashboardRequest>? {
     val fx = Effects()
     val channel =
       synchronized(lock) {
-        byAgent[agentId]?.let { entry ->
+        entryOf(agentId, fx)?.let { entry ->
           entry.requests?.close()
           // What was asked of the old channel is never answered.
           failPending(agentId, fx, "The agent's dashboard relay restarted")
@@ -307,13 +350,16 @@ internal class AgentRelayRegistry(
     return channel
   }
 
-  /** A new generation of [agentId]'s update stream; an older stream's updates are refused from now on. */
+  /**
+   * A new generation of [agentId]'s update stream; an older stream's updates are refused from now on. An agent that
+   * still waits for its launch ([register]) takes it here once the launch's agent has gone.
+   */
   fun openUpdates(agentId: String): Long {
     val fx = Effects()
     val generation =
       synchronized(lock) {
-        // An agent not registered gets a generation nothing is applied under, and none is kept.
-        byAgent[agentId]?.let { entry ->
+        // An agent not registered, or still waiting, gets a generation nothing is applied under, and none is kept.
+        entryOf(agentId, fx)?.let { entry ->
           (++lastGeneration).also {
             entry.generation = it
             bump(entry, fx)
@@ -403,18 +449,19 @@ internal class AgentRelayRegistry(
 
   /**
    * Has the agent serving [launch] scrape [path] for [client], and waits up to [timeout] for its summary. Refused
-   * when the launch isn't a connected, relayed one, the agent's queue is full, it goes before it answers, or it
-   * doesn't answer in time.
+   * when the launch isn't a connected, relayed one or the agent's queue is full, which [unsent] is told of once the
+   * lock is released, as nothing was sent; and when the agent goes before it answers, or doesn't answer in time.
    */
   suspend fun scrapeNow(
     launch: String,
     path: String,
     client: String,
     timeout: Duration = DEFAULT_SCRAPE_TIMEOUT,
+    unsent: () -> Unit = {},
   ): ScrapeNowResult {
     val reply = CompletableDeferred<ScrapeNowResult>()
     val (id, refused) = synchronized(lock) { enqueue(launch, path, client, reply) }
-    if (refused != null) return refused
+    if (refused != null) return refused.also { unsent() }
     try {
       return withTimeoutOrNull(timeout) { reply.await() }
         ?: if (synchronized(lock) { pending.remove(id) } == null) {
@@ -482,6 +529,17 @@ internal class AgentRelayRegistry(
 
   /** True while [launch]'s agent is connected and its relay is up. */
   fun isRelayed(launch: String): Boolean = synchronized(lock) { byLaunch[launch]?.relayUp == true }
+
+  /**
+   * The refusal [scrapeNow] gives [launch] now without sending anything, while its agent isn't connected or its relay
+   * is down; null while the agent can be asked. Nothing is sent here, so a relay that comes up after it says so leaves
+   * the Scrape now refused, never sent past the caller's limits (December 16 review, #21).
+   */
+  fun scrapeNowRefusal(launch: String): ScrapeNowResult.Refused? =
+    synchronized(lock) {
+      val entry = byLaunch[launch]
+      if (entry?.relayUp == true) null else unavailable(entry?.connected == true)
+    }
 
   // The open sockets of the entry's page, as last told.
   private fun socketsOf(entry: Entry): Int = sockets[entry.launch] ?: 0
