@@ -1,6 +1,7 @@
 package io.prometheus.common.dashboard
 
 import io.ktor.http.Parameters
+import io.ktor.http.encodeURLParameter
 import io.ktor.http.parseQueryString
 import io.prometheus.common.AgentValues
 import io.prometheus.common.dashboard.DashboardPage.PROBLEMS_ON
@@ -38,6 +39,18 @@ internal data class RowFilter(
     fields: () -> List<String>,
   ): Boolean =
     (!problemsOnly || isProblem) && (query.isEmpty() || fields().any { it.contains(query, ignoreCase = true) })
+
+  /**
+   * The filter as the query of a view's URL, `?q=team%20a&problems=1`, as the page's search writes it there
+   * (dashboard.js's applyFilter): its text percent-encoded, a space as `%20`, so browser text reaches a URL attribute
+   * only encoded; empty for no filter. A link to a row of a filtered view carries it, so selecting the row keeps the
+   * filter, in the URL htmx pushes and in what the page sends back.
+   */
+  fun urlQuery(): String =
+    listOfNotNull(
+      query.ifEmpty { null }?.let { "$QUERY_PARAM=${it.encodeURLParameter()}" },
+      if (problemsOnly) "$PROBLEMS_PARAM=$PROBLEMS_ON" else null,
+    ).joinToString("&").let { if (it.isEmpty()) it else "?$it" }
 
   companion object {
     val NONE = RowFilter()

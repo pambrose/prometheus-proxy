@@ -28,6 +28,7 @@ import io.prometheus.common.dashboard.DashboardPage.tabs
 import io.prometheus.common.dashboard.DashboardPage.timeOfDay
 import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.DashboardView
+import io.prometheus.common.dashboard.PathTableShown
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.SettingsHtml.settingsInner
 import io.prometheus.common.dashboard.SettingsShown
@@ -97,12 +98,13 @@ internal data class RelayChrome(
 
 /**
  * What [AgentDashboardHtml.agentFrame] keeps of a pushed frame for the next: [shown] is the Activity table's or the
- * Settings view's settings, and [pathList] the Paths view's list as last rendered, so a push whose list is the same
- * leaves it out.
+ * Settings view's settings, and [pathList] the Paths view's list as last rendered, a digest of it and the page's
+ * message count, as the proxy keeps its Paths table, so a push whose list is the same, for a page that has sent no
+ * message since, leaves it out.
  */
 internal data class AgentFrameSent(
   val shown: Any?,
-  val pathList: String?,
+  val pathList: PathTableShown?,
 )
 
 /**
@@ -141,11 +143,18 @@ internal object AgentDashboardHtml {
   /** The region a relay's notice is in, outside the live region and every pushed region but its own. */
   const val RELAY_NOTICE_ID = "relay-notice"
 
-  /** A selected path's URL, under [routeBase]. */
+  /**
+   * A selected path's URL, under [routeBase], with the Paths view's [filter] as its query: a row's `hx-push-url` puts
+   * this URL in the address bar, and the page sends its query back, so selecting a row of a filtered list keeps the
+   * filter, in the pushed list, a reload, and a copied link. No default, so a new link to a selection says which filter
+   * it keeps ([RowFilter.NONE] for none). The page's script gives a row's request the page's current filter in place
+   * of this one (dashboard.js's `htmx:config:request` listener), for a row drawn before the search last changed.
+   */
   fun selectionHref(
     routeBase: String,
     path: String,
-  ) = "$routeBase/$SELECTION_SEGMENT/${path.encodeURLPathPart()}"
+    filter: RowFilter,
+  ) = "$routeBase/$SELECTION_SEGMENT/${path.encodeURLPathPart()}${filter.urlQuery()}"
 
   /**
    * The full page. Only served on a real navigation; every later update arrives over the socket. With [loginEnabled],
@@ -291,8 +300,9 @@ internal object AgentDashboardHtml {
   /**
    * The frame for [view] and what it keeps for the next: the Activity table goes only when it differs from the one the
    * page shows (see [ActivityTable]), the settings only to a page not yet sent them (see [SettingsShown]), and the
-   * Paths view's list only when its markup differs from the one the page last got, which [sent], what the last frame
-   * kept, holds. Both dashboards' sites call it, the agent's own and the proxy's for a relayed agent.
+   * Paths view's list only when it differs from the one the last frame carried, or the page has sent a message since
+   * (see [PathTableShown]), which [sent], what the last frame kept, holds. Both dashboards' sites call it, the agent's
+   * own and the proxy's for a relayed agent.
    */
   fun agentFrame(
     snapshot: AgentSnapshot,
@@ -302,17 +312,19 @@ internal object AgentDashboardHtml {
     relay: RelayChrome? = null,
   ): DashboardFrame {
     val before = sent as? AgentFrameSent
+    val seq = view?.seq ?: 0L
     val shown =
       when (view?.layout) {
-        AgentLayout.ACTIVITY -> ActivityTable(snapshot.activityChangeCount, view.seq, view.filter)
-        AgentLayout.SETTINGS -> SettingsShown(view.seq)
+        AgentLayout.ACTIVITY -> ActivityTable(snapshot.activityChangeCount, seq, view.filter)
+        AgentLayout.SETTINGS -> SettingsShown(seq)
         else -> null
       }
     val pathList =
       if (view?.layout == AgentLayout.PATHS) AgentPathListHtml.pathListMarkup(snapshot, view, routeBase) else null
-    val changed = if (pathList != null) pathList != before?.pathList else shown != before?.shown
+    val listShown = pathList?.let { PathTableShown.of(seq, it) }
+    val changed = if (listShown != null) listShown != before?.pathList else shown != before?.shown
     val text = pushFragment(snapshot, view, routeBase, changed, relay, pathList)
-    return DashboardFrame(text, AgentFrameSent(shown, pathList))
+    return DashboardFrame(text, AgentFrameSent(shown, listShown))
   }
 
   /**

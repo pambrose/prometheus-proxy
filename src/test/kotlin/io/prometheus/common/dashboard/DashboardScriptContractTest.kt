@@ -104,6 +104,7 @@ class DashboardScriptContractTest : StringSpec() {
           "params.set('$PROBLEMS_PARAM', '$PROBLEMS_ON')",
           "querySelector('[$MATCH_COUNT_ATTR]')",
           "getAttribute('$MATCH_COUNT_ATTR')",
+          "'[$MATCH_COUNT_ATTR] .md-row'",
           "getAttribute('$PROXY_PATH_ATTR')",
           "getAttribute('$COPY_ATTR')",
           "getElementById('$SCRAPE_RESULT_ID')",

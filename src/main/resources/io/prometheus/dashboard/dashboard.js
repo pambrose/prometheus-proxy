@@ -279,6 +279,18 @@
     clearTimeout(filterTimer);
     applyFilter();
   });
+  // A row of a list the search filters, the agent's Paths list, selects with the page's filter, the query applyFilter
+  // last wrote, not the one the list was drawn with. The server gives each row's link the filter it drew the list for,
+  // so a reload or a copied link keeps it, but a row clicked after a search edit and before the frame drawn from it
+  // still has the old one, which htmx would push and the page send back, leaving the search box above a list it no
+  // longer filters. htmx fires this before it builds the request's URL, and the one it pushes, from the action.
+  var FILTERED_ROW = '[data-match-count] .md-row';
+  document.body.addEventListener('htmx:config:request', function (evt) {
+    var ctx = evt.detail.ctx;
+    var row = ctx && ctx.sourceElement;
+    if (!row || !row.matches || !row.matches(FILTERED_ROW)) return;
+    ctx.request.action = ctx.request.action.split('?')[0] + window.location.search;
+  });
   // Spoken once per change of filter, the user's own act, as a copy's result is; never per push. Once the frame
   // shown, whose stamp the status bar carries, is one rendered from the change.
   function sayCount() {
@@ -481,11 +493,22 @@
   // The tabs. Left and Right open the view before or after the current one, wrapping at the ends, from anywhere on
   // the page: not only from a focused tab, since a click on a tab loads a page whose focus is on <body>, and Safari
   // never focuses a link on a click or a Tab. Not while typing (bar.js's typingIn), so the arrows still move the caret
-  // in the search, though from the Problems only checkbox they open a view. A bare key only: Alt+Left is the browser's
-  // Back, and a held key would start a page load per repeat. On <body>, as the other listeners are: a back or forward
-  // swaps a new nav in.
+  // in the search, though from the Problems only checkbox they open a view, nor in a focused region that scrolls
+  // sideways (scrollsSideways), which the arrows scroll. A bare key only: Alt+Left is the browser's Back, and a held
+  // key would start a page load per repeat. On <body>, as the other listeners are: a back or forward swaps a new nav
+  // in.
   var TAB_FOCUS_KEY = cfg.subject + '-dashboard-tab-focus';
   var TABS = '#layout-nav a';
+  // Whether el is a region the arrow keys scroll sideways: one whose content is wider than it, as a table's scroller
+  // or a Scrape now result's excerpt can be, and that scrolls it rather than clipping or showing it. Firefox, and
+  // Chrome since 130, put such a region in the Tab order when nothing in it takes focus, so a keyboard user can scroll
+  // it; opening another view from it would leave them no way to, and lose a Scrape now result besides. An element
+  // that cuts its text, as a name too long for the bar, doesn't scroll, so the arrows still open a view from it.
+  function scrollsSideways(el) {
+    if (el === document.body || el.scrollWidth <= el.clientWidth) return false;
+    var overflow = window.getComputedStyle(el).overflowX;
+    return overflow === 'auto' || overflow === 'scroll';
+  }
   document.body.addEventListener('keydown', function (evt) {
     // Escape closes an open column guide from anywhere but a field being typed in, where it still clears the search.
     // Not only from inside the guide or its button: Safari doesn't focus a button it clicks, so after opening the
@@ -497,6 +520,7 @@
     if (evt.key !== 'ArrowLeft' && evt.key !== 'ArrowRight') return;
     if (evt.altKey || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.repeat || !evt.target.closest) return;
     if (window.dashboardBar.typingIn(evt.target)) return;
+    if (scrollsSideways(evt.target)) return;
     // From the focused tab when one is, else from the current view's.
     var focusedTab = evt.target.closest(TABS);
     var from = focusedTab || document.querySelector(TABS + '[aria-current="page"]');

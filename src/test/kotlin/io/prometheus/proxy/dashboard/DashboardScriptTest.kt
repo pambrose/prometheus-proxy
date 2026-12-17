@@ -10,9 +10,14 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.http.HttpStatusCode
+import io.prometheus.agent.PathSource
+import io.prometheus.agent.dashboard.AgentDashboardFixtures
 import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.agent.dashboard.AgentLayout
+import io.prometheus.agent.dashboard.AgentPathView
+import io.prometheus.agent.dashboard.PathState
 import io.prometheus.common.dashboard.DashboardAssets
+import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.DashboardServer
@@ -82,6 +87,26 @@ class DashboardScriptTest : StringSpec() {
       js shouldContain "arrowedTo === window.location.pathname"
       // Kept per dashboard, so an arrow on the proxy's page never focuses a tab on an agent's.
       js shouldContain "var TAB_FOCUS_KEY = cfg.subject + '-dashboard-tab-focus';"
+    }
+
+    // Firefox, and Chrome since 130, put a region that scrolls, with nothing in it that takes focus, in the Tab order,
+    // so a keyboard user can scroll it with the arrows: the agent's Activity table's scroller, or a Scrape now result's
+    // excerpt, whose long lines run past the panel. There Left and Right opened another view, losing the result, so
+    // the region couldn't be scrolled sideways. Left to a region that scrolls sideways, before the default is
+    // prevented; one that fits, or clips or shows its overflow, as a cut name does, still switches views.
+    "the arrow keys should scroll a focused region that scrolls sideways, not switch views" {
+      val keydown = js.substringAfter("document.body.addEventListener('keydown',").substringBefore("\n  });")
+      val leftToIt = "if (scrollsSideways(evt.target)) return;"
+      keydown shouldContain leftToIt
+      keydown.indexOf(leftToIt) shouldBeLessThan keydown.indexOf("evt.preventDefault();")
+      body("scrollsSideways").apply {
+        this shouldContain "if (el === document.body || el.scrollWidth <= el.clientWidth) return false;"
+        this shouldContain "var overflow = window.getComputedStyle(el).overflowX;"
+        this shouldContain "return overflow === 'auto' || overflow === 'scroll';"
+      }
+      // The regions it's for scroll sideways.
+      DashboardCss.CSS shouldContain ".scroller { overflow-x:auto;"
+      Regex("""\.scrape-result pre \{[^}]*\boverflow:auto;""").containsMatchIn(DashboardCss.CSS) shouldBe true
     }
 
     // From the listeners on <body>, as the other buttons are. Closing it hands focus back to its button. Escape closes
@@ -185,6 +210,40 @@ class DashboardScriptTest : StringSpec() {
     // %2B, so every + it writes is a space.
     "the search should write a space in the page's URL as %20, never +" {
       body("applyFilter") shouldContain "var search = params.toString().replace(/\\+/g, '%20');"
+    }
+
+    // A row's link carries the filter its list was drawn with, so a row clicked after a search edit and before the
+    // frame drawn from it pushed the old filter, which the page sent back: the list came back unfiltered under the
+    // search box, until the next edit. The script gives the row's request the page's filter, which applyFilter wrote,
+    // in place of the row's own. The agent's Paths rows are the only ones in a list the search filters; the proxy's
+    // agent rows, in a view with no search, keep their link as it is.
+    "a row of a filtered list should select with the page's filter, not the one it was drawn with" {
+      val opens = "document.body.addEventListener('htmx:config:request', function (evt) {"
+      val listener = js.substringAfter(opens).substringBefore("});")
+      listener shouldContain "if (!row || !row.matches || !row.matches(FILTERED_ROW)) return;"
+      listener shouldContain "ctx.request.action = ctx.request.action.split('?')[0] + window.location.search;"
+      js shouldContain "var FILTERED_ROW = '[${DashboardPage.MATCH_COUNT_ATTR}] .md-row';"
+
+      val agentList =
+        AgentDashboardFixtures
+          .page(AgentDashboardFixtures.snapshot([AgentPathView("orders", PathSource.STATIC, "", PathState.PENDING)]))
+          .substringAfter("""id="${AgentDashboardHtml.PATH_LIST_ID}"""")
+      agentList.substringBefore(">") shouldContain DashboardPage.MATCH_COUNT_ATTR
+      agentList shouldContain """<button class="md-row""""
+      renderFullPage(snapshot(), DashboardLayout.AGENT)
+        .substringAfter("""id="${ProxyDashboardHtml.AGENT_LIST_ID}"""")
+        .substringBefore(">") shouldNotContain DashboardPage.MATCH_COUNT_ATTR
+
+      // What it relies on, in the htmx the dashboards serve: the event comes before the GET's URL is built from the
+      // action, and the URL pushed is the one fetched.
+      val htmx = htmxText("htmx.js")
+      val trigger = htmx.substringAfter("async #handleTriggerEvent(ctx) {").substringBefore("await this.#issueRequest")
+      val configured = "if (!this.#trigger(elt, \"htmx:config:request\", {ctx: ctx})) return"
+      trigger shouldContain configured
+      trigger.indexOf(configured) shouldBeLessThan
+        trigger.indexOf("let url = new URL(ctx.request.action, document.baseURI);")
+      htmx.substringAfter("#resolveHistoryAction(ctx) {").substringBefore("#handleHistoryUpdate(") shouldContain
+        "let finalUrl = response?.raw?.url || ctx.request.action;"
     }
 
     // Light, dark, or auto, from the bar's button, kept in this browser; the head applies it before the page draws. The

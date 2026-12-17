@@ -21,6 +21,16 @@ All notable changes to this project are documented in this file.
 
 ### Bug Fixes
 
+- Selecting a path in an agent dashboard's Paths view, on the agent's own port or relayed by the proxy, keeps the
+  view's search and **Problems only**, in the list, a reload, and a copied link; the list came back whole while the
+  search box still showed the search
+- An agent dashboard's Paths list could keep showing a path's old state until the path next changed, if the list
+  changed just as the page sent a message of its own, such as a click on the selected row; it now catches up on the
+  next push
+- On the dashboards, Left and Right scroll a focused region that scrolls sideways, such as a Scrape now result with
+  long lines, instead of opening another view and losing the result
+- A dashboard URL whose query repeats its route's own segment, as `paths/orders?path=payments` on an agent's dashboard
+  or `agents/3?agentId=5` on the proxy's, shows what its path names; it showed what the query named until the first push
 - A blank `PROXY_HOSTNAME`, as Compose's `${PROXY_HOSTNAME}` gives with nothing exported, counts as unset, so the agent
   connects to the proxy its config or embedded settings name, where it failed to start on
   `No proxy endpoints found in ''`. The CLI Reference now says how the proxy and agent read an empty variable: as set,

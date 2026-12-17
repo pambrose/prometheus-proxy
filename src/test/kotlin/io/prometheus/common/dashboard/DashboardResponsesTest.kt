@@ -285,6 +285,36 @@ class DashboardResponsesTest : StringSpec() {
       }
     }
 
+    // call.parameters gives a query's value before the route's of the same name, so a query could name another file
+    // than the URL's path did. Each route reads its file from its path alone, as every route with a segment does.
+    "an asset route should serve the file its path names, whatever its query names" {
+      withServer(TestPorts.DASHBOARD_RESPONSES_CACHING_PORT) {
+        val htmx = get("/dashboard/$ASSET_DIR/htmx.min.js?file=hx-ws.min.js")
+        val script = get("/dashboard/${DashboardAssets.DIR}/bar.js?file=dashboard.js")
+        val outcomes =
+          [
+            htmx.status,
+            htmx.readRawBytes().contentEquals(resourceBytes(ASSETS.getValue("htmx.min.js"))),
+            script.status,
+            script.readRawBytes().contentEquals(scriptBytes("bar.js")),
+            get("/dashboard/${DashboardAssets.DIR}/nope.js?file=bar.js").status,
+            get("/dashboard/$ASSET_DIR/nope.js?file=htmx.min.js").status,
+            get("/dashboard/$ICON_DIR/nope.svg?file=${ICON.fileName}").status,
+          ]
+
+        outcomes shouldBe
+          [
+            HttpStatusCode.OK,
+            true,
+            HttpStatusCode.OK,
+            true,
+            HttpStatusCode.NotFound,
+            HttpStatusCode.NotFound,
+            HttpStatusCode.NotFound,
+          ]
+      }
+    }
+
     "with a login set, the dashboards' scripts should need the page's session" {
       withServer(TestPorts.DASHBOARD_RESPONSES_CACHING_PORT, login = true) {
         val path = "/dashboard/${DashboardAssets.DIR}/bar.js"

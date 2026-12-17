@@ -185,6 +185,10 @@ Select a path to see its URL, its labels, and, while it isn't registered, the pr
 when the agent tries it again. [Registration Is Rejected](troubleshooting.md#registration-is-rejected) says what each
 reason means, and how to fix it.
 
+A search above the list keeps the paths whose path, target, or name contains what you type, and **Problems only** the
+refused and retrying ones. Both go into the page's URL, a selected path's included, so selecting a path keeps the list
+filtered, and the filtered view with its path selected is a link you can bookmark or share.
+
 <figure markdown="span">
   ![agent-rogue's relayed dashboard on the screens page, its Paths view with two paths: /contractor_metrics, registered and answering 200, and /payments_metrics, refused and selected, under Refused by the proxy the reason "Agent identity 'contractor' is not authorized to register path /payments_metrics" and Next try "not until the agent reconnects"](images/demo/agent.webp#only-dark){ loading=lazy }
   ![agent-rogue's relayed dashboard on the screens page, its Paths view with two paths: /contractor_metrics, registered and answering 200, and /payments_metrics, refused and selected, under Refused by the proxy the reason "Agent identity 'contractor' is not authorized to register path /payments_metrics" and Next try "not until the agent reconnects"](images/demo/agent-light.webp#only-light){ loading=lazy }

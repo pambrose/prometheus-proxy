@@ -7,6 +7,7 @@ import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.ktor.http.parametersOf
+import io.ktor.http.parseQueryString
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.AgentAuthManager.Companion.LEGACY_IDENTITY_NAME
 import io.prometheus.proxy.PathHistory
@@ -132,6 +133,19 @@ class RowFilterTest : StringSpec() {
       RowFilter.of(parametersOf("q" to ["east"], "problems" to ["1"])) shouldBe RowFilter("east", problemsOnly = true)
       RowFilter.of(parametersOf("problems" to ["on"])) shouldBe RowFilter.NONE
       RowFilter.of(parametersOf()) shouldBe RowFilter.NONE
+    }
+
+    // A link to a row of a filtered view, which htmx pushes to the address bar, carries the filter as the page's search
+    // writes it (dashboard.js's applyFilter): its text percent-encoded, a space as %20, never the + a link into the
+    // screens page takes for a second pane, and a + typed in the search as %2B. The route and the socket read it back.
+    "a filter should give its view's URL the query the page's search writes" {
+      RowFilter.NONE.urlQuery() shouldBe ""
+      RowFilter.of("ord", problemsOnly = false).urlQuery() shouldBe "?q=ord"
+      RowFilter.of("", problemsOnly = true).urlQuery() shouldBe "?problems=1"
+      val filter = RowFilter.of(" /team a+b&c=d#e ", problemsOnly = true)
+      filter.urlQuery() shouldBe "?q=%2Fteam%20a%2Bb%26c%3Dd%23e&problems=1"
+      RowFilter.of(parseQueryString(filter.urlQuery().removePrefix("?"))) shouldBe filter
+      RowFilter.fromMessage("""{"search": "${filter.urlQuery()}"}""") shouldBe filter
     }
 
     "a filter should be active once it could hide a row" {
