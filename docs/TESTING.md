@@ -1209,18 +1209,20 @@ Three support helpers also live here (not test classes themselves):
   none
 - **ConfigLoadExceptionTest** — The public exception embedded hosts catch: message-only and with-cause constructors
 - **ConfigUrlTest** — a config URL fetched through `ConfigUrlHandler`: its user info sent as Basic auth,
-  percent-decoded, a user name alone with an empty password, a `+` and a second `:` kept in the password, and no
-  header for a URL without user info; the credentials kept on a redirect within the URL's origin and dropped on one
-  to another port; a host with an underscore, as a Compose service's is, loading with its credentials sent; a user
-  name with a `:` refused, naming why, without the password; a body past 16 MiB failing the load, and one at its cap
-  loading where a byte more fails; a load that fails logging why, an HTTP 401 here, with no credentials in the line or
-  the exception; a server that never answers failing at the read timeout; a body or headers still arriving, a body
-  sent with a length or in chunks that stops partway, and a chunk extension dripped a byte at a time, which kept one
-  JDK read going, failing at the fetch timeout, the timeout the chain's last cause, and the fetches left behind on
-  daemon threads; a fetch still running at its deadline failing then as the timeout alone, and disconnected; one
-  failing on its own failing with its own exception; an interrupted caller ending its wait, the interrupt kept; the
-  default limits; and a URL whose raw `@` leaves it no host refused, naming `%40`, and one with a space in its
-  password refused, naming why, both without the password
+  percent-decoded, a user name alone with an empty password, a `+` and a second `:` kept in the password, and no header
+  for a URL without user info; the credentials kept on a redirect within the URL's origin and dropped on one to another
+  port; a host with an underscore, as a Compose service's is, loading with its credentials sent; a user name with a `:`
+  refused, naming why, without the password; a body past 16 MiB failing the load, and one at its cap loading where a
+  byte more fails; a load that fails logging why, an HTTP 401 here, with no credentials in the line or the exception; a
+  server that never answers failing at the read timeout; a body or headers still arriving, a body sent with a length or
+  in chunks that stops partway, and a chunk extension dripped a byte at a time, which kept one JDK read going, failing
+  at the fetch timeout, the timeout the chain's last cause, and the fetches left behind on daemon threads; a fetch still
+  running at its deadline failing then as the timeout alone, and disconnected; one failing on its own failing with its
+  own exception; an interrupted caller ending its wait, the interrupt kept; the default limits; a URL whose raw `@`
+  leaves it no host refused, naming `%40`, and one with a space, a backslash, a `/`, a `?`, or a `#` in its password
+  refused, naming why, each without the password; one whose password the URL class reads as a port and a path failing
+  without the password in its log lines or the exception, though the JDK's message and Typesafe's name the URL; and the
+  URL as messages show it, masked from its `://` to its last `@`, its query's values redacted
 - **CommonSettingsTest** (`dashboard/`) — the Settings groups both dashboards share (`CommonSettings`): the About
   group with only the keys of the `-D` overrides; each TLS file named and a PEM only as set; the admin endpoints, the
   metrics endpoint and its JVM metrics, an embedded agent's metrics served in-process with or without the endpoint,
@@ -1405,11 +1407,11 @@ Three support helpers also live here (not test classes themselves):
   `frame-ancestors` added to it, or none; and no dashboard source or script using an htmx feature that needs eval
   (`hx-on`, a `js:` or `javascript:` value, or a trigger's filter), which the policy would refuse
 - **ShownThrowableTest** — a throwable as a log shows it (`ShownThrowable.of`): one whose messages need nothing done
-  given back as it is, and otherwise each message in its chain, a looping chain's to a bound, with its class, its
-  URL's credentials redacted, and its control characters escaped, keeping each stack, so a logged stack trace carries
-  no control character from a message; `logStreamFailure` showing a status's description and an exception's message
-  escaped, in its line and its stack trace; and `shownRootCause` naming a chain's last cause as shown, stopping on a
-  chain that loops
+  given back as it is, and otherwise each message in its chain, a looping chain's to a bound, with its class, its URL's
+  credentials redacted, and its control characters escaped, keeping each stack, so a logged stack trace carries no
+  control character from a message; `logStreamFailure` showing a status's description and an exception's message
+  escaped, in its line and its stack trace; and `shownRootCause` naming a chain's last cause as shown, its message put
+  through the redaction it's given first, stopping on a chain that loops
 - **SharedCollectorsTest** — the collectors every agent (or proxy) in a JVM shares register on the first acquire
   and unregister, with their series cleared, on the last release; register again after a registry clear; create a
   counter's series that start at zero again at each registration, after a release cleared them; and, when the registry

@@ -1,11 +1,13 @@
 package io.prometheus.common
 
 import io.prometheus.common.Utils.sanitizeUrl
+import io.prometheus.common.Utils.sanitizeUrlsInText
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
+import java.net.MalformedURLException
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URISyntaxException
@@ -41,8 +43,9 @@ import kotlin.time.Duration.Companion.seconds
  * - A body past [maxBytes] fails the load with an [IOException].
  *
  * Typesafe opens an `include` in the config with the JDK's handler, so an include gets neither the credentials nor the
- * limits. No message here holds the URL, which Typesafe puts in front of each one it wraps, credentials and all, for
- * [BaseOptions] to redact. [connectionTo] opens the URL without its user info, which a spec points at a local server.
+ * limits. A message here names the URL only as [shownUrl] shows it, and a fetch's none, though Typesafe puts the URL in
+ * front of each one it wraps, credentials and all, and the JDK names it in some, for [BaseOptions] to show with
+ * [shownText]. [connectionTo] opens the URL without its user info, which a spec points at a local server.
  */
 internal class ConfigUrlHandler(
   private val connectTimeout: Duration = CONNECT_TIMEOUT,
@@ -52,34 +55,50 @@ internal class ConfigUrlHandler(
   private val connectionTo: (URL) -> URLConnection = URL::openConnection,
 ) : URLStreamHandler() {
   /**
-   * [configName], an `http` or `https` URL, as a [URL] this handler opens. Throws an [IllegalArgumentException] for one
-   * the [URI] class refuses, naming why and where but not quoting the URL, credentials and all, as its
-   * [URISyntaxException] does; for one with no host, as a raw `@` in its user info leaves it; or for one with a `:` in
-   * its user name, which Basic auth can't send. The [URL] class parses it, not [URI], which finds no host in one with
-   * an underscore, such as a Compose service's `config_server`.
+   * [configName], an `http` or `https` URL, as a [URL] this handler opens. Throws an [IllegalArgumentException], naming
+   * the URL as [shownUrl] shows it, for one the [URI] class refuses, naming why and where but not quoting the URL, as
+   * its [URISyntaxException] does; for one the [URL] class can't read a host and port in, as a `/`, `?`, or `#` in a
+   * password leaves it, not quoting the part it took for a port, as its [MalformedURLException] does; for one with no
+   * host, as a raw `@` in its user info leaves it; or for one with a `:` in its user name, which Basic auth can't send.
+   * The [URL] class parses it, not [URI], which finds no host in one with an underscore, such as a Compose service's
+   * `config_server`.
    */
   fun urlOf(configName: String): URL {
-    val url = URL(null, validUri(configName).toString(), this)
+    val url = validUrl(configName, validUri(configName))
     require(!url.host.isNullOrEmpty()) {
       val twoAts = url.authority.orEmpty().count { it == '@' } > 1
-      "The config URL ${sanitizeUrl(configName)} has no host" +
+      "The config URL ${shownUrl(configName)} has no host" +
         if (twoAts) "; an @ in its user name or password is written %40" else ""
     }
     require(credentialsOf(url)?.first?.contains(':') != true) {
-      "The config URL ${sanitizeUrl(configName)} has a : (%3A) in its user name, which HTTP Basic auth can't send"
+      "The config URL ${shownUrl(configName)} has a : (%3A) in its user name, which HTTP Basic auth can't send"
     }
     return url
   }
 
-  // The URISyntaxException's message ends with the URL whole, where a space in its user info, which the URI class
-  // refuses, keeps the redaction from finding the credentials, so it's left out, and with it the exception.
+  // The URISyntaxException's message ends with the URL whole, so it's left out, and with it the exception
   @Suppress("SwallowedException")
   private fun validUri(configName: String): URI =
     try {
       URI(configName)
     } catch (e: URISyntaxException) {
       val where = if (e.index >= 0) " at index ${e.index}" else ""
-      throw IllegalArgumentException("The config URL ${sanitizeUrl(configName)} isn't a valid URL: ${e.reason}$where")
+      throw invalidUrl(configName, "${e.reason}$where")
+    }
+
+  // The URI class ends the authority at a '/', '?', or '#', and keeps one it can't read a port in, so with one in a
+  // password the URL class fails on what came before it as a port, and its message, and its cause's, quote that part of
+  // the password, so both are left out
+  private fun validUrl(
+    configName: String,
+    uri: URI,
+  ): URL =
+    try {
+      URL(null, uri.toString(), this)
+    } catch (_: MalformedURLException) {
+      throw invalidUrl(configName, UNREADABLE_AUTHORITY + encodingHint(configName))
+    } catch (_: IllegalArgumentException) {
+      throw invalidUrl(configName, UNREADABLE_AUTHORITY + encodingHint(configName))
     }
 
   override fun openConnection(url: URL): URLConnection {
@@ -188,6 +207,60 @@ internal class ConfigUrlHandler(
     private const val BYTES_PER_MIB = 1024 * 1024
     private const val AUTHORIZATION = "Authorization"
     private const val IDLE_SECS = 5L
+    private const val SCHEME_END = "://"
+    private const val MASK = "***"
+    private const val UNREADABLE_AUTHORITY = "its host or port can't be read"
+
+    /**
+     * [configName], a config URL, as a message names it: masked from its `://` to its last `@`, and its query's values
+     * redacted. A password may hold a `/`, `?`, `#`, `\`, or space left unencoded, where [sanitizeUrl] ends the user
+     * info, as the [URI] and [URL] classes end the authority, showing the rest; masked to its last `@` whatever a parse
+     * makes of it, it's masked whole. A URL with an `@` in its path or query is masked to that `@` too.
+     */
+    fun shownUrl(configName: String): String = sanitizeUrl(masked(configName, configName))
+
+    /**
+     * [text], a message about the config at [configName], as a log shows it: [configName] as [shownUrl] shows it, and
+     * every other URL whose authority begins with what [shownUrl] masks, as the JDK's and Typesafe's messages write
+     * [configName], however the [URL] class read it, masked as it masks it; then every URL's credentials and query
+     * values redacted, as [sanitizeUrlsInText] redacts them.
+     */
+    fun shownText(
+      text: String,
+      configName: String,
+    ): String {
+      val shown = if (configName.isEmpty()) text else text.replace(configName, shownUrl(configName))
+      return sanitizeUrlsInText(masked(shown, configName))
+    }
+
+    // [text] with what shownUrl masks of [configName] masked wherever a "://" comes before it and an '@' after it
+    private fun masked(
+      text: String,
+      configName: String,
+    ): String = maskedPart(configName)?.let { text.replace("$SCHEME_END$it@", "$SCHEME_END$MASK@") } ?: text
+
+    // What shownUrl masks of [configName], from after its first "://" to its last '@', or null for a URL with no '@'
+    // after its "://"
+    private fun maskedPart(configName: String): String? {
+      val start = configName.indexOf(SCHEME_END)
+      val end = configName.lastIndexOf('@')
+      return if (start >= 0 && end >= start + SCHEME_END.length)
+        configName.substring(start + SCHEME_END.length, end)
+      else
+        null
+    }
+
+    // How to write a password the URL class can't read, for a URL with user info
+    private fun encodingHint(configName: String): String =
+      if (maskedPart(configName) == null)
+        ""
+      else
+        "; a /, ?, or # in its user name or password is written %2F, %3F, or %23"
+
+    private fun invalidUrl(
+      configName: String,
+      reason: String,
+    ) = IllegalArgumentException("The config URL ${shownUrl(configName)} isn't a valid URL: $reason")
 
     // Runs each fetch, and the disconnect of one the caller stopped waiting for: daemon threads, so a fetch left
     // behind never holds the JVM or an embedded agent's host, each ended after a few idle seconds

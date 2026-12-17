@@ -27,8 +27,8 @@ All notable changes to this project are documented in this file.
 - Fetching a config URL is bounded: 10 seconds to connect, 30 seconds for each read, and 16 MiB, and it stops a minute
   after it began. A config server that stalled, or kept sending, held the agent's or proxy's startup forever, and an
   embedded agent's host's with it
-- A config URL that isn't a valid URL, such as one with a space in its password, is refused with an error that leaves
-  the password out, where the error showed it
+- A config URL whose password holds a character it should have percent-encoded, a space, `/`, `?`, `#`, or `\`, fails
+  with an error that masks the URL up to its last `@`, where the error showed the password, or part of it
 - A config URL that fails to load logs why, such as a refused connection, an unknown host, a TLS failure, an HTTP 401,
   or a timeout, where it logged only `Cannot load config from URL`
 - An agent with `agent.discovery.enabled` stays connected, and registers its discovered paths, when the proxy refuses

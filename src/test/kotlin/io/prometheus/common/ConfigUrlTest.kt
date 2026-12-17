@@ -209,7 +209,7 @@ class ConfigUrlTest : StringSpec() {
           )
 
         // The last cause, which the log names, is the timeout
-        failure.shouldNotBeNull().shownRootCause shouldBe STILL_ARRIVING_300
+        failure.shouldNotBeNull().shownRootCause() shouldBe STILL_ARRIVING_300
       }
     }
 
@@ -234,7 +234,7 @@ class ConfigUrlTest : StringSpec() {
 
               assertSoftly {
                 fetches.forEach { fetch ->
-                  fetch.failure?.shownRootCause shouldBe STILL_ARRIVING_300
+                  fetch.failure?.shownRootCause() shouldBe STILL_ARRIVING_300
                   fetch.elapsedMillis shouldBeLessThan (300.milliseconds + SLACK).inWholeMilliseconds
                 }
                 // The fetches left behind run on, until the server closes their connections, on threads that never
@@ -257,8 +257,9 @@ class ConfigUrlTest : StringSpec() {
         ConfigUrlHandler(
           fetchTimeout = 100.milliseconds,
           connectionTo = { url ->
+            // Bounded, so a fetch the caller waits on past its deadline fails the case, with "released", not hangs it
             FakeConnection(url, onDisconnect = disconnected::countDown) {
-              release.await()
+              release.await(PARSE_LIMIT_SECS, TimeUnit.SECONDS)
               throw IOException("released")
             }
           },
@@ -342,7 +343,7 @@ class ConfigUrlTest : StringSpec() {
 
         assertSoftly {
           name shouldBe "capped"
-          failure.shouldNotBeNull().shownRootCause shouldBe "IOException: The config is larger than 1 MiB"
+          failure.shouldNotBeNull().shownRootCause() shouldBe "IOException: The config is larger than 1 MiB"
         }
       }
     }
@@ -360,36 +361,83 @@ class ConfigUrlTest : StringSpec() {
       }
     }
 
-    // The URI class refuses a space, and its message quoted the URL whole, where the redaction, which ends a URL in
-    // text at whitespace, found no user info before the space, so the password after it was logged and thrown
-    "a config URL with a space in its password should be refused, naming why, without the password" {
-      var failure: Throwable? = null
-      val events =
-        captureLogs<BaseOptions> {
-          failure =
-            runCatching {
-              agentOptions(
-                ["-c", "https://ops:$SECRET $SECRET@config.example/agent.conf"],
-                exitOnMissingConfig = false,
-              )
-            }.exceptionOrNull()
-        }
+    // The URI class refuses a space or a backslash, and its message quoted the URL whole. It takes a '/', '?', or '#'
+    // as the authority's end, and the URL class then failed on what came before it as a port, quoting it. The
+    // redaction, which ends user info at whitespace or any of those, found none before them, so the password was
+    // logged and thrown.
+    "a config URL that a character in its password makes invalid should be refused, naming why, without the password" {
+      val refusals =
+        listOf(
+          "https://ops:$SECRET $SECRET@config.example/agent.conf" to "Illegal character in authority",
+          "https://ops:$SECRET\\$SECRET@config.example/agent.conf" to "Illegal character in authority",
+          "https://ops:$SECRET/$SECRET+x@config.example/agent.conf" to UNREADABLE_AUTHORITY,
+          "https://ops:$SECRET?$SECRET@config.example/agent.conf" to UNREADABLE_AUTHORITY,
+          "https://ops:$SECRET#$SECRET@config.example/agent.conf" to UNREADABLE_AUTHORITY,
+        ).map { (url, reason) -> loadFailure(url) to reason }
 
-      val error = events.single { it.level == Level.ERROR }
-      val thrown = failure.shouldNotBeNull().causeChain().map { it.message.orEmpty() }.toList()
       assertSoftly {
-        error.formattedMessage shouldContain
-          "https://***@config.example/agent.conf isn't a valid URL: Illegal character"
-        (loggedLines(error) + thrown).forEach { it shouldNotContain SECRET }
+        refusals.forEach { (load, reason) ->
+          load.error.formattedMessage shouldContain "https://***@config.example/agent.conf isn't a valid URL: $reason"
+          load.lines.forEach { it shouldNotContain SECRET }
+        }
+      }
+    }
+
+    // The URL class reads a password that begins with digits and a '/' as a port and a path, so the fetch goes to the
+    // user name as a host, and the JDK's message and Typesafe's name the URL with the rest of the password in it.
+    "a config URL whose password the URL class reads as a port and a path should fail without the password" {
+      serving({ get("{...}") { call.respond(HttpStatusCode.Unauthorized) } }) { port ->
+        val load = loadFailure("http://$LOOPBACK_HOST:$port/$SECRET@config.example/agent.conf?token=$TOKEN")
+
+        assertSoftly {
+          load.error.formattedMessage shouldContain
+            "Unable to load configuration from http://***@config.example/agent.conf?token=***: IOException"
+          load.error.formattedMessage shouldContain "HTTP response code: 401"
+          load.lines.forEach { line ->
+            line shouldNotContain SECRET
+            line shouldNotContain TOKEN
+          }
+        }
+      }
+    }
+
+    // Masked from "://" to the last '@', wherever a parse would end the user info, so a URL with an '@' in its path or
+    // query is masked to there too
+    "a config URL should be shown masked from its :// to its last @, with its query's values" {
+      assertSoftly {
+        ConfigUrlHandler.shownUrl("https://ops:a/b?c#d e\\f@config.example/agent.conf?token=x#top") shouldBe
+          "https://***@config.example/agent.conf?token=***#top"
+        ConfigUrlHandler.shownUrl("https://ops@config.example/agent.conf") shouldBe
+          "https://***@config.example/agent.conf"
+        ConfigUrlHandler.shownUrl("https://config.example/agent.conf?token=x") shouldBe
+          "https://config.example/agent.conf?token=***"
+        ConfigUrlHandler.shownUrl("https://config.example/@team/agent.conf") shouldBe "https://***@team/agent.conf"
       }
     }
   }
+
+  // How loading the config at [url] failed: the one ERROR it logged, and every line it logged, each exception's message
+  // in what it logged included, with each message of the ConfigLoadException it threw
+  private fun loadFailure(url: String): LoadFailure {
+    var failure: Throwable? = null
+    val events =
+      captureLogs<BaseOptions> {
+        failure = runCatching { agentOptions(["-c", url], exitOnMissingConfig = false) }.exceptionOrNull()
+      }
+    val thrown = failure.shouldBeInstanceOf<ConfigLoadException>().causeChain().map { it.message.orEmpty() }
+    return LoadFailure(events.single { it.level == Level.ERROR }, events.flatMap(::loggedLines) + thrown)
+  }
+
+  private class LoadFailure(
+    val error: ILoggingEvent,
+    val lines: List<String>,
+  )
 
   // The agent name an embedded agent's options read from the config at [url]
   private fun loadAgentName(url: String): String =
     agentOptions(["-c", url], exitOnMissingConfig = false).configVals.agent.name
 
-  // An ERROR event's line and each message of the exception it logged
+  // An event's line and each message of the exception it logged
   private fun loggedLines(event: ILoggingEvent): List<String> =
     listOf(event.formattedMessage) + generateSequence(event.throwableProxy) { it.cause }.map { it.message.orEmpty() }
 
@@ -534,6 +582,7 @@ class ConfigUrlTest : StringSpec() {
 
     private const val STILL_ARRIVING_300 = "SocketTimeoutException: The config was still arriving after 300ms"
     private const val UNREACHED_URL = "http://config.example/agent.conf"
+    private const val UNREADABLE_AUTHORITY = "its host or port can't be read"
     private val SLACK = 1.seconds
     private const val INTERRUPT_AFTER_MILLIS = 200L
     private const val DRIP_MILLIS = 50L

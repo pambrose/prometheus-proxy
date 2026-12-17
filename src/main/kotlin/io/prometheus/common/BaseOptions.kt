@@ -40,7 +40,6 @@ import io.prometheus.common.EnvVars.PRIVATE_KEY_PEM
 import io.prometheus.common.EnvVars.TRANSPORT_FILTER_DISABLED
 import io.prometheus.common.EnvVars.TRUST_CERT_COLLECTION_FILE_PATH
 import io.prometheus.common.EnvVars.TRUST_CERT_COLLECTION_PEM
-import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.common.dashboard.DashboardLogin
 import io.prometheus.common.dashboard.DashboardServer
@@ -410,7 +409,7 @@ abstract class BaseOptions protected constructor(
         return "in memory"
       return when {
         configName.isBlank() -> "built-in defaults"
-        configName.isUrlPrefix() -> sanitizeUrl(configName)
+        configName.isUrlPrefix() -> ConfigUrlHandler.shownUrl(configName)
         else -> configName
       }
     }
@@ -911,10 +910,13 @@ abstract class BaseOptions protected constructor(
     // uncaught ConfigLoadException. Whether a *blank* config is fatal is a different question, so the
     // isBlank() branch below stays gated on exitOnMissingConfig.
     // A config URL can carry credentials, and both the name and the cause's message (a FileNotFoundException's is the
-    // URL itself) reach an embedded host's logs, so both are redacted.
-    fun fail(e: Throwable): Nothing =
+    // URL itself) reach an embedded host's logs, so both are redacted, a config URL's as [show] shows it.
+    fun fail(
+      e: Throwable,
+      show: (String) -> String = ::sanitizeUrlsInText,
+    ): Nothing =
       if (embedded)
-        throw ConfigLoadException("Unable to load configuration from '${sanitizeUrl(configName)}'", redacted(e))
+        throw ConfigLoadException("Unable to load configuration from '${show(configName)}'", redacted(e, show))
       else
         exitProcess(1)
 
@@ -928,13 +930,18 @@ abstract class BaseOptions protected constructor(
       }
 
       configName.isUrlPrefix() -> {
+        // Every message names the URL masked from its "://" to its last '@', and shows the failure's messages so, since
+        // a '/', '?', '#', '\', or space a password should have percent-encoded ends its user info early for a parse
+        // and for sanitizeUrl, which showed the rest of it.
+        val shownUrl = ConfigUrlHandler.shownUrl(configName)
+        val show = { text: String -> ConfigUrlHandler.shownText(text, configName) }
         // Whoever sits on the network path of a plain HTTP fetch can change any setting: the proxy an agent connects
         // to, and with it where an AGENT_TOKEN from the environment goes, or its trust in every target's certificate
         // (December 4 audit, #18).
         if (isPlainHttpUrl(configName))
           logger.warn {
-            "Reading the config from ${sanitizeUrl(configName)} over plain HTTP, so anyone on the network path can " +
-              "change any setting; serve it over https"
+            "Reading the config from $shownUrl over plain HTTP, so anyone on the network path can change any " +
+              "setting; serve it over https"
           }
         // Opened through ConfigUrlHandler, which sends the URL's user info and bounds the fetch (December 16 review,
         // #44, #45), never through the JDK's handler, which sends neither and can wait without end.
@@ -949,12 +956,10 @@ abstract class BaseOptions protected constructor(
           // reason in the cause, so the line names the last cause, and the exception, redacted as a config file's is,
           // carries the chain (December 16 review, #47).
           if (e.cause is FileNotFoundException)
-            logger.error { "Invalid config url: ${sanitizeUrl(configName)}" }
+            logger.error { "Invalid config url: $shownUrl" }
           else
-            logger.error(redacted(e)) {
-              "Unable to load configuration from ${sanitizeUrl(configName)}: ${e.shownRootCause}"
-            }
-          fail(e)
+            logger.error(redacted(e, show)) { "Unable to load configuration from $shownUrl: ${e.shownRootCause(show)}" }
+          fail(e, show)
         }
       }
 
@@ -1054,10 +1059,13 @@ abstract class BaseOptions protected constructor(
     }
 
     // [e] itself when neither its message nor its causes' have anything to redact, otherwise a stand-in with the
-    // redacted message, [e]'s stack trace, and the redacted cause, so a ConfigLoadException's cause chain can be logged
-    // without printing credentials from a config URL.
-    private fun redacted(e: Throwable): Throwable =
-      e.withMessagesShown(::sanitizeUrlsInText) { original, safe, cause ->
+    // message [show] redacts, [e]'s stack trace, and the redacted cause, so a ConfigLoadException's cause chain can be
+    // logged without printing credentials from a config URL.
+    private fun redacted(
+      e: Throwable,
+      show: (String) -> String = ::sanitizeUrlsInText,
+    ): Throwable =
+      e.withMessagesShown(show) { original, safe, cause ->
         ConfigLoadException(listOfNotNull(original.simpleClassName, safe).joinToString(": "), cause)
       }
 
