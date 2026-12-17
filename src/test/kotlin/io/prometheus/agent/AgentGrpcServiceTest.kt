@@ -1464,28 +1464,22 @@ class AgentGrpcServiceTest : StringSpec() {
 
     // December 16 #28: a scrape request's path is the proxy's text, so its DEBUG line shows it escaped.
     "readRequestsFromProxy should log the scrape request's path escaped" {
-      val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
-      val service = AgentGrpcService(agent, agent.options, "test-server")
-      val mockStub = mockk<ProxyServiceGrpcKt.ProxyServiceCoroutineStub>(relaxed = true)
-      val request = scrapeRequest {
-        agentId = "test-agent-123"
-        scrapeId = 8L
-        path = "metrics\n2026-12-16 INFO forged"
-      }
-      every { mockStub.readRequestsFromProxy(any(), any()) } returns flowOf(request)
-      service.grpcStub = mockStub
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
+        val request = scrapeRequest {
+          agentId = "test-agent-123"
+          scrapeId = 8L
+          path = "metrics\n2026-12-16 INFO forged"
+        }
+        every { mockStub.readRequestsFromProxy(any(), any()) } returns flowOf(request)
 
-      val events =
-        try {
+        val events =
           captureLogs<AgentGrpcService>(Level.DEBUG) {
             service.readRequestsFromProxy(mockk<AgentHttpService>(relaxed = true), AgentConnectionContext(128))
           }
-        } finally {
-          service.shutDown()
-        }
 
-      events.single { it.formattedMessage.startsWith("readRequestsFromProxy") }.formattedMessage shouldBe
-        """readRequestsFromProxy(): scrapeId=8 path=metrics\n2026-12-16 INFO forged"""
+        events.single { it.formattedMessage.startsWith("readRequestsFromProxy") }.formattedMessage shouldBe
+          """readRequestsFromProxy(): scrapeId=8 path=metrics\n2026-12-16 INFO forged"""
+      }
     }
 
     "readRequestsFromProxy should handle empty flow from proxy" {

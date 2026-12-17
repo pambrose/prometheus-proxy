@@ -2,6 +2,7 @@
 
 package io.prometheus.common
 
+import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.common.Utils.toJsonElement
 import kotlinx.serialization.json.JsonElement
@@ -68,6 +69,14 @@ internal object AgentValues {
     text: String?,
     maxChars: Int = SHOWN_MESSAGE_CHARS,
   ): String = shownValue(sanitizeUrlsInText(text.orEmpty()), maxChars)
+
+  /**
+   * [url], a scrape target's URL, as a log line shows it: its credentials and query values redacted whole
+   * ([Utils.sanitizeUrl]), since [shownMessage] takes a URL in text to end at its first whitespace, then shown as
+   * [shownMessage] shows a message. A discovered path's URL is its discovery file writer's text, so a line break in it
+   * forged lines in the agent's log (December 16 #28).
+   */
+  fun shownTargetUrl(url: String): String = shownMessage(sanitizeUrl(url))
 
   /**
    * [value] with each character [shownValue] escapes escaped as it escapes them (`\n`, `\r`, `\t`, or `\uXXXX`, one

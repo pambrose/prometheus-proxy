@@ -7,6 +7,7 @@ package io.prometheus.agent
 
 import brave.Span
 import io.prometheus.common.AgentValues.shownMessage
+import io.prometheus.common.AgentValues.shownTargetUrl
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.MetricBuilders.SUCCESS_LABEL
 import io.prometheus.common.MetricBuilders.metricLabel
@@ -272,7 +273,7 @@ internal class AgentHttpService(
         return failedResults(e, req, sanitizeUrl(target.url))
       }
     val requestTimer = latencyTimer(req)
-    logger.debug { "Fetching $pathContext" + if (url.isNotBlank()) " URL: ${shownMessage(sanitizeUrl(url))}" else "" }
+    logger.debug { "Fetching $pathContext" + if (url.isNotBlank()) " URL: ${shownTargetUrl(url)}" else "" }
     return try {
       fetchGuarded(target.copy(url = url), req, pathContext.filter, span)
     } finally {
@@ -710,8 +711,9 @@ internal class AgentHttpService(
         // Both URLs are escaped and cut: the first is the path's target URL, a discovered path's as its discovery
         // file's writer wrote it, whose server can answer every scrape with this redirect (December 16 #28).
         logger.warn {
-          "Not following redirect from ${shownMessage(sanitizeUrl(from.toString()))} to another origin: " +
-            shownMessage(sanitizeUrl(to.toString()))
+          "Not following redirect from ${shownTargetUrl(from.toString())} to another origin: ${shownTargetUrl(
+            to.toString(),
+          )}"
         }
         return call
       }

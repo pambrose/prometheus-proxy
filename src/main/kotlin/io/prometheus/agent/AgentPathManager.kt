@@ -15,7 +15,7 @@ import io.prometheus.common.Utils.failureKey
 import io.prometheus.common.AgentValues.labelsProblem
 import io.prometheus.common.AgentValues.pathProblem
 import io.prometheus.common.Utils.sanitizeUrl
-import io.prometheus.common.AgentValues.shownMessage
+import io.prometheus.common.AgentValues.shownTargetUrl
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.grpc.PathNotice
 import io.prometheus.grpc.PathRejectionCause.CONSOLIDATION_MISMATCH
@@ -867,7 +867,7 @@ internal class AgentPathManager(
     val sourceName = context.source.name
     if (!agent.isTestMode) {
       logger.info {
-        "Registered ${shownUrl(context.url)} as /$path with labels ${shownLabels(context.labels)} " +
+        "Registered ${shownTargetUrl(context.url)} as /$path with labels ${shownLabels(context.labels)} " +
           "(${sourceName.lowercase()})" + if (context.filter != null) " with a metric filter" else ""
       }
     }
@@ -920,7 +920,7 @@ internal class AgentPathManager(
       return
     }
     if (!agent.isTestMode)
-      logger.info { "Unregistered /$path for ${shownUrl(pathContext.url)}" }
+      logger.info { "Unregistered /$path for ${shownTargetUrl(pathContext.url)}" }
     val source = pathContext.source.name
     agent.activityLog?.record(AgentActivityKind.PATH_UNREGISTERED, path, source.lowercase(), source)
   }
@@ -1045,11 +1045,9 @@ internal class AgentPathManager(
     // How many characters a log line keeps of a path's labels: a few dozen label pairs.
     private const val SHOWN_LABELS_CHARS = 512
 
-    // A path's target [url] and [labels] as a log line shows them: redacted, escaped, and cut. A discovered path's are
-    // the discovery file writer's text, which the agent registers as written, so a line break in either forged lines in
-    // the log (December 16 #28); a static path's, the operator's, are shown the same way.
-    private fun shownUrl(url: String): String = shownMessage(sanitizeUrl(url))
-
+    // A path's [labels] as a log line shows them, escaped and cut, as shownTargetUrl shows its target URL. A discovered
+    // path's are the discovery file writer's text, which the agent registers as written, so a line break in either
+    // forged lines in the log (December 16 #28); a static path's, the operator's, are shown the same way.
     private fun shownLabels(labels: String): String = shownValue(labels, SHOWN_LABELS_CHARS)
 
     // Whether a refused reclaim drops the takeover: a refusal that can't clear, but not INVALID_AGENT, which says the
@@ -1276,7 +1274,7 @@ internal class AgentPathManager(
     // Logged at DEBUG on every scrape, so the target URL's userinfo and query values are redacted here rather than
     // at each log site, and the URL and labels escaped and cut, as a discovery file's writer chose them.
     override fun toString() =
-      "PathContext(pathId=$pathId, path=$path, url=${shownUrl(url)}, labels=${shownLabels(labels)}, " +
+      "PathContext(pathId=$pathId, path=$path, url=${shownTargetUrl(url)}, labels=${shownLabels(labels)}, " +
         "source=$source, filter=$filter)"
   }
 }

@@ -914,7 +914,6 @@ internal class AgentGrpcService(
             chunkedChannel.send(Outgoing(it, count, last = false))
           }
 
-        var totalByteCount = 0
         var totalChunkCount = 0
         val checksum = CRC32()
 
@@ -922,7 +921,6 @@ internal class AgentGrpcService(
         for (offset in zipped.indices step chunkContentSize) {
           val length = minOf(chunkContentSize, zipped.size - offset)
           totalChunkCount++
-          totalByteCount += length
           checksum.update(zipped, offset, length)
 
           chunkedScrapeResponse {
@@ -943,7 +941,7 @@ internal class AgentGrpcService(
           summary = summaryData {
             summaryScrapeId = scrapeId
             summaryChunkCount = totalChunkCount
-            summaryByteCount = totalByteCount
+            summaryByteCount = zipped.size
             summaryChecksum = checksum.value
           }
         }.also {
