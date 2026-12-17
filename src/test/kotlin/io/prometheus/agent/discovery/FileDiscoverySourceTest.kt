@@ -157,6 +157,22 @@ class FileDiscoverySourceTest : StringSpec() {
       message shouldNotContain "s3cr3t"
     }
 
+    // December 16 #28: the file's writer chose each value, and a path holding a line break, skipped for it, was logged
+    // raw, so it forged lines in the agent's log. The log line shows each value escaped, as the feed's copy does.
+    "a skipped entry's path and url should be logged escaped" {
+      val entry = """{ path = "metrics\n2026-12-16 INFO forged", url = "http://app1.local/m\r\nx" }"""
+      val path = writeTemp("paths = [ $entry ]")
+      val log = AgentActivityLog(capacity = 20)
+
+      val events = captureLogs<FileDiscoverySource> { FileDiscoverySource(path, log).read() }
+
+      val message = events.single { it.level == Level.WARN }.formattedMessage
+      message shouldContain """path='metrics\n2026-12-16 INFO forged'"""
+      message shouldNotContain "\n"
+      message shouldNotContain "\r"
+      log.snapshot().entries.single().detail shouldContain """path='metrics\n2026-12-16 INFO forged'"""
+    }
+
     // Silence after a warning is indistinguishable from the warning having stopped for some other reason.
     "fixing every bad entry should be reported once" {
       val file = File(writeTemp("""paths = [ { path = "", url = "http://app1.local/metrics" } ]"""))

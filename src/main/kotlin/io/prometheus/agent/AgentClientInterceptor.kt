@@ -14,6 +14,7 @@ import io.grpc.MethodDescriptor
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.prometheus.Agent
+import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.GrpcConstants.META_AGENT_ID_KEY
 
 internal class AgentClientInterceptor(
@@ -36,24 +37,24 @@ internal class AgentClientInterceptor(
               // Grab agent_id from headers if not already assigned
               synchronized(agent) {
                 if (agent.agentId.isEmpty()) {
-                  // takeIf sends a present-but-empty header down the same cancel path as a missing one.
-                  // It used to reach the ?.also branch, which assigned the empty id and only then failed a
-                  // check() -- throwing from the callback the cancel path below exists to avoid, and leaving
-                  // the agent believing it had registered under an id the proxy rejects on every later RPC.
-                  headers.get(META_AGENT_ID_KEY)
-                    ?.takeIf { it.isNotEmpty() }
-                    ?.also { agentId ->
-                      agent.agentId = agentId
-                      logger.info { "Assigned agentId: $agentId to $agent" }
-                    } ?: run {
+                  // Every ID the agent can't take (AssignedAgentId), a missing or empty one, an overlong one, or one
+                  // holding a control character, cancels the call, so the agent never keeps it: an empty one once
+                  // reached a check() that threw from this callback, leaving the agent believing it had registered
+                  // under an id the proxy rejects on every later RPC, and one holding a line break forged lines in
+                  // the agent's log (December 16 #28).
+                  val agentId = headers.get(META_AGENT_ID_KEY).orEmpty()
+                  val problem = AssignedAgentId.problem(agentId)
+                  if (problem != null) {
                     // Cancel the call instead of throwing from the listener callback.
                     // Throwing from onHeaders violates the gRPC ClientCall.Listener contract
                     // and can cause undefined transport behavior.
-                    val msg = "Headers missing or empty AGENT_ID key"
+                    val msg = "The proxy's agentId in the AGENT_ID header $problem"
                     logger.error { msg }
                     delegate.cancel(msg, StatusRuntimeException(Status.INTERNAL.withDescription(msg)))
                     return
                   }
+                  agent.agentId = agentId
+                  logger.info { "Assigned agentId: ${shownValue(agentId)} to $agent" }
                 }
               }
 

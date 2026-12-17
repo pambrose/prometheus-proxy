@@ -11,6 +11,8 @@ import com.typesafe.config.ConfigObject
 import com.typesafe.config.ConfigParseOptions
 import com.typesafe.config.ConfigResolveOptions
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
+import io.prometheus.common.AgentValues.shownMessage
+import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.Utils.sanitizeUrl
 import java.io.File
 import java.net.URL
@@ -88,7 +90,9 @@ internal class FileDiscoverySource(
     if (fixed) {
       logger.info { "Every discovery entry in $filePath has a single-segment path and a url again" }
     } else if (dropped.isNotEmpty()) {
-      val described = dropped.map { "(path='${it.path}', url='${sanitizeUrl(it.url)}')" }
+      // The file's writer chose each value, so the log line, as the feed's copy, shows each escaped and cut: a path
+      // holding a line break, which is why such an entry is skipped, forged lines in the log (December 16 #28).
+      val described = dropped.map { "(path='${shownValue(it.path)}', url='${shownMessage(sanitizeUrl(it.url))}')" }
       logger.warn { "Skipping ${dropped.size} discovery entries needing a single-segment path and a url: $described" }
       activityLog?.record(
         AgentActivityKind.DISCOVERY_SKIPPED,

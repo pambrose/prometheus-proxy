@@ -1,8 +1,7 @@
-@file:Suppress("TooGenericExceptionCaught")
-
 package io.prometheus.agent
 
 import io.prometheus.common.AgentValues.shownMessage
+import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.ShownThrowable
 import io.prometheus.common.shownSummary
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -65,7 +64,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
-import java.io.ByteArrayInputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.NANOSECONDS
@@ -498,8 +496,11 @@ internal class AgentGrpcService(
         logger.debug { "Connecting to proxy at $proxyHost using ${tlsContext.desc()} again..." }
       else
         logger.info { "Connecting to proxy at $proxyHost using ${tlsContext.desc()}..." }
+      // The agent keeps the agentId the proxy assigns only once AssignedAgentId takes it, as AgentClientInterceptor
+      // does the header's (December 16 #28).
       if (options.transportFilterDisabled)
-        unaryStub().connectAgentWithTransportFilterDisabled(EMPTY_INSTANCE).also { agent.agentId = it.agentId }
+        unaryStub().connectAgentWithTransportFilterDisabled(EMPTY_INSTANCE)
+          .also { agent.agentId = AssignedAgentId.fromAnswer(it.agentId) }
       else
         unaryStub().connectAgent(EMPTY_INSTANCE)
 
@@ -785,7 +786,7 @@ internal class AgentGrpcService(
           if (response.valid) {
             HeartBeatResult.SUCCESS
           } else {
-            logger.warn { "Heartbeat: agentId $anAgentId not found on proxy" }
+            logger.warn { "Heartbeat: agentId ${shownValue(anAgentId)} not found on proxy" }
             HeartBeatResult.EVICTED
           }
         }
@@ -822,6 +823,8 @@ internal class AgentGrpcService(
     }
   }
 
+  // Its one catch undoes the backlog's count of a request it couldn't queue, and rethrows.
+  @Suppress("TooGenericExceptionCaught")
   suspend fun readRequestsFromProxy(
     agentHttpService: AgentHttpService,
     connectionContext: AgentConnectionContext,
@@ -837,8 +840,11 @@ internal class AgentGrpcService(
         if (grpcRequest.keepalive)
           return@collect
         // The actual fetch happens at the other end of the channel, not here.
-        // Not the whole message: a scrape request carries the Authorization header Prometheus sent.
-        logger.debug { "readRequestsFromProxy(): scrapeId=${grpcRequest.scrapeId} path=${grpcRequest.path}" }
+        // Not the whole message: a scrape request carries the Authorization header Prometheus sent. The path is the
+        // proxy's text, so it's shown escaped and cut (December 16 #28).
+        logger.debug {
+          "readRequestsFromProxy(): scrapeId=${grpcRequest.scrapeId} path=${shownValue(grpcRequest.path)}"
+        }
         agent.scrapeRequestBacklogSize += 1
         val received = TimeSource.Monotonic.markNow()
         try {
@@ -911,24 +917,21 @@ internal class AgentGrpcService(
         var totalByteCount = 0
         var totalChunkCount = 0
         val checksum = CRC32()
-        val bais = ByteArrayInputStream(zipped)
-        val buffer = ByteArray(chunkContentSize)
-        var readByteCount: Int
 
-        // bais is an in-memory ByteArrayInputStream, so read() never blocks; no Dispatchers.IO hop
-        // is needed (the enclosing coroutine already runs on IO).
-        while (bais.read(buffer).also { readByteCount = it } > 0) {
+        // Each chunk is copied once, from the zipped result into its message.
+        for (offset in zipped.indices step chunkContentSize) {
+          val length = minOf(chunkContentSize, zipped.size - offset)
           totalChunkCount++
-          totalByteCount += readByteCount
-          checksum.update(buffer, 0, readByteCount)
+          totalByteCount += length
+          checksum.update(zipped, offset, length)
 
           chunkedScrapeResponse {
             chunk = chunkData {
               chunkScrapeId = scrapeId
               chunkCount = totalChunkCount
-              chunkByteCount = readByteCount
+              chunkByteCount = length
               chunkChecksum = checksum.value
-              chunkBytes = copyFrom(buffer, 0, readByteCount)
+              chunkBytes = copyFrom(zipped, offset, length)
             }
           }.also {
             logger.debug { "Writing chunk $totalChunkCount for scrapeId: $scrapeId" }

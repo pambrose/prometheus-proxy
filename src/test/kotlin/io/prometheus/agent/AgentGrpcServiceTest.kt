@@ -826,6 +826,38 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
+    // December 16 #28: the agent kept whatever agentId the proxy answered and logged it raw, so a hostile proxy, or
+    // anyone on a plaintext connection, could forge lines in the agent's log with one holding a line break, or make
+    // each line naming it as long as it liked; a blank one failed only the registration after. Each fails the connect,
+    // as the interceptor fails one in its header, and the agent keeps none.
+    "connectAgent with transportFilterDisabled should fail, keeping no agentId, on one the agent can't take" {
+      val unusable = ["", "  ", "7\n2026-12-16 INFO forged", "7".repeat(AssignedAgentId.MAX_CHARS + 1)]
+      unusable.forEach { assigned ->
+        withStubbedService("localhost:$PROXY_AGENT_PORT", transportFilterDisabled = true) { service, mockStub ->
+          coEvery { mockStub.connectAgentWithTransportFilterDisabled(any(), any<Metadata>()) } returns
+            agentInfo { agentId = assigned }
+
+          val events = captureLogs<AgentGrpcService>(Level.DEBUG) { service.connectAgent().shouldBeFalse() }
+
+          verify(exactly = 0) { service.agent.agentId = any() }
+          val warning = events.single { it.level == Level.WARN }.formattedMessage
+          warning shouldContain "the proxy's agentId"
+          warning shouldNotContain "\n"
+        }
+      }
+    }
+
+    "connectAgent with transportFilterDisabled should keep an agentId as long as the agent takes" {
+      val longest = "7".repeat(AssignedAgentId.MAX_CHARS)
+      withStubbedService("localhost:$PROXY_AGENT_PORT", transportFilterDisabled = true) { service, mockStub ->
+        coEvery { mockStub.connectAgentWithTransportFilterDisabled(any(), any<Metadata>()) } returns
+          agentInfo { agentId = longest }
+
+        service.connectAgent().shouldBeTrue()
+        verify { service.agent.agentId = longest }
+      }
+    }
+
     // ==================== registerAgent Tests ====================
 
     "registerAgent should send request with correct agent details" {
@@ -1430,6 +1462,32 @@ class AgentGrpcServiceTest : StringSpec() {
       output shouldNotContain "s3cr3t-token"
     }
 
+    // December 16 #28: a scrape request's path is the proxy's text, so its DEBUG line shows it escaped.
+    "readRequestsFromProxy should log the scrape request's path escaped" {
+      val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
+      val service = AgentGrpcService(agent, agent.options, "test-server")
+      val mockStub = mockk<ProxyServiceGrpcKt.ProxyServiceCoroutineStub>(relaxed = true)
+      val request = scrapeRequest {
+        agentId = "test-agent-123"
+        scrapeId = 8L
+        path = "metrics\n2026-12-16 INFO forged"
+      }
+      every { mockStub.readRequestsFromProxy(any(), any()) } returns flowOf(request)
+      service.grpcStub = mockStub
+
+      val events =
+        try {
+          captureLogs<AgentGrpcService>(Level.DEBUG) {
+            service.readRequestsFromProxy(mockk<AgentHttpService>(relaxed = true), AgentConnectionContext(128))
+          }
+        } finally {
+          service.shutDown()
+        }
+
+      events.single { it.formattedMessage.startsWith("readRequestsFromProxy") }.formattedMessage shouldBe
+        """readRequestsFromProxy(): scrapeId=8 path=metrics\n2026-12-16 INFO forged"""
+    }
+
     "readRequestsFromProxy should handle empty flow from proxy" {
       val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
       val service = AgentGrpcService(agent, agent.options, "test-server")
@@ -1677,6 +1735,20 @@ class AgentGrpcServiceTest : StringSpec() {
         // as EVICTED so startHeartBeat() tears the connection down and reconnects, instead of swallowing
         // it into a zombie state (finding 2).
         service.sendHeartBeat() shouldBe HeartBeatResult.EVICTED
+      }
+    }
+
+    // December 16 #28: the agentId is the proxy's text, so the WARN naming it shows it escaped and can't forge a line.
+    "a heartbeat the proxy refuses should log the agentId escaped" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
+        every { service.agent.agentId } returns "7\n2026-12-16 INFO forged"
+        coEvery { mockStub.sendHeartBeat(any(), any<Metadata>()) } returns heartBeatResponse { valid = false }
+
+        val events =
+          captureLogs<AgentGrpcService>(Level.WARN) { service.sendHeartBeat() shouldBe HeartBeatResult.EVICTED }
+
+        events.single { it.level == Level.WARN }.formattedMessage shouldBe
+          """Heartbeat: agentId 7\n2026-12-16 INFO forged not found on proxy"""
       }
     }
 
