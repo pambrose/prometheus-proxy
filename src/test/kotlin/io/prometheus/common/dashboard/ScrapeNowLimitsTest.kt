@@ -87,6 +87,19 @@ class ScrapeNowLimitsTest : StringSpec() {
       limits.within("L1/orders", "orders", group = "L1") { ok } shouldBe ok
     }
 
+    // A relayed Scrape now the registry refused unsent, its relay gone down since the page asked, spends no cooldown
+    // (December 16 review, #21).
+    "a scrape that gives its path's cooldown back should leave the path free to scrape again at once" {
+      val limits = ScrapeNowLimits(TestTimeSource())
+      val unsent = Refused(HttpStatusCode.ServiceUnavailable, "The agent's dashboard relay is down")
+      limits.within("L1/orders", "orders", group = "L1") { unsent.also { limits.giveBack("L1/orders") } } shouldBe
+        unsent
+
+      limits.within("L1/orders", "orders", group = "L1") { ok } shouldBe ok
+      limits.within("L1/orders", "orders", group = "L1") { ok }.shouldBeInstanceOf<Refused>().status shouldBe
+        HttpStatusCode.TooManyRequests
+    }
+
     "a scrape that throws should give its group's place back" {
       val limits = ScrapeNowLimits(TestTimeSource())
       shouldThrow<IllegalStateException> { limits.within("x", "x", group = "L1") { error("boom") } }

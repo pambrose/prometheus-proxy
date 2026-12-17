@@ -220,7 +220,9 @@ A link names an agent's tab by the agent's name, as it names a listed screen by 
   tab shown alone, either pane in **Split**, or a tile in or near the view in **All**. A listed screen never goes.
 - **A launch keeps its agent.** A launch is held by the identity that registered it, so an agent of another identity
   can't show its dashboard in that launch's tab. With agent auth off, where no agent has an identity, a second
-  connection naming a launch whose agent is still connected gets no relay for it, and the proxy logs a warning.
+  connection naming a launch whose agent is still connected gets its relay only once that agent's connection ends, and
+  the proxy logs a warning. So an agent that reconnects before the proxy has noticed its old connection drop shows
+  its dashboard again a few seconds after the proxy drops that connection.
 
 ### What the Proxy Keeps
 

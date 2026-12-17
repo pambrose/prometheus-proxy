@@ -94,6 +94,14 @@ internal class KeyedThrottle<K : Any>(
       }
     }
 
+  /**
+   * Forgets [key], so it passes at once, as a key never asked about does: for a caller whose pass came to nothing,
+   * which then starts no interval. The pass still counts against maxPassesPerInterval.
+   */
+  fun forget(key: K) {
+    synchronized(lastPassed) { lastPassed.remove(key) }
+  }
+
   /** What [admit] says of a key. */
   enum class Admission {
     /** It passes. */

@@ -160,6 +160,11 @@ internal class RelayPages(
    * Has [launch]'s agent scrape [path] for a browser at [client], within this dashboard's limits for relayed scrapes,
    * each agent's counted on their own. A launch ID that can't be one is refused as unknown, and one whose agent the
    * registry can't ask now is refused by it, saying why, without spending the path's cooldown.
+   *
+   * The registry says why it can't ask the agent without sending anything ([AgentRelayRegistry.scrapeNowRefusal]), so
+   * a relay that comes up after it says so leaves the viewer one refusal to retry: every scrape that reaches the agent
+   * goes through the limits and the log. Had the registry been asked to send the scrape, as it was, the relay coming up
+   * in between had it sent past both (December 16 review, #21).
    */
   suspend fun scrape(
     launch: String,
@@ -168,11 +173,10 @@ internal class RelayPages(
   ): ScrapeNowResult {
     // One leading slash dropped, as the agent drops it, so "/orders" and "orders" share a cooldown.
     val key = ProxyPathManager.pathKey(path)
-    return when {
-      !LAUNCH_ID.matches(launch) -> ScrapeNowResult.Refused(HttpStatusCode.NotFound, "No such agent")
-      !registry.isRelayed(launch) -> registry.scrapeNow(launch, key, client)
-      else -> scrapeWithinLimits(launch, key, client).also { logScrape(launch, key, client, it) }
-    }
+    if (!LAUNCH_ID.matches(launch))
+      return ScrapeNowResult.Refused(HttpStatusCode.NotFound, "No such agent")
+    return registry.scrapeNowRefusal(launch)
+      ?: scrapeWithinLimits(launch, key, client).also { logScrape(launch, key, client, it) }
   }
 
   // The proxy's record of a scrape it relayed, beside the agent's own, which a hostile agent could leave out or forge
@@ -200,15 +204,18 @@ internal class RelayPages(
   }
 
   // Has [launch]'s agent scrape the path keyed [key], unless the agent has the most at once running from these pages,
-  // or the path was scraped from them under its launch within the cooldown.
+  // or the path was scraped from them under its launch within the cooldown. A request the registry refuses unsent, as
+  // when the relay went down since the page asked, gives the cooldown back, which only a scrape that happened spends.
   private suspend fun scrapeWithinLimits(
     launch: String,
     key: String,
     client: String,
-  ): ScrapeNowResult =
-    limits.within("$launch/$key", ProxyPathManager.shownPath(key), group = launch) {
-      registry.scrapeNow(launch, key, client)
+  ): ScrapeNowResult {
+    val limited = "$launch/$key"
+    return limits.within(limited, ProxyPathManager.shownPath(key), group = launch) {
+      registry.scrapeNow(launch, key, client, unsent = { limits.giveBack(limited) })
     }
+  }
 
   // What a relayed page's last frame recorded: the registry's version of its agent's page and the page's title, both
   // null for a launch it no longer held, the page's view, and what the agent's renderers kept of the frame

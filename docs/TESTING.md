@@ -592,9 +592,10 @@ Three support helpers also live here (not test classes themselves):
   scrape-request stream that names an agentId before it is assigned neither streams nor removes the context another
   identity then connects with under it, and 10,000 connects by one identity leave at most `maxAgentsPerIdentity` agents;
   a forward span is tagged with its request's queue wait before the send, so a scrape that ends while the send waits
-  keeps it, and is annotated as sent only while its scrape still awaits the result; and a dashboard update stream paced
+  keeps it, and is annotated as sent only while its scrape still awaits the result; a dashboard update stream paced
   by its agent's pacer (`AgentContext.relayPacer`), its opening and keepalives counted, and a stream opened again
-  starting no new burst
+  starting no new burst; and, with agent auth off, an agent registering a launch its earlier connection still holds
+  granted the relay, its streams ending at once until that connection goes, and then taking the launch
 - **ProxyServiceImplMetricsTest** — what each RPC counts, read from real collectors (`CountingProxyMetrics`): a
   connect only once accepted, and a refused one as a refusal by reason (a `transportFilterDisabled` mismatch, the
   `maxAgentsPerIdentity` limit); a heartbeat only once accepted; every path rejection by its cause, not only a path's
@@ -602,7 +603,8 @@ Three support helpers also live here (not test classes themselves):
   stream naming a second agent, as a binding mismatch for its RPC; a relayed launch the registry refuses, an update
   past the relay's limit (`too_large`), an update stream the proxy granted no relay, with agent screens off or to an
   agent it never registered (`not_granted`), one whose first update names no agent (`no_agent`), and an update the
-  registry refuses, each a relay refusal by its reason; a
+  registry refuses, each a relay refusal by its reason, and an agent waiting for its launch counted once as `connected`
+  and its update streams meanwhile as `not_registered`, never `not_granted`; a
   result, or a chunked transfer's header, for a scrape no longer tracked as late; a transfer whose scrape ends before
   its chunk or its summary as abandoned, once; and the queue wait of Prometheus's scrapes, not a dashboard's
 - **ProxyGrpcServiceTest** — gRPC server configuration: each handshake, keepalive, and connection-age option reaches
@@ -1037,7 +1039,9 @@ Three support helpers also live here (not test classes themselves):
   launch the registry doesn't hold told so once, keeping the page's title; the Scrape now button only while both the
   agent and the proxy allow it; Scrape now through the registry, a launch ID that can't be one refused as unknown and an
   agent that can't be asked refused without spending a cooldown, within limits of its own by launch and path, each
-  agent's scrapes at once counted on their own, so one agent's never refuse another's; an agent's change pushing to its
+  agent's scrapes at once counted on their own, so one agent's never refuse another's; a Scrape now as the relay comes
+  up refused, never sent past the limits, and one the registry refused unsent as the relay went down spending no
+  cooldown, a retry reaching the agent (a MockK spy of the registry); an agent's change pushing to its
   own pages alone; the open pages of an agent counted as its viewers, and none of the proxy's own; and a socket's agent
   named by its route, an invalid launch ID by none the registry holds
 - **RowFilterTest** (`dashboard/`) — the Paths and Activity views' search: a query matching the path, any agent's
@@ -1127,6 +1131,12 @@ Three support helpers also live here (not test classes themselves):
   list asks: a gone agent's launch listed as kept, not connected, until it's dropped 10 minutes after the agent left,
   or after its last page closed, and never among the connected tabs a page renders as it loads; and a kept launch
   titled apart from a connected namesake, with the start of its launch ID
+- **AgentRelayRegistryRetryTest** (`relay/`) — what the registry refuses for now, to be tried again: with agent auth
+  off, an agent registering a launch whose agent is still connected granted the relay (`isGranted`) but given nothing
+  by its streams, as often as they open, until that agent goes, then taking the launch, its relay up; a waiting agent
+  that goes, or registers again under another launch, taking nothing; and a Scrape now of a launch not connected or
+  not relayed refused without anything sent (`scrapeNowRefusal`), only a refusal unsent told to the caller, never a
+  request sent and then failed
 - **RelayCopyResendTest** (`relay/`) — a full state sent while the copy shows another, the two sharing the copy's budget
   and what the proxy's total leaves it: a full state never ended, and restarted again and again, holding with the state
   shown at most the copy's budget, the newest shown in part, as being sent again; an honest agent's state sent again
@@ -1312,8 +1322,8 @@ Three support helpers also live here (not test classes themselves):
 - **KeyedThrottleTest** — the at-most-once-an-interval throttle behind the refused-connect WARN: a key passes once and
   not again until its interval is over, a refused call neither restarts the interval nor takes a new mark (a MockK
   time source), each key has its own interval, past its cap the key asked about least recently is forgotten and passes
-  as a new one, an interval or cap that isn't positive is refused, and of concurrent calls for one key exactly one
-  passes; past `maxPassesPerInterval` a new key is refused, and not remembered, until a new interval, the first such
+  as a new one, an interval or cap that isn't positive is refused, of concurrent calls for one key exactly one
+  passes, and a forgotten key passes again at once (`forget`), the others keeping their intervals; past `maxPassesPerInterval` a new key is refused, and not remembered, until a new interval, the first such
   one told apart (`admit`'s `CAPPED`), and `forWarnings` passes twenty keys a minute; `warnThrottled` logs at WARN, or
   the level it's given, when its key passes, the first line the cap refuses in an interval saying the rest go to
   DEBUG, and at DEBUG otherwise (a MockK logger and throttle too)
@@ -1347,7 +1357,8 @@ Three support helpers also live here (not test classes themselves):
 - **ScrapeNowLimitsTest** (`dashboard/`) — the limits a dashboard's scrape-now runs within (`ScrapeNowLimits`): a
   group's scrapes past four at once refused while another group's, and the group no caller names, still run; the group
   no caller names holding four at once for every scrape in it; a group that's done leaving nothing behind, its places
-  back, one whose scrape throws too; and a path at most once a cooldown, keyed whatever its group
+  back, one whose scrape throws too; a path at most once a cooldown, keyed whatever its group; and a scrape that gives
+  its path's cooldown back (`giveBack`) leaving the path free to scrape again at once
 - **ScrapeResultsTest** — ScrapeResults data class, error code mapping, timeout handling, protobuf conversion, and
   `asDashboardScrape`, which marks results without changing any other field or what is sent to the proxy; `errorCode`
   logs a failure's message escaped and cut

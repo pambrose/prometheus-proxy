@@ -8,6 +8,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -269,6 +270,48 @@ class ProxyServiceImplMetricsTest : StringSpec() {
       refusals.map { it.status.code } shouldBe [Status.Code.FAILED_PRECONDITION, Status.Code.FAILED_PRECONDITION]
       [screensOff, notRegistered].forEach {
         it.counts.agentScreensRefusals.labelValues("not_granted").get() shouldBe 1.0
+      }
+    }
+
+    // With agent auth off, an agent reconnecting while the proxy still holds its old connection waits for its launch:
+    // the wait counts once, as connected, and each of its relay's update streams until then as the routine
+    // not_registered, never not_granted, which ProxyAgentScreensRefusals alerts on (December 16 review, #16).
+    "an agent waiting for its launch should count connected once, and its update streams as not_registered" {
+      val fixture = Fixture(transportFilterDisabled = true).withRelay()
+      val old = fixture.connectedAgent()
+      val reconnected = fixture.connectedAgent()
+      val registrations =
+        [old, reconnected].map { agent ->
+          fixture.service.registerAgent(
+            registerAgentRequest {
+              agentId = agent.agentId
+              agentName = "relay-agent"
+              launchId = "launch-1"
+              dashboardRelay = true
+            },
+          )
+        }
+
+      val refusals =
+        List(3) {
+          runCatching {
+            fixture.service.writeDashboardUpdatesToProxy(
+              flowOf(
+                dashboardUpdate {
+                  agentId = reconnected.agentId
+                  keepalive = true
+                },
+              ),
+            )
+          }.exceptionOrNull()
+        }
+
+      registrations.map { it.dashboardRelay } shouldBe [true, true]
+      refusals.forEach { it.shouldBeInstanceOf<StatusException>().status.code shouldBe Status.Code.INVALID_ARGUMENT }
+      fixture.counts.agentScreensRefusals.apply {
+        labelValues("connected").get() shouldBe 1.0
+        labelValues("not_registered").get() shouldBe 3.0
+        labelValues("not_granted").get() shouldBe 0.0
       }
     }
 

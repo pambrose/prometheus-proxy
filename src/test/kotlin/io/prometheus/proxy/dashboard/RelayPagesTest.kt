@@ -15,6 +15,8 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.every
+import io.mockk.spyk
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.parametersOf
 import io.prometheus.agent.dashboard.AgentDashboardHtml
@@ -51,10 +53,12 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.time.Duration.Companion.seconds
 import io.prometheus.agent.dashboard.AgentView as AgentPageView
 
 // The agents' dashboards the proxy serves through the relay, drawn from a registry fed the full state an agent's differ
@@ -437,6 +441,70 @@ class RelayPagesTest : StringSpec() {
       pages.scrape("L2", "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Done>().summary.path shouldBe "orders"
       answering.join()
       waiting.forEach { it.cancelAndJoin() }
+    }
+
+    // The page asked whether the relay was up, and for a relay down had the registry refuse the scrape, to say why: a
+    // relay that came up in between had the registry send it, outside the limits and unlogged (December 16 review,
+    // #21). Asked of the registry without sending, a relay that comes up in between leaves one refusal to retry.
+    "a Scrape now racing the relay coming up should be refused, never sent outside the limits" {
+      val registry = spyk(AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS))
+      registry.register(AGENT_ID, LAUNCH, "a", "").shouldBeNull()
+      val requests = registry.openRequests(AGENT_ID).shouldNotBeNull()
+      // The relay comes up, as the agent's update stream opens, just after the page asks whether it's up.
+      every { registry.isRelayed(LAUNCH) } answers { callOriginal().also { registry.openUpdates(AGENT_ID) } }
+      every { registry.scrapeNowRefusal(LAUNCH) } answers { callOriginal().also { registry.openUpdates(AGENT_ID) } }
+      val pages = RelayPages(registry, scrapeNowEnabled = true)
+
+      val result = async { pages.scrape(LAUNCH, "orders", "10.0.0.1") }
+      val answer = withTimeoutOrNull(2.seconds) { result.await() }
+      result.cancelAndJoin()
+
+      requests.tryReceive().getOrNull().shouldBeNull()
+      answer.shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe HttpStatusCode.ServiceUnavailable
+    }
+
+    // The relay that went down just after the page asked had the registry refuse the scrape after the limits took the
+    // path's cooldown, so a retry once the relay came back was refused as too soon (December 16 review, #21).
+    "a Scrape now the registry never sent, its relay gone down meanwhile, should spend no cooldown" {
+      val registry = spyk(AgentRelayRegistry(relayLimits(MAX_FIELD), MAX_PATHS))
+      registry.register(AGENT_ID, LAUNCH, "a", "").shouldBeNull()
+      val requests = registry.openRequests(AGENT_ID).shouldNotBeNull()
+      val first = registry.openUpdates(AGENT_ID)
+      // The relay goes down, as the agent's update stream ends, just after the page first asks whether it's up.
+      var down = false
+      val goDown = { if (!down) registry.updatesEnded(AGENT_ID, first).also { down = true } }
+      every { registry.isRelayed(LAUNCH) } answers { callOriginal().also { goDown() } }
+      every { registry.scrapeNowRefusal(LAUNCH) } answers { callOriginal().also { goDown() } }
+      val pages = RelayPages(registry, scrapeNowEnabled = true)
+
+      pages.scrape(LAUNCH, "orders", "10.0.0.1").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
+        HttpStatusCode.ServiceUnavailable
+
+      // The relay comes back, and the retry reaches the agent, which answers it.
+      val again = registry.openUpdates(AGENT_ID)
+      val answering =
+        launch {
+          val request = requests.receive().scrapeNow
+          registry.apply(
+            AGENT_ID,
+            again,
+            dashboardUpdate {
+              scrapeNow =
+                scrapeNowReply {
+                  requestId = request.requestId
+                  summary = relayScrapeSummary {
+                    path = "orders"
+                    statusCode = 200
+                    outcome = "success"
+                  }
+                }
+            },
+          )
+        }
+      val retried = withTimeoutOrNull(2.seconds) { pages.scrape(LAUNCH, "orders", "10.0.0.1") }
+      answering.cancelAndJoin()
+
+      retried.shouldBeInstanceOf<ScrapeNowResult.Done>().summary.path shouldBe "orders"
     }
 
     "an agent's change should push to its own pages alone" {

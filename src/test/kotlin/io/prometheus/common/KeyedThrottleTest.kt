@@ -73,6 +73,21 @@ class KeyedThrottleTest : StringSpec() {
 
     // The map is ordered by when each key was last asked about, refused or not, so a key that keeps being refused stays
     // remembered and a key no one has asked about for longest goes first.
+    // A relayed Scrape now the registry refused unsent gives its path's cooldown back (December 16 review, #21).
+    "a forgotten key should pass again at once, and other keys keep their intervals" {
+      val throttle = KeyedThrottle<String>(1.minutes, 10, TestTimeSource())
+      throttle.tryAcquire("team-a").shouldBeTrue()
+      throttle.tryAcquire("team-b").shouldBeTrue()
+
+      throttle.forget("team-a")
+      throttle.forget("never-asked")
+
+      throttle.size shouldBe 1
+      throttle.tryAcquire("team-a").shouldBeTrue()
+      throttle.tryAcquire("team-a").shouldBeFalse()
+      throttle.tryAcquire("team-b").shouldBeFalse()
+    }
+
     "past its cap it should forget the key asked about least recently, which then passes as a new one would" {
       val throttle = KeyedThrottle<String>(1.minutes, 2, TestTimeSource())
 

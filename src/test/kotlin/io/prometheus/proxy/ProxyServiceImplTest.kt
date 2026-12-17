@@ -27,6 +27,7 @@ import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -1197,6 +1198,40 @@ class ProxyServiceImplTest : StringSpec() {
       response.valid.shouldBeTrue()
       response.dashboardRelay.shouldBeFalse()
       registry.tabs().shouldBeEmpty()
+    }
+
+    // With agent auth off, an agent reconnecting after its connection went half-open registers while the proxy still
+    // holds the old one. Refused the relay at registration, it had none for the whole new connection; granted it, its
+    // streams wait out the old one, refused as routine, and the relay comes up once it's gone (December 16 review,
+    // #16).
+    "registerAgent should grant the relay to an agent whose launch its earlier connection still holds" {
+      val (proxy, old, registry) = proxyWithRelay()
+      val service = ProxyServiceImpl(proxy)
+      service.registerAgent(relayRequest(old.agentId)).dashboardRelay.shouldBeTrue()
+      val reconnected = AgentContext("remote-addr")
+      every { proxy.agentContextManager.getAgentContext(reconnected.agentId) } returns reconnected
+
+      service.registerAgent(relayRequest(reconnected.agentId)).dashboardRelay.shouldBeTrue()
+
+      // While the old connection is held, the request stream ends at once, and the update stream is refused unread.
+      withTimeoutOrNull(2.seconds) {
+        service.readDashboardRequestsFromProxy(agentInfo { agentId = reconnected.agentId }).toList()
+      }.shouldNotBeNull().shouldBeEmpty()
+      var collected = false
+      val refused =
+        withConnectionAgent(reconnected.agentId) {
+          runCatching { service.writeDashboardUpdatesToProxy(flow { collected = true }) }.exceptionOrNull()
+        }
+      refused.shouldBeInstanceOf<StatusException>().status.code shouldBe Status.Code.INVALID_ARGUMENT
+      collected.shouldBeFalse()
+
+      // The old connection goes, and the relay's next streams take the launch.
+      registry.removed(old.agentId)
+      registry.viewers(mapOf("launch-1" to 1))
+      withTimeoutOrNull(2.seconds) {
+        service.readDashboardRequestsFromProxy(agentInfo { agentId = reconnected.agentId }).first()
+      }.shouldNotBeNull().hasWatch().shouldBeTrue()
+      registry.page("launch-1").shouldNotBeNull().connected.shouldBeTrue()
     }
 
     "readDashboardRequestsFromProxy should send the registry's requests, and a keepalive when idle" {

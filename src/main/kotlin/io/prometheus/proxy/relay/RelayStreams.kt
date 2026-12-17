@@ -42,7 +42,10 @@ internal class RelayStreams(
   private val warnings: KeyedThrottle<String> = KeyedThrottle.forWarnings(),
 ) {
   // Whether the proxy wants the dashboard of the agent that registered as [registration]: agent screens are on, the
-  // agent offered it, and the relay registry accepts its launch.
+  // agent offered it, and the relay registry accepts its launch, or has it wait for the launch's agent to go, with
+  // agent auth off, as when the agent reconnects before the proxy has dropped the connection it lost: its relay's
+  // streams then open again every few seconds until they take the launch (December 16 review, #16). The grant is
+  // decided here alone, so a launch refused for good would leave the agent no relay for the whole connection.
   fun grantRelay(
     agentContext: AgentContext,
     registration: RegisterAgentRequest,
@@ -60,7 +63,8 @@ internal class RelayStreams(
     return current
   }
 
-  // Whether the registry takes [agentId]'s launch, logging why not.
+  // Whether the registry takes [agentId]'s launch, or has it wait for the launch, logging why not, once for a wait,
+  // which its streams' retries don't count or log again.
   private fun accepted(
     agentId: String,
     registration: RegisterAgentRequest,
@@ -69,13 +73,14 @@ internal class RelayStreams(
     val refusal = proxy.relayRegistry.register(agentId, registration.launchId, registration.agentName, identity)
     if (refusal != null) {
       counted(refusal)
+      val outcome = if (refusal.waits) "waits for its dashboard relay" else "gets no dashboard relay"
       warn(
         "launch/${refusal.name}",
         identity,
-        "Agent $agentId's launch ${shownValue(registration.launchId)} gets no dashboard relay: ${refusal.reason}",
+        "Agent $agentId's launch ${shownValue(registration.launchId)} $outcome: ${refusal.reason}",
       )
     }
-    return refusal == null
+    return refusal == null || refusal.waits
   }
 
   // Counts [refusal] in proxy_agent_screens_refusals_total.
@@ -109,7 +114,8 @@ internal class RelayStreams(
   // Sends the agent the requests of the proxy's screens page for its dashboard, with a keepalive after keepaliveIdle
   // with none (see Proxy.streamKeepalive), until the channel closes (the agent was removed, or a newer stream took its
   // place) or the proxy stops. Every agent that reads the stream ignores a keepalive, so no flag is needed. Its end
-  // takes down the relay, not the agent's connection.
+  // takes down the relay, not the agent's connection. An agent still waiting for its launch gets a stream that ends at
+  // once, which its relay opens again after its pause.
   suspend fun readRequests(
     agentContext: AgentContext,
     emit: suspend (DashboardRequest) -> Unit,
@@ -156,10 +162,14 @@ internal class RelayStreams(
   }
 
   // A new generation of [agentId]'s update stream, which the relay registry gives only an agent the proxy granted the
-  // relay; a stream for any other is refused.
+  // relay; a stream for any other is refused. One the proxy granted it that gets none, as its agent still waits for
+  // its launch, or has gone, ends as the routine NOT_REGISTERED, which a reconnect brings about, never NOT_GRANTED. The
+  // grant is read first, so an agent that goes in between is refused as gone, and one that takes its launch in between
+  // gets its generation.
   private fun grantedGeneration(agentId: String): Long {
+    val granted = proxy.relayRegistry.isGranted(agentId)
     val generation = proxy.relayRegistry.openUpdates(agentId)
-    if (generation == 0L) refuse(Refusal.NOT_GRANTED, agentId)
+    if (generation == 0L) refuse(if (granted) Refusal.NOT_REGISTERED else Refusal.NOT_GRANTED, agentId)
     return generation
   }
 
