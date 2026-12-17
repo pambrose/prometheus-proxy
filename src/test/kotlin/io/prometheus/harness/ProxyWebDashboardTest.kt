@@ -324,6 +324,9 @@ class ProxyWebDashboardTest : StringSpec() {
 
           detail shouldContain "via $LOOPBACK_HOST:$FAILOVER_GRPC_PORT (2 of 2)"
           detail shouldContain "failed over"
+          // The agent the route names, never a query's of the same name, which call.parameters gave first.
+          client.get("$base/dashboard/agents/$agentId?agentId=nobody").bodyAsText() shouldContain
+            "via $LOOPBACK_HOST:$FAILOVER_GRPC_PORT (2 of 2)"
         }
       }
     }

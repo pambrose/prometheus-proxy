@@ -206,6 +206,17 @@ class AgentWebDashboardTest : StringSpec() {
             this shouldStartWith """<div class="md-detail" id="${AgentDashboardHtml.DETAIL_ID}">"""
             this shouldNotContain "<html"
           }
+        // The path the route names, never a query's of the same name, which call.parameters gave first. And the page
+        // keeps the URL's filter, in its list and in its rows' links, so selecting another row keeps it too.
+        client.get("$base/dashboard/paths/agent_dash_forbidden_metrics?path=agent_dash_allowed_metrics&q=forbidden")
+          .bodyAsText()
+          .apply {
+            this shouldContain "Refused by the proxy"
+            this shouldContain
+              """${AgentDashboardHtml.STATE_ATTR}="refused" aria-current="true""""
+            this shouldContain """hx-get="/dashboard/paths/agent_dash_forbidden_metrics?q=forbidden""""
+            this shouldNotContain """${AgentDashboardHtml.PATH_ATTR}="agent_dash_allowed_metrics""""
+          }
 
         client.get("$base/dashboard/connection").bodyAsText().apply {
           this shouldContain "connected · $LOOPBACK_HOST:$AGENT_DASHBOARD_UI_GRPC_PORT"

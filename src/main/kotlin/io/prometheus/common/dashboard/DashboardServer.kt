@@ -803,15 +803,16 @@ internal class DashboardServer<V : Any, S : Any>(
 
   // Explicit allowlists rather than staticResources: the WebJar layout embeds a version in the path, and an allowlist
   // means there is no path-traversal surface and no dependence on how Ktor interprets a basePackage. Each asset is
-  // gzipped already, for a client that allows it (respondAsset).
+  // gzipped already, for a client that allows it (respondAsset). Each reads its file from its route, never a query,
+  // which call.parameters would give first.
   private fun Route.assetRoutes() {
     get("$routeBase/$ASSET_DIR/{file}") {
-      call.respondAsset(htmxAssets[call.parameters["file"]], ContentType.Application.JavaScript)
+      call.respondAsset(htmxAssets[call.pathParameters["file"]], ContentType.Application.JavaScript)
     }
 
     // The dashboards' own scripts, at their version, the same way (DashboardAssets).
     get("$routeBase/${DashboardAssets.DIR}/{file}") {
-      val asset = call.parameters["file"]?.let(DashboardAssets::asset)
+      val asset = call.pathParameters["file"]?.let(DashboardAssets::asset)
       call.respondAsset(asset, ContentType.Application.JavaScript.withCharset(Charsets.UTF_8))
     }
 
@@ -819,7 +820,7 @@ internal class DashboardServer<V : Any, S : Any>(
     // sandboxed, with no access to the dashboard's origin, beside the policy every response carries (SecurityHeaders);
     // as a mask image, a page's only use of one, it changes nothing.
     get("$routeBase/$ICON_DIR/{file}") {
-      val asset = iconAssets[call.parameters["file"]]
+      val asset = iconAssets[call.pathParameters["file"]]
       if (asset != null) call.response.header(SecurityHeaders.CONTENT_SECURITY_POLICY, "sandbox")
       call.respondAsset(asset, ContentType.Image.SVG)
     }

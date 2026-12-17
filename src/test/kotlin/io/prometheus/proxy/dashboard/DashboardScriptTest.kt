@@ -13,6 +13,7 @@ import io.ktor.http.HttpStatusCode
 import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.agent.dashboard.AgentLayout
 import io.prometheus.common.dashboard.DashboardAssets
+import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.DashboardServer
@@ -82,6 +83,26 @@ class DashboardScriptTest : StringSpec() {
       js shouldContain "arrowedTo === window.location.pathname"
       // Kept per dashboard, so an arrow on the proxy's page never focuses a tab on an agent's.
       js shouldContain "var TAB_FOCUS_KEY = cfg.subject + '-dashboard-tab-focus';"
+    }
+
+    // Firefox, and Chrome since 130, put a region that scrolls, with nothing in it that takes focus, in the Tab order,
+    // so a keyboard user can scroll it with the arrows: the agent's Activity table's scroller, or a Scrape now result's
+    // excerpt, whose long lines run past the panel. There Left and Right opened another view, losing the result, so
+    // the region couldn't be scrolled sideways. Left to a region that scrolls sideways, before the default is
+    // prevented; one that fits, or clips or shows its overflow, as a cut name does, still switches views.
+    "the arrow keys should scroll a focused region that scrolls sideways, not switch views" {
+      val keydown = js.substringAfter("document.body.addEventListener('keydown',").substringBefore("\n  });")
+      val leftToIt = "if (scrollsSideways(evt.target)) return;"
+      keydown shouldContain leftToIt
+      keydown.indexOf(leftToIt) shouldBeLessThan keydown.indexOf("evt.preventDefault();")
+      body("scrollsSideways").apply {
+        this shouldContain "if (el === document.body || el.scrollWidth <= el.clientWidth) return false;"
+        this shouldContain "var overflow = window.getComputedStyle(el).overflowX;"
+        this shouldContain "return overflow === 'auto' || overflow === 'scroll';"
+      }
+      // The regions it's for scroll sideways.
+      DashboardCss.CSS shouldContain ".scroller { overflow-x:auto;"
+      Regex("""\.scrape-result pre \{[^}]*\boverflow:auto;""").containsMatchIn(DashboardCss.CSS) shouldBe true
     }
 
     // From the listeners on <body>, as the other buttons are. Closing it hands focus back to its button. Escape closes

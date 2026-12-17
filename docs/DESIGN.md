@@ -594,10 +594,12 @@ Settings, and a plug for Connection.
 - **Behavior:** real navigation, not a swap. The layouts are bookmarkable URLs, so they are links
   in a `<nav>`, not ARIA tabs. **Keyboard:** Tab reaches each one; Left and Right open the layout before
   or after the current one, wrapping at the ends, from anywhere on the page but a text field, where they
-  still move the caret. Not only from a focused tab: a click on a tab loads a page whose focus is on
-  `<body>`, and Safari never focuses a link on a click or a Tab. From a focused tab they step from that
-  tab, and the page that opens focuses its own, so a keyboard user's next arrow keeps going. A key held
-  with a modifier is left alone (Alt+Left is the browser's Back).
+  still move the caret, and a focused region that scrolls sideways (a table's scroller, a Scrape now
+  result's excerpt, which Firefox and Chrome put in the Tab order), which they scroll. Not only from a
+  focused tab: a click on a tab loads a page whose focus is on `<body>`, and Safari never focuses a link
+  on a click or a Tab. From a focused tab they step from that tab, and the page that opens focuses its
+  own, so a keyboard user's next arrow keeps going. A key held with a modifier is left alone (Alt+Left is
+  the browser's Back).
 
 ### Section Header
 

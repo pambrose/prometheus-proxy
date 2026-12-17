@@ -24,7 +24,8 @@ evicted agent, with screenshots of each. Select any screenshot on either page to
 ## Four Views { #four-layouts }
 
 The tabs in the top bar switch between four views, each a URL you can bookmark or share. The Left and Right arrow keys
-open the view before or after the current one, except while you're typing in the search.
+open the view before or after the current one, except while you're typing in the search, or in a region you've tabbed
+to that scrolls sideways, such as a Scrape now result with long lines, which they scroll.
 
 | View | Answers |
 |---|---|

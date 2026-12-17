@@ -517,6 +517,12 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   that parses to the agent's values (`agent`, its views, Paths by default, `paths`), at the current version, both
   deferred in the head, no script in the body, and no inline script but the head's theme one, and a page drawn for the
   proxy loading both at the proxy's base, its config naming the proxy
+- **AgentPathListHtmlTest** (`dashboard/`) — the agent dashboard's Paths view list (`AgentPathListHtml`): a row's
+  selection link carrying no character reference, whatever the path holds, and, for a filtered list, the list's filter
+  as its query, on the agent's own page and a relayed one; at most 500 rows drawn, with how many matched, and the search
+  by path, target, or name; the search outside the pushed list; a selected path's detail drawn past the last row; and
+  the pushes carrying the list (`agentFrame`): left out while unchanged, and sent again once it changes, once the page
+  has sent a message since (`PathTableShown`), or once the page comes back to the view
 - **AgentSettingsTest** (`dashboard/`) — the agent's Settings view (`AgentSettings`), from an agent built but never
   started: its groups in order; what it resolved, its endpoints, its trust store and TLS files, and its login's
   username; the defaults with nothing configured; with `tls.enabled` and no trust collection, the JVM's trust store as
@@ -569,6 +575,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 
 Four support helpers also live here (not test classes themselves):
 
+- **AgentDashboardFixtures** (`dashboard/`) — `snapshot`, an agent's dashboard snapshot with every field defaulted, and
+  `page`, the agent's own page of one, for `AgentDashboardHtmlTest` and `AgentPathListHtmlTest`
 - **KeyStoreTestSupport** — `createTempKeyStore()`, a keystore in an auto-deleted temp file, empty or holding a
   certificate, with its password, for the `SslSettings` and `AgentHttpService` trust-store tests and
   `AgentSettingsTest`, whose agent loads one as it's built
@@ -904,15 +912,16 @@ Four support helpers also live here (not test classes themselves):
   path and at the root, both deferred in the head, no script in the body, and no inline script but the head's theme one
 - **DashboardScriptTest** (`dashboard/`) — the dashboards' script, `dashboard.js`, read through `DashboardAssets`, and
   the htmx it runs on: frames stamped below its message count dropped, the arrow keys switching views from anywhere but
-  a text field, the column guide opened and closed from its button, its close button, and Escape from anywhere but a
-  text field (`bar.js`'s `typingIn`), the scrape-now request through `bar.js`'s `request`, each layout named by its
-  route, an ended session sent to the login page (a session check on the socket's close, and a reload on a refused
-  scrape, after a stale one's answer is dropped, both through `bar.js`'s `sessionEnded`), the WebSocket connection
-  indicator (both labels in the status region, the lifecycle events it flips on and the ones it must not, a close while
-  the tab is hidden ignored, a lost connection announced once per outage, the capped reconnect backoff, and the
-  stylesheet's disconnected treatment), the socket closed while the screens page hides the page's pane, told only by a
-  message from the page's own origin, through htmx's own teardown, its connects cancelled meanwhile, never marked down,
-  and connected again when shown, a page shown again from the back/forward cache connected again at once while its
+  a text field, and left to a focused region that scrolls sideways (`scrollsSideways`, the stylesheet's scroller and
+  Scrape now excerpt among them), the column guide opened and closed from its button, its close button, and Escape from
+  anywhere but a text field (`bar.js`'s `typingIn`), the scrape-now request through `bar.js`'s `request`, each layout
+  named by its route, an ended session sent to the login page (a session check on the socket's close, and a reload on a
+  refused scrape, after a stale one's answer is dropped, both through `bar.js`'s `sessionEnded`), the WebSocket
+  connection indicator (both labels in the status region, the lifecycle events it flips on and the ones it must not, a
+  close while the tab is hidden ignored, a lost connection announced once per outage, the capped reconnect backoff, and
+  the stylesheet's disconnected treatment), the socket closed while the screens page hides the page's pane, told only by
+  a message from the page's own origin, through htmx's own teardown, its connects cancelled meanwhile, never marked
+  down, and connected again when shown, a page shown again from the back/forward cache connected again at once while its
   socket is closing or closed, never one the screens page has paused, nothing said of the close of the socket hidden
   with the page, and the WebSocket extension's closing and reopening that needs it (read from the served extension's
   source), no htmx 2 WebSocket names, history pushes heard on the document, copy clicks from one listener on the body
@@ -1066,7 +1075,9 @@ Four support helpers also live here (not test classes themselves):
   departed path's agent and identity, from its departure or its last scrape; a path matched with its slash, as its row
   shows it, and an agent not yet registered by its label, not its placeholder; "problems only" keeping failing and
   departed paths; both having to match; browser input
-  trimmed and cut, never inside a surrogate pair; a filter read from a URL's query; an activity line matched by its
+  trimmed and cut, never inside a surrogate pair; a filter read from a URL's query, and written as one
+  (`urlQuery`), as the page's search writes it, a space as `%20`, and read back by the route and the socket; an
+  activity line matched by its
   event, agent, identity, paths, or detail, its paths with their slashes and its agent by its label, and its problems
   kept; and identity labels
 - **ProxyDashboardServiceTest** (`dashboard/`) — how the proxy's site compares a page's views: without their message
@@ -1272,7 +1283,8 @@ Three support helpers also live here (not test classes themselves):
   included, and the assets' year, the scripts' served gzipped to the session too; every versioned asset, htmx, its
   WebSocket extension, each script, and a brand mark, kept for good, its bytes to a client that takes no gzip, and
   gzipped, gunzipping to them exactly, to one that does, each with `Vary: Accept-Encoding`, and htmx's bytes, compressed
-  by no one, to a client that takes deflate alone, refuses gzip, or asks for `identity`; and
+  by no one, to a client that takes deflate alone, refuses gzip, or asks for `identity`; each asset route serving the
+  file its path names, whatever a query of the same name names; and
   an `Origin`, then a `Host`, of `ESC[2J` and 5,000 characters more, sent twice from one address over a raw socket,
   since the HTTP client refuses a control character, refused with 403, each told to the server's `onRefusal` by its
   header (a MockK handler for the Origin's), and logged at INFO and then DEBUG, the escape written out and the line
@@ -1836,18 +1848,19 @@ mechanism that the standard suite cannot reach:
   `data-state`, which `demos/basics/bin/screenshots.sh` reads: with its proxy down, failing, with the endpoint's error,
   every path pending, the target's password kept off the page, and its WebSocket pushing the status bar at once and then
   the regions each view asks for; connected, one path registered and one refused, with the proxy's reason, the detail
-  pane as a page and as htmx's fragment, the page's scripts, `bar.js` then `dashboard.js`, each its file as JavaScript
-  from the URL the page names, kept for good and gzipped to a client that allows it (`shouldServePageScripts`), the
-  connection's endpoint, connects, and token, and the root's redirect; a
-  scrape through the proxy in the path's strip and Recent scrapes, and Scrape now fetching the target from the agent
-  through the path's filter, recorded nowhere, framing allowed (the default), refused without the page's header or for a
-  path the agent doesn't know, saying why, and working with the proxy down, logged with the client's address from
-  X-Forwarded-For, the loopback being a trusted proxy in its config; with Scrape now off, no button and no route;
-  with a password and `framingEnabled = false`, the login page under the agent's name, not cached or framed, and a
-  cookie named for the agent; and no dashboard without `--dashboard`; and its Activity view showing the agent connecting
-  and a refused path, filtered, and pushing the disconnect, with the failure that ended it, and failing connects to an
-  open page when the proxy stops; and, with the agent's metrics on, its connect, its refused path, its disconnect, and
-  its dashboard sign-in counted, and a request from another site's page in `agent_dashboard_refusals_total`
+  pane as a page and as htmx's fragment, the page selecting the path its route names, whatever a query of the same name
+  names, and keeping its URL's filter in its list and its rows' links, the page's scripts, `bar.js` then `dashboard.js`,
+  each its file as JavaScript from the URL the page names, kept for good and gzipped to a client that allows it
+  (`shouldServePageScripts`), the connection's endpoint, connects, and token, and the root's redirect; a scrape through
+  the proxy in the path's strip and Recent scrapes, and Scrape now fetching the target from the agent through the path's
+  filter, recorded nowhere, framing allowed (the default), refused without the page's header or for a path the agent
+  doesn't know, saying why, and working with the proxy down, logged with the client's address from X-Forwarded-For, the
+  loopback being a trusted proxy in its config; with Scrape now off, no button and no route; with a password and
+  `framingEnabled = false`, the login page under the agent's name, not cached or framed, and a cookie named for the
+  agent; and no dashboard without `--dashboard`; and its Activity view showing the agent connecting and a refused path,
+  filtered, and pushing the disconnect, with the failure that ended it, and failing connects to an open page when the
+  proxy stops; and, with the agent's metrics on, its connect, its refused path, its disconnect, and its dashboard
+  sign-in counted, and a request from another site's page in `agent_dashboard_refusals_total`
 - **AgentDiscoveryTest** — dynamic target discovery: the agent reconciles a watched file's paths, adding,
   replacing and removing them with no restart
 - **AgentMetricFilterTest** — per-path metric filtering: a denied metric family never reaches the proxy
@@ -1916,23 +1929,23 @@ mechanism that the standard suite cannot reach:
   spans form a trace of their own, and an agent that heartbeats reports no heartbeat span; and at a sample rate of 0,
   neither side reports a span
 - **ProxyWebDashboardTest** — the dashboard service rather than the renderer: page, WebSocket push, selection
-  round-trip, both layouts, the versioned asset and brand icon routes (a year's `max-age`, an icon served as
-  `image/svg+xml` with `nosniff` and a `sandbox` CSP, and a 404 off the allowlist or without the version), a registered
-  path's target, source, and the config's links built from its job label, one of them an icon the page's head gives its
-  mark, a root-mounted base path, with `allowedHosts` set a 403 on every route for a request naming an unknown host,
-  and with none listed and no login a 403 for an unknown host while `localhost` and an IP address pass, an
-  agent's page and detail fragment with framing allowed (the default), page GETs and WebSocket messages rendering the
-  cached snapshot while a topology change still shows on the next page, a gone path staying in the path layout after
-  more scrapes than the retired recent-scrapes queue held, an agent's identity in both layouts with the path search
-  filtering from the URL and over the socket, a path the agent's identity may not register in the Activity view, from a
-  GET and a push, and a session kept open through a push that fails to render, and a scrape-now against a stub target
-  returning what it had, its Activity row naming the client a trusted reverse proxy's X-Forwarded-For gives, not one the
-  client wrote before it, framing allowed, while the proxy's and the agent's scrape metrics, the History, and the agent's
-  Recent scrapes stay as Prometheus's scrape left them and the agent counts it in `agent_dashboard_scrapes_total`,
-  refused within its cooldown, for an unknown path, saying why, without htmx's header, or from another origin, and
-  absent when off; and an Activity page sent its table over a real socket in the first frame rendered from its message,
-  left out of the ticks after it while nothing is recorded, and sent again for a new message and once an agent's
-  connection is recorded
+  round-trip, both layouts, an agent's page selecting the agent its route names, whatever a query of the same name
+  names, the versioned asset and brand icon routes (a year's `max-age`, an icon served as `image/svg+xml` with `nosniff`
+  and a `sandbox` CSP, and a 404 off the allowlist or without the version), a registered path's target, source, and the
+  config's links built from its job label, one of them an icon the page's head gives its mark, a root-mounted base path,
+  with `allowedHosts` set a 403 on every route for a request naming an unknown host, and with none listed and no login a
+  403 for an unknown host while `localhost` and an IP address pass, an agent's page and detail fragment with framing
+  allowed (the default), page GETs and WebSocket messages rendering the cached snapshot while a topology change still
+  shows on the next page, a gone path staying in the path layout after more scrapes than the retired recent-scrapes
+  queue held, an agent's identity in both layouts with the path search filtering from the URL and over the socket, a
+  path the agent's identity may not register in the Activity view, from a GET and a push, and a session kept open
+  through a push that fails to render, and a scrape-now against a stub target returning what it had, its Activity row
+  naming the client a trusted reverse proxy's X-Forwarded-For gives, not one the client wrote before it, framing
+  allowed, while the proxy's and the agent's scrape metrics, the History, and the agent's Recent scrapes stay as
+  Prometheus's scrape left them and the agent counts it in `agent_dashboard_scrapes_total`, refused within its cooldown,
+  for an unknown path, saying why, without htmx's header, or from another origin, and absent when off; and an Activity
+  page sent its table over a real socket in the first frame rendered from its message, left out of the ticks after it
+  while nothing is recorded, and sent again for a new message and once an agent's connection is recorded
 - **ProxyWebDashboardLoginTest** — the dashboard with a password set and framing refused (`framingEnabled = false`),
   split from ProxyWebDashboardTest, a proxy per spec: a page navigation without a session sent to the login page with
   its path as `next`, and anything else (the WebSocket handshake, the scrape action, an asset, `/session`) a 401 with no

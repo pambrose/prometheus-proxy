@@ -16,6 +16,8 @@ import io.prometheus.agent.AgentScrapeRecord
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.agent.PathSource
 import io.prometheus.agent.ShownFailure
+import io.prometheus.agent.dashboard.AgentDashboardFixtures.page
+import io.prometheus.agent.dashboard.AgentDashboardFixtures.snapshot
 import io.prometheus.agent.dashboard.AgentDashboardHtml.agentFrame
 import io.prometheus.agent.dashboard.AgentDashboardHtml.renderPage
 import io.prometheus.common.dashboard.DashboardAssets
@@ -39,34 +41,14 @@ import kotlin.time.Instant
 import kotlin.time.TestTimeSource
 
 /**
- * [AgentDashboardHtml]: the agent dashboard's markup, from snapshots built here. Every value a path, a proxy, or a
- * target supplies escaped; an en dash for a value never given; the empty and gone states; the regions a push carries
- * for each view; the title's count of problems; when a refused path is tried again; and the page's scripts' tags, for
- * the agent's own page and one the proxy draws. The routes are covered live in `AgentWebDashboardTest`.
+ * [AgentDashboardHtml]: the agent dashboard's markup, from snapshots built with [AgentDashboardFixtures]. Every value
+ * a path, a proxy, or a target supplies escaped; an en dash for a value never given; the empty and gone states; the
+ * regions a push carries for each view; the title's count of problems; when a refused path is tried again; and the
+ * page's scripts' tags, for the agent's own page and one the proxy draws. The Paths view's list is
+ * `AgentPathListHtmlTest`'s, and the routes are covered live in `AgentWebDashboardTest`.
  */
 class AgentDashboardHtmlTest : StringSpec() {
   private val at = Instant.parse("2026-11-21T12:00:00Z")
-
-  private fun snapshot(
-    paths: List<AgentPathView> = [],
-    connection: ConnectionView = ConnectionView(ConnectionState.CONNECTED, [EndpointView("proxy:50051", true)]),
-    scrapeNow: Boolean = true,
-    activity: List<AgentActivityEntry> = [],
-  ) = AgentSnapshot(
-    agentName = "agent-7",
-    agentId = "12",
-    launchId = "launch-1",
-    uptime = 5.minutes,
-    backlog = 0,
-    connection = connection,
-    paths = paths,
-    discovery = null,
-    settings = [SettingsGroup("Scraping", [Setting("Scrape timeout", "15s"), Setting("Trust store", "<JDK default>")])],
-    pathHistorySize = 5,
-    scrapeNowEnabled = scrapeNow,
-    activity = activity,
-    activityChangeCount = activity.size.toLong(),
-  )
 
   private fun line(
     kind: AgentActivityKind,
@@ -124,12 +106,6 @@ class AgentDashboardHtmlTest : StringSpec() {
       PathState.REGISTERED,
       history = history.toList(),
     )
-
-  private fun page(
-    snapshot: AgentSnapshot,
-    selected: String? = null,
-    layout: AgentLayout = AgentLayout.PATHS,
-  ) = createHTML().html { renderPage(snapshot, AgentView(layout, selected), "/dashboard") }
 
   private fun relayPage(chrome: RelayChrome) =
     createHTML().html {
@@ -548,12 +524,6 @@ class AgentDashboardHtmlTest : StringSpec() {
         DashboardPage.THEME_BUTTON_ID
     }
 
-    // On a relayed page the path is the agent's text; see PathLinkTest (December 4 audit, #42).
-    "a path row's selection link should carry no character reference, whatever the path holds" {
-      val snapshot = snapshot([AgentPathView("\\&#106;avascript:x", PathSource.STATIC, "", PathState.PENDING)])
-      page(snapshot) shouldContain """hx-get="/dashboard/paths/%5C&amp;%23106;avascript:x""""
-    }
-
     "a path row should select it by its URL, encoded, and the page's script should know the agent's views" {
       val snapshot = snapshot([AgentPathView("a b", PathSource.STATIC, "", PathState.PENDING)])
       page(snapshot).apply {
@@ -648,47 +618,6 @@ class AgentDashboardHtmlTest : StringSpec() {
         """id="${SettingsHtml.SETTINGS_ID}""""
     }
 
-    "agentFrame should leave an unchanged path list out of a push" {
-      val view = AgentView(AgentLayout.PATHS, seq = 1)
-      val snap = snapshot([AgentPathView("orders", PathSource.STATIC, "http://orders/metrics", PathState.REGISTERED)])
-      val first = agentFrame(snap, view, null, "/dashboard")
-      first.text shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}""""
-      val again = agentFrame(snap, view, first.sent, "/dashboard")
-      again.text shouldNotContain """id="${AgentDashboardHtml.PATH_LIST_ID}""""
-      again.text shouldContain """id="${AgentDashboardHtml.DETAIL_ID}""""
-      again.text shouldContain """id="${DashboardPage.STATUS_ID}""""
-      val changed = snap.copy(paths = [snap.paths[0].copy(state = PathState.REFUSED)])
-      agentFrame(changed, view, first.sent, "/dashboard").text shouldContain
-        """id="${AgentDashboardHtml.PATH_LIST_ID}""""
-      agentFrame(snap, view.copy(filter = RowFilter.of("zzz", false)), first.sent, "/dashboard").text shouldContain
-        """id="${AgentDashboardHtml.PATH_LIST_ID}""""
-    }
-
-    "the Paths view should draw at most 500 rows, say how many matched, and search by path" {
-      val many =
-        snapshot((0 until 600).map { AgentPathView("p$it", PathSource.STATIC, "http://t/$it", PathState.REGISTERED) })
-      val all = page(many)
-      Regex("""class="md-row"""").findAll(all).count() shouldBe DashboardPage.MAX_PATH_ROWS
-      all shouldContain "Showing 500 of 600 paths; search to narrow"
-      all shouldContain """placeholder="Filter by path, target, or name""""
-      all shouldContain """role="search""""
-      val found = createHTML().html { renderPage(many, AgentView(filter = RowFilter.of("/p59", false)), "/dashboard") }
-      Regex("""class="md-row"""").findAll(found).count() shouldBe 11
-      found shouldNotContain "search to narrow"
-      found shouldContain """data-match-count="Showing 11 of 600 paths""""
-      val none = createHTML().html { renderPage(many, AgentView(filter = RowFilter.of("nope", false)), "/dashboard") }
-      none shouldContain "No path matches the filter"
-      val byTarget = createHTML().html { renderPage(many, AgentView(filter = RowFilter.of("t/123", false)), "/d") }
-      Regex("""class="md-row"""").findAll(byTarget).count() shouldBe 1
-    }
-
-    "the Paths view's search should sit outside the pushed list" {
-      val push = AgentDashboardHtml.pushFragment(snapshot(), AgentView(), "/dashboard")
-      push shouldNotContain "role=\"search\""
-      push shouldNotContain "column-guide"
-      page(snapshot()) shouldContain "column-guide"
-    }
-
     "a relayed push should title the page with the relay's title, never the agent's name" {
       val push = AgentDashboardHtml.pushFragment(snapshot(), AgentView(), "/b", relay = RelayChrome("Shop agent", null))
       push shouldContain """${DashboardPage.TITLE_ATTR}="Shop agent""""
@@ -696,25 +625,6 @@ class AgentDashboardHtmlTest : StringSpec() {
       AgentDashboardHtml.pushFragment(snapshot(), AgentView(), "/b") shouldContain
         """${DashboardPage.TITLE_ATTR}="Agent: agent-7""""
       relayPage(RelayChrome("Shop agent", null)) shouldContain """${DashboardPage.TITLE_ATTR}="Shop agent""""
-    }
-
-    "a selected path beyond row 500 should still draw its detail" {
-      val many =
-        snapshot((0 until 600).map { AgentPathView("p$it", PathSource.STATIC, "http://t/$it", PathState.REGISTERED) })
-      val html = page(many, selected = "p599")
-      html shouldNotContain """id="path-row-p599""""
-      html shouldContain """<div class="hero-title">"""
-      html shouldContain "/p599"
-      html shouldContain "http://t/599"
-    }
-
-    "going from Paths to Connection and back should send the path list again" {
-      val snap = snapshot([AgentPathView("orders", PathSource.STATIC, "http://orders/metrics", PathState.REGISTERED)])
-      val paths = agentFrame(snap, AgentView(AgentLayout.PATHS, seq = 1), null, "/d")
-      val away = agentFrame(snap, AgentView(AgentLayout.CONNECTION, seq = 2), paths.sent, "/d")
-      away.text shouldNotContain """id="${AgentDashboardHtml.PATH_LIST_ID}""""
-      agentFrame(snap, AgentView(AgentLayout.PATHS, seq = 3), away.sent, "/d").text shouldContain
-        """id="${AgentDashboardHtml.PATH_LIST_ID}""""
     }
   }
 }

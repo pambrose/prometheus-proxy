@@ -146,9 +146,10 @@ internal class AgentDashboardService(
     }
 
     // As an agent's on the proxy's dashboard: a row click is an htmx swap and wants the detail pane alone, and a full
-    // navigation to the same URL, a reload or a shared link, wants the whole page with the path selected.
+    // navigation to the same URL, a reload or a shared link, wants the whole page with the path selected. The path is
+    // the route's, never a query's: call.parameters gives a query's value of the same name first.
     get("$routeBase/${AgentDashboardHtml.SELECTION_SEGMENT}/{path}") {
-      val path = call.parameters["path"]
+      val path = call.pathParameters["path"]
       val snapshot = server.snapshots.recent()
       if (DashboardServer.isHtmxSwap(call.request))
         call.respondText(AgentDashboardHtml.detailFragment(snapshot, path), ContentType.Text.Html, HttpStatusCode.OK)

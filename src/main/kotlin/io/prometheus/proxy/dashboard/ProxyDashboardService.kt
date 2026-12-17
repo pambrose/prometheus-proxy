@@ -29,6 +29,7 @@ import kotlin.time.Duration.Companion.seconds
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.ActivityTable
 import io.prometheus.common.dashboard.SettingsShown
+import io.prometheus.common.dashboard.PathTableShown
 import io.prometheus.common.dashboard.scrapeNowRoute
 
 /**
@@ -220,7 +221,8 @@ internal class ProxyDashboardService(
     }
 
     get("$routeBase/agents/{agentId}") {
-      val agentId = call.parameters["agentId"]
+      // The route's, never a query's: call.parameters gives a query's value of the same name first.
+      val agentId = call.pathParameters["agentId"]
       val snapshot = server.snapshots.recent()
       // hx-push-url makes this URL the address bar's, so it must survive a reload or a shared link.
       // A row click is an htmx swap and wants just the detail fragment; a full navigation to the same

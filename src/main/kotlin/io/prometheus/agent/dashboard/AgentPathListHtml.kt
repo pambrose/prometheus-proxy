@@ -80,7 +80,7 @@ internal object AgentPathListHtml {
       return
     }
     if (matching.size > shown.size) rowCapNotice(shown.size, matching.size, "paths")
-    shown.forEach { pathRow(it, snapshot.pathHistorySize, selectedPath, routeBase) }
+    shown.forEach { pathRow(it, snapshot.pathHistorySize, selectedPath, routeBase, filter) }
   }
 
   private fun DIV.pathRow(
@@ -88,10 +88,12 @@ internal object AgentPathListHtml {
     historySize: Int,
     selectedPath: String?,
     routeBase: String,
+    filter: RowFilter,
   ) {
     button(classes = "md-row") {
       attributes["id"] = "$PATH_ROW_ID_PREFIX${path.path}"
-      attributes["hx-get"] = selectionHref(routeBase, path.path)
+      // With the list's filter, which hx-push-url keeps in the address bar, so the list stays filtered.
+      attributes["hx-get"] = selectionHref(routeBase, path.path, filter)
       attributes["hx-target"] = "#$DETAIL_ID"
       // outerHTML, so the returned #detail replaces the old one in place rather than nesting inside it.
       attributes["hx-swap"] = "outerHTML"
