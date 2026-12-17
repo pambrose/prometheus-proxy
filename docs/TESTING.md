@@ -653,19 +653,19 @@ Five support helpers also live here (not test classes themselves):
 - **ProxyHttpRoutesTest** — HTTP routing: path resolution, query params, error responses, compression,
   ensureLeadingSlash, and the service discovery route on and off; the scrape port's `nosniff` and sandbox headers;
   `recordScrapeOutcome`'s `/debug` line, scrape record, and event, each only while its consumer is on, with a huge
-  failure reason and URL cut to one line, and a scrape record carries the agent's id and name, and the identity its
-  path was registered under, not the agent's; a scrape of
-  `//path` or `///path`, which Ktor routes as `/path`, is sent to the agent as Prometheus's scrape, labeled in the
-  per-path metrics, and shown on `/debug` and the dashboard under the path's registered key, with its query unchanged,
-  and the blitz, favicon, and unknown-path answers see it with one slash; a blitz path configured with a leading slash is answered at `/path`
-  and `//path` and can't be registered; the route logs a client's path and query cut and escaped; a scrape that
-  throws counts as `internal_error`; a scrape's span begins a trace of its own at the proxy's sample rate, whatever B3
-  or `traceparent` headers the request carries; a scrape's bodies held against the in-flight result budgets while the
-  route answers, read by a probe as it responds, and given back once it has; a body that unzips past the budget answered
-  503 and counted as `proxy_result_bytes_limit`; a scrape of a path Prometheus percent-encodes, such as `métriques`
-  asked for as `/m%C3%A9triques`, and of a path registered encoded, asked for as sent or encoded again, reaches the
-  registered key, under which it's sent, recorded, and labeled, while one that decodes to a `/` (`/%2Fmetrics`) is a
-  404 and a malformed escape Ktor's 400; and the defaults of `ResponseResults`, the route's answer
+  failure reason and URL cut to one line, and a scrape record carries the agent's id and name, and the identity its path
+  was registered under, not the agent's; a scrape of `//path` or `///path`, which Ktor routes as `/path`, is sent to the
+  agent as Prometheus's scrape, labeled in the per-path metrics, and shown on `/debug` and the dashboard under the
+  path's registered key, with its query unchanged, and the blitz, favicon, and unknown-path answers see it with one
+  slash; a blitz path configured with a leading slash is answered at `/path` and `//path` and can't be registered; the
+  route logs a client's path and query cut and escaped; a scrape that throws counts as `internal_error`; a scrape's span
+  begins a trace of its own at the proxy's sample rate, whatever B3 or `traceparent` headers the request carries; a
+  scrape's bodies held against the in-flight result budgets while the route answers, read by a probe as it responds, and
+  given back once it has; a body that unzips past the budget answered 503 and counted as `proxy_result_bytes_limit`; a
+  scrape of a path Prometheus percent-encodes, such as `métriques` asked for as `/m%C3%A9triques`, and of a path
+  registered encoded, asked for as sent or encoded again, reaches the registered key, under which it's sent, recorded,
+  and labeled, while one that decodes to a `/` (`/%2Fmetrics`) is a 404 and a malformed escape Ktor's 400; and the
+  defaults of `ResponseResults`, the route's answer
 - **ScrapeDispatchTest** — sending a scrape to a path's agents and merging their answers, which the scrape route and the
   dashboard's scrape-now share: each outcome `submitScrapeRequest` labels (the agent disconnecting before or during the
   scrape, the proxy's timeout or one it is given, the in-flight limit, the agent's backlog cap, the proxy stopping, an

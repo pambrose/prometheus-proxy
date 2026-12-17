@@ -910,13 +910,14 @@ abstract class BaseOptions protected constructor(
     // uncaught ConfigLoadException. Whether a *blank* config is fatal is a different question, so the
     // isBlank() branch below stays gated on exitOnMissingConfig.
     // A config URL can carry credentials, and both the name and the cause's message (a FileNotFoundException's is the
-    // URL itself) reach an embedded host's logs, so both are redacted, a config URL's as [show] shows it.
+    // URL itself) reach an embedded host's logs, so each branch passes both redacted: [shownName], and [cause], which
+    // it logged too.
     fun fail(
-      e: Throwable,
-      show: (String) -> String = ::sanitizeUrlsInText,
+      shownName: String,
+      cause: Throwable,
     ): Nothing =
       if (embedded)
-        throw ConfigLoadException("Unable to load configuration from '${show(configName)}'", redacted(e, show))
+        throw ConfigLoadException("Unable to load configuration from '$shownName'", cause)
       else
         exitProcess(1)
 
@@ -952,11 +953,12 @@ abstract class BaseOptions protected constructor(
           // connection, an unknown host, a TLS failure, a 401, a timeout, as "Cannot load config from URL", with the
           // reason in the cause, so the line names the last cause, and the exception, redacted as a config file's is,
           // carries the chain (December 16 review, #47).
+          val cause = redacted(e, show)
           if (e.cause is FileNotFoundException)
             logger.error { "Invalid config url: $shownUrl" }
           else
-            logger.error(redacted(e, show)) { "Unable to load configuration from $shownUrl: ${e.shownRootCause(show)}" }
-          fail(e, show)
+            logger.error(cause) { "Unable to load configuration from $shownUrl: ${e.shownRootCause(show)}" }
+          fail(shownUrl, cause)
         }
       }
 
@@ -967,11 +969,12 @@ abstract class BaseOptions protected constructor(
           // A parse error quotes the text it stopped at, which can hold a URL with credentials, as can an include's
           // error (November 26 #42), so both the message and the exception are logged redacted. The redacted
           // exception keeps the stack trace and the causes, such as why an include couldn't be read.
+          val cause = redacted(e)
           if (e.cause is FileNotFoundException)
             logger.error { "Invalid config filename: $configName" }
           else
-            logger.error(redacted(e)) { "Exception: ${e.simpleClassName} - ${sanitizeUrlsInText(e.message.orEmpty())}" }
-          fail(e)
+            logger.error(cause) { "Exception: ${e.simpleClassName} - ${sanitizeUrlsInText(e.message.orEmpty())}" }
+          fail(sanitizeUrlsInText(configName), cause)
         }
       }
     }

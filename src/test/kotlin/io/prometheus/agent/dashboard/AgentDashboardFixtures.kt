@@ -10,9 +10,8 @@ import kotlinx.html.stream.createHTML
 import kotlin.time.Duration.Companion.minutes
 
 /**
- * Shared builders for the agent dashboard's markup specs, `AgentDashboardHtmlTest` and `AgentPathListHtmlTest`, and
- * for the proxy's `DashboardScriptTest`: an agent's snapshot, and the page a view of one renders. Every parameter has
- * a plausible default, so a spec names only what it checks.
+ * Shared builders for the specs of the agent dashboard's markup, which `docs/TESTING.md` names: an agent's snapshot,
+ * and the page a view of one renders. Every parameter has a plausible default, so a spec names only what it checks.
  */
 internal object AgentDashboardFixtures {
   /** A snapshot of agent-7, connected to one proxy, with [paths], its [activity], and a group of settings. */

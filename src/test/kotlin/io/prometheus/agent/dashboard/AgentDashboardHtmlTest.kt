@@ -73,9 +73,7 @@ class AgentDashboardHtmlTest : StringSpec() {
     ]
 
   private fun activityPage(filter: RowFilter = RowFilter.NONE) =
-    createHTML().html {
-      renderPage(snapshot(activity = activity), AgentView(AgentLayout.ACTIVITY, filter = filter), "/dashboard")
-    }
+    page(snapshot(activity = activity), layout = AgentLayout.ACTIVITY, filter = filter)
 
   private fun scrape(
     statusCode: Int = 200,
@@ -237,9 +235,7 @@ class AgentDashboardHtmlTest : StringSpec() {
           collisions = ["orders_metrics"],
           duplicates = ["billing_metrics"],
         )
-      createHTML().html {
-        renderPage(snapshot().copy(discovery = discovery), AgentView(AgentLayout.CONNECTION), "/dashboard")
-      }
+      page(snapshot().copy(discovery = discovery), layout = AgentLayout.CONNECTION)
         .apply {
           this shouldContain "/etc/agent/targets.conf"
           this shouldContain "failed, keeping the paths last read: ConfigException: line 3: expecting a value"
@@ -247,13 +243,8 @@ class AgentDashboardHtmlTest : StringSpec() {
           this shouldContain "/orders_metrics"
           this shouldContain "/billing_metrics"
         }
-      createHTML().html {
-        renderPage(
-          snapshot().copy(discovery = DiscoveryView("/f", 30)),
-          AgentView(AgentLayout.CONNECTION),
-          "/dashboard",
-        )
-      } shouldContain """<span class="k">Last read</span><span class="v">ok</span>"""
+      page(snapshot().copy(discovery = DiscoveryView("/f", 30)), layout = AgentLayout.CONNECTION) shouldContain
+        """<span class="k">Last read</span><span class="v">ok</span>"""
     }
 
     "the title should count the paths refused or retrying, and a failing connection" {
@@ -372,8 +363,7 @@ class AgentDashboardHtmlTest : StringSpec() {
         this shouldContain "Showing 2 of 4 events"
         this shouldNotContain """registered<span class="dim">"""
       }
-      createHTML().html { renderPage(snapshot(), AgentView(AgentLayout.ACTIVITY), "/dashboard") } shouldContain
-        "Nothing has happened yet"
+      page(snapshot(), layout = AgentLayout.ACTIVITY) shouldContain "Nothing has happened yet"
     }
 
     // The Path cell writes a path with its slash, as the proxy and Prometheus do, so a search for it as shown finds it.
@@ -411,8 +401,8 @@ class AgentDashboardHtmlTest : StringSpec() {
     // the user's own act. In a pushed region it would re-announce itself on every frame.
     "every view should carry a polite live region, and no push should carry it" {
       AgentLayout.entries.forEach { layout ->
-        val page = createHTML().html { renderPage(snapshot(activity = activity), AgentView(layout), "/dashboard") }
-        val announcer = Regex("""<div [^>]*id="${DashboardPage.ANNOUNCER_ID}"[^>]*>""").find(page)?.value.orEmpty()
+        val rendered = page(snapshot(activity = activity), layout = layout)
+        val announcer = Regex("""<div [^>]*id="${DashboardPage.ANNOUNCER_ID}"[^>]*>""").find(rendered)?.value.orEmpty()
 
         announcer shouldContain """aria-live="polite""""
         announcer shouldContain """role="status""""
