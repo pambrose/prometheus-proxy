@@ -657,9 +657,8 @@ class Agent(
    * Launches one connection-lifetime task on [Dispatchers.IO]: runs [block], logs any
    * non-cancellation failure (only while the agent is still running) tagged with [name], and on
    * completion closes the shared [connectionContext], decrementing the backlog by whatever it
-   * drained. [block] is a [CoroutineScope] extension so a task can launch its own child coroutines
-   * against the task's scope; scrape processing gives its scrapes a scope of their own instead
-   * (processScrapeRequests), so a scrape's failure is thrown from [block] and handled here.
+   * drained. A task that launches coroutines gives them a scope of its own, as processScrapeRequests
+   * does its scrapes, so a failure of one is thrown from [block] and handled here.
    *
    * A JVM [Error] isn't logged here but rethrown, so it fails the connection's scope and reaches
    * handleConnectionFailure, which stops the agent, as a scrape's does. Caught here, it ended only the connection, and
@@ -673,7 +672,7 @@ class Agent(
   internal fun CoroutineScope.launchConnectionTask(
     connectionContext: AgentConnectionContext,
     name: String,
-    block: suspend CoroutineScope.() -> Unit,
+    block: suspend () -> Unit,
   ): Job {
     val connectionJob = coroutineContext.job
     return launch(Dispatchers.IO) {

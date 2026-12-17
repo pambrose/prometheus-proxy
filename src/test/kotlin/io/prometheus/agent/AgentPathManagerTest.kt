@@ -1968,9 +1968,8 @@ class AgentPathManagerTest : StringSpec() {
       rejectPath(mockGrpcService, "metrics2", PathRejectionCause.INVALID_PATH)
       val manager = AgentPathManager(mockAgent)
 
-      val failure = runCatchingCancellable { manager.registerPaths() }.exceptionOrNull()
+      manager.registerPaths()
 
-      failure.shouldBeNull()
       manager.servesNoStaticPath().shouldBeTrue()
       manager.hasRejectedStaticPaths.shouldBeFalse()
       manager.servesNothing.shouldBeFalse()
