@@ -370,6 +370,16 @@ class Proxy(
   internal val reserveJobAndInstanceLabels: Boolean
     get() = proxyConfigVals.service.discovery.reserveJobAndInstanceLabels
 
+  // Service discovery's response as last built; see serviceDiscoveryText. Both are declared above the init block, as
+  // whatever a request reads must be: an initBlock that starts the proxy, as the harness's do, serves requests before
+  // a property declared below the block is set, and service discovery's lock was null to them.
+  @Volatile
+  private var sdResponse: SdResponse? = null
+
+  // Held while building a response, so concurrent requests after a change build it once, the others suspended, not
+  // holding a thread, until it's built.
+  private val sdBuilding = Mutex()
+
   init {
     fun toPlainText() =
       """
@@ -663,8 +673,6 @@ class Proxy(
       args.invoke(metrics)
   }
 
-  private val formatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
-
   /**
    * Logs an activity description for debugging and monitoring.
    *
@@ -676,7 +684,7 @@ class Proxy(
    */
   internal fun logActivity(desc: String) {
     synchronized(recentReqs) {
-      recentReqs.add("${LocalDateTime.now().format(formatter)}: $desc")
+      recentReqs.add("${LocalDateTime.now().format(ACTIVITY_TIME_FORMAT)}: $desc")
     }
   }
 
@@ -769,13 +777,6 @@ class Proxy(
     val text: String,
   )
 
-  @Volatile
-  private var sdResponse: SdResponse? = null
-
-  // Held while building a response, so concurrent requests after a change build it once, the others suspended, not
-  // holding a thread, until it's built.
-  private val sdBuilding = Mutex()
-
   /**
    * Service discovery's response, [buildServiceDiscoveryJson] pretty-printed, built again only once the path map, or an
    * agent on it, has changed since the last build, and by one request at a time. Built on every request, as it was,
@@ -821,6 +822,10 @@ class Proxy(
 
     // Service discovery's response is pretty-printed.
     private val SD_FORMAT = Json { prettyPrint = true }
+
+    // The time of each line logActivity adds to /debug's recent requests. Here, not in the instance, where it was set
+    // only after an initBlock that starts the proxy had run, so a scrape the proxy answered meanwhile threw on it.
+    private val ACTIVITY_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
 
     // Idle pause of the proxy's run loop, which just parks the service thread until shutdown (finding 28).
     private val RUN_LOOP_PAUSE = 500.milliseconds

@@ -88,8 +88,11 @@ proxy.service.discovery.targetPrefix = "proxy.example.com:8080"
 It can also be an `http` or `https` URL, such as `https://proxy.example.com/prometheus/`.
 Prometheus doesn't accept a URL as a target, so the proxy splits it: the host and port become
 the target, the scheme becomes each target's `__scheme__` label, and any path goes in front of
-`__metrics_path__`. A value that is neither, or that has user info, a query, or a fragment, fails
-the proxy's startup when service discovery is enabled.
+`__metrics_path__`, decoded, since Prometheus percent-encodes `__metrics_path__` as it scrapes. The
+host can be a name with an underscore, as a Compose service's often is. A value that is neither,
+or that has user info, a query, a fragment, a port outside 1-65535, or an encoded `/` (`%2F`) in
+its path, which Prometheus would send as a `/`, fails the proxy's startup when service discovery
+is enabled.
 
 ## Labels
 

@@ -8,6 +8,8 @@ import io.ktor.http.ContentType
 import io.ktor.http.ContentType.Text
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.RequestConnectionPoint
+import io.ktor.http.URLDecodeException
+import io.ktor.http.decodeURLPart
 import io.ktor.http.formUrlEncode
 import io.ktor.http.isSuccess
 import io.ktor.http.withCharset
@@ -135,13 +137,39 @@ internal object ProxyHttpRoutes {
     queryParams: String,
     bodies: ScrapeBodies,
   ): ResponseResults {
-    val agentContextInfo = proxy.pathManager.getAgentContextInfo(path)
-    return when {
-      agentContextInfo == null -> ProxyUtils.invalidPathResponse(path, proxy)
-      agentContextInfo.isNotValid() -> ProxyUtils.invalidAgentContextResponse(path, proxy)
-      else -> processRequests(agentContextInfo, proxy, path, queryParams, bodies)
-    }
+    val (key, agentContextInfo) =
+      registeredPath(proxy.pathManager, path) ?: return ProxyUtils.invalidPathResponse(path, proxy)
+    return if (agentContextInfo.isNotValid())
+      ProxyUtils.invalidAgentContextResponse(key, proxy)
+    else
+      processRequests(agentContextInfo, proxy, key, queryParams, bodies)
   }
+
+  // The registered key a scrape's [path] names, with what the path map holds for it, or null when it names none. The
+  // path is looked up as the client sent it, and then decoded once: Prometheus percent-encodes a path's every non-ASCII
+  // character, its '%', and such characters as '!' and '*', which a path may hold, so it asks for métriques as
+  // /m%C3%A9triques, and for a path service discovery advertises as registered, m%C3%A9triques, as /m%25C3%25A9triques.
+  // Looked up as sent alone, each was a 404. The scrape then goes by the key, so the agent, the per-path metrics,
+  // /debug, and the dashboard see the path as it registered.
+  private fun registeredPath(
+    pathManager: ProxyPathManager,
+    path: String,
+  ): Pair<String, ProxyPathManager.AgentContextInfo>? =
+    pathManager.getAgentContextInfo(path)?.let { path to it }
+      ?: decodedKey(path)?.let { key -> pathManager.getAgentContextInfo(key)?.let { key to it } }
+
+  /**
+   * [path] with its percent-escapes decoded once, or null when it has none, has a malformed one, or decodes to a path
+   * with a `/`. Registration refuses a key with a `/`, encoded or not, and the path map's lookup drops a leading one,
+   * so `%2Fmetrics` would otherwise reach `metrics`. Registration refuses a dot segment too, encoded or not, so no
+   * decoded path reaches a path other than the one the client named.
+   */
+  internal fun decodedKey(path: String): String? =
+    try {
+      path.decodeURLPart().takeIf { it != path && '/' !in it }
+    } catch (_: URLDecodeException) {
+      null
+    }
 
   private suspend fun RoutingContext.processRequests(
     agentContextInfo: ProxyPathManager.AgentContextInfo,

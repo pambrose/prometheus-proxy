@@ -575,8 +575,9 @@ Three support helpers also live here (not test classes themselves):
   is removed at once, its scrape failed as agent_disconnected, and its departure in the activity feed as replaced; a
   failed startup stops what started, invalidates the agent contexts, closes the tracing, and throws its own failure,
   the sub-service that failed to start left alone; and a gRPC shutdown that throws (MockK) still lets the scrape and
-  metrics servers stop, the Zipkin reporter stop, the tracing close, and the proxy leave the shared metrics; and service
-  discovery's response built again only once the path map or an agent on it changes
+  metrics servers stop, the Zipkin reporter stop, the tracing close, and the proxy leave the shared metrics; service
+  discovery's response built again only once the path map or an agent on it changes, with a URL target prefix's path
+  advertised decoded and each path as registered; and an `initBlock` able to log activity and build that response
 - **ProxyServiceImplTest** — gRPC implementation: registerAgent (recording the identity the call authenticated as for
   the dashboard, without binding the context to it, and the connect in the activity feed), registerPath (a path the
   identity may not register noted as a rejection, and a scrape of a path registered without registerAgent counted
@@ -633,7 +634,10 @@ Three support helpers also live here (not test classes themselves):
   throws counts as `internal_error`; a scrape's span begins a trace of its own at the proxy's sample rate, whatever B3
   or `traceparent` headers the request carries; a scrape's bodies held against the in-flight result budgets while the
   route answers, read by a probe as it responds, and given back once it has; a body that unzips past the budget answered
-  503 and counted as `proxy_result_bytes_limit`; and the defaults of `ResponseResults`, the route's answer
+  503 and counted as `proxy_result_bytes_limit`; a scrape of a path Prometheus percent-encodes, such as `métriques`
+  asked for as `/m%C3%A9triques`, and of a path registered encoded, asked for as sent or encoded again, reaches the
+  registered key, under which it's sent, recorded, and labeled, while one that decodes to a `/` (`/%2Fmetrics`) is a
+  404 and a malformed escape Ktor's 400; and the defaults of `ResponseResults`, the route's answer
 - **ScrapeDispatchTest** — sending a scrape to a path's agents and merging their answers, which the scrape route and the
   dashboard's scrape-now share: each outcome `submitScrapeRequest` labels (the agent disconnecting before or during the
   scrape, the proxy's timeout or one it is given, the in-flight limit, the agent's backlog cap, the proxy stopping, an
@@ -743,8 +747,9 @@ Three support helpers also live here (not test classes themselves):
   `sdTargetPrefix` with a query or fragment, fail startup with an `Invalid configuration:` message naming the setting;
   the blitz path kept without its leading slashes, and one of slashes alone, blank, or of more than one segment failing
   startup while blitz is on; a `sdPath` that names no path, or has more than one leading slash, failing startup while
-  service discovery is on, and one of several segments accepted; the path budgets 0 by default and a negative one
-  refused. The dashboard's options are ProxyDashboardOptionsTest's
+  service discovery is on, and one of several segments accepted; a `sdTargetPrefix` naming a host with an underscore
+  starting service discovery; the path budgets 0 by default and a negative one refused. The dashboard's options are
+  ProxyDashboardOptionsTest's
 - **ProxyDashboardOptionsTest** — the dashboard's options, split from ProxyOptionsTest: off by default, on a port
   apart from the admin port, set by its flags; its port refused out of range, and its path, host, session cap,
   refresh interval, path history, and activity log size refused when unusable while the dashboard is on, and logged
@@ -763,8 +768,10 @@ Three support helpers also live here (not test classes themselves):
   on, logged with the password masked, its startup failures (an empty username, a colon in it, a control character in
   either) naming no value, the username left unchecked without a password, and the all-interfaces warning only
   without a login
-- **SdTargetTest** — `sdTargetPrefix` parsing: host:port as is; an http(s) URL split into the target, `__scheme__`,
-  and a path prefix; anything else, including a host:port with a query or fragment, refused, naming the setting
+- **SdTargetTest** — `sdTargetPrefix` parsing: host:port as is, a host name with an underscore included; an http(s)
+  URL split into the target, `__scheme__`, and a path prefix, decoded; anything else, including a host:port with a
+  query or fragment, user info, a port outside 1-65535, a host name with an empty label or one starting or ending
+  with `-`, or a path prefix with an encoded `/`, refused, naming the setting
 - **ProxyDynamicConfigTest** — Dynamic config overrides via -D flags (maxZippedContentSizeMBytes,
   scrapeRequestTimeoutSecs, etc.)
 - **ProxyServerInterceptorTest** — gRPC server interceptor: agent-id metadata extraction from incoming calls

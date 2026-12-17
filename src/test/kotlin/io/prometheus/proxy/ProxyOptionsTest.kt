@@ -475,6 +475,13 @@ class ProxyOptionsTest : StringSpec() {
       }
     }
 
+    // A host name with an underscore, as a Compose service's may have, failed startup with service discovery on, told
+    // it wasn't host:port, since the URI class leaves such a host null.
+    "a sdTargetPrefix naming a host with an underscore should start service discovery" {
+      ProxyOptions(listOf("--sd_enabled", "--sd_target_prefix", "prom_proxy:$PROXY_HTTP_PORT")).sdTarget shouldBe
+        SdTarget("prom_proxy:$PROXY_HTTP_PORT", null, "")
+    }
+
     // A host:port with a query or fragment passed startup and was served as the target verbatim (November #5). Set in
     // the config, it now fails a standalone proxy's startup as the values above do.
     "a configured sdTargetPrefix with a query or fragment should fail startup when service discovery is on" {

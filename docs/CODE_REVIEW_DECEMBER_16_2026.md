@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 7 resolved, 71 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 10 resolved, 68 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773.
+**Progress:** resolved #5, #6, and #12 in #767; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773.
 
 **Date:** 2026-12-16
 
@@ -20,14 +20,14 @@
 | 2  | An agent that never called `registerAgent` is charged to the empty identity, outside the per-identity share | Proxy | correctness | medium | ✅ |
 | 3  | `ScrapeDispatch` gives back a scrape's slot and result budget before it decodes the body | Proxy | correctness | medium | ✅ |
 | 4  | Consolidated merges mix OpenMetrics and text bodies under the first OK agent's content type | Proxy | correctness | medium | ✅ |
-| 5  | `SdTarget.parse` refuses a host name with an underscore, so a Compose service name fails startup | Proxy | correctness | medium | ⬜ |
-| 6  | `formatter` and `sdBuilding` are set after the `init` block, so a proxy started from `initBlock` reads them as null | Proxy | correctness | low | ⬜ |
+| 5  | `SdTarget.parse` refuses a host name with an underscore, so a Compose service name fails startup | Proxy | correctness | medium | ✅ |
+| 6  | `formatter` and `sdBuilding` are set after the `init` block, so a proxy started from `initBlock` reads them as null | Proxy | correctness | low | ✅ |
 | 7  | `PathBudget.charged` and `withoutGoneAgents` read a path's validity at different moments | Proxy | correctness | low | ✅ |
 | 8  | `PathFootprint` charges nothing for a path's waiting list or its `PathEntries` index | Proxy | correctness | low | ✅ |
 | 9  | Eight caller-repeatable WARN and ERROR lines are unthrottled: five on the agent port, three on the scrape port | Proxy | correctness | low | ⬜ |
 | 10 | `pathGlobs` accepts a blank pattern, or one with a character no path may hold | Proxy | correctness | low | ⬜ |
 | 11 | The proto's comments on `BINDING_MISMATCH` and `INVALID_AGENT` are stale | Proxy | correctness | low | ⬜ |
-| 12 | The scrape route looks paths up percent-encoded, and service discovery advertises raw paths | Proxy | correctness | low | ⬜ |
+| 12 | The scrape route looks paths up percent-encoded, and service discovery advertises raw paths | Proxy | correctness | low | ✅ |
 | 13 | The scrape port's call log resolves each client's address by reverse DNS on the request's thread | Proxy | correctness | low | ⬜ |
 | 14 | `ScrapeRequestWrapper` hand-rolls a one-shot completion, with `scrapeResults` publicly settable | Proxy | idiom | low | ✅ |
 | 15 | `ProxyMetrics`' lambdas shadow `PathSeries`' properties and hide a mutation in a condition | Proxy | idiom | low | ⬜ |
@@ -141,7 +141,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 |------|----------|-------|---------|------|--------|
 | 1 | #2, #3, #4, #14 | Scrape admission, result budgets, and consolidated merges | `ScrapeRequestWrapper.kt`, `ScrapeRequestManager.kt`, `ScrapeDispatch.kt`, `ProxyUtils.kt` | A | ✅ |
 | 2 | #1, #7, #8 | Consolidated registration and path budgets | `ProxyPathManager.kt`, `PathBudget.kt`, `PathFootprint.kt`, `PathEntries.kt`, `specs/tla/ProxyRegistry.tla`; run `make tla-checks-full` | A | ✅ |
-| 3 | #5, #6, #12 | Service discovery targets, the proxy's field order, and percent-encoded paths | `SdTarget.kt`, `ProxyHttpRoutes.kt`, `Proxy.kt` | A | ⬜ |
+| 3 | #5, #6, #12 | Service discovery targets, the proxy's field order, and percent-encoded paths | `SdTarget.kt`, `ProxyHttpRoutes.kt`, `Proxy.kt` | A | ✅ |
 | 4 | #16, #21 | The relay's grant on a reconnect, and the relayed Scrape now's race | `AgentRelayRegistry.kt`, `RelayStreams.kt`, `ProxyServiceImpl.kt`, `RelayPages.kt` | A | ⬜ |
 | 5 | #24, #25, #32, #39 | Agent scrape bodies and formats | `AgentHttpService.kt`, `MetricFilter.kt`, `MetricsSource.kt`, `RegistryMetricsSource.kt`, the agent configuration page's filters section | A | ⬜ |
 | 6 | #23, #26, #27, #29, #33, #34 | The agent's connection lifecycle | `Agent.kt`, `AgentPathManager.kt`, `AgentGrpcService.kt`, `AgentTest.kt`, a comment in `specs/tla/AgentFailover.tla` | A | ⬜ |
@@ -323,7 +323,7 @@ Add a `ScrapeDispatchTest` case with one OpenMetrics body and one text body.
 
 ---
 
-### 5. ⬜ `SdTarget.parse` refuses a host name with an underscore, so service discovery naming a Compose service fails startup
+### 5. ✅ `SdTarget.parse` refuses a host name with an underscore, so service discovery naming a Compose service fails startup
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed (reproduced on JDK 25)
 
@@ -338,9 +338,11 @@ Add a `ScrapeDispatchTest` case with one OpenMetrics body and one text body.
 
 **Fix:** Check and take the address from `uri.rawAuthority` instead of `uri.host`, as `Screen.hasHost` does: require it non-empty, not starting with `:`, without `@` (a registry-based authority leaves `rawUserInfo` null, so the user-info check must look for the `@` itself), and with any port in 1..65535; in `parseUrl`, use the raw authority as `address`. Add `prom_proxy:8080` and `http://prom_proxy:8080/prom` to `SdTargetTest`.
 
+**Resolution:** Fixed in #767. `SdTarget` now reads the target from the URI's raw authority, where it used `URI.host`, which is null for a name with an underscore. It accepts the URI class's bracketed IPv6 address, or a host name of labels between dots, each starting and ending with a letter, digit, or `_`, plus any port in 1-65535. It refuses user info by looking for `@` itself. So `prom_proxy:8080` and `http://prom_proxy:8080/prom` start service discovery, while `-`, `.`, and `a..b`, which 4.10.0 refused, stay refused.
+
 ---
 
-### 6. ⬜ `formatter` and `sdBuilding` are initialized after the `init` block, so a proxy started from `initBlock` serves requests that read them as null
+### 6. ✅ `formatter` and `sdBuilding` are initialized after the `init` block, so a proxy started from `initBlock` serves requests that read them as null
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed (checked with `javap`)
 
@@ -353,6 +355,8 @@ Kotlin runs property initializers and `init` blocks in declaration order. `Proxy
 **Impact:** A scrape or service-discovery request answered while a proxy-starting `initBlock` is still running fails with a 500. For `{ startSync() }` the window is the moment between the services starting and the constructor finishing, and the harness starts its agent only afterwards. For an embedder that does more work in the block after starting the proxy, or waits on something there, the window lasts as long as the block runs. `Proxy.main` starts the proxy after construction and is unaffected.
 
 **Fix:** Declare `sdBuilding`, and `sdResponse` with it, above the `init` block. Move `formatter` into the companion object, which is safe because `DateTimeFormatter` is immutable and thread-safe. Then nothing the running proxy reads is set after `initBlock` runs. A harness spec that starts the proxy in `initBlock` and requests an unregistered path and the service-discovery path from inside the block would fail before the fix.
+
+**Resolution:** Fixed in #767. `sdResponse` and `sdBuilding` are now declared above `Proxy`'s init block, and the activity time formatter is the companion's `ACTIVITY_TIME_FORMAT`. Nothing a running proxy reads is now set after `initBlock` runs.
 
 ---
 
@@ -453,7 +457,7 @@ An exclusive path keeps up to `MAX_WAITERS_PER_PATH` (16) displaced agents in `A
 
 ---
 
-### 12. ⬜ The scrape route looks a path up by its raw, percent-encoded form, which Prometheus never sends for a path with a character it escapes, and service discovery advertises raw paths that Prometheus escapes again
+### 12. ✅ The scrape route looks a path up by its raw, percent-encoded form, which Prometheus never sends for a path with a character it escapes, and service discovery advertises raw paths that Prometheus escapes again
 
 **Severity:** low · **Kind:** correctness · **Confidence:** plausible
 
@@ -483,6 +487,8 @@ The November 11 review (#16) kept registration's alphabet wide because such a pa
 In service discovery, advertise `__metrics_path__` from the decoded key, and take `SdTarget.pathPrefix` from `uri.path` rather than `rawPath`. Prometheus's own escaping then produces what the route looks up.
 
 Add route tests for `métriques` requested as `/m%C3%A9triques`.
+
+**Resolution:** Fixed in #767. When the raw path isn't a key, the scrape route looks it up again with its escapes decoded once (`ProxyHttpRoutes.decodedKey`). It skips a malformed escape and any decoded path with a `/`. From then on it uses the matched key for the agent, the metrics, `/debug`, and the dashboard. A URL `sdTargetPrefix`'s path prefix is advertised decoded. A prefix with an encoded `/` (`%2F`) fails startup, since Prometheus would send it as a `/`. Unlike the review's Fix, `__metrics_path__` keeps each path as registered, because the route's one decode recovers every key from what Prometheus sends.
 
 ---
 
