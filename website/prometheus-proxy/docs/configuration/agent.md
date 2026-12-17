@@ -419,17 +419,27 @@ are always kept or dropped together, along with the family's metadata lines. One
 family is open, a series-level rule such as `metricNameDeny: [ "http_req_duration_seconds_bucket" ]` is a silent
 no-op, since the `_bucket` lines take the family's decision rather than being matched themselves.
 
+**A counter is matched by both of its names, with and without `_total`.** The Prometheus text format names a counter's
+family `http_requests_total`, and OpenMetrics, which Prometheus asks a target for first, names it `http_requests`,
+with samples named `http_requests_total`. So a rule naming the counter either way, `http_requests_total` or
+`http_requests`, keeps it in `metricNameAllow` and drops it in `metricNameDeny`, whichever format the target answers
+Prometheus in, and the agent's and the proxy's Scrape now, which ask for the text format, show what Prometheus gets.
+An info metric is the same in OpenMetrics, whose `# TYPE build info` is matched by `build` and `build_info`; the text
+format writes it as a gauge named `build_info`, so a rule naming an info metric with its `_info` matches it in either
+format.
+
 ??? info "How each line is matched"
 
     A `# HELP` or `# TYPE` line, or `# UNIT` in OpenMetrics, opens a family, and whether it's allowed or denied is
-    decided once, against the family's name. Every sample line that belongs to the family, by the exact name or the
-    name plus a histogram's, a summary's, or an OpenMetrics suffix (`_bucket`, `_sum`, `_count`, `_created`, `_total`,
-    `_gsum`, `_gcount`, `_info`), takes that decision instead of being matched again. A sample line with no open
-    family, as in a payload with no `TYPE` lines at all, is matched on its full name. A name outside the legacy
-    character set, which Prometheus 3 targets write quoted (`# TYPE "http.requests" counter`, and
-    `{"http.requests",method="GET"} 3`), is matched without its quotes or escapes, so
-    `metricNameAllow: [ "http\\.requests" ]` matches it. A name longer than 1,024 characters, which no real metric's
-    is, is dropped without being matched, since matching it could take longer than the scrape's timeout.
+    decided once, against the family's name, or a counter's or an info family's two names, which its `# TYPE` line
+    tells; the family's `# HELP` and `# UNIT` lines that come before its `# TYPE` line take the decision it makes.
+    Every sample line that belongs to the family, by the exact name or the name plus a histogram's, a summary's, or an
+    OpenMetrics suffix (`_bucket`, `_sum`, `_count`, `_created`, `_total`, `_gsum`, `_gcount`, `_info`), takes that
+    decision instead of being matched again. A sample line with no open family, as in a payload with no `TYPE` lines
+    at all, is matched on its full name. A name outside the legacy character set, which Prometheus 3 targets write
+    quoted (`# TYPE "http.requests" counter`, and `{"http.requests",method="GET"} 3`), is matched without its quotes
+    or escapes, so `metricNameAllow: [ "http\\.requests" ]` matches it. A name longer than 1,024 characters, which no
+    real metric's is, is dropped without being matched, since matching it could take longer than the scrape's timeout.
 
 **An empty `metricNameAllow` allows everything.** `metricNameDeny` is applied *after* allow, so deny
 wins on overlap.

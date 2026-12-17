@@ -4,6 +4,7 @@ package io.prometheus.agent.filter
 
 import ch.qos.logback.classic.Level
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.ints.shouldBeLessThan
@@ -345,6 +346,49 @@ class MetricFilterTest : StringSpec() {
       filter(allow = ["requests"]).filterText(text).text shouldBe text
     }
 
+    // The Prometheus text format names a counter's family http_requests_total, and OpenMetrics, which Prometheus asks
+    // for first by default, names it http_requests, with samples http_requests_total. Judged by the name its TYPE line
+    // wrote, a rule written from what curl shows dropped the counter from every scrape Prometheus made in OpenMetrics
+    // (an allow rule) or kept it there (a deny rule), and a rule written without _total did the reverse in the text
+    // format. Each format's lines come in the order its writers write them: the Go client writes HELP first in both.
+    "a rule should match a counter in either format, written with either of its names" {
+      for (rule in ["http_requests_total", "http_requests"]) {
+        COUNTERS.forEach { (format, counter) ->
+          withClue("$rule, $format") {
+            filter(allow = [rule]).filterText(counter + UP).text shouldBe counter
+            filter(deny = [rule]).filterText(counter + UP).text shouldBe UP
+          }
+        }
+      }
+    }
+
+    "a counter's HELP line before its TYPE line should be kept or dropped with the rest of its family" {
+      val counter = COUNTERS.getValue("the text format")
+      filter(deny = ["http_requests"]).filterText(counter + UP).linesDropped shouldBe 3
+      filter(allow = ["http_requests"]).filterText(counter + UP).linesDropped shouldBe 2
+    }
+
+    // OpenMetrics names an info family without its _info, as `# TYPE build info`, with samples build_info, which the
+    // text format writes as a gauge named build_info.
+    "a rule naming an info metric with its _info should match it in either format" {
+      val text = "# HELP build_info Build.\n# TYPE build_info gauge\nbuild_info{version=\"1\"} 1\n"
+      val openMetrics = "# TYPE build info\n# HELP build Build.\nbuild_info{version=\"1\"} 1\n"
+
+      for (info in [text, openMetrics]) {
+        filter(allow = ["build_info"]).filterText(info + UP).text shouldBe info
+        filter(deny = ["build_info"]).filterText(info + UP).text shouldBe UP
+      }
+      filter(allow = ["build"]).filterText(openMetrics + UP).text shouldBe openMetrics
+    }
+
+    // A family's comment lines wait for its TYPE line, which may never come; whatever ends them decides them.
+    "a family's HELP line with no TYPE line should be judged by its name" {
+      filter(deny = ["foo"]).filterText("# HELP foo Foo.\nfoo 1\nup 1\n").text shouldBe "up 1\n"
+      filter(allow = ["foo"]).filterText("# HELP foo Foo.\n# UNIT foo seconds").text shouldBe
+        "# HELP foo Foo.\n# UNIT foo seconds"
+      filter(deny = ["foo"]).filterText("up 1\n# HELP foo Foo.").text shouldBe "up 1\n"
+    }
+
     "a series outside the open family should close it and be judged literally" {
       val text =
         """
@@ -422,5 +466,34 @@ class MetricFilterTest : StringSpec() {
       result.text shouldBe ""
       result.linesDropped shouldBe 5
     }
+  }
+
+  private companion object {
+    // A counter as each format writes it: the Prometheus Java client's text format, its OpenMetrics, which writes TYPE
+    // first, and the Go client's OpenMetrics, which writes HELP first.
+    val COUNTERS =
+      mapOf(
+        "the text format" to
+          """
+          # HELP http_requests_total Requests served.
+          # TYPE http_requests_total counter
+          http_requests_total{method="GET"} 3.0
+          """.trimIndent() + "\n",
+        "OpenMetrics" to
+          """
+          # TYPE http_requests counter
+          # HELP http_requests Requests served.
+          http_requests_total{method="GET"} 3.0
+          http_requests_created{method="GET"} 1.7E9
+          """.trimIndent() + "\n",
+        "OpenMetrics, HELP first" to
+          """
+          # HELP http_requests Requests served.
+          # TYPE http_requests counter
+          http_requests_total{method="GET"} 3
+          """.trimIndent() + "\n",
+      )
+
+    const val UP = "# TYPE up gauge\nup 1\n"
   }
 }

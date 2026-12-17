@@ -303,9 +303,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   why; error cases; a path it doesn't serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted
   only in `agent_dashboard_scrapes_total`, however it ends, isn't timed, and has its results marked, while the same
   scrape from Prometheus is counted and timed; a path asked for with leading slashes, as a proxy older than #416 asks,
-  served and filtered as its key is, with its filter's series under the key; the CIO client's requests: in HTTP/1.1
-  with no upgrade, and to an HTTPS target whose certificate names another host refused for its host name, when trusting
-  all as when a trust store vouches for its CA, and for its chain by default
+  served and filtered as its key is, with its filter's series under the key; the CIO client's requests: in HTTP/1.1 with
+  no upgrade, and to an HTTPS target whose certificate names another host refused for its host name, when trusting all
+  as when a trust store vouches for its CA, and for its chain by default; and a body a target cut short, shorter than
+  its Content-Length or a chunked body with no last chunk, from a raw socket, failing the scrape, never counted as a
+  success
 - **AgentHttpServiceDashboardTest** — what the HTTP service keeps for the agent's dashboard: a scrape of a path the agent
   serves recorded in its history with the body's size before and after the filter, a scrape the proxy's dashboard
   asked for marked as one and left out of the filter's counts and metrics, which Prometheus's adds to (MockK), one of a
@@ -433,20 +435,21 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   metric groups in the default registry, even with their `agent.metrics` settings on, where one built from the same
   settings directly does
 - **MetricsSourceTest** — a path served by a `MetricsSource`: scraped in-process in the content type the source names
-  (the text format when it names none), asked in a text format the scrape accepts for the families named with
-  `name[]`, filtered, refused past `maxContentLengthMBytes` whether written in arrays or a byte at a time, interrupted
-  at the scrape timeout, failed when the source throws, an `Error` or its own cancellation or interrupt included, and
-  logged as a failed scrape of `in-process`, not an HTTP request, but a `VirtualMachineError` propagating; every byte
-  kept when it writes from several threads at once; read by the dashboard's fetch, which counts nothing; a call that
-  ignores the interrupt times out on time, holds neither another path's source nor the service's `close()`, and the
-  source isn't called again until it returns, nor, when overlapping scrapes gave up on two calls, until both have; the
-  service's `stuckSourceCount` counting such a source while its call is stuck, and not once it returns; and the docs
-  site's worker, in Kotlin and in Java, doing its work
+  (the text format when it names none, or a source in Java returns null), asked in a text format the scrape accepts for
+  the families named with `name[]`, filtered, refused past `maxContentLengthMBytes` whether written in arrays or a byte
+  at a time, interrupted at the scrape timeout, failed when the source throws, an `Error` or its own cancellation or
+  interrupt included, and logged as a failed scrape of `in-process`, not an HTTP request, but a `VirtualMachineError`
+  propagating; every byte kept when it writes from several threads at once; read by the dashboard's fetch, which counts
+  nothing; a call that ignores the interrupt times out on time, holds neither another path's source nor the service's
+  `close()`, and the source isn't called again until it returns, nor, when overlapping scrapes gave up on two calls,
+  until both have; the service's `stuckSourceCount` counting such a source while its call is stuck, and not once it
+  returns; and the docs site's worker, in Kotlin and in Java, doing its work
 - **RegistryMetricsSourceTest** — a `PrometheusRegistry` served in-process (`MetricsSource.of`, from Kotlin and from
-  Java): written in the text format or OpenMetrics, as the scrape accepts, and only the families it names; a source of
-  the default registry leaving out the agent metrics while an agent collects them, named or not, and serving it all
-  while none does, and a source of another registry keeping a family with an agent metric's name; and the agent's own
-  metrics, as `agent.metrics.proxyPath` (`agentMetricsAt`) serves them: the agent families alone, a counter's, a
+  Java): written in the text format or OpenMetrics, as the scrape accepts, a name outside the legacy character set kept
+  when the scrape allows UTF-8 names and written with underscores when it doesn't, and only the families it names; a
+  source of the default registry leaving out the agent metrics while an agent collects them, named or not, and serving
+  it all while none does, and a source of another registry keeping a family with an agent metric's name; and the agent's
+  own metrics, as `agent.metrics.proxyPath` (`agentMetricsAt`) serves them: the agent families alone, a counter's, a
   gauge's, and a histogram's series of its launch only, not another agent's in the JVM, only those named, and nothing
   once its metrics are closed; for a standalone agent, the rest of the default registry too, its JVM metrics, named or
   not, with only its own agent series
@@ -529,10 +532,12 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   for the agent's metrics by whether it succeeded; and a JVM `Error` from the read or the reconcile propagated, not
   logged as a failed tick
 - **MetricFilterTest** (`filter/`) — Allow/deny filtering: fully anchored regexes, deny winning over allow, whole
-  families dropped or kept (HELP/TYPE/UNIT lines, histogram, summary and OpenMetrics series), line endings preserved;
-  a quoted name judged by its name, blanks before it in the braces or not; and why a filter lets a scrape through
-  unfiltered, told once per cause, its warning showing the target's content type cut and escaped, and a dashboard's
-  preview that it lets through leaving no trace
+  families dropped or kept (HELP/TYPE/UNIT lines, histogram, summary and OpenMetrics series), line endings preserved; a
+  counter matched by either of its names, with and without `_total`, in the text format and in OpenMetrics, HELP line
+  first or TYPE line first, and an info metric by its `_info` name in both; a family's HELP line with no TYPE line
+  judged by its name; a quoted name judged by its name, blanks before it in the braces or not; and why a filter lets a
+  scrape through unfiltered, told once per cause, its warning showing the target's content type cut and escaped, and a
+  dashboard's preview that it lets through leaving no trace
 - **RelayCodecTest** (`relay/`) — the encoder of the agent's dashboard relay: the header's agent-level parts and its
   absent discovery, a path's registration failure with its remaining retry (-1 for none), filter, and history, enums as
   their names, an unset time as 0, strings cut to 4,096 characters (never mid-surrogate), a path's history cut to its
@@ -552,7 +557,7 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   the relay up while its streams are open and down while it waits to retry; the update stream opening with a keepalive
   that names the agent, and sending one at the proxy's interval; and nothing opened while the connection isn't live
 
-Three support helpers also live here (not test classes themselves):
+Four support helpers also live here (not test classes themselves):
 
 - **KeyStoreTestSupport** — `createTempKeyStore()`, a keystore in an auto-deleted temp file, empty or holding a
   certificate, with its password, for the `SslSettings` and `AgentHttpService` trust-store tests and
@@ -560,6 +565,8 @@ Three support helpers also live here (not test classes themselves):
 - **RegistrySourceFromJava** (`src/test/java/io/prometheus/agent/`) — `MetricsSource.of` called from Java, as the
   static method of the interface it is there, which Kotlin reaches through its `Companion` instead; for
   `RegistryMetricsSourceTest`
+- **NullContentTypeSource** (`src/test/java/io/prometheus/agent/`) — a `MetricsSource` in Java that returns null for
+  its content type, which Kotlin can't write, for `MetricsSourceTest`
 - **DiscoveryTestSupport** (`discovery/`) — `discoveryPathsHocon()`, which builds a discovery file's
   `paths = [...]` body for the harness and container discovery specs, so the format they write is defined in one
   place
@@ -1313,9 +1320,10 @@ Three support helpers also live here (not test classes themselves):
 - **ExpositionTest** — how the agent's metric filter and the dashboard's scrape-now both read a text exposition body:
   `isTextContentType` takes a blank, `text/plain`, or OpenMetrics content type, whatever its parameters and case, and
   nothing else; `firstNonBlank` finds a line's first token within its range; `commentFamily` opens a family on a HELP,
-  TYPE, or UNIT line, with a tab or several blanks between the tokens and a quoted name unquoted, spaces and all, and
-  on nothing else: another comment, a keyword with no name, a quote left open, or a line that doesn't start with `#`;
-  and `unquote` unescapes a backslash, a quote, and a line feed, and returns null for a quote its range doesn't close
+  TYPE, or UNIT line, with a tab or several blanks between the tokens and a quoted name unquoted, spaces and all, and on
+  nothing else: another comment, a keyword with no name, a quote left open, or a line that doesn't start with `#`;
+  `familyComment` gives a TYPE line's type with its family, and a HELP or UNIT line's none; and `unquote` unescapes a
+  backslash, a quote, and a line feed, and returns null for a quote its range doesn't close
 - **JulToSlf4jTest** — the bridge the fat JARs' launchers install from java.util.logging, which gRPC logs through,
   to SLF4J (`routeJulToSlf4j`): a java.util.logging record reaches Logback at its level, in place of the console
   handler a JVM starts with, and a second call installs no second bridge

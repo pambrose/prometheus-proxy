@@ -6,6 +6,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 
 class ExpositionTest : StringSpec() {
@@ -102,6 +103,22 @@ class ExpositionTest : StringSpec() {
       Exposition.commentFamily("  # TYPE foo counter").shouldBeNull()
       Exposition.commentFamily("foo 1").shouldBeNull()
       Exposition.commentFamily("").shouldBeNull()
+    }
+
+    // ==================== familyComment ====================
+
+    // The filter judges a counter and an info family by a second name, which only the type tells it to.
+    "a TYPE line should give its family's type, and a HELP or UNIT line none" {
+      Exposition.familyComment("# TYPE http_requests counter").shouldNotBeNull().apply {
+        family shouldBe "http_requests"
+        type shouldBe "counter"
+      }
+      Exposition.familyComment("# TYPE\tbuild\tinfo ").shouldNotBeNull().type shouldBe "info"
+      Exposition.familyComment("""# TYPE "a b" counter""").shouldNotBeNull().type shouldBe "counter"
+      Exposition.familyComment("# TYPE up").shouldNotBeNull().type.shouldBeNull()
+      Exposition.familyComment("# HELP http_requests counter of requests").shouldNotBeNull().type.shouldBeNull()
+      Exposition.familyComment("# UNIT request_seconds seconds").shouldNotBeNull().type.shouldBeNull()
+      Exposition.familyComment("# EOF").shouldBeNull()
     }
 
     // ==================== unquote ====================
