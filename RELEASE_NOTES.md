@@ -116,7 +116,8 @@ NetworkPolicy in the Helm charts.
   Security page also says the agent limits each header line of a target's response, but not how many there are.
 - **The Spring Boot Starter page masks the agent's secrets in Actuator**, with a `SanitizingFunction` for the `env` and
   `configprops` endpoints that covers keys ending in `pem`, which Spring Boot's likely-sensitive keys miss.
-- **The December 4, 2026 security audit** is in `docs/CODE_REVIEW_DECEMBER_4_2026.md`, with each finding's status.
+- **The December 4, 2026 security audit** is in `docs/archive/CODE_REVIEW_DECEMBER_4_2026.md`, with each finding's
+  status.
 
 ## 4.9.0
 

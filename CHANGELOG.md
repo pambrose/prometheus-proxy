@@ -27,6 +27,10 @@ All notable changes to this project are documented in this file.
   a Kover run, with an 11-step fix plan in waves. It turned up three product issues: an empty `PROXY_HOSTNAME` that
   fails startup beside a configured proxy, the starter refusing a blank dashboard username, and a login's `next` with
   `%2e%2e` segments
+- Add the December 16, 2026 code review, for correctness and idiomatic Kotlin
+  (`docs/CODE_REVIEW_DECEMBER_16_2026.md`): 78 findings (13 medium, 65 low, none high), each with a status, and an
+  18-step fix plan in waves. The December 4 security audit moves to `docs/archive/`, since each of its findings is
+  resolved, won't be fixed, or waits on the agent's HTTP client
 
 ### Build & Tooling
 
@@ -210,7 +214,8 @@ All notable changes to this project are documented in this file.
   the agent limits each header line of a target's response but not how many there are
 - The Spring Boot Starter page shows a `SanitizingFunction` that masks the agent's secrets in Actuator's `env` and
   `configprops` endpoints, keys ending in `pem` among them, which Spring Boot's likely-sensitive keys miss
-- Add the December 4, 2026 security audit against the OWASP Top 10:2025 (`docs/CODE_REVIEW_DECEMBER_4_2026.md`): 44
+- Add the December 4, 2026 security audit against the OWASP Top 10:2025
+  (`docs/archive/CODE_REVIEW_DECEMBER_4_2026.md`, archived once each of its findings was resolved or deferred): 44
   findings (9 medium, 20 low, 15 info, none high), each with a status, and an 11-step fix plan in waves. The November
   26 review moves to `docs/archive/`, since all 70 of its findings are resolved
 
