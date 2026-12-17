@@ -939,10 +939,7 @@ abstract class BaseOptions protected constructor(
         // to, and with it where an AGENT_TOKEN from the environment goes, or its trust in every target's certificate
         // (December 4 audit, #18).
         if (isPlainHttpUrl(configName))
-          logger.warn {
-            "Reading the config from $shownUrl over plain HTTP, so anyone on the network path can change any " +
-              "setting; serve it over https"
-          }
+          logger.warn { plainHttpWarning(configName, shownUrl) }
         // Opened through ConfigUrlHandler, which sends the URL's user info and bounds the fetch (December 16 review,
         // #44, #45), never through the JDK's handler, which sends neither and can wait without end.
         runCatchingCancellable {
@@ -1018,6 +1015,18 @@ abstract class BaseOptions protected constructor(
     /** True when [configName] is a config URL fetched over plain HTTP, without TLS. */
     internal fun isPlainHttpUrl(configName: String): Boolean = configName.startsWith(HTTP_PREFIX, ignoreCase = true)
 
+    // The startup warning for [configName], a config URL read over plain HTTP, named as [shownUrl], which says too that
+    // its credentials, when it has user info, go in the clear, as the Basic auth ConfigUrlHandler sends
+    private fun plainHttpWarning(
+      configName: String,
+      shownUrl: String,
+    ): String {
+      val credentials =
+        if (ConfigUrlHandler.sendsCredentials(configName)) ", and read its credentials, sent in the clear" else ""
+      return "Reading the config from $shownUrl over plain HTTP, so anyone on the network path can change any " +
+        "setting$credentials; serve it over https"
+    }
+
     private val logger = logger {}
     private val PROPS = ConfigParseOptions.defaults().setSyntax(ConfigSyntax.PROPERTIES)
     const val DEBUG = "debug"
@@ -1050,6 +1059,7 @@ abstract class BaseOptions protected constructor(
       embedded: Boolean,
     ): Nothing {
       // No stack trace: its first line is the exception's raw message, which can hold the URL.
+      // It can't mask a config URL whose password the URL class read as a port and a path (http://ops:80/pw@host/)
       val message = "Invalid configuration: ${sanitizeUrlsInText(e.message ?: e.simpleClassName)}"
       logger.error { message }
       if (embedded)

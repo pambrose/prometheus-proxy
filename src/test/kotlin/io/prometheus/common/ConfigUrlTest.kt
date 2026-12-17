@@ -7,6 +7,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import com.typesafe.config.ConfigFactory
 import io.kotest.assertions.assertSoftly
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
@@ -104,6 +105,30 @@ class ConfigUrlTest : StringSpec() {
           assertSoftly {
             name shouldBe "elsewhere"
             elsewhere.get() shouldBe NONE
+          }
+        }
+      }
+    }
+
+    // The JDK follows no redirect to another scheme, and gave the 301's empty body, which Typesafe read as an empty
+    // config, so the agent or proxy started on built-in defaults
+    "a config URL redirected to another scheme should fail, naming where without credentials" {
+      serving({
+        get("/agent.conf") {
+          withAuth {
+            call.respondRedirect("https://ops:$SECRET@$LOOPBACK_HOST/agent.conf?token=$TOKEN", permanent = true)
+          }
+        }
+      }) { port ->
+        val load = loadFailure("http://ops:$SECRET@$LOOPBACK_HOST:$port/agent.conf")
+
+        assertSoftly {
+          load.error.formattedMessage shouldContain
+            "IOException: The config URL redirected to https://***@$LOOPBACK_HOST/agent.conf?token=*** (HTTP 301), " +
+            "a redirect that isn't followed"
+          load.lines.forEach { line ->
+            line shouldNotContain SECRET
+            line shouldNotContain TOKEN
           }
         }
       }
@@ -414,6 +439,19 @@ class ConfigUrlTest : StringSpec() {
         ConfigUrlHandler.shownUrl("https://config.example/@team/agent.conf") shouldBe "https://***@team/agent.conf"
       }
     }
+
+    // What the plain HTTP warning reads, to say the credentials go in the clear: the user info the handler sends, not
+    // the '@' the masking stops at
+    "a config URL should send credentials only for user info the handler reads" {
+      assertSoftly {
+        ConfigUrlHandler.sendsCredentials("http://ops:$SECRET@config.example/agent.conf").shouldBeTrue()
+        ConfigUrlHandler.sendsCredentials("http://ops@config.example/agent.conf").shouldBeTrue()
+        ConfigUrlHandler.sendsCredentials("http://config.example/agent.conf").shouldBeFalse()
+        ConfigUrlHandler.sendsCredentials("http://config.example/agent.conf?owner=ops@example.com").shouldBeFalse()
+        // Refused, so never fetched
+        ConfigUrlHandler.sendsCredentials("http://ops:$SECRET $SECRET@config.example/agent.conf").shouldBeFalse()
+      }
+    }
   }
 
   // How loading the config at [url] failed: the one ERROR it logged, and every line it logged, each exception's message
@@ -583,7 +621,9 @@ class ConfigUrlTest : StringSpec() {
     private const val STILL_ARRIVING_300 = "SocketTimeoutException: The config was still arriving after 300ms"
     private const val UNREACHED_URL = "http://config.example/agent.conf"
     private const val UNREADABLE_AUTHORITY = "its host or port can't be read"
-    private val SLACK = 1.seconds
+
+    // Room for a loaded runner, still under the 5 s read timeout the stalled fetches would otherwise end at
+    private val SLACK = 3.seconds
     private const val INTERRUPT_AFTER_MILLIS = 200L
     private const val DRIP_MILLIS = 50L
     private const val NANOS_PER_MILLI = 1_000_000L

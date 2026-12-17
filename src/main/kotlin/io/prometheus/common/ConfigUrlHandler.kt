@@ -32,7 +32,8 @@ import kotlin.time.Duration.Companion.seconds
  * - The URL's user info, which `HttpURLConnection` never sends, goes as HTTP Basic auth, its user name and password
  *   each percent-decoded, on a connection to the URL without it. The JDK sends a header set this way again only on a
  *   redirect to the same host and port, and follows none to another scheme, so the credentials reach only the URL's
- *   own origin.
+ *   own origin. A redirect it doesn't follow fails the load with an [IOException], since its body, empty as a rule,
+ *   would otherwise be read as an empty config, and the agent or proxy start on built-in defaults.
  * - The fetch runs on a daemon thread of its own, which connects, with [connectTimeout] to open the connection, and
  *   reads the whole body into memory, each read with [readTimeout] to return, for Typesafe to parse. The caller waits
  *   for it [fetchTimeout] at most, then disconnects it, on another thread, and fails the load with a
@@ -157,6 +158,7 @@ internal class ConfigUrlHandler(
   // The whole body, read on a fetch's thread, which getInputStream connects for, and the stream closed after
   private fun bodyOf(connection: URLConnection): ByteArray =
     connection.getInputStream().use { body ->
+      failIfRedirected(connection)
       body.readNBytes(maxBytes + 1).also {
         if (it.size > maxBytes)
           throw IOException("The config is larger than ${maxBytes / BYTES_PER_MIB} MiB")
@@ -198,7 +200,7 @@ internal class ConfigUrlHandler(
     /** How long each read of a config URL's response, its headers' included, may wait for data. */
     val READ_TIMEOUT: Duration = 30.seconds
 
-    /** How long after it begins a config URL's fetch ends, whether or not its response has all come. */
+    /** How long after it begins a config URL's fetch is waited for, whether or not its response has all come. */
     val FETCH_TIMEOUT: Duration = 60.seconds
 
     /** The most of a config URL's body that's read: 16 MiB. */
@@ -206,6 +208,8 @@ internal class ConfigUrlHandler(
 
     private const val BYTES_PER_MIB = 1024 * 1024
     private const val AUTHORIZATION = "Authorization"
+    private const val LOCATION = "Location"
+    private val REDIRECTS = 300..399
     private const val IDLE_SECS = 5L
     private const val SCHEME_END = "://"
     private const val MASK = "***"
@@ -248,6 +252,27 @@ internal class ConfigUrlHandler(
         configName.substring(start + SCHEME_END.length, end)
       else
         null
+    }
+
+    /**
+     * True when [configName] is a URL with user info, which this handler sends as HTTP Basic auth, in the clear over
+     * plain HTTP. False for one with none, or one [urlOf] refuses, which is never fetched.
+     */
+    fun sendsCredentials(configName: String): Boolean =
+      try {
+        credentialsOf(ConfigUrlHandler().urlOf(configName)) != null
+      } catch (_: IllegalArgumentException) {
+        false
+      }
+
+    // Fails a 3xx response, a redirect the JDK didn't follow, as it follows none to another scheme, http to https say,
+    // naming where it went as shownUrl shows a URL
+    private fun failIfRedirected(connection: URLConnection) {
+      val code = (connection as? HttpURLConnection)?.responseCode ?: return
+      if (code in REDIRECTS) {
+        val where = connection.getHeaderField(LOCATION)?.let { "to ${shownUrl(it)}" } ?: "without a Location"
+        throw IOException("The config URL redirected $where (HTTP $code), a redirect that isn't followed")
+      }
     }
 
     // How to write a password the URL class can't read, for a URL with user info

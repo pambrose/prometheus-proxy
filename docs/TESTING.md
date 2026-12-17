@@ -1211,18 +1211,20 @@ Three support helpers also live here (not test classes themselves):
 - **ConfigUrlTest** — a config URL fetched through `ConfigUrlHandler`: its user info sent as Basic auth,
   percent-decoded, a user name alone with an empty password, a `+` and a second `:` kept in the password, and no header
   for a URL without user info; the credentials kept on a redirect within the URL's origin and dropped on one to another
-  port; a host with an underscore, as a Compose service's is, loading with its credentials sent; a user name with a `:`
-  refused, naming why, without the password; a body past 16 MiB failing the load, and one at its cap loading where a
-  byte more fails; a load that fails logging why, an HTTP 401 here, with no credentials in the line or the exception; a
-  server that never answers failing at the read timeout; a body or headers still arriving, a body sent with a length or
-  in chunks that stops partway, and a chunk extension dripped a byte at a time, which kept one JDK read going, failing
-  at the fetch timeout, the timeout the chain's last cause, and the fetches left behind on daemon threads; a fetch still
-  running at its deadline failing then as the timeout alone, and disconnected; one failing on its own failing with its
-  own exception; an interrupted caller ending its wait, the interrupt kept; the default limits; a URL whose raw `@`
-  leaves it no host refused, naming `%40`, and one with a space, a backslash, a `/`, a `?`, or a `#` in its password
-  refused, naming why, each without the password; one whose password the URL class reads as a port and a path failing
-  without the password in its log lines or the exception, though the JDK's message and Typesafe's name the URL; and the
-  URL as messages show it, masked from its `://` to its last `@`, its query's values redacted
+  port; a redirect to another scheme, which the JDK doesn't follow, failing the load, naming where it went without
+  credentials; a host with an underscore, as a Compose service's is, loading with its credentials sent; a user name with
+  a `:` refused, naming why, without the password; a body past 16 MiB failing the load, and one at its cap loading where
+  a byte more fails; a load that fails logging why, an HTTP 401 here, with no credentials in the line or the exception;
+  a server that never answers failing at the read timeout; a body or headers still arriving, a body sent with a length
+  or in chunks that stops partway, and a chunk extension dripped a byte at a time, which kept one JDK read going,
+  failing at the fetch timeout, the timeout the chain's last cause, and the fetches left behind on daemon threads; a
+  fetch still running at its deadline failing then as the timeout alone, and disconnected; one failing on its own
+  failing with its own exception; an interrupted caller ending its wait, the interrupt kept; the default limits; a URL
+  whose raw `@` leaves it no host refused, naming `%40`, and one with a space, a backslash, a `/`, a `?`, or a `#` in
+  its password refused, naming why, each without the password; one whose password the URL class reads as a port and a
+  path failing without the password in its log lines or the exception, though the JDK's message and Typesafe's name the
+  URL; the URL as messages show it, masked from its `://` to its last `@`, its query's values redacted; and credentials,
+  which the plain HTTP warning names, counted only for user info the handler reads
 - **CommonSettingsTest** (`dashboard/`) — the Settings groups both dashboards share (`CommonSettings`): the About
   group with only the keys of the `-D` overrides; each TLS file named and a PEM only as set; the admin endpoints, the
   metrics endpoint and its JVM metrics, an embedded agent's metrics served in-process with or without the endpoint,
@@ -1379,7 +1381,8 @@ Three support helpers also live here (not test classes themselves):
   with: a result, or an exception as a failure, returned, but a JVM `Error` (`OutOfMemoryError`, `StackOverflowError`,
   `AssertionError`) and a `CancellationException` rethrown
 - **PlainHttpConfigTest** — a config read over plain `http://` still loading, with a startup warning naming its URL,
-  credentials redacted, and only a URL without TLS counting as plain HTTP
+  credentials masked, which says, for a URL with user info alone, that its credentials go in the clear; and only a URL
+  without TLS counting as plain HTTP
 - **ScrapeNowHtmlTest** (`dashboard/`) — the scrape-now result panel, the proxy's and the agent's: the status, path,
   facts, and start of the body; a body's families and samples shown only when it is in a text format, its content type
   either way; a cut body and an EOF named; an agent's size after its filter, and a cut body as the filtered one's

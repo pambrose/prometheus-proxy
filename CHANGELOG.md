@@ -24,9 +24,12 @@ All notable changes to this project are documented in this file.
 - A config URL's user info, as in `--config https://user:pass@host/agent.conf`, is sent as HTTP Basic auth, to that
   host and port alone. It was never sent, so a config server that required it answered 401 and the agent or proxy
   didn't start
-- Fetching a config URL is bounded: 10 seconds to connect, 30 seconds for each read, and 16 MiB, and it stops a minute
-  after it began. A config server that stalled, or kept sending, held the agent's or proxy's startup forever, and an
-  embedded agent's host's with it
+- Fetching a config URL is bounded: 10 seconds to connect, 30 seconds for each read, and 16 MiB, and the agent or proxy
+  stops waiting for it a minute after it began and fails to start, leaving the fetch to end when the server stops
+  sending or a read times out. A config server that stalled, or kept sending, held the agent's or proxy's startup
+  forever, and an embedded agent's host's with it
+- A config URL that redirects to another scheme, as from `http` to `https`, fails to load, naming where it redirects.
+  The redirect wasn't followed, and the agent or proxy started on its built-in defaults with no error
 - A config URL whose password holds a character it should have percent-encoded, a space, `/`, `?`, `#`, or `\`, fails
   with an error that masks the URL up to its last `@`, where the error showed the password, or part of it
 - A config URL that fails to load logs why, such as a refused connection, an unknown host, a TLS failure, an HTTP 401,
@@ -123,8 +126,9 @@ All notable changes to this project are documented in this file.
   cause either, counts the new one as `unspecified` and tries the path again only when it reconnects
 - A config URL's user info now reaches its server, as HTTP Basic auth, where it was dropped before, so a server that
   refuses credentials it doesn't expect, as some do even for a file anyone may read, answers 401 and the agent or proxy
-  doesn't start: take user info the server doesn't need out of the URL. A config URL with a `:` (`%3A`) in its user
-  name, which Basic auth can't send, and which loaded before, is refused
+  doesn't start: take user info the server doesn't need out of the URL. Over plain `http://`, the credentials go in
+  the clear, which the startup warning now says. A config URL with a `:` (`%3A`) in its user name, which Basic auth
+  can't send, and which loaded before, is refused
 - With service discovery on, a `proxy.service.discovery.targetPrefix` whose port is outside 1-65535, such as
   `proxy:0`, or whose URL has an encoded `/` (`%2F`) in its path, which Prometheus would send as a `/`, now fails the
   proxy's startup
