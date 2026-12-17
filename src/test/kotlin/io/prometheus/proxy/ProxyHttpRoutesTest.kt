@@ -7,6 +7,7 @@ import com.pambrose.common.dsl.KtorDsl.newHttpClient
 import com.pambrose.common.util.ensureLeadingSlash
 import com.pambrose.common.util.zip
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -243,11 +244,11 @@ class ProxyHttpRoutesTest : StringSpec() {
   }
 
   // Sends [target] to the loopback [port] as it is, in a raw request line, rather than through a client, which would
-  // encode it, and waits for the whole response.
+  // encode it, and returns the whole response.
   private fun rawGet(
     port: Int,
     target: String,
-  ) {
+  ): String =
     Socket(LOOPBACK_HOST, port).use { socket ->
       socket.soTimeout = 5_000
       val request = "GET $target HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
@@ -255,9 +256,8 @@ class ProxyHttpRoutesTest : StringSpec() {
         write(request.toByteArray(Charsets.ISO_8859_1))
         flush()
       }
-      socket.getInputStream().readBytes()
+      socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
     }
-  }
 
   // Turns on every consumer of a scrape's path on [proxy]: debug and the dashboard, so a scrape writes its /debug line,
   // its dashboard record, and its event, which goes to the returned bus; and the metrics, whose proxy.metrics { }
@@ -774,6 +774,87 @@ class ProxyHttpRoutesTest : StringSpec() {
       zipped.size shouldBeLessThan (64 * 1024)
       counts.scrapeRequests.labelValues(ProxyFailure.RESULT_BYTES_LIMIT.label).get() shouldBe 1.0
       proxy.scrapeRequestManager.resultBytes.held shouldBe 0L
+    }
+
+    // Prometheus percent-encodes a path's every non-ASCII character, '%', and such characters as '!' and '*', which a
+    // path may hold, and the route looked the path up as sent, so every Prometheus scrape of métriques, which it sends
+    // as /m%C3%A9triques, was a 404. A path no key has is looked up again decoded once, and the scrape is then sent,
+    // recorded, and labeled under the key it found.
+    "a scrape of a path Prometheus percent-encodes should be sent, recorded, and labeled under its registered key" {
+      val proxy = createSpyProxyForRoutes()
+      val (metrics, bus) = recordEverything(proxy)
+      val agentContext = AgentContext("test-remote")
+      // Each path as an agent registers it, and as a client asks for it.
+      val spellings =
+        mapOf("métriques" to "/m%C3%A9triques", "a!b*c" to "/a%21b%2Ac", "app_metrics" to "/app%5Fmetrics")
+      spellings.keys.forEach { proxy.pathManager.addPath(it, "", agentContext) }
+      val sent = answerScrapes(proxy, agentContext, spellings.size)
+
+      withScrapeRoutes(proxy) { port, client ->
+        spellings.values.forEach { spelling ->
+          val response = client.get("http://localhost:$port$spelling")
+          withClue(spelling) {
+            response.status shouldBe HttpStatusCode.OK
+            response.bodyAsText() shouldBe "metric_value 1.0"
+          }
+        }
+      }
+
+      sent.await().map { it.path } shouldBe spellings.keys.toList()
+      spellings.keys.forEach { key ->
+        verify(exactly = 1) { metrics.observeLatency(key, "success", any()) }
+        verify(exactly = 1) { proxy.logActivity(match { it.startsWith("/$key - success - 200") }) }
+        verify(exactly = 1) { proxy.recordScrape(match { it.path == key }) }
+        verify(exactly = 1) { bus.emit(ProxyEvent.ScrapeCompleted(agentContext.agentId, key, true)) }
+      }
+    }
+
+    // Service discovery advertises each path as registered, so Prometheus encodes a path registered encoded again: the
+    // route's one decoding gives back the key, which a client that sends the path as registered still reaches as is.
+    "a path registered percent-encoded should be reached as sent, and as Prometheus encodes it again" {
+      val proxy = createSpyProxyForRoutes()
+      val agentContext = AgentContext("test-remote")
+      proxy.pathManager.addPath("m%C3%A9triques", "", agentContext)
+      val spellings = ["/m%C3%A9triques", "/m%25C3%25A9triques"]
+      val sent = answerScrapes(proxy, agentContext, spellings.size)
+
+      withScrapeRoutes(proxy) { port, client ->
+        spellings.forEach { spelling ->
+          withClue(spelling) { client.get("http://localhost:$port$spelling").status shouldBe HttpStatusCode.OK }
+        }
+      }
+
+      sent.await().map { it.path } shouldBe ["m%C3%A9triques", "m%C3%A9triques"]
+    }
+
+    // Registration refuses a path with a '/', encoded or not, so a path decoded to one names no key: /%2Fmetrics
+    // doesn't reach metrics, as the path map's lookup, which drops a leading slash, would have it. Ktor's routing
+    // refuses a malformed escape itself, with a 400, before the route sees it.
+    "a path that decodes to no key should get a 404, and a malformed escape Ktor's 400" {
+      val proxy = createSpyProxyForRoutes()
+      proxy.pathManager.addPath("metrics", "", AgentContext("test-remote"))
+
+      withScrapeRoutes(proxy) { port, _ ->
+        ["/%2Fmetrics", "/%2fmetrics", "/%2Emetrics"].forEach { target ->
+          withClue(target) { rawGet(port, target) shouldStartWith "HTTP/1.1 404" }
+        }
+        ["/metrics%zz", "/metrics%"].forEach { target ->
+          withClue(target) { rawGet(port, target) shouldStartWith "HTTP/1.1 400" }
+        }
+      }
+    }
+
+    "decodedKey should decode a path once, and give null for one with no escape, a malformed one, or a '/'" {
+      assertSoftly {
+        ProxyHttpRoutes.decodedKey("m%C3%A9triques") shouldBe "métriques"
+        ProxyHttpRoutes.decodedKey("m%25C3%25A9triques") shouldBe "m%C3%A9triques"
+        ProxyHttpRoutes.decodedKey("a%21b+c") shouldBe "a!b+c"
+        ProxyHttpRoutes.decodedKey("metrics").shouldBeNull()
+        ProxyHttpRoutes.decodedKey("metrics%zz").shouldBeNull()
+        ProxyHttpRoutes.decodedKey("metrics%").shouldBeNull()
+        ProxyHttpRoutes.decodedKey("%2Fmetrics").shouldBeNull()
+        ProxyHttpRoutes.decodedKey("a%2fb").shouldBeNull()
+      }
     }
 
     // The scrape port takes requests from anyone, so a scrape's span begins a trace of its own, decided at the proxy's

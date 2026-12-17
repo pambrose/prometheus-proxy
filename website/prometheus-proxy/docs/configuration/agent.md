@@ -101,13 +101,16 @@ A path is one segment of plain characters:
   warning naming it, and the agent's other paths still register: the proxy answers a blank path with a 404, so such an
   entry could only ever be a dead registration.
 
-!!! warning "A client that percent-encodes a path gets a 404"
+!!! note "A path a client percent-encodes"
 
-    The proxy matches a scrape's path as the client sends it, without decoding percent-escapes, so
-    keep a `path` to characters a client sends as they are. A client that percent-encodes one, such
-    as `%5F` for `_`, asks for a different path and gets a 404, and Prometheus encodes some
-    characters itself, such as a non-ASCII letter. A `path` of ASCII letters, digits, `_`, `.`, `-`,
-    and `~` is never encoded by anyone.
+    Prometheus percent-encodes some characters of a scrape's path, such as a non-ASCII letter, `%`,
+    `!`, and `*`, so the proxy looks a scrape's path up as the client sends it and, when no path has
+    that spelling, with its percent-escapes decoded once: a `path` of `métriques` is scraped at
+    `/m%C3%A9triques`. Service discovery advertises each path as it registered, and Prometheus
+    encodes it as it scrapes. A `path` and its own encoded spelling, such as `métriques` and
+    `m%C3%A9triques`, are two paths Prometheus asks for at one URL, which only the second answers, so
+    give a path one spelling. A `path` of ASCII letters, digits, `_`, `.`, `-`, and `~` is never
+    encoded by anyone.
 
 ## Dynamic Target Discovery
 

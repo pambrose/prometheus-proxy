@@ -21,6 +21,14 @@ All notable changes to this project are documented in this file.
 
 ### Bug Fixes
 
+- The scrape port finds a path Prometheus percent-encodes, such as `métriques`, which it asks for as
+  `/m%C3%A9triques`, or one with `!`, `*`, or `%`, by looking the path up again with its escapes decoded once: every
+  Prometheus scrape of such a path was a 404 `invalid_path`, though the dashboard and service discovery showed it
+- A `proxy.service.discovery.targetPrefix` whose host has an underscore, as a Compose service's name often does, such
+  as `prom_proxy:8080`, no longer fails the proxy's startup with service discovery on. A URL's path is advertised
+  decoded, so Prometheus no longer encodes its escapes twice, and a port outside 1-65535 fails startup
+- A proxy started from the `Proxy` constructor's `initBlock` no longer answers a scrape of an unregistered path, or a
+  service discovery request, with a 500 while the block is still running
 - A consolidated agent that reconnects before the proxy has seen its old connection close, as when a NAT drops it,
   takes the old connection's place on each path it registers. It joined the path beside it, so every scrape of the
   path waited on the old connection, which never answered, until the proxy evicted it, while the old connection held

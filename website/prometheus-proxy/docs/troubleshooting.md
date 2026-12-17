@@ -114,9 +114,9 @@ The proxy refuses to start with:
 - **An auth identity it can't use:** a `proxy.auth` identity named `legacy-agent-token`, the name the legacy shared
   token has, or a path pattern with a `/` after its leading one, such as `team_a/*`, which no path can match
   ([Security](security/index.md#per-agent-identities-and-path-authorization)).
-- **A service discovery address it can't serve:** a `targetPrefix` with a query or fragment, or, with service
-  discovery on, a `proxy.service.discovery.path` of whitespace, `/` alone, or more than one leading slash
-  ([Prometheus Service Discovery](service-discovery.md)).
+- **A service discovery address it can't serve:** a `targetPrefix` with a query, a fragment, or a port outside
+  1-65535, or, with service discovery on, a `proxy.service.discovery.path` of whitespace, `/` alone, or more than one
+  leading slash ([Prometheus Service Discovery](service-discovery.md)).
 - **A dashboard entry it can't use:** a `proxy.dashboard.links` entry, or an `icon` it doesn't have
   ([Links](web-dashboard.md#links)), or a `proxy.dashboard.screens` list the screens page can't use, such as a screen
   whose `url` is empty, as an unset variable leaves it ([Startup Checks](screens-page.md#startup-checks)).

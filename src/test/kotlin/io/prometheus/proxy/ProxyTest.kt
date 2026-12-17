@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import com.google.common.util.concurrent.Service
 import io.kotest.assertions.assertSoftly
 import io.prometheus.metrics.model.registry.PrometheusRegistry
@@ -195,6 +196,43 @@ class ProxyTest : StringSpec() {
 
       labels["__scheme__"].shouldBeNull()
       labels["__metrics_path__"]!!.jsonPrimitive.content shouldBe "/app1_metrics"
+    }
+
+    // Prometheus percent-encodes __metrics_path__ as it scrapes, so a URL's path prefix kept encoded, as /team%20a, was
+    // sent encoded twice. The path itself is advertised as registered: the scrape route finds a path Prometheus encoded
+    // by decoding it once, which a path decoded here, such as a%41 advertised as /aA, wouldn't survive.
+    "buildServiceDiscoveryJson should advertise a URL's path prefix decoded, and each path as registered" {
+      val proxy = createTestProxy("-Dproxy.service.discovery.targetPrefix=https://gw.example.com/team%20a/")
+      val agentContext = createAgentContext()
+      proxy.agentContextManager.addAgentContext(agentContext)
+      proxy.pathManager.addPath("m%C3%A9triques", "", agentContext)
+
+      val labels = proxy.buildServiceDiscoveryJson().single().jsonObject["labels"]!!.jsonObject
+
+      labels["__metrics_path__"]!!.jsonPrimitive.content shouldBe "/team a/m%C3%A9triques"
+    }
+
+    // Kotlin sets a property where it's declared, so the formatter of /debug's lines and the lock service discovery
+    // builds its response under, declared below the init block, were still null while an initBlock ran. An initBlock
+    // that starts the proxy, as the harness's do, serves requests that read them: an unregistered path's /debug line
+    // and a service discovery request threw a NullPointerException, answered as a 500.
+    "an initBlock should be able to log activity and build service discovery's response" {
+      var failure: Throwable? = null
+      var sdText: String? = null
+      Proxy(
+        options = ProxyOptions(listOf()),
+        inProcessServerName = "proxy-test-${System.nanoTime()}",
+        testMode = true,
+      ) {
+        failure =
+          runCatching {
+            logActivity("Invalid path request /unknown-metrics")
+            sdText = runBlocking { serviceDiscoveryText() }
+          }.exceptionOrNull()
+      }
+
+      failure.shouldBeNull()
+      sdText shouldBe "[]"
     }
 
     // Built on every request, service discovery's response took about 9 KB a path for each of the scrape port's
