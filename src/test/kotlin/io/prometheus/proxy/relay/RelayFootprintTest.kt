@@ -4,6 +4,7 @@ package io.prometheus.proxy.relay
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.prometheus.agent.AgentPathManager.RegistrationFailure
@@ -15,6 +16,9 @@ import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.grpc.RelayHeader
 import io.prometheus.grpc.relayActivityEntry
+import io.prometheus.grpc.relayConnection
+import io.prometheus.grpc.relayEndpoint
+import io.prometheus.grpc.relayFailure
 import io.prometheus.grpc.relayPath
 import io.prometheus.proxy.relay.RelayFootprint.ELEMENT
 import io.prometheus.proxy.relay.RelayFootprint.ENTRY
@@ -108,11 +112,38 @@ class RelayFootprintTest : StringSpec() {
         GROUP + (STRING + 5) + SETTING + (STRING + 4) + (STRING + 2) + SETTING + (STRING + 5) + GROUP
     }
 
-    "a header should count its encoded size, and each element of its lists" {
+    "a header should count each string's characters, and an allowance for each element of its lists" {
       // One endpoint, and a skipped entry, a collision, and a duplicate.
       val header = RelayCodec.header(relaySnapshot(discovery = relayDiscovery()))
-      RelayFootprint.header(header) shouldBe HEADER + header.serializedSize + 4 * HEADER_ELEMENT
+      RelayFootprint.header(header) shouldBe
+        // The agent's name, ID, and launch ID, and the connection's state and transport.
+        HEADER + (STRING + 7) + (STRING + 2) + (STRING + 2) + (STRING + 9) + (STRING + 3) +
+        // The endpoint's spec and failure.
+        HEADER_ELEMENT + (STRING + 11) + (STRING + 4) +
+        // The discovery's file and failure, its skipped entry's path and URL, its collision, and its duplicate.
+        (STRING + 17) + (STRING + 10) + HEADER_ELEMENT + (STRING + 3) + (STRING + 10) +
+        (ELEMENT + STRING + 2) + (ELEMENT + STRING + 2)
       RelayFootprint.header(RelayHeader.getDefaultInstance()) shouldBe HEADER
+    }
+
+    // Counted at its encoded size, a string with one character past Latin-1 counted about half what the JVM holds.
+    "a header should count a string with a character past Latin-1 at two bytes a character" {
+      val message = "x".repeat(RelayLimits.TEXT - 1) + "\u0100"
+      val header =
+        RelayHeader.newBuilder()
+          .setAgentName("\u0100")
+          .setConnection(
+            relayConnection {
+              endpoints.add(
+                relayEndpoint {
+                  failure = relayFailure { this.message = message }
+                },
+              )
+            },
+          ).build()
+      RelayFootprint.header(header) shouldBe
+        HEADER + (STRING + 2) + HEADER_ELEMENT + (STRING + 2L * RelayLimits.TEXT)
+      RelayFootprint.header(header) shouldBeGreaterThan 2L * header.serializedSize
     }
   }
 }

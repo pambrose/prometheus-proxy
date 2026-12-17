@@ -27,6 +27,7 @@ import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.agent.AgentActivityKind
+import io.prometheus.agent.AgentActivityLog
 import io.prometheus.grpc.relayEndpoint
 import io.prometheus.grpc.relayActivityChange
 import io.prometheus.grpc.relayActivityEntry
@@ -109,6 +110,42 @@ class RelayCopyTest : StringSpec() {
       copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["e3", "e2", "e1"]
     }
 
+    // A full feed drops its oldest line for each new one, and the copy kept the rest of its own feed under each new
+    // line, growing by a line each time to RelayLimits.FEED, lines the agent had dropped.
+    "the copy's feed should be the agent's after each new line of a full feed" {
+      val clock = TestClock()
+      val log = AgentActivityLog(capacity = 2, clock)
+
+      // A line of its own: later than a burst joins, and unlike the last.
+      fun record(n: Int) {
+        clock.at += 10.seconds
+        log.record(AgentActivityKind.PATH_REGISTERED, path = "p$n", detail = "e$n")
+      }
+
+      fun agent() = log.snapshot().let { relaySnapshot(activity = it.entries, changeCount = it.changeCount) }
+      record(1)
+      record(2)
+      val differ = RelayDiffer("a1")
+      val copy = RelayCopy(relayCut(1_000), 100)
+      copy.feed(differ.full(agent()))
+      for (n in 3..6) {
+        record(n)
+        copy.feed(differ.changes(agent()))
+        copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["e$n", "e${n - 1}"]
+        copy.truncated.shouldBeFalse()
+      }
+    }
+
+    // As an agent before tail_count sends a change, its 0.
+    "a feed change without a tail count should keep the rest of the held feed" {
+      val copy = RelayCopy(relayCut(1_000), 100)
+      copy.feed(RelayDiffer("a1").full(relaySnapshot(activity = relayActivity(2))))
+      copy.apply(feedChange(0, 3)).shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["e3", "e2", "e1"]
+      copy.apply(feedChange(1, 4)).shouldBeTrue()
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly ["e4", "e2", "e1"]
+    }
+
     "a change, paths, or an end before any start, or a start without a header, should be refused" {
       [
         dashboardUpdate { change = relayChange { } },
@@ -159,6 +196,38 @@ class RelayCopyTest : StringSpec() {
       copy.feed(differ.changes(relaySnapshot(moved)))
       copy.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly ["p2", "p3", "p4", "p5"]
       copy.truncated.shouldBeTrue()
+    }
+
+    // The agent can't know the proxy's limit on a path: such a row, which the proxy refuses to register, is the one
+    // the agent's page shows refused, and the copy left it out and still said it showed the whole state.
+    "a row whose path is past maxPathLength should be dropped, and the copy say it shows part of the state" {
+      val maxPathLength = 512
+      val cut = RelayCut(RelayFieldLimits.of(1_000, maxPathLength, 1_000, 1_000))
+      val long = "p".repeat(maxPathLength + 1)
+      val differ = RelayDiffer("a1")
+
+      val full = RelayCopy(cut, 100)
+      full.feed(differ.full(relaySnapshot(views("a", long))))
+      full.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly ["a"]
+      full.partial shouldBe RelayCopy.Partial.TOO_LARGE
+
+      // One that comes in a change says so too, and a change that refuses it again shows nothing new.
+      val changed = RelayCopy(cut, 100)
+      changed.feed(differ.full(relaySnapshot(views("a"))))
+      changed.truncated.shouldBeFalse()
+      changed.feed(differ.changes(relaySnapshot(views("a", long))))
+      changed.snapshot.shouldNotBeNull().paths.map { it.path } shouldContainExactly ["a"]
+      changed.partial shouldBe RelayCopy.Partial.TOO_LARGE
+      val revision = changed.revision
+      changed.apply(dashboardUpdate { change = relayChange { paths += relayPath { path = long } } }).shouldBeTrue()
+      changed.revision shouldBe revision
+
+      // A path at the limit is held.
+      RelayCopy(cut, 100).apply {
+        feed(differ.full(relaySnapshot(views("p".repeat(maxPathLength)))))
+        snapshot.shouldNotBeNull().paths.size shouldBe 1
+        truncated.shouldBeFalse()
+      }
     }
 
     "a copy within its budget should hold every row, and not say it shows part of the state" {
@@ -289,6 +358,7 @@ class RelayCopyTest : StringSpec() {
         paths[1].labels.length shouldBe RelayLimits.TEXT
         paths[2].name.length shouldBe RelayLimits.TEXT
       }
+      copy.partial shouldBe RelayCopy.Partial.TOO_LARGE
     }
 
     "a hostile feed grown a change at a time should hold at most 4,096 characters of each string, with limits at 0" {
@@ -456,11 +526,13 @@ class RelayCopyTest : StringSpec() {
         activity.map { it.detail } shouldContainExactly ["e3", "e2", "e1"].take(activity.size)
       }
 
-      // Five more take the rest of the feed, and then the last rows.
-      copy.apply(grown(6)).shouldBeTrue()
+      // Enough more to take more than the whole feed take the rest of it, and then the last rows.
+      val endpointBytes = RelayFootprint.HEADER_ELEMENT + RelayFootprint.text("e0")
+      val more = (entryBytes * 3 / endpointBytes + 2).toInt()
+      copy.apply(grown(more)).shouldBeTrue()
       copy.bytes shouldBeLessThanOrEqual maxBytes
       copy.snapshot.shouldNotBeNull().apply {
-        connection.endpoints.size shouldBe 7
+        connection.endpoints.size shouldBe more + 1
         activity.shouldBeEmpty()
         paths.size shouldBeLessThan 4
         paths.map { it.path } shouldContainExactly ["p1", "p2", "p3"].take(paths.size)

@@ -10,6 +10,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.ints.shouldBeLessThanOrEqual
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
@@ -28,7 +29,10 @@ import io.prometheus.agent.ShownFailure
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
+import io.prometheus.proxy.relay.RelayCopy
+import io.prometheus.proxy.relay.feed
 import io.prometheus.proxy.relay.relayAt
+import io.prometheus.proxy.relay.relayCut
 import io.prometheus.proxy.relay.relayView
 
 class RelayDifferTest : StringSpec() {
@@ -148,7 +152,18 @@ class RelayDifferTest : StringSpec() {
       feedChange([e3, e2, e1]).run {
         headList.map { it.detail } shouldContainExactly [e3.detail]
         tailFrom shouldBe 0
+        tailCount shouldBe 2
         changeCount shouldBe 3L
+      }
+    }
+
+    // A full feed drops its oldest entry for each new one: the change keeps a run short of the last feed's end, which a
+    // tail_count of 0, the rest of it, would have the proxy keep too.
+    "a full feed that dropped its oldest entry should keep only the run of the last feed it holds" {
+      feedChange([e3, e2]).run {
+        headList.map { it.detail } shouldContainExactly [e3.detail]
+        tailFrom shouldBe 0
+        tailCount shouldBe 1
       }
     }
 
@@ -156,6 +171,7 @@ class RelayDifferTest : StringSpec() {
       feedChange([e2.copy(count = 2), e1]).run {
         headList.map { it.count } shouldContainExactly [2]
         tailFrom shouldBe 1
+        tailCount shouldBe 1
       }
     }
 
@@ -163,6 +179,7 @@ class RelayDifferTest : StringSpec() {
       feedChange([e3]).run {
         headList.map { it.detail } shouldContainExactly [e3.detail]
         tailFrom shouldBe -1
+        tailCount shouldBe 0
       }
     }
 
@@ -222,6 +239,50 @@ class RelayDifferTest : StringSpec() {
       updates.last().hasEnd().shouldBeTrue()
       updates.filter { it.hasPaths() }.sumOf { it.paths.pathsCount } shouldBe 5
       differ.changes(many(5)).single().change.removedPathsCount shouldBe 0
+    }
+
+    // A change whose removed paths left the feed no room cut the feed to nothing for every later change, and the
+    // proxy's copy showed it empty until the next full state.
+    "a change crowded by removed paths should leave the feed to the next change, never cut it for good" {
+      val limit = 8_192
+      // 100 bytes each as a removed path.
+      val names = (1..80).map { "path-$it".padEnd(98, 'x') }
+
+      fun state(
+        paths: Int,
+        activity: List<AgentActivityEntry>,
+        changeCount: Long,
+      ) = snapshot(activity = activity, changeCount = changeCount).copy(paths = names.take(paths).map { relayView(it) })
+      val before = [bigEntry(2), bigEntry(1)]
+      val grown = [bigEntry(3)] + before
+      val differ = RelayDiffer("a1", maxMessageBytes = limit)
+      val copy = RelayCopy(relayCut(1_000), 100)
+      copy.feed(differ.full(state(80, before, 2)))
+
+      // The 75 removed paths leave the change about 500 bytes, less than the new line's KB, which the header alone
+      // leaves room for.
+      val crowded = differ.changes(state(5, grown, 3))
+      crowded.forAll { it.serializedSize shouldBeLessThanOrEqual limit }
+      crowded.single().change.run {
+        removedPathsCount shouldBe 75
+        hasActivity().shouldBeFalse()
+      }
+      copy.feed(crowded)
+
+      val next = differ.changes(state(5, grown, 3))
+      next.single().change.activity.run {
+        headList.map { it.detail } shouldContainExactly [bigEntry(3).detail]
+        tailFrom shouldBe 0
+        tailCount shouldBe 2
+      }
+      copy.feed(next)
+      copy.snapshot.shouldNotBeNull().activity.map { it.detail } shouldContainExactly grown.map { it.detail }
+      copy.truncated.shouldBeFalse()
+
+      // And later lines go as they come.
+      val later = [bigEntry(4)] + grown
+      differ.changes(state(5, later, 4)).single().change.activity.headList.map { it.detail } shouldContainExactly
+        [bigEntry(4).detail]
     }
 
     "a large activity change with a changed path should keep every message within the limit, the path arriving" {

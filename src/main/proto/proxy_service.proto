@@ -351,16 +351,21 @@ message RelayPaths {
 message RelayChange {
   RelayHeader header = 1;
   repeated string removed_paths = 2;
-  // Absent when the feed didn't change.
+  // Absent when the feed didn't change, or when the removed paths leave its new lines no room, for the next change.
   RelayActivityChange activity = 3;
   repeated RelayPath paths = 4;
 }
 
-// The new feed is head followed by the old feed from index tail_from; a negative tail_from keeps none of it.
+// The new feed is head followed by tail_count entries of the old feed from index tail_from; a negative tail_from keeps
+// none of it.
 message RelayActivityChange {
   repeated RelayActivityEntry head = 1;
   int32 tail_from = 2;
   int64 change_count = 3;
+  // How many entries of the old feed from tail_from the new feed keeps, where 0 keeps the rest of it: an agent before
+  // this field never sends it, so its 0 keeps the old meaning, and a proxy before it ignores it, keeping the rest. An
+  // agent whose feed is full drops its oldest entry with each new one, so the rest would keep an entry it dropped.
+  int32 tail_count = 4;
 }
 
 message RelayHeader {

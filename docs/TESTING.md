@@ -560,8 +560,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   newest 100, header and filter lists cut to their first 1,000, the header's send time, and a scrape summary's absent filtered size
 - **RelayDifferTest** (`relay/`) — the differ of the agent's dashboard relay: a full state as `start`, path batches under the
   size limit (20,000 paths too), and `end`; a change's header, changed and removed paths, and overflow batches; and the
-  activity feed sent as new head lines over a kept tail, a refolded head line, or whole, and cut to fit a message; a
-  retry's countdown not counting as a change, a mass removal sent as a full state, a row, header, and start's settings shrunk to fit; reset needing a new full state
+  activity feed sent as new head lines over a kept tail, its length sent too for a full feed that dropped its oldest
+  line, a refolded head line, or whole, and cut to fit a message, and left to the next change, never cut for good, when
+  removed paths crowd it out; a retry's countdown not counting as a change, a mass removal sent as a full state, a row,
+  header, and start's settings shrunk to fit; reset needing a new full state
 - **AgentRelayTest** (`relay/`) — the agent's side of the dashboard relay, over a fake transport: `watch` sending a full
   state, then changes on each write to the activity feed and every tick, those that come while a change waits on a
   held-up stream sending one more change, not one each; `unwatch` stopping them; a second `watch`
@@ -1122,7 +1124,9 @@ Five support helpers also live here (not test classes themselves):
   replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit, or with
   a feed tail past the agent's feed, paths past `maxPaths` dropped, strings cut, every row and an agent's longest
   strings kept with limits of 0, which cut a hostile agent's strings to 4,096 characters, its feed's grown a change at a
-  time included, and drop a longer path's row, and times shifted by the clock skew; a state past the copy's budget, as
+  time included, and drop a longer path's row, and times shifted by the clock skew; a row whose path is past
+  `maxPathLength` dropped, and the copy marked truncated, in a full state or a change; the feed the agent's after each
+  new line of a full feed, and a feed change without a tail count keeping the rest; a state past the copy's budget, as
   `RelayFootprint` estimates it, keeping the rows that fit, its header, feed, and settings counted beside them, with
   every update taken and the copy marked truncated, as it is past `maxPaths`, and one within it not, each naming the
   copy's own limits as why, before the proxy's total when both cut it, and a feed cut by the total alone naming the
@@ -1142,7 +1146,8 @@ Five support helpers also live here (not test classes themselves):
   their characters and an allowance for each object it holds, its failure, filter, patterns, and scrapes; an empty
   string counting nothing, and a string with a character past Latin-1 two bytes a character; a row counted as held,
   its history only as kept and a URL a redaction lengthened at its held length; a feed entry's strings and its paths'
-  slots; settings' groups and rows; and a header's encoded size and its lists' elements
+  slots; settings' groups and rows; and a header's strings and its lists' elements, a string with a character past
+  Latin-1 at two bytes a character
 - **AgentRelayRegistryTest** (`relay/`) — the proxy's registry of relaying agents: tabs for connected agents and titles
   told apart, each carrying its agent's identity, launch IDs outside the pattern and launches of another identity
   refused, each saying why (a disconnected entry's included), and with agent auth off a launch refused to another

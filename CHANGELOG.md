@@ -18,6 +18,10 @@ All notable changes to this project are documented in this file.
   `maxUnzippedContentSizeMBytes` together. A result counted only at its gzipped size, often a thousandth of its body,
   and only until its agent answered, so a path's agents could have the proxy hold gigabytes outside every limit; a body
   past what's left now fails as `proxy_result_bytes_limit` (503), or that agent's part as `payload_too_large` (413)
+- A relayed agent dashboard's header, its endpoints' failures and its discovery's lists, counts against
+  `proxy.dashboard.agentScreensMaxMBytes` at the memory its strings take, as the rest of an agent's state does. It
+  counted at its encoded size, half what a string with a character past Latin-1 takes, so an agent could have the proxy
+  hold about a mebibyte past the budget for each agent's state it kept
 
 ### Bug Fixes
 
@@ -114,6 +118,15 @@ All notable changes to this project are documented in this file.
 - A relayed agent's Scrape now sent just as the agent's relay came up skipped the proxy's limits for relayed scrapes
   and its INFO line; it's now refused once, as the relay was down when asked. One the relay going down refused before
   it was sent no longer spends the path's 5-second cooldown
+- A relayed agent dashboard's Activity view shows the agent's own feed once the feed has filled. Each new line kept one
+  the agent had dropped, so a page left open, as on a screens wall, grew to 1,000 lines, past the agent's
+  `agent.dashboard.activityLogSize`; the fix needs both the agent and the proxy upgraded
+- A relayed agent dashboard's Activity view no longer stays empty for as long as the page is open after a change whose
+  removed paths nearly filled the relay's 1 MiB message, as a discovery file emptied of about 20,000 paths can; the
+  feed comes with the agent's next change
+- A relayed agent dashboard whose agent has a path the proxy refuses, as one longer than
+  `proxy.internal.maxPathLength`, now says it shows part of the agent's state, and counts in
+  `proxy_agent_screens_partial` as `too_large`. It left the path out and said nothing
 - The scrape port finds a path Prometheus percent-encodes, such as `métriques`, which it asks for as
   `/m%C3%A9triques`, or one with `!`, `*`, or `%`, by looking the path up again with its escapes decoded once: every
   Prometheus scrape of such a path was a 404 `invalid_path`, though the dashboard and service discovery showed it

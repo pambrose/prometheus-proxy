@@ -246,7 +246,9 @@ The proxy bounds what it keeps, measured as its estimate of the memory each stat
 | A gone agent's state | 10 minutes after the last page showing it closes | The proxy drops it |
 
 The proxy never lets go of a connected agent's state that a page shows. Past the total, a growing state shows the part
-that fits instead, and its page says the proxy's room for agents' states is full. When an agent sends its whole state
+that fits instead, and its page says the proxy's room for agents' states is full. A path the proxy refuses to keep, as
+one longer than `proxy.internal.maxPathLength`, is left out of the agent's page too, which then says it's larger than
+the proxy keeps. When an agent sends its whole state
 again, as when its relay reconnects, its page keeps showing the old state while the new one fits beside it within the
 64 MiB. Once the new one doesn't fit, the page shows it in part, saying the agent is sending it again, until the agent
 has sent all of it. The proxy's `proxy_agent_screens_partial` gauge counts the agents' pages shown in part, by

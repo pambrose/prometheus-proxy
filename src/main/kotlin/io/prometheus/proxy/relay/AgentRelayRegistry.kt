@@ -601,17 +601,16 @@ internal class AgentRelayRegistry(
     bump(entry, fx)
   }
 
+  // Stops waiting for every Scrape now [agentId] hasn't answered, each refused for [reason] once the lock is let go of.
   private fun failPending(
     agentId: String,
     fx: Effects,
     reason: String = "The agent disconnected",
   ) {
-    pending.entries.removeAll { (_, waiting) ->
-      (waiting.agentId == agentId).also {
-        if (it) {
-          fx.done += waiting.reply to ScrapeNowResult.Refused(HttpStatusCode.ServiceUnavailable, reason)
-        }
-      }
+    val failed = pending.filterValues { it.agentId == agentId }
+    pending.keys -= failed.keys
+    for (waiting in failed.values) {
+      fx.done += waiting.reply to ScrapeNowResult.Refused(HttpStatusCode.ServiceUnavailable, reason)
     }
   }
 
