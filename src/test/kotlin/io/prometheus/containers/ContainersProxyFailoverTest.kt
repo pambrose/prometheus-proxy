@@ -46,8 +46,8 @@ class ContainersProxyFailoverTest : StringSpec() {
         val proxyA = proxyContainer(network, alias = PROXY_A_ALIAS)
         val proxyB = proxyContainer(network, alias = PROXY_B_ALIAS)
 
-        // The endpoint list is config-file-only in this fixture rather than a -D override: dynamic -D
-        // params are parsed with PROPERTIES syntax and cannot carry a HOCON list, so the list goes in the file.
+        // The endpoint list is config-file-only in this fixture rather than a -D override: a -D value is a
+        // string, never a HOCON list, so the list goes in the file.
         val agentConfig =
           """
           agent {

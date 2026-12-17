@@ -191,7 +191,8 @@ the Docker images, which have no shell to write a variable out to a file:
 The settings sit under `proxy.tls` and `agent.tls`, beside the file settings, and the variables apply to whichever of
 the two reads them. A value can be:
 
-- the PEM text, line breaks and all, as `"$(cat server.key)"` gives it;
+- the PEM text, line breaks and all, as `"$(cat server.key)"` gives it, with any text before its first `-----BEGIN`
+  line, such as the `Bag Attributes` lines `openssl pkcs12` writes, skipped;
 - its base64, on one line, for a variable field that takes one line: `base64 < server.crt | tr -d '\n'`;
 - the PEM on one line, with each line break written as `\n`.
 

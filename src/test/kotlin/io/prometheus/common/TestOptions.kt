@@ -33,10 +33,9 @@ fun testConfigVals(hocon: String): ConfigVals =
 /**
  * Writes [contents] to a temp file and builds [ProxyOptions] from it via `--config`.
  *
- * [suffix] is load-bearing, not cosmetic: the local-file branch of `BaseOptions.readConfig` hands the path
- * to `ConfigFactory.parseFileAnySyntax`, which selects the parser from the extension, so `.json` and
- * `.properties` are parsed differently from the default `.conf`. (`BaseOptions.getConfigSyntax` does the
- * same job for the URL branch, which a local file never reaches.)
+ * [suffix] is load-bearing, not cosmetic: the local-file branch of `BaseOptions.readConfig` selects the parser from
+ * the extension (`BaseOptions.getConfigSyntax`, as for the URL branch), so `.json` and `.properties` are parsed
+ * differently from `.conf` or any other extension.
  *
  * An empty string can't be set with a CLI flag, where a blank value falls back to the config default. A config
  * file can set one, and so can an empty `-D` value (`-Dkey=`); either reaches the `require(... .isNotEmpty())`
@@ -52,7 +51,9 @@ fun proxyOptionsFromConfig(
 fun agentOptionsFromConfig(
   contents: String,
   extraArgs: List<String> = [],
-): AgentOptions = withConfigFile(contents) { agentOptions(["--config", it] + extraArgs, exitOnMissingConfig = false) }
+  suffix: String = ".conf",
+): AgentOptions =
+  withConfigFile(contents, suffix) { agentOptions(["--config", it] + extraArgs, exitOnMissingConfig = false) }
 
 /**
  * An embedded agent's rejection of a setting (exitOnMissingConfig false): the [ConfigLoadException] it throws, rather
