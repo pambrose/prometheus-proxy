@@ -371,7 +371,8 @@ class AgentMetricsTest : StringSpec() {
     }
 
     // A series created by its first increment starts at 1, so increase() and rate() saw nothing of a single
-    // disconnect or refused path. Each agent's series of the labels with a known set of values start at zero.
+    // disconnect, refused path, timed-out scrape, or scrape-now. Each agent's series of the labels with a known set of
+    // values start at zero.
     "an agent's counters with a known set of labels should start at zero, and go when its metrics close" {
       val metrics = opened(AgentMetrics(mockAgentForMetrics()))
       // Another agent keeps the collectors registered once this one's close.
@@ -382,13 +383,21 @@ class AgentMetricsTest : StringSpec() {
         label: String? = null,
       ) = registeredCounts(name, label, launchId = "test-launch-id")
 
+      values("agent_scrape_request_count", "type") shouldBe
+        mapOf(
+          "success" to 0.0,
+          "unsuccessful" to 0.0,
+          "timed_out" to 0.0,
+          "failure" to 0.0,
+          "invalid_path" to 0.0,
+        )
       values("agent_connect_count", "type") shouldBe mapOf("success" to 0.0, "failure" to 0.0, "rejected" to 0.0)
       values("agent_scrape_result_count", "type") shouldBe
         mapOf("non-gzipped" to 0.0, "gzipped" to 0.0, "chunked" to 0.0, "dropped" to 0.0)
       values("agent_heartbeats", "outcome") shouldBe
         mapOf("success" to 0.0, "evicted" to 0.0, "transient_failure" to 0.0)
       values("agent_path_rejections", "cause").keys shouldBe MetricBuilders.REJECTION_CAUSES.toSet()
-      ["agent_disconnects", "agent_endpoint_advances", "agent_scrape_retries"].forAll {
+      ["agent_disconnects", "agent_endpoint_advances", "agent_scrape_retries", "agent_dashboard_scrapes"].forAll {
         values(it) shouldBe mapOf("" to 0.0)
       }
       // Discovery's and the dashboard's only for an agent that has them.
@@ -398,6 +407,8 @@ class AgentMetricsTest : StringSpec() {
 
       metrics.close()
       values("agent_heartbeats", "outcome") shouldBe emptyMap()
+      values("agent_scrape_request_count", "type") shouldBe emptyMap()
+      values("agent_dashboard_scrapes") shouldBe emptyMap()
     }
 
     "an agent with discovery and a dashboard should start their counters at zero too" {

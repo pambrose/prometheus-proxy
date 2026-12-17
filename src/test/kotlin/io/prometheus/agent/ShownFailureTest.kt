@@ -8,6 +8,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import java.io.EOFException
 
 /**
  * [ShownFailure], a failure as the agent's dashboard shows it: an exception as its class and the first line of its
@@ -50,10 +51,12 @@ class ShownFailureTest : StringSpec() {
         "IllegalStateException: bad entry"
     }
 
-    // As before: the class, and the message as a string template shows a null one.
-    "an exception without a message should show its class" {
-      ShownFailure.of(RuntimeException()).message shouldBe "RuntimeException: null"
-      ShownFailure.of(RuntimeException("")).message shouldBe "RuntimeException: "
+    // The JDK's and Ktor's ClosedChannelException and EOFException carry none: shown as "EOFException: null", as a
+    // string template shows a null, they read as if a value were missing.
+    "an exception without a message, or with only blank lines, should show its class alone" {
+      ShownFailure.of(EOFException()).message shouldBe "EOFException"
+      ShownFailure.of(RuntimeException("")).message shouldBe "RuntimeException"
+      ShownFailure.of(RuntimeException(" \n\t")).message shouldBe "RuntimeException"
     }
 
     "an exception's first line should still have any URL's credentials redacted and its control characters escaped" {

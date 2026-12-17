@@ -156,6 +156,15 @@ All notable changes to this project are documented in this file.
 - The Spring Boot starter reads a blank `prometheus-proxy.agent.dashboard.username`, as `${DASHBOARD_USER:}` sets one
   with the variable unset, as unset, so the dashboard's login keeps its `admin` default, as the Ktor plugin's does.
   The agent refused the blank username and stayed off
+- `agent_scrape_request_count_total` starts each of its types (`success`, `unsuccessful`, `timed_out`, `failure`, and
+  `invalid_path`) at zero, and `agent_dashboard_scrapes_total` starts at zero too, as the agent's other counters do, so
+  `increase()` and `rate()`, and the agents dashboard's Unsuccessful Scrapes panel, see a single timeout or failure.
+  Each type's first scrape created its series at 1, which they read as no change
+- An agent with `agent.http.clientCache.maxAgeMins` or `maxIdleMins` set to 0 fails to start naming that setting,
+  where it named `http.clientCache.maxCacheAgeMins` or `maxCacheIdleMins`, which no config or page has
+- The agent's dashboard, its Activity view, and its relay's log lines show an exception that carries no message, such
+  as an `EOFException`, by its class alone, as does a scrape's failure reason, where they read `EOFException: null`,
+  or, in the agent's own Scrape now or with the proxy's `admin.debugEnabled` on, `EOFException - null`
 
 ### Behavior Changes
 

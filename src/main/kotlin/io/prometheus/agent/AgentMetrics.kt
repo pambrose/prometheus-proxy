@@ -10,6 +10,7 @@ import io.prometheus.common.MetricBuilders.DASHBOARD_REFUSALS
 import io.prometheus.common.MetricBuilders.LOGIN_OUTCOMES
 import io.prometheus.metrics.core.metrics.Gauge
 import io.prometheus.common.MetricBuilders.SCRAPE_LATENCY_BUCKETS
+import io.prometheus.common.MetricBuilders.SUCCESS_LABEL
 import io.prometheus.common.MetricBuilders.counter
 import io.prometheus.common.MetricBuilders.gauge
 import io.prometheus.common.MetricBuilders.histogram
@@ -89,7 +90,7 @@ internal class AgentMetrics(
     private val atZero: List<List<String>> = [],
     val startsFor: (Agent) -> Boolean = { true },
   ) {
-    fun startAtZero(launchId: String) = atZero.forEach { (metric as Counter).labelValues(launchId, *it.toTypedArray()) }
+    fun startAtZero(launchId: String) = atZero.forEach { metric.initLabelValues(launchId, *it.toTypedArray()) }
   }
 
   companion object {
@@ -110,6 +111,14 @@ internal class AgentMetrics(
     const val RESULT_GZIPPED = "gzipped"
     const val RESULT_CHUNKED = "chunked"
     const val RESULT_DROPPED = "dropped"
+
+    // The other ways a scrape the proxy asked for ends, as agent_scrape_request_count_total's type names them, beside
+    // SUCCESS_LABEL and FAILURE, a fetch that got no answer: the target answered with a non-2xx status or a body
+    // past agent.http.maxContentLengthMBytes, it gave no answer within the scrape's timeout, or the agent serves no
+    // such path.
+    const val UNSUCCESSFUL = "unsuccessful"
+    const val TIMED_OUT = "timed_out"
+    const val INVALID_PATH = "invalid_path"
 
     // The values of a label each agent starts at zero, as PerLaunch takes them.
     private fun each(values: List<String>) = values.map { [it] }
@@ -409,7 +418,7 @@ internal class AgentMetrics(
     // Each metric whose series carry launch_id first, and the series each agent starts at zero.
     private val PER_LAUNCH: List<PerLaunch> =
       [
-        PerLaunch(SCRAPE_REQUEST_COUNT),
+        PerLaunch(SCRAPE_REQUEST_COUNT, each([SUCCESS_LABEL, UNSUCCESSFUL, TIMED_OUT, FAILURE, INVALID_PATH])),
         PerLaunch(
           SCRAPE_RESULT_COUNT,
           each([RESULT_NON_GZIPPED, RESULT_GZIPPED, RESULT_CHUNKED, RESULT_DROPPED]),
@@ -418,7 +427,7 @@ internal class AgentMetrics(
         PerLaunch(SCRAPE_REQUEST_LATENCY),
         PerLaunch(FILTER_LINES_DROPPED),
         PerLaunch(FILTER_BYTES_SAVED),
-        PerLaunch(DASHBOARD_SCRAPE_COUNT),
+        PerLaunch(DASHBOARD_SCRAPE_COUNT, LAUNCH_ONLY),
         PerLaunch(DISCONNECT_COUNT, LAUNCH_ONLY),
         PerLaunch(ENDPOINT_ADVANCE_COUNT, LAUNCH_ONLY),
         PerLaunch(HEARTBEAT_COUNT, each(HeartBeatResult.entries.map { it.metricLabel })),

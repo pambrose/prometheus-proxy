@@ -25,16 +25,15 @@ internal data class ShownFailure(
 
     /**
      * [e], as its class and the first line of its message with text, redacted, escaped, and cut at
-     * [SHOWN_EXCEPTION_CHARS], failing now. A message can run on for pages: nginx answering a gRPC stream with a 504
-     * gives a status whose description carries its whole HTML error page.
+     * [SHOWN_EXCEPTION_CHARS], failing now; its class alone when no line has text. A message can run on for pages:
+     * nginx answering a gRPC stream with a 504 gives a status whose description carries its whole HTML error page.
      */
-    fun of(e: Throwable): ShownFailure =
-      ShownFailure(
-        shownMessage("${e.simpleClassName}: ${e.message?.let(::firstLine)}", SHOWN_EXCEPTION_CHARS),
-        Clock.System.now(),
-      )
+    fun of(e: Throwable): ShownFailure {
+      val shown = listOfNotNull(e.simpleClassName, e.message?.let(::firstLine)).joinToString(": ")
+      return ShownFailure(shownMessage(shown, SHOWN_EXCEPTION_CHARS), Clock.System.now())
+    }
 
-    // The first line of [message] with anything on it, or nothing when none has.
-    private fun firstLine(message: String): String = message.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+    // The first line of [message] with anything on it, or null when none has.
+    private fun firstLine(message: String): String? = message.lineSequence().firstOrNull { it.isNotBlank() }
   }
 }

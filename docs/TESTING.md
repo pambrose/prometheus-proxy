@@ -249,7 +249,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   task ends, the others are cancelled, so an idle read stream cannot hold a dead connection open; and a gRPC shutdown
   that throws (a MockK constructor mock) still stops the admin and metrics servers and closes the client cache; and a
   scrape result is counted under its type unless the proxy's dashboard asked for its scrape, which
-  `agent_dashboard_scrapes_total` counts instead; an unexpected failure the run loop catches logged escaped, a stack
+  `agent_dashboard_scrapes_total` counts instead; `startTimer` timing a scrape only for an agent that collects its
+  metrics, building none for one that doesn't; an unexpected failure the run loop catches logged escaped, a stack
   trace's messages too; a connection task's JVM `Error` failing the connection's
   scope, which stops the agent, rather than ending the connection quietly, and, rethrown by the run loop, stopping it
   without waiting out the reconnect pause; a connection's results it can't send counted as dropped; `stop()` keeping
@@ -303,7 +304,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   #43, found while fixing #41)
 - **AgentHttpServiceTest** — HTTP service: scraping endpoints, compression support, response handling, timeout behavior;
   a retry of Prometheus's scrape counted and a dashboard's not; a scrape a filter lets through unfiltered counted by
-  why; error cases; a path it doesn't serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted
+  why; error cases, an exception with no message named by its class alone, with debug on or off; a path it doesn't
+  serve logged cut and escaped; a scrape the proxy's dashboard asked for is counted
   only in `agent_dashboard_scrapes_total`, however it ends, isn't timed, and has its results marked, while the same
   scrape from Prometheus is counted and timed; a path asked for with leading slashes, as a proxy older than #416 asks,
   served and filtered as its key is, with its filter's series under the key; the CIO client's requests: in HTTP/1.1 with
@@ -326,8 +328,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   attempt's held lines reaching the feed only when released, in order, moving the change count once, never when
   discarded, other kinds reaching it meanwhile, and a hold left open released by the next
 - **ShownFailureTest** — a failure as the agent's dashboard shows it: an exception as its class and the first line of
-  its message with text, cut at 200 characters and marked `...`, redacted and escaped, and a message-less one as before;
-  and a reason in the proxy's words kept to the longer limit, every line escaped
+  its message with text, cut at 200 characters and marked `...`, redacted and escaped, and one with no message, or
+  only blank lines, as its class alone; and a reason in the proxy's words kept to the longer limit, every line escaped
 - **AgentScrapeHistoryTest** — each path's last scrapes as the agent saw them: newest first and bounded per path, keyed
   without leading slashes, and past the paths the agent knows and a few gone ones, the path scraped least recently
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as
@@ -370,7 +372,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   options reject, a wrong-typed or unparseable `-D` override included, throws `ConfigLoadException`; `PROXY_HOSTNAME`
   overrides a malformed or blank config endpoint without parsing it, and a blank `PROXY_HOSTNAME` leaves the
   configured endpoints in place; and options built from an in-memory config take its settings, fall back to the
-  built-in defaults, resolve its substitutions, and take a trusted certificate as PEM text; the channel's TLS
+  built-in defaults, resolve its substitutions, and take a trusted certificate as PEM text; a client cache setting of 0
+  refused by its config key; the channel's TLS
   (`usesTls`) from `tls.enabled`, a certificate, or a trust collection, and the cleartext token warning only without
   it; the deprecated client timeouts still read, any value, with a warning only when the command line, a `-D`
   property, or the config file sets one
@@ -400,9 +403,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentMetricsTest** — Prometheus metrics registration and gauge/counter updates; `agent_dashboard_scrapes_total`
   counts under `launch_id` alone, and an agent's series goes when its metrics close while another agent's stays; the
   connection, path, discovery, and dashboard series registered; `agent_build_info`'s launch ID, name, and version; an
-  agent's counters with a known set of labels at zero from the start, discovery's and the dashboard's only when it has
-  them, `agent_dashboard_refusals_total`'s `origin` and `host` among the dashboard's; the sampled gauges reporting the
-  connection, the endpoint, the paths by source, and the dashboard's pages;
+  agent's counters with a known set of labels at zero from the start, each scrape type of
+  `agent_scrape_request_count_total` and `agent_dashboard_scrapes_total` among them, discovery's and the dashboard's
+  only when it has them, `agent_dashboard_refusals_total`'s `origin` and `host` among the dashboard's; the sampled
+  gauges reporting the connection, the endpoint, the paths by source, and the dashboard's pages;
   `agent_tls_cert_expiry_timestamp_seconds` with no series without TLS, `trust` for a one-way agent and `cert` too for
   a mutual one, from real agents never started, and a closing agent's series gone while another's stay; and
   AGENTS.md's `PER_LAUNCH` rule for every agent metric, read from the private `COLLECTORS`: each takes `launch_id` as
@@ -445,12 +449,13 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   (the text format when it names none, or a source in Java returns null), asked in a text format the scrape accepts for
   the families named with `name[]`, filtered, refused past `maxContentLengthMBytes` whether written in arrays or a byte
   at a time, interrupted at the scrape timeout, failed when the source throws, an `Error` or its own cancellation or
-  interrupt included, and logged as a failed scrape of `in-process`, not an HTTP request, but a `VirtualMachineError`
-  propagating; every byte kept when it writes from several threads at once; read by the dashboard's fetch, which counts
-  nothing; a call that ignores the interrupt times out on time, holds neither another path's source nor the service's
-  `close()`, and the source isn't called again until it returns, nor, when overlapping scrapes gave up on two calls,
-  until both have; the service's `stuckSourceCount` counting such a source while its call is stuck, and not once it
-  returns; and the docs site's worker, in Kotlin and in Java, doing its work
+  interrupt included, one with no message, or a blank one, named by its class alone, and logged as a failed scrape of
+  `in-process`, not an HTTP request, but a `VirtualMachineError` propagating; every byte kept when it writes from
+  several threads at once; read by the dashboard's fetch, which counts nothing; a call that ignores the interrupt times
+  out on time, holds neither another path's source nor the service's `close()`, and the source isn't called again until
+  it returns, nor, when overlapping scrapes gave up on two calls, until both have; the service's `stuckSourceCount`
+  counting such a source while its call is stuck, and not once it returns; and the docs site's worker, in Kotlin and in
+  Java, doing its work
 - **RegistryMetricsSourceTest** — a `PrometheusRegistry` served in-process (`MetricsSource.of`, from Kotlin and from
   Java): written in the text format or OpenMetrics, as the scrape accepts, a name outside the legacy character set kept
   when the scrape allows UTF-8 names and written with underscores when it doesn't, and only the families it names; a

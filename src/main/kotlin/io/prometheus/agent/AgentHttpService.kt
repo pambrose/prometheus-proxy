@@ -253,10 +253,9 @@ internal class AgentHttpService(
     return fetchGuarded(ScrapeTarget(url, source), request, filter)
   }
 
-  // Times a scrape for agent_scrape_request_latency_seconds, unless the metrics are off or the proxy's dashboard asked
-  // for the scrape.
-  private fun latencyTimer(request: ScrapeRequest): Timer? =
-    if (agent.collectsMetrics && !request.dashboardScrape) agent.startTimer() else null
+  // Times a scrape for agent_scrape_request_latency_seconds, unless the proxy's dashboard asked for it; startTimer
+  // times nothing with the metrics off.
+  private fun latencyTimer(request: ScrapeRequest): Timer? = if (request.dashboardScrape) null else agent.startTimer()
 
   private suspend fun fetchContentFromUrl(
     req: ScrapeRequest,
@@ -386,7 +385,7 @@ internal class AgentHttpService(
       srFailureReason = scrapeFailureReason(e, req.debugEnabled),
       srUrl = if (req.debugEnabled) logUrl else "",
       // A fetch that got no answer: the agent's own timeout, or a refused connection, DNS failure, and the like.
-      scrapeCounterMsg = if (e.hasTimeoutCause()) TIMED_OUT_MSG else FAILURE_MSG,
+      scrapeCounterMsg = if (e.hasTimeoutCause()) AgentMetrics.TIMED_OUT else AgentMetrics.FAILURE,
     )
   }
 
@@ -477,7 +476,7 @@ internal class AgentHttpService(
         srStatusCode = statusCode,
         srUrl = if (scrapeRequest.debugEnabled) safeUrl else "",
         srFailureReason = if (scrapeRequest.debugEnabled) "Unsuccessful response code $statusCode" else "",
-        scrapeCounterMsg = UNSUCCESSFUL_MSG,
+        scrapeCounterMsg = AgentMetrics.UNSUCCESSFUL,
       )
     }
   }
@@ -602,7 +601,7 @@ internal class AgentHttpService(
     srStatusCode = HttpStatusCode.PayloadTooLarge.value,
     srUrl = if (scrapeRequest.debugEnabled) safeUrl else "",
     srFailureReason = if (scrapeRequest.debugEnabled) msg else "",
-    scrapeCounterMsg = UNSUCCESSFUL_MSG,
+    scrapeCounterMsg = AgentMetrics.UNSUCCESSFUL,
   )
 
   // [bytes] filtered by [filter]. What it drops is counted in the filter's counts and agent_filter_* only for a scrape
@@ -747,8 +746,12 @@ internal class AgentHttpService(
       e: Throwable,
       debugEnabled: Boolean,
     ): String {
-      val safeMessage = e.message?.let { sanitizeUrlsInText(it) }
-      return if (debugEnabled) "${e.simpleClassName} - $safeMessage" else (safeMessage ?: e.simpleClassName)
+      val safeMessage = e.message?.takeIf { it.isNotBlank() }?.let { sanitizeUrlsInText(it) }
+      return when {
+        safeMessage == null -> e.simpleClassName
+        debugEnabled -> "${e.simpleClassName} - $safeMessage"
+        else -> safeMessage
+      }
     }
 
     /**
@@ -766,11 +769,6 @@ internal class AgentHttpService(
         trustStorePath.isNotEmpty() -> SslSettings.getTrustManager(trustStorePath, trustStorePassword)
         else -> null
       }
-
-    private const val INVALID_PATH_MSG = "invalid_path"
-    private const val UNSUCCESSFUL_MSG = "unsuccessful"
-    private const val TIMED_OUT_MSG = "timed_out"
-    private const val FAILURE_MSG = "failure"
 
     // Cap on each retry's backoff delay; the scrape timeout bounds the retries' total time (finding 28).
     private const val MAX_RETRY_DELAY_MS = 5000L
@@ -825,7 +823,8 @@ internal class AgentHttpService(
         }
 
         thrown is Error || thrown is CancellationException || thrown is InterruptedException -> {
-          IOException("The source threw ${thrown.simpleClassName}: ${thrown.message}", thrown)
+          val detail = thrown.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
+          IOException("The source threw ${thrown.simpleClassName}$detail", thrown)
         }
 
         else -> {
@@ -864,7 +863,7 @@ internal class AgentHttpService(
         srAgentId = scrapeRequest.agentId,
         srScrapeId = scrapeRequest.scrapeId,
         srStatusCode = HttpStatusCode.NotFound.value,
-        scrapeCounterMsg = INVALID_PATH_MSG,
+        scrapeCounterMsg = AgentMetrics.INVALID_PATH,
         srUrl = if (scrapeRequest.debugEnabled) "None" else "",
         srFailureReason = if (scrapeRequest.debugEnabled) "Invalid path: ${scrapeRequest.path}" else "",
       )
