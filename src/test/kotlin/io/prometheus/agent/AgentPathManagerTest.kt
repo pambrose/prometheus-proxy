@@ -113,6 +113,8 @@ class AgentPathManagerTest : StringSpec() {
     every { mockAgent.grpcService } returns mockGrpcService
     every { mockAgent.configVals } returns configVals
     every { mockAgent.isTestMode } returns true
+    // A running agent, whose failed calls are the proxy's or the network's; a relaxed mock's false is a stopping one.
+    every { mockAgent.isRunning } returns true
 
     return mockAgent
   }
@@ -1769,6 +1771,37 @@ class AgentPathManagerTest : StringSpec() {
         }.filter { "d_metrics" in it.formattedMessage }
 
       warnings shouldHaveSize 2
+    }
+
+    // Guava sets STOPPING before Agent.triggerShutdown's shutdownNow() fails every call in flight, so a static path's
+    // retry, a discovered path's registration, or a stale one's unregister that the stop catches failed through no
+    // fault of the proxy's, as a connect or a heartbeat did: each logged a WARN with its stack trace, and the agent's
+    // dashboard showed the stop's UNAVAILABLE as the path's failure (December 16 #27).
+    "a path's retry, registration, or unregister the agent's stop cuts short should log no WARN, and record nothing" {
+      val shutdownNow = StatusException(Status.UNAVAILABLE.withDescription("Channel shutdownNow invoked"))
+      val (agent, grpc) = agentWithStaticPaths("metrics1", "metrics2")
+      rejectPath(grpc, "metrics2", PathRejectionCause.HELD_BY_ANOTHER_IDENTITY)
+      val manager = AgentPathManager(agent)
+      manager.registerPaths()
+      manager.reconcileDiscoveredPaths(dMetrics)
+      val refusal = manager.pathFailures["metrics2"].shouldNotBeNull()
+      coEvery { grpc.registerPathOnProxy(any(), any(), any(), any()) } throws shutdownNow
+      coEvery { grpc.unregisterPathOnProxy(any()) } throws shutdownNow
+      every { agent.isRunning } returns false
+
+      val events =
+        captureLogs<AgentPathManager>(Level.DEBUG) {
+          manager.retryRejectedStaticPaths()
+          manager.reconcileDiscoveredPaths([DiscoveredPath("e", "e_metrics", "http://e/m", "{}")])
+        }
+
+      events.filter { it.level.isGreaterOrEqual(Level.WARN) }.map { it.formattedMessage }.shouldBeEmpty()
+      events.filter { "as the agent stops" in it.formattedMessage }.map { it.level } shouldBe List(3) { Level.DEBUG }
+      // Each call was made, and none of the stop's failures became a path's: metrics2 still shows the proxy's refusal.
+      coVerify(exactly = 2) { grpc.registerPathOnProxy("metrics2", any(), any(), any()) }
+      coVerify(exactly = 1) { grpc.registerPathOnProxy("e_metrics", any(), any(), any()) }
+      coVerify(exactly = 1) { grpc.unregisterPathOnProxy("d_metrics") }
+      manager.pathFailures shouldBe mapOf("metrics2" to refusal)
     }
 
     // A rejection has no gRPC status, so it is still compared by its message, the proxy's reason, which carries no

@@ -534,13 +534,13 @@ internal class AgentGrpcService(
 
   /**
    * The connect attempt now on [currentEndpoint] failed in [step], after its connect call and before the proxy
-   * registered the agent and its static paths: the proxy refused the agent, or every static path, or a call failed. It
-   * is a failed connect, as one whose connect call fails, so a proxy that keeps refusing the agent is logged, and in
-   * the activity feed, when it starts, when the reason changes, and not on every retry. [attempt] holds the attempt's
-   * own lines in the feed, its connect and its paths', which are released with the failure when it's news and dropped
-   * when it isn't. Compared by [step] and gRPC status code, or class without one, since the proxy's refusal of the
-   * agent names the agent ID the connect gave it, which changes every attempt. Nothing, as the agent stops: its
-   * attempt was cut short, and its dashboard is stopping too.
+   * registered the agent and its static paths: the proxy refused the agent, or, with discovery off, every static path,
+   * or a call failed. It is a failed connect, as one whose connect call fails, so a proxy that keeps refusing the agent
+   * is logged, and in the activity feed, when it starts, when the reason changes, and not on every retry. [attempt]
+   * holds the attempt's own lines in the feed, its connect and its paths', which are released with the failure when
+   * it's news and dropped when it isn't. Compared by [step] and gRPC status code, or class without one, since the
+   * proxy's refusal of the agent names the agent ID the connect gave it, which changes every attempt. Nothing, as the
+   * agent stops: its attempt was cut short, and its dashboard is stopping too.
    */
   fun registrationFailed(
     step: String,
