@@ -176,21 +176,15 @@ internal class RelayPages(
     // knows has a slash left after that (AgentValues.segmentProblem), so one that does is refused as the agent refuses
     // it, before the limits and the log: "//orders" had a cooldown apart from orders', and the log named it.
     val key = ProxyPathManager.pathKey(path)
-    return when {
-      !LAUNCH_ID.matches(launch) -> {
-        ScrapeNowResult.Refused(HttpStatusCode.NotFound, "No such agent")
-      }
-
-      segmentProblem(key) != null -> {
-        val shown = ProxyPathManager.shownPath(key)
-        ScrapeNowResult.Refused(HttpStatusCode.NotFound, "/$shown isn't configured, discovered, or registered")
-      }
-
-      else -> {
-        registry.scrapeNowRefusal(launch)
-          ?: scrapeWithinLimits(launch, key, client).also { logScrape(launch, key, client, it) }
-      }
-    }
+    if (!LAUNCH_ID.matches(launch))
+      return ScrapeNowResult.Refused(HttpStatusCode.NotFound, "No such agent")
+    if (segmentProblem(key) != null)
+      return ScrapeNowResult.Refused(
+        HttpStatusCode.NotFound,
+        "/${ProxyPathManager.shownPath(key)} isn't configured, discovered, or registered",
+      )
+    return registry.scrapeNowRefusal(launch)
+      ?: scrapeWithinLimits(launch, key, client).also { logScrape(launch, key, client, it) }
   }
 
   // The proxy's record of a scrape it relayed, beside the agent's own, which a hostile agent could leave out or forge

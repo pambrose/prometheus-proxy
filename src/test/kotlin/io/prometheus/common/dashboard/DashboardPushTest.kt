@@ -17,6 +17,7 @@ import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.basicAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -42,7 +43,6 @@ import kotlinx.coroutines.withTimeout
 import org.slf4j.Logger
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.util.Base64
 import java.util.Collections
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
@@ -183,7 +183,7 @@ class DashboardPushTest : StringSpec() {
       client
         .webSocketSession("ws://$LOOPBACK_HOST:$port/dashboard/events") {
           session(token)
-          if (basicLogin) header(HttpHeaders.Authorization, BASIC_LOGIN)
+          if (basicLogin) basicAuth(USERNAME, PASSWORD)
         }.also { pages += it }
 
     suspend fun logOut(token: String?): HttpStatusCode = client.post("$base/dashboard/logout") { session(token) }.status
@@ -549,7 +549,6 @@ class DashboardPushTest : StringSpec() {
     // makes itself.
     private const val USERNAME = "admin"
     private const val PASSWORD = "push-test-password"
-    private val BASIC_LOGIN = "Basic " + Base64.getEncoder().encodeToString("$USERNAME:$PASSWORD".toByteArray())
     private const val BIG = "big"
 
     // The socket of a page that shows the view its route names from the start, and the stalled page's, which shows BIG.

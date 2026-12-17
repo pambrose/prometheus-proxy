@@ -52,6 +52,14 @@ class ProxySnapshotTest : StringSpec() {
     secs: Int,
   ) = DashboardFixtures.scrapeRecord(agentId = agentId, path = path, at = at(secs))
 
+  // A proxy with its dashboard and [args], built and never started, so it binds nothing.
+  private fun unstartedProxy(vararg args: String) =
+    Proxy(
+      options = ProxyOptions(listOf("--dashboard") + args),
+      inProcessServerName = "snapshot-test-${System.nanoTime()}",
+      testMode = true,
+    )
+
   init {
     "eviction countdown should be the remaining inactivity budget" {
       agentView(inactivitySecs = 2).evictionCountdownSecs(60) shouldBe 58
@@ -472,12 +480,7 @@ class ProxySnapshotTest : StringSpec() {
     // The wiring the tests above can't see: a recorded scrape reaches its agent's scrapes through the path history, and
     // the activity log's change count arrives with its lines. The proxy is built and never started, so binds nothing.
     "a collect should read the proxy's host, agents' scrapes from the path history, and the activity log" {
-      val proxy =
-        Proxy(
-          options = ProxyOptions(listOf("--dashboard")),
-          inProcessServerName = "snapshot-test-${System.nanoTime()}",
-          testMode = true,
-        )
+      val proxy = unstartedProxy()
       val log = proxy.activityLog.shouldNotBeNull()
       val agent = AgentContext("10.0.0.1").also { proxy.agentContextManager.addAgentContext(it) }
       proxy.pathManager.addPath("orders_metrics", "{}", agent).shouldBeNull()
@@ -498,12 +501,7 @@ class ProxySnapshotTest : StringSpec() {
     // view named the launch of the first read and was relayed by the second's, so the agent detail's Dashboard link
     // could name a launch the registry had never checked (December 16 review, #59).
     "a collect should read each agent's launch once, so the launch it names is the one it found relayed" {
-      val proxy =
-        Proxy(
-          options = ProxyOptions(listOf("--dashboard", "-Dproxy.dashboard.agentScreens=true")),
-          inProcessServerName = "snapshot-test-${System.nanoTime()}",
-          testMode = true,
-        )
+      val proxy = unstartedProxy("-Dproxy.dashboard.agentScreens=true")
       val agent = spyk(AgentContext("10.0.0.1"))
       proxy.agentContextManager.addAgentContext(agent)
       proxy.relayRegistry.apply {
@@ -523,15 +521,7 @@ class ProxySnapshotTest : StringSpec() {
     // The detail counts down to an eviction only while the stale-agent check runs. A disabled transport filter forces
     // it on, which ProxySettingsTest covers through the same Proxy.isStaleAgentCheckRunning.
     "a collect should carry the eviction delay while the stale-agent check runs, and none with it off" {
-      fun evictAfterSecs(vararg args: String) =
-        ProxySnapshot
-          .collect(
-            Proxy(
-              options = ProxyOptions(listOf("--dashboard") + args),
-              inProcessServerName = "snapshot-test-${System.nanoTime()}",
-              testMode = true,
-            ),
-          ).evictAfterSecs
+      fun evictAfterSecs(vararg args: String) = ProxySnapshot.collect(unstartedProxy(*args)).evictAfterSecs
 
       evictAfterSecs("-Dproxy.internal.maxAgentInactivitySecs=45") shouldBe 45L
       evictAfterSecs("-Dproxy.internal.staleAgentCheckEnabled=false").shouldBeNull()
