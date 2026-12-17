@@ -37,15 +37,15 @@ class DocsCodeBlocksTest : StringSpec() {
     private val ACC_DESCR = Regex("""accDescr\s*\{(.*?)}""", RegexOption.DOT_MATCHES_ALL)
     private val BROKEN_WORD = Regex("""\p{L}-\s*$""")
 
-    // The Markdown readers follow: the docs site's pages, the maintainer docs, and the READMEs. Not the code reviews,
-    // which quote what they find.
+    // The Markdown readers follow: the docs site's pages, the maintainer docs, and the READMEs. Not the code and test
+    // reviews (`*_REVIEW_*.md`), which quote what they find.
     private fun markdown(): List<File> =
       (
         File("website/prometheus-proxy/docs").walkTopDown().toList() +
           File("docs").listFiles().orEmpty() +
           File("demos").walkTopDown().maxDepth(2).toList() +
           File("README.md")
-      ).filter { it.isFile && it.extension == "md" && !it.name.startsWith("CODE_REVIEW_") }
+      ).filter { it.isFile && it.extension == "md" && "_REVIEW_" !in it.name }
 
     // Each fenced block of [language] in those files, with the file it's in. The docs site's pages put a space after
     // the fence, as in ``` mermaid, and the READMEs don't.

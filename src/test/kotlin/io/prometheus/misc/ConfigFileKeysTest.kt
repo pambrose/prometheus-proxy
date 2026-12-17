@@ -95,14 +95,15 @@ class ConfigFileKeysTest : StringSpec() {
   }
 
   // The Markdown readers copy configs from: the docs site's pages, the maintainer docs, the demos' READMEs, and the
-  // plugin's skill, which a user's coding assistant copies from. Not the code reviews, which quote what they find.
+  // plugin's skill, which a user's coding assistant copies from. Not the code and test reviews (`*_REVIEW_*.md`),
+  // which quote what they find.
   private val markdownDocs by lazy {
     (
       File(SITE_DOCS).walkTopDown().toList() +
         File("docs").listFiles().orEmpty() +
         File("demos").listFiles().orEmpty().map { File(it, "README.md") } +
         WebsitePages.skillFiles
-    ).filter { it.isFile && it.extension == "md" && !it.name.startsWith("CODE_REVIEW_") }
+    ).filter { it.isFile && it.extension == "md" && "_REVIEW_" !in it.name }
   }
 
   // Each fenced HOCON block in [text], without the indentation of a block in a tab or an admonition, and with the
