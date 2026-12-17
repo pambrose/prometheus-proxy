@@ -72,16 +72,16 @@ retrying, naming the reason, and `AgentDiscoverySkippedEntries` once an agent's 
 skips for 5.
 
 The security rules warn on what a stock agent and an honest viewer never do, with one exception.
-`ProxyBindingMismatches` and `ProxyAgentScreensRefusals` warn at the first call that names another agent or identity,
-or the first relayed dashboard refused for a reason no reconnect gives. The exception: with agent auth off, a stock
-agent that reconnects before the proxy has dropped the connection it lost has its launch refused once as `connected`.
-`ProxyTlsHandshakeFailures` warns on a client that spoke plaintext
-to a TLS agent port or a certificate one side refused, leaving out the closed and timed-out handshakes that TCP health
-checks and port scans make, and `ProxyAgentConnectRefusals` on an agent refused for its identity's agent limit or a
-`transportFilterDisabled` that differs from the proxy's. `ProxyDashboardLoginFailures` and
-`AgentDashboardLoginFailures` warn past 10 wrong logins in 15 minutes, `ProxyDashboardLoginsBlocked` and
-`AgentDashboardLoginsBlocked` on any login refused for too many wrong ones, and `ProxyDashboardRefusals` and
-`AgentDashboardRefusals` on requests refused for their Origin or Host for 15 minutes.
+`ProxyBindingMismatches` and `ProxyAgentScreensRefusals` warn at the first call that names another agent or identity, or
+the first relayed dashboard refused for a reason no reconnect gives. The exception: with agent auth off, a stock agent
+that reconnects before the proxy has dropped the connection it lost has its launch counted once as `connected` while it
+waits for the old connection to go. `ProxyTlsHandshakeFailures` warns on a client that spoke plaintext to a TLS agent
+port or a certificate one side refused, leaving out the closed and timed-out handshakes that TCP health checks and port
+scans make, and `ProxyAgentConnectRefusals` on an agent refused for its identity's agent limit or a
+`transportFilterDisabled` that differs from the proxy's. `ProxyDashboardLoginFailures` and `AgentDashboardLoginFailures`
+warn past 10 wrong logins in 15 minutes, `ProxyDashboardLoginsBlocked` and `AgentDashboardLoginsBlocked` on any login
+refused for too many wrong ones, and `ProxyDashboardRefusals` and `AgentDashboardRefusals` on requests refused for their
+Origin or Host for 15 minutes.
 
 ```yaml
 --8<-- "grafana/alerts.yml"

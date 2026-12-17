@@ -52,7 +52,8 @@ message RegisterAgentResponse {
   // keepalives off or one predating them, which would take a keepalive for a result, means none.
   int64 stream_keepalive_millis = 6;
   // Whether the proxy wants the agent's dashboard (proxy.dashboard.agentScreens, the agent offered it, and its launch ID
-  // was accepted), so the agent calls readDashboardRequestsFromProxy and writeDashboardUpdatesToProxy. Additive both
+  // was accepted, or, with agent auth off, waits for the launch's connected agent to go, the relay's streams ending at
+  // once until then), so the agent calls readDashboardRequestsFromProxy and writeDashboardUpdatesToProxy. Additive both
   // ways: a proxy predating it leaves it false, which the agent reads as no relay, and an agent predating it ignores it.
   bool dashboard_relay = 7;
 }

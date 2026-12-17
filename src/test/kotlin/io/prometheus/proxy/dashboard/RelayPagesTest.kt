@@ -15,10 +15,10 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.kotest.matchers.types.shouldBeInstanceOf
-import io.mockk.every
-import io.mockk.spyk
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.parametersOf
+import io.mockk.every
+import io.mockk.spyk
 import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.agent.dashboard.AgentLayout
 import io.prometheus.agent.dashboard.AgentSnapshot

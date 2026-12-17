@@ -57,20 +57,29 @@ class AgentRelayRegistryRetryTest : StringSpec() {
       r.page("L1").shouldNotBeNull().connected.shouldBeFalse()
     }
 
-    "an agent waiting for its launch should take nothing once it goes, or registers again under another" {
-      val r = registry().apply { register("1", "L1", "a", "") }
-      r.register("2", "L1", "a", "") shouldBe Refusal.CONNECTED
-      r.register("3", "L1", "a", "") shouldBe Refusal.CONNECTED
+    // Guards the wait itself, which #16 added, rather than reproducing #16: an agent waits only while its connection
+    // lasts, and only for the launch its latest registration named, so a wait left behind can't take a launch later.
+    "an agent waiting for its launch should wait no more once it goes, or registers again" {
+      val r =
+        registry().apply {
+          register("1", "L1", "a", "")
+          register("5", "L5", "b", "team-b")
+        }
+      ["2", "3", "4"].forEach { r.register(it, "L1", "a", "") shouldBe Refusal.CONNECTED }
       r.removed("2")
-      // Registered again, its launch is the new one it names.
-      r.register("3", "L2", "a", "").shouldBeNull()
+      // Registered again, its wait is the new registration's: none, its launch refused for good, or taken.
+      r.register("3", "L5", "a", "") shouldBe Refusal.OTHER_IDENTITY
+      r.register("4", "L4", "a", "").shouldBeNull()
+      ["2", "3", "4"].map(r::isGranted) shouldBe [false, false, true]
       r.removed("1")
 
       r.openRequests("2").shouldBeNull()
       r.openUpdates("2") shouldBe 0L
-      r.openRequests("3").shouldNotBeNull()
+      r.openRequests("3").shouldBeNull()
+      r.openUpdates("3") shouldBe 0L
+      r.openRequests("4").shouldNotBeNull()
       r.page("L1").shouldNotBeNull().connected.shouldBeFalse()
-      r.page("L2").shouldNotBeNull().connected.shouldBeTrue()
+      r.page("L4").shouldNotBeNull().connected.shouldBeTrue()
     }
 
     "isGranted should hold for an agent serving a launch or waiting for one, until it's removed" {

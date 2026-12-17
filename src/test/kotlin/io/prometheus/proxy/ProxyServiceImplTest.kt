@@ -27,7 +27,6 @@ import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
-import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -1202,8 +1201,8 @@ class ProxyServiceImplTest : StringSpec() {
 
     // With agent auth off, an agent reconnecting after its connection went half-open registers while the proxy still
     // holds the old one. Refused the relay at registration, it had none for the whole new connection; granted it, its
-    // streams wait out the old one, refused as routine, and the relay comes up once it's gone (December 16 review,
-    // #16).
+    // streams wait out the old one, each ending at once, normally, so its relay counts and logs no failure, and the
+    // relay comes up once it's gone (December 16 review, #16).
     "registerAgent should grant the relay to an agent whose launch its earlier connection still holds" {
       val (proxy, old, registry) = proxyWithRelay()
       val service = ProxyServiceImpl(proxy)
@@ -1213,16 +1212,14 @@ class ProxyServiceImplTest : StringSpec() {
 
       service.registerAgent(relayRequest(reconnected.agentId)).dashboardRelay.shouldBeTrue()
 
-      // While the old connection is held, the request stream ends at once, and the update stream is refused unread.
+      // While the old connection is held, the request stream ends at once, and the update stream too, unread.
       withTimeoutOrNull(2.seconds) {
         service.readDashboardRequestsFromProxy(agentInfo { agentId = reconnected.agentId }).toList()
       }.shouldNotBeNull().shouldBeEmpty()
       var collected = false
-      val refused =
-        withConnectionAgent(reconnected.agentId) {
-          runCatching { service.writeDashboardUpdatesToProxy(flow { collected = true }) }.exceptionOrNull()
-        }
-      refused.shouldBeInstanceOf<StatusException>().status.code shouldBe Status.Code.INVALID_ARGUMENT
+      withConnectionAgent(reconnected.agentId) {
+        service.writeDashboardUpdatesToProxy(flow { collected = true })
+      } shouldBe EMPTY_INSTANCE
       collected.shouldBeFalse()
 
       // The old connection goes, and the relay's next streams take the launch.
