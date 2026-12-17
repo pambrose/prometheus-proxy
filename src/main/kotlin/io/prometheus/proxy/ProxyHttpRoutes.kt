@@ -99,34 +99,47 @@ internal object ProxyHttpRoutes {
         "Servicing request for path: ${ProxyPathManager.shownPath(path)}$withParams"
       }
 
-      // A scrape that throws ends as StatusPages' 500, which no outcome would otherwise count. Cancellation, a client
-      // hanging up, is rethrown uncounted here: the scrape's own handling counts it as client_cancelled.
-      val responseResults =
-        runCatchingCancellable {
-          when {
-            !proxy.isRunning -> ProxyUtils.proxyNotRunningResponse()
-            path.isBlank() -> ProxyUtils.emptyPathResponse(proxy)
-            path == FAVICON_FILENAME -> ProxyUtils.invalidPathResponse(path, proxy)
-            proxy.isBlitzRequest(path) -> ResponseResults(contentText = "42")
-            else -> processRequestsBasedOnPath(proxy, path, queryParams)
-          }
-        }.onFailure { incrementScrapeRequestCount(proxy, INTERNAL_ERROR_LABEL) }.getOrThrow()
-
-      responseResults.updateMsgs.forEach { incrementScrapeRequestCount(proxy, it) }
-      call.respondWith(responseResults.contentText, responseResults.contentType, responseResults.statusCode)
+      // The bodies the scrape's agents answered with are held against the in-flight result budgets until the answer
+      // has been sent, whatever ends the scrape (December 16 review, #3).
+      ScrapeBodies.of(proxy).use { bodies -> respondTo(proxy, path, queryParams, bodies) }
     }
+  }
+
+  // Answers the scrape of [path], its agents' bodies held in [bodies]. A scrape that throws ends as StatusPages' 500,
+  // which no outcome would otherwise count. Cancellation, a client hanging up, is rethrown uncounted here: the scrape's
+  // own handling counts it as client_cancelled.
+  private suspend fun RoutingContext.respondTo(
+    proxy: Proxy,
+    path: String,
+    queryParams: String,
+    bodies: ScrapeBodies,
+  ) {
+    val responseResults =
+      runCatchingCancellable {
+        when {
+          !proxy.isRunning -> ProxyUtils.proxyNotRunningResponse()
+          path.isBlank() -> ProxyUtils.emptyPathResponse(proxy)
+          path == FAVICON_FILENAME -> ProxyUtils.invalidPathResponse(path, proxy)
+          proxy.isBlitzRequest(path) -> ResponseResults(contentText = "42")
+          else -> processRequestsBasedOnPath(proxy, path, queryParams, bodies)
+        }
+      }.onFailure { incrementScrapeRequestCount(proxy, INTERNAL_ERROR_LABEL) }.getOrThrow()
+
+    responseResults.updateMsgs.forEach { incrementScrapeRequestCount(proxy, it) }
+    call.respondWith(responseResults.contentText, responseResults.contentType, responseResults.statusCode)
   }
 
   private suspend fun RoutingContext.processRequestsBasedOnPath(
     proxy: Proxy,
     path: String,
     queryParams: String,
+    bodies: ScrapeBodies,
   ): ResponseResults {
     val agentContextInfo = proxy.pathManager.getAgentContextInfo(path)
     return when {
       agentContextInfo == null -> ProxyUtils.invalidPathResponse(path, proxy)
       agentContextInfo.isNotValid() -> ProxyUtils.invalidAgentContextResponse(path, proxy)
-      else -> processRequests(agentContextInfo, proxy, path, queryParams)
+      else -> processRequests(agentContextInfo, proxy, path, queryParams, bodies)
     }
   }
 
@@ -135,13 +148,14 @@ internal object ProxyHttpRoutes {
     proxy: Proxy,
     path: String,
     queryParams: String,
+    bodies: ScrapeBodies,
   ): ResponseResults {
     // One response per agent. The path map never holds an empty agent list, and the caller has already answered
     // invalid_agent_context for one (isNotValid() is true for it), so there is always at least one. The scrape is
     // Prometheus's, ScrapeSpec's default origin, so the agent counts it in its own scrape metrics too.
     val scrape = ScrapeSpec(path, queryParams, ScrapeHeaders.of(call.request))
     val results: List<ScrapeRequestResponse> =
-      executeScrapeRequests(agentContextInfo, proxy, scrape, call.request.origin)
+      executeScrapeRequests(agentContextInfo, proxy, scrape, call.request.origin, bodies)
     return ScrapeDispatch.mergeResponseResults(results)
   }
 
@@ -150,12 +164,13 @@ internal object ProxyHttpRoutes {
     proxy: Proxy,
     scrape: ScrapeSpec,
     client: RequestConnectionPoint,
+    bodies: ScrapeBodies,
   ): List<ScrapeRequestResponse> {
     val path = scrape.path
     val started = TimeSource.Monotonic.markNow()
     val span = scrapeSpan(proxy, path, agentContextInfo.agentContexts.size, client)
     return span.traced(CLIENT_CANCELLED_LABEL, { responses -> endedAs(responses.map { it.updateMsg }) }) {
-      submitAndRecord(agentContextInfo, proxy, scrape.copy(trace = span?.context()), started)
+      submitAndRecord(agentContextInfo, proxy, scrape.copy(trace = span?.context()), started, bodies)
     }
   }
 
@@ -164,12 +179,13 @@ internal object ProxyHttpRoutes {
     proxy: Proxy,
     scrape: ScrapeSpec,
     started: TimeMark,
+    bodies: ScrapeBodies,
   ): List<ScrapeRequestResponse> {
     val path = scrape.path
     return try {
       // submitScrapeRequests answers in the agents' order, so zipping recovers which agent produced which response.
       // That keeps provenance at the one site that needs it, rather than as a field on the response.
-      ScrapeDispatch.submitScrapeRequests(agentContextInfo, proxy, scrape)
+      ScrapeDispatch.submitScrapeRequests(agentContextInfo, proxy, scrape, bodies)
           .also { responses ->
             agentContextInfo.agentContexts.zip(responses).forEach { (agentContext, response) ->
               recordScrapeOutcome(path, agentContext, response, proxy)

@@ -11,6 +11,7 @@ import io.prometheus.common.dashboard.ScrapeSummary
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.ProxyPathManager
 import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
+import io.prometheus.proxy.ScrapeBodies
 import io.prometheus.proxy.ScrapeDispatch
 import io.prometheus.proxy.ScrapeHeaders
 import io.prometheus.proxy.ScrapeOrigin
@@ -33,13 +34,14 @@ import kotlin.time.TimeSource
  * Bounded, so clicks can't take the in-flight slots Prometheus's scrapes need: within [ScrapeNowLimits], and each agent
  * is waited on for at most [TIMEOUT] and a grace, the timeout the agent is told too.
  *
- * @param submit how a path's agents are scraped; the real scrape unless a test stands in for it
+ * @param submit how a path's agents are scraped; the real scrape unless a test stands in for it, whose bodies count
+ *   against the in-flight result budgets until it returns, the limits bounding how many it holds
  */
 internal class ScrapeNow(
   private val proxy: Proxy,
   timeSource: TimeSource = TimeSource.Monotonic,
   private val submit: suspend (AgentContextInfo, String) -> List<ScrapeRequestResponse> = { info, path ->
-    ScrapeDispatch.submitScrapeRequests(info, proxy, scrapeOf(path))
+    ScrapeBodies.of(proxy).use { ScrapeDispatch.submitScrapeRequests(info, proxy, scrapeOf(path), it) }
   },
 ) {
   private val limits = ScrapeNowLimits(timeSource)

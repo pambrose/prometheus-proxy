@@ -8,6 +8,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.ints.shouldBeLessThan
+import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldStartWith
@@ -310,6 +311,26 @@ class ProxyUtilsTest : StringSpec() {
     "unzip should throw ContentTooLargeException when the decoded size exceeds the limit" {
       val zipped = "a".repeat(1000).zip()
       shouldThrow<ProxyUtils.ContentTooLargeException> { zipped.unzip(100) }
+    }
+
+    // ScrapeBodies charges a body to the in-flight result budgets as it's decoded, so unzip gives each part of it to
+    // the caller before keeping it, in steps of tens of KiB rather than once at the end: a body the budgets can't hold
+    // is stopped as it grows past them, not after it has been held whole.
+    "unzip should give the caller each part of the body before keeping it, and stop when the caller throws" {
+      val body = "a".repeat(1 shl 20)
+      val parts = mutableListOf<Long>()
+
+      val decoded = body.zip().unzip(2L shl 20) { parts += it }
+      val stopped =
+        runCatching {
+          body.zip().unzip(2L shl 20) { if (it > 0) throw IllegalStateException("refused") }
+        }.exceptionOrNull()
+
+      decoded.text shouldBe body
+      parts.sum() shouldBe decoded.byteCount
+      (parts.size > 1).shouldBeTrue()
+      parts.max() shouldBeLessThan (80L * 1024)
+      stopped.shouldBeInstanceOf<IllegalStateException>().message shouldBe "refused"
     }
 
     // A plain body is unzipped content already, so the unzipped limit holds it too, in UTF-8 bytes, not characters.

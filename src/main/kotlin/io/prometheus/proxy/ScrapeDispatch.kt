@@ -21,8 +21,7 @@ import io.prometheus.common.ScrapeResults
 import io.prometheus.common.ScrapeTracing.Companion.FORWARD_SPAN
 import io.prometheus.common.ScrapeTracing.Companion.endedAs
 import io.prometheus.common.ScrapeTracing.Companion.traced
-import io.prometheus.proxy.ProxyUtils.toDecodedContent
-import io.prometheus.proxy.ProxyUtils.unzip
+import io.prometheus.common.warnThrottled
 import io.prometheus.proxy.ScrapeRequestManager.Admission
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -42,6 +41,10 @@ import kotlin.time.Duration.Companion.seconds
  * records Prometheus's scrapes around [submitScrapeRequests], and the scrape-now records only in the activity feed, so
  * a scrape no one at Prometheus asked for leaves no trace in what the proxy reports. Each scrape tells the agent who
  * asked for it ([ScrapeSpec.origin]), so the agent's own scrape metrics leave a scrape-now out too.
+ *
+ * A scrape counts against the auth identity its path was registered under: its in-flight slot, its result as it
+ * arrives, and its body once decoded, which [ScrapeBodies] holds against the in-flight result budgets, and to
+ * `maxUnzippedContentSizeMBytes` for all the path's agents together, until the scrape has been answered.
  *
  * @see ProxyHttpRoutes
  * @see AgentContext
@@ -96,23 +99,25 @@ internal object ScrapeDispatch {
     proxy.proxyConfigVals.internal.scrapeRequestBacklogUnhealthySize * BACKLOG_CAPACITY_MULTIPLIER
 
   // Combines the per-agent responses for a (possibly consolidated) path into a single HTTP response:
-  // overall OK if any agent returned OK (otherwise the first distinct status code), the contentType of
-  // the first OK result (otherwise the first distinct contentType), and the merged body. Extracted as
-  // an internal seam so the status/contentType selection is unit-testable without driving real scrapes.
+  // overall OK if any agent returned OK (otherwise the first distinct status code), the servedContentType, and the
+  // merged bodies of the responses in its format, its type and subtype. A body in another format is left out: joined,
+  // the two formats made a body that Prometheus's parser for either refuses, failing the path's every series
+  // (December 16 review, #4); submitScrapeRequests warns of it. Extracted as an internal seam so the status/contentType
+  // selection is unit-testable without driving real scrapes.
   internal fun mergeResponseResults(results: List<ScrapeRequestResponse>): ResponseResults {
     val statusCodes = results.map { it.statusCode }.distinct()
-    val contentTypes = results.map { it.contentType }.distinct()
-    val updateMsgs: List<String> = results.map { it.updateMsg }
-    // Grab the contentType of the first OK in the list
-    val okContentType: ContentType? = results.firstOrNull { it.statusCode == HttpStatusCode.OK }?.contentType
-
+    val contentType = results.servedContentType
     return ResponseResults(
       statusCode = if (statusCodes.contains(HttpStatusCode.OK)) HttpStatusCode.OK else statusCodes[0],
-      contentType = okContentType ?: contentTypes[0],
-      contentText = mergeContentTexts(results),
-      updateMsgs = updateMsgs,
+      contentType = contentType,
+      contentText = mergeContentTexts(results.filter { it.isIn(contentType) }),
+      updateMsgs = results.map { it.updateMsg },
     )
   }
+
+  // The content type a path's merged response is served with: the first OK result's, otherwise the first result's.
+  private val List<ScrapeRequestResponse>.servedContentType: ContentType
+    get() = (firstOrNull { it.statusCode == HttpStatusCode.OK } ?: this[0]).contentType
 
   // Bug #13: When consolidated paths have multiple agents returning OpenMetrics format,
   // each agent's response ends with "# EOF". Naively joining with "\n" produces
@@ -141,32 +146,73 @@ internal object ScrapeDispatch {
 
   /**
    * Sends [scrape] to every agent of [agentContextInfo] at once, as [submitScrapeRequest] does to one, and returns
-   * their responses in the agents' order. The scrape route and the dashboard's scrape-now both scrape through here, so
-   * a scrape-now gets what Prometheus would; neither records anything here.
+   * their responses in the agents' order, each body held in [bodies], which the caller closes once it has answered with
+   * them. The scrape route and the dashboard's scrape-now both scrape through here, so a scrape-now gets what
+   * Prometheus would; neither records anything here.
    */
   internal suspend fun submitScrapeRequests(
     agentContextInfo: ProxyPathManager.AgentContextInfo,
     proxy: Proxy,
     scrape: ScrapeSpec,
+    bodies: ScrapeBodies,
   ): List<ScrapeRequestResponse> =
     coroutineScope {
       agentContextInfo.agentContexts
-        .map { agentContext -> async { submitScrapeRequest(agentContext, proxy, scrape) } }
-        .awaitAll()
+        .map { agentContext ->
+          async { submitScrapeRequest(agentContext, proxy, scrape, agentContextInfo.identityName, bodies) }
+        }.awaitAll()
+    }.also { warnOfOtherFormats(proxy, scrape.path, agentContextInfo.agentContexts, it) }
+
+  // Warns, at most once a minute for the line, of the bodies of [responses] that mergeResponseResults leaves out, in
+  // another format than the one it serves, naming each one's agent and format: the path's series from those agents go
+  // missing, though their part of the scrape counts as a success. An exposition type, as parseContentType keeps it, is
+  // safe to log.
+  private fun warnOfOtherFormats(
+    proxy: Proxy,
+    path: String,
+    agentContexts: List<AgentContext>,
+    responses: List<ScrapeRequestResponse>,
+  ) {
+    val served = responses.servedContentType.withoutParameters()
+    val leftOut =
+      agentContexts
+        .zip(responses)
+        .filter { (_, response) -> response.contentText.isNotEmpty() && !response.isIn(served) }
+    if (leftOut.isNotEmpty()) {
+      val agents =
+        leftOut.joinToString { (agentContext, response) ->
+          "agentId ${agentContext.agentId} (${shownValue(agentContext.agentName)}, " +
+            "${response.contentType.withoutParameters()})"
+        }
+      val line =
+        "The agents of /${ProxyPathManager.shownPath(path)} answered in more than one format: serving $served, " +
+          "and leaving out the bodies of $agents"
+      logger.warnThrottled(proxy.pathWarnings, line) { line }
     }
+  }
 
   /**
-   * Sends [scrape] to [agentContext] and waits for its result, for at most the scrape's timeout. Records nothing: the
+   * Sends [scrape] to [agentContext] and waits for its result, for at most the scrape's timeout, counting it against
+   * [identity], the auth identity its path was registered under, and holding its body in [bodies]. Records nothing: the
    * scrape route records what Prometheus sees, and the dashboard's scrape-now records only in its activity feed.
    */
   internal suspend fun submitScrapeRequest(
     agentContext: AgentContext,
     proxy: Proxy,
     scrape: ScrapeSpec,
+    identity: String,
+    bodies: ScrapeBodies,
   ): ScrapeRequestResponse {
     val span = forwardSpan(agentContext, proxy, scrape)
     return span.traced(ended = { endedAs([it.updateMsg], it.statusCode.value) }) {
-      awaitScrapeResponse(agentContext, proxy, scrape, span)
+      val scrapeRequest = createScrapeRequest(agentContext, proxy, scrape, identity, span)
+      val timeoutTime = scrape.timeout ?: proxy.proxyConfigVals.internal.scrapeRequestTimeoutSecs.seconds
+      // The response is made while the request is still tracked, so its result counts against the in-flight result
+      // budgets until the body it decodes does (December 16 review, #3).
+      dispatchScrapeRequest(agentContext, proxy, scrapeRequest, timeoutTime) {
+        logger.debug { "Results returned from $agentContext for $scrapeRequest" }
+        responseTo(scrape.path, scrapeRequest, bodies)
+      }
     }
   }
 
@@ -184,21 +230,13 @@ internal object ScrapeDispatch {
       }
     }
 
-  private suspend fun awaitScrapeResponse(
-    agentContext: AgentContext,
-    proxy: Proxy,
-    scrape: ScrapeSpec,
-    span: Span?,
+  // The response to a scrape of [path] that completed, its agent answering it or the proxy failing it itself, its body
+  // held in [bodies]; a 503, missing_results, should it have no results.
+  private fun responseTo(
+    path: String,
+    scrapeRequest: ScrapeRequestWrapper,
+    bodies: ScrapeBodies,
   ): ScrapeRequestResponse {
-    val scrapeRequest = createScrapeRequest(agentContext, proxy, scrape, span)
-    val timeoutTime = scrape.timeout ?: proxy.proxyConfigVals.internal.scrapeRequestTimeoutSecs.seconds
-
-    // A terminal response here means the in-flight limit or the agent's backlog was full, the agent disconnected before
-    // the request was queued, or the request timed out.
-    dispatchScrapeRequest(agentContext, proxy, scrapeRequest, timeoutTime)?.let { return it }
-
-    logger.debug { "Results returned from $agentContext for $scrapeRequest" }
-
     val scrapeResults =
       scrapeRequest.scrapeResults
         ?: return ScrapeRequestResponse(
@@ -206,17 +244,6 @@ internal object ScrapeDispatch {
           updateMsg = "missing_results",
           fetchDuration = scrapeRequest.ageDuration(),
         )
-
-    return responseTo(proxy, scrape.path, scrapeRequest, scrapeResults)
-  }
-
-  // The response to a scrape of [path] whose agent answered with [scrapeResults], or that the proxy failed itself.
-  private fun responseTo(
-    proxy: Proxy,
-    path: String,
-    scrapeRequest: ScrapeRequestWrapper,
-    scrapeResults: ScrapeResults,
-  ): ScrapeRequestResponse {
     val statusCode =
       servableStatus(scrapeResults.srStatusCode) ?: return unservableStatus(path, scrapeRequest, scrapeResults)
     val contentType = parseContentType(scrapeResults.srContentType, path)
@@ -233,7 +260,7 @@ internal object ScrapeDispatch {
         fetchDuration = scrapeRequest.ageDuration(),
       )
     else
-      buildSuccessResponse(proxy, scrapeRequest, scrapeResults, statusCode, contentType)
+      buildSuccessResponse(scrapeRequest, scrapeResults, statusCode, contentType, bodies)
   }
 
   // The status [status] is served as, or null when the proxy can't serve it: an interim 1xx, after which the client
@@ -266,14 +293,15 @@ internal object ScrapeDispatch {
   // Registers the request, sends it to the agent, and awaits completion, cleaning up the request map, and any chunked
   // transfer still open for the request, in a finally. Returns a terminal ScrapeRequestResponse when the in-flight
   // limit, its identity's share of it, or the agent's backlog is full, the agent disconnected before the request was
-  // queued, or the request timed out, or null when the request completed and the caller should read
-  // scrapeRequest.scrapeResults.
+  // queued, or the request timed out, or else what [answered] makes of the completed request, before the finally gives
+  // back its slot and its result's charge.
   private suspend fun dispatchScrapeRequest(
     agentContext: AgentContext,
     proxy: Proxy,
     scrapeRequest: ScrapeRequestWrapper,
     timeoutTime: Duration,
-  ): ScrapeRequestResponse? {
+    answered: () -> ScrapeRequestResponse,
+  ): ScrapeRequestResponse {
     // Checked before the try: a refused request was never tracked, so the finally must not try to remove it.
     val maxInFlight = proxy.proxyConfigVals.internal.maxInFlightScrapeRequests
     val refused =
@@ -285,9 +313,8 @@ internal object ScrapeDispatch {
     if (refused != null)
       return unavailable(scrapeRequest, refused)
     return try {
-      queueAndAwait(agentContext, proxy, scrapeRequest, timeoutTime)
+      queueAndAwait(agentContext, proxy, scrapeRequest, timeoutTime) ?: answered()
     } finally {
-      scrapeRequest.closeChannel()
       val scrapeId = scrapeRequest.scrapeId
       proxy.scrapeRequestManager.removeFromScrapeRequestMap(scrapeId)
         ?: logger.error { "Scrape request $scrapeId missing in map" }
@@ -379,56 +406,52 @@ internal object ScrapeDispatch {
 
   private fun isShortToken(value: String) = value.length <= MAX_PARAMETER_VALUE_LENGTH && TOKEN_REGEX.matches(value)
 
-  // Decodes (and size-guards) a successful scrape body and assembles the response, returning a terminal 413/502
-  // response instead when the body is past maxUnzippedContentSizeMBytes, gzipped or plain, or the gzipped payload is
-  // corrupt. A plain body is unzipped content already, so the limit bounds it too (November 26 #38).
+  // Decodes (and size-guards) a successful scrape body into [bodies] and assembles the response, returning a terminal
+  // response instead when the body is past maxUnzippedContentSizeMBytes, gzipped or plain, alone or with the path's
+  // other agents' (413), past what the in-flight result budgets leave (503), or a corrupt gzipped payload (502). A
+  // plain body is unzipped content already, so the limit bounds it too (November 26 #38).
   private fun buildSuccessResponse(
-    proxy: Proxy,
     scrapeRequest: ScrapeRequestWrapper,
     scrapeResults: ScrapeResults,
     statusCode: HttpStatusCode,
     contentType: ContentType,
+    bodies: ScrapeBodies,
   ): ScrapeRequestResponse {
-    val maxSize = proxy.proxyConfigVals.internal.maxUnzippedContentSizeMBytes * 1024L * 1024L
-    val decoded =
-      try {
-        if (scrapeResults.srZipped)
-          scrapeResults.srContentAsZipped.unzip(maxSize)
-        else
-          scrapeResults.srContentAsText.toDecodedContent(maxSize)
-      } catch (e: ProxyUtils.ContentTooLargeException) {
-        return ScrapeRequestResponse(
-          statusCode = HttpStatusCode.PayloadTooLarge,
-          contentType = Text.Plain.withCharset(Charsets.UTF_8),
-          failureReason = e.message ?: "Unzipped content too large",
-          url = scrapeResults.srUrl,
-          updateMsg = "payload_too_large",
-          fetchDuration = scrapeRequest.ageDuration(),
-        )
-      } catch (e: IOException) {
-        return ScrapeRequestResponse(
-          statusCode = HttpStatusCode.BadGateway,
-          contentType = Text.Plain.withCharset(Charsets.UTF_8),
-          failureReason = e.message ?: "Invalid gzipped content",
-          url = scrapeResults.srUrl,
-          updateMsg = "invalid_gzip",
-          fetchDuration = scrapeRequest.ageDuration(),
-        )
-      }
-
-    return ScrapeRequestResponse(
-      statusCode = statusCode,
-      contentType = contentType,
-      contentText = decoded.text,
-      failureReason = scrapeResults.srFailureReason,
+    fun failed(
+      status: HttpStatusCode,
+      updateMsg: String,
+      reason: String,
+    ) = ScrapeRequestResponse(
+      statusCode = status,
+      contentType = Text.Plain.withCharset(Charsets.UTF_8),
+      failureReason = reason,
       url = scrapeResults.srUrl,
-      updateMsg = SUCCESS_LABEL,
+      updateMsg = updateMsg,
       fetchDuration = scrapeRequest.ageDuration(),
-      // The byte count already computed during unzip (gzipped) or the size check (plain), so the size need not be
-      // measured again by re-encoding the decoded text.
-      byteCount = decoded.byteCount,
-      encoding = if (scrapeResults.srZipped) ProxyMetrics.ENCODING_GZIPPED else ProxyMetrics.ENCODING_PLAIN,
     )
+
+    return try {
+      val decoded = bodies.decode(scrapeRequest, scrapeResults)
+      ScrapeRequestResponse(
+        statusCode = statusCode,
+        contentType = contentType,
+        contentText = decoded.text,
+        failureReason = scrapeResults.srFailureReason,
+        url = scrapeResults.srUrl,
+        updateMsg = SUCCESS_LABEL,
+        fetchDuration = scrapeRequest.ageDuration(),
+        // The byte count already computed during unzip (gzipped) or the size check (plain), so the size need not be
+        // measured again by re-encoding the decoded text.
+        byteCount = decoded.byteCount,
+        encoding = if (scrapeResults.srZipped) ProxyMetrics.ENCODING_GZIPPED else ProxyMetrics.ENCODING_PLAIN,
+      )
+    } catch (e: ProxyUtils.ContentTooLargeException) {
+      failed(HttpStatusCode.PayloadTooLarge, "payload_too_large", e.message ?: "Unzipped content too large")
+    } catch (e: ScrapeBodies.RefusedException) {
+      ProxyFailure.RESULT_BYTES_LIMIT.let { failed(it.statusCode, it.label, "The result isn't kept: ${e.message}") }
+    } catch (e: IOException) {
+      failed(HttpStatusCode.BadGateway, "invalid_gzip", e.message ?: "Invalid gzipped content")
+    }
   }
 
   // Maps a non-success upstream status code (returned by the agent for an already-resolved path) to a
@@ -454,6 +477,7 @@ internal object ScrapeDispatch {
     agentContext: AgentContext,
     proxy: Proxy,
     scrape: ScrapeSpec,
+    identity: String,
     span: Span?,
   ): ScrapeRequestWrapper {
     val headers = scrape.headers
@@ -473,6 +497,7 @@ internal object ScrapeDispatch {
       dashboardScrapeVal = scrape.origin == ScrapeOrigin.DASHBOARD,
       traceSpan = span,
       traceContextVal = span?.let { proxy.tracing?.contextOf(it) }.orEmpty(),
+      identity = identity,
     )
   }
 
@@ -561,4 +586,7 @@ internal data class ScrapeRequestResponse(
   // For a body that was decoded: its size, and whether it came gzipped (ProxyMetrics.ENCODING_GZIPPED) or plain.
   val byteCount: Long = 0,
   val encoding: String? = null,
-)
+) {
+  /** Whether the body is in the format of [format]: of its type and subtype, whatever either's parameters. */
+  fun isIn(format: ContentType): Boolean = contentType.match(format.withoutParameters())
+}

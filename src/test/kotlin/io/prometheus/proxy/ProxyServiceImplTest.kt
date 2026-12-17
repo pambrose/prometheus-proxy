@@ -34,6 +34,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.verify
+import io.ktor.http.HttpStatusCode
 import io.prometheus.Proxy
 import io.prometheus.metrics.core.datapoints.CounterDataPoint
 import io.prometheus.metrics.core.metrics.Counter
@@ -78,6 +79,7 @@ import io.prometheus.grpc.unregisterPathRequest
 import io.prometheus.proxy.ProxyPathManager.PathRejection
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
@@ -463,6 +465,53 @@ class ProxyServiceImplTest : StringSpec() {
       ).valid.shouldBeTrue()
 
       agentContext.identityName shouldBe ""
+    }
+
+    // December 16 review #2: a scrape's in-flight slot and result were charged to the identity its agent registered
+    // as, which only registerAgent sets, so a connection that registered paths with its token and never called
+    // registerAgent had its scrapes counted under no identity, outside its identity's share of either. A scrape counts
+    // against the identity its path was registered under, which the path budgets count against too.
+    "a scrape of a path registered without registerAgent should count against the path's identity" {
+      val (proxy, agentContext) = proxyWithRealPathManager()
+      val manager = ScrapeRequestManager()
+      every { proxy.scrapeRequestManager } returns manager
+      withIdentity(AgentIdentity("team_a", ByteArray(0), ["team_a_*"])) {
+        ProxyServiceImpl(proxy).registerPath(
+          registerPathRequest {
+            agentId = agentContext.agentId
+            path = "team_a_metrics"
+          },
+        )
+      }.valid.shouldBeTrue()
+      val info = proxy.pathManager.getAgentContextInfo("team_a_metrics").shouldNotBeNull()
+
+      coroutineScope {
+        val scrape =
+          async {
+            ScrapeBodies.of(proxy).use {
+              ScrapeDispatch.submitScrapeRequests(info, proxy, ScrapeSpec("team_a_metrics"), it)
+            }
+          }
+        val wrapper = agentContext.readScrapeRequest().shouldNotBeNull()
+        val chunkKept = manager.chargeChunk(wrapper, 10L)
+        val inFlight = ["team_a", ""].map { manager.inFlightFor(it) }
+        val held = ["team_a", ""].map { manager.resultBytes.heldBy(it) }
+        manager.assignScrapeResults(
+          ScrapeResults(
+            srAgentId = agentContext.agentId,
+            srScrapeId = wrapper.scrapeId,
+            srValidResponse = true,
+            srStatusCode = 200,
+            srContentAsText = "metric 1",
+          ),
+        ) { true }
+
+        chunkKept.shouldBeTrue()
+        inFlight shouldBe [1, 0]
+        held shouldBe [10L, 0L]
+        scrape.await().single().statusCode shouldBe HttpStatusCode.OK
+      }
+      manager.inFlightFor("team_a") shouldBe 0
     }
 
     // October #23: the name, host name, launch ID, and endpoint list an agent reports were stored whole, bounded only

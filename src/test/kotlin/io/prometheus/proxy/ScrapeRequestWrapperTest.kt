@@ -159,17 +159,16 @@ class ScrapeRequestWrapperTest : StringSpec() {
       result.shouldBeFalse()
     }
 
-    "awaitCompleted should return false when channel closed without results" {
+    // A wait of no time ends before it starts, so only the completion itself says whether the request completed: the
+    // check a request completed as its wait timed out takes too.
+    "awaitCompleted with no time to wait should say whether the request has completed" {
       val wrapper = createWrapper()
 
-      launch {
-        Thread.sleep(50)
-        // Close channel directly without setting scrapeResults
-        wrapper.closeChannel()
-      }
+      val before = wrapper.awaitCompleted(Duration.ZERO)
+      wrapper.complete(ScrapeResults(srAgentId = "agent-1", srScrapeId = wrapper.scrapeId))
 
-      val result = wrapper.awaitCompleted(5.seconds)
-      result.shouldBeFalse()
+      before.shouldBeFalse()
+      wrapper.awaitCompleted(Duration.ZERO).shouldBeTrue()
     }
 
     // ==================== toString Tests ====================

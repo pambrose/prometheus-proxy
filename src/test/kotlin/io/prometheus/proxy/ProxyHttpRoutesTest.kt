@@ -686,6 +686,26 @@ class ProxyHttpRoutesTest : StringSpec() {
       verify(exactly = 2) { proxy.recordScrape(match { it.path == "test-metrics" }) }
     }
 
+    // December 16 review #3: the bodies a scrape's agents answered with count against the in-flight result budgets
+    // until the route has answered with them, and go back then, whatever the scrape's outcome.
+    "the scrape route should give back what a scrape's bodies held once it has answered" {
+      val proxy = createSpyProxyForRoutes()
+      val agentContext = AgentContext("test-remote")
+      proxy.pathManager.addPath("test-metrics", "", agentContext)
+      val sent = answerScrapes(proxy, agentContext, 1)
+      val budget = proxy.scrapeRequestManager.resultBytes
+
+      withScrapeRoutes(proxy) { port, client ->
+        val response = client.get("http://localhost:$port/test-metrics")
+        response.status shouldBe HttpStatusCode.OK
+        response.bodyAsText() shouldBe "metric_value 1.0"
+      }
+
+      sent.await()
+      budget.held shouldBe 0L
+      proxy.scrapeRequestManager.scrapeMapSize shouldBe 0
+    }
+
     // The scrape port takes requests from anyone, so a scrape's span begins a trace of its own, decided at the proxy's
     // sample rate, and never joins one a request's propagation headers name: a client that marked its trace sampled
     // could otherwise make the proxy keep every one, and put the proxy's spans in a trace of its choosing.

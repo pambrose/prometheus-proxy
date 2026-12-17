@@ -357,15 +357,16 @@ minute for each identity. It warns as the paths reach 80% of either budget, and 
 Paths & Limits row shows and the `ProxyIdentityNearPathBudget` and `ProxyNearPathBudget` alerts watch.
 
 Each scrape the proxy sends an agent holds an in-flight slot until the agent answers or the scrape times out, and holds
-its result as it arrives, a chunked one up to `maxZippedContentSizeMBytes`. So one identity's agents may hold at most
-`maxInFlightScrapeRequestsPerIdentity` of the `maxInFlightScrapeRequests` slots, by default half of them with two
-identities or more, and a scrape past that share gets a 503 `proxy_identity_in_flight_limit`. The results in flight may
-hold at most `maxInFlightResultMBytes`, by default a quarter of the JVM's max heap, about 96 MiB in the Helm chart's
-384 MiB heap, and one identity's agents' results at most `maxInFlightResultMBytesPerIdentity`, by default half that
-with two identities or more. A result, or a chunk of one, past either budget fails its scrape with a 503
-`proxy_result_bytes_limit`, and the proxy warns of that once a minute for each identity. With agent auth off, or only
-the legacy `agentToken`, every agent has one identity, so its share is the whole. The proxy logs the share and both
-budgets at startup.
+its result as it arrives, a chunked one up to `maxZippedContentSizeMBytes`, and then its body, unzipped, until the
+proxy has answered the scrape. Both count against the identity the scrape's path was registered under. So one
+identity's agents may hold at most `maxInFlightScrapeRequestsPerIdentity` of the `maxInFlightScrapeRequests` slots, by
+default half of them with two identities or more, and a scrape past that share gets a 503
+`proxy_identity_in_flight_limit`. The results and bodies in flight may hold at most `maxInFlightResultMBytes`, by
+default a quarter of the JVM's max heap, about 96 MiB in the Helm chart's 384 MiB heap, and one identity's at most
+`maxInFlightResultMBytesPerIdentity`, by default half that with two identities or more. A result, a chunk of one, or a
+body as it's unzipped, past either budget fails its scrape with a 503 `proxy_result_bytes_limit`, and the proxy warns of
+that once a minute for each identity. With agent auth off, or only the legacy `agentToken`, every agent has one
+identity, so its share is the whole. The proxy logs the share and both budgets at startup.
 
 A scrape of a [consolidated](../advanced.md#consolidated-mode) path goes to each of its agents and takes a slot for
 each, so `maxAgentsPerPath` bounds how many may serve one: an agent that would join a path that many live agents serve
@@ -394,7 +395,9 @@ proxy.internal {
 `maxZippedContentSizeMBytes` bounds a result the agent sends in chunks, as it arrives, before the proxy unzips it: one
 past it fails its scrape with a 502 (`invalid_response`). `maxUnzippedContentSizeMBytes` bounds any result once it's
 unzipped, and one the agent sent without gzip, as it does a small one: one past it fails its scrape with a 413
-(`payload_too_large`). The agent's
+(`payload_too_large`). It bounds a scrape's bodies together, so the bodies of a
+[consolidated](../advanced.md#consolidated-mode) path's agents may hold no more than it between them: an agent whose
+body is past what the others' leave answers 413, and the path answers with the rest. The agent's
 `agent.http.maxContentLengthMBytes` bounds what it takes from a target ([Troubleshooting](../troubleshooting.md#413-payload-too-large)).
 
 ## Transport Filter

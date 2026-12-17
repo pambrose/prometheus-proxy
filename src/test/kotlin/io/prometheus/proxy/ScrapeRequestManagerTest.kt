@@ -18,7 +18,6 @@ import io.mockk.slot
 import io.mockk.verify
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.captureLogs
-import io.prometheus.grpc.registerAgentRequest
 import io.prometheus.proxy.ScrapeRequestManager.Admission
 
 class ScrapeRequestManagerTest : StringSpec() {
@@ -27,21 +26,21 @@ class ScrapeRequestManagerTest : StringSpec() {
     val wrapper = mockk<ScrapeRequestWrapper>(relaxed = true)
     every { wrapper.scrapeId } returns scrapeId
     every { wrapper.agentContext } returns mockAgentContext
-    every { wrapper.scrapeResults = any() } answers { nothing }
     // A relaxed String? is "", which would read as every result refused by the in-flight result budgets.
     every { wrapper.chargeResult(any(), any()) } returns null
     return wrapper
   }
 
-  // A real request to an agent of the auth identity [identity].
+  // A real request for a path registered under the auth identity [identity].
   private fun wrapperOf(identity: String): ScrapeRequestWrapper =
     ScrapeRequestWrapper(
-      agentContext = AgentContext("remote").apply { assignProperties(registerAgentRequest { }, identity) },
+      agentContext = AgentContext("remote"),
       pathVal = "metrics",
       encodedQueryParamsVal = "",
       authHeaderVal = "",
       acceptVal = null,
       debugEnabledVal = false,
+      identity = identity,
     )
 
   // A whole result of [bytes] gzipped bytes answering [wrapper]'s scrape.
