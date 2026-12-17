@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 30 resolved, 48 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 34 resolved, 44 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775.
 
 **Date:** 2026-12-16
 
@@ -69,7 +69,7 @@
 | 51 | `--log_level` never reaches `AgentHttpService`: the fat JARs' `logback.xml` pins that logger at INFO | Common | correctness | low | ⬜ |
 | 52 | PEM text is refused when anything comes before its first `-----BEGIN` | Common | correctness | low | ⬜ |
 | 53 | The config fallback finds the agent's `reference.conf` only through the context class loader | Common | correctness | low | ⬜ |
-| 54 | Selecting a path on the agent dashboard's Paths view drops the filter | Dashboards | correctness | medium | ⬜ |
+| 54 | Selecting a path on the agent dashboard's Paths view drops the filter | Dashboards | correctness | medium | ✅ |
 | 55 | A Paths row's screens link can load a different URL in its screen than its own `href` | Dashboards | correctness | low | ⬜ |
 | 56 | A Split link to an agent not yet on `/screens` is dropped for good | Dashboards | correctness | low | ⬜ |
 | 57 | The All loader's callback throws for a pane `removeScreen` just took out, aborting the rest of its batch | Dashboards | correctness | low | ⬜ |
@@ -78,9 +78,9 @@
 | 60 | A snapshot collect that throws escapes the socket's first push, logging ERROR on each reconnect | Dashboards | correctness | low | ⬜ |
 | 61 | `hostAllowlist` drops an underscore host that `webOrigin` accepts, so its Host gets a 403 | Dashboards | correctness | low | ⬜ |
 | 62 | `Session.login` records a stale handshake cookie, ending a Basic Auth script's socket at every tick | Dashboards | correctness | low | ⬜ |
-| 63 | `agentFrame` keeps the Paths list without the message count, so a dropped frame's list is never sent again | Dashboards | correctness | low | ⬜ |
-| 64 | The Left/Right view switch fires in a focused scroll region, blocking keyboard scrolling sideways | Dashboards | correctness | low | ⬜ |
-| 65 | Two routes read their segment with `call.parameters`, where a query's value overrides it | Dashboards | correctness | low | ⬜ |
+| 63 | `agentFrame` keeps the Paths list without the message count, so a dropped frame's list is never sent again | Dashboards | correctness | low | ✅ |
+| 64 | The Left/Right view switch fires in a focused scroll region, blocking keyboard scrolling sideways | Dashboards | correctness | low | ✅ |
+| 65 | Two routes read their segment with `call.parameters`, where a query's value overrides it | Dashboards | correctness | low | ✅ |
 | 66 | `Triple` and `Pair` tuples carry named data in `goneAgentNames` and `linksCell` | Dashboards | idiom | low | ⬜ |
 | 67 | Elapsed times are taken as differences of wall-clock `Instant`s where a monotonic mark is at hand | Idioms | correctness | low | ⬜ |
 | 68 | `Pair`s of same-typed or meaning-laden values cross function and class boundaries | Idioms | idiom | low | ⬜ |
@@ -147,7 +147,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 6 | #23, #26, #27, #29, #33, #34 | The agent's connection lifecycle | `Agent.kt`, `AgentPathManager.kt`, `AgentGrpcService.kt`, `AgentTest.kt`, a comment in `specs/tla/AgentFailover.tla` | A | ✅ |
 | 7 | #44, #45, #47 | Fetching a config from a URL | `BaseOptions.kt`, the configuration page's section on config URLs | A | ✅ |
 | 8 | #40, #41, #42, #43, #46 | Blank variables and the embedding surfaces | `AgentOptions.kt`, `EnvVars.kt` (its KDoc), the CLI Reference, `EmbeddedAgentInfo.kt`, `EnvironmentSetting.kt`, `FileSettings.kt` and `PrometheusProxyAgentConfig.kt` in `ktor-plugin/`, `PrometheusProxyAgentHealthIndicator.java` | A | ✅ |
-| 9 | #54, #63, #64, #65 | The agent dashboard's Paths view and route parameters | `AgentPathListHtml.kt`, `AgentDashboardHtml.kt`, `AgentDashboardService.kt`, `RowFilter.kt`, `PathTableShown.kt` (moved to `common/dashboard`), `ProxyDashboardService.kt`, `DashboardServer.kt` (its asset route), `dashboard.js` | A | ⬜ |
+| 9 | #54, #63, #64, #65 | The agent dashboard's Paths view and route parameters | `AgentPathListHtml.kt`, `AgentDashboardHtml.kt`, `AgentDashboardService.kt`, `RowFilter.kt`, `PathTableShown.kt` (moved to `common/dashboard`), `ProxyDashboardService.kt`, `DashboardServer.kt` (its asset route), `dashboard.js` | A | ✅ |
 | 10 | #55, #56, #57 | `/screens` links and panes | `screens.js`, `PathLink.kt` | A | ⬜ |
 | 11 | #17, #18, #19, #20, #22 | The relayed feed and a copy's budget | `RelayDiffer.kt`, `RelayCopy.kt`, `RelayFootprint.kt`, `RelayDecoder.kt`, `proxy_service.proto` (`tail_count`), `AgentRelayRegistry.kt` (`failPending`) | B, after 4 | ⬜ |
 | 12 | #28, #35, #36 | Agent log text and the gRPC streams' idioms | `AgentGrpcService.kt`, `AgentClientInterceptor.kt`, `FileDiscoverySource.kt`, `proxy/AgentContext.kt` | B, after 6 | ⬜ |
@@ -1338,7 +1338,7 @@ JCommander 3.0 expands `@file` arguments by default (`expandAtSign = true`), tri
 
 ## 📊 Dashboards & `/screens`
 
-### 54. ⬜ A Paths row's `hx-get` carries no filter, so selecting a path on the agent's Paths view drops the search and brings back every path
+### 54. ✅ A Paths row's `hx-get` carries no filter, so selecting a path on the agent's Paths view drops the search and brings back every path
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1354,6 +1354,8 @@ JCommander 3.0 expands `@file` arguments by default (`expandAtSign = true`), tri
 **Impact:** An operator who narrows thousands of paths to a few and clicks one gets the whole list back, without its "3 of 2000" count, while the search box still says `ord` and Problems only is still ticked. The list is filtered again only when they next edit the search. A reload or copied link of the selection URL loses the filter as well.
 
 **Fix:** Have each row's `hx-get` carry the view's filter as a query. For example, add a `RowFilter.query()` that writes `?q=<encodeURLParameter>&problems=1` in the script's format (spaces as `%20`) and append it to `selectionHref` in `pathRow`; `pathListInner` already has the filter. `hx-push-url` then keeps the filter, `announce` sends it, and the htmx-swap branch of the route still ignores the query. Percent-encoding keeps the rule that agent or browser text reaches a URL attribute only encoded. Add an `AgentDashboardHtmlTest` case that a filtered list's rows link to `paths/<path>?q=…`.
+
+**Resolution:** Fixed in #770. Each Paths row's hx-get carries the list's filter as its query (`RowFilter.urlQuery`, percent-encoded, a space as %20, as the page's search writes it), so htmx pushes a URL that keeps the filter and the page sends it back, on the agent's own dashboard and a relayed one; a reload or copied link of the selected path keeps it too. dashboard.js's `htmx:config:request` listener also gives a row of the list the search filters (`[data-match-count] .md-row`) the page's current query in place of the row's own, so a row clicked after a search edit and before the frame drawn from it keeps the search the page shows.
 
 ---
 
@@ -1489,7 +1491,7 @@ The `Session` comment says `login` is the session the socket was opened with, an
 
 ---
 
-### 63. ⬜ `agentFrame` keeps the Paths list's markup without the page's message count, so a list in a frame the page dropped is never sent again
+### 63. ✅ `agentFrame` keeps the Paths list's markup without the page's message count, so a list in a frame the page dropped is never sent again
 
 **Severity:** low · **Kind:** correctness · **Confidence:** plausible
 
@@ -1504,9 +1506,11 @@ The `Session` comment says `login` is the session the socket was opened with, an
 
 **Fix:** Keep what the Paths view keeps the way the proxy does. Move `PathTableShown` to `common/dashboard`, store `PathTableShown.of(view.seq, markup)` in `AgentFrameSent` in place of the markup, and compare that. A page that has sent a message since then gets the list again, and the session holds a digest instead of the markup. Add an `agentFrame` test, beside "agentFrame should leave an unchanged path list out of a push", checking that a view with a new `seq` and an unchanged list is sent the list.
 
+**Resolution:** Fixed in #770. `PathTableShown` moved to `common/dashboard`, and `AgentFrameSent.pathList` now holds `PathTableShown.of(seq, markup)` instead of the markup. A page that has sent a message since the last frame gets the list again, and a session keeps a 64-bit digest instead of the list's markup.
+
 ---
 
-### 64. ⬜ The page script's Left/Right view switch also fires in a focused scroll region, so a keyboard user can't scroll the Activity table or a scrape result sideways
+### 64. ✅ The page script's Left/Right view switch also fires in a focused scroll region, so a keyboard user can't scroll the Activity table or a scrape result sideways
 
 **Severity:** low · **Kind:** correctness · **Confidence:** plausible
 
@@ -1523,9 +1527,11 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 
 **Fix:** Leave the arrows to a focused element that scrolls sideways. In the handler, return when `evt.target` isn't `document.body` and has `scrollWidth > clientWidth`, or more narrowly when `evt.target.matches('.scroller, .scrape-result pre')`. Pin it in `DashboardScriptTest` beside the existing arrow-key checks.
 
+**Resolution:** Fixed in #770. In dashboard.js, the keydown handler now returns before switching views when the focused element scrolls sideways (`scrollsSideways`: not the body, scrollWidth > clientWidth, and computed overflow-x auto or scroll). The arrows then scroll a focused table scroller or Scrape now excerpt, while an element that clips or shows its overflow still switches views.
+
 ---
 
-### 65. ⬜ The agent's selection route and the proxy's agent route read their segment with `call.parameters`, where a query's value overrides the route's
+### 65. ✅ The agent's selection route and the proxy's agent route read their segment with `call.parameters`, where a query's value overrides the route's
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1540,6 +1546,8 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 **Impact:** Only a hand-made link triggers it, and the first push corrects the page. Until then, the agent's or the proxy's dashboard shows a different path or agent than its URL names.
 
 **Fix:** Read `call.pathParameters["path"]` in the agent's selection route and `call.pathParameters["agentId"]` in the proxy's, as `RelayPages` does. For consistency, read the asset routes' `{file}` the same way.
+
+**Resolution:** Fixed in #770. The agent's selection route reads `call.pathParameters["path"]`, the proxy's agent route reads `call.pathParameters["agentId"]`, and all three asset routes read `call.pathParameters["file"]`. Ktor 3.6.2's `call.parameters` gives a query's value first. The rule is added to the dashboard constraints.
 
 ---
 
