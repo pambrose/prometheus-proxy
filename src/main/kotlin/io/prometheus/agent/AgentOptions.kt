@@ -691,8 +691,12 @@ class AgentOptions internal constructor(
 
     /**
      * The proxy endpoints the agent dials, before they're parsed: [cliValue] (`--proxy`) when given, else [envValue]
-     * (`PROXY_HOSTNAME`, as `System.getenv` returns it), else the config's `agent.proxy.endpoints`, or, when that's
-     * empty, its `agent.proxy.hostname`, each entry with `agent.proxy.port` as its default port.
+     * (`PROXY_HOSTNAME`, as `System.getenv` returns it) when it isn't blank, else the config's `agent.proxy.endpoints`,
+     * or, when that's empty, its `agent.proxy.hostname`, each entry with `agent.proxy.port` as its default port.
+     *
+     * A blank [envValue], as a Kubernetes `value: ""` or an empty `.env` line leaves it, is unset, as
+     * [EmbeddedAgentConfig.namesProxy] reads it. Taken as given, it overrode the config's endpoints, and the agent
+     * failed at startup on an empty endpoint list, after the Ktor plugin or the Spring Boot starter had started it.
      *
      * The config's entries are parsed only when they're the value used, so a malformed or blank one doesn't fail an
      * agent that `--proxy` or `PROXY_HOSTNAME` points elsewhere (November #10). Takes the env var's value as an
@@ -704,7 +708,7 @@ class AgentOptions internal constructor(
       proxy: ConfigVals.Agent.Proxy,
     ): String =
       cliValue.ifEmpty {
-        envValue ?: proxy.endpoints
+        envValue?.takeIf { it.isNotBlank() } ?: proxy.endpoints
           .ifEmpty { [proxy.hostname] }
           .joinToString(",") { parseHostPort(stripScheme(it.trim()), proxy.port).spec }
       }

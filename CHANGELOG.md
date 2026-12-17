@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- An empty or blank `PROXY_HOSTNAME`, as a Kubernetes `value: ""` or an empty `.env` line sets it, counts as unset, so
+  the agent uses the proxy its config gives, an embedded agent's builder included. It overrode the config and stopped
+  the agent at startup with "No proxy endpoints found in ''", while `EmbeddedAgentConfig.namesProxy()` read it as
+  unset, so the Ktor plugin and the Spring Boot starter started an agent that then failed
+- The Spring Boot starter reads a blank `prometheus-proxy.agent.dashboard.username`, as `${DASHBOARD_USER:}` sets one
+  with the variable unset, as unset, so the dashboard's login keeps its `admin` default, as the Ktor plugin's does.
+  The agent refused the blank username and stayed off
+
 ### Behavior Changes
 
 - The proxy refuses a path past its path budgets, `proxy.internal.maxPathMBytes` or `maxPathMBytesPerIdentity`, with

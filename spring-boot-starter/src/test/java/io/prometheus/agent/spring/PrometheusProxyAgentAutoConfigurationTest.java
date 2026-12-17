@@ -374,6 +374,15 @@ class PrometheusProxyAgentAutoConfigurationTest {
         .run(context -> assertThat(config(context)).contains("stopTimeout=10s"));
   }
 
+  // As ${DASHBOARD_USER:} sets it with the variable unset: the agent refused a blank username and stayed off
+  @Test
+  void aBlankDashboardUsernameIsReadAsAdmin() {
+    runner
+        .withPropertyValues(
+            "prometheus-proxy.agent.dashboard.username=", "prometheus-proxy.agent.dashboard.password=hunter2")
+        .run(context -> assertThat(config(context)).contains("username=admin"));
+  }
+
   // The customizers add the handlers, after the properties, so a property the builder rejects fails before they're
   // added: the customizers still run, and their handlers are told, as of a start that fails
   @Test

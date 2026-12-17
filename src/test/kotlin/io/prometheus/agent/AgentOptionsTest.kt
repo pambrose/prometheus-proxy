@@ -659,6 +659,26 @@ class AgentOptionsTest : StringSpec() {
       AgentOptions.proxyHostnameSpec(cliValue = "", envValue = "proxy-b", proxy = proxy) shouldBe "proxy-b"
     }
 
+    // A blank PROXY_HOSTNAME, as a Kubernetes value: "" or an empty .env line leaves it, is unset, as
+    // EmbeddedAgentConfig.namesProxy reads it. Taken as given, it overrode the configured endpoints, and the agent
+    // failed at startup with "No proxy endpoints found in ''".
+    "a blank PROXY_HOSTNAME should leave the configured endpoints in place" {
+      val proxy = testConfigVals("""agent.proxy.endpoints = ["proxy-a:1", "proxy-b:2"]""").agent.proxy
+
+      listOf("", " ", "\t").forEach { blank ->
+        AgentOptions.proxyHostnameSpec(cliValue = "", envValue = blank, proxy = proxy) shouldBe "proxy-a:1,proxy-b:2"
+      }
+    }
+
+    "a blank PROXY_HOSTNAME with no proxy configured should resolve as an unset one does" {
+      val proxy = testConfigVals("").agent.proxy
+      val unset = AgentOptions.proxyHostnameSpec(cliValue = "", envValue = null, proxy = proxy)
+
+      listOf("", " ").forEach { blank ->
+        AgentOptions.proxyHostnameSpec(cliValue = "", envValue = blank, proxy = proxy) shouldBe unset
+      }
+    }
+
     "--proxy should override a malformed agent.proxy.endpoints entry, whatever PROXY_HOSTNAME holds" {
       val proxy = testConfigVals("""agent.proxy.endpoints = ["proxy-a:5005x"]""").agent.proxy
 

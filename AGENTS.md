@@ -373,8 +373,8 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   the agent is sending it again (`RESENDING`), not that it's larger than the proxy keeps, so an agent that never ends a
   full state can't hold two, and an honest re-send shows in part only until it ends. Every copy, connected or not, also
   counts against one total, `proxy.dashboard.agentScreensMaxMBytes` (96 MiB, positive, about 1.6 times it in heap),
-  which `AgentRelayRegistry` counts under its lock after each update a copy applies (`recount`) and lets go of whenever
-  a copy goes (`dropCopy`, the only way to drop one, or the total drifts). A copy past what it leaves has the registry
+  which `AgentRelayRegistry` reads from the copies themselves, under its lock, as each update applies (`heldBytes`),
+  so a dropped copy's bytes leave the total, with no count to keep in step. A copy past what it leaves has the registry
   let go of disconnected launches' copies (`spareCopies`: those nobody watches, then the watched, each the longest idle
   first), whose pages say so (`Page.released`, `RelayPageHtml.RELEASED`), never a connected, watched one's, and is then
   held `truncated`, its page saying the proxy's room is full (`TOTAL_FULL`, `RelayPageHtml.ROOM_FULL`); only a copy's

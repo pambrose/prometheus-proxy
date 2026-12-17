@@ -187,6 +187,14 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
       config.builder().build().toString() shouldContain "username=admin"
     }
 
+    // As the starter reads one, since the agent refuses a blank username with a password
+    "a blank dashboard username is read as admin" {
+      val config =
+        PrometheusProxyAgentConfig(MapApplicationConfig("dashboard.username" to " ", "dashboard.password" to "pw"))
+
+      config.builder().build().toString() shouldContain "username=admin"
+    }
+
     // Labels with no path would do nothing, so the plugin says so rather than drop them unseen
     "metrics proxy path labels without a path are warned of" {
       warnings {
