@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 16 resolved, 62 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 22 resolved, 56 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773.
 
 **Date:** 2026-12-16
 
@@ -38,18 +38,18 @@
 | 20 | `RelayCopy.put` drops a row `RelayDecoder.pathOf` refuses without marking the copy partial | Relay | correctness | low | ⬜ |
 | 21 | A relayed Scrape now that races the relay's start skips the relayed limits and the proxy's log line | Relay | correctness | low | ✅ |
 | 22 | Predicates with side effects apply relay state in `failPending`, `put`, and `takeChange` | Relay | idiom | low | ⬜ |
-| 23 | `registerPaths` fails a connect that discovery could serve, though `servesNothing` keeps it | Agent | correctness | medium | ⬜ |
+| 23 | `registerPaths` fails a connect that discovery could serve, though `servesNothing` keeps it | Agent | correctness | medium | ✅ |
 | 24 | `buildScrapeResults` serves a target's truncated body as a successful scrape | Agent | correctness | medium | ✅ |
 | 25 | `MetricFilter` matches a counter family by a name that changes with the negotiated format | Agent | correctness | medium | ✅ |
-| 26 | `triggerShutdown` swallows the `InterruptedException` from `awaitTermination` | Agent | correctness | low | ⬜ |
-| 27 | A connect or heartbeat cut short by the agent's own stop is logged and counted as a failure | Agent | correctness | low | ⬜ |
+| 26 | `triggerShutdown` swallows the `InterruptedException` from `awaitTermination` | Agent | correctness | low | ✅ |
+| 27 | A connect or heartbeat cut short by the agent's own stop is logged and counted as a failure | Agent | correctness | low | ✅ |
 | 28 | The assigned agent ID, a request's path, and discovery's unusable paths reach the agent's log unescaped | Agent | correctness | low | ⬜ |
-| 29 | A reclaim refused as `INVALID_AGENT` logs "not retrying", though the takeover is kept and retried | Agent | correctness | low | ⬜ |
+| 29 | A reclaim refused as `INVALID_AGENT` logs "not retrying", though the takeover is kept and retried | Agent | correctness | low | ✅ |
 | 30 | Two agent counters don't start at zero, and `startAtZero` casts every metric to `Counter` | Agent | correctness | low | ⬜ |
 | 31 | `AgentOptions`' messages name `maxCacheAgeMins` and `maxCacheIdleMins`, keys that don't exist | Agent | correctness | low | ⬜ |
 | 32 | A Java `MetricsSource` that returns null fails every scrape with an NPE | Agent | correctness | low | ✅ |
-| 33 | `processScrapeRequests` is both `suspend` and a `CoroutineScope` extension, under the wrong task name | Agent | idiom | low | ⬜ |
-| 34 | Three branches of `handleConnectionFailure` can't be reached | Agent | idiom | low | ⬜ |
+| 33 | `processScrapeRequests` is both `suspend` and a `CoroutineScope` extension, under the wrong task name | Agent | idiom | low | ✅ |
+| 34 | Three branches of `handleConnectionFailure` can't be reached | Agent | idiom | low | ✅ |
 | 35 | The chunking loop copies each chunk twice | Agent | idiom | low | ⬜ |
 | 36 | File-wide `@file:Suppress("TooGenericExceptionCaught")` covers one catch in each file | Agent | idiom | low | ⬜ |
 | 37 | `startTimer()` skips the `collectsMetrics` guard and declares a `Timer?` it never returns | Agent | idiom | low | ⬜ |
@@ -144,7 +144,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 3 | #5, #6, #12 | Service discovery targets, the proxy's field order, and percent-encoded paths | `SdTarget.kt`, `ProxyHttpRoutes.kt`, `Proxy.kt` | A | ✅ |
 | 4 | #16, #21 | The relay's grant on a reconnect, and the relayed Scrape now's race | `AgentRelayRegistry.kt`, `RelayStreams.kt`, `ProxyServiceImpl.kt`, `RelayPages.kt` | A | ✅ |
 | 5 | #24, #25, #32, #39 | Agent scrape bodies and formats | `AgentHttpService.kt`, `MetricFilter.kt`, `MetricsSource.kt`, `RegistryMetricsSource.kt`, the agent configuration page's filters section | A | ✅ |
-| 6 | #23, #26, #27, #29, #33, #34 | The agent's connection lifecycle | `Agent.kt`, `AgentPathManager.kt`, `AgentGrpcService.kt`, `AgentTest.kt`, a comment in `specs/tla/AgentFailover.tla` | A | ⬜ |
+| 6 | #23, #26, #27, #29, #33, #34 | The agent's connection lifecycle | `Agent.kt`, `AgentPathManager.kt`, `AgentGrpcService.kt`, `AgentTest.kt`, a comment in `specs/tla/AgentFailover.tla` | A | ✅ |
 | 7 | #44, #45, #47 | Fetching a config from a URL | `BaseOptions.kt`, the configuration page's section on config URLs | A | ⬜ |
 | 8 | #40, #41, #42, #43, #46 | Blank variables and the embedding surfaces | `AgentOptions.kt`, `EnvVars.kt` (its KDoc), the CLI Reference, `EmbeddedAgentInfo.kt`, `EnvironmentSetting.kt`, `FileSettings.kt` and `PrometheusProxyAgentConfig.kt` in `ktor-plugin/`, `PrometheusProxyAgentHealthIndicator.java` | A | ⬜ |
 | 9 | #54, #63, #64, #65 | The agent dashboard's Paths view and route parameters | `AgentPathListHtml.kt`, `AgentDashboardHtml.kt`, `AgentDashboardService.kt`, `RowFilter.kt`, `PathTableShown.kt` (moved to `common/dashboard`), `ProxyDashboardService.kt`, `DashboardServer.kt` (its asset route), `dashboard.js` | A | ⬜ |
@@ -679,7 +679,7 @@ Three places hide a mutation inside a predicate. `failPending` adds to `fx.done`
 
 ## 🤖 Agent
 
-### 23. ⬜ `registerPaths` fails a connect that discovery could serve, though `servesNothing` keeps the same connection
+### 23. ✅ `registerPaths` fails a connect that discovery could serve, though `servesNothing` keeps the same connection
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -693,6 +693,8 @@ Three places hide a mutation inside a predicate. `failPending` adds to `fx.done`
 **Impact:** The agent registers none of its discovered paths, and it reconnects every 3 seconds for as long as the proxy refuses its static paths. Prometheus gets 404s for every discovered target behind it. If the same refusals arrive on a later retry instead, after the connect, discovery keeps running and serves those paths, so the outcome depends on timing.
 
 **Fix:** Fail the attempt on the condition the tasks use. After the registration loop, use `if (servesNothing) throw RequestFailureException(...)`. That equals today's check plus `!agentConfigVals.discovery.enabled`: a taken-over path is neither counted as rejected nor treated as unserved, so `allRejected` and `servesNoStaticPath()` agree after the loop. Add an `AgentPathManagerTest` case for a refused static path with discovery on. Also make the `rejects` comment in `AgentFailover.tla` say it applies with discovery off.
+
+**Resolution:** Fixed in #769. registerPaths now fails a connect only when the connection serves nothing (servesNothing), the same test the retry and reclaim tasks use. So an agent with discovery on stays connected and registers its discovered paths when the proxy refuses every static path for a cause that can't clear, where before it reconnected or failed over without end. The configuration and production pages, the troubleshooting page, AGENTS.md and registrationFailed's KDoc now say that such a refusal sends the agent on to the next endpoint only with discovery off.
 
 ---
 
@@ -742,7 +744,7 @@ A `# HELP`/`# TYPE` line opens a family and `currentVerdict = keepFamily(family)
 
 ---
 
-### 26. ⬜ `Agent.triggerShutdown` swallows the `InterruptedException` from `awaitTermination`, clearing the caller's interrupt flag
+### 26. ✅ `Agent.triggerShutdown` swallows the `InterruptedException` from `awaitTermination`, clearing the caller's interrupt flag
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -758,9 +760,11 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 
 **Fix:** In `shutDownChannelLocked`, keep the interrupt. Catch `InterruptedException` around `awaitTermination` and call `Thread.currentThread().interrupt()`, or wait uninterruptibly until the deadline and re-interrupt at the end, as Guava's `Uninterruptibles` does. Log a wait cut short this way at DEBUG, not as a failure to shut down.
 
+**Resolution:** Fixed in #769. shutDownChannelLocked now waits for the channel through awaitChannelTermination. That waits up to CHANNEL_TERMINATION_TIMEOUT_SECS through any interrupt and sets the thread's interrupt flag again afterwards. So Agent.stop(), EmbeddedAgentInfo.shutdown() and close() keep an interrupted caller's flag, and the agent no longer logs a WARN that it failed to shut the channel down.
+
 ---
 
-### 27. ⬜ A connect or heartbeat cut short by the agent's own stop is logged and counted as a failure
+### 27. ✅ A connect or heartbeat cut short by the agent's own stop is logged and counted as a failure
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -774,6 +778,8 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 **Impact:** A stop that cuts a connect short logs "Cannot connect to proxy at ..." at WARN with a stack trace whenever the failure's key is new. It always is for an agent that never connected, and usually is for one whose earlier attempts timed out. The stop also adds a CONNECT_FAILED line to an activity feed that is itself shutting down. A heartbeat cut short logs "Heartbeat failure" at WARN with a stack trace. Each case also bumps a failure counter (`agent_connect_count_total{type="failure"}` or `agent_heartbeats_total`), but `AgentMetrics.close()` removes the agent's series as it stops, so the count shows only for a moment. The WARN tells an operator the proxy failed when only the agent's own stop ended the attempt.
 
 **Fix:** Guard these paths as `registrationFailed` is guarded. In `connectAgent`'s `getOrElse`, call `connectFailed` only `if (agent.isRunning)`, and otherwise log at DEBUG. In `connectToProxy` and `registerAndServe`, count the connect outcome only while `isRunning`. In `sendHeartBeat`, once `!agent.isRunning`, log the failure at DEBUG and skip the count.
+
+**Resolution:** Fixed in #769. A failure that comes after the agent's own stop began is now logged at DEBUG and not counted. This covers a connect, a registration, a heartbeat, a static path's retry, a discovered path's registration and a stale discovered path's unregister. It is not counted in agent_connect_count_total or agent_heartbeats_total, and is not recorded as the path's failure on the agent's dashboard. connectAgent, sendHeartBeat, connectToProxy and registerAndServe check agent.isRunning. AgentPathManager's three path call sites use a new companion helper, failedAsItStops.
 
 ---
 
@@ -800,7 +806,7 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 
 ---
 
-### 29. ⬜ A reclaim refused as `INVALID_AGENT` logs "not retrying", though the takeover is kept and retried
+### 29. ✅ A reclaim refused as `INVALID_AGENT` logs "not retrying", though the takeover is kept and retried
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -813,6 +819,8 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 **Impact:** The log says the agent gave up on the path at the moment it keeps the path to take back, and the log contradicts the dashboard, which shows the path retrying. An operator reading the WARN would conclude the path is lost.
 
 **Fix:** Give `INVALID_AGENT` a branch of its own in `reclaimFailed`. Log it at INFO, for example "Proxy dropped this connection's context; taking back /$path on the next connection", count it in `agent_path_rejections_total`, and leave the "not retrying" WARN to refusals that actually drop the path.
+
+**Resolution:** Fixed in #769. reclaimFailed now sends an INVALID_AGENT refusal, which keeps the path for the next connection, to noteContextDropped. That counts it in agent_path_rejections_total and logs at INFO once, then at DEBUG. Before, logRejection logged a WARN on every try that the agent wasn't retrying the path and added PATH_REFUSED to the activity feed.
 
 ---
 
@@ -876,7 +884,7 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 
 ---
 
-### 33. ⬜ `processScrapeRequests` is both `suspend` and a `CoroutineScope` extension, and runs under the task name `scrapeResultsChannel.send`
+### 33. ✅ `processScrapeRequests` is both `suspend` and a `CoroutineScope` extension, and runs under the task name `scrapeResultsChannel.send`
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -890,9 +898,11 @@ Guava calls `triggerShutdown()` on the thread that calls `stopAsync()`. For `Age
 
 **Fix:** Write it as `internal suspend fun processScrapeRequests(connectionContext: AgentConnectionContext) = coroutineScope { ... }` with the same body, and name the task `processScrapeRequests`. A scrape's failure then throws out of `block()`, so `launchConnectionTask` logs it under the task's name and notes it, and still ends the connection, as now. A JVM `Error` is still rethrown. No method is added to `Agent`. The two tests that call it through `with(agent)` call `agent.processScrapeRequests(context)` instead. One test passes a `supervisorScope` receiver to keep the loop running past a failed scrape: "processScrapeRequests should release a failed scrape's permit and its place in the backlog" (AgentTest.kt:1114-1134). It must instead check that the failure is thrown out of `processScrapeRequests` and that the failed scrape gave back its permit and its place in the backlog.
 
+**Resolution:** Fixed in #769. processScrapeRequests is now a plain suspend function that runs its scrapes in its own coroutineScope, not a suspend CoroutineScope extension. A scrape's failure is thrown to launchConnectionTask and handled under the task's name, which now says processScrapeRequests.
+
 ---
 
-### 34. ⬜ The `UNAUTHENTICATED`, `RequestFailureException`, and status branches of `handleConnectionFailure` can't be reached
+### 34. ✅ The `UNAUTHENTICATED`, `RequestFailureException`, and status branches of `handleConnectionFailure` can't be reached
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -906,6 +916,8 @@ Every call in the run loop that can fail with a gRPC status or a proxy refusal a
 **Impact:** The dead code describes handling the agent doesn't have. A maintainer reading it would believe a token refused mid-connection is logged with the setting named, when that happens only at the next connect.
 
 **Fix:** Remove the `UNAUTHENTICATED` preamble and the `RequestFailureException`, `StatusRuntimeException`, and `StatusException` branches, keeping the `Error` rethrow and the catch-all. Drop the `AgentTest` cases that call `handleConnectionFailure` directly with those exceptions (AgentTest.kt:923-937 and 941-961, and the status and `RequestFailureException` calls in 965-985), keeping the catch-all's escaping check. The token refused after a connect, the case the comment names, is already logged with the setting by `logConnectFailure` through `registrationFailed`. If the token message is wanted for a refusal mid-connection, give it to `launchConnectionTask`'s `onFailure` (`logStreamFailure`) and to `sendHeartBeat`, where such a refusal lands.
+
+**Resolution:** Fixed in #769. handleConnectionFailure now handles only what can reach it: a JVM Error, which it rethrows, and an unexpected failure, which it logs with its message escaped. Its StatusException, StatusRuntimeException, RequestFailureException and UNAUTHENTICATED branches could not be reached and are gone. AgentGrpcService.tokenRefusal(proxyHost, said) is now private.
 
 ---
 
