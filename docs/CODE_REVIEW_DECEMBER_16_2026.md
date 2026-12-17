@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 25 resolved, 53 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 30 resolved, 48 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #44, #45, and #47 in #775.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775.
 
 **Date:** 2026-12-16
 
@@ -55,13 +55,13 @@
 | 37 | `startTimer()` skips the `collectsMetrics` guard and declares a `Timer?` it never returns | Agent | idiom | low | ⬜ |
 | 38 | A message-less exception shows as `null` in `ShownFailure.of` and in a debug scrape's failure reason | Agent | idiom | low | ⬜ |
 | 39 | `RegistryMetricsSource` ignores `escaping=`, renaming UTF-8 metric names a direct scrape keeps | Embedding | correctness | medium | ✅ |
-| 40 | The starter's health indicator shows a `FAILED` agent as `proxy: reconnecting` | Embedding | correctness | low | ⬜ |
-| 41 | `FileSettings.boolean` rejects HOCON's `yes`, `on`, `no`, and `off` | Embedding | correctness | low | ⬜ |
-| 42 | No `@DslMarker` on the Ktor plugin's config, so the outer properties compile inside `agent { }` | Embedding | idiom | low | ⬜ |
-| 43 | `EnvironmentSetting.rejection` reports a JVM `Error` as an invalid variable | Embedding | idiom | low | ⬜ |
+| 40 | The starter's health indicator shows a `FAILED` agent as `proxy: reconnecting` | Embedding | correctness | low | ✅ |
+| 41 | `FileSettings.boolean` rejects HOCON's `yes`, `on`, `no`, and `off` | Embedding | correctness | low | ✅ |
+| 42 | No `@DslMarker` on the Ktor plugin's config, so the outer properties compile inside `agent { }` | Embedding | idiom | low | ✅ |
+| 43 | `EnvironmentSetting.rejection` reports a JVM `Error` as an invalid variable | Embedding | idiom | low | ✅ |
 | 44 | A config URL's user info is never sent, so the documented Basic auth fails with a 401 | Common | correctness | medium | ✅ |
 | 45 | A config URL is fetched with no connect or read timeout, so a server that stalls hangs startup forever | Common | correctness | medium | ✅ |
-| 46 | A blank `PROXY_HOSTNAME` names no proxy to `namesProxy` but overrides the proxy in `AgentOptions` | Common | correctness | low | ⬜ |
+| 46 | A blank `PROXY_HOSTNAME` names no proxy to `namesProxy` but overrides the proxy in `AgentOptions` | Common | correctness | low | ✅ |
 | 47 | A config URL that fails for any reason but a 404 logs no cause | Common | correctness | low | ✅ |
 | 48 | `-D` values are parsed as Java properties text, so a backslash is dropped or turned into an escape | Common | correctness | low | ⬜ |
 | 49 | A config file not named `.conf`, `.json`, or `.properties` can't be read | Common | correctness | low | ⬜ |
@@ -146,7 +146,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 5 | #24, #25, #32, #39 | Agent scrape bodies and formats | `AgentHttpService.kt`, `MetricFilter.kt`, `MetricsSource.kt`, `RegistryMetricsSource.kt`, the agent configuration page's filters section | A | ✅ |
 | 6 | #23, #26, #27, #29, #33, #34 | The agent's connection lifecycle | `Agent.kt`, `AgentPathManager.kt`, `AgentGrpcService.kt`, `AgentTest.kt`, a comment in `specs/tla/AgentFailover.tla` | A | ✅ |
 | 7 | #44, #45, #47 | Fetching a config from a URL | `BaseOptions.kt`, the configuration page's section on config URLs | A | ✅ |
-| 8 | #40, #41, #42, #43, #46 | Blank variables and the embedding surfaces | `AgentOptions.kt`, `EnvVars.kt` (its KDoc), the CLI Reference, `EmbeddedAgentInfo.kt`, `EnvironmentSetting.kt`, `FileSettings.kt` and `PrometheusProxyAgentConfig.kt` in `ktor-plugin/`, `PrometheusProxyAgentHealthIndicator.java` | A | ⬜ |
+| 8 | #40, #41, #42, #43, #46 | Blank variables and the embedding surfaces | `AgentOptions.kt`, `EnvVars.kt` (its KDoc), the CLI Reference, `EmbeddedAgentInfo.kt`, `EnvironmentSetting.kt`, `FileSettings.kt` and `PrometheusProxyAgentConfig.kt` in `ktor-plugin/`, `PrometheusProxyAgentHealthIndicator.java` | A | ✅ |
 | 9 | #54, #63, #64, #65 | The agent dashboard's Paths view and route parameters | `AgentPathListHtml.kt`, `AgentDashboardHtml.kt`, `AgentDashboardService.kt`, `RowFilter.kt`, `PathTableShown.kt` (moved to `common/dashboard`), `ProxyDashboardService.kt`, `DashboardServer.kt` (its asset route), `dashboard.js` | A | ⬜ |
 | 10 | #55, #56, #57 | `/screens` links and panes | `screens.js`, `PathLink.kt` | A | ⬜ |
 | 11 | #17, #18, #19, #20, #22 | The relayed feed and a copy's budget | `RelayDiffer.kt`, `RelayCopy.kt`, `RelayFootprint.kt`, `RelayDecoder.kt`, `proxy_service.proto` (`tail_count`), `AgentRelayRegistry.kt` (`failPending`) | B, after 4 | ⬜ |
@@ -1025,7 +1025,7 @@ return writer.contentType
 
 ---
 
-### 40. ⬜ The starter's health indicator shows an agent that ended `FAILED` as `proxy: reconnecting` for as long as the app runs
+### 40. ✅ The starter's health indicator shows an agent that ended `FAILED` as `proxy: reconnecting` for as long as the app runs
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1048,9 +1048,11 @@ return Health.unknown().withDetail("agent", info.getAgentName()).withDetail("pro
 
 **Fix:** Expose whether the agent is still running on the handle, not on `Agent`, which is at detekt's 40-function cap. For example, add an `isRunning` (or a `state`) to `EmbeddedAgentInfo`, read from the Guava service's `agent.isRunning` / `agent.state()`, and optionally the failure from `agent.failureCause()`. In `PrometheusProxyAgentHealthIndicator.health(EmbeddedAgentInfo)`, report `proxy: reconnecting` only while the agent is running. Once it isn't, report `Health.unknown().withDetail("agent", name).withDetail("proxy", "stopped")`, plus the failure's class when there is one. This keeps the indicator's documented "never DOWN" rule; switch to DOWN only if the maintainers decide a dead agent should fail the app's health. Add a starter test that stops or fails the agent behind a held handle and expects the indicator not to say `reconnecting`, and document the new handle member in its KDoc.
 
+**Resolution:** Fixed in #774. `EmbeddedAgentInfo` gains `isRunning` (the Guava service's `isRunning`) and `failure` (its `failureCause()` once FAILED, else null). `PrometheusProxyAgentHealthIndicator` reports `proxy: reconnecting` only while the agent runs. Otherwise it reports UNKNOWN with `proxy: stopped` and the failure's class as `failure`, so it is still never DOWN. The Ktor Plugin page's health route example, and the skill's copy of it, now show such an agent as `stopped`, or `stopped: <failure class>`, instead of `connecting`.
+
 ---
 
-### 41. ⬜ `FileSettings.boolean` rejects HOCON's `yes`/`on`/`no`/`off`, so `enabled = yes` in `application.conf` fails the app at `install()`
+### 41. ✅ `FileSettings.boolean` rejects HOCON's `yes`/`on`/`no`/`off`, so `enabled = yes` in `application.conf` fails the app at `install()`
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1071,9 +1073,11 @@ In HOCON, only `true` and `false` are boolean tokens; an unquoted `yes`, `on`, `
 
 **Fix:** Accept HOCON's set, as Typesafe Config does: map `true`/`yes`/`on` to true and `false`/`no`/`off` to false. Ignore case, as `EnvVars.parseBooleanStrict` and Spring do. Keep the error for anything else, and name the accepted values in it. A small `when (it.lowercase())` in `boolean` is enough. Add `PrometheusProxyAgentConfigTest` cases for `enabled = yes` and `consolidated = off`.
 
+**Resolution:** Fixed in #774. `FileSettings.boolean` maps true/yes/on to true and false/no/off to false, ignoring case, as Typesafe Config's getBoolean and Spring's relaxed binding do. Any other value still throws, and the message names the accepted words.
+
 ---
 
-### 42. ⬜ No `@DslMarker` on the Ktor plugin's config, so `path =`, `registry =`, or `labels =` inside `agent { }` compiles and silently sets the outer plugin's property after it was read
+### 42. ✅ No `@DslMarker` on the Ktor plugin's config, so `path =`, `registry =`, or `labels =` inside `agent { }` compiles and silently sets the outer plugin's property after it was read
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed (compiled with kotlinc)
 
@@ -1108,9 +1112,11 @@ fun agent(block: @PrometheusProxyAgentDsl EmbeddedAgentConfig.Builder.() -> Unit
 
 The type-use annotation marks the lambda's receiver without touching `EmbeddedAgentConfig.Builder` in the main module, and the compiler then rejects `path = ...` inside `agent { }` ("cannot be called in this context with an implicit receiver"), as a kotlinc check of this shape did. Don't reuse Ktor's `@KtorDsl`: `Application` carries it, so it would hide the app's members inside the install block. Code that reads an outer property inside `agent { }` on purpose then needs `this@install.required`, which is the point; mention it in the changelog.
 
+**Resolution:** Fixed in #774. Added a plugin-local `@DslMarker` annotation, `PrometheusProxyAgentDsl`. It goes on `PrometheusProxyAgentConfig` and, as a type annotation, on the `agent { }` lambda's receiver. Inside `agent { }`, `path =`, `registry =`, or a nested `agent { }` now fail to compile, while `this@install.required` and Ktor's `Application` members still compile. The demos, tests, and website examples compiled unchanged.
+
 ---
 
-### 43. ⬜ `EnvironmentSetting.rejection` uses `runCatching`, so a JVM `Error` while checking `PROMETHEUS_PROXY_CERT` is reported as an invalid variable
+### 43. ✅ `EnvironmentSetting.rejection` uses `runCatching`, so a JVM `Error` while checking `PROMETHEUS_PROXY_CERT` is reported as an invalid variable
 
 **Severity:** low · **Kind:** idiom · **Confidence:** plausible
 
@@ -1146,6 +1152,8 @@ fun rejection(value: String): Throwable? =
 ```
 
 Add an `EnvironmentSettingTest` case showing that an `Error` from a check propagates rather than being returned, for example through a seam around the trust check.
+
+**Resolution:** Fixed in #774. `EnvironmentSetting.rejection` now catches only `IllegalArgumentException`, matching `BaseOptions.failOnInvalidConfig`, and returns `IllegalArgumentException?`. A JVM Error from a check now propagates instead of being reported as an invalid variable.
 
 ---
 
@@ -1188,7 +1196,7 @@ Typesafe's `ParseableURL.reader` sets no timeouts (`URLConnection connection = i
 
 ---
 
-### 46. ⬜ A blank `PROXY_HOSTNAME` is unset to `EmbeddedAgentConfig.namesProxy` but an empty endpoint list to `AgentOptions.proxyHostnameSpec`, so the agent fails to start
+### 46. ✅ A blank `PROXY_HOSTNAME` is unset to `EmbeddedAgentConfig.namesProxy` but an empty endpoint list to `AgentOptions.proxyHostnameSpec`, so the agent fails to start
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1204,6 +1212,8 @@ Typesafe's `ParseableURL.reader` sets no timeouts (`URLConnection connection = i
 **Impact:** An embedded agent that `namesProxy()` just approved fails to start, with an error that names neither the variable nor the config. A required agent in the Ktor plugin or the starter fails the app's startup, and `startIfConfigured()` leaves the agent off with an ERROR. More broadly, the project has no single rule for a blank variable: an empty string variable replaces the config's value (an agent token, a dashboard password, the TLS file paths), an empty typed one fails startup, and the embedded API's checks ignore one. Neither the `EnvVars` KDoc nor the CLI Reference says which rule applies.
 
 **Fix:** Make `proxyHostnameSpec` treat a blank value as unset, as `namesProxy` does: `envValue?.takeUnless { it.isBlank() } ?: proxy.endpoints...`. Add an `AgentOptionsTest` case with `envValue = ""` and a configured endpoint. Then choose one rule for blank variables and write it in `EnvVars`' KDoc and on the CLI Reference page. Either keep "an empty variable is a value" and say so, or read a blank variable as unset everywhere through one helper, for example `getenv(name)?.takeUnless { it.isBlank() }`, used by the `getEnv` overloads and `resolveBooleanOption`. The basics demo keeps working either way, because its `proxy.conf` sets no password.
+
+**Resolution:** Fixed in #774. `AgentOptions.proxyHostnameSpec` reads a blank `PROXY_HOSTNAME` as unset, as `namesProxy` does. `EnvironmentSetting.check` applies the same rule, so with a blank PROXY_HOSTNAME, `PROMETHEUS_PROXY` is still checked as the variable's value. For the wider question, the rule kept is that an empty variable is a value. `EnvVars`' KDoc and the CLI Reference now state it, with `PROXY_HOSTNAME` and `DASHBOARD_USERNAME` as its exceptions. The `fromEnvironment()` and `startAsyncAgent(Config)` KDocs now qualify the variable's precedence the same way. A blank `DASHBOARD_USERNAME`, which neither review listed, now reads as unset too (`BaseOptions.dashboardUsernameOf`), so with a password set the proxy and the agent keep the configured username, `admin` by default, where they refused to start.
 
 ---
 

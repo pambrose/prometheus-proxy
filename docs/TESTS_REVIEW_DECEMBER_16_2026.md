@@ -1,10 +1,10 @@
 # Prometheus-Proxy Test Suite Review — December 16, 2026
 
-**Status:** 72 findings: 2 fixed, 70 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
+**Status:** 72 findings: 3 fixed, 69 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
 (#11, #59, #60), and one is documentation drift (#61); the rest are tests that wouldn't catch the regression they're
 named for, or behavior no test asserts.
 
-**Progress:** fixed #59 and #61 in #765, step 1 of the plan. #11 is left to step 8 of the December 16 code review
+**Progress:** fixed #59 and #61 in #765, step 1 of the plan; #11 in #774, step 8 of the December 16 code review
 (`docs/CODE_REVIEW_DECEMBER_16_2026.md`), whose #46 is the same defect.
 
 **Date:** 2026-12-16
@@ -34,7 +34,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 8  | A consolidated join giving back the gone agents' path bytes is never asserted | Gap | Proxy registry | high | ⬜ |
 | 9  | Nothing in CI checks that path counts and bytes stay in step with the path map | Gap | Proxy registry | high | ⬜ |
 | 10 | No test checks that an embedded start runs the runtime-library check | Gap | Embedded agent | high | ⬜ |
-| 11 | 🐞 An empty `PROXY_HOSTNAME` overrides the configured proxy and fails startup, while `namesProxy()` reads it as unset | Bug | Agent options | medium | ⬜ |
+| 11 | 🐞 An empty `PROXY_HOSTNAME` overrides the configured proxy and fails startup, while `namesProxy()` reads it as unset | Bug | Agent options | medium | ✅ |
 | 12 | Two "happy path" chunked-response tests run the refusal path through a relaxed mock | Weak test | Proxy gRPC | medium | ⬜ |
 | 13 | The path manager spec's mock-context helper answers `isValid()` and `isNotValid()` both false | Weak test | Proxy registry | medium | ⬜ |
 | 14 | CI's MINI harness profile never has two scrapes or registrations in flight at once | Weak test | Harness | medium | ⬜ |
@@ -432,7 +432,7 @@ naming `kotlin-coroutines.version`, and that `startIfConfigured()` returns null 
 
 ## 🐞 Medium: Product Issue
 
-### 11. ⬜ 🐞 An empty `PROXY_HOSTNAME` overrides the configured proxy and fails startup, while `namesProxy()` reads it as unset
+### 11. ✅ 🐞 An empty `PROXY_HOSTNAME` overrides the configured proxy and fails startup, while `namesProxy()` reads it as unset
 
 **Where:** `AgentOptions.kt:471` passes `System.getenv(PROXY_HOSTNAME.name)` to `proxyHostnameSpec` (`:701-710`), whose
 `envValue ?: …` keeps an empty string over the config's endpoints. `parseEndpointList("")` at `:476` then throws
@@ -450,7 +450,10 @@ fake launch, and `AgentOptionsTest` never passes `""`.
 **Fix:** read a blank variable as unset (`envValue?.ifBlank { null }`), as `namesProxy` does. Test
 `proxyHostnameSpec("", "", proxy)` and a real start with `PROXY_HOSTNAME=" "` beside a builder's proxy.
 
-**Note:** step 8 of the December 16 code review fixes this as its #46, with one rule for blank environment variables.
+**Resolution:** Fixed in #774 (2026-12-16). `AgentOptions.proxyHostnameSpec` and `EnvironmentSetting.check` read a
+blank `PROXY_HOSTNAME` as unset, as `namesProxy` does, so a configured proxy stays. `AgentOptionsTest` and
+`EnvironmentSettingTest` pass `""` and whitespace beside a configured proxy. The same change is the December 16
+code review's #46.
 
 ## 🧪 Medium: Weak Tests and Gaps
 
