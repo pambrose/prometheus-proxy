@@ -7,6 +7,8 @@ import com.typesafe.config.ConfigFactory
 import io.kotest.assertions.assertSoftly
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -28,6 +30,8 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.URI
+import java.net.URL
 import java.util.Base64
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
@@ -39,7 +43,7 @@ import kotlin.time.Duration.Companion.seconds
 import io.ktor.server.cio.CIO as ServerCIO
 
 // December 16 review, #44, #45, #47: a config URL's user info went nowhere, so the documented
-// http://user:pass@host/agent.conf got a 401; its fetch had no time limit, so a server that stalled held startup
+// https://user:pass@host/agent.conf got a 401; its fetch had no time limit, so a server that stalled held startup
 // forever; and a load that failed for any reason but a 404 logged only "Cannot load config from URL".
 class ConfigUrlTest : StringSpec() {
   init {
@@ -57,6 +61,9 @@ class ConfigUrlTest : StringSpec() {
         val userAloneAuth = seen.get()
         val noUserInfo = loadAgentName("http://$LOOPBACK_HOST:$port/agent.conf")
         val noUserInfoAuth = seen.get()
+        // A '+' is a '+', not a space, and a ':' after the first is the password's
+        loadAgentName("http://ops:a+b%3Ac:d@$LOOPBACK_HOST:$port/agent.conf")
+        val plusAndColonsAuth = seen.get()
 
         assertSoftly {
           withPassword shouldBe "fetched"
@@ -65,6 +72,9 @@ class ConfigUrlTest : StringSpec() {
           userAloneAuth shouldBe basic("ops:")
           noUserInfo shouldBe "fetched"
           noUserInfoAuth shouldBe NONE
+          plusAndColonsAuth shouldBe basic("ops:a+b:c:d")
+          // Each load closed its body, which ended its watchdog
+          ConfigUrlHandler.watchedFetches shouldBe 0
         }
       }
     }
@@ -90,6 +100,50 @@ class ConfigUrlTest : StringSpec() {
             elsewhere.get() shouldBe NONE
           }
         }
+      }
+    }
+
+    // A Compose service's name, which the URI class finds no host in. The spec can't resolve config_server, so the
+    // handler's connection goes to the local server, at the URL's path, and the spec checks the URL it was given.
+    "a config URL whose host has an underscore should load, its credentials sent" {
+      val seen = AtomicReference<String>()
+      serving({
+        get("/agent.conf") {
+          seen.set(call.request.headers[HttpHeaders.Authorization] ?: NONE)
+          call.respondText("agent { name = fetched }")
+        }
+      }) { port ->
+        val opened = AtomicReference<URL>()
+        val handler =
+          ConfigUrlHandler(
+            connectionTo = { url ->
+              opened.set(url)
+              URI("http://$LOOPBACK_HOST:$port${url.file}").toURL().openConnection()
+            },
+          )
+        val url = handler.urlOf("http://ops:p%40ss@config_server:$port/agent.conf")
+        val name = ConfigFactory.parseURL(url).getString("agent.name")
+
+        assertSoftly {
+          url.host shouldBe "config_server"
+          handler.urlOf("http://config_server/agent.conf").host shouldBe "config_server"
+          name shouldBe "fetched"
+          opened.get().toString() shouldBe "http://config_server:$port/agent.conf"
+          seen.get() shouldBe basic("ops:p@ss")
+        }
+      }
+    }
+
+    // Basic auth ends the user name at its first ':', so us%3Aer:pw would go as user "us" and password "er:pw"
+    "a config URL with a : in its user name should be refused, naming why, without the password" {
+      val failure =
+        runCatching { ConfigUrlHandler().urlOf("https://us%3Aer:$SECRET@config.example/agent.conf") }.exceptionOrNull()
+
+      failure.shouldBeInstanceOf<IllegalArgumentException>()
+      assertSoftly {
+        failure.message.orEmpty() shouldContain "https://***@config.example/agent.conf"
+        failure.message.orEmpty() shouldContain "in its user name, which HTTP Basic auth can't send"
+        failure.message.orEmpty() shouldNotContain SECRET
       }
     }
 
@@ -126,6 +180,7 @@ class ConfigUrlTest : StringSpec() {
         assertSoftly {
           error.formattedMessage shouldContain "Unable to load configuration from http://***@$LOOPBACK_HOST:$port"
           error.formattedMessage shouldContain "HTTP response code: 401"
+          ConfigUrlHandler.watchedFetches shouldBe 0
           logged.forEach { line ->
             line shouldNotContain SECRET
             line shouldNotContain TOKEN
@@ -144,7 +199,7 @@ class ConfigUrlTest : StringSpec() {
     }
 
     "a config URL whose body is still arriving at the fetch timeout should fail" {
-      rawServer(respond = ::drip) { port ->
+      rawServer(respond = dripping(BODY_DRIP)) { port ->
         val failure =
           parseWithin(
             ConfigUrlHandler(readTimeout = 5.seconds, fetchTimeout = 300.milliseconds),
@@ -154,6 +209,33 @@ class ConfigUrlTest : StringSpec() {
         failure.shouldNotBeNull().causeChain().any {
           it is SocketTimeoutException && "still arriving after 300ms" in it.message.orEmpty()
         }.shouldBeTrue()
+        ConfigUrlHandler.watchedFetches shouldBe 0
+      }
+    }
+
+    // A server that sends a header byte every 50 ms never lets the read timeout pass, so only the fetch's deadline,
+    // which the watchdog enforces by disconnecting, ends it
+    "a config URL whose response headers are still arriving at the fetch timeout should fail" {
+      rawServer(respond = dripping(HEADER_DRIP)) { port ->
+        val started = System.nanoTime()
+        val failure =
+          parseWithin(
+            ConfigUrlHandler(readTimeout = 5.seconds, fetchTimeout = 300.milliseconds),
+            "http://$LOOPBACK_HOST:$port/x.conf",
+          )
+        val elapsedMillis = (System.nanoTime() - started) / NANOS_PER_MILLI
+        val watchdogThreads = Thread.getAllStackTraces().keys.filter { it.name == "config-url-deadline" }
+
+        assertSoftly {
+          failure.shouldNotBeNull().causeChain().any {
+            it is SocketTimeoutException && "still arriving after 300ms" in it.message.orEmpty()
+          }.shouldBeTrue()
+          elapsedMillis shouldBeLessThan 5_000L
+          ConfigUrlHandler.watchedFetches shouldBe 0
+          // Kept alive a few seconds after its last fetch, and never one that holds the JVM
+          watchdogThreads.shouldNotBeEmpty()
+          watchdogThreads.all { it.isDaemon }.shouldBeTrue()
+        }
       }
     }
 
@@ -279,18 +361,26 @@ class ConfigUrlTest : StringSpec() {
         call.respond(HttpStatusCode.Unauthorized)
     }
 
-    // Sends a response's headers and then a comment a byte at a time, until the socket is closed
-    private fun drip(socket: Socket) {
-      val out = socket.getOutputStream()
-      out.write("HTTP/1.1 200 OK\r\nContent-Type: application/hocon\r\nConnection: close\r\n\r\n#".toByteArray())
-      out.flush()
-      while (!socket.isClosed) {
-        out.write('x'.code)
+    // Sends [head], then an x a byte at a time, until the socket is closed
+    private fun dripping(head: String): (Socket) -> Unit =
+      { socket ->
+        val out = socket.getOutputStream()
+        out.write(head.toByteArray())
         out.flush()
-        Thread.sleep(DRIP_MILLIS)
+        while (!socket.isClosed) {
+          out.write('x'.code)
+          out.flush()
+          Thread.sleep(DRIP_MILLIS)
+        }
       }
-    }
+
+    // A response's headers, then a comment the drip goes on with
+    private const val BODY_DRIP = "HTTP/1.1 200 OK\r\nContent-Type: application/hocon\r\nConnection: close\r\n\r\n#"
+
+    // A response's status line, then a header the drip goes on with
+    private const val HEADER_DRIP = "HTTP/1.1 200 OK\r\nX-Pad: "
 
     private const val DRIP_MILLIS = 50L
+    private const val NANOS_PER_MILLI = 1_000_000L
   }
 }

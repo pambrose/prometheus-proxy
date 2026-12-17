@@ -23,7 +23,7 @@ All notable changes to this project are documented in this file.
 
 - A config URL's user info, as in `--config https://user:pass@host/agent.conf`, is sent as HTTP Basic auth, to that
   host and port alone. It was never sent, so a config server that required it answered 401 and the agent or proxy
-  didn't start
+  didn't start. A user name with a `:` (`%3A`), which Basic auth can't send, is refused
 - Fetching a config URL is bounded: 10 seconds to connect, 30 seconds for each read, a minute in all, and 16 MiB. A
   config server that stalled held the agent's or proxy's startup forever, and an embedded agent's host's with it
 - A config URL that fails to load logs why, such as a refused connection, an unknown host, a TLS failure, an HTTP 401,
