@@ -504,6 +504,10 @@ internal class AgentHttpService(
         channel.readBuffer(maxContentLength + 1).readByteArray()
       } catch (e: CancellationException) {
         throw endedEarly(e)
+      } catch (e: IOException) {
+        // The read itself can throw for a cut body too, as a ClosedByteChannelException for a chunked one, depending
+        // on when the connection's end reaches the channel.
+        throw endedEarly(e)
       }
     if (bytes.size <= maxContentLength)
       requireWhole(channel, bytes.size, framingLength(response, contentLength))
