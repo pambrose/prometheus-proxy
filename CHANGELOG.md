@@ -124,8 +124,8 @@ All notable changes to this project are documented in this file.
 - A relayed agent dashboard's Activity view no longer stays empty for as long as the page is open after a change whose
   removed paths nearly filled the relay's 1 MiB message, as a discovery file emptied of about 20,000 paths can; the
   feed comes with the agent's next change
-- A relayed agent dashboard whose agent has a path the proxy refuses, as one longer than
-  `proxy.internal.maxPathLength`, now says it shows part of the agent's state, and counts in
+- A relayed agent dashboard whose agent has a path the proxy refuses, as one longer than `proxy.internal.maxPathLength`,
+  now says it shows part of the agent's state, and that the agent may name a path the proxy refuses, and counts in
   `proxy_agent_screens_partial` as `too_large`. It left the path out and said nothing
 - The scrape port finds a path Prometheus percent-encodes, such as `métriques`, which it asks for as
   `/m%C3%A9triques`, or one with `!`, `*`, or `%`, by looking the path up again with its escapes decoded once: every

@@ -1063,16 +1063,16 @@ Five support helpers also live here (not test classes themselves):
   title, the links and socket at the agent's relay base and the assets, the scripts (`bar.js` and `dashboard.js`, naming
   the proxy as its socket's end), and Log out at the proxy's; the notice for an agent disconnected or whose relay is
   down, with the time of the state it shows, or whose state the proxy let go of for another's room, and, below those,
-  for a state shown in part, saying why: larger than the proxy keeps, the proxy's total full, or the agent sending it
-  again, said only until it ends; no frame for an unchanged state and view, and one for a new message or state; before
-  the first state, a page that waits, with the same scripts, in its head, none in its body, holding every region each
-  view's frames fill and the search, its live region empty and outside them, filled by the first frame; a socket for a
-  launch the registry doesn't hold told so once, keeping the page's title; the Scrape now button only while both the
-  agent and the proxy allow it; Scrape now through the registry, a launch ID that can't be one refused as unknown and an
-  agent that can't be asked refused without spending a cooldown, within limits of its own by launch and path, each
-  agent's scrapes at once counted on their own, so one agent's never refuse another's; a Scrape now as the relay comes
-  up refused, never sent past the limits, and one the registry refused unsent as the relay went down spending no
-  cooldown, a retry reaching the agent (a MockK spy of the registry); an agent's change pushing to its
+  for a state shown in part, saying why: larger than the proxy keeps or naming a path it refuses, the proxy's total
+  full, or the agent sending it again, said only until it ends; no frame for an unchanged state and view, and one for a
+  new message or state; before the first state, a page that waits, with the same scripts, in its head, none in its body,
+  holding every region each view's frames fill and the search, its live region empty and outside them, filled by the
+  first frame; a socket for a launch the registry doesn't hold told so once, keeping the page's title; the Scrape now
+  button only while both the agent and the proxy allow it; Scrape now through the registry, a launch ID that can't be
+  one refused as unknown and an agent that can't be asked refused without spending a cooldown, within limits of its own
+  by launch and path, each agent's scrapes at once counted on their own, so one agent's never refuse another's; a Scrape
+  now as the relay comes up refused, never sent past the limits, and one the registry refused unsent as the relay went
+  down spending no cooldown, a retry reaching the agent (a MockK spy of the registry); an agent's change pushing to its
   own pages alone; the open pages of an agent counted as its viewers, and none of the proxy's own; and a socket's agent
   named by its route, an invalid launch ID by none the registry holds
 - **RowFilterTest** (`dashboard/`) — the Paths and Activity views' search: a query matching the path, any agent's
