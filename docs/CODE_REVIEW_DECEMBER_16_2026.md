@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 37 resolved, 41 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 42 resolved, 36 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777.
 
 **Date:** 2026-12-16
 
@@ -32,12 +32,12 @@
 | 14 | `ScrapeRequestWrapper` hand-rolls a one-shot completion, with `scrapeResults` publicly settable | Proxy | idiom | low | ✅ |
 | 15 | `ProxyMetrics`' lambdas shadow `PathSeries`' properties and hide a mutation in a condition | Proxy | idiom | low | ⬜ |
 | 16 | With auth off, the relay refuses an agent's own reconnect as `CONNECTED`, so it stays down | Relay | correctness | medium | ✅ |
-| 17 | `RelayDiffer.activityChange` keeps a tail the agent cut, so the relayed feed grows to 1,000 lines | Relay | correctness | low | ⬜ |
-| 18 | A change crowded by removed paths sets `feedLimit` to 0 for good, emptying the relayed feed | Relay | correctness | low | ⬜ |
-| 19 | `RelayFootprint.header` counts UTF-8 bytes, half the heap of text past Latin-1 | Relay | correctness | low | ⬜ |
-| 20 | `RelayCopy.put` drops a row `RelayDecoder.pathOf` refuses without marking the copy partial | Relay | correctness | low | ⬜ |
+| 17 | `RelayDiffer.activityChange` keeps a tail the agent cut, so the relayed feed grows to 1,000 lines | Relay | correctness | low | ✅ |
+| 18 | A change crowded by removed paths sets `feedLimit` to 0 for good, emptying the relayed feed | Relay | correctness | low | ✅ |
+| 19 | `RelayFootprint.header` counts UTF-8 bytes, half the heap of text past Latin-1 | Relay | correctness | low | ✅ |
+| 20 | `RelayCopy.put` drops a row `RelayDecoder.pathOf` refuses without marking the copy partial | Relay | correctness | low | ✅ |
 | 21 | A relayed Scrape now that races the relay's start skips the relayed limits and the proxy's log line | Relay | correctness | low | ✅ |
-| 22 | Predicates with side effects apply relay state in `failPending`, `put`, and `takeChange` | Relay | idiom | low | ⬜ |
+| 22 | Predicates with side effects apply relay state in `failPending`, `put`, and `takeChange` | Relay | idiom | low | ✅ |
 | 23 | `registerPaths` fails a connect that discovery could serve, though `servesNothing` keeps it | Agent | correctness | medium | ✅ |
 | 24 | `buildScrapeResults` serves a target's truncated body as a successful scrape | Agent | correctness | medium | ✅ |
 | 25 | `MetricFilter` matches a counter family by a name that changes with the negotiated format | Agent | correctness | medium | ✅ |
@@ -149,7 +149,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 8 | #40, #41, #42, #43, #46 | Blank variables and the embedding surfaces | `AgentOptions.kt`, `EnvVars.kt` (its KDoc), the CLI Reference, `EmbeddedAgentInfo.kt`, `EnvironmentSetting.kt`, `FileSettings.kt` and `PrometheusProxyAgentConfig.kt` in `ktor-plugin/`, `PrometheusProxyAgentHealthIndicator.java` | A | ✅ |
 | 9 | #54, #63, #64, #65 | The agent dashboard's Paths view and route parameters | `AgentPathListHtml.kt`, `AgentDashboardHtml.kt`, `AgentDashboardService.kt`, `RowFilter.kt`, `PathTableShown.kt` (moved to `common/dashboard`), `ProxyDashboardService.kt`, `DashboardServer.kt` (its asset route), `dashboard.js` | A | ✅ |
 | 10 | #55, #56, #57 | `/screens` links and panes | `screens.js`, `PathLink.kt` | A | ✅ |
-| 11 | #17, #18, #19, #20, #22 | The relayed feed and a copy's budget | `RelayDiffer.kt`, `RelayCopy.kt`, `RelayFootprint.kt`, `RelayDecoder.kt`, `proxy_service.proto` (`tail_count`), `AgentRelayRegistry.kt` (`failPending`) | B, after 4 | ⬜ |
+| 11 | #17, #18, #19, #20, #22 | The relayed feed and a copy's budget | `RelayDiffer.kt`, `RelayCopy.kt`, `RelayFootprint.kt`, `RelayDecoder.kt`, `proxy_service.proto` (`tail_count`), `AgentRelayRegistry.kt` (`failPending`) | B, after 4 | ✅ |
 | 12 | #28, #35, #36 | Agent log text and the gRPC streams' idioms | `AgentGrpcService.kt`, `AgentClientInterceptor.kt`, `FileDiscoverySource.kt`, `proxy/AgentContext.kt` | B, after 6 | ⬜ |
 | 13 | #30, #31, #37, #38 | Agent metrics and messages | `AgentMetrics.kt`, `AgentHttpService.kt`, `AgentOptions.kt`, `Agent.kt`, `ShownFailure.kt`, the Monitoring page | B, after 5, 6, and 8 | ⬜ |
 | 14 | #48, #49, #50, #51, #52, #53, #71 | Options, config files, and the shipped log config | `BaseOptions.kt`, `SettingsSchema.kt`, `TlsMaterial.kt`, `src/shadow/resources/logback.xml`, `logback/docker-logback.xml` | B, after 7 | ⬜ |
@@ -566,7 +566,7 @@ The fix for December 4 audit #22 refuses a launch whose agent is still connected
 
 ---
 
-### 17. ⬜ `RelayDiffer.activityChange` keeps a tail the agent's full feed has cut short, so the relayed feed grows to 1,000 lines of entries the agent dropped
+### 17. ✅ `RelayDiffer.activityChange` keeps a tail the agent's full feed has cut short, so the relayed feed grows to 1,000 lines of entries the agent dropped
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -583,9 +583,11 @@ The protocol says a feed change's new feed is `head` followed by the old feed fr
 
 **Fix:** Send the tail's length. Add `int32 tail_count = 4` to `RelayActivityChange`, the number of entries of the old feed from `tail_from` that the new feed keeps, where 0 means to its end, as an agent before it sent. `RelayDiffer.activityChange` sets it to `rest.size` when `keepsTail`. `RelayCopy.holdFeedChange` keeps `activity.drop(from).take(tailCount)`, and `takeFeed` counts `sentTail = minOf(tailCount, state.sentFeed - feed.tailFrom)` when it's positive. Since `rest` is never empty when `tail_from >= 0`, 0 is free for the old meaning. Add a `RelayCopyTest` round trip that drives a `RelayDiffer` from a full `AgentActivityLog(capacity = 2)` and checks that the copy's feed equals the agent's after each new line.
 
+**Resolution:** Fixed in #777. RelayActivityChange gains tail_count: how many entries of the old feed, starting at tail_from, the new feed keeps. 0 keeps the rest, which is what an older agent sends, so the field is wire compatible both ways. RelayDiffer sends the length of the run it keeps, and RelayCopy keeps only that run and counts the agent's feed the same way (keptTail). A full feed that drops its oldest line for each new one no longer grows the relayed feed to 1,000 lines of entries the agent had already dropped.
+
 ---
 
-### 18. ⬜ A change crowded by removed paths sets `RelayDiffer.feedLimit` to 0 for good, and the relayed feed stays empty until the next full state
+### 18. ✅ A change crowded by removed paths sets `RelayDiffer.feedLimit` to 0 for good, and the relayed feed stays empty until the next full state
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -599,9 +601,11 @@ The protocol says a feed change's new feed is `head` followed by the old feed fr
 
 **Fix:** Don't let a change's removed paths lower `feedLimit`. In `changes()`, check whether the new head lines would fit the budget a change with no removed paths leaves (`maxMessageBytes - envelopeBytes - headerSize - ACTIVITY_SLACK_BYTES`). If they fit that budget but not this change's, leave the feed out of this change, and keep `sentActivity` and `sentChangeCount` as they were. The next change, at the next tick or feed write, then sends the feed without the removals ahead of it. Lower `feedLimit` only when the head lines don't fit even without removed paths. Add a `RelayDifferTest` case with a removal list sized to leave less room than one new line. It should check that the next change carries the feed and that a `RelayCopy` fed both changes holds the agent's whole feed.
 
+**Resolution:** Fixed in #777. RelayDiffer.changes now sizes the feed against the room a change with no removed paths would leave. It lowers feedLimit only when the feed doesn't fit even there. When the removed paths alone leave no room for the new lines, the change leaves the feed out and keeps sentActivity and sentChangeCount, so the next change (the next tick or feed write) sends it.
+
 ---
 
-### 19. ⬜ `RelayFootprint.header` counts the header's strings at their UTF-8 size, half what the JVM holds for text past Latin-1
+### 19. ✅ `RelayFootprint.header` counts the header's strings at their UTF-8 size, half what the JVM holds for text past Latin-1
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -615,9 +619,11 @@ Rows, settings, and feed entries count each string with `text()`, at two bytes a
 
 **Fix:** Count the header's strings as the rest of the copy's are. Sum `text()` over the agent name, ID, and launch ID, the connection's state and transport, each endpoint's spec and failure message, and the discovery's file, failure message, skipped paths and URLs, collisions, and duplicates. Add the per-object allowances in place of `serializedSize`, and measure `HEADER` and `HEADER_ELEMENT` again without the strings. Add a `RelayFootprintTest` case for a header whose strings hold one character past Latin-1.
 
+**Resolution:** Fixed in #777. RelayFootprint.header counts each of the header's strings with text(), at two bytes a character when one is past Latin-1. Its endpoints and skipped entries count at HEADER_ELEMENT, and collisions and duplicates as list slots. HEADER (832) and HEADER_ELEMENT (112) were measured again without the strings (1,228 and 161 bytes of heap). A hostile header of 230 endpoints with 4,096-character messages past Latin-1 now holds 1.01 times its estimate, down from 1.97.
+
 ---
 
-### 20. ⬜ `RelayCopy.put` drops a row `RelayDecoder.pathOf` refuses without marking the copy partial
+### 20. ✅ `RelayCopy.put` drops a row `RelayDecoder.pathOf` refuses without marking the copy partial
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -632,6 +638,8 @@ Rows, settings, and feed entries count each string with `text()`, at two bytes a
 **Impact:** An operator using the relayed page to see why a path isn't scraped doesn't see the path at all, and the page doesn't say it shows only part of the agent's state.
 
 **Fix:** In `put`, count a row `pathOf` refuses as dropped: call the state's `dropRow(Partial.TOO_LARGE)` and return true, so the copy publishes as `truncated` and the page names it. Alternatively, hold such a row under its cut path for display only, marked partial too. Add a `RelayCopyTest` case with a path one character past `maxPathLength`.
+
+**Resolution:** Fixed in #777. RelayCopy.put now counts a row that RelayDecoder.pathOf refuses, such as one whose path is past proxy.internal.maxPathLength, as dropped with Partial.TOO_LARGE (State.refuseRow). The copy shows as truncated, and its page notice now says the state is larger than the proxy keeps or names a path the proxy refuses. A change that refuses the same row again publishes nothing new.
 
 ---
 
@@ -660,7 +668,7 @@ else -> scrapeWithinLimits(launch, key, client).also { logScrape(launch, key, cl
 
 ---
 
-### 22. ⬜ Predicates with side effects apply relay state in `failPending`, `put`, and `takeChange`
+### 22. ✅ Predicates with side effects apply relay state in `failPending`, `put`, and `takeChange`
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -674,6 +682,8 @@ Three places hide a mutation inside a predicate. `failPending` adds to `fx.done`
 **Impact:** Nothing is wrong today. But a likely cleanup would silently drop rows and path removals from relayed changes, and the Scrape now failures are harder to find inside a filter predicate.
 
 **Fix:** Make the mutation explicit. Use `var changed = false; for (row in rows) if (pathOf(...)?.let(state::hold) == true) changed = true`, and the same for the removals. For `failPending`, iterate `pending.entries` with an explicit iterator, removing and recording each waiter of the agent, or `filterValues` first and then remove the keys.
+
+**Resolution:** Fixed in #777. failPending first filters the agent's waiters, then removes their keys and records each refusal. put and takeChange now use explicit loops that set a changed flag, so no predicate hides a change to relay state, and a later cleanup to any { } can't skip rows or removals.
 
 ---
 

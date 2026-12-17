@@ -43,7 +43,8 @@ internal class RelayDiffer(
   private var sentActivity: List<AgentActivityEntry> = []
   private var sentChangeCount = 0L
 
-  // How many entries of the feed are sent, fewer once a message couldn't hold them all.
+  // How many entries of the feed are sent, fewer once a message couldn't hold them all beside its header alone, until
+  // the next full state.
   private var feedLimit = Int.MAX_VALUE
 
   // What an update adds around its message: the agent ID, and the oneof field's tag and length prefix.
@@ -93,21 +94,12 @@ internal class RelayDiffer(
     val changed = snapshot.paths.mapNotNull { changedRow(it, before, now) }
     val removed = before.keys.filter { it !in now }
     val header = fitHeader(RelayCodec.header(snapshot))
-    var feed = sentActivity
-    var activityChange: RelayActivityChange? = null
-    if (snapshot.activityChangeCount != sentChangeCount) {
-      val fixed =
-        CodedOutputStream.computeMessageSize(RelayChange.HEADER_FIELD_NUMBER, header) +
-          removed.sumOf { CodedOutputStream.computeStringSize(RelayChange.REMOVED_PATHS_FIELD_NUMBER, it) }
-      val result = activityChange(snapshot, maxMessageBytes - envelopeBytes - fixed - ACTIVITY_SLACK_BYTES)
-      activityChange = result.change
-      feed = result.sent
-    }
+    val feedChange = feedChange(snapshot, header, removed)
     val head =
       relayChange {
         this.header = header
         removedPaths.addAll(removed)
-        activityChange?.also { activity = it }
+        feedChange?.also { activity = it.change }
       }
     // A mass removal that no change can hold goes as a full state, which always fits.
     if (head.serializedSize + envelopeBytes > maxMessageBytes) return full(snapshot)
@@ -121,9 +113,28 @@ internal class RelayDiffer(
     val first = update { change = head.toBuilder().addAllPaths(changed.take(fitting)).build() }
     val updates = mutableListOf(first)
     updates += batches(changed.drop(fitting))
-    remember(feed, snapshot.activityChangeCount, now)
+    // A feed the change left out is sent again, by its change count, as it was last sent.
+    if (feedChange == null)
+      remember(sentActivity, sentChangeCount, now)
+    else
+      remember(feedChange.sent, snapshot.activityChangeCount, now)
     sentViews = viewsByKey(snapshot)
     return updates
+  }
+
+  // The change of [snapshot]'s feed beside [header] and the [removed] paths, or null when the feed didn't change, or
+  // when the removed paths leave its new lines no room, which the next change then sends with none ahead of them.
+  private fun feedChange(
+    snapshot: AgentSnapshot,
+    header: RelayHeader,
+    removed: List<String>,
+  ): FeedChange? {
+    if (snapshot.activityChangeCount == sentChangeCount) return null
+    val alone =
+      maxMessageBytes - envelopeBytes - ACTIVITY_SLACK_BYTES -
+        CodedOutputStream.computeMessageSize(RelayChange.HEADER_FIELD_NUMBER, header)
+    val removedBytes = removed.sumOf { CodedOutputStream.computeStringSize(RelayChange.REMOVED_PATHS_FIELD_NUMBER, it) }
+    return activityChange(snapshot, alone, alone - removedBytes)
   }
 
   private fun viewsByKey(snapshot: AgentSnapshot): Map<String, AgentPathView> =
@@ -181,29 +192,36 @@ internal class RelayDiffer(
     val sent: List<AgentActivityEntry>,
   )
 
-  // The feed's change within [budget] bytes: new head lines over a kept tail, else the whole feed, cut to fit.
+  // The feed's change: new head lines over the run of the last feed sent that it keeps, else the whole feed, cut to
+  // what a change with no removed paths holds, [alone] bytes, which lowers the limit for later changes too. Null when
+  // that fits in [alone] but not in [budget], what this change's removed paths leave: they never lower the limit.
   private fun activityChange(
     snapshot: AgentSnapshot,
+    alone: Int,
     budget: Int,
-  ): FeedChange {
+  ): FeedChange? {
     val feed = snapshot.activity.take(feedLimit)
     val headSize = feed.indexOfFirst { it in sentActivity }.let { if (it < 0) feed.size else it }
     val tailFrom = if (headSize < feed.size) sentActivity.indexOf(feed[headSize]) else -1
+    // Never empty when tailFrom isn't negative, so a tail_count of 0 is left for the rest of the feed.
     val rest = feed.subList(headSize, feed.size)
+    // A run of the last feed sent, which needn't reach its end: a full feed drops its oldest entry with each new one.
     val keepsTail = tailFrom >= 0 && rest == sentActivity.drop(tailFrom).take(rest.size)
     val natural = if (keepsTail) headSize else feed.size
     // The new lines alone, usually, and the whole feed only when they don't fit.
     val naturalHead = RelayCodec.activity(feed.take(natural))
     val field = RelayActivityChange.HEAD_FIELD_NUMBER
-    val fits = fitCount(naturalHead, natural, budget, field) == natural
+    val fits = fitCount(naturalHead, natural, alone, field) == natural
     val encoded = if (fits) naturalHead else RelayCodec.activity(feed)
-    val sentHead = if (fits) natural else fitCount(encoded, feed.size, budget, field)
+    val sentHead = if (fits) natural else fitCount(encoded, feed.size, alone, field)
     if (!fits) feedLimit = sentHead
+    if (fitCount(encoded, sentHead, budget, field) < sentHead) return null
     val tail = if (fits && keepsTail) tailFrom else -1
     return FeedChange(
       relayActivityChange {
         head.addAll(encoded.take(sentHead))
         this.tailFrom = tail
+        if (tail >= 0) tailCount = rest.size
         changeCount = snapshot.activityChangeCount
       },
       if (fits) feed else feed.take(sentHead),
@@ -390,7 +408,8 @@ internal class RelayDiffer(
     const val HEADER_SLACK_BYTES = 64
     const val SHORT_FIELD_CHARS = 256
 
-    // The activity field's tag and length prefix, and its tail_from and change_count.
+    // The activity field's tag and length prefix, and its tail_from, tail_count, and change_count: a negative
+    // tail_from's 11 bytes come with no tail_count.
     const val ACTIVITY_SLACK_BYTES = 32
 
     // The oneof field's tag (1 byte) and its length prefix (at most 5).

@@ -329,8 +329,9 @@ leaves is unregistered, so its series goes.
 hold together. Both are 0 with `proxy.dashboard.agentScreens` off. At the limit, the proxy lets go of gone agents'
 states and shows the rest in part, so a total that stays at it is a reason to raise `agentScreensMaxMBytes`, with the
 heap. `proxy_agent_screens_partial` counts the agents' dashboards the proxy shows in part, by `reason`: `too_large`, an
-agent's state larger than the proxy keeps of one; `total_full`, the room for every agent's state full; `resending`, an
-agent sending its whole state again, shown as it comes until it ends. Each is 0 with agent screens off.
+agent's state larger than the proxy keeps of one, or with a path it refuses, as one past `proxy.internal.maxPathLength`;
+`total_full`, the room for every agent's state full; `resending`, an agent sending its whole state again, shown as it
+comes until it ends. Each is 0 with agent screens off.
 
 `proxy_agent_screens_refusals_total` counts what the relay refused, by `reason`. An agent's launch is refused as
 `invalid_launch`, a launch ID that isn't one; `other_identity`, a launch another identity's agent holds; or `connected`,

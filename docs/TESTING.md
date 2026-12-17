@@ -560,8 +560,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   newest 100, header and filter lists cut to their first 1,000, the header's send time, and a scrape summary's absent filtered size
 - **RelayDifferTest** (`relay/`) — the differ of the agent's dashboard relay: a full state as `start`, path batches under the
   size limit (20,000 paths too), and `end`; a change's header, changed and removed paths, and overflow batches; and the
-  activity feed sent as new head lines over a kept tail, a refolded head line, or whole, and cut to fit a message; a
-  retry's countdown not counting as a change, a mass removal sent as a full state, a row, header, and start's settings shrunk to fit; reset needing a new full state
+  activity feed sent as new head lines over a kept tail, its length sent too for a full feed that dropped its oldest
+  line, a refolded head line, or whole, and cut to fit a message, and left to the next change, never cut for good, when
+  removed paths crowd it out; a retry's countdown not counting as a change, a mass removal sent as a full state, a row,
+  header, and start's settings shrunk to fit; reset needing a new full state
 - **AgentRelayTest** (`relay/`) — the agent's side of the dashboard relay, over a fake transport: `watch` sending a full
   state, then changes on each write to the activity feed and every tick, those that come while a change waits on a
   held-up stream sending one more change, not one each; `unwatch` stopping them; a second `watch`
@@ -1061,16 +1063,16 @@ Five support helpers also live here (not test classes themselves):
   title, the links and socket at the agent's relay base and the assets, the scripts (`bar.js` and `dashboard.js`, naming
   the proxy as its socket's end), and Log out at the proxy's; the notice for an agent disconnected or whose relay is
   down, with the time of the state it shows, or whose state the proxy let go of for another's room, and, below those,
-  for a state shown in part, saying why: larger than the proxy keeps, the proxy's total full, or the agent sending it
-  again, said only until it ends; no frame for an unchanged state and view, and one for a new message or state; before
-  the first state, a page that waits, with the same scripts, in its head, none in its body, holding every region each
-  view's frames fill and the search, its live region empty and outside them, filled by the first frame; a socket for a
-  launch the registry doesn't hold told so once, keeping the page's title; the Scrape now button only while both the
-  agent and the proxy allow it; Scrape now through the registry, a launch ID that can't be one refused as unknown and an
-  agent that can't be asked refused without spending a cooldown, within limits of its own by launch and path, each
-  agent's scrapes at once counted on their own, so one agent's never refuse another's; a Scrape now as the relay comes
-  up refused, never sent past the limits, and one the registry refused unsent as the relay went down spending no
-  cooldown, a retry reaching the agent (a MockK spy of the registry); an agent's change pushing to its
+  for a state shown in part, saying why: larger than the proxy keeps or naming a path it refuses, the proxy's total
+  full, or the agent sending it again, said only until it ends; no frame for an unchanged state and view, and one for a
+  new message or state; before the first state, a page that waits, with the same scripts, in its head, none in its body,
+  holding every region each view's frames fill and the search, its live region empty and outside them, filled by the
+  first frame; a socket for a launch the registry doesn't hold told so once, keeping the page's title; the Scrape now
+  button only while both the agent and the proxy allow it; Scrape now through the registry, a launch ID that can't be
+  one refused as unknown and an agent that can't be asked refused without spending a cooldown, within limits of its own
+  by launch and path, each agent's scrapes at once counted on their own, so one agent's never refuse another's; a Scrape
+  now as the relay comes up refused, never sent past the limits, and one the registry refused unsent as the relay went
+  down spending no cooldown, a retry reaching the agent (a MockK spy of the registry); an agent's change pushing to its
   own pages alone; the open pages of an agent counted as its viewers, and none of the proxy's own; and a socket's agent
   named by its route, an invalid launch ID by none the registry holds
 - **RowFilterTest** (`dashboard/`) — the Paths and Activity views' search: a query matching the path, any agent's
@@ -1122,7 +1124,9 @@ Five support helpers also live here (not test classes themselves):
   replacing, adding, and removing paths and the feed's head, updates refused out of order, past the size limit, or with
   a feed tail past the agent's feed, paths past `maxPaths` dropped, strings cut, every row and an agent's longest
   strings kept with limits of 0, which cut a hostile agent's strings to 4,096 characters, its feed's grown a change at a
-  time included, and drop a longer path's row, and times shifted by the clock skew; a state past the copy's budget, as
+  time included, and drop a longer path's row, and times shifted by the clock skew; a row whose path is past
+  `maxPathLength` dropped, and the copy marked truncated, in a full state or a change; the feed the agent's after each
+  new line of a full feed, and a feed change without a tail count keeping the rest; a state past the copy's budget, as
   `RelayFootprint` estimates it, keeping the rows that fit, its header, feed, and settings counted beside them, with
   every update taken and the copy marked truncated, as it is past `maxPaths`, and one within it not, each naming the
   copy's own limits as why, before the proxy's total when both cut it, and a feed cut by the total alone naming the
@@ -1142,7 +1146,8 @@ Five support helpers also live here (not test classes themselves):
   their characters and an allowance for each object it holds, its failure, filter, patterns, and scrapes; an empty
   string counting nothing, and a string with a character past Latin-1 two bytes a character; a row counted as held,
   its history only as kept and a URL a redaction lengthened at its held length; a feed entry's strings and its paths'
-  slots; settings' groups and rows; and a header's encoded size and its lists' elements
+  slots; settings' groups and rows; and a header's strings and its lists' elements, a string with a character past
+  Latin-1 at two bytes a character
 - **AgentRelayRegistryTest** (`relay/`) — the proxy's registry of relaying agents: tabs for connected agents and titles
   told apart, each carrying its agent's identity, launch IDs outside the pattern and launches of another identity
   refused, each saying why (a disconnected entry's included), and with agent auth off a launch refused to another

@@ -48,8 +48,13 @@ internal object RelayPageHtml {
   /** The notice of a page whose agent is connected, but its dashboard relay down. */
   const val UNAVAILABLE = "The agent's dashboard is unavailable."
 
-  /** The notice of a page whose agent's state is larger than the proxy keeps of one agent's. */
-  const val TRUNCATED = "Showing part of this agent's state: it's larger than the proxy keeps."
+  /**
+   * The notice of a page whose agent's state is larger than the proxy keeps of one agent's, or holds a path the proxy
+   * refuses, as one past `proxy.internal.maxPathLength`, which the notice names too, since a path too long is no state
+   * too large.
+   */
+  const val TRUNCATED =
+    "Showing part of this agent's state: it's larger than the proxy keeps, or names a path the proxy refuses."
 
   /**
    * The notice of a page whose agent's state is held in part because the proxy's room for every agent's state,

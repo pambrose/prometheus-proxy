@@ -191,6 +191,17 @@ class RelayPagesTest : StringSpec() {
       }
     }
 
+    // A path past maxPathLength is one path too long, not a state too large, so the notice names a refused path too.
+    "a page of an agent with a path the proxy refuses should say it shows part of the state, naming a refused path" {
+      val relayed = Relayed(relaySnapshot([relayView("orders"), relayView("p".repeat(MAX_FIELD + 1))]))
+      relayed.registry.page(LAUNCH).shouldNotBeNull().partial shouldBe RelayCopy.Partial.TOO_LARGE
+      relayed.page().apply {
+        this shouldContain """<div id="${AgentDashboardHtml.RELAY_NOTICE_ID}">${RelayPageHtml.TRUNCATED}</div>"""
+        this shouldContain "names a path the proxy refuses."
+        this shouldContain "/orders"
+      }
+    }
+
     "a page of an agent whose state the proxy's total leaves no room for should say the total is why" {
       val views = (1..5).map { relayView("p$it") }
       val rowBytes = RelayFootprint.row(views.first())
