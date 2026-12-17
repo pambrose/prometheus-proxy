@@ -1387,7 +1387,7 @@ internal class DashboardServer<V : Any, S : Any>(
     ): Boolean {
       if (origin == null) return true
       val sent = webOrigin(origin) ?: return false
-      val allowed = webOrigins(allowedOrigins)
+      val allowed = allowedOrigins.mapNotNull { webOrigin(it.trim().trimEnd('/')) }
       return when {
         sent in allowed -> true
         allowed.any { authorityOf(it) == authorityOf(sent) } -> false
@@ -1410,10 +1410,6 @@ internal class DashboardServer<V : Any, S : Any>(
       val nothingElse = uri.rawPath.isNullOrEmpty() && uri.rawQuery == null && uri.rawFragment == null
       return if (hostOnly && nothingElse) "$scheme://${authority.removeSuffix(defaultPort)}" else null
     }
-
-    // The [allowedOrigins] entries that are origins, as webOrigin writes them, for the Origin and Host checks alike.
-    private fun webOrigins(allowedOrigins: Collection<String>) =
-      allowedOrigins.mapNotNull { webOrigin(it.trim().trimEnd('/')) }
 
     // The host and port of an origin webOrigin wrote.
     private fun authorityOf(origin: String) = origin.substringAfter("://")
@@ -1442,10 +1438,10 @@ internal class DashboardServer<V : Any, S : Any>(
     /**
      * The names the dashboard answers to when [allowedHosts] is set: those names, `localhost`, and the host of each
      * [allowedOrigins] entry (a reverse proxy's public name), normalized as [isHostAllowed] normalizes a Host header.
-     * Null when [allowedHosts] is empty, which turns the Host check off. An entry that does not parse is ignored, as
-     * is an [allowedOrigins] entry that [isOriginAllowed] doesn't take for an origin, so the two read one alike: a
-     * host name with an underscore, which a browser takes, counts. Read with `URI.getHost`, which gives none for it,
-     * its Host was refused though its Origin was allowed.
+     * Null when [allowedHosts] is empty, which turns the Host check off. An entry that does not parse is ignored.
+     * An [allowedOrigins] entry's host is read from its raw authority ([originHost]), so a host name with an
+     * underscore, which a browser takes and [isOriginAllowed] allows, counts too: read with `URI.getHost`, which gives
+     * none for one, its Host was refused though its Origin was allowed (December 16 review, #61).
      */
     internal fun hostAllowlist(
       allowedHosts: Collection<String>,
@@ -1456,9 +1452,15 @@ internal class DashboardServer<V : Any, S : Any>(
       return buildSet {
         add(LOCALHOST)
         allowedHosts.mapNotNullTo(this) { hostName(it) }
-        webOrigins(allowedOrigins).mapNotNullTo(this) { hostName(authorityOf(it)) }
+        allowedOrigins.mapNotNullTo(this) { originHost(it) }
       }
     }
+
+    // The host an [allowedOrigins] entry names: its raw authority, less any user info and port. That is the host
+    // `URI.getHost` gives, of an entry with a path, user info, or another scheme too, as the allowlist has always
+    // taken, and of a name with an underscore, for which `URI.getHost` gives none.
+    private fun originHost(entry: String): String? =
+      runCatching { URI(entry.trim()).rawAuthority }.getOrNull()?.substringAfterLast('@')?.let(::hostName)
 
     /**
      * The names a dashboard with no login and no `allowedHosts` answers to (December 4 audit, #33): `localhost`, this

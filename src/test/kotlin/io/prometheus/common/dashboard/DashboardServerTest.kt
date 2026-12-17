@@ -247,22 +247,22 @@ class DashboardServerTest : StringSpec() {
       allowed("Dash_Proxy.example.com:443", ["dash.internal"], origins).shouldBeTrue()
     }
 
-    // The allowlist takes an entry's host only where the Origin check takes the entry for an origin, as the docs define
-    // one. Read with URI.getHost, an entry with a path, such as the dashboard's own URL, user info, a query, or another
-    // scheme matched no browser's Origin, but its host was let in (December 16 review, #61; a Behavior Change).
-    "with allowedHosts configured an allowedOrigins entry that isn't an origin should add no host" {
+    // An entry that isn't an origin, such as the dashboard's own URL, matches no browser's Origin, but its host has
+    // always been let in, so a reverse proxy that passes the browser's Host on keeps working; user info isn't a host.
+    "with allowedHosts configured an allowedOrigins entry that isn't an origin should still add its host" {
       val entries =
         [
           "https://dash.example.com/dashboard",
-          "https://user@dash.example.com",
+          "https://user:secret@dash.example.com",
           "https://dash.example.com?x=1",
-          "ftp://dash.example.com",
+          "ftp://dash.example.com:2121",
+          "https://dash_proxy.example.com/dashboard",
         ]
-      entries.forEach { entry ->
-        isOriginAllowed("https://dash.example.com", "10.0.0.5:8094", [entry]).shouldBeFalse()
-        hostAllowlist(["dash.internal"], [entry]) shouldBe ["localhost", "dash.internal"]
-      }
-      allowed("dash.example.com", ["dash.internal"], entries).shouldBeFalse()
+      isOriginAllowed("https://dash.example.com", "10.0.0.5:8094", entries).shouldBeFalse()
+      hostAllowlist(["dash.internal"], entries) shouldBe
+        ["localhost", "dash.internal", "dash.example.com", "dash_proxy.example.com"]
+      allowed("dash.example.com", ["dash.internal"], entries).shouldBeTrue()
+      allowed("user", ["dash.internal"], entries).shouldBeFalse()
     }
 
     "an allowedHosts or allowedOrigins entry that does not parse should be ignored" {

@@ -233,12 +233,6 @@ All notable changes to this project are documented in this file.
 - With service discovery on, a `proxy.service.discovery.targetPrefix` whose port is outside 1-65535, such as
   `proxy:0`, or whose URL has an encoded `/` (`%2F`) in its path, which Prometheus would send as a `/`, now fails the
   proxy's startup
-- With `allowedHosts` set, or a dashboard with no login and none set, an `allowedOrigins` entry adds its host to the
-  names the dashboard answers to only when it's an origin, as the Origin check reads one: `http` or `https`, a host,
-  and an optional port. The host of an entry with a path, such as the dashboard's own URL
-  (`https://dash.example.com/dashboard`), user info, a query, or another scheme was allowed, though the entry matched
-  no browser's Origin, so behind a reverse proxy that passes the browser's Host on, such a name now gets
-  `403 Host not allowed`: list the origin alone in `allowedOrigins`, or the name in `allowedHosts`
 - A `-D` value whose backslashes were doubled to survive the escapes, such as `C:\\certs`, now keeps both: write each
   backslash once
 - A `-D` key that isn't a config path, such as `-D.agent.name` with its leading dot, or one with a character a path

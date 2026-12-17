@@ -1277,7 +1277,7 @@ Three support helpers also live here (not test classes themselves):
   `allowedOrigins`, an entry pinning the scheme of the host it names, foreign or malformed origins refused, and one of
   another scheme, or with a path, a query, a fragment, or user info), and the `allowedHosts` Host check against
   DNS rebinding, an `allowedOrigins` host with an underscore allowed as its Origin is, and an entry that isn't an
-  origin adding no host; changes waking the push loop at once, then at most once an interval, with the latest; and
+  origin still adding its host; changes waking the push loop at once, then at most once an interval, with the latest; and
   targeted changes gathered, the first at once, then every distinct one at most once an interval (`batched`)
 - **DashboardPushTest** (`dashboard/`) — `DashboardServer`'s push loop over real sockets, serving a site the spec
   stands in for, with no proxy or agent, and ticking once an hour, so a frame comes only from the wake each case tests,
