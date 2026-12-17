@@ -2,6 +2,7 @@ package io.prometheus.agent.dashboard
 
 import io.prometheus.agent.AgentActivityEntry
 import io.prometheus.agent.dashboard.AgentDashboardHtml.renderPage
+import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
 import kotlinx.html.html
@@ -36,10 +37,14 @@ internal object AgentDashboardFixtures {
     activityChangeCount = activity.size.toLong(),
   )
 
-  /** The agent's own page of [snapshot] at `/dashboard`, showing [layout] with [selected] selected. */
+  /**
+   * The agent's own page of [snapshot] at `/dashboard`, showing [layout] with [selected] selected, its list or table
+   * filtered by [filter].
+   */
   fun page(
     snapshot: AgentSnapshot,
     selected: String? = null,
     layout: AgentLayout = AgentLayout.PATHS,
-  ) = createHTML().html { renderPage(snapshot, AgentView(layout, selected), "/dashboard") }
+    filter: RowFilter = RowFilter.NONE,
+  ) = createHTML().html { renderPage(snapshot, AgentView(layout, selected, filter = filter), "/dashboard") }
 }

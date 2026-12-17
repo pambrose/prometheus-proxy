@@ -10,11 +10,8 @@ import io.prometheus.agent.PathSource
 import io.prometheus.agent.dashboard.AgentDashboardFixtures.page
 import io.prometheus.agent.dashboard.AgentDashboardFixtures.snapshot
 import io.prometheus.agent.dashboard.AgentDashboardHtml.agentFrame
-import io.prometheus.agent.dashboard.AgentDashboardHtml.renderPage
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.RowFilter
-import kotlinx.html.html
-import kotlinx.html.stream.createHTML
 
 /**
  * The agent dashboard's Paths view list ([AgentPathListHtml]), from snapshots built with [AgentDashboardFixtures]:
@@ -25,6 +22,11 @@ import kotlinx.html.stream.createHTML
  * to the view. The rest of the agent's markup is `AgentDashboardHtmlTest`'s.
  */
 class AgentPathListHtmlTest : StringSpec() {
+  private val orders = AgentPathView("orders", PathSource.STATIC, "http://orders/metrics", PathState.REGISTERED)
+
+  private val many =
+    snapshot((0 until 600).map { AgentPathView("p$it", PathSource.STATIC, "http://t/$it", PathState.REGISTERED) })
+
   init {
     // On a relayed page the path is the agent's text; see PathLinkTest (December 4 audit, #42).
     "a path row's selection link should carry no character reference, whatever the path holds" {
@@ -46,7 +48,7 @@ class AgentPathListHtmlTest : StringSpec() {
       val view = AgentView(selectedPath = "orders", filter = RowFilter.of("/ord", problemsOnly = true))
       val link = """hx-get="/dashboard/paths/orders?q=%2Ford&amp;problems=1""""
 
-      createHTML().html { renderPage(snapshot, view, "/dashboard") }.apply {
+      page(snapshot, view.selectedPath, filter = view.filter).apply {
         this shouldContain link
         this shouldNotContain "paths/payments"
       }
@@ -57,20 +59,18 @@ class AgentPathListHtmlTest : StringSpec() {
     }
 
     "the Paths view should draw at most 500 rows, say how many matched, and search by path" {
-      val many =
-        snapshot((0 until 600).map { AgentPathView("p$it", PathSource.STATIC, "http://t/$it", PathState.REGISTERED) })
       val all = page(many)
       Regex("""class="md-row"""").findAll(all).count() shouldBe DashboardPage.MAX_PATH_ROWS
       all shouldContain "Showing 500 of 600 paths; search to narrow"
       all shouldContain """placeholder="Filter by path, target, or name""""
       all shouldContain """role="search""""
-      val found = createHTML().html { renderPage(many, AgentView(filter = RowFilter.of("/p59", false)), "/dashboard") }
+      val found = page(many, filter = RowFilter.of("/p59", false))
       Regex("""class="md-row"""").findAll(found).count() shouldBe 11
       found shouldNotContain "search to narrow"
       found shouldContain """data-match-count="Showing 11 of 600 paths""""
-      val none = createHTML().html { renderPage(many, AgentView(filter = RowFilter.of("nope", false)), "/dashboard") }
+      val none = page(many, filter = RowFilter.of("nope", false))
       none shouldContain "No path matches the filter"
-      val byTarget = createHTML().html { renderPage(many, AgentView(filter = RowFilter.of("t/123", false)), "/d") }
+      val byTarget = page(many, filter = RowFilter.of("t/123", false))
       Regex("""class="md-row"""").findAll(byTarget).count() shouldBe 1
     }
 
@@ -82,8 +82,6 @@ class AgentPathListHtmlTest : StringSpec() {
     }
 
     "a selected path beyond row 500 should still draw its detail" {
-      val many =
-        snapshot((0 until 600).map { AgentPathView("p$it", PathSource.STATIC, "http://t/$it", PathState.REGISTERED) })
       val html = page(many, selected = "p599")
       html shouldNotContain """id="path-row-p599""""
       html shouldContain """<div class="hero-title">"""
@@ -93,14 +91,14 @@ class AgentPathListHtmlTest : StringSpec() {
 
     "agentFrame should leave an unchanged path list out of a push" {
       val view = AgentView(AgentLayout.PATHS, seq = 1)
-      val snap = snapshot([AgentPathView("orders", PathSource.STATIC, "http://orders/metrics", PathState.REGISTERED)])
+      val snap = snapshot([orders])
       val first = agentFrame(snap, view, null, "/dashboard")
       first.text shouldContain """id="${AgentDashboardHtml.PATH_LIST_ID}""""
       val again = agentFrame(snap, view, first.sent, "/dashboard")
       again.text shouldNotContain """id="${AgentDashboardHtml.PATH_LIST_ID}""""
       again.text shouldContain """id="${AgentDashboardHtml.DETAIL_ID}""""
       again.text shouldContain """id="${DashboardPage.STATUS_ID}""""
-      val changed = snap.copy(paths = [snap.paths[0].copy(state = PathState.REFUSED)])
+      val changed = snapshot([orders.copy(state = PathState.REFUSED)])
       agentFrame(changed, view, first.sent, "/dashboard").text shouldContain
         """id="${AgentDashboardHtml.PATH_LIST_ID}""""
       agentFrame(snap, view.copy(filter = RowFilter.of("zzz", false)), first.sent, "/dashboard").text shouldContain
@@ -113,7 +111,6 @@ class AgentPathListHtmlTest : StringSpec() {
     // alone, the list was left out of every frame after, and the page showed the path's old state until the list next
     // changed. A page that has sent a message since is sent the list again, as the proxy's Paths table is.
     "agentFrame should send an unchanged path list again to a page that has sent a message since" {
-      val orders = AgentPathView("orders", PathSource.STATIC, "http://orders/metrics", PathState.REGISTERED)
       val shown = agentFrame(snapshot([orders]), AgentView(AgentLayout.PATHS, seq = 1), null, "/dashboard")
       val refused = snapshot([orders.copy(state = PathState.REFUSED)])
       // The frame the page drops, rendered from its first message while it sends its second.
@@ -125,7 +122,7 @@ class AgentPathListHtmlTest : StringSpec() {
     }
 
     "going from Paths to Connection and back should send the path list again" {
-      val snap = snapshot([AgentPathView("orders", PathSource.STATIC, "http://orders/metrics", PathState.REGISTERED)])
+      val snap = snapshot([orders])
       val paths = agentFrame(snap, AgentView(AgentLayout.PATHS, seq = 1), null, "/d")
       val away = agentFrame(snap, AgentView(AgentLayout.CONNECTION, seq = 2), paths.sent, "/d")
       away.text shouldNotContain """id="${AgentDashboardHtml.PATH_LIST_ID}""""
