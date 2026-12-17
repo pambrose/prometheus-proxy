@@ -148,7 +148,7 @@ class CliReferenceTest : StringSpec() {
     // A variable can't be set in-process (EnvVars reads System.getenv), so its pairing is read from the options'
     // source: the call that reads it also takes its row's option's field, as resolveIntOption(adminPort, ADMIN_PORT, …)
     // does, or, for a variable with no option, names its key's last part, as
-    // DASHBOARD_USERNAME.getEnv(dashboard.username) does.
+    // dashboardUsernameOf(System.getenv(DASHBOARD_USERNAME.name), dashboard.username) does.
     "each variable a CLI Reference row gives should be read with its row's option, or for its key, in source" {
       val paired = cliRows.filter { it.key != null && it.variable != null }
       paired.size shouldBeGreaterThan 50

@@ -229,8 +229,8 @@ abstract class BaseOptions protected constructor(
 
   // The login the dashboard requires, from its login page or as HTTP Basic Auth: <role>.dashboard.username (default
   // "admin") and password. A password turns it on; empty, the default, leaves the dashboard open. Each resolves from
-  // its env var, then its setting; there are no command-line flags, since a command line shows in `ps`. The password is
-  // never logged.
+  // its env var, then its setting, a blank DASHBOARD_USERNAME counting as unset (dashboardUsernameOf); there are no
+  // command-line flags, since a command line shows in `ps`. The password is never logged.
   internal var dashboardUsername = ""
     private set
 
@@ -675,7 +675,7 @@ abstract class BaseOptions protected constructor(
 
     dashboardPath = resolveStringOption(dashboardPath, DASHBOARD_PATH, dashboard.path)
     dashboardHost = resolveStringOption(dashboardHost, DASHBOARD_HOST, dashboard.host)
-    dashboardUsername = DASHBOARD_USERNAME.getEnv(dashboard.username)
+    dashboardUsername = dashboardUsernameOf(System.getenv(DASHBOARD_USERNAME.name), dashboard.username)
     dashboardPassword = DASHBOARD_PASSWORD.getEnv(dashboard.password)
 
     if (!dashboardEnabled)
@@ -1078,6 +1078,19 @@ abstract class BaseOptions protected constructor(
       e.withMessagesShown(show) { original, safe, cause ->
         ConfigLoadException(listOfNotNull(original.simpleClassName, safe).joinToString(": "), cause)
       }
+
+    /**
+     * The dashboard login's username: [envValue] (`DASHBOARD_USERNAME`, as `System.getenv` returns it) unless it's
+     * blank, else [configured], the role's `dashboard.username`. A blank variable, as Compose's `${DASHBOARD_USER:-}`
+     * gives with the variable unset, or a Kubernetes env entry with an empty value, counts as unset, as a blank
+     * `PROXY_HOSTNAME` does: as a value, it replaced `admin`, so a password then stopped the process at startup on an
+     * empty username (December 16 review, #46). Takes the variable's value as an argument, since a test can't set one
+     * in-process.
+     */
+    internal fun dashboardUsernameOf(
+      envValue: String?,
+      configured: String,
+    ): String = envValue?.takeUnless { it.isBlank() } ?: configured
 
     // Priority: CLI (if explicitly set) > env > config
     internal fun resolveBoolean(

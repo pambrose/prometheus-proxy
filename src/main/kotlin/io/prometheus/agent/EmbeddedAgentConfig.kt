@@ -343,7 +343,8 @@ class EmbeddedAgentConfig private constructor(
      * A variable that isn't set, or is blank, leaves its setting as it was, so a builder method called after this takes
      * precedence, and one called before it holds where the variable isn't set. Nothing else reads these variables: the
      * agent itself doesn't. Its own, such as `AGENT_TOKEN` and `PROXY_HOSTNAME`, still take precedence over its
-     * settings, these included, but for a blank `PROXY_HOSTNAME`, which the agent reads as unset.
+     * settings, these included, but for a blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME`, which the agent reads as
+     * unset.
      *
      * A value the agent refuses as it starts, an endpoint it can't parse or a certificate it can't read, fails
      * [start][EmbeddedAgentConfig.start] with a [ConfigLoadException] that names the variable as well as the setting,

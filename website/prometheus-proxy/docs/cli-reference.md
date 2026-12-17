@@ -16,8 +16,8 @@ option overrides the variable, which overrides the config file (see [Configurati
 A variable set to an empty string counts as set, as a `${?VAR}` substitution in a config file reads it. An empty
 string variable replaces the config file's value: an empty `DASHBOARD_PASSWORD` turns the dashboard's login off, and an
 empty `AGENT_TOKEN` sets no token, even where the config file sets one. An empty number or boolean stops the process
-as invalid. Unset a variable to use the config file's value. `PROXY_HOSTNAME` is the one exception: blank, it counts as
-unset.
+as invalid. Unset a variable to use the config file's value. `PROXY_HOSTNAME` and `DASHBOARD_USERNAME` are the
+exceptions: blank, each counts as unset.
 
 - **Proxy:** [Startup](#proxy-startup), [Ports and Agents](#proxy-ports-and-agents),
   [Admin and Metrics](#proxy-admin-and-metrics), [Service Discovery](#proxy-service-discovery),
@@ -82,7 +82,8 @@ unset.
 | <span id="proxy.dashboard.password"></span>`DASHBOARD_PASSWORD`                | `proxy.dashboard.password` |             | Dashboard login's password   |
 
 The dashboard's login settings have no command-line option, so a password never shows in a process listing: a
-password turns the login on, with the username `admin` unless set (see [Login](web-dashboard.md#login)).
+password turns the login on, with the username `admin` unless set (see [Login](web-dashboard.md#login)). A blank
+`DASHBOARD_USERNAME` counts as unset, leaving `proxy.dashboard.username`.
 
 ### Proxy TLS
 
@@ -167,9 +168,9 @@ or variable (see [Monitoring](monitoring.md#port-or-proxy-path)).
 | <span id="agent.dashboard.username"></span>`DASHBOARD_USERNAME`                | `agent.dashboard.username` | "admin"     | Agent dashboard login's username |
 | <span id="agent.dashboard.password"></span>`DASHBOARD_PASSWORD`                | `agent.dashboard.password` |             | Agent dashboard login's password |
 
-As for the proxy, the dashboard's login settings have no command-line option (see
-[Agent Dashboard](agent-dashboard.md)). The `DASHBOARD_*` variables have the same names as the proxy's, and each
-process reads them for its dashboard, as with `ADMIN_*` and `METRICS_*`.
+As for the proxy, the dashboard's login settings have no command-line option, and a blank `DASHBOARD_USERNAME` counts
+as unset (see [Agent Dashboard](agent-dashboard.md)). The `DASHBOARD_*` variables have the same names as the proxy's,
+and each process reads them for its dashboard, as with `ADMIN_*` and `METRICS_*`.
 
 ### Agent Scraping
 

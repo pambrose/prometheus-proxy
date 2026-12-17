@@ -24,7 +24,10 @@ All notable changes to this project are documented in this file.
 - A blank `PROXY_HOSTNAME`, as Compose's `${PROXY_HOSTNAME}` gives with nothing exported, counts as unset, so the agent
   connects to the proxy its config or embedded settings name, where it failed to start on
   `No proxy endpoints found in ''`. The CLI Reference now says how the proxy and agent read an empty variable: as set,
-  replacing the config's value, but for `PROXY_HOSTNAME`
+  replacing the config's value, but for `PROXY_HOSTNAME` and `DASHBOARD_USERNAME`
+- A blank `DASHBOARD_USERNAME`, as Compose's `${DASHBOARD_USER:-}` gives with the variable unset, or a Kubernetes env
+  entry with an empty value, counts as unset, so the dashboard's login keeps the config's username, `admin` by default.
+  With a password set, the proxy and the agent refused to start, as the username was empty
 - The Spring Boot starter's `prometheusAgent` health component shows an agent that has stopped for good, as a JVM
   `Error` such as an `OutOfMemoryError` stops it, as UNKNOWN with `proxy` `stopped` and the failure's class, where it
   showed `reconnecting` for as long as the app ran. `EmbeddedAgentInfo` gains `isRunning` and `failure`, which tell a

@@ -784,9 +784,9 @@ Four support helpers also live here (not test classes themselves):
   (`allowedHostsOf`): those listed, any with a login, and otherwise `localhost`, the machine's name, and a listen name,
   never an address or a failed lookup, logged at startup; and the login, its
   username `admin` until set and off until a password turns it
-  on, logged with the password masked, its startup failures (an empty username, a colon in it, a control character in
-  either) naming no value, the username left unchecked without a password, and the all-interfaces warning only
-  without a login
+  on, logged with the password masked, a blank `DASHBOARD_USERNAME` leaving the config's username
+  (`dashboardUsernameOf`), its startup failures (an empty username, a colon in it, a control character in either)
+  naming no value, the username left unchecked without a password, and the all-interfaces warning only without a login
 - **SdTargetTest** — `sdTargetPrefix` parsing: host:port as is, a host name with an underscore included; an http(s)
   URL split into the target, `__scheme__`, and a path prefix, decoded; anything else, including a host:port with a
   query or fragment, user info, a port outside 1-65535, a host name with an empty label or one starting or ending

@@ -3,6 +3,7 @@
 package io.prometheus.proxy
 
 import ch.qos.logback.classic.Level
+import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -16,6 +17,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.common.BaseOptions
+import io.prometheus.common.BaseOptions.Companion.dashboardUsernameOf
 import io.prometheus.common.BaseOptions.Companion.failOnInvalidConfig
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.TestPorts.PROXY_DASHBOARD_PORT
@@ -449,6 +451,21 @@ class ProxyDashboardOptionsTest : StringSpec() {
     "the login's username should be settable in the config file" {
       val config = """proxy.dashboard { username = "ops", password = "$LOGIN_PASSWORD" }"""
       proxyOptionsFromConfig(config, extraArgs = ["--dashboard"]).dashboardUsername shouldBe "ops"
+    }
+
+    // A blank DASHBOARD_USERNAME, as Compose's ${DASHBOARD_USER:-} gives with the variable unset, or a Kubernetes env
+    // entry with an empty value, counts as unset, as a blank PROXY_HOSTNAME does: as a value, it replaced admin, and
+    // with a password set the proxy and the agent refused to start on an empty username (December 16 review, #46).
+    // System.getenv can't be set in-process, so the helper takes the variable's value.
+    "a blank DASHBOARD_USERNAME should leave the config's username in place" {
+      assertSoftly {
+        ["", " ", "\t"].forEach { blank ->
+          dashboardUsernameOf(envValue = blank, configured = "admin") shouldBe "admin"
+          dashboardUsernameOf(envValue = blank, configured = "ops") shouldBe "ops"
+        }
+        dashboardUsernameOf(envValue = null, configured = "ops") shouldBe "ops"
+        dashboardUsernameOf(envValue = "viewer", configured = "ops") shouldBe "viewer"
+      }
     }
 
     "without a login, a dashboard on all interfaces should warn, naming the password as a remedy" {

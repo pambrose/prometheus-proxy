@@ -14,8 +14,9 @@ import java.lang.System.getenv
  * A variable set to the empty string is set, not missing, as a `${?VAR}` substitution in the config reads it. A string
  * variable's empty value replaces the config's: an empty [DASHBOARD_PASSWORD] turns the dashboard's login off, and an
  * empty [AGENT_TOKEN] sets no token, even where the config sets one. An empty number or boolean is malformed. Unset a
- * variable to have the config's value apply. The one exception is [PROXY_HOSTNAME], which the agent reads as unset
- * when it's blank, as `EmbeddedAgentConfig.namesProxy` does: an empty list names no proxy to connect to.
+ * variable to have the config's value apply. The two exceptions are read as unset when they're blank:
+ * [PROXY_HOSTNAME], as `EmbeddedAgentConfig.namesProxy` reads it, since an empty list names no proxy to connect to, and
+ * [DASHBOARD_USERNAME], since an empty username is one the login refuses.
  */
 enum class EnvVars {
   // ---- Proxy ----
@@ -57,7 +58,10 @@ enum class EnvVars {
   /** Listen address for the proxy's or the agent's dashboard. Default `0.0.0.0`. */
   DASHBOARD_HOST,
 
-  /** The username of the dashboard's login, which [DASHBOARD_PASSWORD] turns on. Default `admin`. */
+  /**
+   * The username of the dashboard's login, which [DASHBOARD_PASSWORD] turns on. Default `admin`. Unlike most
+   * variables, a blank value counts as unset, leaving the config's `dashboard.username` in place.
+   */
   DASHBOARD_USERNAME,
 
   /**
@@ -100,7 +104,7 @@ enum class EnvVars {
 
   /**
    * Hostname (or `host:port`) of the Proxy the Agent should connect to, or a comma-separated list of them, which the
-   * Agent fails over through in order. Unlike the other variables, a blank value counts as unset, leaving the config's
+   * Agent fails over through in order. Unlike most variables, a blank value counts as unset, leaving the config's
    * `agent.proxy.endpoints` or `agent.proxy.hostname` in place.
    */
   PROXY_HOSTNAME,

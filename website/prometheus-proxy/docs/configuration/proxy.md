@@ -214,9 +214,9 @@ proxy {
 
 `password` turns on a login, from the dashboard's login page or, for a script, as HTTP Basic Auth, with `username`
 (`admin` unless set). Both are settable as `DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD`, but have no command-line flags,
-since a command line shows in `ps`. The proxy never logs the password, and refuses to start with an empty username, a
-colon in it, or a control character in either. The dashboard serves plain HTTP, so put TLS in front of it; see
-[Login](../web-dashboard.md#login).
+since a command line shows in `ps`; a blank `DASHBOARD_USERNAME` counts as unset. The proxy never logs the password,
+and refuses to start with an empty username, a colon in it, or a control character in either. The dashboard serves
+plain HTTP, so put TLS in front of it; see [Login](../web-dashboard.md#login).
 
 Without a login, the proxy logs a warning at startup when the dashboard is enabled on all interfaces. A WebSocket from a
 browser origin other than the dashboard's host is refused; behind a reverse proxy that rewrites the Host header,
