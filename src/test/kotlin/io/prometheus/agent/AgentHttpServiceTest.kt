@@ -758,7 +758,8 @@ class AgentHttpServiceTest : StringSpec() {
         "IllegalStateException - Connect timeout has expired [url=http://***@host:9100/m?token=***]"
     }
 
-    // With debug on too: "EOFException - null", as a string template shows a null, read as if a value were missing.
+    // With debug on too: "IllegalStateException - null", as a string template shows a null, read as if a value were
+    // missing.
     "scrapeFailureReason should fall back to the exception type when there is no message" {
       [IllegalStateException(), IllegalStateException(" ")].forEach { e ->
         AgentHttpService.scrapeFailureReason(e, debugEnabled = false) shouldBe "IllegalStateException"
@@ -1229,7 +1230,6 @@ class AgentHttpServiceTest : StringSpec() {
     // marked, so the result the agent sends isn't counted either. The same scrape from Prometheus is counted and timed.
     "fetchScrapeUrl should count a scrape the dashboard asked for only as a dashboard scrape, and not time it" {
       val mockAgent = createMockAgentWithPaths()
-      every { mockAgent.collectsMetrics } returns true
       val service = AgentHttpService(mockAgent)
       mockAgent.pathManager.registerPath("metrics", "http://localhost:$AGENT_HTTP_REFUSED_PORT/metrics")
 

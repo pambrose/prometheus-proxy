@@ -449,13 +449,13 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   (the text format when it names none, or a source in Java returns null), asked in a text format the scrape accepts for
   the families named with `name[]`, filtered, refused past `maxContentLengthMBytes` whether written in arrays or a byte
   at a time, interrupted at the scrape timeout, failed when the source throws, an `Error` or its own cancellation or
-  interrupt included, one with no message named by its class alone, and logged as a failed scrape of `in-process`, not
-  an HTTP request, but a `VirtualMachineError` propagating; every byte kept when it writes from several threads at once;
-  read by the dashboard's fetch, which counts nothing; a call that ignores the interrupt times out on time, holds
-  neither another path's source nor the service's `close()`, and the source isn't called again until it returns, nor,
-  when overlapping scrapes gave up on two calls, until both have; the service's `stuckSourceCount` counting such a
-  source while its call is stuck, and not once it returns; and the docs site's worker, in Kotlin and in Java, doing its
-  work
+  interrupt included, one with no message, or a blank one, named by its class alone, and logged as a failed scrape of
+  `in-process`, not an HTTP request, but a `VirtualMachineError` propagating; every byte kept when it writes from
+  several threads at once; read by the dashboard's fetch, which counts nothing; a call that ignores the interrupt times
+  out on time, holds neither another path's source nor the service's `close()`, and the source isn't called again until
+  it returns, nor, when overlapping scrapes gave up on two calls, until both have; the service's `stuckSourceCount`
+  counting such a source while its call is stuck, and not once it returns; and the docs site's worker, in Kotlin and in
+  Java, doing its work
 - **RegistryMetricsSourceTest** — a `PrometheusRegistry` served in-process (`MetricsSource.of`, from Kotlin and from
   Java): written in the text format or OpenMetrics, as the scrape accepts, a name outside the legacy character set kept
   when the scrape allows UTF-8 names and written with underscores when it doesn't, and only the families it names; a

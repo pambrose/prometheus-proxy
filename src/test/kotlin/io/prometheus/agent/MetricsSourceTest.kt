@@ -436,10 +436,12 @@ class MetricsSourceTest : StringSpec() {
       results.scrapeCounterMsg shouldBe "failure"
     }
 
-    // An Error with no message, such as a bare AssertionError, is named by its class alone, not "AssertionError: null".
+    // An Error with no message, such as a bare AssertionError, or with a blank one, is named by its class alone, not
+    // "AssertionError: null" or "AssertionError: ".
     "a source that throws an Error without a message should fail its scrape naming the Error's class" {
-      scraped { _, _, _ -> throw AssertionError() }.srFailureReason shouldBe
-        "IOException - The source threw AssertionError"
+      [AssertionError(), AssertionError(""), AssertionError("  ")].forEach { error ->
+        scraped { _, _, _ -> throw error }.srFailureReason shouldBe "IOException - The source threw AssertionError"
+      }
     }
 
     // A VirtualMachineError leaves the JVM unfit to go on, so it's the one thing a source throws that doesn't fail only

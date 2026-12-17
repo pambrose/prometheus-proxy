@@ -823,7 +823,8 @@ internal class AgentHttpService(
         }
 
         thrown is Error || thrown is CancellationException || thrown is InterruptedException -> {
-          IOException("The source threw ${thrown.simpleClassName}${thrown.message?.let { ": $it" }.orEmpty()}", thrown)
+          val detail = thrown.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
+          IOException("The source threw ${thrown.simpleClassName}$detail", thrown)
         }
 
         else -> {

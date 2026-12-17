@@ -164,7 +164,7 @@ All notable changes to this project are documented in this file.
   where it named `http.clientCache.maxCacheAgeMins` or `maxCacheIdleMins`, which no config or page has
 - The agent's dashboard, its Activity view, and its relay's log lines show an exception that carries no message, such
   as an `EOFException`, by its class alone, as does a scrape's failure reason, where they read `EOFException: null`,
-  or, with the proxy's `admin.debugEnabled` on, `EOFException - null`
+  or, in the agent's own Scrape now or with the proxy's `admin.debugEnabled` on, `EOFException - null`
 
 ### Behavior Changes
 
