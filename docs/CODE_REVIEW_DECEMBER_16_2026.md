@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 10 resolved, 68 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 12 resolved, 66 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #5, #6, and #12 in #767; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773.
+**Progress:** resolved #5, #6, and #12 in #767; #16 and #21 in #768; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773.
 
 **Date:** 2026-12-16
 
@@ -31,12 +31,12 @@
 | 13 | The scrape port's call log resolves each client's address by reverse DNS on the request's thread | Proxy | correctness | low | ⬜ |
 | 14 | `ScrapeRequestWrapper` hand-rolls a one-shot completion, with `scrapeResults` publicly settable | Proxy | idiom | low | ✅ |
 | 15 | `ProxyMetrics`' lambdas shadow `PathSeries`' properties and hide a mutation in a condition | Proxy | idiom | low | ⬜ |
-| 16 | With auth off, the relay refuses an agent's own reconnect as `CONNECTED`, so it stays down | Relay | correctness | medium | ⬜ |
+| 16 | With auth off, the relay refuses an agent's own reconnect as `CONNECTED`, so it stays down | Relay | correctness | medium | ✅ |
 | 17 | `RelayDiffer.activityChange` keeps a tail the agent cut, so the relayed feed grows to 1,000 lines | Relay | correctness | low | ⬜ |
 | 18 | A change crowded by removed paths sets `feedLimit` to 0 for good, emptying the relayed feed | Relay | correctness | low | ⬜ |
 | 19 | `RelayFootprint.header` counts UTF-8 bytes, half the heap of text past Latin-1 | Relay | correctness | low | ⬜ |
 | 20 | `RelayCopy.put` drops a row `RelayDecoder.pathOf` refuses without marking the copy partial | Relay | correctness | low | ⬜ |
-| 21 | A relayed Scrape now that races the relay's start skips the relayed limits and the proxy's log line | Relay | correctness | low | ⬜ |
+| 21 | A relayed Scrape now that races the relay's start skips the relayed limits and the proxy's log line | Relay | correctness | low | ✅ |
 | 22 | Predicates with side effects apply relay state in `failPending`, `put`, and `takeChange` | Relay | idiom | low | ⬜ |
 | 23 | `registerPaths` fails a connect that discovery could serve, though `servesNothing` keeps it | Agent | correctness | medium | ⬜ |
 | 24 | `buildScrapeResults` serves a target's truncated body as a successful scrape | Agent | correctness | medium | ⬜ |
@@ -142,7 +142,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 1 | #2, #3, #4, #14 | Scrape admission, result budgets, and consolidated merges | `ScrapeRequestWrapper.kt`, `ScrapeRequestManager.kt`, `ScrapeDispatch.kt`, `ProxyUtils.kt` | A | ✅ |
 | 2 | #1, #7, #8 | Consolidated registration and path budgets | `ProxyPathManager.kt`, `PathBudget.kt`, `PathFootprint.kt`, `PathEntries.kt`, `specs/tla/ProxyRegistry.tla`; run `make tla-checks-full` | A | ✅ |
 | 3 | #5, #6, #12 | Service discovery targets, the proxy's field order, and percent-encoded paths | `SdTarget.kt`, `ProxyHttpRoutes.kt`, `Proxy.kt` | A | ✅ |
-| 4 | #16, #21 | The relay's grant on a reconnect, and the relayed Scrape now's race | `AgentRelayRegistry.kt`, `RelayStreams.kt`, `ProxyServiceImpl.kt`, `RelayPages.kt` | A | ⬜ |
+| 4 | #16, #21 | The relay's grant on a reconnect, and the relayed Scrape now's race | `AgentRelayRegistry.kt`, `RelayStreams.kt`, `ProxyServiceImpl.kt`, `RelayPages.kt` | A | ✅ |
 | 5 | #24, #25, #32, #39 | Agent scrape bodies and formats | `AgentHttpService.kt`, `MetricFilter.kt`, `MetricsSource.kt`, `RegistryMetricsSource.kt`, the agent configuration page's filters section | A | ⬜ |
 | 6 | #23, #26, #27, #29, #33, #34 | The agent's connection lifecycle | `Agent.kt`, `AgentPathManager.kt`, `AgentGrpcService.kt`, `AgentTest.kt`, a comment in `specs/tla/AgentFailover.tla` | A | ⬜ |
 | 7 | #44, #45, #47 | Fetching a config from a URL | `BaseOptions.kt`, the configuration page's section on config URLs | A | ⬜ |
@@ -544,7 +544,7 @@ Completion is spread over four pieces of state: an `AtomicBoolean completed`, a 
 
 ## 🛰️ Agent Screens Relay
 
-### 16. ⬜ With agent auth off, `AgentRelayRegistry.refusalOf` refuses an agent's own reconnect as `CONNECTED`, and the relay never comes up for that connection
+### 16. ✅ With agent auth off, `AgentRelayRegistry.refusalOf` refuses an agent's own reconnect as `CONNECTED`, and the relay never comes up for that connection
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed
 
@@ -561,6 +561,8 @@ The fix for December 4 audit #22 refuses a launch whose agent is still connected
 **Impact:** With the default `proxy.auth` off, an agent that reconnects after a half-open drop loses its screen for the whole new connection, which can last days. Its tab on `/screens` goes down and its relayed page says it isn't connected while it's connected and scraping, and the proxy dashboard's relayed mark goes off. The proxy logs a WARN that the launch is held by another connected agent, and `proxy_agent_screens_refusals_total{reason="connected"}` fires the `ProxyAgentScreensRefusals` alert, which reads as an impersonation attempt.
 
 **Fix:** Let a `CONNECTED` refusal wait instead of ending the relay for the connection. At registration, grant `dashboard_relay` when the registry accepts the launch or refuses it only as `CONNECTED`. Keep refusing `INVALID_LAUNCH` and `OTHER_IDENTITY` there, since neither clears. Have `register` keep a `CONNECTED`-refused agent as pending for its launch, cleared by `removed`. Have `openRequests` and `openUpdates` run `refusalOf` again for a pending agent and take the launch once it passes; until then they return null and 0. Refuse that update stream as the routine `NOT_REGISTERED`, never `NOT_GRANTED`, so it logs at DEBUG and stays outside the `ProxyAgentScreensRefusals` alert. `AgentRelay.run` already opens the streams again every `retryPause` while connected, so the relay comes up seconds after the stale context is removed (`REPLACED`, or the sweep). Count and WARN `CONNECTED` once per pending agent, not on each retry. Add an `AgentRelayRegistryTest` case: a register refused as `CONNECTED`, a `removed` of the holder, then an `openRequests` and `openUpdates` that succeed.
+
+**Resolution:** Fixed in #768. With agent auth off, an agent that registers a launch whose agent is still connected now waits for it (Refusal.CONNECTED.waits). The proxy grants the relay, and the registry stores the agent as waiting until the old connection goes. Until then the agent's relay streams end at once, normally: the request stream returns, and the update stream ends at its binding without a status and reads no more (RelayStreams.endWaiting), so the agent counts and logs no relay failure. The proxy counts each such update stream as the routine not_registered. After the old connection goes, the first stream the agent opens takes the launch (AgentRelayRegistry.entryOf/claim). The wait is logged and counted once as connected.
 
 ---
 
@@ -633,7 +635,7 @@ Rows, settings, and feed entries count each string with `text()`, at two bytes a
 
 ---
 
-### 21. ⬜ `RelayPages.scrape` checks `isRelayed` apart from the registry's enqueue, so a Scrape now that races the relay coming up skips the relayed limits and the proxy's log line
+### 21. ✅ `RelayPages.scrape` checks `isRelayed` apart from the registry's enqueue, so a Scrape now that races the relay coming up skips the relayed limits and the proxy's log line
 
 **Severity:** low · **Kind:** correctness · **Confidence:** plausible
 
@@ -653,6 +655,8 @@ else -> scrapeWithinLimits(launch, key, client).also { logScrape(launch, key, cl
 **Impact:** A viewer's Scrape now that lands in the microseconds while an agent's relay streams open reaches the agent with no limits on the proxy's side, and the proxy logs no line for it, so the audit trail added for December 4 audit #23 misses that scrape. The damage is bounded: `MAX_PENDING` caps a launch at 32 waiting requests, and an honest agent's `AgentScrapeNow` still applies its own `ScrapeNowLimits`. The reverse race spends a path's cooldown on a request the registry then refuses as unavailable, against the KDoc's "without spending the path's cooldown". Since an honest agent's relay stays down for its 5-second retry pause, that rarely refuses a real retry.
 
 **Fix:** Make the not-relayed branch unable to enqueue: give the registry a method that returns the refusal `enqueue` would give for a launch that isn't relayed, without sending anything (or null when it is), and call `scrapeWithinLimits` only when it returns null, so a relay that comes up in between yields one 503 the viewer retries rather than an unlimited scrape. For the reverse race, have `scrapeWithinLimits` give the cooldown back when the registry refuses as unavailable, or take the cooldown inside the registry's lock with the enqueue.
+
+**Resolution:** Fixed in #768. RelayPages.scrape now asks the registry which refusal scrapeNow would give (AgentRelayRegistry.scrapeNowRefusal) before applying its limits. A relay that comes up in between therefore no longer lets a scrape skip the limits and the INFO line. If the registry then refuses the request without sending it, because the relay went down meanwhile or the queue is full, the path's cooldown is given back (scrapeNow's unsent callback, ScrapeNowLimits.giveBack, KeyedThrottle.forget).
 
 ---
 
