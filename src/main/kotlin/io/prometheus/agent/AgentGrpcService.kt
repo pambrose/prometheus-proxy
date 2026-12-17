@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit.NANOSECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.locks.ReentrantLock
 import java.util.zip.CRC32
@@ -76,6 +77,7 @@ import kotlin.concurrent.withLock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
@@ -236,8 +238,8 @@ internal class AgentGrpcService(
   // then at DEBUG (October #17), with a WARN again every CONNECT_FAILURE_REMINDER_INTERVAL while it lasts, since a
   // failure that won't clear by itself, such as a refused token, otherwise sat in the log's first lines. A refused
   // token logs at ERROR in place of each WARN, naming the setting, and again after a connect elsewhere. A proxy that
-  // takes the connect call and then refuses the agent, or every static path, fails the connect too (see
-  // registrationFailed). The endpoints are the configured list, so this stays as small.
+  // takes the connect call and then refuses the agent, or every static path of an agent without discovery, fails the
+  // connect too (see registrationFailed). The endpoints are the configured list, so this stays as small.
   private val connectFailures = ConcurrentHashMap<String, LoggedFailure>()
 
   // [connects] is how many connects had succeeded when the activity feed was last told of the failure.
@@ -360,8 +362,30 @@ internal class AgentGrpcService(
       // A false return means the channel did not terminate in time; a leftover call's late onHeaders can
       // then re-assign a stale agentId to the next connection (finding 20), so surface it instead of
       // ignoring the boolean.
-      if (!channel.awaitTermination(CHANNEL_TERMINATION_TIMEOUT_SECS, SECONDS))
+      if (!awaitChannelTermination())
         logger.warn { "gRPC channel did not terminate within ${CHANNEL_TERMINATION_TIMEOUT_SECS}s" }
+    }
+  }
+
+  // Waits up to CHANNEL_TERMINATION_TIMEOUT_SECS for the channel to terminate, through an interrupt, which the thread
+  // keeps, as Guava's Uninterruptibles do, and returns whether it did. Agent.stop() runs this on its caller's thread
+  // (Agent.triggerShutdown), where an interrupt ended the wait with an InterruptedException, which cleared the caller's
+  // flag, though stop() promises to keep it, and was logged at WARN as a failure to shut the channel down, which
+  // shutdownNow() had done (December 16 #26).
+  private fun awaitChannelTermination(): Boolean {
+    val deadline = TimeSource.Monotonic.markNow() + CHANNEL_TERMINATION_TIMEOUT_SECS.seconds
+    var interrupted = false
+    try {
+      while (true) {
+        try {
+          return channel.awaitTermination((-deadline.elapsedNow()).inWholeNanoseconds, NANOSECONDS)
+        } catch (_: InterruptedException) {
+          interrupted = true
+        }
+      }
+    } finally {
+      if (interrupted)
+        Thread.currentThread().interrupt()
     }
   }
 
@@ -486,8 +510,14 @@ internal class AgentGrpcService(
     }.getOrElse { e ->
       // runCatchingNonFatal rethrows JVM Errors (OutOfMemoryError, StackOverflowError, etc.), so they propagate to
       // handleConnectionFailure() and terminate the agent instead of being collapsed into a routine "couldn't connect,
-      // will retry". Only transient connection failures return false.
-      connectFailed(proxyHost, e)
+      // will retry". Only transient connection failures return false. As the agent stops, its stop cut the attempt
+      // short, so it's no failed connect, as registrationFailed says: logged as one, it put a WARN with a stack trace,
+      // blaming the proxy, and a line in the stopping dashboard's feed, on nearly every stop of an agent whose connect
+      // was still waiting for an unreachable proxy (December 16 #27).
+      if (agent.isRunning)
+        connectFailed(proxyHost, e)
+      else
+        logger.debug { "Connect to proxy at $proxyHost cut short as the agent stops: ${e.shownSummary}" }
       false
     }
   }
@@ -604,7 +634,7 @@ internal class AgentGrpcService(
   }
 
   // What a call the proxy at [proxyHost] refused with UNAUTHENTICATED logs, at ERROR, with what it [said].
-  internal fun tokenRefusal(
+  private fun tokenRefusal(
     proxyHost: String,
     said: ShownFailure,
   ): String = tokenRefusal(proxyHost, hasToken = options.agentToken.isNotEmpty(), said = said.message)
@@ -742,7 +772,9 @@ internal class AgentGrpcService(
   // half-open transport (finding 2). Cancellation propagates for clean shutdown, and a JVM Error to stop the agent
   // (runCatchingNonFatal, November #7).
   // Takes its own deadline (see Agent.heartbeatDeadlineSecs) so a half-open connection is detected within a few
-  // heartbeat intervals rather than several unary deadlines.
+  // heartbeat intervals rather than several unary deadlines. A failure as the agent stops is its stop's doing, which
+  // fails every call in flight, so it's logged at DEBUG, and no heartbeat then counts, as connectAgent leaves out a
+  // connect the stop cut short (December 16 #27).
   suspend fun sendHeartBeat(deadlineSecs: Long = unaryDeadlineSecs): HeartBeatResult {
     val anAgentId = agent.agentId
     if (anAgentId.isEmpty())
@@ -761,9 +793,15 @@ internal class AgentGrpcService(
         }
     }.getOrElse { e ->
       // Log at WARN with the throwable attached so the stack trace is preserved (finding 13).
-      logger.warn(ShownThrowable.of(e)) { "Heartbeat failure: ${e.simpleClassName} - ${shownMessage(e.message)}" }
+      if (agent.isRunning)
+        logger.warn(ShownThrowable.of(e)) { "Heartbeat failure: ${e.simpleClassName} - ${shownMessage(e.message)}" }
+      else
+        logger.debug { "Heartbeat cut short as the agent stops: ${e.shownSummary}" }
       HeartBeatResult.TRANSIENT_FAILURE
-    }.also { result -> agent.metrics { heartbeatCount.labelValues(agent.launchId, result.metricLabel).inc() } }
+    }.also { result ->
+      if (agent.isRunning)
+        agent.metrics { heartbeatCount.labelValues(agent.launchId, result.metricLabel).inc() }
+    }
   }
 
   // Hands the path manager each notice the proxy sends about a path another agent took from this one, for the

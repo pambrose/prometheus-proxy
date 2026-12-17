@@ -255,18 +255,20 @@ internal class AgentPathManager(
 
   // A proxy rejecting one path (valid=false -- e.g. the agent's identity isn't authorized for it) must not
   // abort registration of the others: that used to end the connection, and the agent then reconnected
-  // forever with every path down. A proxy that rejects every static path for a cause that can't clear isn't usable,
-  // though, so that fails the attempt and lets EndpointFailover move on. One rejection that can clear keeps the
-  // connection, for the retry task to register that path once it does: failing the attempt would reconnect every
-  // reconnectPauseSecs, and each reconnect clears the backoff. Transport failures still propagate: the connection
-  // is gone. A path another agent took over is left to the reclaim task (see clear), and counts as not rejected.
+  // forever with every path down. A connection that serves nothing (see servesNothing) isn't usable, though: the proxy
+  // rejected every static path for a cause that can't clear, and no discovery runs to register another, so that fails
+  // the attempt and lets EndpointFailover move on. One rejection that can clear keeps the connection, for the retry
+  // task to register that path once it does: failing the attempt would reconnect every reconnectPauseSecs, and each
+  // reconnect clears the backoff. So does discovery, which registers its paths only on a connection that stays up: an
+  // agent whose static paths the proxy refused, its own metrics path, say, kept reconnecting and never registered one
+  // (December 16 #23), while the same refusals on a later retry kept the connection. Transport failures still
+  // propagate: the connection is gone. A path another agent took over is left to the reclaim task (see clear), and
+  // counts as served.
   suspend fun registerPaths() {
-    val rejectedCount =
-      pathConfigs.count {
-        paths[it.path.removePrefix("/")]?.takenOver == null && registerStaticPath(it, repeat = false) != null
-      }
-    val allRejected = pathConfigs.isNotEmpty() && rejectedCount == pathConfigs.size
-    if (allRejected && !hasRejectedStaticPaths)
+    for (config in pathConfigs.filter { paths[it.path.removePrefix("/")]?.takenOver == null }) {
+      registerStaticPath(config, repeat = false)
+    }
+    if (servesNothing)
       throw RequestFailureException("Proxy rejected all ${pathConfigs.size} static paths")
   }
 
@@ -283,8 +285,8 @@ internal class AgentPathManager(
    * Whether this connection serves the agent nothing, and can't come to: static paths are configured, and none is
    * registered, taken over, for [reclaimTakenOverPaths] to take back, or waiting for [retryRejectedStaticPaths], and no
    * discovery runs to register another. The connection's retry and reclaim tasks each end such a connection once they
-   * leave it so, as [registerPaths] fails a connect at which the proxy refuses every static path for a cause that
-   * can't clear, so the agent reconnects or fails over rather than idle on a proxy that serves none of its paths.
+   * leave it so, as [registerPaths] fails a connect it leaves so, so the agent reconnects or fails over rather than
+   * idle on a proxy that serves none of its paths.
    */
   val servesNothing: Boolean
     get() = servesNoStaticPath() && !hasRejectedStaticPaths && !agentConfigVals.discovery.enabled
@@ -408,11 +410,6 @@ internal class AgentPathManager(
     log.record(AgentActivityKind.PATH_REFUSED, path, reason, cause)
   }
 
-  // How a log line says when a path is retried, given its backoff's [wait]. A zero wait means the next tick of the
-  // retry loop, which is what "retrying" has always meant here.
-  private fun retryingIn(wait: Duration?): String =
-    if (wait == null || wait == Duration.ZERO) "retrying" else "retrying in $wait"
-
   // The backoff for a path the proxy rejected for a cause that can clear, given its [prior] backoff (null on the first
   // rejection). The first retry waits only for the next tick of the loop that retries the path; after that the wait
   // starts at [base] and doubles with each rejection, and with each retry of a static path that fails in transport
@@ -530,8 +527,9 @@ internal class AgentPathManager(
   // Dropping it would have the reconnect register the path without reclaim, taking it back from the agent serving it.
   // Anything else keeps it taken over and waits longer before the next try, unless a notice came meanwhile, whose word
   // is newer. The proxy's refusal while another agent holds the path is what the takeover already shows, so it is
-  // logged at DEBUG; one for another cause, such as an agent of another identity that took the path once it was free,
-  // shows as the proxy gave it, and is logged at WARN once. Callers MUST hold pathMutex.
+  // logged at DEBUG; INVALID_AGENT, which keeps the path, at INFO (see noteContextDropped); one for another cause, such
+  // as an agent of another identity that took the path once it was free, shows as the proxy gave it, and is logged at
+  // WARN once. Callers MUST hold pathMutex.
   private fun reclaimFailed(
     path: String,
     source: PathSource,
@@ -554,19 +552,30 @@ internal class AgentPathManager(
           entry
       }?.takenOver ?: return
     val retryIn = updated.backoff.wait
+    // A refusal while another agent holds the path is a repeat of what the takeover shows, whatever came before.
+    val repeat = cause == HELD_BY_ANOTHER_AGENT || tried.refusal == cause
     when {
-      rejection == null -> {
-        logger.debug { "Failed to take back path /$path, ${retryingIn(retryIn)}: ${e.simpleClassName}" }
-      }
-
-      cause == HELD_BY_ANOTHER_AGENT -> {
-        logRejection(source, path, rejection, repeat = true, retryIn = retryIn)
-      }
-
-      else -> {
-        logRejection(source, path, rejection, repeat = tried.refusal == cause, retryIn = retryIn)
-      }
+      rejection == null -> logger.debug { "Failed to take back /$path, ${retryingIn(retryIn)}: ${e.simpleClassName}" }
+      cause == INVALID_AGENT -> noteContextDropped(path, rejection, repeat)
+      else -> logRejection(source, path, rejection, repeat, retryIn)
     }
+  }
+
+  // Reports the proxy's refusal of a reclaim of [path] as INVALID_AGENT, [e]: it has dropped this connection's context,
+  // and the path stays taken over, for the next connection to take back (see reclaimFailed). Counted as every refusal
+  // is, and logged at INFO, at DEBUG on a [repeat]. It went through logRejection, which logged that the agent wasn't
+  // retrying the path, at WARN on every try, and told the activity feed so, while the agent kept it to take back and
+  // its dashboard showed it retrying (December 16 #29).
+  private fun noteContextDropped(
+    path: String,
+    e: RequestFailureException,
+    repeat: Boolean,
+  ) {
+    agent.metrics { pathRejectionCount.labelValues(agent.launchId, rejectionCauseLabel(e.rejectionCause)).inc() }
+    if (repeat)
+      logger.debug { "Proxy still has no context for this connection; taking back /$path on the next one" }
+    else
+      logger.info { "Proxy dropped this connection's context; taking back /$path on the next connection: ${e.message}" }
   }
 
   // Runs reclaimTakenOverPaths while [active] holds -- the connection's reclaim task, which Agent.launchConnectionTasks
@@ -998,6 +1007,11 @@ internal class AgentPathManager(
 
     // How soon after a path that's due the others are tried in its pass; see reclaimTakenOverPaths.
     private val RECLAIM_WINDOW = 1.seconds
+
+    // How a log line says when a path is retried, given its backoff's [wait]. A zero wait means the next tick of the
+    // retry loop, which is what "retrying" has always meant here.
+    private fun retryingIn(wait: Duration?): String =
+      if (wait == null || wait == Duration.ZERO) "retrying" else "retrying in $wait"
 
     // A path's place in registering while no notice about it has come.
     private val NO_NOTICE: PathNotice = PathNotice.getDefaultInstance()

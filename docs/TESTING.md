@@ -249,13 +249,16 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   task ends, the others are cancelled, so an idle read stream cannot hold a dead connection open; and a gRPC shutdown
   that throws (a MockK constructor mock) still stops the admin and metrics servers and closes the client cache; and a
   scrape result is counted under its type unless the proxy's dashboard asked for its scrape, which
-  `agent_dashboard_scrapes_total` counts instead; and a call the proxy refuses with `UNAUTHENTICATED` after a connect
-  logged at ERROR, naming where the token is set, and another status at INFO, as before; what the proxy said in a
-  disconnect logged escaped, a stack trace's messages too; a connection task's JVM `Error` failing the connection's
+  `agent_dashboard_scrapes_total` counts instead; an unexpected failure the run loop catches logged escaped, a stack
+  trace's messages too; a connection task's JVM `Error` failing the connection's
   scope, which stops the agent, rather than ending the connection quietly, and, rethrown by the run loop, stopping it
-  without waiting out the reconnect pause; a connection's results it can't send counted as dropped; and
-  `processScrapeRequests` itself, fed through a connection's channel, running at most `maxConcurrentHttpClients` scrapes
-  and taking no more requests meanwhile, and giving back a failed scrape's permit and its place in the backlog
+  without waiting out the reconnect pause; a connection's results it can't send counted as dropped; `stop()` keeping
+  an interrupted caller's flag, with no WARN that the channel failed to shut down; a connect or registration the
+  agent's stop cuts short, its stub's call failing once the agent stops, logged at no WARN and counted in no
+  `agent_connect_count_total` (a MockK constructor mock of `AgentMetrics`); and `processScrapeRequests` itself, fed
+  through a connection's channel, running at most `maxConcurrentHttpClients` scrapes and taking no more requests
+  meanwhile, and throwing a failed scrape's failure once each scrape has given back its permit and its place in the
+  backlog
 - **AgentStartupTest** — a start that fails or takes too long releases what the agent opened: a dashboard that fails
   to start, on a port the spec holds, stops the admin, metrics, and Zipkin services and removes the JVM shutdown hook,
   through `startSync()` and through `startAsyncAgent(Config)`, and a release step that throws (a MockK constructor
@@ -270,10 +273,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   hadn't forwarded included, and those queued for a stream that failed before reading any, with no ERROR logged when
   the other writer is the one that failed; a response stream's failure noted as what ended the connection, and a
   stream the proxy ends with an answer ending it too; a JVM `Error` in a
-  heartbeat or a response stream propagated, not taken for a transient failure; a connect after failed ones dialing an
-  in-process proxy started meanwhile at once, rather than waiting out gRPC's backoff, and the channel's backoff reset
-  only after a failed connect;
-  channel shutdown; with Zipkin on, the channel is built before `zipkinReporterService` is assigned, and every channel a
+  heartbeat or a response stream propagated, not taken for a transient failure; a connect or heartbeat the agent's
+  stop cuts short logged at DEBUG, kept as no failed connect, and counted as no heartbeat; a connect after failed ones
+  dialing an in-process proxy started meanwhile at once, rather than waiting out gRPC's backoff, and the channel's
+  backoff reset only after a failed connect;
+  channel shutdown, which waits for the channel through an interrupt and keeps it; with Zipkin on, the channel is built before `zipkinReporterService` is assigned, and every channel a
   reconnect builds traces through one `Tracing`; a repeated connect failure logs one WARN, compared by gRPC status code
   (or class), including against a port that accepts TCP but never answers HTTP/2; a connect the proxy refuses with
   `RESOURCE_EXHAUSTED` is a failed connect, which the agent retries; each result is counted under its type (non-gzipped,
@@ -353,7 +357,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `Error` in a static path's retry, a discovered path's registration or unregister, or a reclaim propagated, not
   isolated as the path's failure; and the reclaim loop returning, which ends the connection, once a reclaim refused for
   a cause that can't clear leaves no static path registered, taken over, or waiting to be retried, with discovery off,
-  and running on while one is, or with discovery on; a takeover counted once however often the proxy names its
+  and running on while one is, or with discovery on, as `registerPaths` keeps a connect at which the proxy refuses
+  every static path for good, with discovery on; a reclaim refused as `INVALID_AGENT` logged once at INFO, then at
+  DEBUG, never as given up, and counted; a takeover counted once however often the proxy names its
   holder, and again when another agent takes the path once it's free; and the paths waiting, a taken-over one as
   taken over, and a static path the retry task tries again, after a refusal that can clear or a call that failed, or a
   discovered one the reconcile does, as retrying, but not a refusal that can't clear

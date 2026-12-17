@@ -1924,6 +1924,25 @@ class AgentPathManagerTest : StringSpec() {
       shouldThrow<RequestFailureException> { manager.registerPaths() }
     }
 
+    // Discovery registers its paths only on a connection that stays up, and can register one at any reconcile, as
+    // servesNothing says: an agent whose every static path, its own metrics path, say, the proxy refused for good
+    // failed each connect, reconnected without end, and never registered a discovered path, though the same refusals
+    // on a later retry kept the connection (December 16 #23).
+    "registerPaths should keep the connection when the proxy refuses every static path for good, with discovery on" {
+      val (mockAgent, mockGrpcService) =
+        agentWithStaticPaths("metrics1", "metrics2", agentHocon = "discovery.enabled = true")
+      rejectPath(mockGrpcService, "metrics1", PathRejectionCause.NOT_AUTHORIZED)
+      rejectPath(mockGrpcService, "metrics2", PathRejectionCause.INVALID_PATH)
+      val manager = AgentPathManager(mockAgent)
+
+      val failure = runCatchingCancellable { manager.registerPaths() }.exceptionOrNull()
+
+      failure.shouldBeNull()
+      manager.servesNoStaticPath().shouldBeTrue()
+      manager.hasRejectedStaticPaths.shouldBeFalse()
+      manager.servesNothing.shouldBeFalse()
+    }
+
     // An agent with no static paths (discovery-only, say) has nothing to reject, so it must still register.
     "registerPaths should succeed when there are no static paths" {
       val (mockAgent, mockGrpcService) = agentWithStaticPaths()
@@ -2430,6 +2449,36 @@ class AgentPathManagerTest : StringSpec() {
       coVerify(exactly = 1) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
       manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
       manager.clear()
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
+    }
+
+    // The path is kept for the next connection's reclaim, but the refusal went the way of one that drops a path: a WARN
+    // on every try saying the agent wasn't retrying it, and a refusal in the activity feed, while the dashboard showed
+    // it retrying (December 16 #29).
+    "a reclaim refused for an invalid agent should log once at INFO that the next connection takes it back, and count" {
+      val clock = TestTimeSource()
+      val log = AgentActivityLog(capacity = 20)
+      val agent = createMockAgent()
+      every { agent.activityLog } returns log
+      val counts = CountingAgentMetrics().also { it.installOn(agent) }
+      val grpc = agent.grpcService
+      val manager = AgentPathManager(agent, clock)
+      manager.registerPath("metrics", METRICS_URL)
+      manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws
+        RequestFailureException.fromProxy("registerPathOnProxy", "Invalid agentId", PathRejectionCause.INVALID_AGENT)
+
+      val events =
+        captureLogs<AgentPathManager>(Level.DEBUG) {
+          clock.tick(times = 2, step = 1.minutes) { manager.reclaimTakenOverPaths() }
+        }
+
+      coVerify(exactly = 2) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
+      events.filter { it.level == Level.WARN }.map { it.formattedMessage }.shouldBeEmpty()
+      events.filter { it.level == Level.INFO }.map { it.formattedMessage }.single() shouldContain
+        "taking back /metrics on the next connection"
+      counts.pathRejections.labelValues(agent.launchId, "invalid_agent").get() shouldBe 2.0
+      log.snapshot().entries.none { it.kind == AgentActivityKind.PATH_REFUSED }.shouldBeTrue()
       manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
     }
 

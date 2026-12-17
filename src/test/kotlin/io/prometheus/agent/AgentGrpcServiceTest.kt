@@ -98,6 +98,7 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.concurrent.atomics.update
+import kotlin.concurrent.thread
 import kotlin.reflect.full.callSuspend
 import kotlin.reflect.full.declaredMemberFunctions
 import kotlin.reflect.jvm.isAccessible
@@ -511,6 +512,26 @@ class AgentGrpcServiceTest : StringSpec() {
         service.connectFailuresByEndpoint.keys.shouldBeEmpty()
         service.connects shouldBe 1
       }
+    }
+
+    // Guava sets STOPPING before triggerShutdown() fails every call in flight, so a connect the stop catches isn't the
+    // proxy's failure, as registrationFailed already said of a registration: logged as one, it was a WARN with a stack
+    // trace blaming the proxy, and a line in the stopping dashboard's feed (December 16 #27).
+    "a connect the agent's stop cuts short should log no WARN, and be kept as no failed connect" {
+      val log = AgentActivityLog(capacity = 20)
+      withStubbedService("localhost:$PROXY_AGENT_PORT", activityLog = log) { service, mockStub ->
+        every { service.agent.isRunning } returns false
+        coEvery { mockStub.connectAgent(any(), any<Metadata>()) } throws
+          StatusRuntimeException(Status.UNAVAILABLE.withDescription("Channel shutdownNow invoked"))
+
+        val events = captureLogs<AgentGrpcService>(Level.DEBUG) { service.connectAgent().shouldBeFalse() }
+
+        events.filter { it.level.isGreaterOrEqual(Level.WARN) }.map { it.formattedMessage }.shouldBeEmpty()
+        events.count { it.level == Level.DEBUG && "cut short" in it.formattedMessage } shouldBe 1
+        service.connectFailuresByEndpoint.keys.shouldBeEmpty()
+        service.lastConnectFailed.shouldBeFalse()
+      }
+      log.snapshot().entries.shouldBeEmpty()
     }
 
     // With the 3s reconnect pause, a proxy outage wrote about 20 ERROR stack traces a minute (October #17).
@@ -2470,6 +2491,25 @@ class AgentGrpcServiceTest : StringSpec() {
         service.channel.isShutdown.shouldBeTrue()
       }
     }
+    // Agent.stop() shuts the channel down on its caller's thread (Agent.triggerShutdown), where the wait for the
+    // channel to terminate threw an interrupted caller's InterruptedException, clearing its flag (December 16 #26).
+    "shutDownChannelPermanently should wait for the channel through an interrupt, and keep it" {
+      withService("localhost:$PROXY_AGENT_PORT") { service ->
+        var failure: Throwable? = null
+        var keptInterrupt = false
+
+        thread {
+          Thread.currentThread().interrupt()
+          failure = runCatching { service.shutDownChannelPermanently() }.exceptionOrNull()
+          keptInterrupt = Thread.currentThread().isInterrupted
+        }.join()
+
+        failure.shouldBeNull()
+        keptInterrupt.shouldBeTrue()
+        service.channel.isTerminated.shouldBeTrue()
+      }
+    }
+
     // ==================== what the agent counts ====================
 
     "advanceEndpoint should count each move to the next endpoint, and a single endpoint none" {
@@ -2508,6 +2548,26 @@ class AgentGrpcServiceTest : StringSpec() {
             HeartBeatResult.EVICTED to 1.0,
             HeartBeatResult.TRANSIENT_FAILURE to 1.0,
           )
+      }
+    }
+
+    // Guava sets STOPPING before triggerShutdown() fails every call in flight, so a heartbeat the stop catches fails
+    // through no fault of the proxy's: it was a WARN with a stack trace, and a failed heartbeat (December 16 #27).
+    "a heartbeat the agent's stop cuts short should log no WARN, and not count" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
+        val counts = CountingAgentMetrics().also { it.installOn(service.agent) }
+        every { service.agent.isRunning } returns false
+        coEvery { mockStub.sendHeartBeat(any(), any<Metadata>()) } throws
+          StatusException(Status.UNAVAILABLE.withDescription("Channel shutdownNow invoked"))
+
+        val events =
+          captureLogs<AgentGrpcService>(Level.DEBUG) {
+            service.sendHeartBeat() shouldBe HeartBeatResult.TRANSIENT_FAILURE
+          }
+
+        events.filter { it.level.isGreaterOrEqual(Level.WARN) }.map { it.formattedMessage }.shouldBeEmpty()
+        events.count { it.level == Level.DEBUG && "cut short" in it.formattedMessage } shouldBe 1
+        counts.heartbeats.collect().dataPoints.size shouldBe 0
       }
     }
 

@@ -342,7 +342,8 @@ through its metrics port, or a metrics path the other agent doesn't serve too.
 If the proxy refuses to give the path back for a cause that can't clear, such as an identity no longer allowed it, the
 agent stops waiting for it, and the dashboard shows it `refused`. An agent left with no static path served, none to
 retry, and no discovery then reconnects rather than stay connected to a proxy that serves none of its paths; as at any
-connect, a proxy that refuses every one of its static paths sends it on to the next in `agent.proxy.endpoints`.
+connect, a proxy that refuses every one of its static paths sends such an agent on to the next in
+`agent.proxy.endpoints`. With `agent.discovery.enabled`, the agent stays connected, to register its discovered paths.
 
 If both agents should serve the paths, set `agent.consolidated = true` on each. If only one should, remove the
 paths from the other's config, or stop it.
