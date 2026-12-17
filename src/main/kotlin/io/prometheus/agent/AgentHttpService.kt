@@ -272,7 +272,7 @@ internal class AgentHttpService(
         return failedResults(e, req, sanitizeUrl(target.url))
       }
     val requestTimer = latencyTimer(req)
-    logger.debug { "Fetching $pathContext ${if (url.isNotBlank()) "URL: ${sanitizeUrl(url)}" else ""}" }
+    logger.debug { "Fetching $pathContext" + if (url.isNotBlank()) " URL: ${shownMessage(sanitizeUrl(url))}" else "" }
     return try {
       fetchGuarded(target.copy(url = url), req, pathContext.filter, span)
     } finally {
@@ -454,7 +454,7 @@ internal class AgentHttpService(
       if (contentLength != null && contentLength > maxContentLength) {
         val msg = "Content length $contentLength exceeds maximum allowed size $maxContentLength"
         // Only the log line names the target and scrape; msg is also the failure reason returned to the proxy.
-        logger.warn { "$msg for $safeUrl (scrapeId: ${scrapeRequest.scrapeId})" }
+        logger.warn { "$msg for ${shownMessage(safeUrl)} (scrapeId: ${scrapeRequest.scrapeId})" }
         // The body is never read, so cancel the call: a streaming request's cleanup otherwise waits for the body to
         // finish arriving, which a target that stalls after its headers drags out to the scrape timeout.
         response.cancel()
@@ -465,7 +465,7 @@ internal class AgentHttpService(
       val contentBytes = readBody(response, contentLength)
       if (contentBytes.size > maxContentLength) {
         val msg = "Content size exceeds maximum allowed size of $maxContentLength bytes"
-        logger.warn { "$msg for $safeUrl (scrapeId: ${scrapeRequest.scrapeId})" }
+        logger.warn { "$msg for ${shownMessage(safeUrl)} (scrapeId: ${scrapeRequest.scrapeId})" }
         return tooLarge(scrapeRequest, safeUrl, msg)
       }
       scrapedResults(ScrapedBody(contentBytes, contentType, statusCode), safeUrl, scrapeRequest, filter)

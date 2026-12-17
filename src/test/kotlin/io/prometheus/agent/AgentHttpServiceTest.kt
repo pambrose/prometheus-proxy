@@ -20,6 +20,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
@@ -2246,6 +2247,58 @@ class AgentHttpServiceTest : StringSpec() {
         warning shouldContain "localhost:$port/metrics"
         warning shouldContain "scrapeId: 205"
         warning shouldNotContain "s3cret"
+
+        service.close()
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
+    // December 16 #28: a discovered path's URL is its discovery file writer's text, which the agent fetches as written,
+    // so the lines naming it, the DEBUG line of each scrape and the 413 warnings, show it escaped: a line break in its
+    // fragment, which the target never sees, forged lines in the agent's log on every scrape.
+    "fetchScrapeUrl should log a target URL holding a line break escaped" {
+      val forged = "#\n2026-12-17 INFO forged"
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        routing {
+          get("/sized") { call.respondText("ok") }
+          get("/chunked") { call.respondTextWriter { write("a".repeat(2048)) } }
+        }
+      }
+
+      try {
+        val port = server.startAndAwaitReady()
+        val mockAgent = createMockAgentWithPaths()
+        val options = mockAgent.options
+        every { options.maxContentLengthMBytes } returns 0
+        val service = AgentHttpService(mockAgent)
+        mockAgent.pathManager.registerPath("sized", "http://localhost:$port/sized$forged")
+        mockAgent.pathManager.registerPath("chunked", "http://localhost:$port/chunked$forged")
+        val requests =
+          listOf("sized", "chunked").mapIndexed { i, name ->
+            scrapeRequest {
+              agentId = "agent-1"
+              scrapeId = 300L + i
+              path = name
+            }
+          }
+
+        val events =
+          captureLogs<AgentHttpService>(Level.DEBUG) {
+            requests.forEach { service.fetchScrapeUrl(it).srStatusCode shouldBe HttpStatusCode.PayloadTooLarge.value }
+          }
+
+        val shown = """#\n2026-12-17 INFO forged"""
+        events.filter { it.level == Level.WARN }.map { it.formattedMessage.substringAfter(" for ") } shouldBe
+          listOf(
+            "http://localhost:$port/sized$shown (scrapeId: 300)",
+            "http://localhost:$port/chunked$shown (scrapeId: 301)",
+          )
+        val fetching = events.map { it.formattedMessage }.filter { it.startsWith("Fetching ") }
+        fetching shouldHaveSize 2
+        fetching.forEach { it shouldContain "URL: http://localhost:$port/" }
+        fetching.forEach { it.split(shown) shouldHaveSize 3 }
+        events.forEach { it.formattedMessage shouldNotContain "\n2026-12-17" }
 
         service.close()
       } finally {

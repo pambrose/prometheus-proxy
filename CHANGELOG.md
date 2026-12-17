@@ -18,10 +18,11 @@ All notable changes to this project are documented in this file.
   `maxUnzippedContentSizeMBytes` together. A result counted only at its gzipped size, often a thousandth of its body,
   and only until its agent answered, so a path's agents could have the proxy hold gigabytes outside every limit; a body
   past what's left now fails as `proxy_result_bytes_limit` (503), or that agent's part as `payload_too_large` (413)
-- The agent refuses an agentId from the proxy that is blank, longer than 64 characters, or holds a control character,
-  failing the connect and trying again, and logs a scrape request's path and a skipped discovery file entry's path and
-  url escaped and cut. Each was written to the agent's log as sent, so a hostile proxy, or a discovery file's writer,
-  could forge lines in it
+- The agent refuses an agentId from the proxy that is blank, longer than 64 characters, or holds a control or
+  formatting character, failing the connect and trying again. It logs a scrape request's path, and a discovery file
+  entry's path, url, and labels, escaped and cut, where it skips the entry, registers or unregisters its path, and
+  scrapes it. Each was written to the agent's log as sent, so a hostile proxy, or a discovery file's writer, could forge
+  lines in it
 - A relayed agent dashboard's header, its endpoints' failures and its discovery's lists, counts against
   `proxy.dashboard.agentScreensMaxMBytes` at the memory its strings take, as the rest of an agent's state does. It
   counted at its encoded size, half what a string with a character past Latin-1 takes, so an agent could have the proxy
