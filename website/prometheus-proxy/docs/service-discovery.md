@@ -90,8 +90,9 @@ Prometheus doesn't accept a URL as a target, so the proxy splits it: the host an
 the target, the scheme becomes each target's `__scheme__` label, and any path goes in front of
 `__metrics_path__`, decoded, since Prometheus percent-encodes `__metrics_path__` as it scrapes. The
 host can be a name with an underscore, as a Compose service's often is. A value that is neither,
-or that has user info, a query, a fragment, or a port outside 1-65535, fails the proxy's startup
-when service discovery is enabled.
+or that has user info, a query, a fragment, a port outside 1-65535, or an encoded `/` (`%2F`) in
+its path, which Prometheus would send as a `/`, fails the proxy's startup when service discovery
+is enabled.
 
 ## Labels
 

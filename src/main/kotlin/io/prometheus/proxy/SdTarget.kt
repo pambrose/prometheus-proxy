@@ -22,8 +22,10 @@ internal data class SdTarget(
   companion object {
     private val PORTS = 1..65535
 
-    // A host name as the URI class takes it, a server's, but with '_' as well: letters, digits, '-', '.', and '_'.
-    private val HOST_NAME = Regex("[A-Za-z0-9._-]+")
+    // A host name as the URI class takes it, a server's, but with '_' wherever it takes a letter or digit: labels
+    // between dots, each starting and ending with a letter, digit, or '_', and an optional trailing dot.
+    private const val LABEL = "[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?"
+    private val HOST_NAME = Regex("""$LABEL(?:\.$LABEL)*\.?""")
 
     /**
      * Parses [value]: `host[:port]`, or an `http` or `https` URL whose host and port are the target.
@@ -44,6 +46,11 @@ internal data class SdTarget(
         "sdTargetPrefix '$prefix' can't have user info, a query, or a fragment"
       }
       val address = requireNotNull(addressOf(uri)) { "sdTargetPrefix '$prefix' has no host, or a port not in $PORTS" }
+      // Prometheus encodes every character of __metrics_path__ but a '/', so a %2F, decoded, would be sent as a '/',
+      // to another path than the URL names.
+      require(!uri.rawPath.orEmpty().contains("%2f", ignoreCase = true)) {
+        "sdTargetPrefix '$prefix' can't have an encoded '/' (%2F) in its path"
+      }
       // Decoded, as Prometheus percent-encodes __metrics_path__ as it scrapes: kept encoded, a prefix such as /team%20a
       // was sent as /team%2520a, a path the URL never named.
       return SdTarget(address, scheme, uri.path.orEmpty().trimEnd('/'))

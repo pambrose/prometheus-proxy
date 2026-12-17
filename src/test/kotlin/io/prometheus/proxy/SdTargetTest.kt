@@ -68,11 +68,43 @@ class SdTargetTest : StringSpec() {
         }
     }
 
+    // A host name is labels between dots, each starting and ending with a letter or digit, as the URI class has it,
+    // or with '_'; checked for its characters alone, "-", ".", or "a..b" started the proxy, which 4.10.0 refused.
+    "parse should reject a host name with an empty label, or a label that starts or ends with '-'" {
+      SdTarget.parse("_prom-proxy_:8080") shouldBe SdTarget("_prom-proxy_:8080", null, "")
+      SdTarget.parse("http://prom_proxy.example.com.:9090") shouldBe
+        SdTarget("prom_proxy.example.com.:9090", "http", "")
+      [
+        "-:8080",
+        ".:8080",
+        "..:8080",
+        ".prom_proxy:8080",
+        "prom_proxy..example.com:8080",
+        "-prom_proxy:8080",
+        "prom_proxy-:8080",
+        "prom_proxy.-example.com",
+        "http://-prom_proxy:8080/",
+        "https://prom_proxy..example.com/",
+      ]
+        .forEach { prefix ->
+          shouldThrow<IllegalArgumentException> { SdTarget.parse(prefix) }.message shouldContain "sdTargetPrefix"
+        }
+    }
+
     // Prometheus percent-encodes __metrics_path__ as it scrapes, so a prefix kept encoded, as /team%20a, was sent
     // encoded twice, as /team%2520a, to a path the URL never named.
     "parse should take a URL's path prefix decoded, which Prometheus encodes as it scrapes" {
       SdTarget.parse("https://gw.example.com/team%20a/") shouldBe SdTarget("gw.example.com", "https", "/team a")
       SdTarget.parse("https://gw.example.com/caf%C3%A9") shouldBe SdTarget("gw.example.com", "https", "/café")
+    }
+
+    // Prometheus encodes every character of __metrics_path__ but a '/', so a prefix's %2F, decoded, would be sent as a
+    // '/', and the scrape would reach another path than the URL named.
+    "parse should reject a URL whose path prefix has an encoded '/', which Prometheus would send as a '/'" {
+      ["https://gw.example.com/a%2Fb", "http://gw.example.com/team%2fa/", "http://prom_proxy:8080/%2F"]
+        .forEach { prefix ->
+          shouldThrow<IllegalArgumentException> { SdTarget.parse(prefix) }.message shouldContain "sdTargetPrefix"
+        }
     }
 
     // A URL's query and fragment were refused, but a host:port's were not, so "localhost:8080?x" was served verbatim as

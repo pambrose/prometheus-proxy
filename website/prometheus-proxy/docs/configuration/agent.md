@@ -108,9 +108,9 @@ A path is one segment of plain characters:
     that spelling, with its percent-escapes decoded once: a `path` of `métriques` is scraped at
     `/m%C3%A9triques`. Service discovery advertises each path as it registered, and Prometheus
     encodes it as it scrapes. A `path` and its own encoded spelling, such as `métriques` and
-    `m%C3%A9triques`, are two paths Prometheus asks for at one URL, which only the second answers, so
-    give a path one spelling. A `path` of ASCII letters, digits, `_`, `.`, `-`, and `~` is never
-    encoded by anyone.
+    `m%C3%A9triques`, collide: Prometheus asks for the first at `/m%C3%A9triques`, the second's own
+    spelling, so the second answers both and the first is never scraped. Give a path one spelling. A
+    `path` of ASCII letters, digits, `_`, `.`, `-`, and `~` is never encoded by anyone.
 
 ## Dynamic Target Discovery
 

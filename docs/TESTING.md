@@ -770,7 +770,8 @@ Three support helpers also live here (not test classes themselves):
   without a login
 - **SdTargetTest** — `sdTargetPrefix` parsing: host:port as is, a host name with an underscore included; an http(s)
   URL split into the target, `__scheme__`, and a path prefix, decoded; anything else, including a host:port with a
-  query or fragment, user info, or a port outside 1-65535, refused, naming the setting
+  query or fragment, user info, a port outside 1-65535, a host name with an empty label or one starting or ending
+  with `-`, or a path prefix with an encoded `/`, refused, naming the setting
 - **ProxyDynamicConfigTest** — Dynamic config overrides via -D flags (maxZippedContentSizeMBytes,
   scrapeRequestTimeoutSecs, etc.)
 - **ProxyServerInterceptorTest** — gRPC server interceptor: agent-id metadata extraction from incoming calls
