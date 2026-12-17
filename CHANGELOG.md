@@ -28,7 +28,7 @@ All notable changes to this project are documented in this file.
 - The Spring Boot starter's `prometheusAgent` health component shows an agent that has stopped for good, as a JVM
   `Error` such as an `OutOfMemoryError` stops it, as UNKNOWN with `proxy` `stopped` and the failure's class, where it
   showed `reconnecting` for as long as the app ran. `EmbeddedAgentInfo` gains `isRunning` and `failure`, which tell a
-  reconnect from a stop
+  reconnect from a stop, and the Ktor Plugin page's health route example uses them, where it showed `connecting`
 - The Ktor plugin reads a boolean in its `prometheus-proxy.agent` section, such as `enabled`, `required`, or `tls`, as
   HOCON does, taking `yes`, `on`, `no`, and `off`, in any case, as well as `true` and `false`. `enabled = yes`, or
   `AGENT_ENABLED=on` through `${?AGENT_ENABLED}`, failed the app's start

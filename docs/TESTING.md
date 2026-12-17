@@ -367,12 +367,13 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   discovery reconciles race over a real in-process gRPC connection; once they finish, the agent's local path map and
   the proxy's registrations for it agree exactly
 - **AgentOptionsTest** — CLI parsing, defaults, validation, SSL settings, gRPC options; embedded, a setting the
-  options reject, a wrong-typed or unparseable `-D` override included, throws `ConfigLoadException`;
-  `PROXY_HOSTNAME` overrides a malformed or blank config endpoint without parsing it; and options built from an
-  in-memory config take its settings, fall back to the built-in defaults, resolve its substitutions, and take a
-  trusted certificate as PEM text; the channel's TLS (`usesTls`) from `tls.enabled`, a certificate, or a trust
-  collection, and the cleartext token warning only without it; the deprecated client timeouts still read, any value,
-  with a warning only when the command line, a `-D` property, or the config file sets one
+  options reject, a wrong-typed or unparseable `-D` override included, throws `ConfigLoadException`; `PROXY_HOSTNAME`
+  overrides a malformed or blank config endpoint without parsing it, and a blank `PROXY_HOSTNAME` leaves the
+  configured endpoints in place; and options built from an in-memory config take its settings, fall back to the
+  built-in defaults, resolve its substitutions, and take a trusted certificate as PEM text; the channel's TLS
+  (`usesTls`) from `tls.enabled`, a certificate, or a trust collection, and the cleartext token warning only without
+  it; the deprecated client timeouts still read, any value, with a warning only when the command line, a `-D`
+  property, or the config file sets one
 - **AgentMetricsProxyPathOptionsTest** — `metricsProxyPath` is none by default, comes from `agent.metrics.proxyPath`
   without a leading slash, with its labels, and `--metrics_proxy_path` takes precedence over it; a path of only a
   slash is rejected, and labels without a path are warned of
@@ -471,10 +472,13 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   certificate in it, names `PROMETHEUS_PROXY_CERT` and `agent.tls.trustCertCollectionPem`, with the agent's reason and
   never the certificate, as `start()` throws it and `startIfConfigured()` logs it; no token or authority refused as the agent
   starts; a setting the agent's own variable sets not checked; one set from code after `fromEnvironment()`, by a
-  builder method or `setting()`, keeping the agent's own message; and a `setting()` before it, of the variable's key or
-  its section, shadowing the variable, which then isn't checked
+  builder method or `setting()`, keeping the agent's own message; a `setting()` before it, of the variable's key or
+  its section, shadowing the variable, which then isn't checked; a blank `PROXY_HOSTNAME`, which the agent reads as
+  unset, leaving `PROMETHEUS_PROXY` checked; and a JVM `Error` from a check propagating, not taken as the variable's
+  refusal
 - **EmbeddedAgentInfoTest** — EmbeddedAgentInfo data class (launchId, agentName storage), and its connection,
-  `isConnected` and `proxyEndpoint`, read live from the agent; `shutdown()` with a stop timeout, and without one, whose
+  `isConnected` and `proxyEndpoint`, read live from the agent; `isRunning` and `failure`, which tell a running agent
+  from one that stopped, and give a failed one's cause only; `shutdown()` with a stop timeout, and without one, whose
   stop past the agent's 30 seconds throws an unchecked `IllegalStateException`, not Guava's checked `TimeoutException`;
   `use` stopping the agent after its block, and running the block on a null handle; and no public fields
 - **RequestFailureExceptionTest** — RequestFailureException custom exception class
@@ -2113,8 +2117,9 @@ support file that isn't named in this document.
   read), which only `start()` reaches, or on a customizer's failure, a checked exception included, and the app
   running without the agent otherwise, whatever stopped it: a setting the builder or the agent rejects, a certificate
   it can't read, a `settings` key its config can't hold, or a customizer that throws; and the `prometheusAgent` health
-  indicator, from its own auto-configuration: UNKNOWN while off or connecting, turned off by
-  `management.health.prometheusagent.enabled`, absent for an app with two agents of its own, and absent without
+  indicator, from its own auto-configuration: UNKNOWN while off or connecting, or, with `proxy` `stopped` and a failed
+  agent's failure class, once the agent has stopped for good; turned off by
+  `management.health.prometheusagent.enabled`; absent for an app with two agents of its own; and absent without
   spring-boot-health, which the app then starts without.
 - **PrometheusProxyAgentIntegrationTest** — a `@SpringBootTest` app with Actuator and no web server, its agent pointed
   at a proxy in the same JVM, on fixed ports that the root project's `TestPorts` lists (`STARTER_PROXY_*`): the proxy
@@ -2155,7 +2160,8 @@ in this document.
 - **PrometheusProxyAgentConfigTest** — `prometheus-proxy.agent` in HOCON, YAML (`full-section.yaml`), and a
   `MapApplicationConfig` builds the tree the same builder calls do, `metrics-proxy-path` and its labels included; a
   blank value, such as YAML's empty default for an unset environment variable (`unset-proxy.yaml`), counts as unset; the
-  dashboard login's default username; a value that isn't a boolean or a number; metrics proxy path labels without a path
+  dashboard login's default username; a boolean as HOCON's `yes`, `on`, `no`, or `off`, in any case; a value that
+  isn't a boolean or a number; metrics proxy path labels without a path
   warned of; a `paths` entry without a `url`; a `path` or `labels` the plugin can't read failing the settings, not the
   install; the registry served at its path, and refused without one; the install block's settings taking precedence, and
   every `agent { }` block running in turn; a key of the section, or of a `paths` entry, the plugin doesn't read warned
@@ -2179,7 +2185,8 @@ in this document.
 - **KtorPluginExamplesTest** — the Ktor Plugin page's examples, in `website/KtorPluginExample.kt` and the test
   resources' `website/application.conf`: the module runs without the agent where `PROMETHEUS_PROXY` isn't set, and its
   health route says so; the file starts the agent with the environment's proxy and the file's name, and leaves it off
-  without one, and builds settings that serve the registry at its path.
+  without one, and builds settings that serve the registry at its path; and the health route says `stopped` for an
+  agent that stopped for good, and names what ended a failed one.
 
 ### LLM Eval Check (`evals/`)
 

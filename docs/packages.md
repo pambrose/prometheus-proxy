@@ -117,7 +117,9 @@ scrape executor, path manager, HTTP-client cache, TLS helpers, and gRPC intercep
 - [EmbeddedAgentInfo][io.prometheus.agent.EmbeddedAgentInfo] is the return value of
   [Agent.startAsyncAgent][io.prometheus.Agent.Companion.startAsyncAgent], carrying the
   `launchId` and `agentName` of the started agent, its connection to the proxy (`isConnected`,
-  `proxyEndpoint`, read live for a host's health check), and a `shutdown()` method for graceful
+  `proxyEndpoint`, read live for a host's health check), whether it still runs (`isRunning`) and
+  what ended it if it failed (`failure`), which tell a reconnect from an agent that stopped for
+  good, and a `shutdown()` method for graceful
   stop, which waits up to the builder's `stopTimeout`, or 30 seconds without one, and which
   `close()` calls, as it's `AutoCloseable`.
 

@@ -12,6 +12,9 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.server.config.HoconApplicationConfig
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
+import io.mockk.every
+import io.mockk.mockk
+import io.prometheus.agent.EmbeddedAgentInfo
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import website.agentHealth
 import website.module
@@ -44,6 +47,42 @@ class KtorPluginExamplesTest : StringSpec() {
         // The proxy is a port nothing listens on, so the agent keeps trying to connect
         client.get("/health/agent").bodyAsText() shouldBe "connecting"
         application.prometheusProxyAgent.shouldNotBeNull().agentName shouldBe "my-app"
+      }
+    }
+
+    // December 16 review, #40: the handle outlives an agent that stopped on its own, so "connecting" would last as long
+    // as the app runs
+    "the page's health says an agent that stopped for good is stopped, not connecting" {
+      val proxy = "localhost:${closedPort()}"
+      testApplication {
+        environment { config = pageConfig("PROMETHEUS_PROXY" to proxy) }
+        application {
+          moduleWithFileSettings()
+          routing { agentHealth() }
+        }
+        startApplication()
+
+        // Stopped behind the plugin's back, as a JVM Error stops it, so the app keeps the handle
+        application.prometheusProxyAgent.shouldNotBeNull().shutdown()
+
+        client.get("/health/agent").bodyAsText() shouldBe "stopped"
+      }
+    }
+
+    "the page's health names what ended an agent that failed" {
+      val failed =
+        mockk<EmbeddedAgentInfo> {
+          every { isConnected } returns false
+          every { isRunning } returns false
+          every { failure } returns OutOfMemoryError("Java heap space")
+        }
+      testApplication {
+        application {
+          attributes.put(AgentKey, failed)
+          routing { agentHealth() }
+        }
+
+        client.get("/health/agent").bodyAsText() shouldBe "stopped: java.lang.OutOfMemoryError"
       }
     }
 

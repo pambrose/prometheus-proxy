@@ -216,7 +216,8 @@ call `setting("dashboard.showOnProxy", false)` in an `agent { }` block.
 
 While the agent runs, `application.prometheusProxyAgent` is its
 [`EmbeddedAgentInfo`](embedded-api.md#embeddedagentinfo), which reads its connection to the proxy live. It's null
-while the agent is off. A route can show it:
+while the agent is off. An agent that stops on its own, as a JVM `Error` such as an `OutOfMemoryError` stops it, keeps
+its handle until the app stops, with `isRunning` false and `failure` what ended it. A route can show it:
 
 ```kotlin
 --8<-- "ktor-plugin/src/test/kotlin/website/KtorPluginExample.kt:health"
