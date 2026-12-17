@@ -20,14 +20,12 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.engine.embeddedServer
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Routing
 import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.get
-import io.ktor.server.routing.routing
 import io.prometheus.common.Utils.causeChain
 import java.io.IOException
 import java.io.InputStream
@@ -49,7 +47,6 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import io.ktor.server.cio.CIO as ServerCIO
 
 // December 16 review, #44, #45, #47: a config URL's user info went nowhere, so the documented
 // https://user:pass@host/agent.conf got a 401; its fetch had no time limit, so a server that stalled, or kept sending,
@@ -58,12 +55,7 @@ class ConfigUrlTest : StringSpec() {
   init {
     "a config URL's user info should be sent as Basic auth, percent-decoded, and a user name alone with no password" {
       val seen = AtomicReference<String>()
-      serving({
-        get("/agent.conf") {
-          seen.set(call.request.headers[HttpHeaders.Authorization] ?: NONE)
-          call.respondText("agent { name = fetched }")
-        }
-      }) { port ->
+      serving({ agentConf(seen) }) { port ->
         val withPassword = loadAgentName("http://ops:p%40ss%20word@$LOOPBACK_HOST:$port/agent.conf")
         val withPasswordAuth = seen.get()
         val userAlone = loadAgentName("http://ops@$LOOPBACK_HOST:$port/agent.conf")
@@ -90,12 +82,7 @@ class ConfigUrlTest : StringSpec() {
     // credentials reach only the URL's own origin.
     "a config URL's credentials should follow a redirect within its origin, and not one to another" {
       val elsewhere = AtomicReference<String>()
-      serving({
-        get("/agent.conf") {
-          elsewhere.set(call.request.headers[HttpHeaders.Authorization] ?: NONE)
-          call.respondText("agent { name = elsewhere }")
-        }
-      }) { otherPort ->
+      serving({ agentConf(elsewhere, "elsewhere") }) { otherPort ->
         serving({
           get("/agent.conf") { withAuth { call.respondRedirect("/moved.conf") } }
           get("/moved.conf") { withAuth { call.respondRedirect("http://$LOOPBACK_HOST:$otherPort/agent.conf") } }
@@ -138,12 +125,7 @@ class ConfigUrlTest : StringSpec() {
     // handler's connection goes to the local server, at the URL's path, and the spec checks the URL it was given.
     "a config URL whose host has an underscore should load, its credentials sent" {
       val seen = AtomicReference<String>()
-      serving({
-        get("/agent.conf") {
-          seen.set(call.request.headers[HttpHeaders.Authorization] ?: NONE)
-          call.respondText("agent { name = fetched }")
-        }
-      }) { port ->
+      serving({ agentConf(seen) }) { port ->
         val opened = AtomicReference<URL>()
         val handler =
           ConfigUrlHandler(
@@ -194,21 +176,12 @@ class ConfigUrlTest : StringSpec() {
 
     "a config URL that fails to load should log why, without its credentials" {
       serving({ get("/agent.conf") { call.respond(HttpStatusCode.Unauthorized) } }) { port ->
-        val events =
-          captureLogs<BaseOptions> {
-            runCatching {
-              agentOptions(
-                ["-c", "http://ops:$SECRET@$LOOPBACK_HOST:$port/agent.conf?token=$TOKEN"],
-                exitOnMissingConfig = false,
-              )
-            }
-          }
+        val load = loadFailure("http://ops:$SECRET@$LOOPBACK_HOST:$port/agent.conf?token=$TOKEN")
 
-        val error = events.single { it.level == Level.ERROR }
         assertSoftly {
-          error.formattedMessage shouldContain "Unable to load configuration from http://***@$LOOPBACK_HOST:$port"
-          error.formattedMessage shouldContain "HTTP response code: 401"
-          loggedLines(error).forEach { line ->
+          load.error.formattedMessage shouldContain "Unable to load configuration from http://***@$LOOPBACK_HOST:$port"
+          load.error.formattedMessage shouldContain "HTTP response code: 401"
+          load.lines.forEach { line ->
             line shouldNotContain SECRET
             line shouldNotContain TOKEN
           }
@@ -479,19 +452,6 @@ class ConfigUrlTest : StringSpec() {
   private fun loggedLines(event: ILoggingEvent): List<String> =
     listOf(event.formattedMessage) + generateSequence(event.throwableProxy) { it.cause }.map { it.message.orEmpty() }
 
-  // Serves [routes] on a loopback port for the length of [block], which is given the port
-  private suspend fun <T> serving(
-    routes: Routing.() -> Unit,
-    block: suspend (port: Int) -> T,
-  ): T {
-    val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) { routing(routes) }
-    try {
-      return block(server.startAndAwaitReady())
-    } finally {
-      server.stop(0, 0)
-    }
-  }
-
   // Runs [respond] with each connection a plain socket server on a loopback port accepts, for the length of [block],
   // which is given the port, then closes every connection it accepted, which ends a fetch still reading one
   private fun <T> rawServer(
@@ -571,6 +531,17 @@ class ConfigUrlTest : StringSpec() {
     private const val MIB = 1024 * 1024
 
     private fun basic(credentials: String) = "Basic " + Base64.getEncoder().encodeToString(credentials.toByteArray())
+
+    // Serves an agent named [name] at /agent.conf, keeping each request's Authorization header, or NONE, in [seen]
+    private fun Routing.agentConf(
+      seen: AtomicReference<String>,
+      name: String = "fetched",
+    ) {
+      get("/agent.conf") {
+        seen.set(call.request.headers[HttpHeaders.Authorization] ?: NONE)
+        call.respondText("agent { name = $name }")
+      }
+    }
 
     // Answers only a request with ops's credentials, as a server that requires Basic auth does
     private suspend fun RoutingContext.withAuth(answer: suspend () -> Unit) {
