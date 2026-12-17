@@ -241,18 +241,23 @@ internal data class ProxySnapshot(
    */
   private val goneAgentNames: Map<String, String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
     val connected = agents.mapTo(HashSet()) { it.agentId }
-    val newest = HashMap<String, Pair<Instant, String>>()
     val sightings =
-      activity.asSequence().map { Triple(it.agentId, it.agentName, it.at) } +
-        paths.asSequence().flatMap { it.history }.map { Triple(it.agentId, it.agentName, it.at) }
+      activity.asSequence().map { Sighting(it.agentId, it.agentName, it.at) } +
+        paths.asSequence().flatMap { it.history }.map { Sighting(it.agentId, it.agentName, it.at) }
     sightings
-      .filter { (agentId, agentName, _) -> agentId !in connected && agentId.isNotEmpty() && agentName.isNotEmpty() }
-      .forEach { (agentId, agentName, at) ->
-        val seen = newest[agentId]
-        if (seen == null || at > seen.first) newest[agentId] = at to agentName
-      }
-    newest.mapValues { (_, seen) -> seen.second }
+      .filter { it.agentId !in connected && it.agentId.isNotEmpty() && it.agentName.isNotEmpty() }
+      .groupingBy { it.agentId }
+      // The newest, and of those at one time, the first.
+      .reduce { _, newest, next -> if (next.at > newest.at) next else newest }
+      .mapValues { (_, newest) -> newest.agentName }
   }
+
+  // An agent, by its id and name, as an activity line or a scrape named it at a time.
+  private class Sighting(
+    val agentId: String,
+    val agentName: String,
+    val at: Instant,
+  )
 
   /** The name of [agentId], an agent no longer connected, if the snapshot holds an activity line or scrape of it. */
   fun goneAgentName(agentId: String): String? = goneAgentNames[agentId]
@@ -435,12 +440,15 @@ internal data class ProxySnapshot(
       // A copy of the entry set, whose contexts are live: each one's fields are read once, into its view.
       return proxy.agentContextManager.agentContextEntries
         .map { (agentId, context) ->
+          // A registration again can change it between two reads, so the launch the Dashboard link names is the one
+          // isRelayed checked.
+          val launch = context.launchId
           AgentView(
             agentId = agentId,
             agentName = context.agentName,
             hostName = context.hostName,
             remoteAddr = context.remoteAddr,
-            launchId = context.launchId,
+            launchId = launch,
             consolidated = context.consolidated,
             isValid = context.isValid(),
             connectTime = context.connectTime,
@@ -450,7 +458,7 @@ internal data class ProxySnapshot(
             proxyEndpoints = context.proxyEndpoints,
             currentEndpointIndex = context.currentEndpointIndex,
             identity = context.identityName,
-            relayed = agentScreens && proxy.relayRegistry.isRelayed(context.launchId),
+            relayed = agentScreens && proxy.relayRegistry.isRelayed(launch),
           )
         }
         .sortedBy { it.agentName }

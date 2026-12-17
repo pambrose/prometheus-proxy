@@ -16,6 +16,7 @@ import io.prometheus.agent.dashboard.AgentLayout
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.RelayChrome
 import io.prometheus.agent.dashboard.agentViewOf
+import io.prometheus.common.AgentValues.segmentProblem
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.dashboard.DashboardFrame
 import io.prometheus.common.dashboard.DashboardServer
@@ -171,10 +172,17 @@ internal class RelayPages(
     path: String,
     client: String,
   ): ScrapeNowResult {
-    // One leading slash dropped, as the agent drops it, so "/orders" and "orders" share a cooldown.
+    // One leading slash dropped, as the agent drops it, so "/orders" and "orders" share a cooldown. No path an agent
+    // knows has a slash left after that (AgentValues.segmentProblem), so one that does is refused as the agent refuses
+    // it, before the limits and the log: "//orders" had a cooldown apart from orders', and the log named it.
     val key = ProxyPathManager.pathKey(path)
     if (!LAUNCH_ID.matches(launch))
       return ScrapeNowResult.Refused(HttpStatusCode.NotFound, "No such agent")
+    if (segmentProblem(key) != null)
+      return ScrapeNowResult.Refused(
+        HttpStatusCode.NotFound,
+        "/${ProxyPathManager.shownPath(key)} isn't configured, discovered, or registered",
+      )
     return registry.scrapeNowRefusal(launch)
       ?: scrapeWithinLimits(launch, key, client).also { logScrape(launch, key, client, it) }
   }

@@ -156,6 +156,20 @@ All notable changes to this project are documented in this file.
 - The Spring Boot starter reads a blank `prometheus-proxy.agent.dashboard.username`, as `${DASHBOARD_USER:}` sets one
   with the variable unset, as unset, so the dashboard's login keeps its `admin` default, as the Ktor plugin's does.
   The agent refused the blank username and stayed off
+- A Scrape now request naming a path with a second leading slash, such as `//orders`, which only a hand-made request
+  sends, is refused as an unknown path, on the proxy's dashboard and a relayed agent's. On the proxy's dashboard it
+  scraped `orders` outside that path's 5-second cooldown, and named `//orders` in the Activity feed and the result. On
+  a relayed page the agent refused it, but the proxy's log named `//orders`
+- With `allowedHosts` set, or a dashboard with no login and none set, the host of an `allowedOrigins` entry whose name
+  has an underscore, such as `https://dash_proxy.example.com`, is allowed, as its Origin is. Its requests were refused
+  with `403 Host not allowed` unless `allowedHosts` listed it too
+- A dashboard page opened, or switched to another view, while the proxy or agent can't collect what the page shows,
+  stays connected and gets the next frame collected. Its live socket closed and logged `Websocket handler failed` at
+  ERROR, and again at each reconnect, for as long as collects failed
+- A script that opens a dashboard's live socket with Basic Auth stays connected when it also sends a stale session
+  cookie, such as one a restart lost. It was disconnected at the next `refreshIntervalSecs` tick, every time
+- The Dashboard link on the proxy dashboard's agent detail names the launch the proxy checked it relays, though the
+  agent registers again under another launch as the dashboard reads it
 - A `-D` value is taken as written. It was read as a line of a `.properties` file, so a backslash was an escape: a
   Windows path such as `-Dagent.tls.trustCertCollectionFilePath=C:\certs\ca.pem` became `C:certsca.pem`, a password
   or token lost its backslashes, and a `\u` not followed by four hex digits stopped startup

@@ -17,6 +17,7 @@ import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.basicAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
+import org.slf4j.Logger
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.Collections
@@ -53,9 +55,9 @@ import kotlin.time.TestTimeSource
 
 /**
  * [DashboardServer]'s push loop, against a site the spec stands in for, with no proxy or agent: a change pushes to
- * every page at once, a collect that throws doesn't end the loop, a Log out closes only its own pages and one naming no
- * session wakes nothing, and a page that has stopped reading holds up no other page's pushes, and is closed, its slot
- * given up, once its buffer is full.
+ * every page at once, a collect that throws doesn't end the loop or close a page, a Log out closes only its own pages
+ * and one naming no session wakes nothing, a script's Basic login keeps its socket open, and a page that has stopped
+ * reading holds up no other page's pushes, and is closed, its slot given up, once its buffer is full.
  *
  * Every server but the last case's ticks once an hour, so a frame a case waits for can come only from the wake it
  * tests, and a case waits [PATIENCE] for it, failing within seconds when nothing wakes the loop. The pages served by a
@@ -173,9 +175,16 @@ class DashboardPushTest : StringSpec() {
         }
       }
 
-    // A page's socket, with [token]'s login when there is one.
-    suspend fun page(token: String? = null): DefaultClientWebSocketSession =
-      client.webSocketSession("ws://$LOOPBACK_HOST:$port/dashboard/events") { session(token) }.also { pages += it }
+    // A page's socket, with [token]'s login when there is one, and a script's Basic login as well when [basicLogin].
+    suspend fun page(
+      token: String? = null,
+      basicLogin: Boolean = false,
+    ): DefaultClientWebSocketSession =
+      client
+        .webSocketSession("ws://$LOOPBACK_HOST:$port/dashboard/events") {
+          session(token)
+          if (basicLogin) basicAuth(USERNAME, PASSWORD)
+        }.also { pages += it }
 
     suspend fun logOut(token: String?): HttpStatusCode = client.post("$base/dashboard/logout") { session(token) }.status
 
@@ -258,7 +267,7 @@ class DashboardPushTest : StringSpec() {
         allowedOrigins = [],
         allowedHosts = [],
         framing = Framing.NONE,
-        login = if (login) DashboardLogin("admin", "not used: the spec makes its sessions itself") else null,
+        login = if (login) DashboardLogin(USERNAME, PASSWORD) else null,
         loginHeading = "Push test",
       )
     val server = DashboardServer(settings, site, logins)
@@ -315,6 +324,40 @@ class DashboardPushTest : StringSpec() {
         val errors = logged.filter { it.level == Level.ERROR }
         errors.size shouldBe 1
         errors.single().formattedMessage shouldContain "Failed to collect the proxy dashboard's snapshot"
+      }
+    }
+
+    // The push loop's collect, and a targeted change's push, skip a collect that throws, but a socket's first push and
+    // its messages' pushes didn't: Ktor closed the socket and logged it at ERROR, at every reconnect, for as long as
+    // collects failed (December 16 review, #60).
+    "a collect that throws should cost a page's own push alone, its socket kept for the loop's next good collect" {
+      withServer(TestPorts.DASHBOARD_PUSH_COLLECT_PAGE_PORT) {
+        val reading = page()
+        reading.nextText() shouldBe "snapshot 1"
+        site.nextAttempt() shouldBe 1
+
+        val logged =
+          captureLogs(Logger.ROOT_LOGGER_NAME) {
+            site.failures = 3
+            // The loop's collect, whose failure it logs.
+            change()
+            site.nextAttempt() shouldBe 2
+            // A page opening meanwhile, whose first push collects.
+            val opening = page()
+            site.nextAttempt() shouldBe 3
+            // A page's message, whose push collects.
+            reading.send(Frame.Text("a"))
+            site.nextAttempt() shouldBe 4
+
+            change()
+            reading.nextText() shouldBe "snapshot 5 for a"
+            opening.nextText() shouldBe "snapshot 5"
+          }
+
+        val errors = logged.filter { it.level == Level.ERROR }
+        errors.size shouldBe 1
+        errors.single().formattedMessage shouldContain "Failed to collect the proxy dashboard's snapshot"
+        server.sessionsOpen shouldBe 2
       }
     }
 
@@ -469,6 +512,22 @@ class DashboardPushTest : StringSpec() {
       }
     }
 
+    // A socket took whatever cookie its handshake sent as its login session, so a script let in by its Basic login that
+    // sent a stale cookie too, as one kept from a login the proxy's restart lost, was ended at the push loop's next
+    // tick, and again each time it reconnected (December 16 review, #62).
+    "a script's socket let in by its Basic login should stay open, whatever stale cookie it sent too" {
+      withServer(TestPorts.DASHBOARD_PUSH_BASIC_LOGIN_PORT, login = true) {
+        val script = page(token = "never-issued", basicLogin = true)
+        script.nextText() shouldBe "snapshot 1"
+
+        repeat(2) {
+          change()
+          script.nextText() shouldStartWith "snapshot"
+        }
+        server.sessionsOpen shouldBe 1
+      }
+    }
+
     // Once a page's outgoing buffer overflowed, Ktor's pinger stopped without closing it, and nothing else did: it held
     // a slot of maxSessions, and was rendered for on every push, for as long as its TCP connection lived. Its pinger's
     // first ping is 15 seconds away, so this case can't pass by it.
@@ -485,6 +544,11 @@ class DashboardPushTest : StringSpec() {
 
   companion object {
     private const val ROLE = "proxy"
+
+    // The login of a server with one, which a script gives as Basic Auth; a browser's page uses a session the spec
+    // makes itself.
+    private const val USERNAME = "admin"
+    private const val PASSWORD = "push-test-password"
     private const val BIG = "big"
 
     // The socket of a page that shows the view its route names from the start, and the stalled page's, which shows BIG.

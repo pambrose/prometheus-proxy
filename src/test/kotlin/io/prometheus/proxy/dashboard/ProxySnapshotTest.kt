@@ -11,6 +11,8 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
+import io.mockk.every
+import io.mockk.spyk
 import io.prometheus.Proxy
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.AgentContext
@@ -49,6 +51,14 @@ class ProxySnapshotTest : StringSpec() {
     path: String,
     secs: Int,
   ) = DashboardFixtures.scrapeRecord(agentId = agentId, path = path, at = at(secs))
+
+  // A proxy with its dashboard and [args], built and never started, so it binds nothing.
+  private fun unstartedProxy(vararg args: String) =
+    Proxy(
+      options = ProxyOptions(listOf("--dashboard") + args),
+      inProcessServerName = "snapshot-test-${System.nanoTime()}",
+      testMode = true,
+    )
 
   init {
     "eviction countdown should be the remaining inactivity budget" {
@@ -470,12 +480,7 @@ class ProxySnapshotTest : StringSpec() {
     // The wiring the tests above can't see: a recorded scrape reaches its agent's scrapes through the path history, and
     // the activity log's change count arrives with its lines. The proxy is built and never started, so binds nothing.
     "a collect should read the proxy's host, agents' scrapes from the path history, and the activity log" {
-      val proxy =
-        Proxy(
-          options = ProxyOptions(listOf("--dashboard")),
-          inProcessServerName = "snapshot-test-${System.nanoTime()}",
-          testMode = true,
-        )
+      val proxy = unstartedProxy()
       val log = proxy.activityLog.shouldNotBeNull()
       val agent = AgentContext("10.0.0.1").also { proxy.agentContextManager.addAgentContext(it) }
       proxy.pathManager.addPath("orders_metrics", "{}", agent).shouldBeNull()
@@ -492,18 +497,31 @@ class ProxySnapshotTest : StringSpec() {
       ProxySnapshot.collect(proxy).activityChangeCount shouldBe first.activityChangeCount + 1
     }
 
+    // An agent may register again on its connection, naming another launch, between two reads of its context's: the
+    // view named the launch of the first read and was relayed by the second's, so the agent detail's Dashboard link
+    // could name a launch the registry had never checked (December 16 review, #59).
+    "a collect should read each agent's launch once, so the launch it names is the one it found relayed" {
+      val proxy = unstartedProxy("-Dproxy.dashboard.agentScreens=true")
+      val agent = spyk(AgentContext("10.0.0.1"))
+      proxy.agentContextManager.addAgentContext(agent)
+      proxy.relayRegistry.apply {
+        register(agent.agentId, RELAYED_LAUNCH, "agent-1", "").shouldBeNull()
+        openRequests(agent.agentId).shouldNotBeNull()
+        openUpdates(agent.agentId)
+      }
+      // The agent registers again, naming a launch the registry doesn't relay, once its launch has been read.
+      every { agent.launchId } returnsMany [RELAYED_LAUNCH, OTHER_LAUNCH]
+
+      ProxySnapshot.collect(proxy).agents.single().apply {
+        launchId shouldBe RELAYED_LAUNCH
+        relayed.shouldBeTrue()
+      }
+    }
+
     // The detail counts down to an eviction only while the stale-agent check runs. A disabled transport filter forces
     // it on, which ProxySettingsTest covers through the same Proxy.isStaleAgentCheckRunning.
     "a collect should carry the eviction delay while the stale-agent check runs, and none with it off" {
-      fun evictAfterSecs(vararg args: String) =
-        ProxySnapshot
-          .collect(
-            Proxy(
-              options = ProxyOptions(listOf("--dashboard") + args),
-              inProcessServerName = "snapshot-test-${System.nanoTime()}",
-              testMode = true,
-            ),
-          ).evictAfterSecs
+      fun evictAfterSecs(vararg args: String) = ProxySnapshot.collect(unstartedProxy(*args)).evictAfterSecs
 
       evictAfterSecs("-Dproxy.internal.maxAgentInactivitySecs=45") shouldBe 45L
       evictAfterSecs("-Dproxy.internal.staleAgentCheckEnabled=false").shouldBeNull()
@@ -512,5 +530,7 @@ class ProxySnapshotTest : StringSpec() {
 
   companion object {
     private val START = Instant.parse("2026-11-15T01:00:00Z")
+    private const val RELAYED_LAUNCH = "L1"
+    private const val OTHER_LAUNCH = "L2"
   }
 }

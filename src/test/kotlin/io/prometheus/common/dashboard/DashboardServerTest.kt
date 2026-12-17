@@ -237,6 +237,34 @@ class DashboardServerTest : StringSpec() {
       allowed("dash.example.com", ["dash.internal"], ["https://dash.example.com"]).shouldBeTrue()
     }
 
+    // The Origin check reads an entry's authority raw, so it takes a host name with an underscore, as a browser does,
+    // but the allowlist read it with URI.getHost, which gives none for one, so its Host was refused with a 403 though
+    // its Origin was allowed (December 16 review, #61).
+    "with allowedHosts configured the host of an allowedOrigins entry with an underscore should be allowed" {
+      val origins = ["https://dash_proxy.example.com/"]
+      isOriginAllowed("https://dash_proxy.example.com", "dash_proxy.example.com", origins).shouldBeTrue()
+      hostAllowlist(["dash.internal"], origins) shouldBe ["localhost", "dash.internal", "dash_proxy.example.com"]
+      allowed("Dash_Proxy.example.com:443", ["dash.internal"], origins).shouldBeTrue()
+    }
+
+    // An entry that isn't an origin, such as the dashboard's own URL, matches no browser's Origin, but its host has
+    // always been let in, so a reverse proxy that passes the browser's Host on keeps working; user info isn't a host.
+    "with allowedHosts configured an allowedOrigins entry that isn't an origin should still add its host" {
+      val entries =
+        [
+          "https://dash.example.com/dashboard",
+          "https://user:secret@dash.example.com",
+          "https://dash.example.com?x=1",
+          "ftp://dash.example.com:2121",
+          "https://dash_proxy.example.com/dashboard",
+        ]
+      isOriginAllowed("https://dash.example.com", "10.0.0.5:8094", entries).shouldBeFalse()
+      hostAllowlist(["dash.internal"], entries) shouldBe
+        ["localhost", "dash.internal", "dash.example.com", "dash_proxy.example.com"]
+      allowed("dash.example.com", ["dash.internal"], entries).shouldBeTrue()
+      allowed("user", ["dash.internal"], entries).shouldBeFalse()
+    }
+
     "an allowedHosts or allowedOrigins entry that does not parse should be ignored" {
       hostAllowlist(["dash.internal", ""], ["not a url"]) shouldBe ["localhost", "dash.internal"]
     }

@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 56 resolved, 22 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 62 resolved, 16 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #30, #31, #37, and #38 in #778; #48, #49, #50, #51, #52, #53, and #71 in #779; #28, #35, and #36 in #781.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #30, #31, #37, and #38 in #778; #48, #49, #50, #51, #52, #53, and #71 in #779; #58, #59, #60, #61, #62, and #66 in #780; #28, #35, and #36 in #781.
 
 **Date:** 2026-12-16
 
@@ -73,15 +73,15 @@
 | 55 | A Paths row's screens link can load a different URL in its screen than its own `href` | Dashboards | correctness | low | ✅ |
 | 56 | A Split link to an agent not yet on `/screens` is dropped for good | Dashboards | correctness | low | ✅ |
 | 57 | The All loader's callback throws for a pane `removeScreen` just took out, aborting the rest of its batch | Dashboards | correctness | low | ✅ |
-| 58 | `?path=//orders` loses two slashes in the proxy's Scrape now | Dashboards | correctness | low | ⬜ |
-| 59 | `ProxySnapshot` reads `launchId` twice, so a Dashboard link can name another launch | Dashboards | correctness | low | ⬜ |
-| 60 | A snapshot collect that throws escapes the socket's first push, logging ERROR on each reconnect | Dashboards | correctness | low | ⬜ |
-| 61 | `hostAllowlist` drops an underscore host that `webOrigin` accepts, so its Host gets a 403 | Dashboards | correctness | low | ⬜ |
-| 62 | `Session.login` records a stale handshake cookie, ending a Basic Auth script's socket at every tick | Dashboards | correctness | low | ⬜ |
+| 58 | `?path=//orders` loses two slashes in the proxy's Scrape now | Dashboards | correctness | low | ✅ |
+| 59 | `ProxySnapshot` reads `launchId` twice, so a Dashboard link can name another launch | Dashboards | correctness | low | ✅ |
+| 60 | A snapshot collect that throws escapes the socket's first push, logging ERROR on each reconnect | Dashboards | correctness | low | ✅ |
+| 61 | `hostAllowlist` drops an underscore host that `webOrigin` accepts, so its Host gets a 403 | Dashboards | correctness | low | ✅ |
+| 62 | `Session.login` records a stale handshake cookie, ending a Basic Auth script's socket at every tick | Dashboards | correctness | low | ✅ |
 | 63 | `agentFrame` keeps the Paths list without the message count, so a dropped frame's list is never sent again | Dashboards | correctness | low | ✅ |
 | 64 | The Left/Right view switch fires in a focused scroll region, blocking keyboard scrolling sideways | Dashboards | correctness | low | ✅ |
 | 65 | Two routes read their segment with `call.parameters`, where a query's value overrides it | Dashboards | correctness | low | ✅ |
-| 66 | `Triple` and `Pair` tuples carry named data in `goneAgentNames` and `linksCell` | Dashboards | idiom | low | ⬜ |
+| 66 | `Triple` and `Pair` tuples carry named data in `goneAgentNames` and `linksCell` | Dashboards | idiom | low | ✅ |
 | 67 | Elapsed times are taken as differences of wall-clock `Instant`s where a monotonic mark is at hand | Idioms | correctness | low | ⬜ |
 | 68 | `Pair`s of same-typed or meaning-laden values cross function and class boundaries | Idioms | idiom | low | ⬜ |
 | 69 | `Credentials` and `AuthEntry` are data classes whose generated `toString()` prints the secret | Idioms | idiom | low | ⬜ |
@@ -153,7 +153,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 12 | #28, #35, #36 | Agent log text and the gRPC streams' idioms | `AgentGrpcService.kt`, `AgentClientInterceptor.kt`, `FileDiscoverySource.kt`, `proxy/AgentContext.kt` | B, after 6 | ✅ |
 | 13 | #30, #31, #37, #38 | Agent metrics and messages | `AgentMetrics.kt`, `AgentHttpService.kt`, `AgentOptions.kt`, `Agent.kt`, `ShownFailure.kt`, the Monitoring page | B, after 5, 6, and 8 | ✅ |
 | 14 | #48, #49, #50, #51, #52, #53, #71 | Options, config files, and the shipped log config | `BaseOptions.kt`, `SettingsSchema.kt`, `TlsMaterial.kt`, `src/shadow/resources/logback.xml`, `logback/docker-logback.xml` | B, after 7 | ✅ |
-| 15 | #58, #59, #60, #61, #62, #66 | The proxy dashboard's server and Scrape now | `ScrapeNow.kt`, `RelayPages.kt`, `ProxySnapshot.kt`, `PathTableHtml.kt`, `DashboardServer.kt` | B, after 4 and 9 | ⬜ |
+| 15 | #58, #59, #60, #61, #62, #66 | The proxy dashboard's server and Scrape now | `ScrapeNow.kt`, `RelayPages.kt`, `ProxySnapshot.kt`, `PathTableHtml.kt`, `DashboardServer.kt` | B, after 4 and 9 | ✅ |
 | 16 | #9, #10, #11, #13, #69 | Proxy log throttles, auth patterns, and the proto's comments | `ProxyServiceImpl.kt`, `ScrapeDispatch.kt`, `ProxyUtils.kt`, `ProxyHttpConfig.kt`, `AgentAuthManager.kt`, `HttpClientCache.kt`, `proxy_service.proto` | C, after 1, 4, and 11 | ⬜ |
 | 17 | #15, #67, #68, #70, #72 | Typed values, monotonic time, and atomics | `ProxyMetrics.kt`, `proxy/AgentContext.kt`, `Proxy.kt`, `ActivityLog.kt`, `AgentActivityLog.kt`, `AgentRelayRegistry.kt`, `ProxyDashboardHtml.kt`, `ScrapeRequestManager.kt`, `DashboardServer.kt`, `IdentityBytes.kt`, `PathBytes.kt`, `ProxyPathManager.kt`, `ResultBytes.kt`, `DashboardPage.kt`, `ProxySnapshot.kt`, `AgentSnapshot.kt`, `ProxyDashboardService.kt`, `AgentDashboardHtml.kt`, `RelayPages.kt` | C, after 1, 2, 3, 4, 9, 11, 12, and 15 | ⬜ |
 | 18 | #73, #74, #75, #76, #77, #78 | Tests that can't fail on what they check | Test sources only, and `docs/TESTING.md` | C, after 6 and 12 | ⬜ |
@@ -1450,7 +1450,7 @@ JCommander 3.0 expands `@file` arguments by default (`expandAtSign = true`), tri
 
 ---
 
-### 58. ⬜ `ScrapeNow.scrape` strips a slash and `getAgentContextInfo` strips another, so `?path=//orders` scrapes `orders` under the key `/orders`
+### 58. ✅ `ScrapeNow.scrape` strips a slash and `getAgentContextInfo` strips another, so `?path=//orders` scrapes `orders` under the key `/orders`
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1466,9 +1466,11 @@ JCommander 3.0 expands `@file` arguments by default (`expandAtSign = true`), tri
 
 **Fix:** In `ScrapeNow.scrape`, after dropping one slash, refuse a key that still fails `AgentValues.segmentProblem` with the 404 an unregistered path gets, before the lookup, as `AgentScrapeNow.scrape` does. Do the same in `RelayPages.scrape`, before the limits and the log, so every side keys a Scrape now by the one path it scrapes.
 
+**Resolution:** Fixed in #780. ScrapeNow.scrape drops one leading slash, then refuses a key that still fails AgentValues.segmentProblem. It gives the 404 an unregistered path gets, before the path manager's lookup. RelayPages.scrape refuses such a key the same way, in the agent's own wording, before its limits and its log.
+
 ---
 
-### 59. ⬜ `ProxySnapshot.agentViews` reads a live context's `launchId` twice, so an agent's Dashboard link can name a launch other than the one `isRelayed` checked
+### 59. ✅ `ProxySnapshot.agentViews` reads a live context's `launchId` twice, so an agent's Dashboard link can name a launch other than the one `isRelayed` checked
 
 **Severity:** low · **Kind:** correctness · **Confidence:** plausible
 
@@ -1483,9 +1485,11 @@ The KDoc says each live context's fields are "read once, into its view", but the
 
 **Fix:** Read the field once and use it for both: `val launch = context.launchId` before building the view, then `launchId = launch` and `relayed = agentScreens && proxy.relayRegistry.isRelayed(launch)`, as the KDoc already promises.
 
+**Resolution:** Fixed in #780. ProxySnapshot.agentViews reads each context's launchId once, into a local. It uses that value for both the view's launchId and relayed, as its KDoc promised.
+
 ---
 
-### 60. ⬜ A snapshot collect that throws escapes the socket handler's first push and `readViews`' pusher, logging ERROR on every reconnect
+### 60. ✅ A snapshot collect that throws escapes the socket handler's first push and `readViews`' pusher, logging ERROR on every reconnect
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1499,9 +1503,11 @@ Every other caller of the snapshot cache guards a failing `site.collect()`: the 
 
 **Fix:** Guard both sites as `pushToMatching` does. For example, add a private `suspend fun recentOrNull(): S? = runCatchingNonFatal { snapshots.recent() }.onFailure { logger.debug { "Dashboard push not sent: ${it.simpleClassName}" } }.getOrNull()` and call `recentOrNull()?.let { push(session, it) }` at lines 857 and 904. The session stays open, its view is already recorded, and the push loop's next good collect reaches it. In `DashboardPushTest`, open a page once `site.failures` has outlasted the cache's age, then check that nothing is logged at ERROR from the handler and that the page gets the next good snapshot.
 
+**Resolution:** Fixed in #780. A new DashboardServer.recentOrNull wraps snapshots.recent() in runCatchingNonFatal and logs a failure at DEBUG. The socket's first push, readViews' pusher, and pushToMatching all go through it. A failing collect now costs only that push, and the socket stays open for the push loop's next good collect.
+
 ---
 
-### 61. ⬜ `hostAllowlist` drops an `allowedOrigins` host with an underscore, which `webOrigin` accepts, so its Host is refused with 403
+### 61. ✅ `hostAllowlist` drops an `allowedOrigins` host with an underscore, which `webOrigin` accepts, so its Host is refused with 403
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed (reproduced with the JDK's `URI`)
 
@@ -1515,9 +1521,11 @@ Pull request #596 made the Origin check read an origin's raw authority, "so a ho
 
 **Fix:** Derive the host the way `isOriginAllowed` parses the origin: `allowedOrigins.mapNotNullTo(this) { webOrigin(it.trim().trimEnd('/'))?.let { origin -> hostName(authorityOf(origin)) } }`. `authorityOf` already strips the scheme, and `hostName` removes the port and brackets. Add a `DashboardServerTest` case: `hostAllowlist(["dash.internal"], ["https://dash_proxy.example.com"])` should contain `dash_proxy.example.com`, and `isHostAllowed("dash_proxy.example.com:443", ...)` should be true.
 
+**Resolution:** Fixed in #780. hostAllowlist now takes an allowedOrigins entry's host from its raw authority, less any user info and port, so a host name with an underscore, which isOriginAllowed already took, is allowed. Every host it took before stays allowed, an entry with a path among them, so no dashboard that works today gets a 403.
+
 ---
 
-### 62. ⬜ `Session.login` records whatever cookie a socket's handshake sent, so a Basic Auth script that also sends a stale cookie is ended at every tick
+### 62. ✅ `Session.login` records whatever cookie a socket's handshake sent, so a Basic Auth script that also sends a stale cookie is ended at every tick
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1530,6 +1538,8 @@ The `Session` comment says `login` is the session the socket was opened with, an
 **Impact:** A non-browser client that logs in with Basic Auth and also replays a stale session cookie opens its socket and gets its first frame. Such a client might be a script whose cookie jar kept a cookie from an earlier form login, or one whose session was lost in a restart. At the push loop's next tick, about `refreshIntervalSecs` (2 s) later, the socket is closed with SESSION_ENDED (1008), although the client's credentials are valid. A client that reconnects is closed again at every tick. Browsers aren't affected, since `isBrowser` ignores a browser's Basic Auth.
 
 **Fix:** Record the session only when it is what let the handshake in. In `checkLogin`/`needsNoLogin`, when `logins.isValid(cookie)` accepts the request, put the token in a call attribute (for example `call.attributes.put(ACCEPTED_LOGIN, token)`), and set `login = if (loginEnabled) call.attributes.getOrNull(ACCEPTED_LOGIN) else null` in the handler. A socket that authenticated with Basic Auth then has no session to end, as the `Session` comment says, and a browser's socket keeps the session it was checked with. Re-checking the cookie in the handler (`?.takeIf { logins.isValid(it, counts = false) }`) is simpler but leaves a gap: a browser session that expires between the two checks would leave a socket with a null `login`, which neither expiry nor Log out closes. Add a `DashboardPushTest` or login spec case: a handshake with valid Basic Auth, no browser headers, and an unknown cookie stays open across ticks.
+
+**Resolution:** Fixed in #780. needsNoLogin puts the session token in a call attribute (ACCEPTED_LOGIN) only when logins.isValid accepted it. The socket handler sets Session.login from that attribute, so a socket that Basic Auth let in records no session, whatever cookie it also sent.
 
 ---
 
@@ -1593,7 +1603,7 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 
 ---
 
-### 66. ⬜ Positional `Triple`/`Pair` tuples carry named data in `goneAgentNames` and `linksCell`, read back as `.first`/`.second`
+### 66. ✅ Positional `Triple`/`Pair` tuples carry named data in `goneAgentNames` and `linksCell`, read back as `.first`/`.second`
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -1607,6 +1617,8 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 **Impact:** The code is harder to read and review, and a field-order mistake would compile and produce wrong names or separators instead of failing.
 
 **Fix:** In `goneAgentNames`, map both sources to a small private `data class Sighting(val agentId: String, val agentName: String, val at: Instant)` and use the stdlib's grouping: `sightings.filter { ... }.groupBy { it.agentId }.mapValues { (_, seen) -> seen.maxBy { it.at }.agentName }`, or `groupingBy { it.agentId }.reduce { _, a, b -> if (b.at > a.at) b else a }` to avoid building lists. Both keep the first of equal times, as now. In `linksCell`, use a local `data class ShownLink(val place: Int, val link: PathLink, val url: String)` and keep a `previous: PathLink?` variable in a `for` loop for the separator, in place of `urls.getOrNull(index - 1)?.second`.
+
+**Resolution:** Fixed in #780. goneAgentNames maps both sources to a private Sighting class and picks the newest per agent with groupingBy/reduce, keeping the first of equal times. linksCell uses a private ShownLink class and a previous variable in a for loop, in place of the Triples and .second.
 
 ---
 

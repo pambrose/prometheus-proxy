@@ -2,6 +2,7 @@ package io.prometheus.proxy.dashboard
 
 import io.ktor.http.HttpStatusCode
 import io.prometheus.Proxy
+import io.prometheus.common.AgentValues.segmentProblem
 import io.prometheus.common.dashboard.RawScrape
 import io.prometheus.common.dashboard.ScrapeNowLimits
 import io.prometheus.common.dashboard.ScrapeNowResult
@@ -52,9 +53,12 @@ internal class ScrapeNow(
     path: String,
     client: String,
   ): ScrapeNowResult {
+    // One leading slash dropped, as the agent drops it. No path the proxy registers has a slash left after that
+    // (AgentValues.segmentProblem), so one that does is refused before the path manager's lookup, which drops another:
+    // "//orders" scraped orders, outside its cooldown, and named //orders in the feed and the panel.
     val key = ProxyPathManager.pathKey(path)
     val shown = ProxyPathManager.shownPath(key)
-    val info = proxy.pathManager.getAgentContextInfo(key)
+    val info = if (segmentProblem(key) == null) proxy.pathManager.getAgentContextInfo(key) else null
     return when {
       !proxy.isRunning -> Refused(HttpStatusCode.ServiceUnavailable, "The proxy isn't running")
       info == null -> Refused(HttpStatusCode.NotFound, "/$shown isn't registered")

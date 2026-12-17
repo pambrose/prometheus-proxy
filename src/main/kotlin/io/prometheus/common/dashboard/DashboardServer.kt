@@ -43,6 +43,7 @@ import io.ktor.server.routing.routing
 import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
+import io.ktor.util.AttributeKey
 import io.ktor.websocket.ChannelOverflow
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
@@ -338,7 +339,7 @@ internal class DashboardServer<V : Any, S : Any>(
 
   /** One connected browser: how to reach it, and what its page shows. */
   private class Session<V : Any>(
-    // The login session the page's socket was opened with, which the push loop ends it with; null without a login, or
+    // The login session the page's socket was let in with, which the push loop ends it with; null without a login, or
     // for a script's socket, which logs in with Basic Auth on every request rather than keeping a session.
     val login: String?,
     // The frames waiting for the browser, which a push queues without waiting on it, and the socket's writer takes.
@@ -544,7 +545,13 @@ internal class DashboardServer<V : Any, S : Any>(
       return true
     // A quiet path's check, as the screens page's poll, is no request of the reader's, so a page left open doesn't keep
     // its login from going idle.
-    return logins.isValid(request.cookies[sessionCookie], counts = path !in site.quietPaths)
+    val token = request.cookies[sessionCookie]
+    val valid = logins.isValid(token, counts = path !in site.quietPaths)
+    // The session that let the request in, which a page's socket is ended with (Session.login); never a cookie that
+    // came with a script's Basic login and let nothing in.
+    if (valid && token != null)
+      request.call.attributes.put(ACCEPTED_LOGIN, token)
+    return valid
   }
 
   // A GET of the bare root while the dashboard isn't mounted there, which only redirects (see rootRedirect), so it
@@ -842,7 +849,10 @@ internal class DashboardServer<V : Any, S : Any>(
           }
           val session =
             Session(
-              login = if (loginEnabled) call.request.cookies[sessionCookie] else null,
+              // The session the login check let the socket in with: none without a login, whose check never runs,
+              // nor for a script's Basic login, whose socket the push loop ended at its next tick, every time it
+              // reconnected, when it sent a stale cookie too (December 16 review, #62).
+              login = call.attributes.getOrNull(ACCEPTED_LOGIN),
               outbox = SessionOutbox(),
               // This handler's own coroutine is the connection's: Ktor runs it in a child of the socket's job.
               close = closer(this, currentCoroutineContext().job),
@@ -855,7 +865,7 @@ internal class DashboardServer<V : Any, S : Any>(
               val writer = launch { write(session) }
               // A frame at once, rather than making the browser wait for the first change or tick. The regions that
               // depend on what the page shows follow its first message (see readViews).
-              push(session, snapshots.recent())
+              recentOrNull()?.let { push(session, it) }
               readViews(session)
               writer.cancel()
             }
@@ -902,7 +912,7 @@ internal class DashboardServer<V : Any, S : Any>(
       val changed = Channel<Unit>(Channel.CONFLATED)
       val pusher =
         launch {
-          changed.receiveAsFlow().spaced(VIEW_PUSH_INTERVAL).collect { push(session, snapshots.recent()) }
+          changed.receiveAsFlow().spaced(VIEW_PUSH_INTERVAL).collect { recentOrNull()?.let { push(session, it) } }
         }
       try {
         for (frame in incoming) {
@@ -1029,10 +1039,17 @@ internal class DashboardServer<V : Any, S : Any>(
         .onSuccess { targets += it }
     }
     if (targets.isNotEmpty())
-      runCatchingNonFatal { snapshots.recent() }
-        .onSuccess { snapshot -> targets.forEach { push(it, snapshot) } }
-        .onFailure { logger.debug { "Targeted dashboard push not sent: ${it.simpleClassName}" } }
+      recentOrNull()?.let { snapshot -> targets.forEach { push(it, snapshot) } }
   }
+
+  // The recent snapshot, for a push the loop doesn't make, or null when the collect threw, which costs only this push:
+  // a page's socket stays open, its view recorded, for the loop's next good collect, which logs its own failures
+  // (collectForPush). Thrown out of a socket's handler, as its first push's and its messages' were, it closed the
+  // socket, and Ktor logged it at ERROR, at every reconnect for as long as collects failed (December 16 review, #60).
+  private suspend fun recentOrNull(): S? =
+    runCatchingNonFatal { snapshots.recent() }
+      .onFailure { logger.debug { "Dashboard push not sent: ${it.simpleClassName}" } }
+      .getOrNull()
 
   // The push loop's snapshot, or null when the collect threw. The loop carries on at its next wake or tick: ending it
   // would leave every page showing live with nothing pushed until a restart. Only the loop's own cancellation, as the
@@ -1220,6 +1237,9 @@ internal class DashboardServer<V : Any, S : Any>(
 
     // Why a page's socket is closed when its login ends. The page then asks for its session and goes to the login page.
     private val SESSION_ENDED = CloseReason(CloseReason.Codes.VIOLATED_POLICY, "The dashboard session ended")
+
+    // The login session the login check let a request in with, for a page's socket (Session.login).
+    private val ACCEPTED_LOGIN = AttributeKey<String>("DashboardAcceptedLogin")
 
     // How much of a refused Origin or Host its log line shows: room for any real one, a 253-character DNS name with a
     // scheme and a port, so the line still names what to allow, and no more of a client's text.
@@ -1419,6 +1439,9 @@ internal class DashboardServer<V : Any, S : Any>(
      * The names the dashboard answers to when [allowedHosts] is set: those names, `localhost`, and the host of each
      * [allowedOrigins] entry (a reverse proxy's public name), normalized as [isHostAllowed] normalizes a Host header.
      * Null when [allowedHosts] is empty, which turns the Host check off. An entry that does not parse is ignored.
+     * An [allowedOrigins] entry's host is read from its raw authority ([originHost]), so a host name with an
+     * underscore, which a browser takes and [isOriginAllowed] allows, counts too: read with `URI.getHost`, which gives
+     * none for one, its Host was refused though its Origin was allowed (December 16 review, #61).
      */
     internal fun hostAllowlist(
       allowedHosts: Collection<String>,
@@ -1429,11 +1452,15 @@ internal class DashboardServer<V : Any, S : Any>(
       return buildSet {
         add(LOCALHOST)
         allowedHosts.mapNotNullTo(this) { hostName(it) }
-        allowedOrigins.mapNotNullTo(this) { origin ->
-          runCatching { URI(origin.trim()).host }.getOrNull()?.let(::hostName)
-        }
+        allowedOrigins.mapNotNullTo(this) { originHost(it) }
       }
     }
+
+    // The host an [allowedOrigins] entry names: its raw authority, less any user info and port. That is the host
+    // `URI.getHost` gives, of an entry with a path, user info, or another scheme too, as the allowlist has always
+    // taken, and of a name with an underscore, for which `URI.getHost` gives none.
+    private fun originHost(entry: String): String? =
+      runCatching { URI(entry.trim()).rawAuthority }.getOrNull()?.substringAfterLast('@')?.let(::hostName)
 
     /**
      * The names a dashboard with no login and no `allowedHosts` answers to (December 4 audit, #33): `localhost`, this
