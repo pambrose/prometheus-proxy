@@ -49,6 +49,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.metrics.model.registry.PrometheusRegistry
+import io.prometheus.metrics.model.snapshots.HistogramSnapshot
 import io.prometheus.common.agentOptions
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
@@ -780,6 +781,31 @@ class AgentTest : StringSpec() {
       mockAgent.metrics { invoked = true }
 
       invoked.shouldBeTrue()
+    }
+
+    // Only an agent that collects its metrics times its scrapes: one with them off builds no AgentMetrics, which would
+    // register the agent's collectors, an embedded agent's in its host's default registry, and record its latency.
+    "startTimer should time a scrape only for an agent that collects its metrics" {
+      fun latencyCounts(agent: Agent) =
+        PrometheusRegistry.defaultRegistry
+          .scrape()
+          .filterIsInstance<HistogramSnapshot>()
+          .filter { it.metadata.name == "agent_scrape_request_latency_seconds" }
+          .flatMap { it.dataPoints }
+          .filter { it.labels.get("launch_id") == agent.launchId }
+          .map { it.count }
+
+      val off = createTestAgent()
+      off.startTimer().shouldBeNull()
+      latencyCounts(off).shouldBeEmpty()
+
+      val on = createTestAgent("-Dagent.metrics.enabled=true")
+      try {
+        on.startTimer().shouldNotBeNull().observeDuration()
+        latencyCounts(on) shouldBe [1L]
+      } finally {
+        on.metrics.close()
+      }
     }
 
     // ==================== Bug #12: currentCacheSize non-blocking ====================

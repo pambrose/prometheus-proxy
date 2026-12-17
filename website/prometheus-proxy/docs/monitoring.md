@@ -398,9 +398,11 @@ the connection ends.
 `agent_discovery_reconciles_total` counts each poll of the discovery file, a failure keeping the paths read last, and
 `agent_filter_fail_open_total` each scrape a filter let through unfiltered, which the agent logs only the first time.
 
-The connection's counters, the heartbeats', the path rejections', the takeovers', and the retries' expose each value of
-their labels at zero from the start, and discovery's, the dashboard's logins', and the relay's failures' do on an agent
-that has them (the relay's with `agent.dashboard.showOnProxy` on), so `increase()` and `rate()` see the first event.
+The scrape requests', results', and dashboard scrapes' counters, the connection's, the heartbeats', the path
+rejections', the takeovers', and the retries' expose each value of their labels at zero from the start, and
+discovery's, the dashboard's logins', and the relay's failures' do on an agent that has them (the relay's with
+`agent.dashboard.showOnProxy` on), so `increase()` and `rate()` see the first event, such as a single `timed_out`
+scrape, rather than only a second one.
 
 The `agent_scrape_*` counters and latency histogram count only Prometheus's scrapes. A
 [scrape from the dashboard](web-dashboard.md#scrape-now) counts in `agent_dashboard_scrapes_total` instead, whatever

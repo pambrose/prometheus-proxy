@@ -547,10 +547,10 @@ class AgentOptions internal constructor(
     logger.requirePositive("http.clientCache.maxSize", maxCacheSize)
 
     maxCacheAgeMins = resolveIntOption(maxCacheAgeMins, MAX_CLIENT_CACHE_AGE_MINS, http.clientCache.maxAgeMins)
-    logger.requirePositive("http.clientCache.maxCacheAgeMins", maxCacheAgeMins)
+    logger.requirePositive("http.clientCache.maxAgeMins", maxCacheAgeMins)
 
     maxCacheIdleMins = resolveIntOption(maxCacheIdleMins, MAX_CLIENT_CACHE_IDLE_MINS, http.clientCache.maxIdleMins)
-    logger.requirePositive("http.clientCache.maxCacheIdleMins", maxCacheIdleMins)
+    logger.requirePositive("http.clientCache.maxIdleMins", maxCacheIdleMins)
 
     cacheCleanupIntervalMins =
       resolveIntOption(

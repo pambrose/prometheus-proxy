@@ -704,7 +704,9 @@ class Agent(
 
   internal val proxyHost get() = grpcService.currentEndpoint.spec
 
-  internal fun startTimer(): Timer? = metrics.scrapeRequestLatency.labelValues(launchId, agentName).startTimer()
+  // A timer for agent_scrape_request_latency_seconds, or null with the metrics off, which builds none.
+  internal fun startTimer(): Timer? =
+    if (collectsMetrics) metrics.scrapeRequestLatency.labelValues(launchId, agentName).startTimer() else null
 
   override fun serviceName() = "$simpleClassName $agentName"
 

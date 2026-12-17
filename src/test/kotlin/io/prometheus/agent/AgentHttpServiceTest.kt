@@ -758,9 +758,12 @@ class AgentHttpServiceTest : StringSpec() {
         "IllegalStateException - Connect timeout has expired [url=http://***@host:9100/m?token=***]"
     }
 
+    // With debug on too: "EOFException - null", as a string template shows a null, read as if a value were missing.
     "scrapeFailureReason should fall back to the exception type when there is no message" {
-      AgentHttpService.scrapeFailureReason(IllegalStateException(), debugEnabled = false) shouldBe
-        "IllegalStateException"
+      [IllegalStateException(), IllegalStateException(" ")].forEach { e ->
+        AgentHttpService.scrapeFailureReason(e, debugEnabled = false) shouldBe "IllegalStateException"
+        AgentHttpService.scrapeFailureReason(e, debugEnabled = true) shouldBe "IllegalStateException"
+      }
     }
 
     "fetchScrapeUrl should include query params in URL" {

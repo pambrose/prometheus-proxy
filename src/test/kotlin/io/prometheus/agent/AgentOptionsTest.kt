@@ -439,13 +439,14 @@ class AgentOptionsTest : StringSpec() {
       options.maxCacheAgeMins shouldBe 1
     }
 
-    "maxCacheAgeMins of 0 should be rejected" {
+    // Named by its config key, agent.http.clientCache.maxAgeMins, which the operator can find in the docs.
+    "maxCacheAgeMins of 0 should be rejected, naming its config key" {
       shouldBeRejected {
         agentOptions(
           ["--name", "test", "--proxy", "host", "--max_cache_age_mins", "0"],
           false,
         )
-      }
+      }.cause?.message shouldBe "http.clientCache.maxAgeMins must be > 0: 0"
     }
 
     "maxCacheIdleMins of 1 should be accepted" {
@@ -456,13 +457,14 @@ class AgentOptionsTest : StringSpec() {
       options.maxCacheIdleMins shouldBe 1
     }
 
-    "maxCacheIdleMins of 0 should be rejected" {
+    // Named by its config key, agent.http.clientCache.maxIdleMins, which the operator can find in the docs.
+    "maxCacheIdleMins of 0 should be rejected, naming its config key" {
       shouldBeRejected {
         agentOptions(
           ["--name", "test", "--proxy", "host", "--max_cache_idle_mins", "0"],
           false,
         )
-      }
+      }.cause?.message shouldBe "http.clientCache.maxIdleMins must be > 0: 0"
     }
 
     "cacheCleanupIntervalMins of 1 should be accepted" {
