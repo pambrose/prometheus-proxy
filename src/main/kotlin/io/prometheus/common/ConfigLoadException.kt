@@ -31,7 +31,7 @@ package io.prometheus.common
  * exception so a transient remote-config fetch failure, a malformed config file, or an invalid
  * setting does not kill the host application.
  *
- * A config URL can carry credentials (`http://user:pass@host/agent.conf`), so they are redacted from the
+ * A config URL can carry credentials (`https://user:pass@host/agent.conf`), so they are redacted from the
  * message and from every message in the cause chain. A cause whose message held them is replaced, along with
  * every cause above it, by a `ConfigLoadException` that carries the redacted message and the original's stack
  * trace.

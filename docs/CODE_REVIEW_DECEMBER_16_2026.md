@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 22 resolved, 56 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 25 resolved, 53 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #44, #45, and #47 in #775.
 
 **Date:** 2026-12-16
 
@@ -59,10 +59,10 @@
 | 41 | `FileSettings.boolean` rejects HOCON's `yes`, `on`, `no`, and `off` | Embedding | correctness | low | ⬜ |
 | 42 | No `@DslMarker` on the Ktor plugin's config, so the outer properties compile inside `agent { }` | Embedding | idiom | low | ⬜ |
 | 43 | `EnvironmentSetting.rejection` reports a JVM `Error` as an invalid variable | Embedding | idiom | low | ⬜ |
-| 44 | A config URL's user info is never sent, so the documented Basic auth fails with a 401 | Common | correctness | medium | ⬜ |
-| 45 | A config URL is fetched with no connect or read timeout, so a server that stalls hangs startup forever | Common | correctness | medium | ⬜ |
+| 44 | A config URL's user info is never sent, so the documented Basic auth fails with a 401 | Common | correctness | medium | ✅ |
+| 45 | A config URL is fetched with no connect or read timeout, so a server that stalls hangs startup forever | Common | correctness | medium | ✅ |
 | 46 | A blank `PROXY_HOSTNAME` names no proxy to `namesProxy` but overrides the proxy in `AgentOptions` | Common | correctness | low | ⬜ |
-| 47 | A config URL that fails for any reason but a 404 logs no cause | Common | correctness | low | ⬜ |
+| 47 | A config URL that fails for any reason but a 404 logs no cause | Common | correctness | low | ✅ |
 | 48 | `-D` values are parsed as Java properties text, so a backslash is dropped or turned into an escape | Common | correctness | low | ⬜ |
 | 49 | A config file not named `.conf`, `.json`, or `.properties` can't be read | Common | correctness | low | ⬜ |
 | 50 | A boolean flag read from an `@file`, or given quoted, is ignored | Common | correctness | low | ⬜ |
@@ -145,7 +145,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 4 | #16, #21 | The relay's grant on a reconnect, and the relayed Scrape now's race | `AgentRelayRegistry.kt`, `RelayStreams.kt`, `ProxyServiceImpl.kt`, `RelayPages.kt` | A | ✅ |
 | 5 | #24, #25, #32, #39 | Agent scrape bodies and formats | `AgentHttpService.kt`, `MetricFilter.kt`, `MetricsSource.kt`, `RegistryMetricsSource.kt`, the agent configuration page's filters section | A | ✅ |
 | 6 | #23, #26, #27, #29, #33, #34 | The agent's connection lifecycle | `Agent.kt`, `AgentPathManager.kt`, `AgentGrpcService.kt`, `AgentTest.kt`, a comment in `specs/tla/AgentFailover.tla` | A | ✅ |
-| 7 | #44, #45, #47 | Fetching a config from a URL | `BaseOptions.kt`, the configuration page's section on config URLs | A | ⬜ |
+| 7 | #44, #45, #47 | Fetching a config from a URL | `BaseOptions.kt`, the configuration page's section on config URLs | A | ✅ |
 | 8 | #40, #41, #42, #43, #46 | Blank variables and the embedding surfaces | `AgentOptions.kt`, `EnvVars.kt` (its KDoc), the CLI Reference, `EmbeddedAgentInfo.kt`, `EnvironmentSetting.kt`, `FileSettings.kt` and `PrometheusProxyAgentConfig.kt` in `ktor-plugin/`, `PrometheusProxyAgentHealthIndicator.java` | A | ⬜ |
 | 9 | #54, #63, #64, #65 | The agent dashboard's Paths view and route parameters | `AgentPathListHtml.kt`, `AgentDashboardHtml.kt`, `AgentDashboardService.kt`, `RowFilter.kt`, `PathTableShown.kt` (moved to `common/dashboard`), `ProxyDashboardService.kt`, `DashboardServer.kt` (its asset route), `dashboard.js` | A | ⬜ |
 | 10 | #55, #56, #57 | `/screens` links and panes | `screens.js`, `PathLink.kt` | A | ⬜ |
@@ -1151,7 +1151,7 @@ Add an `EnvironmentSettingTest` case showing that an `Error` from a check propag
 
 ## ⚙️ Common & Configuration
 
-### 44. ⬜ A config URL's user info is never sent, so the documented `http://user:pass@host/agent.conf` fails with a 401
+### 44. ✅ A config URL's user info is never sent, so the documented `http://user:pass@host/agent.conf` fails with a 401
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed (reproduced with Typesafe Config 1.4.10)
 
@@ -1166,9 +1166,11 @@ Add an `EnvironmentSettingTest` case showing that an `Error` from a check propag
 
 **Fix:** Open the config URL in the project's code instead of relying on Typesafe's bare `openConnection()`. One way is a `URLStreamHandler` of the project's own. Its `openConnection` opens the URL without its user info, through the JDK's handler (`URI(scheme, null, host, port, path, query, null).toURL().openConnection()`). When the URL has user info, it sets `Authorization: Basic <base64 of the percent-decoded user info>`. Pass `parseURL` a URL built with that handler: `URL(null, configName, handler)`, which isn't deprecated at the Java 17 target. The handler only covers the document that `--config` names. Typesafe resolves a relative `include` with `URI.resolve(...).toURL()` (`Parseable.relativeTo`) and an `include url(...)` with `new URL(String)` (`SimpleIncluder`). Both use the JDK's default handler, so an include from an authenticated config is still fetched without credentials. Either give the parse options an includer (`ConfigParseOptions.setIncluder`, implementing `ConfigIncluderURL`) that opens includes through the handler, or document that includes aren't authenticated. If Basic auth isn't meant to be supported, refuse user info in a config URL at startup with a message that says how to pass credentials (a query token), and change the example in `ConfigLoadException`'s KDoc and on the security page. Test against a local server that requires Basic auth.
 
+**Resolution:** Fixed in #775. A config URL is opened through `ConfigUrlHandler`, which sends its user info, percent-decoded, as HTTP Basic auth. The JDK keeps a user-set `Authorization` header only on a redirect to the same host and port, and doesn't follow a redirect to another scheme, which now fails the load and names where it redirects. The URL is parsed with the `URL` class, so a Compose host with an underscore loads. A user name holding `:` (`%3A`), which Basic auth can't send, is refused. Every message about a config URL masks it up to its last `@` (`ConfigUrlHandler.shownUrl`), whatever characters its password holds. A plain `http://` URL with user info gets a startup warning that its credentials go in the clear. The fat JARs' Logback configs pin the JDK's `HttpURLConnection` logger at INFO, since it logs the `Authorization` header at FINE. The CHANGELOG lists sending the user info under Behavior Changes.
+
 ---
 
-### 45. ⬜ A config URL is fetched with no connect or read timeout, so a server that stalls hangs startup forever
+### 45. ✅ A config URL is fetched with no connect or read timeout, so a server that stalls hangs startup forever
 
 **Severity:** medium · **Kind:** correctness · **Confidence:** confirmed (reproduced with Typesafe Config 1.4.10)
 
@@ -1181,6 +1183,8 @@ Typesafe's `ParseableURL.reader` sets no timeouts (`URLConnection connection = i
 **Impact:** A standalone agent or proxy hangs at startup with no log line after the banner and no admin port for a probe to reach. An embedded host's `startAsyncAgent(configFilename = "https://...")` blocks indefinitely, and with it the host's startup.
 
 **Fix:** Bound the fetch. Open the document that `--config` names through a connection of the project's own, such as the `URLStreamHandler` from the Basic-auth finding, and call `setConnectTimeout` and `setReadTimeout` on it, for example 10 and 30 seconds or a setting. A stalled fetch then fails as `BugOrBroken`, caused by a `SocketTimeoutException`, which `readConfig` already turns into a `ConfigLoadException` or exit 1. Typesafe opens includes with the JDK's default handler, so the standalone launchers (`ProxyLauncher`, `AgentLauncher`) can also set `sun.net.client.defaultConnectTimeout` and `sun.net.client.defaultReadTimeout` before any config loads. That covers includes too, and leaves an embedded host's JVM alone. Consider capping the body's size while the connection is open. Test with a local server that accepts the connection and sleeps.
+
+**Resolution:** Fixed in #775. The whole fetch runs on a daemon `config-url-fetch` thread: connect (10 seconds), the response headers and each read (30 seconds), and the body, read into memory up to 16 MiB. The caller waits for it with `Future.get` for at most a minute, and then disconnects the fetch on another thread, leaves it behind, and fails with a `SocketTimeoutException`. A server that keeps dripping bytes can't hold startup past the minute. An interrupted caller disconnects the fetch, keeps its interrupt flag, and fails with an `InterruptedIOException`. The configuration page says that startup stops waiting at the minute, and that the fetch left behind ends when the server stops sending or a read times out.
 
 ---
 
@@ -1203,7 +1207,7 @@ Typesafe's `ParseableURL.reader` sets no timeouts (`URLConnection connection = i
 
 ---
 
-### 47. ⬜ A config URL that fails for any reason but a 404 logs no reason: `readConfig` logs only Typesafe's top message
+### 47. ✅ A config URL that fails for any reason but a 404 logs no reason: `readConfig` logs only Typesafe's top message
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed (reproduced with Typesafe Config 1.4.10)
 
@@ -1216,6 +1220,8 @@ Typesafe wraps every `IOException` from fetching a URL, except the `FileNotFound
 **Impact:** An operator can't tell a typo in the host from a credentials or server problem. "BugOrBroken" reads as a bug in the agent.
 
 **Fix:** Log the redacted throwable, as the file branch does: `logger.error(redacted(e)) { "Unable to load configuration from ${sanitizeUrl(configName)}" }`. Or append each message in the cause chain, passed through `sanitizeUrlsInText` (`e.causeChain().mapNotNull { it.message }`).
+
+**Resolution:** Fixed in #775. The URL branch of `readConfig` logs `Unable to load configuration from <url>: <root cause>`, such as a refused connection, an unknown host, a TLS failure, an HTTP 401, or a timeout, with the redacted exception attached, where it logged only `Cannot load config from URL`. The URL and every message in the cause chain are masked first (`ConfigUrlHandler.shownText`, then `sanitizeUrlsInText`), and a timeout is the chain's last cause, so the line names it.
 
 ---
 

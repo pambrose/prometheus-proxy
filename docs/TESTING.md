@@ -1208,6 +1208,23 @@ Three support helpers also live here (not test classes themselves):
   once, even with no time to wait; the channel's closing returned with its cause; and an infinite timeout waiting with
   none
 - **ConfigLoadExceptionTest** — The public exception embedded hosts catch: message-only and with-cause constructors
+- **ConfigUrlTest** — a config URL fetched through `ConfigUrlHandler`: its user info sent as Basic auth,
+  percent-decoded, a user name alone with an empty password, a `+` and a second `:` kept in the password, and no header
+  for a URL without user info; the credentials kept on a redirect within the URL's origin and dropped on one to another
+  port; a redirect to another scheme, which the JDK doesn't follow, failing the load, naming where it went without
+  credentials; a host with an underscore, as a Compose service's is, loading with its credentials sent; a user name with
+  a `:` refused, naming why, without the password; a body past 16 MiB failing the load, and one at its cap loading where
+  a byte more fails; a load that fails logging why, an HTTP 401 here, with no credentials in the line or the exception;
+  a server that never answers failing at the read timeout; a body or headers still arriving, a body sent with a length
+  or in chunks that stops partway, and a chunk extension dripped a byte at a time, which kept one JDK read going,
+  failing at the fetch timeout, the timeout the chain's last cause, and the fetches left behind on daemon threads; a
+  fetch still running at its deadline failing then as the timeout alone, and disconnected; one failing on its own
+  failing with its own exception; an interrupted caller ending its wait, the interrupt kept; the default limits; a URL
+  whose raw `@` leaves it no host refused, naming `%40`, and one with a space, a backslash, a `/`, a `?`, or a `#` in
+  its password refused, naming why, each without the password; one whose password the URL class reads as a port and a
+  path failing without the password in its log lines or the exception, though the JDK's message and Typesafe's name the
+  URL; the URL as messages show it, masked from its `://` to its last `@`, its query's values redacted; and credentials,
+  which the plain HTTP warning names, counted only for user info the handler reads
 - **CommonSettingsTest** (`dashboard/`) — the Settings groups both dashboards share (`CommonSettings`): the About
   group with only the keys of the `-D` overrides; each TLS file named and a PEM only as set; the admin endpoints, the
   metrics endpoint and its JVM metrics, an embedded agent's metrics served in-process with or without the endpoint,
@@ -1364,7 +1381,8 @@ Three support helpers also live here (not test classes themselves):
   with: a result, or an exception as a failure, returned, but a JVM `Error` (`OutOfMemoryError`, `StackOverflowError`,
   `AssertionError`) and a `CancellationException` rethrown
 - **PlainHttpConfigTest** — a config read over plain `http://` still loading, with a startup warning naming its URL,
-  credentials redacted, and only a URL without TLS counting as plain HTTP
+  credentials masked, which says, for a URL with user info alone, that its credentials go in the clear; and only a URL
+  without TLS counting as plain HTTP
 - **ScrapeNowHtmlTest** (`dashboard/`) — the scrape-now result panel, the proxy's and the agent's: the status, path,
   facts, and start of the body; a body's families and samples shown only when it is in a text format, its content type
   either way; a cut body and an EOF named; an agent's size after its filter, and a cut body as the filtered one's
@@ -1392,10 +1410,11 @@ Three support helpers also live here (not test classes themselves):
   `frame-ancestors` added to it, or none; and no dashboard source or script using an htmx feature that needs eval
   (`hx-on`, a `js:` or `javascript:` value, or a trigger's filter), which the policy would refuse
 - **ShownThrowableTest** — a throwable as a log shows it (`ShownThrowable.of`): one whose messages need nothing done
-  given back as it is, and otherwise each message in its chain, a looping chain's to a bound, with its class, its
-  URL's credentials redacted, and its control characters escaped, keeping each stack, so a logged stack trace carries
-  no control character from a message; and `logStreamFailure` showing a status's description and an exception's
-  message escaped, in its line and its stack trace
+  given back as it is, and otherwise each message in its chain, a looping chain's to a bound, with its class, its URL's
+  credentials redacted, and its control characters escaped, keeping each stack, so a logged stack trace carries no
+  control character from a message; `logStreamFailure` showing a status's description and an exception's message
+  escaped, in its line and its stack trace; and `shownRootCause` naming a chain's last cause as shown, its message put
+  through the redaction it's given first, stopping on a chain that loops
 - **SharedCollectorsTest** — the collectors every agent (or proxy) in a JVM shares register on the first acquire
   and unregister, with their series cleared, on the last release; register again after a registry clear; create a
   counter's series that start at zero again at each registration, after a release cleared them; and, when the registry
@@ -1688,7 +1707,8 @@ These support helpers also live here (not test classes themselves):
   reads its config from the checkout, and a renamed or deleted one fails instead of testing a copy on GitHub `master`
 - **LogbackConfigTest** — the fat JARs' `logback.xml` (`src/shadow/resources`, kept out of the library jar), loaded
   from inside a JAR, and `logback/docker-logback.xml`, loaded from disk, configure without a WARN status, so neither
-  makes logback print its status list at every start
+  makes logback print its status list at every start, and give the JDK's HTTP client logger a level of its own, INFO,
+  so a root at DEBUG doesn't log a config URL's `Authorization` header
 - **LogoTest** — the website's header (`zensical.toml`'s `logo`), the README's title, and the dashboards' login pages
   show the logo, `website/prometheus-proxy/docs/images/logo.svg`, and the website's tabs (`favicon`) and the
   dashboards' tabs and bars show its small-size cut, `favicon.svg`; the dashboards carry both inline

@@ -2,6 +2,7 @@ package io.prometheus.common
 
 import ch.qos.logback.classic.Level
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.kotest.assertions.assertSoftly
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldHaveSize
@@ -66,6 +67,24 @@ class ShownThrowableTest : StringSpec() {
       first.initCause(second)
 
       generateSequence<Throwable>(ShownThrowable.of(first)) { it.cause }.toList() shouldHaveSize 16
+    }
+
+    // A config URL that fails to load logs why with it, the reason Typesafe's "Cannot load config from URL" wraps
+    "shownRootCause should name the chain's last cause, shown, redacted first as it's given, and stop on a loop" {
+      val wrapped =
+        IllegalStateException("Cannot load config", IOException("Server returned 401 for https://ops:pw@host/a.conf"))
+      val first = RuntimeException("first")
+      first.initCause(RuntimeException("second", first))
+      // A '/' in the password ends the user info where the URL redaction looks for it
+      val early = IOException("Server returned 401 for https://ops:p/w@host/a.conf?token=x")
+
+      assertSoftly {
+        wrapped.shownRootCause() shouldBe "IOException: Server returned 401 for https://***@host/a.conf"
+        IOException("alone\r\nFORGED").shownRootCause() shouldBe """IOException: alone\r\nFORGED"""
+        first.shownRootCause() shouldBe "RuntimeException: second"
+        early.shownRootCause { it.replace("ops:p/w", "***") } shouldBe
+          "IOException: Server returned 401 for https://***@host/a.conf?token=***"
+      }
     }
 
     "a logged ShownThrowable should carry no control character from the throwable's message" {

@@ -64,3 +64,12 @@ internal fun Throwable.withMessagesShown(
 /** This throwable as one log line names it: its class's simple name and its message as [shownMessage] shows one. */
 internal val Throwable.shownSummary: String
   get() = "$simpleClassName: ${shownMessage(message)}"
+
+/**
+ * The last throwable of this one's cause chain, which says why where a wrapper doesn't, as [shownSummary] names it, its
+ * message put through [redact] first, for a secret [shownMessage] can't find, such as a config URL's password where its
+ * parse ends the user info early. A chain longer than [MAX_CAUSES], or one that loops, is cut there, as
+ * [withMessagesShown] cuts it.
+ */
+internal fun Throwable.shownRootCause(redact: (String) -> String = { it }): String =
+  causeChain().take(MAX_CAUSES).last().let { "${it.simpleClassName}: ${shownMessage(it.message?.let(redact))}" }

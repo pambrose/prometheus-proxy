@@ -480,6 +480,29 @@ Two load-bearing constraint sets live in `.claude/rules/` (Claude Code loads the
 
 Uses Typesafe Config (HOCON). Precedence: CLI args → env vars → config file → built-in defaults. Reference schema: `config/config.conf`. Example configs in `examples/`.
 
+A config URL is opened through `ConfigUrlHandler` (`BaseOptions.readConfig`), which sends its user info as Basic auth
+and bounds the fetch: 10 seconds to connect, 30 a read, 16 MiB, and a minute in all, the limits the configuration page
+gives. The fetch, which connects and reads the whole body into memory, runs on a daemon thread of its `fetches` pool,
+and the caller waits for it a minute at most, then disconnects it on another and throws the timeout, leaving it behind.
+Keep the caller off the socket: the JDK's read of a chunked body loops, holding the stream's lock, for as long as the
+server sends its framing, a byte at a time if it likes, and the disconnect waits on that lock, so neither a deadline
+checked between reads nor a watchdog that disconnects can end it. Never hand `ConfigFactory.parseURL` a URL with the
+JDK's own handler, which sends neither and can wait forever; an `include` in the config still goes through it, as the
+page says. A 3xx response the fetch reads, a redirect the JDK didn't follow, as it follows none to another scheme, fails
+the load (`failIfRedirected`), since Typesafe would read its body as an empty config and start on defaults. Its `urlOf`
+parses the URL with the `URL` class, and its user info from `URL.userInfo`: `URI` finds no host, and so no user info, in
+a host with an underscore, a Compose service's name, which a config URL can name. Every message naming a config URL
+names it as `ConfigUrlHandler.shownUrl` shows it, masked from its `://` to its last `@` whatever a parse makes of it,
+and `readConfig` puts a failure's messages, its log line's and the `ConfigLoadException`'s, through `shownText`, which
+masks that part wherever it follows a `://`, as the JDK's and Typesafe's messages write the URL: a `/`, `?`, `#`, `\`,
+or space left unencoded in a password ends its user info early for the `URI` and `URL` classes and for `sanitizeUrl`,
+which showed the rest. `urlOf` words a `URISyntaxException` and a `MalformedURLException` itself, leaving each out,
+since the first quotes the URL whole and the second what it took for a port, part of the password. A load that fails
+logs its last cause (`shownRootCause`), since Typesafe wraps all but a 404 as "Cannot load config from URL", so the
+timeout has no cause. Both shipped Logback configs keep `sun.net.www.protocol.http.HttpURLConnection` at INFO
+(`LogbackConfigTest`): at FINE it logs each request's headers, the `Authorization` header among them, which
+`LevelChangePropagator` and the launchers' bridge pass on with the root at DEBUG.
+
 The `ConfigVals` class is auto-generated from the HOCON schema using tscfg (`make tsconfig`). The build also copies
 `config/config.conf` into the jar as `io/prometheus/common/settings-schema.conf` (`configureSettingsSchema`), from which
 `SettingsSchema` warns at startup, in `BaseOptions.loadConfig()` before `ConfigVals` reads the config, about each key of

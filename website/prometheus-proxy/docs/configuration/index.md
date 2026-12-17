@@ -71,6 +71,26 @@ Serve it over `https`. Anyone on a plain `http://` fetch's network path can chan
 agent connects to and so where its token goes, so the agent or proxy warns at startup when it reads one. An
 `include url("http://…")` inside a config is fetched the same way with no warning, so give it an `https` URL too.
 
+A URL's user info, as in `https://ops:secret@config.example/agent.conf`, is sent as HTTP Basic auth, its user name and
+password each percent-decoded, so percent-encode a character a URL reserves or refuses in them: an `@` as `%40`, a `/`
+as `%2F`, a `?` as `%3F`, a `#` as `%23`, a `\` as `%5C`, a space as `%20`, or a `%` as `%25`. Left as it is, such a
+character makes the URL invalid, or ends the user info early and names another host, and the agent or proxy doesn't
+start; a `%` followed by two hex digits is read as the character they encode. The user name ends at the first `:`, and
+Basic auth can't send one in it, so the agent or proxy refuses a URL whose user name holds a `%3A`; a password can hold
+a `:`. Over plain `http://`, the credentials go in the clear, and the startup warning says so. The agent's or proxy's
+messages mask the URL up to its last `@`, so a URL with an `@` in its path or query, as in
+`https://config.example/agent.conf?owner=ops@example.com`, is shown masked to that `@`, as `https://***@example.com`,
+and the host shown isn't the one fetched.
+
+A redirect takes the credentials only to the same host and port. A redirect to another scheme, as from `http` to
+`https`, isn't followed and fails the load, so give the URL it redirects to. The agent or proxy waits at most 10
+seconds to connect and 30 seconds for each read, and reads at most 16 MiB of the config. It stops waiting for a fetch
+that hasn't finished a minute after it began, however the server sends it, and fails startup with an error, so a server
+that stalls, or keeps sending, can't hold startup; the fetch, left behind, ends when the server stops sending or a read
+times out. The error says why the fetch failed: a refused connection, an unknown host, a TLS failure, an HTTP status
+such as 401, a redirect, or a timeout. An `include` inside the config is fetched without the URL's credentials or these
+limits.
+
 ### Dynamic Properties
 
 Set any scalar configuration value with a `-D` flag. It overrides the config file, but a CLI option or environment

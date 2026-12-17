@@ -21,6 +21,12 @@
     <logger name="org.eclipse.jetty.server" level="WARN"/>
     <logger name="ktor.application" level="WARN"/>
 
+    <!--
+      The JDK's HTTP client logs each request's headers at FINE, the Authorization header that carries a config URL's
+      credentials among them, which LevelChangePropagator and the launchers' bridge would log with the root at DEBUG.
+      -->
+    <logger name="sun.net.www.protocol.http.HttpURLConnection" level="INFO"/>
+
     <logger name="io.prometheus.agent.AgentHttpService" level="INFO"/>
 
     <root level="INFO">

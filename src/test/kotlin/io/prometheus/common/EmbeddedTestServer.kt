@@ -5,6 +5,7 @@ package io.prometheus.common
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.response.respondText
+import io.ktor.server.routing.Routing
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.delay
@@ -88,23 +89,26 @@ suspend fun EmbeddedServer<*, *>.startAndAwaitReady(
   error("Embedded server on port $port did not stably serve HTTP within $timeout")
 }
 
-// Serves [body] at /[fileName] on a loopback port for the length of [block], which is given the port: a config served
-// over HTTP, for the specs of the config-URL branch of BaseOptions.readConfig.
-suspend fun <T> servingFile(
-  fileName: String,
-  body: String,
+// Serves [routes] on a loopback port for the length of [block], which is given the port
+suspend fun <T> serving(
+  routes: Routing.() -> Unit,
   block: suspend (port: Int) -> T,
 ): T {
-  val server =
-    embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-      routing { get("/$fileName") { call.respondText(body) } }
-    }
+  val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) { routing(routes) }
   try {
     return block(server.startAndAwaitReady())
   } finally {
     server.stop(0, 0)
   }
 }
+
+// Serves [body] at /[fileName] on a loopback port for the length of [block], which is given the port: a config served
+// over HTTP, for the specs of the config-URL branch of BaseOptions.readConfig.
+suspend fun <T> servingFile(
+  fileName: String,
+  body: String,
+  block: suspend (port: Int) -> T,
+): T = serving({ get("/$fileName") { call.respondText(body) } }, block)
 
 // Single readiness probe: open a fresh connection, send a real HTTP/1.0 request line, and report
 // whether the server answers with an HTTP status line. Any connect/read failure (the accept-then-
