@@ -167,10 +167,12 @@ one path; another is refused until one of them leaves, and retries until then (s
 `proxy.internal.maxUnzippedContentSizeMBytes` together, so an agent whose body is past what the others' leave answers
 413 and is left out of the merge (see [Content Size Limits](configuration/proxy.md#content-size-limits)).
 
-The merged response is in the format of the first agent that answered successfully: the text format or OpenMetrics,
-whichever Prometheus's `Accept` header and that agent's target chose. The proxy merges only the bodies in that format
-and leaves out the others, since Prometheus can't parse the two joined, and logs a warning naming each agent it left
-out and its format, at most once a minute. The agents of a path should scrape targets that serve the same formats.
+The merged response is in the format of the first agent that answered successfully with any metrics: the text format
+or OpenMetrics, whichever Prometheus's `Accept` header and that agent's target chose. The proxy merges only the bodies
+in that format and leaves out the others, since Prometheus can't parse the two joined, and logs a warning naming each
+agent it left out and its format, at most once a minute. A body with no metrics, from an empty registry or a filter that
+dropped every family, decides nothing and is left out without a warning. The agents of a path should scrape targets
+that serve the same formats.
 
 Use cases:
 

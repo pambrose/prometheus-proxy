@@ -17,9 +17,9 @@ import kotlin.time.Instant
  * @param agentName the agent's configured name, captured here rather than looked up later because the
  *   record outlives the agent: a departed path whose departure the proxy no longer holds is attributed by
  *   the last scrape that ran against it, and by then the `AgentContext` holding the name is gone
- * @param identity the auth identity the agent registered as (`AgentContext.identityName`), empty with agent
- *   auth off; captured for the same reason as [agentName], so such a path's row, and a search for the
- *   identity, still show whose it was
+ * @param identity the auth identity the path was registered under (`AgentContextInfo.identityName`), which the
+ *   scrape counted against, empty with agent auth off; captured for the same reason as [agentName], so such a
+ *   path's row, and a search for the identity, still show whose it was, as its departure and its live row do
  * @param path the registered path scraped, without a leading slash
  * @param statusCode the status for this agent's leg of the scrape. On a consolidated path each
  *   participating agent yields its own record, so this is not necessarily the merged status

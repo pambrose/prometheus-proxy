@@ -180,8 +180,8 @@ internal class ScrapeRequestManager(
    * Bounds how many scrapes the proxy works on at once across all agents, and for one identity's, so an identity whose
    * agents withhold their answers, many on each of its consolidated paths, can't take every slot and leave the others'
    * scrapes refused (December 4 audit, #11). It is a concurrency limit; what the results hold is bounded by
-   * [chargeChunk] and [assignScrapeResults]. Returns which limit refused the request, without tracking it, when one is
-   * reached.
+   * [chargeChunk] and [assignScrapeResults], and what their bodies hold once decoded by the scrape's [ScrapeBodies].
+   * Returns which limit refused the request, without tracking it, when one is reached.
    */
   fun admit(
     scrapeRequest: ScrapeRequestWrapper,

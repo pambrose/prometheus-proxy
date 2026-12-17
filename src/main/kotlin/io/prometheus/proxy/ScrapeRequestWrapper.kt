@@ -81,7 +81,8 @@ internal class ScrapeRequestWrapper(
     get() = scrapeRequest.scrapeId
 
   // What this scrape's result holds against the in-flight result budgets, and whether it has given it back, after
-  // which nothing more is charged. Guarded by resultLock.
+  // which nothing more is charged. Guarded by resultLock, which a handover holds while it takes ScrapeBodies' monitor
+  // and then the budgets', never the other way round.
   private val resultLock = Any()
   private var resultBytes = 0L
   private var resultReleased = false
@@ -118,6 +119,21 @@ internal class ScrapeRequestWrapper(
   /** The start of the line the in-flight result budgets warn with when they refuse this scrape's result. */
   fun notKept(): String =
     "The result of scrapeId: $scrapeId, of path /${ProxyPathManager.shownPath(scrapeRequest.path)}, isn't kept"
+
+  /**
+   * Hands what this scrape's result holds of the in-flight result budgets to [takeOver], which charges for the body the
+   * result is, in its place, given what the result holds, and says whether it did; after which the result holds
+   * nothing. Under the result's lock, so no chunk is charged in between, and the move is one change to the budgets,
+   * which no other scrape can take a part of. The result isn't released: a chunk that comes after is charged to it as
+   * before, and given back as the scrape ends, where a release first let a hostile agent's chunks for the scrape
+   * through uncharged (December 16 review, #3).
+   */
+  fun handOverResult(takeOver: (held: Long) -> Boolean) {
+    synchronized(resultLock) {
+      if (takeOver(if (resultReleased) 0L else resultBytes))
+        resultBytes = 0L
+    }
+  }
 
   /** Gives back to [budget] what this scrape's result held, once, as the scrape ends. */
   fun releaseResult(budget: ResultBytes) {

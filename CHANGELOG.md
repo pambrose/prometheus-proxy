@@ -9,9 +9,10 @@ All notable changes to this project are documented in this file.
 ### Security
 
 - A scrape counts against the auth identity its path was registered under, for
-  `proxy.internal.maxInFlightScrapeRequestsPerIdentity` and `maxInFlightResultMBytesPerIdentity`. It counted against the
-  identity the agent's connection registered as, which an agent that registered paths without the gRPC `registerAgent`
-  call left empty, so any valid token could take every in-flight slot and the whole result budget
+  `proxy.internal.maxInFlightScrapeRequestsPerIdentity` and `maxInFlightResultMBytesPerIdentity`, and the dashboard
+  records it under that identity. It counted against the identity the agent's connection registered as, which an agent
+  that registered paths without the gRPC `registerAgent` call left empty, so any valid token could take every in-flight
+  slot and the whole result budget
 - A scrape's body counts against `proxy.internal.maxInFlightResultMBytes` and `maxInFlightResultMBytesPerIdentity` as
   it's unzipped, until the proxy has answered the scrape, and a consolidated path's agents' bodies are held to
   `maxUnzippedContentSizeMBytes` together. A result counted only at its gzipped size, often a thousandth of its body,
@@ -21,15 +22,20 @@ All notable changes to this project are documented in this file.
 ### Bug Fixes
 
 - A consolidated path whose agents answer in different formats, OpenMetrics and the text format, is served in the
-  first successful agent's format with only the bodies in it, and the proxy warns, at most once a minute, naming each
-  agent it left out and its format. It joined every body and served the mix as one format, which Prometheus's parser
-  refuses, so the path's every series went stale
+  format of the first successful agent with any metrics, with only the bodies in it, and the proxy warns, at most once a
+  minute, naming each agent it left out and its format. It joined every body and served the mix as one format, which
+  Prometheus's parser refuses, so the path's every series went stale
 - The Spring Boot starter reads a blank `prometheus-proxy.agent.dashboard.username`, as `${DASHBOARD_USER:}` sets one
   with the variable unset, as unset, so the dashboard's login keeps its `admin` default, as the Ktor plugin's does.
   The agent refused the blank username and stayed off
 
 ### Behavior Changes
 
+- A consolidated path's agents' bodies are held to `proxy.internal.maxUnzippedContentSizeMBytes` (10 MiB) together,
+  where each agent's was held to it alone. An agent whose body is past what the others' bodies leave answers 413
+  (`payload_too_large`) and is left out of the merge, so the path's series from that agent go missing, and which agent
+  that is can change from one scrape to the next. Raise the limit for a consolidated path whose agents serve more than
+  it between them
 - The proxy refuses a path past its path budgets, `proxy.internal.maxPathMBytes` or `maxPathMBytesPerIdentity`, with
   a new cause, `PATH_BUDGET_FULL` (`path_budget_full` in `proxy_path_rejections_total` and
   `agent_path_rejections_total`), in place of `PATH_LIMIT_REACHED`, and the agent retries it, with its usual backoff,

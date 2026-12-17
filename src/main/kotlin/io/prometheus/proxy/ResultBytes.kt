@@ -10,8 +10,10 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
  * it (December 4 audit, #11).
  *
  * A result is charged through its scrape's [ScrapeRequestWrapper] as it reaches the proxy, each chunk of a chunked
- * transfer and then the whole result, and given back when its scrape ends. Unlike [PathBytes], it doesn't warn as a
- * budget fills, since what the results hold comes and goes with each scrape.
+ * transfer and then the whole result, and given back when its agent's part of the scrape ends. Its body, once decoded,
+ * is charged through the scrape's [ScrapeBodies], as it's unzipped, and given back only once the scrape has been
+ * answered. Unlike [PathBytes], it doesn't warn as a budget fills, since what the results hold comes and goes with each
+ * scrape.
  *
  * Thread-safe: every call takes its own monitor, a leaf.
  *

@@ -7,7 +7,10 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.every
+import io.mockk.spyk
 import io.prometheus.common.ScrapeResults
+import io.prometheus.proxy.relay.RelayFootprint
 import java.io.IOException
 
 // ScrapeBodies holds what one scrape's bodies hold once decoded against the in-flight result budgets, and to
@@ -65,7 +68,23 @@ class ScrapeBodiesTest : StringSpec() {
       bodies.close()
 
       decoded.text shouldBe body
-      held shouldBe (10L shl 20)
+      held shouldBe RelayFootprint.text(body)
+      budget.held shouldBe 0L
+    }
+
+    // A string with a character past Latin-1 holds two bytes for each of its characters, about twice the UTF-8 bytes of
+    // a body that is ASCII but for one, so a body charged by its bytes held twice what it was charged. It's charged for
+    // what its text holds, as a plain result is, and still held to maxBytes by its bytes.
+    "a decoded body past Latin-1 should be charged for what its text holds, and held to maxBytes by its bytes" {
+      val budget = ResultBytes(Long.MAX_VALUE, Long.MAX_VALUE)
+      val request = requestOf()
+      val body = "a".repeat(100_000) + "\u20ac"
+
+      ScrapeBodies(budget, maxBytes = 150_000).use { bodies ->
+        bodies.decode(request, zipped(request, body)).byteCount shouldBe 100_003L
+        budget.heldBy(TEAM_A) shouldBe RelayFootprint.text(body)
+      }
+      RelayFootprint.text(body) shouldBe RelayFootprint.STRING + 2 * 100_001L
       budget.held shouldBe 0L
     }
 
@@ -75,11 +94,50 @@ class ScrapeBodiesTest : StringSpec() {
       val budget = ResultBytes(maxTotal = 1000, maxPerIdentity = 1000)
       val request = requestOf()
       val body = "a".repeat(600)
-      request.chargeResult(600, budget) shouldBe null
+      request.chargeResult(RelayFootprint.text(body), budget) shouldBe null
 
       ScrapeBodies(budget, maxBytes = 1000).use { bodies ->
         bodies.decode(request, plain(request, body)).text shouldBe body
-        budget.held shouldBe 600L
+        budget.held shouldBe RelayFootprint.text(body)
+      }
+      budget.held shouldBe 0L
+    }
+
+    // The move gave the result's charge back, and then took the body's: another scrape could take what the release
+    // freed in between, and the body, already admitted, failed with a 503. The spy plays that scrape, taking whatever a
+    // release frees.
+    "a plain body's charge should move to it in one change, so no other scrape can take a part of it in between" {
+      val body = "a".repeat(600)
+      val footprint = RelayFootprint.text(body)
+      val budget = spyk(ResultBytes(maxTotal = footprint, maxPerIdentity = footprint))
+      val request = requestOf()
+      request.chargeResult(footprint, budget) shouldBe null
+      every { budget.release(TEAM_A, any()) } answers {
+        callOriginal()
+        budget.tryAdd(TEAM_B, secondArg()) { "another scrape" }
+      }
+
+      ScrapeBodies(budget, maxBytes = 1000).use { bodies ->
+        bodies.decode(request, plain(request, body)).text shouldBe body
+        budget.heldBy(TEAM_A) shouldBe footprint
+      }
+    }
+
+    // The move marked the result given back while its scrape was still tracked, so a chunk a hostile agent sent for the
+    // scrape after it was kept uncharged, up to maxZippedContentSizeMBytes, until the scrape ended. The result goes on
+    // being charged for what comes after, which the scrape's end gives back.
+    "a chunk that comes after a plain body's charge has moved should be charged, and given back as the scrape ends" {
+      val budget = ResultBytes(Long.MAX_VALUE, Long.MAX_VALUE)
+      val request = requestOf()
+      val body = "a".repeat(600)
+      request.chargeResult(RelayFootprint.text(body), budget) shouldBe null
+
+      ScrapeBodies(budget, maxBytes = 1000).use { bodies ->
+        bodies.decode(request, plain(request, body))
+        request.chargeChunk(100, budget) shouldBe null
+        budget.held shouldBe RelayFootprint.text(body) + 100
+        request.releaseResult(budget)
+        budget.held shouldBe RelayFootprint.text(body)
       }
       budget.held shouldBe 0L
     }
@@ -111,7 +169,7 @@ class ScrapeBodiesTest : StringSpec() {
 
         tooLarge.shouldBeInstanceOf<ProxyUtils.ContentTooLargeException>().message.orEmpty() shouldContain
           "together exceeds limit of 100000 bytes"
-        budget.held shouldBe 60_000L
+        budget.held shouldBe RelayFootprint.text("a".repeat(60_000))
       }
     }
 
@@ -154,5 +212,6 @@ class ScrapeBodiesTest : StringSpec() {
 
   companion object {
     private const val TEAM_A = "team_a"
+    private const val TEAM_B = "team_b"
   }
 }

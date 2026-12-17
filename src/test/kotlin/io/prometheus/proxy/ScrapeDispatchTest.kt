@@ -1103,6 +1103,34 @@ class ScrapeDispatchTest : StringSpec() {
       merged.updateMsgs shouldBe List(3) { "success" }
     }
 
+    // An agent whose body holds nothing, from an empty registry or a filter that dropped every family, decided the
+    // format when it answered first, so the path was served as its empty body, and every other agent's series left out.
+    // The first OK body that holds anything but whitespace and `# EOF` decides it.
+    "mergeResponseResults should serve the format of the first OK body that holds anything" {
+      val openMetrics = ContentType("application", "openmetrics-text").withParameter("version", "1.0.0")
+      val text = ContentType.Text.Plain.withParameter("version", "0.0.4")
+
+      fun ok(
+        contentType: ContentType,
+        body: String,
+      ) = ScrapeRequestResponse(
+        statusCode = HttpStatusCode.OK,
+        updateMsg = "success",
+        contentType = contentType,
+        contentText = body,
+        fetchDuration = 10.milliseconds,
+      )
+
+      val afterEmptyText = ScrapeDispatch.mergeResponseResults([ok(text, ""), ok(openMetrics, "a_total 1\n# EOF")])
+      val afterBareEof = ScrapeDispatch.mergeResponseResults([ok(openMetrics, "# EOF\n"), ok(text, "b 2")])
+      val allEmpty = ScrapeDispatch.mergeResponseResults([ok(text, " "), ok(openMetrics, "# EOF")])
+
+      (afterEmptyText.contentType to afterEmptyText.contentText) shouldBe (openMetrics to "a_total 1\n# EOF")
+      (afterBareEof.contentType to afterBareEof.contentText) shouldBe (text to "b 2")
+      // With nothing in any body, the first OK one's format is served, as before.
+      allEmpty.contentType shouldBe text
+    }
+
     // ==================== Bug #13: Consolidated OpenMetrics EOF Handling Tests ====================
 
     // Bug #13: When consolidated paths have multiple agents returning OpenMetrics format,
@@ -1567,6 +1595,24 @@ class ScrapeDispatchTest : StringSpec() {
         this shouldContain "application/openmetrics-text"
         this shouldNotContain first.agentId
       }
+    }
+
+    // A body that holds nothing but `# EOF`, from an empty registry, loses no series when it's left out, so it's no
+    // cause for a warning, in whichever format it came.
+    "a scrape whose body in another format holds nothing should not warn" {
+      val proxy = createSpyProxyForSubmit(timeoutSecs = 30)
+      val first = AgentContext("first-remote")
+      val second = AgentContext("second-remote")
+      val info = ProxyPathManager.AgentContextInfo(isConsolidated = true, agentContexts = [first, second])
+
+      val warnings =
+        captureLogs<ScrapeDispatch>(Level.WARN) {
+          answerTyped(proxy, first, "text/plain; version=0.0.4", "b 2")
+          answerTyped(proxy, second, "application/openmetrics-text; version=1.0.0", "# EOF\n")
+          submitAll(info, proxy, ScrapeSpec("metrics")).map { it.updateMsg } shouldBe ["success", "success"]
+        }
+
+      warnings.shouldBeEmpty()
     }
 
     // The dashboard's scrape-now submits through here, and must leave no trace in what the proxy reports: only the

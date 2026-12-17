@@ -188,7 +188,7 @@ internal object ProxyHttpRoutes {
       ScrapeDispatch.submitScrapeRequests(agentContextInfo, proxy, scrape, bodies)
           .also { responses ->
             agentContextInfo.agentContexts.zip(responses).forEach { (agentContext, response) ->
-              recordScrapeOutcome(path, agentContext, response, proxy)
+              recordScrapeOutcome(path, agentContext, agentContextInfo.identityName, response, proxy)
             }
           }
           .onEach { response ->
@@ -245,7 +245,7 @@ internal object ProxyHttpRoutes {
         fetchDuration = elapsed,
       )
     agentContextInfo.agentContexts.forEach { agentContext ->
-      recordScrapeOutcome(path, agentContext, response, proxy)
+      recordScrapeOutcome(path, agentContext, agentContextInfo.identityName, response, proxy)
       incrementScrapeRequestCount(proxy, CLIENT_CANCELLED_LABEL)
       proxy.metrics {
         observeLatency(path, CLIENT_CANCELLED_LABEL, elapsed.toDouble(DurationUnit.SECONDS))
@@ -255,10 +255,13 @@ internal object ProxyHttpRoutes {
 
   // Named for what it now does: this is where a completed scrape becomes observable -- as a text line
   // on /debug, as a structured record for the dashboard, and as an event on the bus. Takes the agent's context, not
-  // its id and name, so the record carries all the dashboard shows of the agent after it has gone, its identity too.
+  // its id and name, so the record carries all the dashboard shows of the agent after it has gone, and [identity], the
+  // auth identity the path was registered under, which the scrape counted against: the record carried the agent's,
+  // which an agent that never called registerAgent left empty (December 16 review, #2).
   internal fun recordScrapeOutcome(
     path: String,
     agentContext: AgentContext,
+    identity: String,
     response: ScrapeRequestResponse,
     proxy: Proxy,
   ) {
@@ -281,7 +284,7 @@ internal object ProxyHttpRoutes {
         ScrapeRecord(
           agentId = agentContext.agentId,
           agentName = agentContext.agentName,
-          identity = agentContext.identityName,
+          identity = identity,
           path = path,
           statusCode = response.statusCode.value,
           outcome = response.updateMsg,

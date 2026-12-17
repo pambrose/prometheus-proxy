@@ -115,9 +115,15 @@ internal object ScrapeDispatch {
     )
   }
 
-  // The content type a path's merged response is served with: the first OK result's, otherwise the first result's.
+  // The content type a path's merged response is served with: the first OK result's whose body holds anything,
+  // otherwise the first OK result's, otherwise the first result's. A body that holds nothing, from an empty registry or
+  // a filter that dropped every family, loses nothing when it's left out, so it doesn't decide the format: when it did,
+  // the path was served as that empty body, and every other agent's series were left out.
   private val List<ScrapeRequestResponse>.servedContentType: ContentType
-    get() = (firstOrNull { it.statusCode == HttpStatusCode.OK } ?: this[0]).contentType
+    get() {
+      val ok = filter { it.statusCode == HttpStatusCode.OK }
+      return (ok.firstOrNull { it.holdsAnything } ?: ok.firstOrNull() ?: this[0]).contentType
+    }
 
   // Bug #13: When consolidated paths have multiple agents returning OpenMetrics format,
   // each agent's response ends with "# EOF". Naively joining with "\n" produces
@@ -177,7 +183,7 @@ internal object ScrapeDispatch {
     val leftOut =
       agentContexts
         .zip(responses)
-        .filter { (_, response) -> response.contentText.isNotEmpty() && !response.isIn(served) }
+        .filter { (_, response) -> response.holdsAnything && !response.isIn(served) }
     if (leftOut.isNotEmpty()) {
       val agents =
         leftOut.joinToString { (agentContext, response) ->
@@ -589,4 +595,8 @@ internal data class ScrapeRequestResponse(
 ) {
   /** Whether the body is in the format of [format]: of its type and subtype, whatever either's parameters. */
   fun isIn(format: ContentType): Boolean = contentType.match(format.withoutParameters())
+
+  /** Whether the body holds anything but whitespace and OpenMetrics' `# EOF`, which a merge strips. */
+  val holdsAnything: Boolean
+    get() = contentText.trimEnd().removeSuffix(Exposition.EOF_MARKER).isNotBlank()
 }

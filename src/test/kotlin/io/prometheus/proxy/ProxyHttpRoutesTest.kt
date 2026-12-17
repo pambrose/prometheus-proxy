@@ -5,6 +5,7 @@ package io.prometheus.proxy
 import brave.handler.MutableSpan
 import com.pambrose.common.dsl.KtorDsl.newHttpClient
 import com.pambrose.common.util.ensureLeadingSlash
+import com.pambrose.common.util.zip
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.assertions.withClue
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -23,8 +24,12 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.withCharset
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.createApplicationPlugin
+import io.ktor.server.application.install
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.request.path
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -46,6 +51,7 @@ import io.prometheus.common.proxyOptions
 import ch.qos.logback.classic.Level
 import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.metrics.core.metrics.Counter
+import io.prometheus.proxy.relay.RelayFootprint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.delay
@@ -98,7 +104,7 @@ class ProxyHttpRoutesTest : StringSpec() {
     "recordScrapeOutcome should skip all bookkeeping when debug and the dashboard are both off" {
       val (proxy, bus) = bookkeepingProxy(debugEnabled = false, dashboardEnabled = false)
 
-      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), scrapedResponse(), proxy)
+      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
 
       verify(exactly = 0) { proxy.logActivity(any()) }
       verify(exactly = 0) { proxy.recordScrape(any()) }
@@ -108,7 +114,7 @@ class ProxyHttpRoutesTest : StringSpec() {
     "recordScrapeOutcome should write only the activity log when only debug is on" {
       val (proxy, bus) = bookkeepingProxy(debugEnabled = true, dashboardEnabled = false)
 
-      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), scrapedResponse(), proxy)
+      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
 
       verify(exactly = 1) { proxy.logActivity(match { it.contains("/metrics - success - 200") }) }
       verify(exactly = 0) { proxy.recordScrape(any()) }
@@ -118,7 +124,7 @@ class ProxyHttpRoutesTest : StringSpec() {
     "recordScrapeOutcome should record the scrape and emit its event when only the dashboard is on" {
       val (proxy, bus) = bookkeepingProxy(debugEnabled = false, dashboardEnabled = true)
 
-      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), scrapedResponse(), proxy)
+      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
 
       verify(exactly = 0) { proxy.logActivity(any()) }
       verify(exactly = 1) { proxy.recordScrape(match { it.path == "metrics" && it.outcome == "success" }) }
@@ -126,15 +132,33 @@ class ProxyHttpRoutesTest : StringSpec() {
     }
 
     // A departed path's row is attributed by its last scrape when the proxy no longer holds its departure, so the
-    // record carries what the row and the search show of the agent: its name and the identity it registered as.
-    "recordScrapeOutcome should record the agent's id, name, and identity on the scrape" {
+    // record carries what the row and the search show: the agent's name, and the identity the path was registered
+    // under.
+    "recordScrapeOutcome should record the agent's id and name, and the path's identity, on the scrape" {
       val (proxy, _) = bookkeepingProxy(debugEnabled = false, dashboardEnabled = true)
 
-      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), scrapedResponse(), proxy)
+      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
 
       verify(exactly = 1) {
         proxy.recordScrape(match { it.agentId == "agent-1" && it.agentName == "agent" && it.identity == "team-a" })
       }
+    }
+
+    // December 16 review #2: the record carried the identity the agent registered as, which an agent that registered
+    // its paths without calling registerAgent left empty, so the dashboard showed its scrapes under no identity while
+    // they counted against the path's. The record carries the path's, as the path's live row and its departure do.
+    "recordScrapeOutcome should record the identity the path was registered under, not the agent's" {
+      val (proxy, _) = bookkeepingProxy(debugEnabled = false, dashboardEnabled = true)
+      val unregistered =
+        mockk<AgentContext> {
+          every { agentId } returns "agent-2"
+          every { agentName } returns "agent"
+          every { identityName } returns ""
+        }
+
+      ProxyHttpRoutes.recordScrapeOutcome("metrics", unregistered, "team-b", scrapedResponse(), proxy)
+
+      verify(exactly = 1) { proxy.recordScrape(match { it.agentId == "agent-2" && it.identity == "team-b" }) }
     }
   }
 
@@ -156,7 +180,7 @@ class ProxyHttpRoutesTest : StringSpec() {
     val options = mockk<ProxyOptions>(relaxed = true)
     every { options.debugEnabled } returns true
     every { proxy.options } returns options
-    ProxyHttpRoutes.recordScrapeOutcome(path, scrapingAgent(), response, proxy)
+    ProxyHttpRoutes.recordScrapeOutcome(path, scrapingAgent(), PATH_IDENTITY, response, proxy)
   }
 
   private fun createSpyProxyForRoutes(vararg extraArgs: String): Proxy {
@@ -196,12 +220,15 @@ class ProxyHttpRoutesTest : StringSpec() {
     error("Embedded server on port $port did not start accepting requests within 5s")
   }
 
-  // Serves [proxy]'s routes on a loopback port the OS picks, for [block], which gets the port and a client.
+  // Serves [proxy]'s routes on a loopback port the OS picks, for [block], which gets the port and a client. [onRespond]
+  // is called with each call as a route responds to it, inside the route, before the response is sent.
   private suspend fun <T> withScrapeRoutes(
     proxy: Proxy,
+    onRespond: (ApplicationCall) -> Unit = {},
     block: suspend (port: Int, client: HttpClient) -> T,
   ): T {
     val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+      install(createApplicationPlugin("RespondProbe") { onCallRespond { call -> onRespond(call) } })
       routing {
         val r = this
         with(ProxyHttpRoutes) { r.handleRequests(proxy) }
@@ -686,24 +713,67 @@ class ProxyHttpRoutesTest : StringSpec() {
       verify(exactly = 2) { proxy.recordScrape(match { it.path == "test-metrics" }) }
     }
 
-    // December 16 review #3: the bodies a scrape's agents answered with count against the in-flight result budgets
-    // until the route has answered with them, and go back then, whatever the scrape's outcome.
-    "the scrape route should give back what a scrape's bodies held once it has answered" {
+    // December 16 review #3: a result counted against the in-flight result budgets only until its agent's part of the
+    // scrape ended, so the bodies the route then merged and answered with were held outside them. They count until the
+    // route has answered with them, and go back then. The probe reads what the budgets hold as the route responds,
+    // which a route that gave the bodies back before it answered, or never charged them, shows as nothing.
+    "the scrape route should hold a scrape's bodies against the budgets while it answers, and give them back after" {
       val proxy = createSpyProxyForRoutes()
       val agentContext = AgentContext("test-remote")
       proxy.pathManager.addPath("test-metrics", "", agentContext)
       val sent = answerScrapes(proxy, agentContext, 1)
       val budget = proxy.scrapeRequestManager.resultBytes
+      val heldWhileAnswering = CopyOnWriteArrayList<Long>()
 
-      withScrapeRoutes(proxy) { port, client ->
+      // Only this path: the readiness probe that starts the server reaches the scrape route too.
+      val onRespond = { call: ApplicationCall ->
+        if (call.request.path() == "/test-metrics") heldWhileAnswering += budget.held
+      }
+      withScrapeRoutes(proxy, onRespond) { port, client ->
         val response = client.get("http://localhost:$port/test-metrics")
         response.status shouldBe HttpStatusCode.OK
         response.bodyAsText() shouldBe "metric_value 1.0"
       }
 
       sent.await()
+      heldWhileAnswering shouldBe [RelayFootprint.text("metric_value 1.0")]
       budget.held shouldBe 0L
       proxy.scrapeRequestManager.scrapeMapSize shouldBe 0
+    }
+
+    // December 16 review #3, as Prometheus sees it: a body of one character repeated, a few KiB gzipped, unzipped past
+    // the in-flight result budget outside it, and the path answered 200. It now fails the scrape as the budget refuses
+    // it, and the route counts the outcome.
+    "a scrape whose body unzips past the in-flight result budget should answer 503, proxy_result_bytes_limit" {
+      val proxy = createSpyProxyForRoutes("-Dproxy.internal.maxInFlightResultMBytes=1")
+      val counts = CountingProxyMetrics().also { it.installOn(proxy) }
+      val agentContext = AgentContext("test-remote")
+      proxy.pathManager.addPath("test-metrics", "", agentContext)
+      val zipped = "a".repeat(2 shl 20).zip()
+      val answered =
+        async {
+          val wrapper = agentContext.readScrapeRequest()!!
+          proxy.scrapeRequestManager.assignScrapeResults(
+            ScrapeResults(
+              srAgentId = agentContext.agentId,
+              srScrapeId = wrapper.scrapeId,
+              srValidResponse = true,
+              srStatusCode = 200,
+              srContentType = "text/plain; charset=utf-8",
+              srZipped = true,
+              srContentAsZipped = zipped,
+            ),
+          ) { true }
+        }
+
+      withScrapeRoutes(proxy) { port, client ->
+        client.get("http://localhost:$port/test-metrics").status shouldBe HttpStatusCode.ServiceUnavailable
+      }
+
+      answered.await()
+      zipped.size shouldBeLessThan (64 * 1024)
+      counts.scrapeRequests.labelValues(ProxyFailure.RESULT_BYTES_LIMIT.label).get() shouldBe 1.0
+      proxy.scrapeRequestManager.resultBytes.held shouldBe 0L
     }
 
     // The scrape port takes requests from anyone, so a scrape's span begins a trace of its own, decided at the proxy's
@@ -876,5 +946,10 @@ class ProxyHttpRoutesTest : StringSpec() {
         server.stop(0, 0)
       }
     }
+  }
+
+  companion object {
+    // The identity a bookkeeping test's path was registered under, which its agent connected as too.
+    private const val PATH_IDENTITY = "team-a"
   }
 }

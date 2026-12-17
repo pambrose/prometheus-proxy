@@ -624,14 +624,16 @@ Three support helpers also live here (not test classes themselves):
 - **ProxyHttpRoutesTest** — HTTP routing: path resolution, query params, error responses, compression,
   ensureLeadingSlash, and the service discovery route on and off; the scrape port's `nosniff` and sandbox headers;
   `recordScrapeOutcome`'s `/debug` line, scrape record, and event, each only while its consumer is on, with a huge
-  failure reason and URL cut to one line, and a scrape record carries the agent's id, name, and identity; a scrape of
+  failure reason and URL cut to one line, and a scrape record carries the agent's id and name, and the identity its
+  path was registered under, not the agent's; a scrape of
   `//path` or `///path`, which Ktor routes as `/path`, is sent to the agent as Prometheus's scrape, labeled in the
   per-path metrics, and shown on `/debug` and the dashboard under the path's registered key, with its query unchanged,
   and the blitz, favicon, and unknown-path answers see it with one slash; a blitz path configured with a leading slash is answered at `/path`
   and `//path` and can't be registered; the route logs a client's path and query cut and escaped; a scrape that
   throws counts as `internal_error`; a scrape's span begins a trace of its own at the proxy's sample rate, whatever B3
-  or `traceparent` headers the request carries; what a scrape's bodies held given back once the route has answered;
-  and the defaults of `ResponseResults`, the route's answer
+  or `traceparent` headers the request carries; a scrape's bodies held against the in-flight result budgets while the
+  route answers, read by a probe as it responds, and given back once it has; a body that unzips past the budget answered
+  503 and counted as `proxy_result_bytes_limit`; and the defaults of `ResponseResults`, the route's answer
 - **ScrapeDispatchTest** — sending a scrape to a path's agents and merging their answers, which the scrape route and
   the dashboard's scrape-now share: each outcome `submitScrapeRequest` labels (the agent disconnecting before or during
   the scrape, the proxy's timeout or one it is given, the in-flight limit, the agent's backlog cap, the proxy stopping,
@@ -642,10 +644,12 @@ Three support helpers also live here (not test classes themselves):
   unzips past the in-flight result budget failing its scrape as `proxy_result_bytes_limit`, and a consolidated scrape's
   bodies held to `maxUnzippedContentSizeMBytes` together, the agent past it answering 413;
   `submitScrapeRequests` answers in the agents' order and records nothing the proxy reports, and warns once a minute of
-  the bodies a merge leaves out, naming each one's agent and format; a scrape request carries
+  the bodies a merge leaves out, naming each one's agent and format, but for a body that holds nothing; a scrape
+  request carries
   its `ScrapeSpec`'s query, headers, and origin (Prometheus or the dashboard) to the agent; an Authorization header
   sent without TLS is warned about once; `ScrapeHeaders` reads Prometheus's scrape timeout; and `mergeResponseResults`
-  and `mergeContentTexts` pick the merged status and content type, merge only the bodies in the format served, keep one
+  and `mergeContentTexts` pick the merged status and content type, the format served the first OK body's that holds
+  anything, merge only the bodies in the format served, keep one
   `# EOF` at the end, and add no blank line for a failed agent; each agent of a consolidated path gets a forward span under the scrape's, carried in its own
   request, a forward that timed out or found its agent gone ends as an error tagged with how, a scrape without a trace
   gets none and sends none, and a forward span shows the agent's name cut and escaped
@@ -683,10 +687,12 @@ Three support helpers also live here (not test classes themselves):
   series refused past a budget without being added, warned of once a minute for each identity; the 80% warning coming
   once until the paths fall below 70%; and sizes shown as the dashboards show them
 - **ScrapeBodiesTest** — what a scrape's bodies hold once decoded: a gzipped body charged to its path's identity as
-  it's unzipped and until the scrape is answered, a plain one moving its result's charge to the body rather than
-  counting it twice, a body the in-flight result budgets refuse holding nothing, a scrape's bodies held to
-  `maxUnzippedContentSizeMBytes` together, a corrupt gzipped body giving back what it took, and the close giving
-  everything back once and charging nothing after
+  it's unzipped and until the scrape is answered, for what its text holds, two bytes a character past Latin-1, while
+  `maxUnzippedContentSizeMBytes` counts its bytes; a plain one moving its result's charge to the body rather than
+  counting it twice, in one change no other scrape can take a part of (a MockK spy of the budgets), and a chunk that
+  comes after still charged and given back as the scrape ends; a body the in-flight result budgets refuse holding
+  nothing, a scrape's bodies held to `maxUnzippedContentSizeMBytes` together, a corrupt gzipped body giving back what it
+  took, and the close giving everything back once and charging nothing after
 - **ResultBytesTest** — the in-flight result budgets: what each identity's in-flight results hold added up, an
   identity holding none dropped; bytes past an identity's budget or the total refused, naming its setting, without
   being added, and the total the only budget with a per-identity one no smaller; and a setting above 0 taken in MiB,

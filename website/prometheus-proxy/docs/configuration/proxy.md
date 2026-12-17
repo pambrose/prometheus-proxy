@@ -299,8 +299,8 @@ variable: set them in the config file, or with `-D`, as `-Dproxy.internal.maxAge
 | `proxy.internal.scrapeRequestBacklogUnhealthySize`    | 25      | Backlog that marks the proxy unhealthy; each agent's queue is capped at twice this                                     |
 | `proxy.internal.maxInFlightScrapeRequests`            | 1000    | Max scrapes in flight across all agents; more get a 503                                                                |
 | `proxy.internal.maxInFlightScrapeRequestsPerIdentity` | 0       | Max scrapes in flight to one identity's agents; more get a 503 (0 = half the total with 2+ identities)                 |
-| `proxy.internal.maxInFlightResultMBytes`              | 0       | Max MiB the in-flight scrapes' results may hold, chunks included; more fail with a 503 (0 = a quarter of the max heap) |
-| `proxy.internal.maxInFlightResultMBytesPerIdentity`   | 0       | Max MiB the in-flight results of one identity's agents may hold (0 = half the total with 2+ identities)                |
+| `proxy.internal.maxInFlightResultMBytes`              | 0       | Max MiB in-flight results may hold, chunks and unzipped bodies too; more get a 503 (0 = a quarter of the max heap)     |
+| `proxy.internal.maxInFlightResultMBytesPerIdentity`   | 0       | Max MiB the in-flight results and bodies of one identity's paths may hold (0 = half the total with 2+ identities)      |
 | `proxy.internal.scrapeRequestMapUnhealthySize`        | 0       | Scrapes in flight that mark the proxy unhealthy (0 = 80% of `proxy.internal.maxInFlightScrapeRequests`)                |
 | `proxy.internal.chunkContextMapUnhealthySize`         | 0       | Chunked transfers in progress that mark the proxy unhealthy (0 = 80% of the same)                                      |
 | `proxy.internal.maxPathsPerAgent`                     | 20000   | Max paths one agent connection may register; more are refused (0 = unlimited)                                          |
@@ -388,7 +388,7 @@ before it sends it, so a real one is far shorter than 2048 characters.
 ```hocon
 proxy.internal {
   maxZippedContentSizeMBytes = 5      // Max zipped content size
-  maxUnzippedContentSizeMBytes = 10   // Max unzipped content size
+  maxUnzippedContentSizeMBytes = 10   // Max unzipped content size of a scrape's bodies together
 }
 ```
 
