@@ -35,6 +35,7 @@ import io.prometheus.grpc.unregisterPathResponse
 import io.prometheus.grpc.RegisterAgentRequest
 import io.prometheus.grpc.pathNotice
 import io.prometheus.grpc.registerAgentRequest
+import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
 import io.prometheus.proxy.ProxyPathManager.PathMetadata
 import io.prometheus.proxy.ProxyPathManager.PathRejection
 import kotlinx.serialization.json.JsonObject
@@ -1825,6 +1826,30 @@ class ProxyPathManagerTest : StringSpec() {
       manager.pathBytes.snapshot() shouldBe emptyMap()
     }
 
+    // PathFootprint.waiting charges an empty waiting list nothing, as it is the one every entry shares. The last agent
+    // to leave a list, by unregistering the path or by disconnecting, left the entry a new empty list of its own, which
+    // no budget counted.
+    "an entry whose last waiting agent leaves should hold the empty list every entry shares" {
+      val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
+      val shared = AgentContextInfo(isConsolidated = false, agentContexts = []).waiting
+      val holder = noticed("launch-holder")
+      val unregistering = noticed("launch-unregistering")
+      val disconnecting = noticed("launch-disconnecting")
+      manager.addPath("a_metrics", "{}", unregistering).shouldBeNull()
+      manager.addPath("a_metrics", "{}", holder).shouldBeNull()
+      manager.addPath("b_metrics", "{}", disconnecting).shouldBeNull()
+      manager.addPath("b_metrics", "{}", holder).shouldBeNull()
+      manager.getAgentContextInfo("a_metrics").shouldNotBeNull().waiting shouldBe [unregistering]
+      manager.getAgentContextInfo("b_metrics").shouldNotBeNull().waiting shouldBe [disconnecting]
+
+      manager.removePath("a_metrics", unregistering.agentId).valid.shouldBeFalse()
+      disconnecting.invalidate()
+      manager.removeFromPathManager(disconnecting.agentId, RemovalReason.TERMINATION)
+
+      manager.getAgentContextInfo("a_metrics").shouldNotBeNull().waiting shouldBeSameInstanceAs shared
+      manager.getAgentContextInfo("b_metrics").shouldNotBeNull().waiting shouldBeSameInstanceAs shared
+    }
+
     // Past a budget, an agent is left off the list, as one past MAX_WAITERS_PER_PATH is: the latest are kept, and one
     // left off isn't told once the path is free, so its reclaim loop takes the path back without the notice.
     "an agent the path budgets have no room for should be left off the path's waiting list" {
@@ -3166,6 +3191,7 @@ class ProxyPathManagerTest : StringSpec() {
 
     // An agent keeps its launch ID across reconnects, so it tells a stale connection from a replica. Agents send one,
     // but a blank one names no launch: two such agents are two agents.
+    // It guards that rule in ConsolidatedJoin.isOfLaunch, and fails if its launchId.isNotEmpty() check is dropped.
     "consolidated agents with no launch ID should not take each other off a path" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
       val first = createAgentContext(consolidated = true)

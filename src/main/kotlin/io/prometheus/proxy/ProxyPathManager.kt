@@ -87,11 +87,13 @@ internal class ProxyPathManager(
     // What [agentId]'s registration of this path holds, as PathFootprint estimated it, or 0 when it isn't on it.
     fun bytesOf(agentId: String): Long = agentTargets[agentId]?.bytes ?: 0L
 
-    // This entry without [agentId] among the agents waiting on it, or this entry when it isn't.
+    // This entry without [agentId] among the agents waiting on it, or this entry when it isn't. A list left empty is
+    // the one every entry shares, which PathFootprint.waiting charges nothing; filterNot's own empty list held bytes
+    // that no budget counted.
     fun withoutWaiter(agentId: String): AgentContextInfo {
       if (waiting.none { it.agentId == agentId })
         return this
-      return copy(waiting = waiting.filterNot { it.agentId == agentId })
+      return copy(waiting = waiting.filterNot { it.agentId == agentId }.ifEmpty { emptyList() })
     }
 
     // The data-class form without agentTargets or waiting, and with sdLabels only when it isn't labels. /debug prints
