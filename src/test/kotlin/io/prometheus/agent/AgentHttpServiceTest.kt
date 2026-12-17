@@ -247,15 +247,24 @@ class AgentHttpServiceTest : StringSpec() {
     return server
   }
 
-  // [agent]'s scrape of a path served by a target that answers with [response], cut short as it is
-  private suspend fun scrapeOfCutBody(
+  // A target's [response], whose body the client reads whole, though not by its Content-Length, and which should reach
+  // the proxy with the target's [status] and [body]
+  private class UncutBody(
+    val what: String,
+    val response: String,
+    val status: HttpStatusCode,
+    val body: String,
+  )
+
+  // [agent]'s scrape of a path served by a raw target that answers with [response], however malformed
+  private suspend fun scrapeOfRawTarget(
     agent: Agent,
     response: String,
   ): ScrapeResults =
     rawTarget(response).use { target ->
       val service = AgentHttpService(agent)
       try {
-        agent.pathManager.registerPath("metrics", "http://localhost:${target.localPort}/metrics")
+        agent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:${target.localPort}/metrics")
         service.fetchScrapeUrl(
           scrapeRequest {
             agentId = "agent-1"
@@ -2297,7 +2306,7 @@ class AgentHttpServiceTest : StringSpec() {
     "fetchScrapeUrl should fail a scrape whose body is shorter than its Content-Length" {
       val agent = createMockAgentWithPaths()
       val results =
-        scrapeOfCutBody(
+        scrapeOfRawTarget(
           agent,
           "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 1000\r\n\r\n" + CUT_BODY,
         )
@@ -2318,11 +2327,48 @@ class AgentHttpServiceTest : StringSpec() {
         "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n" +
           "${CUT_BODY.length.toString(16)}\r\n$CUT_BODY\r\n"
 
-      val outcomes = List(CUT_BODY_SCRAPES) { scrapeOfCutBody(agent, response) }
+      val outcomes = List(CUT_BODY_SCRAPES) { scrapeOfRawTarget(agent, response) }
 
       outcomes.map { it.srStatusCode }.toSet() shouldBe [HttpStatusCode.ServiceUnavailable.value]
       outcomes.map { it.scrapeCounterMsg }.toSet() shouldBe ["failure"]
+      // Failed by the body's check, not by a connection that never got an answer
+      outcomes.forEach { it.srFailureReason shouldContain "ended early" }
       verify(exactly = 0) { agent.updateScrapeCounter("success") }
+    }
+
+    // The client reads a body by its Content-Length only where the response has no chunked Transfer-Encoding, isn't a
+    // 204, and the length isn't negative: it reads a chunked body by its chunks, whatever a Content-Length beside them
+    // says, no body for a 204, and a body whose Content-Length is negative to the connection's close, as with none. So
+    // the body read is checked against its Content-Length only where the client read it by that length.
+    listOf(
+      UncutBody(
+        "a negative Content-Length, read to the connection's close",
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: -1\r\nConnection: close\r\n\r\n$CUT_BODY",
+        HttpStatusCode.OK,
+        CUT_BODY,
+      ),
+      UncutBody(
+        "a chunked body beside a Content-Length its chunks don't match",
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n" +
+          "${CUT_BODY.length.toString(16)}\r\n$CUT_BODY\r\n0\r\n\r\n",
+        HttpStatusCode.OK,
+        CUT_BODY,
+      ),
+      UncutBody(
+        "a 204 with a Content-Length",
+        "HTTP/1.1 204 No Content\r\nContent-Length: 10\r\n\r\n",
+        HttpStatusCode.NoContent,
+        "",
+      ),
+    ).forEach { case ->
+      "fetchScrapeUrl should take whole the body of a response with ${case.what}" {
+        val results = scrapeOfRawTarget(createMockAgentWithPaths(), case.response)
+
+        results.srFailureReason shouldBe ""
+        results.srStatusCode shouldBe case.status.value
+        results.srValidResponse.shouldBeTrue()
+        results.srContentAsText shouldBe case.body
+      }
     }
 
     "fetchScrapeUrl decodes a multi-byte UTF-8 body correctly on the text path" {

@@ -35,6 +35,7 @@ All notable changes to this project are documented in this file.
   Boot starter) keeps a metric or label name outside the legacy character set, such as `http.server.duration`, as it
   is when Prometheus allows UTF-8 names, as Prometheus 3 does, the way the client's own HTTP handler serves it. It was
   always written with underscores, so moving an app from a URL target to the in-process source renamed such series.
+  Such series take their UTF-8 names after the upgrade (see Behavior Changes).
 - A `MetricsSource` written in Java that returns null for its content type is taken to have written the Prometheus
   text format, as one that returns an empty string is, where every scrape of its path failed with a
   `NullPointerException` from Kotlin's standard library.
@@ -73,6 +74,12 @@ All notable changes to this project are documented in this file.
 
 ### Behavior Changes
 
+- A `PrometheusRegistry` served in-process (`source(path, registry)`, the Ktor plugin, or the Spring Boot starter) to a
+  Prometheus that allows UTF-8 names, as Prometheus 3 does by default, writes a metric or label name outside the
+  legacy character set as it is, so after the upgrade a counter named `my.requests` is stored as `my.requests_total`,
+  where earlier releases stored it as `my_requests_total`. Change the queries, recording rules, alerts, and
+  dashboards that name such a series with underscores, or keep the old names by setting the scrape job's
+  `metric_name_escaping_scheme` to `underscores`.
 - Unzipped scrape bodies count against `proxy.internal.maxInFlightResultMBytes` and its per-identity share,
   `maxInFlightResultMBytesPerIdentity`, until the proxy has answered each scrape, where only the results as sent, most
   of them gzipped, counted. A proxy with many large scrapes in flight at once can answer 503

@@ -293,12 +293,9 @@ internal class MetricFilter private constructor(
           hold(start, next)
         }
 
-        // The open family's TYPE line, after its HELP or UNIT lines: it decides the verdict, theirs too, which only a
-        // counter's or an info family's type, which gives the family a second name, can change.
+        // The open family's TYPE line, after its HELP or UNIT lines: it decides the verdict, theirs too.
         else -> {
-          if (suffixOf(comment.type) != null)
-            verdict = keepFamily(comment.family, comment.type)
-          settle()
+          decide(keepFamily(comment.family, comment.type))
           take(start, next, verdict)
         }
       }
@@ -309,13 +306,14 @@ internal class MetricFilter private constructor(
       return FilterResult(kept.toString(), linesDropped)
     }
 
-    // Opens the family [comment] names, its verdict decided at once by a TYPE line, and for now by its name alone
-    // otherwise. Guarded on a name change by the caller, so a family's HELP, TYPE, and UNIT lines don't each re-run
-    // every regex.
+    // Opens the family [comment] names, its verdict decided at once by a TYPE line, and otherwise left until its TYPE
+    // line or another line decides it (see settle). Guarded on a name change by the caller, so a family's regexes are
+    // matched once, at the line that decides it, not at each of its HELP, TYPE, and UNIT lines.
     private fun open(comment: Exposition.FamilyComment) {
       family = comment.family
-      verdict = keepFamily(comment.family, comment.type)
       decided = comment.type != null
+      if (decided)
+        verdict = keepFamily(comment.family, comment.type)
     }
 
     // Keeps text[start, next) when [keep], and counts it dropped otherwise
@@ -341,8 +339,17 @@ internal class MetricFilter private constructor(
       heldLines++
     }
 
-    // Decides the open family's verdict, keeping or dropping the lines held for it.
+    // Decides the open family's verdict by its name alone, when no TYPE line has decided it: a line that isn't one of
+    // its comments came first.
     private fun settle() {
+      val open = family
+      if (!decided && open != null)
+        decide(keepFamily(open))
+    }
+
+    // Decides the open family's verdict, [keep], keeping or dropping the lines held for it.
+    private fun decide(keep: Boolean) {
+      verdict = keep
       decided = true
       if (heldLines > 0) {
         if (verdict)
@@ -403,15 +410,16 @@ internal class MetricFilter private constructor(
   // http_requests_total, and OpenMetrics names it http_requests, whose samples are http_requests_total. Judged by the
   // name its TYPE line wrote, a counter's family was kept or dropped by a different rule as Prometheus negotiated one
   // format or the other with the target. So a family is kept when either name is allowed, and dropped when either is
-  // denied, and a rule written in either spelling matches it in both formats.
+  // denied, and a rule written in either spelling matches it in both formats. The other name is held to the length
+  // limit on its own: one past it is left unmatched, and the family judged by the name its line wrote.
   private fun keepFamily(
     family: String,
     type: String? = null,
   ): Boolean {
-    val other = otherNameOf(family, type)
-    return maxOf(family.length, other?.length ?: 0) <= MAX_MATCHED_NAME_LENGTH &&
-      (allow.isEmpty() || allow.matchesEither(family, other)) &&
-      !deny.matchesEither(family, other)
+    if (family.length > MAX_MATCHED_NAME_LENGTH)
+      return false
+    val other = otherNameOf(family, type)?.takeIf { it.length <= MAX_MATCHED_NAME_LENGTH }
+    return (allow.isEmpty() || allow.matchesEither(family, other)) && !deny.matchesEither(family, other)
   }
 
   companion object {
@@ -506,11 +514,9 @@ internal class MetricFilter private constructor(
       type: String?,
     ): String? =
       suffixOf(type)?.let { suffix ->
-        if (family.endsWith(suffix) &&
-          family.length > suffix.length
-        )
+        if (family.length > suffix.length && family.endsWith(suffix))
           family.dropLast(suffix.length)
-          else
+        else
           family + suffix
       }
 

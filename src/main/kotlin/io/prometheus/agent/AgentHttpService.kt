@@ -492,7 +492,8 @@ internal class AgentHttpService(
   // answer does, throws, failing the scrape as an unreachable target fails it. Neither the client nor the bounded read
   // always says so: the read stops at a channel closed with a cause without rethrowing it, and the engine stops a body
   // at the connection's end however much of its Content-Length is still to come. So the read is checked as Ktor's own
-  // checkContentLength checks a body it reads whole (December 16 review, #24).
+  // checkContentLength checks a body it reads whole, against the Content-Length the engine read it by (December 16
+  // review, #24).
   private suspend fun readBody(
     response: HttpResponse,
     contentLength: Long?,
@@ -505,20 +506,35 @@ internal class AgentHttpService(
         throw endedEarly(e)
       }
     if (bytes.size <= maxContentLength)
-      requireWhole(channel, bytes.size, contentLength)
+      requireWhole(channel, bytes.size, framingLength(response, contentLength))
     return bytes
   }
 
   // Throws when the body read from [channel], [size] bytes of it, ended before the target had sent all of it: the
-  // channel was closed with a cause, or the size isn't the response's [contentLength].
+  // channel was closed with a cause, or the size isn't the [framingLength] the engine read it by.
   private suspend fun requireWhole(
     channel: ByteReadChannel,
     size: Int,
-    contentLength: Long?,
+    framingLength: Long?,
   ) {
     channel.closedCause?.also { throw endedEarly(it) }
-    if (contentLength != null && size.toLong() != contentLength)
-      throw IOException("Content-Length mismatch: expected $contentLength bytes, received $size")
+    if (framingLength != null && size.toLong() != framingLength)
+      throw IOException("Content-Length mismatch: expected $framingLength bytes, received $size")
+  }
+
+  // The Content-Length the engine read [response]'s body by, or null where it read the body otherwise: CIO reads a
+  // chunked body by its chunks, whatever a Content-Length beside them says (RFC 9112, section 6.3), reads no body for a
+  // 204, and reads a body whose Content-Length is negative as one with none, to the connection's close. Ktor's
+  // checkContentLength skips a negative one too.
+  private fun framingLength(
+    response: HttpResponse,
+    contentLength: Long?,
+  ): Long? {
+    val chunked =
+      response.headers[HttpHeaders.TransferEncoding]
+        ?.split(',')
+        ?.any { it.trim().equals("chunked", ignoreCase = true) } == true
+    return contentLength?.takeIf { it >= 0 && !chunked && response.status != HttpStatusCode.NoContent }
   }
 
   // What a target's body that ended with [cause] fails its scrape with. The scrape's own cancellation, its timeout

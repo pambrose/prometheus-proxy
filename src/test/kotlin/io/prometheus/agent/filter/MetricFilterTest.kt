@@ -13,6 +13,8 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.mockk.spyk
+import io.mockk.verify
 import io.prometheus.common.captureLogs
 import kotlinx.coroutines.CancellationException
 
@@ -206,6 +208,17 @@ class MetricFilterTest : StringSpec() {
       filter(deny = ["nothing"]).filterText(payload).text shouldBe "$longest 1\nup 3\n"
     }
 
+    // A counter's other name, with or without its _total, is held to the limit on its own: past it, the family is
+    // judged by the name its TYPE line wrote when that one is within it, and dropped unmatched otherwise.
+    "a counter whose name is within the limit should be matched though its other name isn't" {
+      val name = "a".repeat(MetricFilter.MAX_MATCHED_NAME_LENGTH - 2)
+      val openMetrics = "# TYPE $name counter\n${name}_total 1\n"
+      val textFormat = "# TYPE ${name}_total counter\n${name}_total 1\n"
+
+      filter(allow = ["a+"]).filterText(openMetrics + UP).text shouldBe openMetrics
+      filter(allow = ["a+"]).filterText(textFormat + UP).text shouldBe ""
+    }
+
     // The scrape's timeout stops a payload of names each costly to match, which added up past it.
     "the filter should stop at the line where it's told to" {
       var lines = 0
@@ -366,6 +379,27 @@ class MetricFilterTest : StringSpec() {
       val counter = COUNTERS.getValue("the text format")
       filter(deny = ["http_requests"]).filterText(counter + UP).linesDropped shouldBe 3
       filter(allow = ["http_requests"]).filterText(counter + UP).linesDropped shouldBe 2
+    }
+
+    // A family's rules are matched at the line that decides it, once for each of its names: a regex can't be stopped,
+    // so each match a payload's families repeat costs the scrape's time. Matched at a counter's HELP line by its name,
+    // and again at its TYPE line by both, a text-format counter took three of each rule's matches.
+    "a family's rules should be matched once for each of its names, however many comment lines it has" {
+      // The filter's one rule, spied on to count its matches
+      val rule = spyk(Regex("nothing"))
+      val filter =
+        filter(deny = ["nothing"]).also { filter ->
+          MetricFilter::class.java.getDeclaredField("deny").apply {
+            isAccessible = true
+          }.set(filter, listOf(rule))
+        }
+
+      filter.filterText(COUNTERS.getValue("the text format"))
+      filter.filterText("# HELP up Up.\n# UNIT up seconds\n# TYPE up gauge\nup 1\n")
+      filter.filterText("# HELP foo Foo.\nfoo 1\n")
+
+      // A counter's two names, a gauge's one, and the one of a family with no TYPE line
+      verify(exactly = 4) { rule.matches(any()) }
     }
 
     // OpenMetrics names an info family without its _info, as `# TYPE build info`, with samples build_info, which the
