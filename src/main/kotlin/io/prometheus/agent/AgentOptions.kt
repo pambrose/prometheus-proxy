@@ -691,12 +691,14 @@ class AgentOptions internal constructor(
 
     /**
      * The proxy endpoints the agent dials, before they're parsed: [cliValue] (`--proxy`) when given, else [envValue]
-     * (`PROXY_HOSTNAME`, as `System.getenv` returns it), else the config's `agent.proxy.endpoints`, or, when that's
-     * empty, its `agent.proxy.hostname`, each entry with `agent.proxy.port` as its default port.
+     * (`PROXY_HOSTNAME`, as `System.getenv` returns it) when it isn't blank, else the config's `agent.proxy.endpoints`,
+     * or, when that's empty, its `agent.proxy.hostname`, each entry with `agent.proxy.port` as its default port.
      *
      * The config's entries are parsed only when they're the value used, so a malformed or blank one doesn't fail an
-     * agent that `--proxy` or `PROXY_HOSTNAME` points elsewhere (November #10). Takes the env var's value as an
-     * argument, since a test can't set one in-process.
+     * agent that `--proxy` or `PROXY_HOSTNAME` points elsewhere (November #10). A blank `PROXY_HOSTNAME`, as Compose's
+     * `${PROXY_HOSTNAME}` gives with nothing exported, names no proxy, as [EmbeddedAgentConfig.namesProxy] reads it:
+     * an empty list of endpoints, it failed an agent whose config named one (December 16 review, #46). Takes the env
+     * var's value as an argument, since a test can't set one in-process.
      */
     internal fun proxyHostnameSpec(
       cliValue: String,
@@ -704,7 +706,7 @@ class AgentOptions internal constructor(
       proxy: ConfigVals.Agent.Proxy,
     ): String =
       cliValue.ifEmpty {
-        envValue ?: proxy.endpoints
+        envValue?.takeUnless { it.isBlank() } ?: proxy.endpoints
           .ifEmpty { [proxy.hostname] }
           .joinToString(",") { parseHostPort(stripScheme(it.trim()), proxy.port).spec }
       }

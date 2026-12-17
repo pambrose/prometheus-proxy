@@ -302,5 +302,6 @@ public class AgentCustomizations {
 `EmbeddedAgentInfo`, from `start()`, `startIfConfigured()`, the Ktor plugin's `Application.prometheusProxyAgent`, or
 the starter's `PrometheusProxyAgent` bean's `agent()`:
 
-- `isConnected` and `proxyEndpoint` give its connection, live, for a health check that never fails the app;
+- `isConnected` and `proxyEndpoint` give its connection, live, for a health check that never fails the app, and
+  `isRunning` and `failure` tell a reconnect from an agent that stopped for good;
 - `close()`, or `shutdown()`, stops the agent, waiting at most its `stopTimeout`.

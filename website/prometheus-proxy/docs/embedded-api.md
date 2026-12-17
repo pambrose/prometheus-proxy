@@ -119,12 +119,15 @@ The handle `startAsyncAgent()` and `EmbeddedAgentConfig.start()` return.
 | `agentName`     | `String`  | Name of the agent: `agent.name`, or `Unnamed-<hostname>` when none is set                                                                         |
 | `isConnected`   | `Boolean` | Whether the agent is connected to a proxy and has registered its paths there, so Prometheus can scrape through it now; read live, for a health check |
 | `proxyEndpoint` | `String?` | The proxy it's connected to, as `host:port`, or `null` when it isn't                                                                             |
+| `isRunning`     | `Boolean` | Whether the agent still runs, connected or reconnecting; false once it has stopped or failed, after which it won't connect again                 |
+| `failure`       | `Throwable?` | What ended the agent once it has failed, such as an `OutOfMemoryError`; `null` while it runs, and after `shutdown()` stopped it               |
 | `shutdown()`    | `Unit`    | Stops the agent and blocks until it has stopped, up to the builder's `stopTimeout`, or, without one, 30 seconds, after which it throws an `IllegalStateException`, with the `TimeoutException` as its cause; calling it again, or on a failed agent, does nothing |
 | `close()`       | `Unit`    | Since 4.7.0, does what `shutdown()` does: the handle is `AutoCloseable`, for Kotlin's `use` and Java's try-with-resources                         |
 
 `isConnected` is false before the agent's first connection, while it reconnects after losing one, and once it has
 stopped. A host's health check can report it, though without failing the app's health: a lost proxy shouldn't
-take the app down.
+take the app down. `isRunning` tells a reconnect from a stop: an agent a JVM `Error` ended, which `failure` gives,
+won't connect again until the app restarts it.
 
 Call `shutdown()` wherever your application stops its services, or from a shutdown hook it adds. It closes the
 connection to the proxy, drains the scrapes in flight, and releases its admin, metrics, and dashboard ports, so the

@@ -56,6 +56,21 @@ class EmbeddedAgentInfoTest : StringSpec() {
       info.proxyEndpoint shouldBe null
     }
 
+    // isConnected is false both while the agent reconnects and once it has stopped, so the Spring Boot starter's health
+    // showed an agent a JVM Error had ended as reconnecting for as long as the app ran (December 16 review, #40)
+    "should tell an agent that runs from one that stopped, and why it failed" {
+      val agent = mockk<Agent>()
+      every { agent.isRunning } returnsMany [true, false, false]
+      every { agent.state() } returnsMany [Service.State.RUNNING, Service.State.TERMINATED, Service.State.FAILED]
+      every { agent.failureCause() } returns OutOfMemoryError("Java heap space")
+
+      val info = EmbeddedAgentInfo(agent)
+      val seen = [info.isRunning to info.failure, info.isRunning to info.failure, info.isRunning to info.failure]
+
+      seen.map { (running, failure) -> running to failure?.javaClass } shouldBe
+        [true to null, false to null, false to OutOfMemoryError::class.java]
+    }
+
     "shutdown should call agent stop" {
       val agent = mockk<Agent>(relaxed = true)
 

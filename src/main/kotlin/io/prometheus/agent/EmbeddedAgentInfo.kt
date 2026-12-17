@@ -15,7 +15,8 @@ import kotlin.time.Duration
  * [EmbeddedAgentConfig.startIfConfigured], this is the supported way for embedders to interact with an Agent they did
  * not construct directly. The
  * underlying [Agent] instance is intentionally hidden so consumers depend only on this stable,
- * minimal surface — identity (for logging and metrics correlation), its connection to the proxy, and shutdown.
+ * minimal surface — identity (for logging and metrics correlation), its connection to the proxy, whether it still
+ * runs, and shutdown.
  *
  * The handle is a Kotlin `data class` purely to inherit value-equality and `toString()`; do not
  * `copy()` or destructure it. The `private val agent` is the canonical owner of the running Agent,
@@ -83,6 +84,20 @@ data class EmbeddedAgentInfo(
 
   /** The proxy the agent is connected to, as `host:port`, or null when it isn't ([isConnected]). */
   val proxyEndpoint: String? get() = agent.connectedProxyEndpoint
+
+  /**
+   * Whether the agent is still running, connected or reconnecting: true from its start until it stops, as [shutdown]
+   * stops it, or fails, as a JVM `Error` such as an `OutOfMemoryError` ends it. Once false, it stays false, and the
+   * agent won't connect again. Read live, so a host's health check can tell an agent that's reconnecting, which
+   * [isConnected] alone can't, from one that has stopped.
+   */
+  val isRunning: Boolean get() = agent.isRunning
+
+  /**
+   * What ended the agent, once it has failed, as a JVM `Error` that stops it does; null while it runs, and after a
+   * [shutdown] that stopped it.
+   */
+  val failure: Throwable? get() = if (agent.state() == Service.State.FAILED) agent.failureCause() else null
 
   /**
    * Gracefully stops the embedded [Agent].

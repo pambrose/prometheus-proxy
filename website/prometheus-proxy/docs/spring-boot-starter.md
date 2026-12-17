@@ -91,9 +91,10 @@ With that, the app gets:
   the proxy's dashboard tells an old deployment from a new one. `spring-boot-maven-plugin`'s `build-info` goal, or
   `springBoot { buildInfo() }` in Gradle, makes the build info.
 - **A `prometheusAgent` health component,** with Actuator. It's UP while the agent is connected, with the agent's name
-  and the proxy it reached, and UNKNOWN while it's off or reconnecting. It's never DOWN, so a proxy that's away doesn't
-  take the app out of a load balancer or have it restarted. `management.health.prometheusagent.enabled: false` leaves
-  it out.
+  and the proxy it reached, and UNKNOWN while it's off or reconnecting. An agent that has stopped for good, as a JVM
+  `Error` such as an `OutOfMemoryError` stops it, is UNKNOWN with `proxy` `stopped`, and the failure's class, since it
+  won't connect again until the app restarts. It's never DOWN, so a proxy that's away doesn't take the app out of a
+  load balancer or have it restarted. `management.health.prometheusagent.enabled: false` leaves it out.
 - **An app that runs without an agent that can't start.** The agent logs why and stays off: a setting it rejects,
   such as an unreadable certificate, doesn't stop the app. To have the app fail to start instead, also when there's no
   proxy, set `required: true`. To be told why, have a customizer add an `onFailure` handler
@@ -273,5 +274,5 @@ and a few beans. Each of these does part of what the starter does:
   read [Spring Boot's Versions of the Agent's Libraries](#spring-boots-versions-of-the-agents-libraries).
 - **Report the agent in `/actuator/health`** with a health indicator, from `EmbeddedAgentInfo.isConnected` and
   `proxyEndpoint`. Report UP while it's connected, and UNKNOWN, not DOWN, while it's off or reconnecting, so a lost
-  proxy leaves the app's health UP.
+  proxy leaves the app's health UP. `isRunning` tells a reconnect from an agent that stopped, and `failure` why.
 - **Configure its logging** in the app's, as [Logging](embedded-debugging.md#logging) describes.

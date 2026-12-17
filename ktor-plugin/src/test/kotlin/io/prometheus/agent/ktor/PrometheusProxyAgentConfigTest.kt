@@ -207,10 +207,31 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
         listOf("prometheus-proxy.agent.metrics-proxy-path-labels is set without metrics-proxy-path, so it does nothing")
     }
 
-    "enabled and required that aren't true or false fail at once" {
+    "enabled and required that aren't a boolean fail at once, naming the words they take" {
       shouldThrow<ConfigLoadException> {
-        PrometheusProxyAgentConfig(MapApplicationConfig("enabled" to "yes"))
-      }.message shouldBe "prometheus-proxy.agent.enabled must be true or false: yes"
+        PrometheusProxyAgentConfig(MapApplicationConfig("enabled" to "maybe"))
+      }.message shouldBe "prometheus-proxy.agent.enabled must be true, false, yes, no, on, or off: maybe"
+    }
+
+    // As Typesafe Config's getBoolean reads them, the agent's own settings among them, and as Spring Boot's relaxed
+    // binding does, ignoring case: in HOCON, yes and on are strings, so enabled = yes, or AGENT_ENABLED=on through
+    // ${?AGENT_ENABLED}, failed the app's install (December 16 review, #41)
+    "a boolean should take HOCON's yes, on, no, and off, in any case" {
+      val section =
+        """
+        enabled = yes
+        required = ON
+        consolidated = off
+        tls = On
+        """
+      val config = PrometheusProxyAgentConfig(hocon(section))
+      val builder = config.builder()
+
+      config.enabled shouldBe true
+      config.required shouldBe true
+      builder.build().toString() shouldContain "consolidated=false"
+      builder.tls shouldBe true
+      PrometheusProxyAgentConfig(MapApplicationConfig("enabled" to "No")).enabled shouldBe false
     }
 
     // The builder's stopTimeout, in Kotlin's duration format, or ISO 8601's

@@ -21,6 +21,17 @@ All notable changes to this project are documented in this file.
 
 ### Bug Fixes
 
+- A blank `PROXY_HOSTNAME`, as Compose's `${PROXY_HOSTNAME}` gives with nothing exported, counts as unset, so the agent
+  connects to the proxy its config or embedded settings name, where it failed to start on
+  `No proxy endpoints found in ''`. The CLI Reference now says how the proxy and agent read an empty variable: as set,
+  replacing the config's value, but for `PROXY_HOSTNAME`
+- The Spring Boot starter's `prometheusAgent` health component shows an agent that has stopped for good, as a JVM
+  `Error` such as an `OutOfMemoryError` stops it, as UNKNOWN with `proxy` `stopped` and the failure's class, where it
+  showed `reconnecting` for as long as the app ran. `EmbeddedAgentInfo` gains `isRunning` and `failure`, which tell a
+  reconnect from a stop
+- The Ktor plugin reads a boolean in its `prometheus-proxy.agent` section, such as `enabled`, `required`, or `tls`, as
+  HOCON does, taking `yes`, `on`, `no`, and `off`, in any case, as well as `true` and `false`. `enabled = yes`, or
+  `AGENT_ENABLED=on` through `${?AGENT_ENABLED}`, failed the app's start
 - A config URL's user info, as in `--config https://user:pass@host/agent.conf`, is sent as HTTP Basic auth, to that
   host and port alone. It was never sent, so a config server that required it answered 401 and the agent or proxy
   didn't start
@@ -103,6 +114,10 @@ All notable changes to this project are documented in this file.
 
 ### Behavior Changes
 
+- Inside the Ktor plugin's `agent { }` block, only the builder's settings can be set without a receiver: `path`,
+  `registry`, `labels`, `enabled`, or `required` there no longer compiles. It set the install block's property after
+  the plugin had read it, so it did nothing, and said nothing. To read one of the install block's properties there,
+  name its receiver, as `this@install.required`
 - A `PrometheusRegistry` served in-process (`source(path, registry)`, the Ktor plugin, or the Spring Boot starter) to a
   Prometheus that allows UTF-8 names, as Prometheus 3 does by default, writes a metric or label name outside the
   legacy character set as it is, so after the upgrade a counter named `my.requests` is stored as `my.requests_total`,

@@ -2,6 +2,8 @@ package io.prometheus.agent.spring;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.core.env.StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
 
 import ch.qos.logback.classic.Level;
@@ -17,6 +19,7 @@ import java.net.ServerSocket;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
@@ -635,6 +638,43 @@ class PrometheusProxyAgentAutoConfigurationTest {
           assertThat(health.getStatus()).isEqualTo(Status.UNKNOWN);
           assertThat(health.getDetails()).containsEntry("agent", "orders").containsEntry("proxy", "reconnecting");
         });
+  }
+
+  // An agent that has stopped behind the handle the starter holds, as one a JVM Error ends does, won't connect again,
+  // so it isn't shown as reconnecting, which it was for as long as the app ran (December 16 review, #40). Still UNKNOWN,
+  // never DOWN.
+  @Test
+  void anAgentThatStoppedIsUnknownToHealthAsStopped() throws IOException {
+    runner
+        .withPropertyValues("prometheus-proxy.agent.proxy=localhost:" + freePort())
+        .run(context -> {
+          context.getBean(PrometheusProxyAgent.class).agent().orElseThrow().shutdown();
+
+          Health health = context.getBean("prometheusAgentHealthIndicator", HealthIndicator.class).health();
+          assertThat(health.getStatus()).isEqualTo(Status.UNKNOWN);
+          assertThat(health.getDetails())
+              .containsEntry("agent", "orders")
+              .containsEntry("proxy", "stopped")
+              .doesNotContainKey("failure");
+        });
+  }
+
+  // One a JVM Error ended names the Error's class, which tells an OutOfMemoryError from a library at the wrong version
+  @Test
+  void anAgentThatFailedIsUnknownToHealthWithItsFailure() {
+    EmbeddedAgentInfo failed = mock(EmbeddedAgentInfo.class);
+    when(failed.getAgentName()).thenReturn("orders");
+    when(failed.getFailure()).thenReturn(new OutOfMemoryError("Java heap space"));
+    PrometheusProxyAgent agent = mock(PrometheusProxyAgent.class);
+    when(agent.agent()).thenReturn(Optional.of(failed));
+
+    Health health = new PrometheusProxyAgentHealthIndicator(agent).health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.UNKNOWN);
+    assertThat(health.getDetails())
+        .containsEntry("agent", "orders")
+        .containsEntry("proxy", "stopped")
+        .containsEntry("failure", "java.lang.OutOfMemoryError");
   }
 
   @Test

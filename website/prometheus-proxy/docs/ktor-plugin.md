@@ -171,8 +171,9 @@ exception: it takes precedence over the builder's methods, as anything `setting(
 `setting()` and its key. An app started with `embeddedServer` reads no file, so it has only the block's settings.
 
 The keys are the [Spring Boot Starter](spring-boot-starter.md)'s properties. A blank value, such as an unset
-environment variable gives, counts as unset. A key the plugin doesn't read has no effect, and the plugin warns about it
-at startup, naming the nearest key below:
+environment variable gives, counts as unset. A boolean, such as `tls` or `enabled`, takes `true` or `false`, or
+`yes`, `on`, `no`, or `off`, as HOCON's do, in any case. A key the plugin doesn't read has no effect, and the plugin
+warns about it at startup, naming the nearest key below:
 
 | Key                        | Default                    | What it sets                                                                                                                                                                  |
 |----------------------------|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -198,7 +199,10 @@ at startup, naming the nearest key below:
 | `settings.<key>`           |                            | Any other [agent setting](configuration/agent.md), by its key under `agent`, such as `settings.scrapeTimeoutSecs = 20`. It takes precedence over the keys above              |
 | `enabled`                  | `true`                     | Whether to run the agent at all                                                                                                                                               |
 
-`enabled`, `required`, `path`, and `labels` are the install block's properties too; the rest are the builder's.
+`enabled`, `required`, `path`, and `labels` are the install block's properties too; the rest are the builder's. An
+`agent { }` block sets only the builder's: the plugin has read the install block's by the time the block runs, so
+setting `path` or `registry` there, which would do nothing, doesn't compile. To read one of the install block's in it,
+name its receiver, as `this@install.required`.
 
 A proxy with agent screens on shows the agent's relayed dashboard on its screens page, whether or not `dashboard.port`
 turns its direct dashboard on. The proxy reaches it through the agent's connection, and shows it to everyone who can

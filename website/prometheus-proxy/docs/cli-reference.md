@@ -13,6 +13,12 @@ hide:
 Each row is one setting: its command-line option over its environment variable, its config key, and its default. An
 option overrides the variable, which overrides the config file (see [Configuration](configuration/index.md)).
 
+A variable set to an empty string counts as set, as a `${?VAR}` substitution in a config file reads it. An empty
+string variable replaces the config file's value: an empty `DASHBOARD_PASSWORD` turns the dashboard's login off, and an
+empty `AGENT_TOKEN` sets no token, even where the config file sets one. An empty number or boolean stops the process
+as invalid. Unset a variable to use the config file's value. `PROXY_HOSTNAME` is the one exception: blank, it counts as
+unset.
+
 - **Proxy:** [Startup](#proxy-startup), [Ports and Agents](#proxy-ports-and-agents),
   [Admin and Metrics](#proxy-admin-and-metrics), [Service Discovery](#proxy-service-discovery),
   [Dashboard](#proxy-dashboard), [TLS](#proxy-tls), [gRPC](#proxy-grpc-options)
@@ -130,7 +136,8 @@ shows in a process listing.
 | <span id="agent.consolidated"></span>`--consolidated, -o`<br>`CONSOLIDATED`                                   | `agent.consolidated`            | false       | Allow multiple agents per path                      |
 
 `--proxy` and `PROXY_HOSTNAME` replace `agent.proxy.endpoints`; with neither set, the agent reads that list, and
-reads `agent.proxy.hostname` only when it's empty (see [Proxy failover](configuration/agent.md#proxy-failover)).
+reads `agent.proxy.hostname` only when it's empty (see [Proxy failover](configuration/agent.md#proxy-failover)). A
+blank `PROXY_HOSTNAME`, as Compose's `${PROXY_HOSTNAME}` gives with nothing exported, counts as unset.
 
 ### Agent Admin and Metrics
 

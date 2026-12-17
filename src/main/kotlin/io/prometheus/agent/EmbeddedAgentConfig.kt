@@ -160,9 +160,9 @@ class EmbeddedAgentConfig private constructor(
    * Whether these settings name a proxy for the agent to connect to: with the builder's [proxy][Builder.proxy], which
    * [fromEnvironment][Builder.fromEnvironment] reads from `PROMETHEUS_PROXY`, with a [setting][Builder.setting] of
    * `proxy.endpoints` or `proxy.hostname`, or with the agent's own `PROXY_HOSTNAME` environment variable, which takes
-   * precedence over them. Without one, the agent would try a proxy on localhost. [startIfConfigured] starts the agent
-   * only when this is true; an app that decides for itself, as the Ktor plugin and the Spring Boot starter do, reads it
-   * once its settings are complete.
+   * precedence over them when it isn't blank; the agent reads a blank one as unset. Without one, the agent would try a
+   * proxy on localhost. [startIfConfigured] starts the agent only when this is true; an app that decides for itself, as
+   * the Ktor plugin and the Spring Boot starter do, reads it once its settings are complete.
    */
   fun namesProxy(): Boolean = namesProxy(System::getenv)
 
