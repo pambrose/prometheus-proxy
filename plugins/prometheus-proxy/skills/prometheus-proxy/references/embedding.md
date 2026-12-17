@@ -247,10 +247,12 @@ The agent's connection, for a route that always answers 200:
 fun Route.agentHealth() {
   get("/health/agent") {
     val agent = call.application.prometheusProxyAgent
+    // An agent that stopped for good, as a JVM Error stops it, won't connect again until the app restarts
     val status =
       when {
         agent == null -> "off"
         agent.isConnected -> "connected to ${agent.proxyEndpoint}"
+        !agent.isRunning -> agent.failure?.let { "stopped: ${it.javaClass.name}" } ?: "stopped"
         else -> "connecting"
       }
     call.respondText(status)
@@ -302,5 +304,6 @@ public class AgentCustomizations {
 `EmbeddedAgentInfo`, from `start()`, `startIfConfigured()`, the Ktor plugin's `Application.prometheusProxyAgent`, or
 the starter's `PrometheusProxyAgent` bean's `agent()`:
 
-- `isConnected` and `proxyEndpoint` give its connection, live, for a health check that never fails the app;
+- `isConnected` and `proxyEndpoint` give its connection, live, for a health check that never fails the app, and
+  `isRunning` and `failure` tell a reconnect from an agent that stopped for good;
 - `close()`, or `shutdown()`, stops the agent, waiting at most its `stopTimeout`.

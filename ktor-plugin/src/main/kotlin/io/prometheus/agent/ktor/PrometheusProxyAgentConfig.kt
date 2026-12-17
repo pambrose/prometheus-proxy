@@ -11,6 +11,17 @@ import kotlin.time.Duration.Companion.seconds
 private const val DEFAULT_STOP_TIMEOUT_SECONDS = 30
 
 /**
+ * Marks the [PrometheusProxyAgent] plugin's install block and its [agent][PrometheusProxyAgentConfig.agent] blocks as
+ * one DSL, so inside `agent { }` only the [EmbeddedAgentConfig.Builder]'s members can be called without a receiver.
+ * Without it, `path = "my_app_metrics"` or `registry = appRegistry` in an `agent { }` block compiled, and set the
+ * install block's property after the plugin had read it, so the agent served no registry, and said nothing. To read
+ * one of the install block's properties there on purpose, name its receiver: `this@install.required`.
+ */
+@DslMarker
+@Target(AnnotationTarget.CLASS, AnnotationTarget.TYPE)
+annotation class PrometheusProxyAgentDsl
+
+/**
  * The [PrometheusProxyAgent] plugin's settings. Each starts from the `prometheus-proxy.agent` section of the app's
  * configuration file, in HOCON or YAML, when it has one, and the install block can change it: the block runs after
  * the file is read, so a setting it makes takes precedence, but not over a `settings.<key>` key, which takes
@@ -23,12 +34,14 @@ private const val DEFAULT_STOP_TIMEOUT_SECONDS = 30
  * (a list of targets, each with `path`, `url`, `username`, `password`, and `labels`), `stop-timeout` (the builder's
  * `stopTimeout`, a number of seconds or a duration such as `10s` or `PT10S`, 30 seconds unless the file or an [agent]
  * block sets another), and `settings`, any other agent setting by its key; and [enabled], [required], [path], and
- * [labels] here. A blank value counts as unset, as an unset environment variable gives. A value the plugin can't read,
+ * [labels] here. A blank value counts as unset, as an unset environment variable gives. A boolean, such as `tls`,
+ * takes `true` or `false`, or `yes`, `on`, `no`, or `off`, as HOCON's do, in any case. A value the plugin can't read,
  * such as `labels` that aren't a section, or one the builder rejects, such as a `paths` entry without a `url`, fails
  * the agent's start, which tells the [agent] blocks' `onFailure` handlers, and fails the app's start only for a
  * [required] agent; an [enabled] or [required] it can't read fails the plugin's install, since they decide whether the
  * agent starts.
  */
+@PrometheusProxyAgentDsl
 class PrometheusProxyAgentConfig internal constructor(
   file: ApplicationConfig,
 ) {
@@ -75,8 +88,11 @@ class PrometheusProxyAgentConfig internal constructor(
    * method it calls replaces what the file set, but not a `settings.<key>` key: that's a `setting()`, which takes
    * precedence over the builder's methods whatever their order. To change one, call `setting()` with its key. Called
    * more than once, each block runs, in turn.
+   *
+   * Only the builder's members can be called in the block without a receiver ([PrometheusProxyAgentDsl]): this
+   * config's, such as [path] and [registry], are read before it runs, so one set there would do nothing.
    */
-  fun agent(block: EmbeddedAgentConfig.Builder.() -> Unit) {
+  fun agent(block: @PrometheusProxyAgentDsl EmbeddedAgentConfig.Builder.() -> Unit) {
     agentBlocks += block
   }
 

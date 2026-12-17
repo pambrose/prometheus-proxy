@@ -5,6 +5,7 @@ package io.prometheus.agent
 import ch.qos.logback.classic.Level
 import com.typesafe.config.ConfigFactory
 import com.typesafe.config.ConfigValueFactory
+import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldNotThrowAny
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
@@ -657,6 +658,20 @@ class AgentOptionsTest : StringSpec() {
       val proxy = testConfigVals("""agent.proxy.hostname = "" """).agent.proxy
 
       AgentOptions.proxyHostnameSpec(cliValue = "", envValue = "proxy-b", proxy = proxy) shouldBe "proxy-b"
+    }
+
+    // As EmbeddedAgentConfig.namesProxy reads it: a blank PROXY_HOSTNAME, as Compose's ${PROXY_HOSTNAME} gives with
+    // nothing exported, names no proxy. It replaced the configured endpoints with none, so an embedded agent that
+    // namesProxy had approved failed to start on "No proxy endpoints found in ''" (December 16 review, #46).
+    "a blank PROXY_HOSTNAME should leave the configured endpoints in place" {
+      val proxy = testConfigVals("""agent.proxy.endpoints = ["proxy-a:50052", "proxy-b"]""").agent.proxy
+
+      assertSoftly {
+        ["", "  "].forEach { blank ->
+          AgentOptions.proxyHostnameSpec(cliValue = "", envValue = blank, proxy = proxy) shouldBe
+            "proxy-a:50052,proxy-b:50051"
+        }
+      }
     }
 
     "--proxy should override a malformed agent.proxy.endpoints entry, whatever PROXY_HOSTNAME holds" {

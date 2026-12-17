@@ -23,8 +23,13 @@ internal enum class EnvironmentSetting(
   // any token or authority as it starts: the proxy refuses a wrong token once the agent connects, and a wrong authority
   // fails the TLS handshake. The message quotes an endpoint it can't parse, as the agent's parser does, but never holds
   // a certificate, and no token is checked here.
-  fun rejection(value: String): Throwable? =
-    runCatching {
+  //
+  // Only an IllegalArgumentException is the value's, what the checks throw for a value they refuse, as
+  // BaseOptions.failOnInvalidConfig reads the agent's own check of the same material. Anything else, such as a
+  // NoClassDefFoundError from a Netty at the wrong version, is the runtime's, so it propagates, rather than naming a
+  // variable that's fine (December 16 review, #43).
+  fun rejection(value: String): IllegalArgumentException? =
+    try {
       when (this) {
         PROXY -> {
           val _ = parseEndpointList(value, DEFAULT_PORT)
@@ -36,7 +41,18 @@ internal enum class EnvironmentSetting(
 
         TOKEN, AUTHORITY -> {}
       }
-    }.exceptionOrNull()
+      null
+    } catch (e: IllegalArgumentException) {
+      e
+    }
+
+  // Whether the agent's own variable, read with [env], sets this setting, so the agent uses its value, not the one
+  // fromEnvironment read: any value of it, an empty one included, as the agent reads its variables (EnvVars), but a
+  // blank PROXY_HOSTNAME, which names no proxy (AgentOptions.proxyHostnameSpec)
+  private fun agentVariableSets(env: (String) -> String?): Boolean {
+    val value = env(agentVariable.name)
+    return if (this == PROXY) !value.isNullOrBlank() else value != null
+  }
 
   // Whether a setting() of [key], under agent, replaces this setting's value in the tree: a setting of its key, or of a
   // section it's in, such as tls, which replaces the whole section.
@@ -59,7 +75,7 @@ internal enum class EnvironmentSetting(
       env: (String) -> String?,
     ) {
       read.forEach { (setting, value) ->
-        if (env(setting.agentVariable.name) == null)
+        if (!setting.agentVariableSets(env))
           setting.rejection(value)?.also { e ->
             val why = e.message ?: e.javaClass.name
             throw ConfigLoadException(

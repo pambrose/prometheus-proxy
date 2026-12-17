@@ -160,9 +160,9 @@ class EmbeddedAgentConfig private constructor(
    * Whether these settings name a proxy for the agent to connect to: with the builder's [proxy][Builder.proxy], which
    * [fromEnvironment][Builder.fromEnvironment] reads from `PROMETHEUS_PROXY`, with a [setting][Builder.setting] of
    * `proxy.endpoints` or `proxy.hostname`, or with the agent's own `PROXY_HOSTNAME` environment variable, which takes
-   * precedence over them. Without one, the agent would try a proxy on localhost. [startIfConfigured] starts the agent
-   * only when this is true; an app that decides for itself, as the Ktor plugin and the Spring Boot starter do, reads it
-   * once its settings are complete.
+   * precedence over them when it isn't blank; the agent reads a blank one as unset. Without one, the agent would try a
+   * proxy on localhost. [startIfConfigured] starts the agent only when this is true; an app that decides for itself, as
+   * the Ktor plugin and the Spring Boot starter do, reads it once its settings are complete.
    */
   fun namesProxy(): Boolean = namesProxy(System::getenv)
 
@@ -343,7 +343,8 @@ class EmbeddedAgentConfig private constructor(
      * A variable that isn't set, or is blank, leaves its setting as it was, so a builder method called after this takes
      * precedence, and one called before it holds where the variable isn't set. Nothing else reads these variables: the
      * agent itself doesn't. Its own, such as `AGENT_TOKEN` and `PROXY_HOSTNAME`, still take precedence over its
-     * settings, these included.
+     * settings, these included, but for a blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME`, which the agent reads as
+     * unset.
      *
      * A value the agent refuses as it starts, an endpoint it can't parse or a certificate it can't read, fails
      * [start][EmbeddedAgentConfig.start] with a [ConfigLoadException] that names the variable as well as the setting,

@@ -3,14 +3,19 @@
 package io.prometheus.agent
 
 import ch.qos.logback.classic.Level
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.TestCerts.CA_CERT
 import io.prometheus.common.TestCerts.read
+import io.prometheus.common.TlsMaterial
 import io.prometheus.common.captureLogs
 
 // A setting fromEnvironment() read that the agent refuses as it starts names the variable the app set, as well as the
@@ -95,6 +100,41 @@ class EnvironmentSettingTest : StringSpec() {
       )
     }
 
+    // The agent reads a blank PROXY_HOSTNAME as unset, and dials PROMETHEUS_PROXY's endpoints, so they're checked as
+    // the variable's, as without PROXY_HOSTNAME; any other variable of the agent's, empty, is its value
+    "a blank PROXY_HOSTNAME leaves PROMETHEUS_PROXY the agent's to check" {
+      shouldThrow<ConfigLoadException> {
+        EnvironmentSetting.check(
+          mapOf(EnvironmentSetting.PROXY to "proxy:abc"),
+          env = mapOf("PROXY_HOSTNAME" to " ")::get,
+        )
+      }.message shouldBe
+        "Invalid configuration: PROMETHEUS_PROXY, read by fromEnvironment() for agent.proxy.endpoints: " +
+        "Invalid port in 'proxy:abc': 'abc' is not a valid integer"
+
+      EnvironmentSetting.check(
+        mapOf(EnvironmentSetting.CERT to "not PEM"),
+        env = mapOf("TRUST_CERT_COLLECTION_PEM" to "")::get,
+      )
+    }
+
+    // As BaseOptions.failOnInvalidConfig reads the agent's own check of the same material: only a value a check
+    // refuses, an IllegalArgumentException, is the variable's. A JVM Error, such as a NoClassDefFoundError from a Netty
+    // at the wrong version, is the runtime's, and was reported as an invalid PROMETHEUS_PROXY_CERT (December 16
+    // review, #43).
+    "an Error from a check propagates rather than being the variable's rejection" {
+      mockkObject(TlsMaterial)
+      val thrown =
+        try {
+          every { TlsMaterial.checkTrustCollection(any(), any()) } throws NoClassDefFoundError(MISSING_CLASS)
+          runCatching { EnvironmentSetting.CERT.rejection("any certificate") }.exceptionOrNull()
+        } finally {
+          unmockkObject(TlsMaterial)
+        }
+
+      thrown.shouldBeInstanceOf<NoClassDefFoundError>().message shouldBe MISSING_CLASS
+    }
+
     "a setting set from code after fromEnvironment keeps the agent's own message" {
       val env = mapOf("PROMETHEUS_PROXY" to "proxy:50051", "PROMETHEUS_PROXY_CERT" to read(CA_CERT))
 
@@ -155,5 +195,8 @@ class EnvironmentSettingTest : StringSpec() {
     // Shaped like a certificate's body, so one shown in a message would show it
     const val SECRET = "S3cr3tC3rtMat3rialAAAABBBBCCCCDDDD"
     const val BAD_CERT = "-----BEGIN CERTIFICATE-----\n$SECRET\n-----END CERTIFICATE-----\n"
+
+    // A class a Netty at the wrong version lacks
+    const val MISSING_CLASS = "io/netty/handler/ssl/SslContextBuilder"
   }
 }

@@ -15,8 +15,17 @@ internal class FileSettings(
 ) {
   fun string(key: String): String? = config.propertyOrNull(key)?.getString()?.takeUnless { it.isBlank() }
 
+  // HOCON's booleans, as Typesafe Config's getBoolean reads them, the agent's own settings among them, ignoring
+  // case, as Spring Boot's relaxed binding does: in HOCON, an unquoted yes or on is a string, so enabled = yes, or an
+  // ${?AGENT_ENABLED} of on, failed the app's install (December 16 review, #41)
   fun boolean(key: String): Boolean? =
-    string(key)?.let { it.toBooleanStrictOrNull() ?: invalid("$SECTION.$key must be true or false: $it") }
+    string(key)?.let {
+      when (it.lowercase()) {
+        "true", "yes", "on" -> true
+        "false", "no", "off" -> false
+        else -> invalid("$SECTION.$key must be true, false, yes, no, on, or off: $it")
+      }
+    }
 
   fun int(key: String): Int? = string(key)?.let { it.toIntOrNull() ?: invalid("$SECTION.$key must be a number: $it") }
 

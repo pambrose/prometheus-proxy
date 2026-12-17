@@ -1161,7 +1161,8 @@ class Agent(
      * `ConfigFactory.parseMap`, or `ConfigValueFactory.fromMap(...).toConfig()`. It falls back to
      * `ConfigFactory.load()` and is then resolved, as a config file is, so a `${?ENV_VAR}` substitution in it works.
      * The `AGENT_CONFIG` environment variable is not read, but the environment variables of single settings, such as
-     * `AGENT_TOKEN` or `PROXY_HOSTNAME`, still take precedence over it, as they do over a config file.
+     * `AGENT_TOKEN` or `PROXY_HOSTNAME`, still take precedence over it, as they do over a config file, but for a blank
+     * `PROXY_HOSTNAME` or `DASHBOARD_USERNAME`, which the agent reads as unset.
      *
      * The agent is always started embedded: a config it can't use throws [io.prometheus.common.ConfigLoadException],
      * and never exits the process.

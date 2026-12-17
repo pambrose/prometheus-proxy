@@ -426,7 +426,8 @@ them.
 
 Where one setting is given more than one way, the first of these that gives it wins:
 
-1. **The agent's environment variable,** such as `AGENT_TOKEN`, read as the agent starts.
+1. **The agent's environment variable,** such as `AGENT_TOKEN`, read as the agent starts. An empty one wins too, but
+   for a blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME`, which the agent reads as unset.
 2. **`setting(key, value)`,** and the starter's and the plugin's `settings.<key>`, which call it.
 3. **A builder method,** its last call; the starter's customizers and the plugin's install block run after the
    properties or the file, so their calls replace what those set.

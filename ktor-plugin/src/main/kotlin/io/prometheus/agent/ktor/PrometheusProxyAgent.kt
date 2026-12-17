@@ -57,7 +57,9 @@ val PrometheusProxyAgent: ApplicationPlugin<PrometheusProxyAgentConfig> =
 
 /**
  * The running agent's handle, with its connection to the proxy, read live, so a health check can report it; null while
- * the [PrometheusProxyAgent] plugin's agent is off, before it starts, and once it stops.
+ * the [PrometheusProxyAgent] plugin's agent is off, before it starts, and once the app stops it. An agent that stops on
+ * its own, as a JVM `Error` stops it, keeps its handle until the app stops, with
+ * [isRunning][EmbeddedAgentInfo.isRunning] false.
  */
 val Application.prometheusProxyAgent: EmbeddedAgentInfo?
   get() = attributes.getOrNull(AgentKey)
