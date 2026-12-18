@@ -285,6 +285,25 @@ class AgentContextManagerTest : StringSpec() {
       manager.agentContextSize shouldBe 2
     }
 
+    // Agents connect and disconnect on gRPC's threads at once, each change claiming or freeing a slot of its identity's
+    // as it changes the map, so the identity's count has to stay the number of its contexts whatever the interleaving.
+    "concurrent adds and removes should keep an identity's count of its contexts" {
+      val manager = AgentContextManager(isTestMode = true)
+      val leaving = (1..20).map { AgentContext("leaving-$it", authIdentityName = "team-a") }
+      val joining = (1..20).map { AgentContext("joining-$it", authIdentityName = "team-a") }
+      leaving.forEach { manager.addAgentContextWithinLimit(it, 40).shouldBeTrue() }
+
+      val changes =
+        leaving.map { { manager.removeFromContextManager(it.agentId, RemovalReason.TERMINATION) != null } } +
+          joining.map { { manager.addAgentContextWithinLimit(it, 40) } }
+      changes.shuffled().parallelStream().map { it() }.toList() shouldBe List(40) { true }
+
+      manager.agentContextSize shouldBe 20
+      // The identity holds the 20 that joined, so 20 more fit within its limit of 40, and no more.
+      (1..21).map { AgentContext("more-$it", authIdentityName = "team-a") }
+        .count { manager.addAgentContextWithinLimit(it, 40) } shouldBe 20
+    }
+
     // A client refused in a loop is refused on every call, so a WARN each time would flood the log.
     "a refused connect should log a WARN at most once a minute for each identity" {
       val clock = TestTimeSource()

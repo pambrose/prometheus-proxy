@@ -5,12 +5,12 @@ package io.prometheus.agent
 import io.grpc.CallOptions
 import io.grpc.Channel
 import io.grpc.ClientCall
-import io.grpc.ManagedChannel
 import io.grpc.Metadata
 import io.grpc.MethodDescriptor
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.kotest.assertions.throwables.shouldNotThrowAny
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -20,175 +20,110 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import io.prometheus.Agent
-import io.prometheus.common.GrpcConstants
+import io.prometheus.common.GrpcConstants.META_AGENT_ID_KEY
 
 class AgentClientInterceptorTest : StringSpec() {
-  private fun createMockAgent(agentId: String = ""): Agent {
-    val mockChannel = mockk<ManagedChannel>(relaxed = true)
-
-    val mockGrpcService = mockk<AgentGrpcService>(relaxed = true)
-    every { mockGrpcService.channel } returns mockChannel
-
-    val mockAgent = mockk<Agent>(relaxed = true)
-    every { mockAgent.agentId } returns agentId
-    every { mockAgent.grpcService } returns mockGrpcService
-
-    return mockAgent
+  // A mock agent whose agentId starts as [agentId] and keeps what's assigned to it, as the Agent's does.
+  private fun mockAgent(agentId: String = ""): Agent {
+    var current = agentId
+    return mockk<Agent>(relaxed = true).also {
+      every { it.agentId } answers { current }
+      every { it.agentId = any() } answers { current = firstArg() }
+    }
   }
+
+  // A call through an AgentClientInterceptor for [agent], started with [original] as its listener: the call the
+  // interceptor made on the next channel, and the listener it wrapped around [original], which gRPC hands the proxy's
+  // headers.
+  private fun startedCall(
+    agent: Agent,
+    original: ClientCall.Listener<Any> = mockk(relaxed = true),
+  ): Pair<ClientCall<Any, Any>, ClientCall.Listener<Any>> {
+    val listener = slot<ClientCall.Listener<Any>>()
+    val underlying = mockk<ClientCall<Any, Any>>(relaxed = true)
+    every { underlying.start(capture(listener), any()) } answers {}
+    val next = mockk<Channel>(relaxed = true)
+    every { next.newCall(any<MethodDescriptor<Any, Any>>(), any()) } returns underlying
+
+    AgentClientInterceptor(agent)
+      .interceptCall(mockk<MethodDescriptor<Any, Any>>(relaxed = true), CallOptions.DEFAULT, next)
+      .start(original, Metadata())
+    return underlying to listener.captured
+  }
+
+  private fun agentIdHeader(agentId: String) = Metadata().apply { put(META_AGENT_ID_KEY, agentId) }
 
   init {
     // ==================== Interceptor Call Tests ====================
 
-    "interceptCall should return a non-null client call" {
-      val mockAgent = createMockAgent()
-      val interceptor = AgentClientInterceptor(mockAgent)
+    // The interceptor is installed on the channel the call goes through, which the agent replaces at each reconnect,
+    // so it must go on through the channel it's given, and it assigns the agentId only from the proxy's headers.
+    "interceptCall should make its call on the next channel, never the agent's, and assign no agentId" {
+      ["", "existing-id"].forEach { agentId ->
+        withClue("agentId '$agentId'") {
+          val agent = mockAgent(agentId)
+          val method = mockk<MethodDescriptor<Any, Any>>(relaxed = true)
+          val next = mockk<Channel>(relaxed = true)
 
-      val mockMethod = mockk<MethodDescriptor<Any, Any>>(relaxed = true)
-      val mockChannel = mockk<Channel>(relaxed = true)
+          AgentClientInterceptor(agent).interceptCall(method, CallOptions.DEFAULT, next).shouldNotBeNull()
 
-      val result = interceptor.interceptCall(mockMethod, CallOptions.DEFAULT, mockChannel)
-
-      result.shouldNotBeNull()
-    }
-
-    "interceptCall should use next channel parameter" {
-      val mockAgent = createMockAgent()
-      val interceptor = AgentClientInterceptor(mockAgent)
-
-      val mockMethod = mockk<MethodDescriptor<Any, Any>>(relaxed = true)
-      val mockChannel = mockk<Channel>(relaxed = true)
-
-      interceptor.interceptCall(mockMethod, CallOptions.DEFAULT, mockChannel)
-
-      // The interceptor should delegate to the next channel, not agent.grpcService.channel
-      verify { mockChannel.newCall(mockMethod, CallOptions.DEFAULT) }
-      verify(exactly = 0) { mockAgent.grpcService }
-    }
-
-    "interceptCall should not modify agent id when already set" {
-      val mockAgent = createMockAgent(agentId = "existing-id")
-      val interceptor = AgentClientInterceptor(mockAgent)
-
-      val mockMethod = mockk<MethodDescriptor<Any, Any>>(relaxed = true)
-      val mockChannel = mockk<Channel>(relaxed = true)
-
-      interceptor.interceptCall(mockMethod, CallOptions.DEFAULT, mockChannel)
-
-      // When agentId is already set, the interceptor should not overwrite it during call setup
-      verify(exactly = 0) { mockAgent.agentId = any() }
-    }
-
-    "interceptCall with empty agentId should create forwarding call" {
-      val mockAgent = createMockAgent(agentId = "")
-      val interceptor = AgentClientInterceptor(mockAgent)
-
-      val mockMethod = mockk<MethodDescriptor<Any, Any>>(relaxed = true)
-      val mockChannel = mockk<Channel>(relaxed = true)
-
-      val call = interceptor.interceptCall(mockMethod, CallOptions.DEFAULT, mockChannel)
-
-      // Interceptor should create a forwarding call successfully even with empty agentId
-      // The agentId extraction happens in onHeaders callback, not during interceptCall
-      call.shouldNotBeNull()
+          verify { next.newCall(method, CallOptions.DEFAULT) }
+          verify(exactly = 0) { agent.grpcService }
+          verify(exactly = 0) { agent.agentId = any() }
+        }
+      }
     }
 
     // ==================== onHeaders Tests ====================
 
-    "interceptCall with empty agentId should use next channel parameter" {
-      val mockAgent = mockk<Agent>(relaxed = true)
-      every { mockAgent.agentId } returns ""
-
-      val interceptor = AgentClientInterceptor(mockAgent)
-      val mockMethod = mockk<MethodDescriptor<Any, Any>>(relaxed = true)
-      val mockNextChannel = mockk<Channel>(relaxed = true)
-
-      val call = interceptor.interceptCall(mockMethod, CallOptions.DEFAULT, mockNextChannel)
-
-      call.shouldNotBeNull()
-      // The interceptor should delegate to the next channel in the chain
-      verify { mockNextChannel.newCall(mockMethod, CallOptions.DEFAULT) }
-      verify(exactly = 0) { mockAgent.grpcService }
-    }
-
-    "starting a call should not assign agentId when one is already set" {
-      val mockAgent = mockk<Agent>(relaxed = true)
-      every { mockAgent.agentId } returns "existing-id"
-
-      val interceptor = AgentClientInterceptor(mockAgent)
-      val mockMethod = mockk<MethodDescriptor<Any, Any>>(relaxed = true)
-      val mockNextChannel = mockk<Channel>(relaxed = true)
-
-      val call = interceptor.interceptCall(mockMethod, CallOptions.DEFAULT, mockNextChannel)
-
-      // Start the call
-      call.start(mockk(relaxed = true), Metadata())
-
-      // The relaxed underlying call never calls the listener, so onHeaders doesn't run here: this checks only that
-      // starting the call assigns no agentId
-      verify(exactly = 0) { mockAgent.agentId = any() }
-    }
-
     "onHeaders should assign agentId when header is present" {
-      // Use a backing variable so the mock tracks agentId state across get/set
-      var currentAgentId = ""
-      val mockAgent = mockk<Agent>(relaxed = true)
-      every { mockAgent.agentId } answers { currentAgentId }
-      every { mockAgent.agentId = any() } answers { currentAgentId = firstArg() }
+      val agent = mockAgent()
+      val original = mockk<ClientCall.Listener<Any>>(relaxed = true)
+      val (_, listener) = startedCall(agent, original)
 
-      val interceptor = AgentClientInterceptor(mockAgent)
-      val mockMethod = mockk<MethodDescriptor<Any, Any>>(relaxed = true)
+      val headers = agentIdHeader("test-agent-42")
+      listener.onHeaders(headers)
 
-      // Capture the wrapped listener when start is called on the underlying call
-      val listenerSlot = slot<ClientCall.Listener<Any>>()
-      val mockUnderlyingCall = mockk<ClientCall<Any, Any>>(relaxed = true)
-      every { mockUnderlyingCall.start(capture(listenerSlot), any()) } answers {}
+      agent.agentId shouldBe "test-agent-42"
+      verify { original.onHeaders(headers) }
+    }
 
-      val mockNextChannel = mockk<Channel>(relaxed = true)
-      every { mockNextChannel.newCall(any<MethodDescriptor<Any, Any>>(), any()) } returns mockUnderlyingCall
+    // Every call on the connection goes through the interceptor, so the ID the proxy assigned at connect has to
+    // survive the headers of every later call, whatever they carry: one with another ID, or none, which would cancel
+    // the call were the agent still waiting for its ID.
+    "onHeaders should keep an agentId already assigned, whatever a later call's headers say" {
+      val agent = mockAgent(agentId = "first-id")
+      val original = mockk<ClientCall.Listener<Any>>(relaxed = true)
+      val (underlying, listener) = startedCall(agent, original)
 
-      val call = interceptor.interceptCall(mockMethod, CallOptions.DEFAULT, mockNextChannel)
-      call.start(mockk(relaxed = true), Metadata())
+      val otherId = agentIdHeader("second-id")
+      listener.onHeaders(otherId)
+      val noId = Metadata()
+      listener.onHeaders(noId)
 
-      // Trigger onHeaders with a valid AGENT_ID header
-      val headers = Metadata()
-      headers.put(GrpcConstants.META_AGENT_ID_KEY, "test-agent-42")
-      listenerSlot.captured.onHeaders(headers)
-
-      // The agentId should have been assigned
-      currentAgentId shouldBe "test-agent-42"
-      verify { mockAgent.agentId = "test-agent-42" }
+      agent.agentId shouldBe "first-id"
+      verify(exactly = 0) { agent.agentId = any() }
+      verify(exactly = 0) { underlying.cancel(any(), any()) }
+      verify { original.onHeaders(otherId) }
+      verify { original.onHeaders(noId) }
     }
 
     "onHeaders should cancel call when agent ID key is missing from headers" {
-      val mockAgent = mockk<Agent>(relaxed = true)
-      every { mockAgent.agentId } returns ""
-
-      val interceptor = AgentClientInterceptor(mockAgent)
-      val mockMethod = mockk<MethodDescriptor<Any, Any>>(relaxed = true)
-
-      // Capture the wrapped listener when start is called on the underlying call
-      val listenerSlot = slot<ClientCall.Listener<Any>>()
-      val mockUnderlyingCall = mockk<ClientCall<Any, Any>>(relaxed = true)
-      every { mockUnderlyingCall.start(capture(listenerSlot), any()) } answers {}
-
-      val mockNextChannel = mockk<Channel>(relaxed = true)
-      every { mockNextChannel.newCall(any<MethodDescriptor<Any, Any>>(), any()) } returns mockUnderlyingCall
-
-      val originalListener = mockk<ClientCall.Listener<Any>>(relaxed = true)
-      val call = interceptor.interceptCall(mockMethod, CallOptions.DEFAULT, mockNextChannel)
-      call.start(originalListener, Metadata())
+      val agent = mockAgent()
+      val original = mockk<ClientCall.Listener<Any>>(relaxed = true)
+      val (underlying, listener) = startedCall(agent, original)
 
       // Before the fix, this threw StatusRuntimeException from inside onHeaders,
       // violating the gRPC ClientCall.Listener contract and causing undefined transport behavior.
       // After the fix, it cancels the underlying call instead of throwing.
-      listenerSlot.captured.onHeaders(Metadata())
+      listener.onHeaders(Metadata())
 
       // The underlying call should have been cancelled with the error details
-      verify { mockUnderlyingCall.cancel(match { it.contains("AGENT_ID") }, any<StatusRuntimeException>()) }
+      verify { underlying.cancel(match { it.contains("AGENT_ID") }, any<StatusRuntimeException>()) }
       // The original listener's onHeaders should NOT have been called
-      verify(exactly = 0) { originalListener.onHeaders(any()) }
+      verify(exactly = 0) { original.onHeaders(any()) }
       // agentId should not have been assigned
-      verify(exactly = 0) { mockAgent.agentId = any() }
+      verify(exactly = 0) { agent.agentId = any() }
     }
 
     // A header that is present but empty must take the same cancel path as a missing one. Letting it through
@@ -197,33 +132,16 @@ class AgentClientInterceptorTest : StringSpec() {
     // undefined. It also assigned the empty id to the agent before throwing, so the agent was left believing
     // it had registered under an id the proxy would reject on every later RPC.
     "onHeaders should cancel rather than throw when the agent ID header is present but empty" {
-      var currentAgentId = ""
-      val mockAgent = mockk<Agent>(relaxed = true)
-      every { mockAgent.agentId } answers { currentAgentId }
-      every { mockAgent.agentId = any() } answers { currentAgentId = firstArg() }
+      val agent = mockAgent()
+      val original = mockk<ClientCall.Listener<Any>>(relaxed = true)
+      val (underlying, listener) = startedCall(agent, original)
 
-      val interceptor = AgentClientInterceptor(mockAgent)
-      val mockMethod = mockk<MethodDescriptor<Any, Any>>(relaxed = true)
+      shouldNotThrowAny { listener.onHeaders(agentIdHeader("")) }
 
-      val listenerSlot = slot<ClientCall.Listener<Any>>()
-      val mockUnderlyingCall = mockk<ClientCall<Any, Any>>(relaxed = true)
-      every { mockUnderlyingCall.start(capture(listenerSlot), any()) } answers {}
-
-      val mockNextChannel = mockk<Channel>(relaxed = true)
-      every { mockNextChannel.newCall(any<MethodDescriptor<Any, Any>>(), any()) } returns mockUnderlyingCall
-
-      val originalListener = mockk<ClientCall.Listener<Any>>(relaxed = true)
-      val call = interceptor.interceptCall(mockMethod, CallOptions.DEFAULT, mockNextChannel)
-      call.start(originalListener, Metadata())
-
-      val headers = Metadata()
-      headers.put(GrpcConstants.META_AGENT_ID_KEY, "")
-      shouldNotThrowAny { listenerSlot.captured.onHeaders(headers) }
-
-      verify { mockUnderlyingCall.cancel(match { it.contains("AGENT_ID") }, any<StatusRuntimeException>()) }
-      verify(exactly = 0) { originalListener.onHeaders(any()) }
+      verify { underlying.cancel(match { it.contains("AGENT_ID") }, any<StatusRuntimeException>()) }
+      verify(exactly = 0) { original.onHeaders(any()) }
       // The empty id must never reach the agent, so a later reconnect still sees an unassigned agentId.
-      currentAgentId shouldBe ""
+      agent.agentId shouldBe ""
     }
 
     // December 16 #28: an agentId holding a line break let a hostile proxy, or anyone on a plaintext connection, forge
@@ -231,55 +149,26 @@ class AgentClientInterceptorTest : StringSpec() {
     // long. Neither reaches the agent: the call is cancelled, as for a missing header, so the connect fails.
     "onHeaders should cancel, assigning no agentId, when the header holds one the agent can't take" {
       ["7\n2026-12-16 INFO forged", "7".repeat(AssignedAgentId.MAX_CHARS + 1)].forEach { assigned ->
-        var currentAgentId = ""
-        val mockAgent = mockk<Agent>(relaxed = true)
-        every { mockAgent.agentId } answers { currentAgentId }
-        every { mockAgent.agentId = any() } answers { currentAgentId = firstArg() }
+        val agent = mockAgent()
+        val original = mockk<ClientCall.Listener<Any>>(relaxed = true)
+        val (underlying, listener) = startedCall(agent, original)
 
-        val listenerSlot = slot<ClientCall.Listener<Any>>()
-        val mockUnderlyingCall = mockk<ClientCall<Any, Any>>(relaxed = true)
-        every { mockUnderlyingCall.start(capture(listenerSlot), any()) } answers {}
-        val mockNextChannel = mockk<Channel>(relaxed = true)
-        every { mockNextChannel.newCall(any<MethodDescriptor<Any, Any>>(), any()) } returns mockUnderlyingCall
+        listener.onHeaders(agentIdHeader(assigned))
 
-        val originalListener = mockk<ClientCall.Listener<Any>>(relaxed = true)
-        val call =
-          AgentClientInterceptor(mockAgent)
-            .interceptCall(mockk<MethodDescriptor<Any, Any>>(relaxed = true), CallOptions.DEFAULT, mockNextChannel)
-        call.start(originalListener, Metadata())
-
-        val headers = Metadata()
-        headers.put(GrpcConstants.META_AGENT_ID_KEY, assigned)
-        listenerSlot.captured.onHeaders(headers)
-
-        verify { mockUnderlyingCall.cancel(match { it.contains("AGENT_ID") }, any<StatusRuntimeException>()) }
-        verify(exactly = 0) { originalListener.onHeaders(any()) }
-        currentAgentId shouldBe ""
+        verify { underlying.cancel(match { it.contains("AGENT_ID") }, any<StatusRuntimeException>()) }
+        verify(exactly = 0) { original.onHeaders(any()) }
+        agent.agentId shouldBe ""
       }
     }
 
     "onHeaders missing agent ID should cancel with INTERNAL status and descriptive message" {
-      val mockAgent = mockk<Agent>(relaxed = true)
-      every { mockAgent.agentId } returns ""
-
-      val interceptor = AgentClientInterceptor(mockAgent)
-      val mockMethod = mockk<MethodDescriptor<Any, Any>>(relaxed = true)
-
-      val listenerSlot = slot<ClientCall.Listener<Any>>()
+      val (underlying, listener) = startedCall(mockAgent())
       val causeSlot = slot<StatusRuntimeException>()
       val msgSlot = slot<String>()
-      val mockUnderlyingCall = mockk<ClientCall<Any, Any>>(relaxed = true)
-      every { mockUnderlyingCall.start(capture(listenerSlot), any()) } answers {}
-      every { mockUnderlyingCall.cancel(capture(msgSlot), capture(causeSlot)) } answers {}
-
-      val mockNextChannel = mockk<Channel>(relaxed = true)
-      every { mockNextChannel.newCall(any<MethodDescriptor<Any, Any>>(), any()) } returns mockUnderlyingCall
-
-      val call = interceptor.interceptCall(mockMethod, CallOptions.DEFAULT, mockNextChannel)
-      call.start(mockk(relaxed = true), Metadata())
+      every { underlying.cancel(capture(msgSlot), capture(causeSlot)) } answers {}
 
       // Should not throw — cancels the call instead
-      listenerSlot.captured.onHeaders(Metadata())
+      listener.onHeaders(Metadata())
 
       // Verify the cancel was called with the correct status and message
       msgSlot.captured shouldContain "AGENT_ID"

@@ -35,8 +35,10 @@ import io.prometheus.grpc.pathNotice
 import io.prometheus.grpc.registerPathResponse
 import io.prometheus.grpc.unregisterPathResponse
 import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
 import io.prometheus.common.deadlineExceeded
 import io.kotest.matchers.ints.shouldBeLessThan
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -2314,6 +2316,40 @@ class AgentPathManagerTest : StringSpec() {
       manager.pathFailures.getValue("metrics").takenOver.shouldBeTrue()
     }
 
+    // A reclaim that fails in transit, as when the connection drops mid-call, is no refusal: the path stays taken over,
+    // its next try further off, with no WARN, and a reconnect still leaves it to the reclaim, never registering it the
+    // usual way, which would take it from the agent holding it.
+    "a reclaim that fails in transit should keep the path taken over, back off, and leave it to the next reclaim" {
+      val clock = TestTimeSource()
+      val (agent, grpc) = agentWithStaticPaths("metrics")
+      val manager = AgentPathManager(agent, clock)
+      manager.registerPaths()
+      manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+      coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } throws StatusException(Status.UNAVAILABLE)
+
+      clock += 10.seconds
+      val events = captureLogs<AgentPathManager>(Level.DEBUG) { manager.reclaimTakenOverPaths() }
+
+      coVerify(exactly = 1) { grpc.reclaimPathOnProxy("metrics", any(), any(), "STATIC") }
+      events.filter { it.level.isGreaterOrEqual(Level.WARN) }.map { it.formattedMessage }.shouldBeEmpty()
+      events.levelsOf("Failed to take back /metrics, retrying in 20s: StatusException") shouldBe [Level.DEBUG]
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
+      manager.pathFailures.getValue("metrics").takenOver.shouldBeTrue()
+
+      // Next due 20 seconds after the failed try, not 10.
+      clock += 19.seconds
+      manager.reclaimTakenOverPaths()
+      coVerify(exactly = 1) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
+      clock += 1.seconds
+      manager.reclaimTakenOverPaths()
+      coVerify(exactly = 2) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
+
+      manager.clear()
+      manager.registerPaths()
+      coVerify(exactly = 1) { grpc.registerPathOnProxy("metrics", any(), any(), any()) }
+      manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
+    }
+
     // The proxy says so as the holder leaves, so the agent takes the path back at once rather than after its backoff.
     "a notice that the path is free should make its reclaim due at once" {
       val clock = TestTimeSource()
@@ -2804,7 +2840,9 @@ class AgentPathManagerTest : StringSpec() {
       manager.takenOverContexts.map { it.path } shouldBe ["discovered"]
     }
 
-    // The reclaim loop sleeps while nothing is taken over, and a notice wakes it.
+    // The reclaim loop sleeps while nothing is taken over, and while a path is, until its try is due, and a notice
+    // wakes it from either. With both notices in before the loop first ran, it found the path due at once, and woke
+    // from neither sleep.
     "the reclaim loop should take a freed path back as soon as it's told" {
       val agent = createMockAgent()
       val grpc = agent.grpcService
@@ -2812,11 +2850,26 @@ class AgentPathManagerTest : StringSpec() {
       manager.registerPath("metrics", METRICS_URL)
       coEvery { grpc.reclaimPathOnProxy(any(), any(), any(), any()) } returns
         registerPathResponse { valid = true }
+      val passes = AtomicInt(0)
       val active = AtomicBoolean(true)
 
       coroutineScope {
-        val loop = launch { manager.reclaimTakenOverPathsWhile { active.load() } }
+        // Runs until it sleeps, with nothing taken over, until a notice.
+        val loop =
+          launch(start = CoroutineStart.UNDISPATCHED) {
+            manager.reclaimTakenOverPathsWhile {
+              passes.incrementAndFetch()
+              active.load()
+            }
+          }
+        passes.load() shouldBe 1
+
+        // Woken, it finds the path's try due after rejectedPathRetrySecs (10s), and sleeps until then.
         manager.notePathNotice(takenNotice("metrics", "agent-east-copy"))
+        eventually(5.seconds) { passes.load() shouldBe 2 }
+        coVerify(exactly = 0) { grpc.reclaimPathOnProxy(any(), any(), any(), any()) }
+
+        // Woken again, it takes the path back long before that.
         manager.notePathNotice(freeNotice("metrics"))
         eventually(5.seconds) { manager.registeredPaths.map { it.path } shouldBe ["metrics"] }
         active.store(false)
