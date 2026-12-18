@@ -77,7 +77,6 @@ import java.io.PrintWriter
 import java.io.StringWriter
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
-import kotlin.time.TimeSource
 
 @Suppress("LargeClass")
 class ProxyTest : StringSpec() {
