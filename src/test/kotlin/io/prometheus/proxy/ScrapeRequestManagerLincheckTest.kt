@@ -23,9 +23,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
 
 // Lincheck races the proxy's in-flight scrape tracking: HTTP handlers admitting requests under the in-flight limit and
-// their identity's share of it, and untracking them when done, against an agent's answer, a chunk of its result charged
-// against the in-flight result budgets, a single failure, and failAllScrapeRequests on disconnect, all completing the
-// same requests. Checked after every step or run:
+// their identity's share of it, and untracking them when done, against an agent's answer and a chunk of its result,
+// each charged against the in-flight result budgets, a single failure, and failAllScrapeRequests on disconnect, all
+// completing the same requests. Checked after every step or run:
 //  - the tracked-request map never exceeds the limit, nor an identity's requests its share, nor what the results hold
 //    their budgets, and the counters agree with the map once quiet;
 //  - once every request is untracked, the results hold nothing and no identity has a request counted;
@@ -40,10 +40,11 @@ class ScrapeRequestManagerLincheckTest : StringSpec() {
     tags(Lincheck)
 
     "scrape tracking keeps the in-flight limit and one completion per request under model checking" {
-      // An answer or failure for a request its handler already untracked is logged, at DEBUG since November #3, and
-      // with that level on, Logback formatting its timestamp walks the JDK's locale tables -- thousands of steps model
-      // checking traces and reports as a hang.
-      withLoggingOff<ScrapeRequestManager> {
+      // An answer or failure for a request its handler already untracked is logged, at DEBUG since November #3, and a
+      // result the budgets refuse at WARN, once a minute for each identity. With either on, Logback formatting its
+      // timestamp walks the JDK's locale tables -- thousands of steps model checking traces and reports as a hang --
+      // and the refusal's throttle reads the clock, which differs between the runs model checking replays.
+      withLoggingOff(ScrapeRequestManager::class.java, ResultBytes::class.java) {
         ModelCheckingOptions()
           // Lincheck 3.7 throws an NPE in SnapshotTracker while minimizing a failure found from a Kotest coroutine,
           // hiding the failure itself; report the unminimized scenario instead.
@@ -67,14 +68,18 @@ class ScrapeRequestManagerLincheckTest : StringSpec() {
   }
 
   companion object {
-    private inline fun <reified T : Any> withLoggingOff(block: () -> Unit) {
-      val logger = LoggerFactory.getLogger(T::class.java) as Logger
-      val level = logger.level
-      logger.level = Level.OFF
+    // Runs [block] with the loggers of [classes] off, and puts their levels back however it ends.
+    private inline fun withLoggingOff(
+      vararg classes: Class<*>,
+      block: () -> Unit,
+    ) {
+      val loggers = classes.map { LoggerFactory.getLogger(it) as Logger }
+      val levels = loggers.map { it.level }
+      loggers.forEach { it.level = Level.OFF }
       try {
         block()
       } finally {
-        logger.level = level
+        loggers.zip(levels).forEach { (logger, level) -> logger.level = level }
       }
     }
 
@@ -131,7 +136,9 @@ class ScrapeRequestManagerOps {
     checkLimit()
   }
 
-  // The agent's answer arriving through writeResponsesToProxy, on the connection of the agent it was sent to.
+  // The agent's answer arriving through writeResponsesToProxy, on the connection of the agent it was sent to, charged
+  // for what the request's chunks didn't cover. With no body, as it once had, it was charged nothing, and the results'
+  // budgets and their release raced only the chunks.
   @Operation
   fun answer(
     @Param(name = "request") index: Int,
@@ -143,6 +150,7 @@ class ScrapeRequestManagerOps {
         srScrapeId = wrapper.scrapeId,
         srValidResponse = true,
         srStatusCode = HttpStatusCode.OK.value,
+        srContentAsZipped = ByteArray(ANSWER_BYTES),
       ),
     ) { it.agentContext === wrapper.agentContext }
   }
@@ -245,8 +253,10 @@ class ScrapeRequestManagerOps {
     private const val IDENTITY_A = "a"
     private const val IDENTITY_B = "b"
 
-    // A request's second chunk takes its identity past its budget once another of its requests holds one.
+    // A request's second chunk takes its identity past its budget once another of its requests holds one, and so do
+    // two answers of one identity; an answer holds more than a chunk, so a chunked request's answer charges the rest.
     private const val CHUNK_BYTES = 10L
+    private const val ANSWER_BYTES = 15
     private const val MAX_IDENTITY_RESULT_BYTES = 25L
     private const val MAX_RESULT_BYTES = 40L
     private const val RESULT_REFUSED = "The result isn't kept"

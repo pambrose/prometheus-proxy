@@ -10,8 +10,15 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.prometheus.Agent
 import io.prometheus.agent.RuntimeLibraries.Library
 import io.prometheus.agent.RuntimeLibraries.isAtLeast
+import io.prometheus.common.thrownByStart
 
 // An embedded agent refuses to start on a library its app's dependency management sets below the version it runs on,
 // as Spring Boot 4.0 and 4.1 set kotlinx-coroutines and the Prometheus client, naming the property that sets it.
@@ -87,6 +94,41 @@ class RuntimeLibrariesTest : StringSpec() {
       isAtLeast("1.9.99", "1.11.0").shouldBeFalse()
       isAtLeast("1.10.2-RC", "1.11.0").shouldBeFalse()
       isAtLeast("0.11.0", "1.11.0").shouldBeFalse()
+    }
+
+    // The cases above call requireSupported themselves, so an embedded start that skipped it passed them all, and an
+    // app on Spring Boot 4.0 or 4.1 started an agent that failed once it ran, and never served. Each way to start one
+    // refuses, before it builds the agent; startIfConfigured logs the refusal and tells its onFailure handlers.
+    "an embedded start should refuse an app's kotlinx-coroutines below the agent's, however it starts the agent" {
+      val tooOld = libraries(coroutines = "1.10.2", prometheus = RuntimeLibraries.MIN_PROMETHEUS_CLIENT)
+      val heard = mutableListOf<Exception>()
+      val config =
+        embeddedAgent {
+          proxy = "localhost:1"
+          onFailure { _, e -> heard += e }
+        }
+
+      mockkObject(RuntimeLibraries)
+      try {
+        every { RuntimeLibraries.installed() } returns tooOld
+
+        val refusals =
+          [
+            thrownByStart { config.start(logBanner = false) },
+            thrownByStart { Agent.startAsyncAgent(config.toConfig(), logBanner = false) },
+          ]
+        val kept = config.startIfConfigured(logBanner = false) { _, e -> heard += e }
+        kept?.shutdown()
+        kept.shouldBeNull()
+
+        (refusals + heard).forEach { refusal ->
+          refusal.shouldBeInstanceOf<IllegalStateException>().message shouldContain "kotlin-coroutines.version"
+        }
+        // The builder's handler, then the call's
+        heard.size shouldBe 2
+      } finally {
+        unmockkObject(RuntimeLibraries)
+      }
     }
 
     "a version with no leading number can't be compared, and passes" {

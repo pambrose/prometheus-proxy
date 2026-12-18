@@ -15,9 +15,12 @@ import io.ktor.http.HttpStatusCode
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.spyk
 import io.mockk.verify
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
+import io.prometheus.grpc.registerAgentRequest
 import io.prometheus.proxy.ScrapeRequestManager.Admission
 
 class ScrapeRequestManagerTest : StringSpec() {
@@ -31,10 +34,13 @@ class ScrapeRequestManagerTest : StringSpec() {
     return wrapper
   }
 
-  // A real request for a path registered under the auth identity [identity].
-  private fun wrapperOf(identity: String): ScrapeRequestWrapper =
+  // A real request to [agentContext] for a path registered under the auth identity [identity].
+  private fun wrapperOf(
+    identity: String,
+    agentContext: AgentContext = AgentContext("remote"),
+  ): ScrapeRequestWrapper =
     ScrapeRequestWrapper(
-      agentContext = AgentContext("remote"),
+      agentContext = agentContext,
       pathVal = "metrics",
       encodedQueryParamsVal = "",
       authHeaderVal = "",
@@ -101,16 +107,16 @@ class ScrapeRequestManagerTest : StringSpec() {
       }
     }
 
-    "assignScrapeResults should handle missing scrapeId gracefully" {
+    // A result for a scrape no longer tracked says so, so the caller counts it as having come too late.
+    "assignScrapeResults should return false for a scrapeId that isn't tracked" {
       val manager = ScrapeRequestManager()
+      manager.tryAddToScrapeRequestMap(createMockWrapper(998L), Int.MAX_VALUE)
       val mockResults = mockk<ScrapeResults>(relaxed = true)
-
       every { mockResults.srScrapeId } returns 999L
 
-      // Should not throw exception
-      manager.assignScrapeResults(mockResults) { true }
+      manager.assignScrapeResults(mockResults) { true } shouldBe false
 
-      manager.scrapeMapSize shouldBe 0
+      manager.scrapeMapSize shouldBe 1
     }
 
     "removeFromScrapeRequestMap should remove and return wrapper" {
@@ -326,50 +332,34 @@ class ScrapeRequestManagerTest : StringSpec() {
     "Bug #15: assignScrapeResults should complete each time wrapper is in map" {
       val manager = ScrapeRequestManager()
       val wrapper = createMockWrapper(400L)
-      var completeCallCount = 0
-
-      // Track complete() invocations
-      every { wrapper.complete(any()) } answers {
-        completeCallCount++
-        true
-      }
-
       manager.tryAddToScrapeRequestMap(wrapper, Int.MAX_VALUE)
-
       val results1 = mockk<ScrapeResults>(relaxed = true)
       every { results1.srScrapeId } returns 400L
-
       val results2 = mockk<ScrapeResults>(relaxed = true)
       every { results2.srScrapeId } returns 400L
 
-      manager.assignScrapeResults(results1) { true }
-      manager.assignScrapeResults(results2) { true }
+      manager.assignScrapeResults(results1) { true } shouldBe true
+      manager.assignScrapeResults(results2) { true } shouldBe true
 
       // Both calls go through the manager (since wrapper is still in the map). The real
       // ScrapeRequestWrapper.complete() CAS makes only the first publish, but the manager itself
       // calls complete() on every assignment.
-      completeCallCount shouldBe 2
+      verify(exactly = 1) { wrapper.complete(results1) }
+      verify(exactly = 1) { wrapper.complete(results2) }
     }
 
-    "Bug #15: double assignScrapeResults should not throw" {
+    // The manager's calls, as above, on a real wrapper: the first result is the one published.
+    "Bug #15: a second result for a scrape should not replace the first" {
       val manager = ScrapeRequestManager()
-      val wrapper = createMockWrapper(500L)
-
+      val wrapper = wrapperOf("")
       manager.tryAddToScrapeRequestMap(wrapper, Int.MAX_VALUE)
+      val first = resultOf(wrapper, 10)
+      val second = resultOf(wrapper, 20)
 
-      val results1 = mockk<ScrapeResults>(relaxed = true)
-      every { results1.srScrapeId } returns 500L
+      manager.assignScrapeResults(first) { true } shouldBe true
+      manager.assignScrapeResults(second) { true } shouldBe true
 
-      val results2 = mockk<ScrapeResults>(relaxed = true)
-      every { results2.srScrapeId } returns 500L
-
-      // Neither call should throw
-      manager.assignScrapeResults(results1) { true }
-      manager.assignScrapeResults(results2) { true }
-
-      // The manager calls complete() each time, but the real ScrapeRequestWrapper's CAS
-      // ensures only the first call publishes.
-      verify(atLeast = 1) { wrapper.complete(any()) }
+      wrapper.scrapeResults shouldBeSameInstanceAs first
     }
 
     "Bug #15: double failScrapeRequest should not throw" {
@@ -397,39 +387,15 @@ class ScrapeRequestManagerTest : StringSpec() {
     // timeout, which the client_cancelled and timed_out outcomes already record, so it is
     // logged at DEBUG (November #3).
 
-    "Bug #5: assignScrapeResults should log at DEBUG level for missing scrapeId" {
-      val manager = ScrapeRequestManager()
-      val mockResults = mockk<ScrapeResults>(relaxed = true)
-      every { mockResults.srScrapeId } returns 999L
-
-      val relevantLogs =
-        captureLogs<ScrapeRequestManager>(Level.DEBUG) { manager.assignScrapeResults(mockResults) { true } }
-          .filter { it.message.contains("Missing ScrapeRequestWrapper") }
-      relevantLogs shouldHaveSize 1
-      relevantLogs[0].level shouldBe Level.DEBUG
-    }
-
-    "Bug #5: assignScrapeResults should not log at ERROR level for missing scrapeId" {
-      val manager = ScrapeRequestManager()
-      val mockResults = mockk<ScrapeResults>(relaxed = true)
-      every { mockResults.srScrapeId } returns 888L
-
-      val errorLogs =
-        captureLogs<ScrapeRequestManager> { manager.assignScrapeResults(mockResults) { true } }
-          .filter { it.level == Level.ERROR && it.message.contains("Missing ScrapeRequestWrapper") }
-      errorLogs shouldHaveSize 0
-    }
-
-    "Bug #5: assignScrapeResults log message should include scrapeId" {
+    "Bug #5: assignScrapeResults should log a missing scrapeId once, at DEBUG, naming it" {
       val manager = ScrapeRequestManager()
       val mockResults = mockk<ScrapeResults>(relaxed = true)
       every { mockResults.srScrapeId } returns 777L
 
-      val relevantLogs =
-        captureLogs<ScrapeRequestManager>(Level.DEBUG) { manager.assignScrapeResults(mockResults) { true } }
-          .filter { it.message.contains("Missing ScrapeRequestWrapper") }
-      relevantLogs shouldHaveSize 1
-      relevantLogs[0].formattedMessage shouldContain "scrapeId: 777"
+      val logs = captureLogs<ScrapeRequestManager>(Level.DEBUG) { manager.assignScrapeResults(mockResults) { true } }
+
+      logs.levelsOf("Missing ScrapeRequestWrapper for scrapeId: 777") shouldBe [Level.DEBUG]
+      logs.filter { it.level.isGreaterOrEqual(Level.WARN) } shouldHaveSize 0
     }
 
     // ==================== getScrapeRequest ====================
@@ -570,12 +536,43 @@ class ScrapeRequestManagerTest : StringSpec() {
       manager.removeFromScrapeRequestMap(first.scrapeId).shouldNotBeNull()
       manager.inFlightFor("team_a") shouldBe 0
       manager.admit(wrapperOf("team_a"), maxInFlight = 10) shouldBe Admission.ADMITTED
+    }
 
-      // Mocks of one scrapeId, with no identity: the second replaces the first, and holds the one slot.
-      val replacing = ScrapeRequestManager(maxInFlightPerIdentity = 2)
-      replacing.admit(createMockWrapper(7L), maxInFlight = 10) shouldBe Admission.ADMITTED
-      replacing.admit(createMockWrapper(7L), maxInFlight = 10) shouldBe Admission.ADMITTED
-      replacing.inFlightFor("") shouldBe 1
+    // Two real requests of one scrapeId, which only a spy can give them, since each takes the next from a counter: the
+    // second replaces the first, holding the one slot of each limit, and the first gives back what its result held.
+    "a replaced request should give back its slots and what its result held" {
+      val manager = ScrapeRequestManager(maxInFlightPerIdentity = 2)
+      val first = wrapperOf("team_a")
+      val second = spyk(wrapperOf("team_a")) { every { scrapeId } returns first.scrapeId }
+      manager.admit(first, maxInFlight = 10) shouldBe Admission.ADMITTED
+      manager.chargeChunk(first, 10) shouldBe true
+
+      manager.admit(second, maxInFlight = 10) shouldBe Admission.ADMITTED
+
+      manager.getScrapeRequest(first.scrapeId) shouldBeSameInstanceAs second
+      manager.inFlightFor("team_a") shouldBe 1
+      manager.resultBytes.held shouldBe 0
+      manager.admit(wrapperOf("team_b"), maxInFlight = 2) shouldBe Admission.ADMITTED
+      manager.admit(wrapperOf("team_b"), maxInFlight = 2) shouldBe Admission.IN_FLIGHT_LIMIT
+    }
+
+    // A scrape counts against its path's identity, which it keeps: its agent registering again with another token
+    // mid-scrape changes the agent's identity, not the one the scrape gives its slot and result back to (finding 25).
+    "a scrape should give back its slot and result to its identity after its agent's changes" {
+      val manager = ScrapeRequestManager(maxInFlightPerIdentity = 1)
+      val agent = AgentContext("remote").apply { assignProperties(registerAgentRequest {}, "team_a") }
+      val wrapper = wrapperOf("team_a", agent)
+      manager.admit(wrapper, maxInFlight = 10) shouldBe Admission.ADMITTED
+      manager.chargeChunk(wrapper, 10) shouldBe true
+
+      agent.assignProperties(registerAgentRequest {}, "team_b")
+      manager.removeFromScrapeRequestMap(wrapper.scrapeId).shouldNotBeNull()
+
+      manager.inFlightFor("team_a") shouldBe 0
+      manager.inFlightFor("team_b") shouldBe 0
+      manager.resultBytes.heldBy("team_a") shouldBe 0
+      manager.resultBytes.held shouldBe 0
+      manager.admit(wrapperOf("team_a"), maxInFlight = 10) shouldBe Admission.ADMITTED
     }
 
     "perIdentityLimit should take the setting, else half the in-flight limit with two identities or more" {
@@ -652,6 +649,22 @@ class ScrapeRequestManagerTest : StringSpec() {
       chunked.proxyFailure.shouldBeNull()
       more.proxyFailure.shouldBeNull()
       manager.resultBytes.held shouldBe 90
+    }
+
+    // A result smaller than the chunks it was sent in charges nothing and gives nothing back: its chunks' charge stays
+    // until the scrape ends, and then goes back whole.
+    "assignScrapeResults should keep a result's chunks charged when the result holds less" {
+      val manager = ScrapeRequestManager(resultBytes = ResultBytes(maxTotal = 100, maxPerIdentity = 100))
+      val wrapper = wrapperOf("team_a")
+      manager.admit(wrapper, maxInFlight = 10)
+      manager.chargeChunk(wrapper, 50) shouldBe true
+
+      manager.assignScrapeResults(resultOf(wrapper, 20)) { true } shouldBe true
+
+      wrapper.proxyFailure.shouldBeNull()
+      manager.resultBytes.heldBy("team_a") shouldBe 50
+      manager.removeFromScrapeRequestMap(wrapper.scrapeId)
+      manager.resultBytes.held shouldBe 0
     }
 
     "a refused result should be warned of once a minute for each identity" {
