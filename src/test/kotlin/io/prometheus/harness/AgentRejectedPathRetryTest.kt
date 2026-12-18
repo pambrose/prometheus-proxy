@@ -12,11 +12,11 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.prometheus.Agent
-import io.prometheus.Proxy
 import io.prometheus.agent.discovery.DiscoveryTestSupport.discoveryPathsHocon
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
+import io.prometheus.harness.support.TestUtils.ownerOf
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
@@ -43,26 +43,26 @@ class AgentRejectedPathRetryTest : StringSpec() {
           withTeardown({ stopAll(proxy, *agents.toTypedArray()) }) {
             val agentA = startAgentWithToken(TOKEN_A).also { agents += it }
             agentA.awaitInitialConnection(10.seconds).shouldBeTrue()
-            eventually(10.seconds) { ownerOf(proxy, SHARED_PATH) shouldBe agentA.agentId }
+            eventually(10.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe agentA.agentId }
 
             val agentB = startAgentWithToken(TOKEN_B).also { agents += it }
             agentB.awaitInitialConnection(10.seconds).shouldBeTrue()
             val agentBId = agentB.agentId
-            eventually(10.seconds) { ownerOf(proxy, B_PATH) shouldBe agentBId }
+            eventually(10.seconds) { proxy.ownerOf(B_PATH) shouldBe agentBId }
             // team_b may register shared_metrics, but team_a's live agent serves it, so agent B's registration of
             // it was rejected.
-            ownerOf(proxy, SHARED_PATH) shouldBe agentA.agentId
+            proxy.ownerOf(SHARED_PATH) shouldBe agentA.agentId
 
             agentA.stopSync(10.seconds)
 
             // path-retry.conf caps the retry backoff at 2s, so agent B's next retry is never far off.
-            eventually(15.seconds) { ownerOf(proxy, SHARED_PATH) shouldBe agentBId }
+            eventually(15.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe agentBId }
             // a_metrics, which team_b may never register, was never kept for a retry. Eventually, since the proxy
             // records shared_metrics just before agent B drops it from its retries.
             eventually(5.seconds) { agentB.pathManager.hasRejectedStaticPaths.shouldBeFalse() }
             // With nothing left to retry, the retry task must idle rather than end: a connection task ending ends the
             // connection, which would drop the path and re-register it under a new agentId.
-            continually(3.seconds) { ownerOf(proxy, SHARED_PATH) shouldBe agentBId }
+            continually(3.seconds) { proxy.ownerOf(SHARED_PATH) shouldBe agentBId }
           }
         }
 
@@ -104,11 +104,6 @@ class AgentRejectedPathRetryTest : StringSpec() {
       proxyWarnings.deniedCount("team_b", DISCOVERED_DENIED_PATH) shouldBe 1
     }
   }
-
-  private fun ownerOf(
-    proxy: Proxy,
-    path: String,
-  ): String? = proxy.pathManager.getAgentContextInfo(path)?.agentContexts?.singleOrNull()?.agentId
 
   // How many times the proxy logged denying identity's registration of path.
   private fun List<ILoggingEvent>.deniedCount(

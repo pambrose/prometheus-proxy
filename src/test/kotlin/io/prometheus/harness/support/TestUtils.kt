@@ -130,6 +130,21 @@ object TestUtils {
     }
   }
 
+  /** The agentId of the one agent serving [path], or null when none, or more than one, does. */
+  fun Proxy.ownerOf(path: String): String? =
+    pathManager.getAgentContextInfo(path)?.agentContexts?.singleOrNull()?.agentId
+
+  /**
+   * Runs [block] with `stopAfter`, which [block] gives each service as soon as it's built (`startAgent(...)
+   * .also(stopAfter)`), and stops them all once [block] ends, however it ends, as [withTeardown] stops them. A service
+   * built before the `try`, or handed over only once it had connected, leaked when a later one failed to start or
+   * connect, and kept dialing the harness's ports into the specs after it (December 16 tests review, #71).
+   */
+  suspend inline fun <T> withServices(block: (stopAfter: (Service) -> Unit) -> T): T {
+    val started = mutableListOf<Service>()
+    return withTeardown({ stopAll(*started.toTypedArray()) }) { block { started += it } }
+  }
+
   /**
    * Runs [block], then [teardown] however [block] ended, as a `try`/`finally` does, but a [teardown] that fails after
    * [block] failed has its failure suppressed in [block]'s, which is the one thrown: a `finally` throws the teardown's

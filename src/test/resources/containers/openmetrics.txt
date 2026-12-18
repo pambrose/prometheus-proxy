@@ -1,0 +1,4 @@
+# TYPE build info
+# HELP build Build of the target, an OpenMetrics info family, which the text format 0.0.4 has no type for.
+build_info{version="1.2.3"} 1
+# EOF

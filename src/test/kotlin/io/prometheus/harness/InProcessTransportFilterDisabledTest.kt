@@ -26,6 +26,9 @@ import io.prometheus.common.TestPorts
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
+import io.prometheus.harness.support.TestUtils.withServices
+import io.prometheus.harness.support.TestUtils.withTeardown
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.server.cio.CIO as ServerCIO
 
@@ -50,23 +53,24 @@ class InProcessTransportFilterDisabledTest : StringSpec() {
         }
       val stubPort = stub.startAndAwaitReady()
 
-      val proxy =
-        startProxy(
-          serverName = serverName,
-          proxyPort = HTTP_PORT,
-          args = [
-            "--tf_disabled",
-            // Off in config so startUp() has to force the eviction thread on: with no transport filter it is
-            // the only thing that can reclaim a context whose agent died before opening its stream.
-            "-Dproxy.internal.staleAgentCheckEnabled=false",
-          ],
-        )
-
       val client = HttpClient(CIO)
-      try {
-        val agent = startAgent(serverName = serverName, args = ["--tf_disabled"])
-
-        try {
+      withTeardown({
+        client.close()
+        stub.stop(0, 0)
+      }) {
+        withServices { stopAfter ->
+          val proxy =
+            startProxy(
+              serverName = serverName,
+              proxyPort = HTTP_PORT,
+              args = [
+                "--tf_disabled",
+                // Off in config so startUp() has to force the eviction thread on: with no transport filter it is
+                // the only thing that can reclaim a context whose agent died before opening its stream.
+                "-Dproxy.internal.staleAgentCheckEnabled=false",
+              ],
+            ).also(stopAfter)
+          val agent = startAgent(serverName = serverName, args = ["--tf_disabled"]).also(stopAfter)
           agent.awaitInitialConnection(10.seconds).shouldBeTrue()
 
           // No client interceptor runs in this mode, so the id can only have come from the RPC response.
@@ -88,13 +92,7 @@ class InProcessTransportFilterDisabledTest : StringSpec() {
             proxy.agentContextManager.getAgentContext(agentId).shouldBeNull()
             proxy.pathManager.getAgentContextInfo("tfpath").shouldBeNull()
           }
-        } finally {
-          if (agent.isRunning) runCatching { agent.stopSync(5.seconds) }
         }
-      } finally {
-        client.close()
-        runCatching { proxy.stopSync(10.seconds) }
-        stub.stop(0, 0)
       }
     }
 
@@ -105,34 +103,33 @@ class InProcessTransportFilterDisabledTest : StringSpec() {
       PrometheusRegistry.defaultRegistry.clear()
 
       val serverName = "tf-disabled-limit-${System.nanoTime()}"
-      val proxy =
-        startProxy(
-          serverName = serverName,
-          proxyPort = LIMIT_HTTP_PORT,
-          args = ["--tf_disabled", "-Dproxy.internal.maxAgentsPerIdentity=1"],
-        )
       val agentArgs = ["--tf_disabled", "-Dagent.internal.reconnectPauseSecs=1"]
-      try {
-        val first = startAgent(serverName = serverName, args = agentArgs)
+      withServices { stopAfter ->
+        val proxy =
+          startProxy(
+            serverName = serverName,
+            proxyPort = LIMIT_HTTP_PORT,
+            args = ["--tf_disabled", "-Dproxy.internal.maxAgentsPerIdentity=1"],
+          ).also(stopAfter)
+        val first = startAgent(serverName = serverName, args = agentArgs).also(stopAfter)
         first.awaitInitialConnection(10.seconds).shouldBeTrue()
-        val second = startAgent(serverName = serverName, args = agentArgs)
-        try {
-          // Refused on each attempt, about one a second, while the first agent holds the only slot.
-          second.awaitInitialConnection(3.seconds).shouldBeFalse()
-          second.isRunning.shouldBeTrue()
-          proxy.agentContextManager.agentContextSize shouldBe 1
+        val second = startAgent(serverName = serverName, args = agentArgs).also(stopAfter)
 
-          first.stopSync(15.seconds)
-
-          second.awaitInitialConnection(15.seconds).shouldBeTrue()
-          eventually(10.seconds) {
-            proxy.agentContextManager.agentContextEntries.map { it.key } shouldBe [second.agentId]
-          }
-        } finally {
-          [first, second].filter { it.isRunning }.forEach { runCatching { it.stopSync(5.seconds) } }
+        // Refused on each attempt, about one a second, while the first agent holds the only slot: the proxy's refusal,
+        // not a connect that is merely slow (December 16 tests review, #71).
+        eventually(10.seconds) {
+          second.grpcService.connectFailuresByEndpoint.values.single().message shouldContain "RESOURCE_EXHAUSTED"
         }
-      } finally {
-        runCatching { proxy.stopSync(10.seconds) }
+        second.awaitInitialConnection(Duration.ZERO).shouldBeFalse()
+        second.isRunning.shouldBeTrue()
+        proxy.agentContextManager.agentContextSize shouldBe 1
+
+        first.stopSync(15.seconds)
+
+        second.awaitInitialConnection(15.seconds).shouldBeTrue()
+        eventually(10.seconds) {
+          proxy.agentContextManager.agentContextEntries.map { it.key } shouldBe [second.agentId]
+        }
       }
     }
   }

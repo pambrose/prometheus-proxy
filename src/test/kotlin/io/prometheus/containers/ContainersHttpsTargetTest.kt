@@ -4,6 +4,7 @@ package io.prometheus.containers
 
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldExist
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.prometheus.containers.support.ContainerTestSupport.NGINX_IMAGE
@@ -68,7 +69,7 @@ class ContainersHttpsTargetTest : StringSpec() {
             network,
             configResource = "containers/agent-https-target.conf",
             env = mapOf("TRUST_ALL_X509_CERTIFICATES" to "true"),
-            waitLogRegex = ".*Registered https://waterzooi.test.google.be/metrics as /https_metrics.*",
+            waitLogRegex = ".*Registered $TARGET_URL as /https_metrics.*",
           )
         try {
           metricsStub.start()
@@ -91,7 +92,7 @@ class ContainersHttpsTargetTest : StringSpec() {
           agentContainer(
             network,
             configResource = "containers/agent-https-target.conf",
-            waitLogRegex = ".*Registered https://waterzooi.test.google.be/metrics as /https_metrics.*",
+            waitLogRegex = ".*Registered $TARGET_URL as /https_metrics.*",
           )
         try {
           metricsStub.start()
@@ -101,6 +102,13 @@ class ContainersHttpsTargetTest : StringSpec() {
           eventually(30.seconds) {
             httpClient.statusOf(proxy.baseUrl(PROXY_HTTP_PORT) + "/https_metrics") shouldBe 503
           }
+          // For the certificate, and not another failure, as a target that never answered: the agent logs each failed
+          // scrape with its exception (December 16 tests review, #71).
+          eventually(10.seconds) {
+            agent.logs.lines().filter { "Scrape of $TARGET_URL failed" in it }.shouldExist {
+              CERTIFICATE_FAILURE.containsMatchIn(it)
+            }
+          }
         } finally {
           stopQuietly(agent, proxy, metricsStub)
           closeQuietly(network)
@@ -109,3 +117,7 @@ class ContainersHttpsTargetTest : StringSpec() {
     }
   }
 }
+
+private const val TARGET_URL = "https://waterzooi.test.google.be/metrics"
+
+private val CERTIFICATE_FAILURE = Regex("""failed \[.*(PKIX|certif|SSLHandshake).*]""", RegexOption.IGNORE_CASE)

@@ -3,6 +3,9 @@
 package io.prometheus.containers.support
 
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
+import io.kotest.assertions.nondeterministic.continually
+import io.kotest.assertions.nondeterministic.continuallyConfig
+import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.request.get
@@ -10,6 +13,7 @@ import io.ktor.client.statement.bodyAsText
 import io.prometheus.common.TestPorts.NGINX_PORT
 import io.prometheus.common.TestPorts.PROMETHEUS_PORT
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
+import io.prometheus.common.TestPorts.PROXY_METRICS_PORT
 import org.slf4j.LoggerFactory
 import org.testcontainers.DockerClientFactory
 import org.testcontainers.containers.BindMode
@@ -22,6 +26,9 @@ import org.testcontainers.images.builder.ImageFromDockerfile
 import org.testcontainers.images.builder.Transferable
 import org.testcontainers.utility.MountableFile
 import java.nio.file.Path
+import java.util.concurrent.Future
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Shared factories and helpers for the Testcontainers end-to-end suite.
@@ -62,6 +69,20 @@ object ContainerTestSupport {
    */
   const val PROMETHEUS_IMAGE =
     "prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0"
+
+  /**
+   * Release 4.6.0's agent, the last before the stream keepalives, path notices, and agent screens, which the nginx
+   * demo's `agent-legacy` runs (`demos/nginx/docker/compose.yml`, the same digest), and which Dependabot leaves alone
+   * there. `ContainersLegacyAgentTest` runs it against the checkout's proxy. Keep it at 4.6.0 with the demo's.
+   */
+  const val LEGACY_AGENT_IMAGE =
+    "pambrose/prometheus-agent:4.6.0@sha256:283aa633dcc0b243db067078b3fbd346a5ae7725a91f2d1152a34d67da2e6729"
+
+  /** The proxy's count of agent connections, as its metrics name the sample. */
+  const val PROXY_CONNECTS = "proxy_connect_count_total"
+
+  /** The proxy's count of agent connections ended by a stream's end, as its metrics name the sample. */
+  const val PROXY_STREAMS_ENDED = """proxy_agent_disconnects_total{reason="stream_terminated"}"""
 
   /** True only when `RUN_CONTAINER_TESTS=true`; otherwise every spec registers a single disabled placeholder. */
   fun containerTestsEnabled(): Boolean = System.getenv("RUN_CONTAINER_TESTS") == "true"
@@ -192,11 +213,12 @@ object ContainerTestSupport {
   /**
    * An agent container driven by a mounted HOCON config (path topology is config-file-only) plus env-var knobs.
    *
+   * @param image the checkout's agent, [agentImage], or a released one, as a completed future of its name.
    * @param waitLogRegex log line the agent prints once it has registered a path (`Registered <url> as /<path> …`).
    */
   fun agentContainer(
     network: Network,
-    image: ImageFromDockerfile = agentImage,
+    image: Future<String> = agentImage,
     alias: String = AGENT_ALIAS,
     configResource: String = "containers/agent.conf",
     configText: String? = null,
@@ -280,6 +302,47 @@ suspend fun HttpClient.statusOf(url: String): Int = get(url).status.value
 
 /** Response body text for a GET against [url]. */
 suspend fun HttpClient.bodyOf(url: String): String = get(url).bodyAsText()
+
+/** The proxy's scrape of `/test_metrics`, the path `containers/agent.conf` registers. */
+suspend fun HttpClient.scrape(proxy: GenericContainer<*>): String =
+  bodyOf(proxy.baseUrl(PROXY_HTTP_PORT) + "/test_metrics")
+
+/** The proxy's own metrics, from its metrics port, which `METRICS_ENABLED` turns on. */
+suspend fun HttpClient.proxyMetrics(proxy: GenericContainer<*>): String =
+  bodyOf(proxy.baseUrl(PROXY_METRICS_PORT) + "/metrics")
+
+/**
+ * Checks, once a second for [duration], that [proxy]'s one agent stays on its first connection, with no stream ended,
+ * and what [alsoCheck] checks of the proxy's metrics. Once a second, not `continually`'s every 25 ms, which fetched and
+ * rendered the proxy's whole metrics page hundreds of times while other specs' containers shared the machine.
+ */
+suspend fun HttpClient.shouldKeepFirstConnection(
+  proxy: GenericContainer<*>,
+  duration: Duration,
+  alsoCheck: (metrics: String) -> Unit = {},
+) {
+  continually(
+    continuallyConfig<Unit> {
+      this.duration = duration
+      interval = 1.seconds
+    },
+  ) {
+    val metrics = proxyMetrics(proxy)
+    metrics.sampleValue(ContainerTestSupport.PROXY_CONNECTS) shouldBe 1.0
+    metrics.sampleValue(ContainerTestSupport.PROXY_STREAMS_ENDED) shouldBe 0.0
+    alsoCheck(metrics)
+  }
+}
+
+/**
+ * A sample's value in this exposition text, by its name and labels as written (`name{label="value"}`). A missing sample
+ * fails, as the counters the specs read start at zero.
+ */
+fun String.sampleValue(sample: String): Double =
+  checkNotNull(lineSequence().firstOrNull { it.startsWith("$sample ") }) { "No $sample in the metrics" }
+    .substringAfter(' ')
+    .trim()
+    .toDouble()
 
 /** Best-effort stop of every supplied container, swallowing teardown failures. */
 fun stopQuietly(vararg containers: GenericContainer<*>) {

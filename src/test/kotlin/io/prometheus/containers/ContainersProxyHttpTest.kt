@@ -21,6 +21,7 @@ import io.prometheus.containers.support.ContainerTestSupport.proxyContainer
 import io.prometheus.containers.support.baseUrl
 import io.prometheus.containers.support.bodyOf
 import io.prometheus.containers.support.closeQuietly
+import io.prometheus.containers.support.sampleValue
 import io.prometheus.containers.support.startOrTearDown
 import io.prometheus.containers.support.stopQuietly
 import io.prometheus.containers.support.statusOf
@@ -61,6 +62,8 @@ class ContainersProxyHttpTest : StringSpec() {
           configResource = "containers/agent-http.conf",
           env = mapOf("ADMIN_ENABLED" to "true", "METRICS_ENABLED" to "true"),
           exposedPorts = [AGENT_METRICS_PORT, AGENT_ADMIN_PORT],
+          // Every path of its config registered, so a case's 404 is never a path the proxy doesn't know yet.
+          waitTimes = 4,
         )
       val httpClient = httpClient()
 
@@ -116,10 +119,19 @@ class ContainersProxyHttpTest : StringSpec() {
         httpClient.statusOf(proxyHttp("/favicon.ico")) shouldBe 404
       }
 
+      // The proxy answers 404 for a path it doesn't know too, so the 404 counts only as the target's answer:
+      // path_not_found, where a path the proxy doesn't know is invalid_path. The agent's container waited for each of
+      // its paths' registrations, where it once waited for its first alone (December 16 tests review, #54).
       "proxy passes through an upstream 404" {
-        eventually(30.seconds) {
-          httpClient.statusOf(proxyHttp("/missing_target")) shouldBe 404
-        }
+        val notFound = """proxy_scrape_requests_total{type="path_not_found"}"""
+        val invalidPath = """proxy_scrape_requests_total{type="invalid_path"}"""
+        val before = httpClient.bodyOf(proxyMetrics("/metrics"))
+
+        httpClient.statusOf(proxyHttp("/missing_target")) shouldBe 404
+
+        val after = httpClient.bodyOf(proxyMetrics("/metrics"))
+        after.sampleValue(notFound) shouldBe before.sampleValue(notFound) + 1
+        after.sampleValue(invalidPath) shouldBe before.sampleValue(invalidPath)
       }
 
       "proxy returns 503 when the upstream target is unreachable" {

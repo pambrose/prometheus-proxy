@@ -5,14 +5,15 @@ package io.prometheus.harness
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.shouldBe
 import io.prometheus.Agent
 import io.prometheus.Proxy
 import io.prometheus.agent.AgentOptions
 import io.prometheus.agent.RequestFailureException
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.TestPorts
-import io.prometheus.harness.support.TestUtils.stopAll
-import io.prometheus.harness.support.TestUtils.withTeardown
+import io.prometheus.grpc.PathRejectionCause
+import io.prometheus.harness.support.TestUtils.withServices
 import io.prometheus.proxy.ProxyOptions
 import kotlin.time.Duration.Companion.seconds
 
@@ -26,21 +27,24 @@ class AgentPathAuthTest : StringSpec() {
     "an agent may register a path its identity is authorized for and is denied others" {
       PrometheusRegistry.defaultRegistry.clear()
 
-      val proxy = startAuthProxy(HTTP_PORT, AGENT_PORT)
-      // The agent presents team_a's token; auto-registration is suppressed so paths are driven below.
-      val agent = startAgent(AGENT_PORT, token = TOKEN_A)
-
-      withTeardown({ stopAll(proxy, agent) }) {
+      withServices { stopAfter ->
+        stopAfter(startAuthProxy(HTTP_PORT, AGENT_PORT))
+        // The agent presents team_a's token; auto-registration is suppressed so paths are driven below.
+        val agent = startAgent(AGENT_PORT, token = TOKEN_A).also(stopAfter)
         agent.awaitInitialConnection(10.seconds).shouldBeTrue()
 
         // team_a_* is authorized for the team_a identity => registration succeeds.
         agent.pathManager.registerPath("team_a_metrics", TARGET_URL)
 
-        // team_b_* is not authorized for the team_a identity => the proxy rejects the registration,
-        // which the agent surfaces as a RequestFailureException.
-        shouldThrow<RequestFailureException> {
-          agent.pathManager.registerPath("team_b_metrics", TARGET_URL)
-        }
+        // team_b_* is not authorized for the team_a identity => the proxy rejects the registration, which the agent
+        // surfaces as a RequestFailureException naming the cause: any other refusal, as a failed call, would throw one
+        // too (December 16 tests review, #71).
+        val refusal =
+          shouldThrow<RequestFailureException> {
+            agent.pathManager.registerPath("team_b_metrics", TARGET_URL)
+          }
+        refusal.rejectionCause shouldBe PathRejectionCause.NOT_AUTHORIZED
+        refusal.reason shouldBe "Agent identity 'team_a' is not authorized to register path /team_b_metrics"
       }
     }
   }

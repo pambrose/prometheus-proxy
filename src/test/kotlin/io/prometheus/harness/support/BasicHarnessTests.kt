@@ -12,6 +12,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.prometheus.agent.AgentPathManager
 import io.prometheus.common.TestCerts.TEST_CERTS_NOT_AFTER
+import io.prometheus.common.TestPorts.HARNESS_REFUSED_TARGET_PORT
 import io.prometheus.harness.HarnessConstants.HARNESS_CONFIG
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -75,12 +76,15 @@ internal object BasicHarnessTests {
   ) {
     logger.debug { "Calling invalidAgentUrlTest() from $caller" }
 
-    pathManager.registerPath(badPath, "33/metrics".withPrefix())
-    KtorDsl.blockingGet("$proxyPort/$badPath".withPrefix()) { response ->
-      // Invalid agent URL causes IOException, which should return ServiceUnavailable (503)
-      response.status shouldBe HttpStatusCode.ServiceUnavailable
+    // A port nothing listens on, so the agent's scrape is refused.
+    pathManager.registerPath(badPath, "$HARNESS_REFUSED_TARGET_PORT/metrics".withPrefix())
+    // Unregistered however the scrape ends, so a failed assertion doesn't leave the path for the cases after it.
+    TestUtils.withTeardown({ pathManager.unregisterPath(badPath) }) {
+      KtorDsl.blockingGet("$proxyPort/$badPath".withPrefix()) { response ->
+        // Invalid agent URL causes IOException, which should return ServiceUnavailable (503)
+        response.status shouldBe HttpStatusCode.ServiceUnavailable
+      }
     }
-    pathManager.unregisterPath(badPath)
   }
 
   suspend fun threadedAddRemovePathsTest(

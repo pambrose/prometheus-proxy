@@ -2,6 +2,7 @@
 
 package io.prometheus.harness
 
+import com.google.common.util.concurrent.Service
 import io.kotest.assertions.nondeterministic.continually
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
@@ -26,9 +27,11 @@ import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts.PATH_TAKEOVER_HTTP_PORT
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.HarnessConstants.FAST_RECONNECT_ARGS
+import io.prometheus.harness.support.TestUtils.ownerOf
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withServices
 import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.proxy.RemovalReason
@@ -48,9 +51,9 @@ class AgentPathTakeoverTest : StringSpec() {
   init {
     "a displaced agent should show the path taken over, and take it back once the other agent leaves" {
       withProxyAndTarget { serverName, client, targetUrl ->
-        val agentA = connectedAgent(serverName, "takeover-agent-a")
-        val agentB = connectedAgent(serverName, "takeover-agent-b")
-        withTeardown({ stopAll(agentA, agentB) }) {
+        withServices { stopAfter ->
+          val agentA = connectedAgent(stopAfter, serverName, "takeover-agent-a")
+          val agentB = connectedAgent(stopAfter, serverName, "takeover-agent-b")
           agentA.pathManager.registerPath(SHARED_PATH, targetUrl)
           eventually(10.seconds) { ownerOf(SHARED_PATH) shouldBe agentA.agentId }
 
@@ -82,9 +85,9 @@ class AgentPathTakeoverTest : StringSpec() {
     // with a heartbeat. Its own stream reaches it whatever it's doing.
     "a displaced agent busy with its other paths should still be told" {
       withProxyAndTarget { serverName, client, targetUrl ->
-        val agentA = connectedAgent(serverName, "takeover-agent-a")
-        val agentB = connectedAgent(serverName, "takeover-agent-b")
-        withTeardown({ stopAll(agentA, agentB) }) {
+        withServices { stopAfter ->
+          val agentA = connectedAgent(stopAfter, serverName, "takeover-agent-a")
+          val agentB = connectedAgent(stopAfter, serverName, "takeover-agent-b")
           agentA.pathManager.registerPath(SHARED_PATH, targetUrl)
           agentA.pathManager.registerPath(OWN_PATH, targetUrl)
           eventually(10.seconds) { ownerOf(OWN_PATH) shouldBe agentA.agentId }
@@ -114,9 +117,9 @@ class AgentPathTakeoverTest : StringSpec() {
     // taking it back from the agent holding it, which did the same at its own next reconnect.
     "a displaced agent should keep waiting across a reconnect, and take the path back once the other agent leaves" {
       withProxyAndTarget { serverName, _, targetUrl ->
-        val agentA = connectedAgent(serverName, "takeover-agent-a", STATIC_CONFIG_ARG, FAST_RECONNECT_ARGS)
-        val agentB = connectedAgent(serverName, "takeover-agent-b")
-        withTeardown({ stopAll(agentA, agentB) }) {
+        withServices { stopAfter ->
+          val agentA = connectedAgent(stopAfter, serverName, "takeover-agent-a", STATIC_CONFIG_ARG, FAST_RECONNECT_ARGS)
+          val agentB = connectedAgent(stopAfter, serverName, "takeover-agent-b")
           eventually(10.seconds) { ownerOf(SHARED_PATH) shouldBe agentA.agentId }
           agentB.pathManager.registerPath(SHARED_PATH, targetUrl)
           eventually(10.seconds) {
@@ -150,8 +153,7 @@ class AgentPathTakeoverTest : StringSpec() {
 
   private var proxy: Proxy? = null
 
-  private fun ownerOf(path: String): String? =
-    proxy?.pathManager?.getAgentContextInfo(path)?.agentContexts?.singleOrNull()?.agentId
+  private fun ownerOf(path: String): String? = proxy?.ownerOf(path)
 
   // The agentIds the proxy tells once [path] is free.
   private fun waitersOf(path: String): List<String> =
@@ -179,14 +181,17 @@ class AgentPathTakeoverTest : StringSpec() {
     }
   }
 
-  // An agent of a launch of its own, named [name], connected to the proxy in-process.
+  // An agent of a launch of its own, named [name], connected to the proxy in-process. It's given to [stopAfter] before
+  // it connects, so it's stopped after a connect that fails as well.
   private fun connectedAgent(
+    stopAfter: (Service) -> Unit,
     serverName: String,
     name: String,
     configArgs: List<String> = CONFIG_ARG,
     args: List<String> = [],
   ): Agent =
     startAgent(serverName, args = ["-Dagent.name=$name"] + args, configArgs = configArgs)
+      .also(stopAfter)
       .also { it.awaitInitialConnection(10.seconds).shouldBeTrue() }
 
   companion object {
