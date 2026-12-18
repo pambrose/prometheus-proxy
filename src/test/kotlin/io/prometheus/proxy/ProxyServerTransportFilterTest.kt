@@ -120,6 +120,8 @@ class ProxyServerTransportFilterTest : StringSpec() {
       filter.transportTerminated(resultAttrs)
 
       verify { mockProxy.removeAgentContext(agentId, RemovalReason.TERMINATION) }
+      // agentContextSize counts only announced contexts, so it was 0 before as well as after.
+      agentContextManager.getAgentContext(agentId).shouldBeNull()
     }
 
     "transportTerminated should handle missing agent-id gracefully" {
@@ -228,25 +230,6 @@ class ProxyServerTransportFilterTest : StringSpec() {
         if (!announced)
           events.filter { it.level.isGreaterOrEqual(Level.INFO) }.shouldBeEmpty()
       }
-    }
-
-    // ==================== Transport Filter Lifecycle ====================
-
-    "transportTerminated should call removeAgentContext with correct reason" {
-      val (mockProxy, agentContextManager) = createMockProxy()
-      val filter = ProxyServerTransportFilter(mockProxy)
-
-      val resultAttrs = filter.transportReady(Attributes.newBuilder().build())
-      val agentId = resultAttrs.get(AGENT_ID_KEY)!!
-
-      every { mockProxy.removeAgentContext(any(), any()) } answers {
-        agentContextManager.removeFromContextManager(firstArg(), secondArg())
-      }
-
-      filter.transportTerminated(resultAttrs)
-
-      verify { mockProxy.removeAgentContext(agentId, RemovalReason.TERMINATION) }
-      agentContextManager.agentContextSize shouldBe 0
     }
   }
 }
