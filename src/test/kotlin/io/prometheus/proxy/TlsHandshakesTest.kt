@@ -22,9 +22,14 @@ import io.netty.channel.embedded.EmbeddedChannel
 import io.netty.handler.codec.DecoderException
 import io.netty.handler.ssl.NotSslRecordException
 import io.netty.handler.ssl.SslContext
+import io.netty.handler.ssl.SslHandler
 import io.netty.handler.ssl.SslHandshakeTimeoutException
 import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.TestCerts.CA_CERT
+import io.prometheus.common.TestCerts.CLIENT_CERT
+import io.prometheus.common.TestCerts.CLIENT_KEY
+import io.prometheus.common.TestCerts.OTHER_CA_CLIENT_CERT
+import io.prometheus.common.TestCerts.OTHER_CA_CLIENT_KEY
 import io.prometheus.common.TestCerts.SERVER_AUTHORITY
 import io.prometheus.common.TestCerts.SERVER_CERT
 import io.prometheus.common.TestCerts.SERVER_KEY
@@ -91,6 +96,27 @@ class TlsHandshakesTest : StringSpec() {
       events.single { it.level == Level.WARN }.formattedMessage shouldContain "HandshakeException: "
       client.finishAndReleaseAll()
       server.finishAndReleaseAll()
+    }
+
+    // A mutual-TLS port checks a client's certificate against its trust collection: one another CA signed is refused,
+    // though it names the same client as the trusted CA's, which is let in. Without the collection, the JVM's trust
+    // store, which holds neither CA, would refuse both.
+    "a mutual-TLS client whose certificate another CA signed is refused, and one the trusted CA signed is let in" {
+      val outcomes =
+        [OTHER_CA_CLIENT_CERT to OTHER_CA_CLIENT_KEY, CLIENT_CERT to CLIENT_KEY].map { (cert, key) ->
+          val failures = mutableListOf<HandshakeFailure>()
+          val server = serverChannel(TlsHandshakes { failures += it }, serverContext(mutualAuth = true))
+          val handshake = server.pipeline().get(SslHandler::class.java).handshakeFuture()
+          val client = clientChannel(cert, key)
+
+          exchange(client, server)
+
+          client.finishAndReleaseAll()
+          server.finishAndReleaseAll()
+          failures to handshake.isSuccess
+        }
+
+      outcomes shouldBe [[HandshakeFailure.REFUSED] to false, emptyList<HandshakeFailure>() to true]
     }
 
     "a handshake that succeeds counts nothing, and the watch leaves the pipeline" {
@@ -182,14 +208,18 @@ class TlsHandshakesTest : StringSpec() {
       }
     }
 
-    // A client that trusts the server's certificate, checking it against a name it covers, and offers none of its own.
-    private fun clientChannel(): EmbeddedChannel {
+    // A client that trusts the server's certificate, checking it against a name it covers, and offers [cert], with
+    // its [key], as its own, or none.
+    private fun clientChannel(
+      cert: String = "",
+      key: String = "",
+    ): EmbeddedChannel {
       val context =
         checkNotNull(
           TlsMaterial
             .clientContext(
-              certChain = file("certChain"),
-              privateKey = file("privateKey"),
+              certChain = file("certChain", cert),
+              privateKey = file("privateKey", key),
               trust = file("trustCertCollection", CA_CERT),
             ).sslContext,
         )

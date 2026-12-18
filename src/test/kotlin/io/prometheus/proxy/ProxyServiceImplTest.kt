@@ -82,6 +82,8 @@ import io.prometheus.proxy.ProxyPathManager.PathRejection
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
@@ -93,6 +95,7 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.CRC32
@@ -119,6 +122,11 @@ class ProxyServiceImplTest : StringSpec() {
       every { metrics.chunkedTransfersAbandoned } returns abandoned
     }
   }
+
+  // A scrape sent to [agent], which the HTTP handler tracks (or is about to track); its scrapeId is the one an
+  // intruder aims at when [agent] is another agent.
+  private fun victimScrape(agent: AgentContext = AgentContext("victim-host")) =
+    ScrapeRequestWrapper(agent, "metrics", "", "", null, false)
 
   // A tracked scrape sent to [owner], as a mocked ScrapeRequestManager returns it.
   private fun trackedScrape(owner: AgentContext = mockk(relaxed = true)): ScrapeRequestWrapper =
@@ -163,25 +171,10 @@ class ProxyServiceImplTest : StringSpec() {
         every { it.chargeChunk(any(), any()) } returns true
       }
 
-    val configVals = testConfigVals(
-      """
-      proxy {
-        auth = []
-        internal {
-          maxZippedContentSizeMBytes = 5
-          maxUnzippedContentSizeMBytes = 10
-        }
-      }
-      agent {
-        pathConfigs = []
-        filters = []
-      }
-      """,
-    )
-
     val mockProxy = mockk<Proxy>(relaxed = true)
     every { mockProxy.options } returns mockOptions
-    every { mockProxy.proxyConfigVals } returns configVals.proxy
+    every { mockProxy.proxyConfigVals } returns
+      proxyConfigVals("maxZippedContentSizeMBytes = 5, maxUnzippedContentSizeMBytes = 10")
     every { mockProxy.streamKeepalive } returns 30.seconds
     every { mockProxy.metrics(any<ProxyMetrics.() -> Unit>()) } answers {
       val block = firstArg<ProxyMetrics.() -> Unit>()
@@ -195,6 +188,21 @@ class ProxyServiceImplTest : StringSpec() {
 
     return mockProxy
   }
+
+  // The proxy's settings, with [internal], HOCON settings of proxy.internal, set.
+  private fun proxyConfigVals(internal: String) =
+    testConfigVals(
+      """
+      proxy {
+        auth = []
+        internal { $internal }
+      }
+      agent {
+        pathConfigs = []
+        filters = []
+      }
+      """,
+    ).proxy
 
   // A mocked proxy whose path manager is real, with the given limits, and a real agent context it can find: what a
   // test of the path checks registerPath runs needs.
@@ -299,16 +307,6 @@ class ProxyServiceImplTest : StringSpec() {
     return withContext(GrpcContextElement(context)) { block() }
   }
 
-  // Runs [block] with [agentId] on the gRPC Context as the connection's agent, as ProxyServerInterceptor attaches it,
-  // carried across the block's suspensions as withIdentity carries an identity.
-  private suspend fun <T> withConnectionAgent(
-    agentId: String,
-    block: suspend () -> T,
-  ): T {
-    val context = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, agentId)
-    return withContext(GrpcContextElement(context)) { block() }
-  }
-
   init {
     "connectAgent should succeed when transportFilterDisabled matches" {
       val proxy = createMockProxy(transportFilterDisabled = false)
@@ -396,6 +394,33 @@ class ProxyServiceImplTest : StringSpec() {
 
       verify { mockAgentContext.assignProperties(request) }
       verify { mockAgentContext.markActivityTime(false) }
+    }
+
+    // Service discovery shows each path's agent name, and an agent registering again on a connection that serves paths
+    // may name itself otherwise, so its response is built again; and the dashboard learns the agent's name from
+    // AgentRegistered, since AgentConnected came before the agent said who it is.
+    "registerAgent should have service discovery rebuilt for an agent serving paths, and announce it as registered" {
+      val (proxy, agentContext) = proxyWithRealPathManager()
+      // Read through a local: a chained verify would count every read of proxy.eventBus as a call.
+      val eventBus = proxy.eventBus
+      val service = ProxyServiceImpl(proxy)
+      service.registerPath(
+        registerPathRequest {
+          agentId = agentContext.agentId
+          path = "metrics"
+        },
+      ).valid.shouldBeTrue()
+      val version = proxy.pathManager.pathMapVersion
+
+      service.registerAgent(
+        registerAgentRequest {
+          agentId = agentContext.agentId
+          agentName = "renamed"
+        },
+      ).valid.shouldBeTrue()
+
+      proxy.pathManager.pathMapVersion shouldBe version + 1
+      verify(exactly = 1) { eventBus.emit(ProxyEvent.AgentRegistered(agentContext.agentId)) }
     }
 
     // The dashboard names the identity an agent registered as. Recorded in either transport-filter mode, apart from
@@ -729,29 +754,10 @@ class ProxyServiceImplTest : StringSpec() {
       val response = service.registerPath(request)
 
       response.valid.shouldBeFalse()
+      response.pathId shouldBe -1
       response.reason shouldContain "Invalid agentId"
       response.reason shouldContain testAgentId
       response.rejectionCause shouldBe PathRejectionCause.INVALID_AGENT
-    }
-
-    "registerPath should fail with missing agent context" {
-      val proxy = createMockProxy()
-      val testAgentId = "missing-agent-123"
-
-      every { proxy.agentContextManager.getAgentContext(testAgentId) } returns null
-      every { proxy.pathManager.pathMapSize } returns 0
-
-      val request = registerPathRequest {
-        agentId = testAgentId
-        path = "/metrics"
-      }
-
-      val service = ProxyServiceImpl(proxy)
-      val response = service.registerPath(request)
-
-      response.valid.shouldBeFalse()
-      response.pathId shouldBe -1
-      response.reason shouldContain "Invalid agentId"
     }
 
     // Feature 3: when an identity is attached to the gRPC context, registerPath enforces its path
@@ -775,15 +781,7 @@ class ProxyServiceImplTest : StringSpec() {
         path = deniedPath
       }
 
-      val service = ProxyServiceImpl(proxy)
-      val context = Context.current().withValue(AgentAuthManager.AGENT_IDENTITY_KEY, identity)
-      val previous = context.attach()
-      val response =
-        try {
-          service.registerPath(request)
-        } finally {
-          context.detach(previous)
-        }
+      val response = withIdentity(identity) { ProxyServiceImpl(proxy).registerPath(request) }
 
       response.valid.shouldBeFalse()
       response.pathId shouldBe -1
@@ -791,7 +789,7 @@ class ProxyServiceImplTest : StringSpec() {
       response.reason shouldContain "team_a"
       response.rejectionCause shouldBe PathRejectionCause.NOT_AUTHORIZED
       // addPath must not be called when authorization fails.
-      verify(exactly = 0) { pathManager.addPath(any(), any(), any()) }
+      verify(exactly = 0) { pathManager.addPath(any(), any(), any(), any()) }
       verify { mockAgentContext.markActivityTime(false) }
     }
 
@@ -815,15 +813,7 @@ class ProxyServiceImplTest : StringSpec() {
         path = allowedPath
       }
 
-      val service = ProxyServiceImpl(proxy)
-      val context = Context.current().withValue(AgentAuthManager.AGENT_IDENTITY_KEY, identity)
-      val previous = context.attach()
-      val response =
-        try {
-          service.registerPath(request)
-        } finally {
-          context.detach(previous)
-        }
+      val response = withIdentity(identity) { ProxyServiceImpl(proxy).registerPath(request) }
 
       response.valid.shouldBeTrue()
       // The caller's identity reaches addPath, which lets only the same identity take over a live agent's path.
@@ -990,18 +980,8 @@ class ProxyServiceImplTest : StringSpec() {
         path = "team_a_metrics"
       }
 
-      val service = ProxyServiceImpl(proxy)
-      val context =
-        Context.current()
-          .withValue(AgentAuthManager.AGENT_IDENTITY_KEY, identity)
-          .withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, attackerAgentId)
-      val previous = context.attach()
       val response =
-        try {
-          service.registerPath(request)
-        } finally {
-          context.detach(previous)
-        }
+        withIdentity(identity) { onConnection(attackerAgentId) { ProxyServiceImpl(proxy).registerPath(request) } }
 
       response.valid.shouldBeFalse()
       response.rejectionCause shouldBe PathRejectionCause.BINDING_MISMATCH
@@ -1010,7 +990,7 @@ class ProxyServiceImplTest : StringSpec() {
       // Nor is the attacker told how many paths the victim serves.
       response.pathCount shouldBe 0
       // The victim's context must never be handed to addPath.
-      verify(exactly = 0) { pathManager.addPath(any(), any(), any()) }
+      verify(exactly = 0) { pathManager.addPath(any(), any(), any(), any()) }
     }
 
     "registerPath should allow a request whose agentId is the connection's" {
@@ -1030,15 +1010,7 @@ class ProxyServiceImplTest : StringSpec() {
         path = allowedPath
       }
 
-      val service = ProxyServiceImpl(proxy)
-      val context = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, testAgentId)
-      val previous = context.attach()
-      val response =
-        try {
-          service.registerPath(request)
-        } finally {
-          context.detach(previous)
-        }
+      val response = onConnection(testAgentId) { ProxyServiceImpl(proxy).registerPath(request) }
 
       response.valid.shouldBeTrue()
       verify { pathManager.addPath(allowedPath, any(), mockAgentContext) }
@@ -1057,15 +1029,7 @@ class ProxyServiceImplTest : StringSpec() {
         path = "team_b_metrics"
       }
 
-      val service = ProxyServiceImpl(proxy)
-      val context = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, "attacker-agent")
-      val previous = context.attach()
-      val response =
-        try {
-          service.unregisterPath(request)
-        } finally {
-          context.detach(previous)
-        }
+      val response = onConnection("attacker-agent") { ProxyServiceImpl(proxy).unregisterPath(request) }
 
       response.valid.shouldBeFalse()
       response.reason shouldContain "does not match"
@@ -1081,7 +1045,7 @@ class ProxyServiceImplTest : StringSpec() {
       every { proxy.pathManager.pathCountFor("victim-agent") } returns 7
 
       val response =
-        withConnectionAgent("attacker-agent") {
+        onConnection("attacker-agent") {
           ProxyServiceImpl(proxy).pathMapSize(pathMapSizeRequest { agentId = "victim-agent" })
         }
 
@@ -1101,20 +1065,12 @@ class ProxyServiceImplTest : StringSpec() {
         hostName = "spoofed-host"
       }
 
-      val service = ProxyServiceImpl(proxy)
-      val context = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, "attacker-agent")
-      val previous = context.attach()
-      val response =
-        try {
-          service.registerAgent(request)
-        } finally {
-          context.detach(previous)
-        }
+      val response = onConnection("attacker-agent") { ProxyServiceImpl(proxy).registerAgent(request) }
 
       response.valid.shouldBeFalse()
       response.reason shouldContain "does not match"
       // The victim's identifying metadata must not be overwritten.
-      verify(exactly = 0) { victimContext.assignProperties(any()) }
+      verify(exactly = 0) { victimContext.assignProperties(any(), any()) }
     }
 
     "readRequestsFromProxy should reject a request whose agentId is not the connection's" {
@@ -1129,16 +1085,9 @@ class ProxyServiceImplTest : StringSpec() {
 
       val request = agentInfo { agentId = victimAgentId }
 
-      val service = ProxyServiceImpl(proxy)
-      val context = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, "attacker-agent")
-      val previous = context.attach()
       val exception =
-        try {
-          shouldThrow<StatusException> {
-            service.readRequestsFromProxy(request).collect {}
-          }
-        } finally {
-          context.detach(previous)
+        onConnection("attacker-agent") {
+          shouldThrow<StatusException> { ProxyServiceImpl(proxy).readRequestsFromProxy(request).collect {} }
         }
 
       exception.status.code shouldBe Status.PERMISSION_DENIED.code
@@ -1221,7 +1170,7 @@ class ProxyServiceImplTest : StringSpec() {
         service.readDashboardRequestsFromProxy(agentInfo { agentId = reconnected.agentId }).toList()
       }.shouldNotBeNull().shouldBeEmpty()
       var collected = false
-      withConnectionAgent(reconnected.agentId) {
+      onConnection(reconnected.agentId) {
         service.writeDashboardUpdatesToProxy(flow { collected = true })
       } shouldBe EMPTY_INSTANCE
       collected.shouldBeFalse()
@@ -1259,7 +1208,9 @@ class ProxyServiceImplTest : StringSpec() {
       coroutineScope {
         val ended = launch { flow.collect {} }
         registry.openUpdates(context.agentId)
-        while (registry.page("launch-1")?.relayUp != true) kotlinx.coroutines.delay(10.milliseconds)
+        withTimeout(5.seconds) {
+          while (registry.page("launch-1")?.relayUp != true) kotlinx.coroutines.delay(10.milliseconds)
+        }
         registry.removed(context.agentId)
         withTimeoutOrNull(2.seconds) { ended.join() }.shouldNotBeNull()
       }
@@ -1282,7 +1233,7 @@ class ProxyServiceImplTest : StringSpec() {
       val keepalive = dashboardUpdate { keepalive = true }
       registry.openRequests(context.agentId)
 
-      withConnectionAgent(context.agentId) {
+      onConnection(context.agentId) {
         ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(flowOf(keepalive, update, end, keepalive)) shouldBe
           EMPTY_INSTANCE
       }
@@ -1302,7 +1253,7 @@ class ProxyServiceImplTest : StringSpec() {
       val paced = PacedAgent()
       val streams = RelayStreams(proxy, 30.seconds, { _, _ -> paced.context }, { "" })
 
-      withConnectionAgent(context.agentId) {
+      onConnection(context.agentId) {
         streams.writeUpdates(List(4) { dashboardUpdate { keepalive = true } }.asFlow())
       }
 
@@ -1317,7 +1268,7 @@ class ProxyServiceImplTest : StringSpec() {
       val paced = PacedAgent()
       val streams = RelayStreams(proxy, 30.seconds, { _, _ -> paced.context }, { "" })
 
-      withConnectionAgent(context.agentId) {
+      onConnection(context.agentId) {
         streams.writeUpdates(flowOf(dashboardUpdate { keepalive = true }))
         paced.waits.shouldBeEmpty()
         streams.writeUpdates(flowOf(dashboardUpdate { keepalive = true }))
@@ -1332,7 +1283,7 @@ class ProxyServiceImplTest : StringSpec() {
       registry.openRequests(context.agentId)
       var upDuringStream = false
 
-      withConnectionAgent(context.agentId) {
+      onConnection(context.agentId) {
         ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(
           flow {
             emit(dashboardUpdate { keepalive = true })
@@ -1350,7 +1301,7 @@ class ProxyServiceImplTest : StringSpec() {
       // A reply to a Scrape now nobody asked for is dropped, so an update the registry refuses is one for a gone agent:
       // removed as the stream's first update arrives.
       val exception =
-        withConnectionAgent(context.agentId) {
+        onConnection(context.agentId) {
           shouldThrow<StatusException> {
             ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(
               flow {
@@ -1371,7 +1322,7 @@ class ProxyServiceImplTest : StringSpec() {
       var collected = false
 
       val exception =
-        withConnectionAgent(context.agentId) {
+        onConnection(context.agentId) {
           shouldThrow<StatusException> {
             ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(flow { collected = true })
           }
@@ -1387,7 +1338,7 @@ class ProxyServiceImplTest : StringSpec() {
       var collected = false
 
       val exception =
-        withConnectionAgent(context.agentId) {
+        onConnection(context.agentId) {
           shouldThrow<StatusException> {
             ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(flow { collected = true })
           }
@@ -1422,7 +1373,7 @@ class ProxyServiceImplTest : StringSpec() {
       registry.openRequests(context.agentId)
 
       val exception =
-        withConnectionAgent(context.agentId) {
+        onConnection(context.agentId) {
           shouldThrow<StatusException> {
             ProxyServiceImpl(proxy).writeDashboardUpdatesToProxy(flowOf(RelayUpdateLimit.OVERSIZED))
           }
@@ -1645,15 +1596,11 @@ class ProxyServiceImplTest : StringSpec() {
       val victimContext = AgentContext("victim")
       every { proxy.agentContextManager.getAgentContext(victimContext.agentId) } returns victimContext
 
-      val context = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, "attacker-agent")
-      val previous = context.attach()
       val exception =
-        try {
+        onConnection("attacker-agent") {
           shouldThrow<StatusException> {
             ProxyServiceImpl(proxy).readPathNoticesFromProxy(agentInfo { agentId = victimContext.agentId }).collect {}
           }
-        } finally {
-          context.detach(previous)
         }
 
       exception.status.code shouldBe Status.PERMISSION_DENIED.code
@@ -1758,9 +1705,10 @@ class ProxyServiceImplTest : StringSpec() {
     }
 
     // request.agentId is caller-supplied, up to gRPC's 4 MiB message limit, until it's matched to a context, and
-    // each RPC's "missing AgentContext" ERROR line and reason wrote it whole (October #4, found while fixing #23).
-    "an agentId the proxy doesn't know should be cut to 64 characters in the log and the reason" {
-      val longAgentId = "a".repeat(10_000)
+    // each RPC's "missing AgentContext" ERROR line and reason wrote it whole (October #4, found while fixing #23). A
+    // line break in it is escaped, so it can't forge a log line.
+    "an agentId the proxy doesn't know should be cut to 64 characters, escaped, in the log and the reason" {
+      val longAgentId = FORGED_LINE + "a".repeat(10_000)
       val proxy = createMockProxy()
       every { proxy.agentContextManager.getAgentContext(any()) } returns null
       val service = ProxyServiceImpl(proxy)
@@ -1790,10 +1738,16 @@ class ProxyServiceImplTest : StringSpec() {
         var reason = ""
         val events = captureLogs<ProxyServiceImpl> { reason = call() }
         withClue(rpc) {
-          reason shouldContain "a".repeat(64) + "..."
+          reason shouldContain ESCAPED_FORGED_LINE + "a".repeat(64 - FORGED_LINE.length) + "..."
           reason.length shouldBeLessThan 200
-          events.map { it.formattedMessage }.forEach { it.length shouldBeLessThan 200 }
-          events.size shouldBe 1
+          events.single().formattedMessage.apply {
+            this shouldContain ESCAPED_FORGED_LINE
+            length shouldBeLessThan 200
+          }
+          (events.map { it.formattedMessage } + reason).forEach {
+            it shouldNotContain "\r"
+            it shouldNotContain "\n"
+          }
         }
       }
     }
@@ -1824,26 +1778,28 @@ class ProxyServiceImplTest : StringSpec() {
     }
 
     // The connection-mismatch WARN and reason wrote the caller's agentId whole too.
-    "a mismatched agentId should be cut to 64 characters in the log and the reason" {
-      val longAgentId = "b".repeat(10_000)
+    "a mismatched agentId should be cut to 64 characters, escaped, in the log and the reason" {
+      val longAgentId = FORGED_LINE + "b".repeat(10_000)
       val service = ProxyServiceImpl(createMockProxy())
-      val context = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, "connection-agent")
-      val previous = context.attach()
       var reason = ""
       val events =
-        try {
-          captureLogs<ProxyServiceImpl> {
-            reason =
+        captureLogs<ProxyServiceImpl> {
+          reason = onConnection("connection-agent") {
             service.sendHeartBeat(heartBeatRequest { agentId = longAgentId }).reason
           }
-        } finally {
-          context.detach(previous)
         }
 
-      reason shouldContain "b".repeat(64) + "..."
+      reason shouldContain ESCAPED_FORGED_LINE + "b".repeat(64 - FORGED_LINE.length) + "..."
       reason.length shouldBeLessThan 200
       events.single().level shouldBe Level.WARN
-      events.single().formattedMessage.length shouldBeLessThan 200
+      events.single().formattedMessage.apply {
+        this shouldContain ESCAPED_FORGED_LINE
+        length shouldBeLessThan 200
+      }
+      (events.map { it.formattedMessage } + reason).forEach {
+        it shouldNotContain "\r"
+        it shouldNotContain "\n"
+      }
     }
 
     "sendHeartBeat should succeed with valid agent context" {
@@ -1886,7 +1842,7 @@ class ProxyServiceImplTest : StringSpec() {
       response.reason shouldBe ""
     }
 
-    "sendHeartBeat should fail with missing agent context" {
+    "sendHeartBeat should fail with missing agent context, its reason naming the agent and the RPC" {
       val proxy = createMockProxy()
       val testAgentId = "missing-agent-123"
 
@@ -1900,25 +1856,7 @@ class ProxyServiceImplTest : StringSpec() {
       val response = service.sendHeartBeat(request)
 
       response.valid.shouldBeFalse()
-      response.reason shouldContain "Invalid agentId"
-    }
-
-    "sendHeartBeat should set reason only when invalid" {
-      val proxy = createMockProxy()
-      val testAgentId = "missing-agent-789"
-
-      every { proxy.agentContextManager.getAgentContext(testAgentId) } returns null
-
-      val request = heartBeatRequest {
-        agentId = testAgentId
-      }
-
-      val service = ProxyServiceImpl(proxy)
-      val response = service.sendHeartBeat(request)
-
-      response.valid.shouldBeFalse()
-      response.reason shouldContain testAgentId
-      response.reason shouldContain "sendHeartBeat"
+      response.reason shouldBe "Invalid agentId: $testAgentId (sendHeartBeat)"
     }
 
     // Tests the gRPC streaming flow for scrape requests from proxy to agent.
@@ -2052,6 +1990,39 @@ class ProxyServiceImplTest : StringSpec() {
       verify(exactly = 0) { span.annotate(any<String>()) }
     }
 
+    // A request is polled out of the agent's queue before it's sent, and the send suspends while gRPC's flow control
+    // holds an agent that reads nothing. When the agent disconnects then, its stream is cancelled with the request in
+    // hand, which nothing else would deliver or fail: its scrape is failed at once as agent_disconnected, rather than
+    // left to wait out scrapeRequestTimeoutSecs and be recorded as a timeout.
+    "a scrape request stream cancelled mid-send should fail the scrape it was sending, and no other" {
+      val scrapeRequestManager = ScrapeRequestManager()
+      val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager)
+      val context = AgentContext("remote-addr")
+      every { proxy.agentContextManager.getAgentContext(context.agentId) } returns context
+      val (sent, queued) =
+        List(2) { forwardedRequest(context, mockk(relaxed = true)) }
+          .onEach { scrapeRequestManager.tryAddToScrapeRequestMap(it, Int.MAX_VALUE) shouldBe true }
+      val sending = CompletableDeferred<Long>()
+
+      coroutineScope {
+        val stream =
+          launch {
+            ProxyServiceImpl(proxy).readRequestsFromProxy(agentInfo { agentId = context.agentId }).collect {
+              sending.complete(it.scrapeId)
+              awaitCancellation()
+            }
+          }
+        sending.await() shouldBe sent.scrapeId
+        stream.cancelAndJoin()
+      }
+
+      sent.proxyFailure shouldBe ProxyFailure.AGENT_DISCONNECTED
+      sent.scrapeResults.shouldNotBeNull().srFailureReason shouldBe "readRequestsFromProxy cancelled"
+      // Still queued, never sent: the context's removal fails it with the agent's others.
+      queued.scrapeResults.shouldBeNull()
+      scrapeRequestManager.containsScrapeRequest(queued.scrapeId).shouldBeTrue()
+    }
+
     "readRequestsFromProxy should throw NOT_FOUND when agent context is missing" {
       val proxy = createMockProxy()
       val testAgentId = "missing-agent-123"
@@ -2090,52 +2061,11 @@ class ProxyServiceImplTest : StringSpec() {
 
     // ==================== writeResponsesToProxy Tests ====================
 
-    "writeResponsesToProxy should process non-chunked scrape responses" {
-      val proxy = createMockProxy()
-
-      val response = scrapeResponse {
-        agentId = "agent-1"
-        scrapeId = 100L
-        validResponse = true
-        statusCode = 200
-        contentType = "text/plain"
-        zipped = false
-        contentAsText = "metrics data"
-      }
-
-      val service = ProxyServiceImpl(proxy)
-      val result = service.writeResponsesToProxy(flowOf(response))
-
-      result shouldBe EMPTY_INSTANCE
-    }
-
     "writeResponsesToProxy should handle empty flow" {
       val proxy = createMockProxy()
 
       val service = ProxyServiceImpl(proxy)
       val result = service.writeResponsesToProxy(flowOf())
-
-      result shouldBe EMPTY_INSTANCE
-    }
-
-    "writeResponsesToProxy should process multiple responses" {
-      val proxy = createMockProxy()
-
-      val response1 = scrapeResponse {
-        agentId = "agent-1"
-        scrapeId = 101L
-        validResponse = true
-        statusCode = 200
-      }
-      val response2 = scrapeResponse {
-        agentId = "agent-1"
-        scrapeId = 102L
-        validResponse = true
-        statusCode = 200
-      }
-
-      val service = ProxyServiceImpl(proxy)
-      val result = service.writeResponsesToProxy(flowOf(response1, response2))
 
       result shouldBe EMPTY_INSTANCE
     }
@@ -2151,103 +2081,48 @@ class ProxyServiceImplTest : StringSpec() {
       result shouldBe EMPTY_INSTANCE
     }
 
-    "writeChunkedResponsesToProxy should process header-chunk-summary sequence" {
-      val proxy = createMockProxy()
-      val scrapeId = 200L
-      val data = "test chunk data".toByteArray()
+    // A whole transfer for a tracked scrape completes it with what its chunks carried, in order. Real managers: a
+    // relaxed AgentContextManager answers getChunkedContext with a mock, a transfer the stream never opened, so its
+    // chunks were ignored, the scrape failed as abandoned, and a test of the happy path passed on the refusal path.
+    "writeChunkedResponsesToProxy should complete a tracked scrape with its transfer's chunks, in order" {
+      val owner = AgentContext("own-host")
+      val single = victimScrape(owner)
+      val multi = victimScrape(owner)
+      val scrapeRequestManager =
+        ScrapeRequestManager().apply { [single, multi].forEach { tryAddToScrapeRequestMap(it, Int.MAX_VALUE) } }
+      val contextManager = AgentContextManager(isTestMode = true)
+      val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager, agentContextManager = contextManager)
+      val (first, second) = ["chunk-one-data", "chunk-two-data"].map { it.toByteArray() }
+      // The checksum runs over the transfer, so each chunk's carries the ones before it.
       val crc = CRC32()
-      crc.update(data)
-
-      val header = chunkedScrapeResponse {
-        header = headerData {
-          headerValidResponse = true
-          headerScrapeId = scrapeId
-          headerAgentId = "agent-1"
-          headerStatusCode = 200
-          headerContentType = "text/plain"
-          headerUrl = "http://test/metrics"
-        }
-      }
-
-      val chunk = chunkedScrapeResponse {
-        chunk = chunkData {
-          chunkScrapeId = scrapeId
-          chunkCount = 1
-          chunkByteCount = data.size
-          chunkChecksum = crc.value
-          chunkBytes = ByteString.copyFrom(data)
-        }
-      }
-
+      val chunks =
+        [
+          chunkFor(multi.scrapeId, first, 1, crc.apply { update(first) }),
+          chunkFor(multi.scrapeId, second, 2, crc.apply { update(second) }),
+        ]
       val summary = chunkedScrapeResponse {
         summary = summaryData {
-          summaryScrapeId = scrapeId
-          summaryChunkCount = 1
-          summaryByteCount = data.size
-          summaryChecksum = crc.value
-        }
-      }
-
-      val service = ProxyServiceImpl(proxy)
-      val result = service.writeChunkedResponsesToProxy(flowOf(header, chunk, summary))
-
-      result shouldBe EMPTY_INSTANCE
-    }
-
-    "writeChunkedResponsesToProxy should process multi-chunk sequence" {
-      val proxy = createMockProxy()
-      val scrapeId = 300L
-      val data1 = "chunk-one-data".toByteArray()
-      val data2 = "chunk-two-data".toByteArray()
-      val crc = CRC32()
-
-      val header = chunkedScrapeResponse {
-        header = headerData {
-          headerValidResponse = true
-          headerScrapeId = scrapeId
-          headerAgentId = "agent-1"
-          headerStatusCode = 200
-          headerContentType = "text/plain"
-          headerUrl = "http://test/metrics"
-        }
-      }
-
-      crc.update(data1)
-      val chunk1 = chunkedScrapeResponse {
-        chunk = chunkData {
-          chunkScrapeId = scrapeId
-          chunkCount = 1
-          chunkByteCount = data1.size
-          chunkChecksum = crc.value
-          chunkBytes = ByteString.copyFrom(data1)
-        }
-      }
-
-      crc.update(data2)
-      val chunk2 = chunkedScrapeResponse {
-        chunk = chunkData {
-          chunkScrapeId = scrapeId
-          chunkCount = 2
-          chunkByteCount = data2.size
-          chunkChecksum = crc.value
-          chunkBytes = ByteString.copyFrom(data2)
-        }
-      }
-
-      val totalSize = data1.size + data2.size
-      val summary = chunkedScrapeResponse {
-        summary = summaryData {
-          summaryScrapeId = scrapeId
+          summaryScrapeId = multi.scrapeId
           summaryChunkCount = 2
-          summaryByteCount = totalSize
+          summaryByteCount = first.size + second.size
           summaryChecksum = crc.value
         }
       }
 
-      val service = ProxyServiceImpl(proxy)
-      val result = service.writeChunkedResponsesToProxy(flowOf(header, chunk1, chunk2, summary))
+      onConnection(owner.agentId) {
+        ProxyServiceImpl(proxy).writeChunkedResponsesToProxy(
+          (
+            transferFrom(owner.agentId, single.scrapeId) + chunkedHeaderFrom(owner.agentId, multi.scrapeId) + chunks +
+            summary
+          ).asFlow(),
+        )
+      }
 
-      result shouldBe EMPTY_INSTANCE
+      single.proxyFailure.shouldBeNull()
+      single.scrapeResults.shouldNotBeNull().srContentAsZipped.decodeToString() shouldBe "metric 1"
+      multi.proxyFailure.shouldBeNull()
+      multi.scrapeResults.shouldNotBeNull().srContentAsZipped.decodeToString() shouldBe "chunk-one-datachunk-two-data"
+      contextManager.chunkedContextMapView.shouldBeEmpty()
     }
 
     // ==================== readRequestsFromProxy Edge Case Tests ====================
@@ -2321,47 +2196,6 @@ class ProxyServiceImplTest : StringSpec() {
 
     // ==================== readRequestsFromProxy Cleanup Tests ====================
 
-    "readRequestsFromProxy should clean up agent context when transportFilterDisabled" {
-      val proxy = createMockProxy(transportFilterDisabled = true, isRunning = true)
-      val mockAgentContext = mockk<AgentContext>(relaxed = true)
-      val testAgentId = "test-agent-cleanup"
-
-      every { mockAgentContext.agentId } returns testAgentId
-      every { mockAgentContext.isValid() } returns false
-      every { proxy.agentContextManager.getAgentContext(testAgentId) } returns mockAgentContext
-
-      val request = agentInfo { agentId = testAgentId }
-      val service = ProxyServiceImpl(proxy)
-      val flow = service.readRequestsFromProxy(request)
-
-      flow.collect {}
-
-      // Agent context should be cleaned up since transportFilterDisabled is true: the context streamed, not whatever
-      // the agentId names by then (November #14).
-      verify { proxy.removeAgentContextIfCurrent(mockAgentContext, any()) }
-      verify(exactly = 0) { proxy.removeAgentContext(any(), any()) }
-    }
-
-    "readRequestsFromProxy should not clean up agent context when transportFilter enabled" {
-      val proxy = createMockProxy(transportFilterDisabled = false, isRunning = true)
-      val mockAgentContext = mockk<AgentContext>(relaxed = true)
-      val testAgentId = "test-agent-no-cleanup"
-
-      every { mockAgentContext.agentId } returns testAgentId
-      every { mockAgentContext.isValid() } returns false
-      every { proxy.agentContextManager.getAgentContext(testAgentId) } returns mockAgentContext
-
-      val request = agentInfo { agentId = testAgentId }
-      val service = ProxyServiceImpl(proxy)
-      val flow = service.readRequestsFromProxy(request)
-
-      flow.collect {}
-
-      // Agent context should NOT be cleaned up — ProxyServerTransportFilter handles it
-      verify(exactly = 0) { proxy.removeAgentContext(any(), any()) }
-      verify(exactly = 0) { proxy.removeAgentContextIfCurrent(any(), any()) }
-    }
-
     "readRequestsFromProxy should clean up after streaming a request when transportFilterDisabled" {
       val proxy = createMockProxy(transportFilterDisabled = true, isRunning = true)
       val mockAgentContext = mockk<AgentContext>(relaxed = true)
@@ -2387,7 +2221,7 @@ class ProxyServiceImplTest : StringSpec() {
 
     // ==================== writeResponsesToProxy Error Handling Tests ====================
 
-    "writeResponsesToProxy should handle flow error gracefully when proxy running" {
+    "writeResponsesToProxy should log a stream failure at ERROR, without throwing, while the proxy runs" {
       val proxy = createMockProxy(isRunning = true)
       val service = ProxyServiceImpl(proxy)
 
@@ -2395,9 +2229,11 @@ class ProxyServiceImplTest : StringSpec() {
         throw IllegalStateException("Simulated flow error")
       }
 
-      // Should not throw — error is caught in onFailure
-      val result = service.writeResponsesToProxy(errorFlow)
-      result shouldBe EMPTY_INSTANCE
+      val errors =
+        captureLogs<ProxyServiceImpl> {
+          service.writeResponsesToProxy(errorFlow) shouldBe EMPTY_INSTANCE
+        }.filter { it.level == Level.ERROR }.map { it.formattedMessage }
+      errors.single() shouldContain "Error in writeResponsesToProxy()"
     }
 
     "writeResponsesToProxy should suppress error when proxy not running" {
@@ -2538,7 +2374,7 @@ class ProxyServiceImplTest : StringSpec() {
 
     // ==================== writeChunkedResponsesToProxy Error Handling Tests ====================
 
-    "writeChunkedResponsesToProxy should handle flow error gracefully" {
+    "writeChunkedResponsesToProxy should log a stream failure at ERROR, without throwing, while the proxy runs" {
       val proxy = createMockProxy(isRunning = true)
       val service = ProxyServiceImpl(proxy)
 
@@ -2546,8 +2382,11 @@ class ProxyServiceImplTest : StringSpec() {
         throw IllegalStateException("Simulated chunked flow error")
       }
 
-      val result = service.writeChunkedResponsesToProxy(errorFlow)
-      result shouldBe EMPTY_INSTANCE
+      val errors =
+        captureLogs<ProxyServiceImpl> {
+          service.writeChunkedResponsesToProxy(errorFlow) shouldBe EMPTY_INSTANCE
+        }.filter { it.level == Level.ERROR }.map { it.formattedMessage }
+      errors.single() shouldContain "Error in writeChunkedResponsesToProxy()"
     }
 
     "writeChunkedResponsesToProxy should suppress error when proxy not running" {
@@ -2558,8 +2397,29 @@ class ProxyServiceImplTest : StringSpec() {
         throw IllegalStateException("Simulated chunked flow error")
       }
 
-      val result = service.writeChunkedResponsesToProxy(errorFlow)
-      result shouldBe EMPTY_INSTANCE
+      // A stopping proxy fails every open stream, so those failures are noise.
+      val errors =
+        captureLogs<ProxyServiceImpl> {
+          service.writeChunkedResponsesToProxy(errorFlow) shouldBe EMPTY_INSTANCE
+        }.filter { it.level == Level.ERROR }
+      errors shouldBe []
+    }
+
+    // A response stream ends CANCELLED whenever its agent goes, the most common way one ends, so that's logged at no
+    // level; a stream that fails any other way, UNAVAILABLE say, is logged at ERROR.
+    "a response stream its agent cancelled should log no ERROR, while one that fails otherwise should log one" {
+      val service = ProxyServiceImpl(createMockProxy(isRunning = true))
+
+      // The ERRORs both response streams log when their flows end with [status].
+      suspend fun errorsFor(status: Status): List<String> =
+        captureLogs<ProxyServiceImpl> {
+          service.writeResponsesToProxy(flow { throw StatusException(status) }) shouldBe EMPTY_INSTANCE
+          service.writeChunkedResponsesToProxy(flow { throw StatusException(status) }) shouldBe EMPTY_INSTANCE
+        }.filter { it.level == Level.ERROR }.map { it.formattedMessage }
+
+      errorsFor(Status.CANCELLED).shouldBeEmpty()
+      errorsFor(Status.UNAVAILABLE).map { it.substringBefore("(): ") } shouldBe
+        ["Error in writeResponsesToProxy", "Error in writeChunkedResponsesToProxy"]
     }
 
     "writeChunkedResponsesToProxy should clean up orphaned contexts on stream failure" {
@@ -2757,7 +2617,7 @@ class ProxyServiceImplTest : StringSpec() {
           ProxyFailure.AGENT_DISCONNECTED,
         )
       }
-      verify(exactly = 0) { scrapeRequestManager.failScrapeRequest(eq(completedScrapeId), any(), any()) }
+      verify(exactly = 0) { scrapeRequestManager.failScrapeRequest(eq(completedScrapeId), any(), any(), any()) }
     }
 
     // Bug #2: Chunk validation failure left the HTTP handler waiting until timeout.
@@ -2879,7 +2739,8 @@ class ProxyServiceImplTest : StringSpec() {
     // ==================== Bug #20: transportFilterDisabled cleanup Tests ====================
 
     // Bug #20: When transportFilterDisabled is true and readRequestsFromProxy is called,
-    // the finally block should clean up the AgentContext it streamed via removeAgentContextIfCurrent.
+    // the finally block should clean up the AgentContext it streamed via removeAgentContextIfCurrent: the context
+    // streamed, not whatever the agentId names by then (November #14).
     "Bug #20: readRequestsFromProxy should cleanup on stream termination when transportFilterDisabled" {
       val proxy = createMockProxy(transportFilterDisabled = true)
       val agentContext = AgentContext("test-addr")
@@ -2899,6 +2760,7 @@ class ProxyServiceImplTest : StringSpec() {
 
       // Verify cleanup was called because transportFilterDisabled is true
       verify { proxy.removeAgentContextIfCurrent(agentContext, RemovalReason.STREAM_TERMINATED) }
+      verify(exactly = 0) { proxy.removeAgentContext(any(), any()) }
     }
 
     // Bug #20: When transportFilterDisabled is false, readRequestsFromProxy should NOT call removeAgentContext or
@@ -3031,11 +2893,6 @@ class ProxyServiceImplTest : StringSpec() {
     // by scrapeId alone. Without an ownership check, an authenticated agent could answer, fail, or hijack
     // the chunked transfer of a scrape that was sent to a different agent -- defeating per-agent path
     // authorization. Results are now accepted only from the agent the scrape was sent to.
-
-    // The scrape the HTTP handler tracks (or is about to track) for another agent; its scrapeId is the one an intruder
-    // aims at.
-    fun victimScrape(victimAgent: AgentContext = AgentContext("victim-host")) =
-      ScrapeRequestWrapper(victimAgent, "metrics", "", "", null, false)
 
     "writeResponsesToProxy should ignore a result for a scrape sent to another agent" {
       val victim = victimScrape()
@@ -3278,8 +3135,46 @@ class ProxyServiceImplTest : StringSpec() {
       scrapeRequestManager.resultBytes.held shouldBe 0
     }
 
+    // One transfer is held to proxy.internal.maxZippedContentSizeMBytes as configured, here 1 MiB, in bytes, so a
+    // hostile agent's transfer is bounded by the setting, not only by the in-flight result budgets, which have room.
+    "a chunked transfer should fail its scrape at the chunk that takes it past maxZippedContentSizeMBytes" {
+      val counters = ChunkFailureCounters()
+      val owner = AgentContext("own-host")
+      val scrape = victimScrape(owner)
+      val scrapeRequestManager = ScrapeRequestManager().apply { tryAddToScrapeRequestMap(scrape, Int.MAX_VALUE) }
+      val contextManager = AgentContextManager(isTestMode = true)
+      val proxy =
+        createMockProxy(
+          metrics = counters.metrics,
+          scrapeRequestManager = scrapeRequestManager,
+          agentContextManager = contextManager,
+        )
+      every { proxy.proxyConfigVals } returns proxyConfigVals("maxZippedContentSizeMBytes = 1")
+      val data = ByteArray(600_000) { 'x'.code.toByte() }
+      val crc = CRC32()
+
+      onConnection(owner.agentId) {
+        ProxyServiceImpl(proxy).writeChunkedResponsesToProxy(
+          flowOf(
+            chunkedHeaderFrom(owner.agentId, scrape.scrapeId),
+            chunkFor(scrape.scrapeId, data, 1, crc.apply { update(data) }),
+            chunkFor(scrape.scrapeId, data, 2, crc.apply { update(data) }),
+          ),
+        )
+      }
+
+      scrape.proxyFailure shouldBe ProxyFailure.INVALID_RESPONSE
+      scrape.scrapeResults.shouldNotBeNull().srFailureReason shouldContain
+        "size 1200000 exceeds maximum allowed size ${1024 * 1024}"
+      verify(exactly = 1) { counters.chunkStage.inc() }
+      contextManager.chunkedContextMapView.shouldBeEmpty()
+    }
+
+    // The stream didn't open the victim's transfer, so it never extends it either way; the binding mismatch count is
+    // what shows the connection's owner check refused it, rather than the check of which stream opened it.
     "writeChunkedResponsesToProxy should not apply a chunk to a transfer for another agent's scrape" {
-      val proxy = createMockProxy()
+      val counting = CountingProxyMetrics()
+      val proxy = createMockProxy(metrics = counting.metrics)
       val contextManager = proxy.agentContextManager
       val scrapeRequestManager = proxy.scrapeRequestManager
 
@@ -3315,10 +3210,12 @@ class ProxyServiceImplTest : StringSpec() {
       verify(exactly = 0) { contextManager.removeChunkedContext(904L) }
       verify(exactly = 0) { contextManager.removeChunkedContext(904L, any()) }
       verify(exactly = 0) { scrapeRequestManager.failScrapeRequest(904L, any(), any(), any()) }
+      counting.bindingMismatches.labelValues("writeChunkedResponsesToProxy").get() shouldBe 1.0
     }
 
     "writeChunkedResponsesToProxy should not apply a summary to a transfer for another agent's scrape" {
-      val proxy = createMockProxy()
+      val counting = CountingProxyMetrics()
+      val proxy = createMockProxy(metrics = counting.metrics)
       val contextManager = proxy.agentContextManager
       val scrapeRequestManager = proxy.scrapeRequestManager
       val victimHeader = chunkedScrapeResponse {
@@ -3349,6 +3246,7 @@ class ProxyServiceImplTest : StringSpec() {
       // The victim's transfer must be left intact, and its scrape not completed.
       verify(exactly = 0) { contextManager.removeChunkedContext(905L, any()) }
       verify(exactly = 0) { scrapeRequestManager.assignScrapeResults(any(), any()) }
+      counting.bindingMismatches.labelValues("writeChunkedResponsesToProxy").get() shouldBe 1.0
     }
 
     // ==================== ownership checked on the scrape the result completes ====================
@@ -3644,19 +3542,7 @@ class ProxyServiceImplTest : StringSpec() {
     // queue; here that is 2. The stock agent sends each transfer whole before the next, so it has one at a time.
     "writeChunkedResponsesToProxy should refuse a transfer beyond the most one stream may have under way" {
       val proxy = createMockProxy(agentContextManager = AgentContextManager(isTestMode = true))
-      every { proxy.proxyConfigVals } returns
-        testConfigVals(
-          """
-          proxy {
-            auth = []
-            internal.scrapeRequestBacklogUnhealthySize = 1
-          }
-          agent {
-            pathConfigs = []
-            filters = []
-          }
-          """,
-        ).proxy
+      every { proxy.proxyConfigVals } returns proxyConfigVals("scrapeRequestBacklogUnhealthySize = 1")
       val scrapeRequestManager = proxy.scrapeRequestManager
       val contextManager = proxy.agentContextManager
       val open = CompletableDeferred<Set<Long>>()
@@ -3884,16 +3770,7 @@ class ProxyServiceImplTest : StringSpec() {
     suspend fun <T> asIdentity(
       identityName: String,
       block: suspend () -> T,
-    ): T {
-      val identity = AgentIdentity(identityName, ByteArray(0), [])
-      val context = Context.current().withValue(AgentAuthManager.AGENT_IDENTITY_KEY, identity)
-      val previous = context.attach()
-      return try {
-        block()
-      } finally {
-        context.detach(previous)
-      }
-    }
+    ): T = withIdentity(AgentIdentity(identityName, ByteArray(0), []), block)
 
     "connectAgentWithTransportFilterDisabled should record the caller's identity on the new agent context" {
       val proxy = createMockProxy(transportFilterDisabled = true)
@@ -4669,19 +4546,7 @@ class ProxyServiceImplTest : StringSpec() {
       val proxy =
         createMockProxy(metrics = counters.metrics, agentContextManager = AgentContextManager(isTestMode = true))
       // Twice scrapeRequestBacklogUnhealthySize: two transfers under way on one stream.
-      every { proxy.proxyConfigVals } returns
-        testConfigVals(
-          """
-          proxy {
-            auth = []
-            internal.scrapeRequestBacklogUnhealthySize = 1
-          }
-          agent {
-            pathConfigs = []
-            filters = []
-          }
-          """,
-        ).proxy
+      every { proxy.proxyConfigVals } returns proxyConfigVals("scrapeRequestBacklogUnhealthySize = 1")
       val service = ProxyServiceImpl(proxy)
       val data = "metric 1".toByteArray()
 
@@ -4736,5 +4601,56 @@ class ProxyServiceImplTest : StringSpec() {
       valid shouldBe List(25) { true }
       events.levelsOf("Connected to") shouldBe List(25) { Level.INFO }
     }
+
+    // An authenticated agent can make each of these calls at will, so each is a WARN once a minute for its key, the
+    // repeats at DEBUG, and every one is still refused: an agentId that isn't its connection's, a call naming an agent
+    // that connected as another identity, a path its identity may not register, and a result for a scrape sent to
+    // another agent (December 4 audit, #12).
+    "an agent's refused calls should each be warned of once a minute, the repeats at DEBUG" {
+      val victim = AgentContext("victim-host", authIdentityName = "team-a")
+      val scrape = victimScrape(victim)
+      val (proxy, own) = proxyWithRealPathManager()
+      every { proxy.agentContextManager.getAgentContext(victim.agentId) } returns victim
+      every { proxy.scrapeRequestManager } returns
+        ScrapeRequestManager().apply { tryAddToScrapeRequestMap(scrape, Int.MAX_VALUE) }
+      val service = ProxyServiceImpl(proxy)
+      val teamB = AgentIdentity("team-b", ByteArray(0), ["team_b_*"])
+      val accepted = mutableListOf<Boolean>()
+
+      val events =
+        captureLogs<ProxyServiceImpl>(Level.DEBUG) {
+          repeat(5) {
+            onConnection(own.agentId) {
+              accepted += service.sendHeartBeat(heartBeatRequest { agentId = victim.agentId }).valid
+              service.writeResponsesToProxy(flowOf(resultFrom(own.agentId, scrape.scrapeId)))
+            }
+            withIdentity(teamB) {
+              accepted += service.sendHeartBeat(heartBeatRequest { agentId = victim.agentId }).valid
+              accepted +=
+                service.registerPath(
+                  registerPathRequest {
+                    agentId = own.agentId
+                    path = "team_a_metrics"
+                  },
+                ).valid
+            }
+          }
+        }
+
+      accepted shouldBe List(15) { false }
+      scrape.scrapeResults.shouldBeNull()
+      val throttled = [Level.WARN] + List(4) { Level.DEBUG }
+      events.levelsOf("sent agentId ${victim.agentId} to sendHeartBeat()") shouldBe throttled
+      events.levelsOf("which connected as identity 'team-a'") shouldBe throttled
+      events.levelsOf("denied registration of path /team_a_metrics") shouldBe throttled
+      events.levelsOf("which was sent to agent ${victim.agentId}") shouldBe throttled
+    }
+  }
+
+  companion object {
+    // The start of an agentId that would forge a log line if a log line or a reason showed it unescaped, and how one
+    // shows it.
+    private const val FORGED_LINE = "x\r\n12:00:00.000 WARN forged"
+    private const val ESCAPED_FORGED_LINE = "x\\r\\n12:00:00.000 WARN forged"
   }
 }

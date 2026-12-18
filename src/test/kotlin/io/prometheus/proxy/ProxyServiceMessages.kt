@@ -4,29 +4,30 @@ package io.prometheus.proxy
 
 import com.google.protobuf.ByteString
 import io.grpc.Context
+import io.grpc.kotlin.GrpcContextElement
 import io.prometheus.grpc.ChunkedScrapeResponse
 import io.prometheus.grpc.chunkData
 import io.prometheus.grpc.chunkedScrapeResponse
 import io.prometheus.grpc.headerData
 import io.prometheus.grpc.scrapeResponse
 import io.prometheus.grpc.summaryData
+import kotlinx.coroutines.withContext
 import java.util.zip.CRC32
 
 // What an agent sends ProxyServiceImpl, for the specs that call its RPCs directly: a result, a chunked transfer or its
 // parts, and the connection a call arrives on.
 
-/** Runs [block] as a call on the connection the transport filter assigned [connectionAgentId] to. */
+/**
+ * Runs [block] as a call on the connection the transport filter assigned [connectionAgentId] to. GrpcContextElement
+ * carries the gRPC Context, which is thread-local, across the block's suspensions, as it does for a server call, so the
+ * block may resume on another thread, as an attached Context, detached when the block ends, didn't allow.
+ */
 internal suspend fun <T> onConnection(
   connectionAgentId: String,
   block: suspend () -> T,
 ): T {
   val context = Context.current().withValue(ProxyServerInterceptor.CONNECTION_AGENT_ID_KEY, connectionAgentId)
-  val previous = context.attach()
-  return try {
-    block()
-  } finally {
-    context.detach(previous)
-  }
+  return withContext(GrpcContextElement(context)) { block() }
 }
 
 /** A successful plain-text result for scrape [id] from agent [sender]. */

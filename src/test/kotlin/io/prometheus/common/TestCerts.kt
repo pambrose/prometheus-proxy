@@ -6,7 +6,8 @@ import kotlin.time.Instant
 
 /**
  * The repository's test certificates (testing/certs): a CA, a server certificate it signed for `*.test.google.fr`, and
- * a client certificate for mutual TLS, with their text and base64, for the specs that give TLS material as PEM.
+ * a client certificate for mutual TLS, with their text and base64, for the specs that give TLS material as PEM; and a
+ * client certificate another CA signed.
  */
 object TestCerts {
   const val CA_CERT = "testing/certs/ca.pem"
@@ -14,6 +15,14 @@ object TestCerts {
   const val SERVER_KEY = "testing/certs/server1.key"
   const val CLIENT_CERT = "testing/certs/client.pem"
   const val CLIENT_KEY = "testing/certs/client.key"
+
+  /**
+   * A client certificate and its key for mutual TLS, named as [CLIENT_CERT] is, but signed by another CA,
+   * `othertestca`, which no spec trusts. Made as `make regen-certs` makes the client's, with that CA in place of
+   * `testca`; the CA's certificate and key were then deleted.
+   */
+  const val OTHER_CA_CLIENT_CERT = "testing/certs/other-ca-client.pem"
+  const val OTHER_CA_CLIENT_KEY = "testing/certs/other-ca-client.key"
 
   /**
    * A chain of three certificates whose NotAfter dates differ: a leaf, which expires on 2125-06-01, the intermediate

@@ -881,25 +881,23 @@ internal class ProxyServiceImpl(
       logger.debug { "Reading header for scrapeId: $scrapeId" }
       val maxZippedSize = proxy.proxyConfigVals.internal.maxZippedContentSizeMBytes * 1024L * 1024L
       val context = ChunkedContext(boundedHeader(response), maxZippedSize, wrapper.agentContext)
-      when {
-        !contextManager.putChunkedContext(scrapeId, context) -> {
+      when (contextManager.openTransfer(proxy.scrapeRequestManager, scrapeId, context)) {
+        TransferOpening.OPENED -> {
+          transfers[scrapeId] = context
+        }
+
+        TransferOpening.ALREADY_OPEN -> {
           logger.warnThrottled(warnings[Warning.SECOND_HEADER], warningKey) {
             "Received a second chunked header for scrapeId: $scrapeId, keeping the transfer under way"
           }
         }
 
-        // The scrape's handler stops tracking it and then removes its transfer, so checking again once the transfer is
-        // stored means that if the handler returned in between, one of the two removes it (November #13).
-        !proxy.scrapeRequestManager.containsScrapeRequest(scrapeId) -> {
-          if (contextManager.removeChunkedContext(scrapeId, context)) {
-            logger.debug { "Dropped the chunked header for scrapeId: $scrapeId, whose scrape ended as it arrived" }
-            countAbandonedTransfer()
-          }
+        TransferOpening.DROPPED -> {
+          logger.debug { "Dropped the chunked header for scrapeId: $scrapeId, whose scrape ended as it arrived" }
+          countAbandonedTransfer()
         }
 
-        else -> {
-          transfers[scrapeId] = context
-        }
+        TransferOpening.REMOVED_BY_HANDLER -> {}
       }
     }
 
@@ -912,19 +910,17 @@ internal class ProxyServiceImpl(
     }
 
     // Whether [scrapeId]'s scrape is still tracked and [bytes], a chunk of its result, fit the in-flight result
-    // budgets, charged before the chunk is kept. When the scrape isn't tracked, its handler has returned and nobody
-    // awaits the result (November #13); when the chunk doesn't fit, the scrape has failed (December 4 audit, #11).
-    // Either way [context], its transfer, is dropped, unless the handler got to it first.
+    // budgets (keepChunk); if not, [context], its transfer, is dropped.
     private fun isKept(
       scrapeId: Long,
       context: ChunkedContext,
       bytes: Int,
     ): Boolean {
-      val wrapper = proxy.scrapeRequestManager.getScrapeRequest(scrapeId)
-      if (wrapper != null && proxy.scrapeRequestManager.chargeChunk(wrapper, bytes.toLong()))
+      val keeping = contextManager.keepChunk(proxy.scrapeRequestManager, scrapeId, context, bytes)
+      if (keeping == ChunkKeeping.KEPT)
         return true
       transfers -= scrapeId
-      if (contextManager.removeChunkedContext(scrapeId, context) && wrapper == null) {
+      if (keeping == ChunkKeeping.SCRAPE_ENDED) {
         logger.debug { "Dropped the chunked transfer for scrapeId: $scrapeId, whose scrape has ended" }
         countAbandonedTransfer()
       }

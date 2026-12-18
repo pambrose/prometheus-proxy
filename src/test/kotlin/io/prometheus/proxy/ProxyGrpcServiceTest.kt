@@ -19,6 +19,8 @@ import io.grpc.reflection.v1.ServerReflectionRequest
 import io.grpc.reflection.v1.ServerReflectionResponse
 import io.grpc.stub.MetadataUtils
 import io.grpc.stub.StreamObserver
+import com.google.common.util.concurrent.Service
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.throwables.shouldNotThrowAny
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
@@ -31,6 +33,8 @@ import io.kotest.matchers.string.shouldNotContain
 import io.mockk.Called
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import io.mockk.verifyAll
 import io.prometheus.Proxy
@@ -39,6 +43,12 @@ import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.common.GrpcConstants.MAX_INBOUND_MESSAGE_BYTES
 import io.prometheus.common.GrpcConstants.META_AGENT_ID_KEY
+import io.prometheus.common.MetricBuilders.metricLabel
+import io.prometheus.common.TestCerts.SERVER_CERT
+import io.prometheus.common.TestCerts.SERVER_KEY
+import io.prometheus.common.TestPorts.PROXY_GRPC_TLS_PORT
+import io.prometheus.common.TlsSource
+import io.prometheus.common.CountingProxyMetrics
 import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
 import io.prometheus.common.collectInto
 import io.prometheus.common.scrapeTracingHolder
@@ -55,6 +65,7 @@ import io.prometheus.proxy.ProxyGrpcService.Companion.MAX_RST_FRAMES_PER_WINDOW
 import io.prometheus.proxy.ProxyGrpcService.Companion.RST_FRAMES_WINDOW_SECS
 import io.prometheus.proxy.ProxyGrpcService.Companion.applyConnectionLimits
 import io.prometheus.proxy.ProxyGrpcService.Companion.applyConnectionOptions
+import java.net.Socket
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -221,15 +232,9 @@ class ProxyGrpcServiceTest : StringSpec() {
     // ==================== HealthCheck Result Tests ====================
 
     "healthCheck should be healthy before shutdown" {
-      val mockProxy = createMockProxy()
-      val service = ProxyGrpcService(mockProxy, inProcessName = "health-check-test")
-
-      service.startAsync().awaitRunning()
-
-      val result = service.healthCheck.execute()
-      result.isHealthy shouldBe true
-
-      service.stopAsync().awaitTerminated()
+      ProxyGrpcService(createMockProxy(), inProcessName = "health-check-test").whileRunning {
+        healthCheck.execute().isHealthy shouldBe true
+      }
     }
 
     "healthCheck should be unhealthy after shutdown" {
@@ -247,23 +252,19 @@ class ProxyGrpcServiceTest : StringSpec() {
     // ==================== Server Lifecycle Tests ====================
 
     "InProcess server should start and stop gracefully" {
-      val mockProxy = createMockProxy()
-      val service = ProxyGrpcService(mockProxy, inProcessName = "lifecycle-test")
+      val service = ProxyGrpcService(createMockProxy(), inProcessName = "lifecycle-test")
 
-      service.startAsync().awaitRunning()
-      service.isRunning shouldBe true
+      service.whileRunning { isRunning shouldBe true }
 
-      service.stopAsync().awaitTerminated()
+      service.state() shouldBe Service.State.TERMINATED
     }
 
     "Netty server should start and stop gracefully on ephemeral port" {
-      val mockProxy = createMockProxy()
-      val service = ProxyGrpcService(mockProxy, port = 0)
+      val service = ProxyGrpcService(createMockProxy(), port = 0)
 
-      service.startAsync().awaitRunning()
-      service.isRunning shouldBe true
+      service.whileRunning { isRunning shouldBe true }
 
-      service.stopAsync().awaitTerminated()
+      service.state() shouldBe Service.State.TERMINATED
     }
 
     // ==================== Server Configuration Branch Tests ====================
@@ -339,6 +340,69 @@ class ProxyGrpcServiceTest : StringSpec() {
       builder.applyConnectionLimits(transportFilterDisabled = false)
 
       verifyAll { builder.maxInboundMessageSize(MAX_INBOUND_MESSAGE_BYTES) }
+    }
+
+    // The tests above give applyConnectionLimits literal flags, so a server that dropped the call, or passed it a fixed
+    // or inverted flag, would pass them. Each setting must reach it as it is.
+    "the server should apply the connection limits for its transport filter setting" {
+      mockkObject(ProxyGrpcService.Companion)
+      try {
+        val applied =
+          [false, true].map { disabled ->
+            val flags = mutableListOf<Boolean>()
+            every { any<ServerBuilder<*>>().applyConnectionLimits(capture(flags)) } answers { callOriginal() }
+            ProxyGrpcService(createMockProxy(transportFilterDisabled = disabled), port = 0)
+            flags
+          }
+
+        applied shouldBe [[false], [true]]
+      } finally {
+        unmockkObject(ProxyGrpcService.Companion)
+      }
+    }
+
+    // ==================== Metrics Wiring Tests ====================
+    // A refusal reaches its counter through the proxy's metrics block, which a relaxed mock proxy never runs, so these
+    // route it to real counters (CountingProxyMetrics).
+
+    "a refused agent token should be counted by why it was refused" {
+      val counting = CountingProxyMetrics()
+      val authManager = AgentAuthManager.create([AuthEntry("team_a", "s3cret", ["team_a_*"])], legacyToken = "")
+      val proxy = counting.installOn(createMockProxy(authManager = authManager))
+
+      withChannelTo(proxy) { channel ->
+        // One call with no token and two with a wrong one, so swapped reasons can't pass.
+        [null, "wrong", "wrong"].forEach { token ->
+          val failure = shouldThrow<StatusRuntimeException> { PathRegistrar(channel, token).registerPath("1", "x") }
+          failure.status.code shouldBe Status.Code.UNAUTHENTICATED
+        }
+      }
+
+      counting.authFailures.labelValues(ProxyMetrics.AUTH_MISSING_TOKEN).get() shouldBe 1.0
+      counting.authFailures.labelValues(ProxyMetrics.AUTH_UNKNOWN_TOKEN).get() shouldBe 2.0
+    }
+
+    "a client that doesn't speak TLS to a TLS agent port should be counted as not_tls" {
+      val counting = CountingProxyMetrics()
+      val proxy = counting.installOn(createMockProxy())
+      // Through a local: a chained every on proxy.options would swap in a mock of its own.
+      val options = proxy.options
+      every { options.isTlsEnabled } returns true
+      every { options.certChainSource } returns TlsSource("certChain", SERVER_CERT, "")
+      every { options.privateKeySource } returns TlsSource("privateKey", SERVER_KEY, "")
+      every { options.trustCertCollectionSource } returns TlsSource("trustCertCollection", "", "")
+
+      ProxyGrpcService(proxy, port = PROXY_GRPC_TLS_PORT).whileRunning {
+        Socket("localhost", PROXY_GRPC_TLS_PORT).use { socket ->
+          socket.soTimeout = 5_000
+          socket.getOutputStream().write("GET / HTTP/1.1\r\n\r\n".toByteArray())
+          // The proxy closes the connection once it has read a record that isn't TLS.
+          socket.getInputStream().read() shouldBe -1
+        }
+        eventually(5.seconds) {
+          counting.tlsHandshakeFailures.labelValues(HandshakeFailure.NOT_TLS.metricLabel).get() shouldBe 1.0
+        }
+      }
     }
 
     // ==================== Dashboard Relay Limit Tests ====================
@@ -472,6 +536,16 @@ class ProxyGrpcServiceTest : StringSpec() {
 
   // A mocked proxy, with the transport filter on, whose agent-context and path managers are real, so a test can see
   // what a call over the wire does to them.
+  // Starts this service, runs [block] on it, and stops it, whatever [block] did.
+  private suspend fun ProxyGrpcService.whileRunning(block: suspend ProxyGrpcService.() -> Unit) {
+    startAsync().awaitRunning()
+    try {
+      block()
+    } finally {
+      stopAsync().awaitTerminated()
+    }
+  }
+
   private fun proxyWithRealManagers(authManager: AgentAuthManager? = null): Pair<Proxy, AgentContextManager> {
     val proxy = createMockProxy(transportFilterDisabled = false, authManager = authManager)
     val manager = AgentContextManager(isTestMode = true)
