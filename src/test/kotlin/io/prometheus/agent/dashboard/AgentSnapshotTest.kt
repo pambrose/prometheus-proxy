@@ -15,6 +15,8 @@ import io.kotest.matchers.string.shouldNotContain
 import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.Agent
+import io.prometheus.agent.AgentConnectionContext
+import io.prometheus.agent.AgentGrpcService
 import io.prometheus.agent.AgentPathManager
 import io.prometheus.agent.AgentPathManager.PathContext
 import io.prometheus.agent.AgentPathManager.RegistrationFailure
@@ -24,6 +26,8 @@ import io.prometheus.agent.ShownFailure
 import io.prometheus.common.agentOptionsFromConfig
 import io.prometheus.common.dashboard.DashboardPage.HistoryRun
 import kotlin.io.path.createTempFile
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TestTimeSource
 
 /**
  * [AgentSnapshot.collect], from an agent built but never started: its connection before the first connect, every
@@ -74,6 +78,32 @@ class AgentSnapshotTest : StringSpec() {
         failedOver.shouldBeFalse()
         since.shouldBeNull()
         connects shouldBe 0
+      }
+    }
+
+    // Read from one connection, its start as a time of day for the relay, and as the monotonic mark the agent's own
+    // page measures the connection's age from.
+    "a connected agent's connection should carry its start, and the start's monotonic mark" {
+      val time = TestTimeSource()
+      val live = AgentConnectionContext(backlogCapacity = 1, timeSource = time)
+      val grpc =
+        mockk<AgentGrpcService>(relaxed = true) {
+          every { endpointSpecs } returns ["proxy:50051"]
+          every { currentEndpointIndex } returns 0
+          every { connectFailuresByEndpoint } returns emptyMap()
+        }
+      val agent =
+        mockk<Agent>(relaxed = true) {
+          every { grpcService } returns grpc
+          every { isConnectedToProxy } returns true
+          every { currentConnection } returns live
+        }
+      time += 2.minutes
+
+      AgentSnapshot.connection(agent).apply {
+        state shouldBe ConnectionState.CONNECTED
+        since shouldBe live.startedAt
+        sinceMark.shouldNotBeNull().elapsedNow() shouldBe 2.minutes
       }
     }
 

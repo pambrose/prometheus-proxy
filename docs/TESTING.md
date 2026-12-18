@@ -495,12 +495,13 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   versions compare by their leading dotted numbers, a release candidate as its release
 - **SslSettingsTest** — SSL keystore/truststore loading for TLS configuration
 - **TrustAllX509TrustManagerTest** — TrustAllX509TrustManager (dev/test only, trusts any certificate chain)
-- **AgentSnapshotTest** (`dashboard/`) — `AgentSnapshot.collect`, from an agent built but never started: connecting
-  to the first of its endpoints, with no id, no failure, and no connect yet; every configured path pending, sorted,
-  with its URL's credentials and query redacted, its name and labels; a path's filter with its rules and nothing
-  dropped; the settings it's given, and only whether a token is set; no discovery while it is off;
-  with the dashboard on, each path's recorded scrapes, newest first, its strip's runs, and the history's size; and
-  with it off, no history, and Scrape now as its setting says
+- **AgentSnapshotTest** (`dashboard/`) — `AgentSnapshot.collect`, from an agent built but never started: connecting to
+  the first of its endpoints, with no id, no failure, and no connect yet; a connected agent's connection carrying its
+  start and the start's monotonic mark, read from one connection; every configured path pending, sorted, with its URL's
+  credentials and query redacted, its name and labels; a path's filter with its rules and nothing dropped; the settings
+  it's given, and only whether a token is set; no discovery while it is off; with the dashboard on, each path's recorded
+  scrapes, newest first, its strip's runs, and the history's size; and with it off, no history, and Scrape now as its
+  setting says
 - **AgentDashboardServiceTest** (`dashboard/`) — the agent dashboard's site as the push loop reads it, from an agent
   built but never started: a write to the activity feed one of its changes, which wake the loop, and the feed's count
   at the start not one; and a page's views compared without their message count (`unstamped`), a change of layout,
@@ -508,22 +509,23 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentDashboardHtmlTest** (`dashboard/`) — the agent dashboard's markup: a path, a reason, and a URL escaped; a
   refused path's reason and "not until the agent reconnects"; a retry's wait as a countdown, and one already due as the
   next retry; an en dash for missing labels; the empty and gone detail panes; a failing connection's endpoints, each
-  with its last error, the one being tried, and "failed over"; the title's count of refused and retrying paths and a
-  failing connection; a push's status bar first and stamped, with the regions of the page's view alone; a row's encoded
-  selection URL and the script's agent views; a row's last result and history strip, a registered path not scraped yet
-  saying so; the detail pane's Recent scrapes, with the body's sizes, gzip, chunking, a failure's reason escaped, and a
-  scrape from the proxy's dashboard marked; and the Scrape now button in the pushed detail pane, its result panel
-  outside every push on the Paths view alone, and neither with Scrape now off; and the Activity view: newest first, a
-  problem a crit tag and news a warn one, a run counted and its paths named, escaped, its search and column guide,
-  filtered with a count, a path matched with its slash, its empty state, and its push carrying the table out of band,
-  or not when told; its column guide explaining each header in the header's order, after the search and ahead of the
-  table, and in no view's push; the Settings view's groups, escaped, none of them on the Connection view, and its push
-  carrying them out of band, or not when told; the polite live region on every view's page and in no push; each tab
-  carrying its view's icon, a different one for each view; the stored theme applied in the page's head, with the
-  theme button in the bar and in no push; and each view's scripts, `bar.js` then `dashboard.js` with a `data-config`
-  that parses to the agent's values (`agent`, its views, Paths by default, `paths`), at the current version, both
-  deferred in the head, no script in the body, and no inline script but the head's theme one, and a page drawn for the
-  proxy loading both at the proxy's base, its config naming the proxy
+  with its last error, the one being tried, and "failed over"; the connection's age on the agent's own page from its
+  monotonic mark, whichever way the wall clock is set, and on a relayed page from the agent's start, never below zero;
+  the title's count of refused and retrying paths and a failing connection; a push's status bar first and stamped, with
+  the regions of the page's view alone; a row's encoded selection URL and the script's agent views; a row's last result
+  and history strip, a registered path not scraped yet saying so; the detail pane's Recent scrapes, with the body's
+  sizes, gzip, chunking, a failure's reason escaped, and a scrape from the proxy's dashboard marked; and the Scrape now
+  button in the pushed detail pane, its result panel outside every push on the Paths view alone, and neither with Scrape
+  now off; and the Activity view: newest first, a problem a crit tag and news a warn one, a run counted and its paths
+  named, escaped, its search and column guide, filtered with a count, a path matched with its slash, its empty state,
+  and its push carrying the table out of band, or not when told; its column guide explaining each header in the header's
+  order, after the search and ahead of the table, and in no view's push; the Settings view's groups, escaped, none of
+  them on the Connection view, and its push carrying them out of band, or not when told; the polite live region on every
+  view's page and in no push; each tab carrying its view's icon, a different one for each view; the stored theme applied
+  in the page's head, with the theme button in the bar and in no push; and each view's scripts, `bar.js` then
+  `dashboard.js` with a `data-config` that parses to the agent's values (`agent`, its views, Paths by default, `paths`),
+  at the current version, both deferred in the head, no script in the body, and no inline script but the head's theme
+  one, and a page drawn for the proxy loading both at the proxy's base, its config naming the proxy
 - **AgentPathListHtmlTest** (`dashboard/`) — the agent dashboard's Paths view list (`AgentPathListHtml`): a row's
   selection link carrying no character reference, whatever the path holds, and, for a filtered list, the list's filter
   as its query, on the agent's own page and a relayed one; at most 500 rows drawn, with how many matched, and the search
@@ -1213,11 +1215,12 @@ Five support helpers also live here (not test classes themselves):
   thirty agents coming and going held within it, the newest three whole and the rest let go of, the oldest first; a
   connected agent's copy past it held in part, the total named as why, its next full state too, and no shown copy let go
   of for it; disconnected launches' copies let go of for room in order, those nobody watches first, then the watched,
-  each the longest idle first, by the monotonic clock though the wall clock was set back, their pages saying so until the agent returns, and with none left, the growing copy held
-  in part; what a copy held leaving the total on every path it goes by (the last page closing, the sweep, the cap of
-  100, a reconnect with no page open, a full state unfinished as its agent goes or registers under a new launch) and
-  counted after an update the copy refuses; a header held past a full total, and none of its rows; and a registry of the
-  proxy's settings (`AgentRelayRegistry.of`) sharing the setting's total among its copies
+  each the longest idle first, by the monotonic clock though the wall clock was set back, their pages saying so until
+  the agent returns, and with none left, the growing copy held in part; what a copy held leaving the total on every path
+  it goes by (the last page closing, the sweep, the cap of 100, a reconnect with no page open, a full state unfinished
+  as its agent goes or registers under a new launch) and counted after an update the copy refuses; a header held past a
+  full total, and none of its rows; and a registry of the proxy's settings (`AgentRelayRegistry.of`) sharing the
+  setting's total among its copies
 
 Three support helpers also live here (not test classes themselves):
 

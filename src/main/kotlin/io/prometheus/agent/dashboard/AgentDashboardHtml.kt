@@ -35,7 +35,6 @@ import io.prometheus.common.dashboard.SettingsHtml.settingsInner
 import io.prometheus.common.dashboard.SettingsShown
 import io.prometheus.common.dashboard.TabIcon
 import io.prometheus.common.dashboard.kv
-import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.html.BODY
 import kotlinx.html.DIV
@@ -496,7 +495,7 @@ internal object AgentDashboardHtml {
       snapshot.agentId.ifEmpty { null }?.let { "id $it" },
       "launch ${snapshot.launchId}",
       "up ${humanize(snapshot.uptime)}",
-      connection.since?.let { "connected ${humanize(Clock.System.now() - it)}" },
+      connection.connectedFor?.let { "connected ${humanize(it)}" },
       "${connection.connects} ${if (connection.connects == 1) "connect" else "connects"}",
       "backlog ${snapshot.backlog}",
       connection.transport,

@@ -35,6 +35,9 @@ import kotlinx.html.stream.createHTML
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -220,6 +223,34 @@ class AgentDashboardHtmlTest : StringSpec() {
         this shouldContain """<span class="tag warn">failed over</span>"""
         this shouldContain "StatusException: UNAVAILABLE"
         this shouldContain """proxy-b:50051<span class="tag">trying</span>"""
+      }
+    }
+
+    // From the connection's monotonic mark, so setting the wall clock back or forward can't skew it.
+    "the agent's own page should measure its connection's age by the monotonic clock, however the wall clock is set" {
+      val time = TestTimeSource()
+      val mark = time.markNow()
+      time += 90.minutes
+      val now = Clock.System.now()
+      // Set back an hour, the wall clock reads before the connection's start; set forward a day, a day after it.
+      listOf(now + 1.hours, now - 1.days).forEach { since ->
+        val connection =
+          ConnectionView(ConnectionState.CONNECTED, [EndpointView("p:1", true)], since = since, sinceMark = mark)
+        page(snapshot(connection = connection), layout = AgentLayout.CONNECTION) shouldContain "connected 1h 30m"
+      }
+    }
+
+    // A relayed page has only the agent's start, in the proxy's time, which can read later than the proxy's clock.
+    "a relayed page should measure its connection's age from the agent's start, never below zero" {
+      val now = Clock.System.now()
+      val relayed = { since: Instant ->
+        val connection = ConnectionView(ConnectionState.CONNECTED, [EndpointView("p:1", true)], since = since)
+        page(snapshot(connection = connection), layout = AgentLayout.CONNECTION)
+      }
+      relayed(now - 90.minutes) shouldContain "connected 1h 30m"
+      relayed(now + 30.seconds).apply {
+        this shouldContain "connected 0s"
+        this shouldNotContain "connected -"
       }
     }
 
