@@ -32,12 +32,12 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 5  | The retry-bound test passes without retrying: a MockK chained stub zeroes the agent's options | Weak test | Agent HTTP | high | ⬜ |
 | 6  | The same-origin redirect check is tested on the port alone, never the host or scheme | Gap | Agent HTTP | high | ⬜ |
 | 7  | A reclaim that fails in transport, with no answer from the proxy, is never tested | Gap | Agent paths | high | ⬜ |
-| 8  | A consolidated join giving back the gone agents' path bytes is never asserted | Gap | Proxy registry | high | ⬜ |
-| 9  | Nothing in CI checks that path counts and bytes stay in step with the path map | Gap | Proxy registry | high | ⬜ |
+| 8  | A consolidated join giving back the gone agents' path bytes is never asserted | Gap | Proxy registry | high | ✅ |
+| 9  | Nothing in CI checks that path counts and bytes stay in step with the path map | Gap | Proxy registry | high | ✅ |
 | 10 | No test checks that an embedded start runs the runtime-library check | Gap | Embedded agent | high | ⬜ |
 | 11 | 🐞 An empty `PROXY_HOSTNAME` overrides the configured proxy and fails startup, while `namesProxy()` reads it as unset | Bug | Agent options | medium | ✅ |
 | 12 | Two "happy path" chunked-response tests run the refusal path through a relaxed mock | Weak test | Proxy gRPC | medium | ⬜ |
-| 13 | The path manager spec's mock-context helper answers `isValid()` and `isNotValid()` both false | Weak test | Proxy registry | medium | ⬜ |
+| 13 | The path manager spec's mock-context helper answers `isValid()` and `isNotValid()` both false | Weak test | Proxy registry | medium | ✅ |
 | 14 | CI's MINI harness profile never has two scrapes or registrations in flight at once | Weak test | Harness | medium | ⬜ |
 | 15 | No end-to-end test loses an agent with scrapes in flight | Gap | Harness | medium | ⬜ |
 | 16 | The Bug #11 header tests never call `AgentHttpService` | Weak test | Agent HTTP | medium | ⬜ |
@@ -49,9 +49,9 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 22 | No relayed page is rendered with a hostile agent name | Gap | Relay pages | medium | ⬜ |
 | 23 | Four WARN throttles an agent can trigger are untested | Gap | Proxy gRPC | medium | ⬜ |
 | 24 | The configured `maxZippedContentSizeMBytes` never reaches a transfer in a test | Gap | Proxy gRPC | medium | ⬜ |
-| 25 | A scrape's identity, captured at its start, isn't tested against a mid-scrape identity change | Gap | Proxy budgets | medium | ⬜ |
-| 26 | The counted-identity test checks path counts, not path bytes | Gap | Proxy budgets | medium | ⬜ |
-| 27 | The path manager's Lincheck spec never puts two agents on a consolidated path, nor checks bytes | Weak test | Proxy registry | medium | ⬜ |
+| 25 | A scrape's identity, captured at its start, isn't tested against a mid-scrape identity change | Gap | Proxy budgets | medium | ✅ |
+| 26 | The counted-identity test checks path counts, not path bytes | Gap | Proxy budgets | medium | ✅ |
+| 27 | The path manager's Lincheck spec never puts two agents on a consolidated path, nor checks bytes | Weak test | Proxy registry | medium | ✅ |
 | 28 | The agent path manager's Lincheck spec doesn't race path notices or the reclaim | Weak test | Agent paths | medium | ⬜ |
 | 29 | The client cache's Lincheck check for a close during use has a nanosecond window | Weak test | Agent HTTP | medium | ⬜ |
 | 30 | Two `verify(exactly = 0)` calls can never fail: an omitted default argument matches exactly | Weak test | Proxy gRPC | medium | ⬜ |
@@ -88,7 +88,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 61 | 📄 `AGENTS.md` names `recount` and `dropCopy`, which no longer exist | Docs | Agent screens | low | ✅ |
 | 62 | A dashboard socket whose write fails ending its session is untested | Gap | Dashboard | low | ✅ |
 | 63 | Proxy gRPC, auth, and chunking: smaller gaps and weak tests | Mixed | Proxy gRPC | low | ⬜ |
-| 64 | Proxy registry and budgets: smaller gaps and weak tests | Mixed | Proxy registry | low | ⬜ |
+| 64 | Proxy registry and budgets: smaller gaps and weak tests | Mixed | Proxy registry | low | ✅ |
 | 65 | Proxy HTTP, options, and metrics: smaller gaps and tests that can't fail | Mixed | Proxy HTTP | low | ⬜ |
 | 66 | Agent scraping and HTTP: smaller gaps and weak tests | Mixed | Agent HTTP | low | ⬜ |
 | 67 | Agent gRPC and paths: smaller gaps and weak tests | Mixed | Agent gRPC | low | ⬜ |
@@ -416,7 +416,7 @@ name), and to `https://127.0.0.1:P/…`. Assert a 302 each time, and that `/stea
 - No WARN is logged.
 - `clear()` and then `registerPaths()` make no `registerPathOnProxy` call for it.
 
-### 8. ⬜ A consolidated join giving back the gone agents' path bytes is never asserted
+### 8. ✅ A consolidated join giving back the gone agents' path bytes is never asserted
 
 **Where:** `ProxyPathManager.kt:523` (`withoutGoneAgents`); `ProxyPathManagerTest.kt:2968`, `:2996`, and the
 `PATH_FULL` test at `:1531`.
@@ -430,7 +430,11 @@ gone agent's sweep later sees a count of 0 and skips it. Redeploys that race dis
 **Fix:** at `:2968`, assert `pathBytes.heldBy("team_a")` is 0 and `held` is the newcomer's `chargeOf(…)`. At `:2996`,
 assert team_a holds exactly two registrations' bytes.
 
-### 9. ⬜ Nothing in CI checks that path counts and bytes stay in step with the path map
+**Resolution:** Fixed in #790 (2026-12-18). The tests of a join that drops gone agents, partly or wholly, and of
+`PATH_FULL` now assert `pathBytes.heldBy` and `held`, and that the gone agent's later sweep gives back nothing more;
+giving back the count without the bytes fails all three and the seeded walk.
+
+### 9. ✅ Nothing in CI checks that path counts and bytes stay in step with the path map
 
 **Where:** `ProxyPathManagerTest.kt:3091` (the seeded random walk) and `checkIndex` at `:3097`.
 
@@ -445,6 +449,11 @@ hand-written cases don't reach.
 **Fix:** have `checkIndex` compare each agent's and identity's count with the map, and `pathBytes.held` and `heldBy`
 with the sum of the entries' `agentTargets` bytes. Add consolidated agents, two identities, and an "invalidate without
 sweeping" step, so `withoutGoneAgents` and orphaning run.
+
+**Resolution:** Fixed in #790 (2026-12-18). Both seeded walks in `ProxyPathManagerTest` now compare each agent's and
+identity's path count, and `pathBytes.snapshot()` and `held`, with the path map after every step (`checkCounts`), then
+sweep every agent and require nothing left (`sweepsClean`). The second walk, which the code review gave consolidated
+agents and an invalidate-without-sweep step, now runs agents of two identities.
 
 ### 10. ⬜ No test checks that an embedded start runs the runtime-library check
 
@@ -505,7 +514,7 @@ holds either way.
 **Fix:** real managers and a tracked scrape, as `:3054` uses, asserting the assembled content and a null
 `proxyFailure`. Or delete both: `:2402`, `:3054`, and `ProxyServiceImplMetricsTest:360` cover the path.
 
-### 13. ⬜ The path manager spec's mock-context helper answers `isValid()` and `isNotValid()` both false
+### 13. ✅ The path manager spec's mock-context helper answers `isValid()` and `isNotValid()` both false
 
 **Where:** `ProxyPathManagerTest.kt:110` (`createMockAgentContext`, used about 135 times).
 
@@ -529,6 +538,10 @@ tests orphaning, not a takeover. No mock-based test can reach an identity confli
 **Lets through:** a change from `!isNotValid()` to `isValid()`, or back, silently changes what about 135 tests test.
 
 **Fix:** stub `isValid()` true and give each mock its own launch ID, or move these tests to real contexts.
+
+**Resolution:** Fixed in #790 (2026-12-18). `createMockAgentContext` gives each mock a launch of its own and an
+`isValid()` that answers as `isNotValid()` does, and a new test shows a mock keeping its path from another identity's
+mock and from another launch's reclaim, which failed with the old helper.
 
 ### 14. ⬜ CI's MINI harness profile never has two scrapes or registrations in flight at once
 
@@ -694,7 +707,7 @@ result budget.
 - A chunk-stage validation count of 1.
 - An empty transfer map.
 
-### 25. ⬜ A scrape's identity, captured at its start, isn't tested against a mid-scrape identity change
+### 25. ✅ A scrape's identity, captured at its start, isn't tested against a mid-scrape identity change
 
 **Where:** `ScrapeRequestWrapper.kt:68` (`val identity = agentContext.identityName`).
 
@@ -708,7 +721,12 @@ given back, and its scrapes are refused as `IDENTITY_LIMIT` from then on.
 **Fix:** admit `wrapperOf("team_a")`, `chargeChunk` 10 bytes, `assignProperties(…, "team_b")`, and remove the wrapper.
 Then assert that `inFlightFor("team_a")`, `inFlightFor("team_b")`, and `resultBytes.heldBy("team_a")` are all 0.
 
-### 26. ⬜ The counted-identity test checks path counts, not path bytes
+**Resolution:** Fixed in #790 (2026-12-18). The code review already made the wrapper's identity the path's, a
+constructor value (#773); a new `ScrapeRequestManagerTest` test registers the agent again as team_b mid-scrape and
+checks the slot and the result bytes go back to team_a, which fails if `released` or `releaseResult` reads the agent's
+identity.
+
+### 26. ✅ The counted-identity test checks path counts, not path bytes
 
 **Where:** `ProxyPathManagerTest.kt:1628` ("an agent's paths should count against the identity its first path registered
 as"); `PathCounts.kt:65` (`add`).
@@ -719,7 +737,11 @@ given back from team_a, and `IdentityBytes.change` drops the negative entry, so 
 **Fix:** assert `heldBy("team_a")` and `heldBy("team_b")` before and after the removal. Then register again as team_b
 once the agent's count is 0, to show the counted identity resets.
 
-### 27. ⬜ The path manager's Lincheck spec never puts two agents on a consolidated path, nor checks bytes
+**Resolution:** Fixed in #790 (2026-12-18). The test asserts `heldBy` for both identities before and after each removal,
+and that the agent's next path counts against team_b once it serves none; charging the bytes to the registration's
+identity fails it.
+
+### 27. ✅ The path manager's Lincheck spec never puts two agents on a consolidated path, nor checks bytes
 
 **Where:** `ProxyPathManagerLincheckTest.kt:136-145`, `:170`, `:229`.
 
@@ -735,6 +757,11 @@ so a misattributed charge can't show. Removing an orphan goes to the shared real
 does nothing.
 
 **Fix:** add a second consolidated agent to team-a, vary the labels, and check the bytes per identity in `validate()`.
+
+**Resolution:** Fixed in #790 (2026-12-18). The spec has three consolidated team-a agents of their own launches, labels
+that differ by agent, and `maxAgentsPerPath = 2`, and `validate()` checks each registration's charge against its path's
+kept labels and each identity's bytes against the map (`validateBytes`). Removing an orphan still goes to the shared
+`Proxy`'s managers, as the spec's header now says.
 
 ### 28. ⬜ The agent path manager's Lincheck spec doesn't race path notices or the reclaim
 
@@ -1231,7 +1258,7 @@ dropped, and its `maxSessions` slot given up to the next page.
   - An unbounded `delay` poll at `:1177`.
   - `ProxyGrpcServiceTest:223-267` stops its servers outside a `finally`.
 
-### 64. ⬜ Proxy registry and budgets: smaller gaps and weak tests
+### 64. ✅ Proxy registry and budgets: smaller gaps and weak tests
 
 - **Stale agents:** `AgentContextManager.findStaleAgents` (`:220`) has no direct test, and the cleanup tests mock
   `inactivityDuration`, so the strict `>` at `maxAgentInactivitySecs` is untested. Test with `TestTimeSource` contexts at
@@ -1264,6 +1291,13 @@ dropped, and its `maxSessions` slot given up to the next page.
   - `ProxyPathManagerTest`: the M1 trio (`:2157-2221`) repeats `:721`, `:886`, and `:1058`.
 - **Hygiene:** `AgentContextCleanupServiceTest` starts real service threads outside `try/finally`. `ScrapeRequestWrapperTest`
   sleeps in coroutines (`:146`, `:166`, `:214`) and on the wall clock (`:134`).
+
+**Resolution:** Fixed in #790 (2026-12-18). Every item has a test that can fail: `findStaleAgents` at, past, and after
+the limit; the skipped eviction's DEBUG line; a consolidated reclaim; the "Finding 7" sweep with a real invalidated
+context and no dead stubs; the tautologies asserting counts, bytes, orphan removal, `queuedCount`, and log levels; a
+wait returning within a second (the `closeChannel()` test went with `closeChannel` in #773); real wrappers for a
+replaced scrape; the budget edges, with bodies in the scrape Lincheck spec's answers; the near-duplicates merged or
+removed; and the service runs in a `finally`, with no sleeps.
 
 ### 65. ⬜ Proxy HTTP, options, and metrics: smaller gaps and tests that can't fail
 

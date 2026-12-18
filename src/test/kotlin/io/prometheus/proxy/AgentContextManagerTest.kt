@@ -576,10 +576,33 @@ class AgentContextManagerTest : StringSpec() {
       first shouldBe context
       manager.agentContextSize shouldBe 0
 
-      // Second removal returns null (already removed) — no exception
-      val second = manager.removeFromContextManager(context.agentId, RemovalReason.TERMINATION)
-      second.shouldBeNull()
+      // Second removal returns null (already removed), logging it only at DEBUG
+      val logs =
+        captureLogs<AgentContextManager>(Level.DEBUG) {
+          manager.removeFromContextManager(context.agentId, RemovalReason.TERMINATION).shouldBeNull()
+        }
+      logs.map { it.level } shouldBe [Level.DEBUG]
+      logs.single().formattedMessage shouldContain "already removed for agentId: ${context.agentId}"
       manager.agentContextSize shouldBe 0
+    }
+
+    // The cleanup service evicts what this finds, so an agent is stale only past the limit, not at it, and a heartbeat
+    // makes a stale agent fresh again.
+    "findStaleAgents should find only the agents inactive past the limit" {
+      val clock = TestTimeSource()
+      val manager = AgentContextManager(isTestMode = true)
+      val past = AgentContext("remote-past", clock = clock)
+      val revived = AgentContext("remote-revived", clock = clock)
+      clock += 1.seconds
+      val atLimit = AgentContext("remote-at-limit", clock = clock)
+      listOf(past, atLimit, revived).forEach { manager.addAgentContext(it) }
+      clock += 60.seconds
+
+      manager.findStaleAgents(60.seconds).map { it.second }.toSet() shouldBe setOf(past, revived)
+      revived.markActivityTime(false)
+
+      manager.findStaleAgents(60.seconds) shouldBe [past.agentId to past]
+      manager.findStaleAgents(61.seconds).shouldBeEmpty()
     }
 
     "invalidateAllAgentContexts with no agents should not fail" {
