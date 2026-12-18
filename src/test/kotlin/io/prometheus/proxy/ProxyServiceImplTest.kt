@@ -2979,6 +2979,41 @@ class ProxyServiceImplTest : StringSpec() {
       }
     }
 
+    // The failure reason, which the dashboards' Scrape now and /debug show, read "Error processing scrape response:
+    // null" for an exception with no message.
+    "writeResponsesToProxy's failure reason should name the exception, by its class alone without a message" {
+      val proxy = createMockProxy()
+      val scrapeRequestManager = proxy.scrapeRequestManager
+      val failures = [IllegalStateException("bad\r\nFORGED"), IllegalStateException()]
+      var thrown = 0
+      every { scrapeRequestManager.assignScrapeResults(any(), any()) } answers { throw failures[thrown++] }
+      val reasons = mutableListOf<String>()
+      every { scrapeRequestManager.failScrapeRequest(any(), capture(reasons), any(), any()) } returns Unit
+
+      ProxyServiceImpl(proxy).writeResponsesToProxy(
+        flowOf(
+          scrapeResponse {
+            agentId = "agent-1"
+            scrapeId = 701L
+            validResponse = true
+            statusCode = 200
+          },
+          scrapeResponse {
+            agentId = "agent-1"
+            scrapeId = 702L
+            validResponse = true
+            statusCode = 200
+          },
+        ),
+      )
+
+      reasons shouldBe
+        [
+          """Error processing scrape response: IllegalStateException: bad\r\nFORGED""",
+          "Error processing scrape response: IllegalStateException",
+        ]
+    }
+
     // Item 30: a chunked HEADER for an unknown/stale scrapeId must be dropped, not turned into a
     // ChunkedContext (which would leak the entry). The shared createMockProxy() tracks every
     // scrapeId, so override it to untracked to exercise the drop branch.

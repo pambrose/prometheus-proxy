@@ -4,6 +4,7 @@ import io.ktor.http.HttpStatusCode
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.common.ConfigVals
+import io.prometheus.common.Utils.BYTES_PER_MIB
 import io.prometheus.common.dashboard.ScrapeNowResult
 import io.prometheus.grpc.DashboardRequest
 import io.prometheus.grpc.DashboardUpdate
@@ -805,7 +806,7 @@ internal class AgentRelayRegistry(
         RelayFieldLimits.of(proxy.internal),
         proxy.internal.maxPathsPerAgent,
         clock,
-        maxTotalBytes = proxy.dashboard.agentScreensMaxMBytes * BYTES_PER_MBYTE,
+        maxTotalBytes = proxy.dashboard.agentScreensMaxMBytes * BYTES_PER_MIB,
         timeSource = timeSource,
       )
 
@@ -818,7 +819,6 @@ internal class AgentRelayRegistry(
     private const val REQUEST_CAPACITY = 64
     private const val CHANGE_BUFFER = 256
     private const val SHORT_LAUNCH = 6
-    private const val BYTES_PER_MBYTE = 1024L * 1024L
   }
 }
 

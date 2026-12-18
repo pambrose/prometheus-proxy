@@ -918,6 +918,37 @@ class ProxyMetricsTest : StringSpec() {
         ]
     }
 
+    // Each type's first scrape created its series at 1, so increase() and rate(), and the proxy dashboard's panels and
+    // the alerts built on them, saw nothing of a single timeout or failure until a second one.
+    "proxy_scrape_requests_total should expose every type a scrape can end as at zero before any scrape" {
+      opened(ProxyMetrics(mockProxyForMetrics()))
+
+      registeredCounts("proxy_scrape_requests", "type") shouldBe
+        [
+          "success",
+          "timed_out",
+          "proxy_in_flight_limit",
+          "proxy_identity_in_flight_limit",
+          "agent_backlog_full",
+          "missing_results",
+          "payload_too_large",
+          "invalid_gzip",
+          "path_not_found",
+          "upstream_timed_out",
+          "content_too_large",
+          "upstream_error",
+          "invalid_agent_context",
+          "invalid_path",
+          "missing_path",
+          "client_cancelled",
+          "internal_error",
+          "agent_disconnected",
+          "proxy_stopped",
+          "invalid_response",
+          "proxy_result_bytes_limit",
+        ].associateWith { 0.0 }
+    }
+
     "the queue wait histogram should keep the scrape latency buckets" {
       val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
       metrics.scrapeQueueWait.observe(0.2)

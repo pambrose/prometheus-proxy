@@ -55,6 +55,7 @@ import io.netty.handler.ssl.JdkSslContext
 import io.netty.handler.ssl.SslContextBuilder
 import io.netty.handler.ssl.SslProvider
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.rawServer
 import io.prometheus.common.TestCerts
 import io.prometheus.common.captureLogs
 import io.prometheus.grpc.registerPathResponse
@@ -72,9 +73,8 @@ import brave.handler.MutableSpan
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
 import java.io.File
-import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
@@ -83,7 +83,6 @@ import java.util.zip.GZIPInputStream
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
-import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
@@ -224,29 +223,22 @@ class AgentHttpServiceTest : StringSpec() {
   // test's own verification step.
   private fun gunzipToBytes(zipped: ByteArray): ByteArray = GZIPInputStream(zipped.inputStream()).use { it.readBytes() }
 
-  // A target on a raw socket, on the loopback address, that answers every request with [response] and then closes the
-  // connection, so a test can send what no HTTP server would: a body cut short, as a target that crashes or restarts
-  // partway through its answer sends.
-  private fun rawTarget(response: String): ServerSocket {
-    val server = ServerSocket(0, 50, InetAddress.getByName(LOOPBACK_HOST))
-    thread(isDaemon = true) {
-      while (!server.isClosed) {
-        val socket = runCatching { server.accept() }.getOrNull() ?: break
-        socket.use {
-          // The request's headers, through the blank line that ends them
-          val request = it.getInputStream().bufferedReader()
-          while (request.readLine()?.isNotEmpty() == true) {
-            // Read past each header line
-          }
-          it.getOutputStream().apply {
-            write(response.encodeToByteArray())
-            flush()
-          }
+  // What a raw target answers every request with: [response], then the connection closed, so a test can send what no
+  // HTTP server would, a body cut short, as a target that crashes or restarts partway through its answer sends.
+  private fun answering(response: String): (Socket) -> Unit =
+    { socket ->
+      socket.use {
+        // The request's headers, through the blank line that ends them
+        val request = it.getInputStream().bufferedReader()
+        while (request.readLine()?.isNotEmpty() == true) {
+          // Read past each header line
+        }
+        it.getOutputStream().apply {
+          write(response.encodeToByteArray())
+          flush()
         }
       }
     }
-    return server
-  }
 
   // A target's [response], whose body the client reads whole, though not by its Content-Length, and which should reach
   // the proxy with the target's [status] and [body]
@@ -262,10 +254,10 @@ class AgentHttpServiceTest : StringSpec() {
     agent: Agent,
     response: String,
   ): ScrapeResults =
-    rawTarget(response).use { target ->
+    rawServer(respond = answering(response)) { port ->
       val service = AgentHttpService(agent)
       try {
-        agent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:${target.localPort}/metrics")
+        agent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/metrics")
         service.fetchScrapeUrl(
           scrapeRequest {
             agentId = "agent-1"

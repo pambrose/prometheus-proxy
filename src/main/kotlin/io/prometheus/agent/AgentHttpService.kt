@@ -62,6 +62,7 @@ import io.prometheus.common.Utils.causeChain
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
 import io.prometheus.common.hasTimeoutCause
+import io.prometheus.common.summary
 import io.prometheus.common.warnThrottled
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.grpc.ScrapeRequest
@@ -815,8 +816,8 @@ internal class AgentHttpService(
         }
 
         thrown is Error || thrown is CancellationException || thrown is InterruptedException -> {
-          val detail = thrown.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
-          IOException("The source threw ${thrown.simpleClassName}$detail", thrown)
+          // Its message as it is: scrapeFailureReason redacts the failure reason it becomes.
+          IOException("The source threw ${thrown.summary { it }}", thrown)
         }
 
         else -> {

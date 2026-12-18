@@ -195,6 +195,35 @@ class PathDiscoveryServiceTest : StringSpec() {
       PathDiscoveryService(mockk(relaxed = true), source, 1).skippedEntries shouldBe skipped
     }
 
+    // The agent's debug page has an entry a line, and a skipped entry's path and url are its discovery file writer's
+    // text, dropped for what it holds, so a line break in either forged an entry; each is shown escaped, the url
+    // redacted.
+    "skippedToPlainText should list the skipped entries escaped, one a line, and say so when there are none" {
+      val skipped =
+        [
+          DiscoveredPath("bad", "m\n/forged", "http://user:pw@bad.local/metrics", "{}"),
+          DiscoveredPath("bad", "", "http://bad.local/m\r\npath='forged' url='x'", "{}"),
+        ]
+      val source =
+        object : PathDiscoverySource, SkippedEntryReporter {
+          var reported: List<DiscoveredPath> = []
+
+          override fun read(): List<DiscoveredPath> = []
+
+          override val skippedEntries: List<DiscoveredPath> get() = reported
+        }
+      val service = PathDiscoveryService(mockk(relaxed = true), source, 1)
+
+      service.skippedToPlainText() shouldBe "Skipped Discovery Entries: none"
+      source.reported = skipped
+      service.skippedToPlainText().lines() shouldBe
+        [
+          "Skipped Discovery Entries (a path and a url are required):",
+          """path='m\n/forged' url='http://***@bad.local/metrics'""",
+          """path='' url='http://bad.local/m\r\npath='forged' url='x''""",
+        ]
+    }
+
     // A lambda source reports nothing, which is why the property is not on PathDiscoverySource itself.
     "skippedEntries should be empty for a source that does not report them" {
       val source = PathDiscoverySource { [] }

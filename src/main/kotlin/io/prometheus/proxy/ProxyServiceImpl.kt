@@ -15,6 +15,7 @@ import io.prometheus.common.MetricBuilders.rejectionCauseLabel
 import io.prometheus.common.ScrapeResults.Companion.toScrapeResults
 import io.prometheus.common.ScrapeTracing.Companion.SENT_TO_AGENT
 import io.prometheus.common.ScrapeTracing.Companion.TAG_QUEUE_WAIT
+import io.prometheus.common.shownSummary
 import io.prometheus.common.warnThrottled
 import io.prometheus.grpc.AgentInfo
 import io.prometheus.grpc.ChunkData
@@ -701,7 +702,7 @@ internal class ProxyServiceImpl(
           // Mirrors the failScrapeRequest() handling in writeChunkedResponsesToProxy().
           proxy.scrapeRequestManager.failScrapeRequest(
             response.scrapeId,
-            "Error processing scrape response: ${e.message}",
+            "Error processing scrape response: ${e.shownSummary}",
             ProxyFailure.INVALID_RESPONSE,
             isOwner,
           )

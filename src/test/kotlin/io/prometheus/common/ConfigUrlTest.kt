@@ -31,15 +31,12 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
-import java.net.InetAddress
-import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URL
 import java.util.Base64
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -452,29 +449,6 @@ class ConfigUrlTest : StringSpec() {
   private fun loggedLines(event: ILoggingEvent): List<String> =
     listOf(event.formattedMessage) + generateSequence(event.throwableProxy) { it.cause }.map { it.message.orEmpty() }
 
-  // Runs [respond] with each connection a plain socket server on a loopback port accepts, for the length of [block],
-  // which is given the port, then closes every connection it accepted, which ends a fetch still reading one
-  private fun <T> rawServer(
-    respond: (Socket) -> Unit,
-    block: (port: Int) -> T,
-  ): T =
-    ServerSocket(0, BACKLOG, InetAddress.getByName(LOOPBACK_HOST)).use { server ->
-      val accepted = ConcurrentLinkedQueue<Socket>()
-      thread(isDaemon = true) {
-        runCatching {
-          while (true) {
-            val socket = server.accept().also { accepted += it }
-            thread(isDaemon = true) { runCatching { respond(socket) } }
-          }
-        }
-      }
-      try {
-        block(server.localPort)
-      } finally {
-        accepted.forEach { it.close() }
-      }
-    }
-
   // What parsing [url] through [handler] throws, or null, failing the spec if it takes longer than PARSE_LIMIT, as a
   // fetch with no limit of its own would; the server's closing its connections then ends the fetch
   private fun parseWithin(
@@ -526,7 +500,6 @@ class ConfigUrlTest : StringSpec() {
     private const val SECRET = "s3cret-config-pw"
     private const val TOKEN = "s3cret-config-token"
     private const val NONE = "none"
-    private const val BACKLOG = 50
     private const val PARSE_LIMIT_SECS = 10L
     private const val MIB = 1024 * 1024
 

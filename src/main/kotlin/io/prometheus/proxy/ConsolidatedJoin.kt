@@ -29,6 +29,9 @@ import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
  * once it has left the one before. A registration of the older connection, sent before the agent left it and handled
  * after the newer one registered, is refused while [newer] serves the path: taking the newer one off would have left
  * the path to a connection that never answers, and gone with it, while the agent served it, unaware, on the newer one.
+ * An exclusive path has no join, and [supersededReason] finds its newer connection for the same refusal: there the
+ * registration took the path from it, and orphaned it, so scrapes went to the connection the agent had left until its
+ * eviction.
  *
  * Built by [ProxyPathManager] under its path map's lock.
  */
@@ -43,20 +46,30 @@ internal class ConsolidatedJoin private constructor(
   /** The agents the registration takes off the path. */
   val dropped: List<AgentContext> get() = gone + stale
 
-  /**
-   * Why [agentContext]'s registration of [path] is refused while [newer] serves the path, or null: the agent has left
-   * the connection it came on, which no longer reads its answers.
-   */
-  fun supersededReason(
-    agentContext: AgentContext,
-    path: String,
-  ): String? =
-    newer?.let {
-      "agentId ${agentContext.agentId} refused path /$path, which agentId ${it.agentId}, a newer connection of its " +
-        "launch, serves"
+  companion object {
+    /**
+     * Why [agentContext]'s registration of [path], which [held] holds, is refused while a newer connection of its
+     * launch serves the path, or null: the agent has left the connection it came on, which no longer reads its answers.
+     * [join] is [held] as a consolidated registration found it, which gives that connection as [newer]; an exclusive
+     * path has no join, so its newer connection is read here, compared as [of] compares a consolidated path's.
+     */
+    fun supersededReason(
+      held: AgentContextInfo,
+      join: ConsolidatedJoin?,
+      agentContext: AgentContext,
+      path: String,
+    ): String? {
+      val newer =
+        if (join != null)
+          join.newer
+        else
+          held.agentContexts.firstOrNull { it.isValid() && it.isNewerOf(agentContext) }
+      return newer?.let {
+        "agentId ${agentContext.agentId} refused path /$path, which agentId ${it.agentId}, a newer connection of its " +
+          "launch, serves"
+      }
     }
 
-  companion object {
     /** [held], a consolidated path's entry, as [agentContext]'s registration of it finds it. */
     fun of(
       held: AgentContextInfo,
@@ -90,14 +103,18 @@ internal class ConsolidatedJoin private constructor(
       return ConsolidatedJoin(held, gone, stale, stale + live, live.firstOrNull { it.isOfLaunch(agentContext) }, kept)
     }
 
-    // Whether this agent, on a consolidated path, is another connection of [agentContext]'s agent: of its launch, as an
-    // agent keeps its launch ID across reconnects. A blank launch ID, which agents don't send, names no launch, so two
-    // agents without one aren't taken for one agent's connections, which would have consolidated replicas take each
-    // other off their paths.
+    // Whether this agent, on a path, is another connection of [agentContext]'s agent: of its launch, as an agent keeps
+    // its launch ID across reconnects. A blank launch ID, which agents don't send, names no launch, so two agents
+    // without one aren't taken for one agent's connections, which would have consolidated replicas take each other off
+    // their paths, and an exclusive path's older agent refused it.
     private fun AgentContext.isOfLaunch(agentContext: AgentContext) =
       agentId != agentContext.agentId && agentContext.launchId.isNotEmpty() && launchId == agentContext.launchId
 
     // Whether the proxy made this context before [agentContext]'s: agentIds count up from AgentContext's generator.
     private fun AgentContext.openedBefore(agentContext: AgentContext) = agentId.toLong() < agentContext.agentId.toLong()
+
+    // Whether this agent is a connection of [agentContext]'s agent that the proxy made after [agentContext]'s.
+    private fun AgentContext.isNewerOf(agentContext: AgentContext) =
+      isOfLaunch(agentContext) && !openedBefore(agentContext)
   }
 }

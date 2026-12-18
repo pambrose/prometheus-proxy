@@ -6,6 +6,8 @@ import io.prometheus.common.runCatchingNonFatal
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.agent.AgentPathManager
 import io.prometheus.agent.ShownFailure
+import io.prometheus.common.AgentValues.shownTargetUrl
+import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.Utils.failureKey
 import kotlinx.coroutines.delay
 import kotlin.time.Duration
@@ -72,6 +74,19 @@ internal class PathDiscoveryService(
   // The entries the last read dropped as unusable, empty for a source that does not report them.
   val skippedEntries: List<DiscoveredPath>
     get() = (source as? SkippedEntryReporter)?.skippedEntries.orEmpty()
+
+  /**
+   * The entries the last read dropped as unusable, for the agent's debug page, one a line: each path and url as a log
+   * line shows it, escaped and cut. The discovery file's writer chooses both, and the entry was dropped for what it
+   * holds, so a line break in either forged entries.
+   */
+  fun skippedToPlainText(): String {
+    val skipped = skippedEntries
+    if (skipped.isEmpty())
+      return "Skipped Discovery Entries: none"
+    return "Skipped Discovery Entries (a path and a url are required):\n" +
+      skipped.joinToString("\n") { "path='${shownValue(it.path)}' url='${shownTargetUrl(it.url)}'" }
+  }
 
   /**
    * Polls and reconciles until it is cancelled or [keepRunning] returns false.

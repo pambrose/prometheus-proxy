@@ -61,6 +61,15 @@ internal object ScrapeDispatch {
   internal const val IN_FLIGHT_LIMIT_LABEL = "proxy_in_flight_limit"
   internal const val IDENTITY_IN_FLIGHT_LIMIT_LABEL = "proxy_identity_in_flight_limit"
   internal const val BACKLOG_FULL_LABEL = "agent_backlog_full"
+  internal const val MISSING_RESULTS_LABEL = "missing_results"
+  internal const val PAYLOAD_TOO_LARGE_LABEL = "payload_too_large"
+  internal const val INVALID_GZIP_LABEL = "invalid_gzip"
+
+  // The labels upstreamErrorLabel gives a target's non-2xx status.
+  internal const val PATH_NOT_FOUND_LABEL = "path_not_found"
+  internal const val UPSTREAM_TIMED_OUT_LABEL = "upstream_timed_out"
+  internal const val CONTENT_TOO_LARGE_LABEL = "content_too_large"
+  internal const val UPSTREAM_ERROR_LABEL = "upstream_error"
 
   // The content types a scrape response is served with; see parseContentType. Matched without parameters.
   private val EXPOSITION_CONTENT_TYPES =
@@ -253,7 +262,7 @@ internal object ScrapeDispatch {
       scrapeRequest.scrapeResults
         ?: return ScrapeRequestResponse(
           statusCode = HttpStatusCode.ServiceUnavailable,
-          updateMsg = "missing_results",
+          updateMsg = MISSING_RESULTS_LABEL,
           fetchDuration = scrapeRequest.ageDuration(),
         )
     val statusCode =
@@ -468,11 +477,11 @@ internal object ScrapeDispatch {
         "Agent ${scrapeRequest.agentContext.agentId} answered /${ProxyPathManager.shownPath(path)} with a body past " +
           "proxy.internal.maxUnzippedContentSizeMBytes: $reason; answering ${HttpStatusCode.PayloadTooLarge.value}"
       }
-      failed(HttpStatusCode.PayloadTooLarge, "payload_too_large", reason)
+      failed(HttpStatusCode.PayloadTooLarge, PAYLOAD_TOO_LARGE_LABEL, reason)
     } catch (e: ScrapeBodies.RefusedException) {
       ProxyFailure.RESULT_BYTES_LIMIT.let { failed(it.statusCode, it.label, "The result isn't kept: ${e.message}") }
     } catch (e: IOException) {
-      failed(HttpStatusCode.BadGateway, "invalid_gzip", e.message ?: "Invalid gzipped content")
+      failed(HttpStatusCode.BadGateway, INVALID_GZIP_LABEL, e.message ?: "Invalid gzipped content")
     }
   }
 
@@ -489,10 +498,10 @@ internal object ScrapeDispatch {
   // timeout legs would have hidden the common case behind the rare one (finding 4).
   internal fun upstreamErrorLabel(statusCode: HttpStatusCode): String =
     when (statusCode) {
-      HttpStatusCode.NotFound -> "path_not_found"
-      HttpStatusCode.RequestTimeout, HttpStatusCode.GatewayTimeout -> "upstream_timed_out"
-      HttpStatusCode.PayloadTooLarge -> "content_too_large"
-      else -> "upstream_error"
+      HttpStatusCode.NotFound -> PATH_NOT_FOUND_LABEL
+      HttpStatusCode.RequestTimeout, HttpStatusCode.GatewayTimeout -> UPSTREAM_TIMED_OUT_LABEL
+      HttpStatusCode.PayloadTooLarge -> CONTENT_TOO_LARGE_LABEL
+      else -> UPSTREAM_ERROR_LABEL
     }
 
   private fun createScrapeRequest(

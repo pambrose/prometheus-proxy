@@ -535,6 +535,13 @@ class UtilsTest : StringSpec() {
       details shouldContain "IOException"
     }
 
+    // An exception with no message left a dangling " - " after its class.
+    "exceptionDetails should name an exception with no message by its class alone" {
+      val details = Status.CANCELLED.withDescription("gone").exceptionDetails(java.io.IOException())
+
+      details shouldBe "CANCELLED gone IOException"
+    }
+
     // ==================== failureKey Tests ====================
 
     // gRPC's DEADLINE_EXCEEDED description carries the call's elapsed time, so keyed by message, a call that kept

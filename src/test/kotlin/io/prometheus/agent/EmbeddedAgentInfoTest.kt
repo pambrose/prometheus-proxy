@@ -226,7 +226,7 @@ class EmbeddedAgentInfoTest : StringSpec() {
         [
           Level.WARN to
             "The Prometheus agent test-agent was still stopping after 50ms, and goes on stopping on its own",
-          Level.WARN to "The Prometheus agent test-agent failed as it went on stopping: stuck",
+          Level.WARN to "The Prometheus agent test-agent failed as it went on stopping: IllegalStateException: stuck",
         ]
     }
 

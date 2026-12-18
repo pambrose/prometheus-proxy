@@ -506,10 +506,15 @@ class ProxyHttpConfigTest : StringSpec() {
       val events =
         captureLogs<ProxyHttpConfig>(LogbackLevel.DEBUG) {
           callLogClientGone(mockCall, CancellationException("gone"))
+          // One with no message read "CancellationException - null"
+          callLogClientGone(mockCall, java.io.IOException())
         }
 
       events.map { it.formattedMessage } shouldBe
-        ["Call to /metrics\\r\\nforged ended by the client: CancellationException - gone"]
+        [
+          "Call to /metrics\\r\\nforged ended by the client: CancellationException - gone",
+          "Call to /metrics\\r\\nforged ended by the client: IOException",
+        ]
     }
 
     // ==================== configureCallLogging Filter Tests ====================

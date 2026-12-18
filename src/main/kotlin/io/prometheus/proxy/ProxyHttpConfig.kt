@@ -37,6 +37,7 @@ import io.prometheus.Proxy
 import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.ShownThrowable
+import io.prometheus.common.summary
 import kotlinx.coroutines.CancellationException
 import org.slf4j.event.Level
 
@@ -172,8 +173,7 @@ internal object ProxyHttpConfig {
   ) {
     // The dashboards' servers install this too; the path is shown cut and escaped, as in the call log
     logger.debug {
-      "Call to ${ProxyPathManager.shownPath(call.request.path())} ended by the client: " +
-        "${cause.simpleClassName} - ${cause.message}"
+      "Call to ${ProxyPathManager.shownPath(call.request.path())} ended by the client: ${cause.summary(" - ")}"
     }
   }
 }

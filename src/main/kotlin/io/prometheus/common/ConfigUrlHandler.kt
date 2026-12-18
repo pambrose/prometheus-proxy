@@ -1,5 +1,6 @@
 package io.prometheus.common
 
+import io.prometheus.common.Utils.BYTES_PER_MIB
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.Utils.sanitizeUrlsInText
 import java.io.ByteArrayInputStream
@@ -206,7 +207,6 @@ internal class ConfigUrlHandler(
     /** The most of a config URL's body that's read: 16 MiB. */
     const val MAX_BYTES: Int = 16 * 1024 * 1024
 
-    private const val BYTES_PER_MIB = 1024 * 1024
     private const val AUTHORIZATION = "Authorization"
     private const val LOCATION = "Location"
     private val REDIRECTS = 300..399

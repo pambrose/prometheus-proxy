@@ -127,6 +127,9 @@ internal object Utils {
   // The parent of every proxy and agent logger.
   internal const val PROJECT_LOGGER_NAME = "io.prometheus"
 
+  // The bytes in a MiB, which the settings named in MBytes count in.
+  internal const val BYTES_PER_MIB = 1024L * 1024L
+
   // The levels setLogLevel takes. "all" is intentionally unsupported: Logback's Level.ALL is deprecated. Use "trace".
   private val LOG_LEVELS: Set<String> = ["trace", "debug", "info", "warn", "error", "off"]
 
@@ -169,8 +172,7 @@ internal object Utils {
 
   // The status and the exception as a log line shows them: the description and message come from the other side, so
   // each is shown redacted, cut, and escaped (December 4 audit, #14).
-  fun Status.exceptionDetails(e: Throwable) =
-    "$code ${AgentValues.shownMessage(description)} ${e.simpleClassName} - ${AgentValues.shownMessage(e.message)}"
+  fun Status.exceptionDetails(e: Throwable) = "$code ${AgentValues.shownMessage(description)} ${e.summary(" - ")}"
 
   // What makes two failures the same one, for a dedupe that logs a failure at WARN when it first appears and at DEBUG
   // while it repeats: a gRPC failure's status code, not its description. DEADLINE_EXCEEDED's description carries the

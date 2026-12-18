@@ -251,7 +251,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   scrape result is counted under its type unless the proxy's dashboard asked for its scrape, which
   `agent_dashboard_scrapes_total` counts instead; `startTimer` timing a scrape only for an agent that collects its
   metrics, building none for one that doesn't; an unexpected failure the run loop catches logged escaped, a stack
-  trace's messages too; a connection task's JVM `Error` failing the connection's
+  trace's messages too, and one with no message, a JVM `Error` or another, named by its class alone; a connection task's
+  JVM `Error` failing the connection's
   scope, which stops the agent, rather than ending the connection quietly, and, rethrown by the run loop, stopping it
   without waiting out the reconnect pause; a connection's results it can't send counted as dropped; `stop()` keeping
   an interrupted caller's flag, with no WARN that the channel failed to shut down; a connect or registration the
@@ -275,7 +276,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   hadn't forwarded included, and those queued for a stream that failed before reading any, with no ERROR logged when the
   other writer is the one that failed; a response stream's failure noted as what ended the connection, and a stream the
   proxy ends with an answer ending it too; a JVM `Error` in a heartbeat or a response stream propagated, not taken for a
-  transient failure; a connect or heartbeat the agent's stop cuts short logged at DEBUG, kept as no failed connect, and
+  transient failure; a failed heartbeat logged with its exception's message escaped, or its class alone without one; a
+  connect or heartbeat the agent's stop cuts short logged at DEBUG, kept as no failed connect, and
   counted as no heartbeat; a connect after failed ones dialing an in-process proxy started meanwhile at once, rather
   than waiting out gRPC's backoff, and the channel's backoff reset only after a failed connect; channel shutdown, which
   waits for the channel through an interrupt and keeps it; with Zipkin on, the channel is built before
@@ -365,7 +367,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   and counted; a takeover counted once however often the proxy names its holder, and again when another agent takes the
   path once it's free; and the paths waiting, a taken-over one as taken over, and a static path the retry task tries
   again, after a refusal that can clear or a call that failed, or a discovered one the reconcile does, as retrying, but
-  not a refusal that can't clear
+  not a refusal that can't clear; and the debug page's discovered paths, a URL with a line break shown escaped on its
+  entry's one line
 - **AgentPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): static registration, unregistration, and
   discovery reconciles race over a real in-process gRPC connection; once they finish, the agent's local path map and
   the proxy's registrations for it agree exactly
@@ -487,7 +490,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `isConnected` and `proxyEndpoint`, read live from the agent; `isRunning` and `failure`, which tell a running agent
   from one that stopped, and give a failed one's cause only; `shutdown()` with a stop timeout, and without one, whose
   stop past the agent's 30 seconds throws an unchecked `IllegalStateException`, not Guava's checked `TimeoutException`;
-  `use` stopping the agent after its block, and running the block on a null handle; and no public fields
+  `use` stopping the agent after its block, and running the block on a null handle; a stop that fails once its timeout
+  is up logged, naming its exception's class and message; and no public fields
 - **RequestFailureExceptionTest** — RequestFailureException custom exception class
 - **RuntimeLibrariesTest** — the libraries an embedded agent checks before it starts: the versions this JVM has are
   read, and pass; Spring Boot 4.2's pass, and 4.1.1's kotlinx-coroutines, 4.1.0's Prometheus client, and both of 4.0's
@@ -554,8 +558,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   timeouts whose descriptions differ only in the elapsed time log one, while a different read error is news; a
   read's failure told to the activity feed when it is new or changes, not while it repeats, and the read that works
   after it once, the next connection's first included; every reconcile reported
-  for the agent's metrics by whether it succeeded; and a JVM `Error` from the read or the reconcile propagated, not
-  logged as a failed tick
+  for the agent's metrics by whether it succeeded; a JVM `Error` from the read or the reconcile propagated, not logged
+  as a failed tick; and the debug page's skipped entries, each path and url escaped on its entry's one line, the url
+  redacted
 - **MetricFilterTest** (`filter/`) — Allow/deny filtering: fully anchored regexes, deny winning over allow, whole
   families dropped or kept (HELP/TYPE/UNIT lines, histogram, summary and OpenMetrics series), line endings preserved; a
   counter matched by either of its names, with and without `_total`, in the text format and in OpenMetrics, HELP line
@@ -622,7 +627,9 @@ Five support helpers also live here (not test classes themselves):
   the dashboard, without binding the context to it, and the connect in the activity feed), registerPath (a path the
   identity may not register noted as a rejection, and a scrape of a path registered without registerAgent counted
   against the path's identity), unregisterPath (a blank path refused with a reason, not thrown on),
-  heartbeat, scrape responses, chunked responses; calls naming an unknown agent warned of once for each RPC, the repeats
+  heartbeat, scrape responses (a result the proxy can't process failing its scrape with a reason naming the exception,
+  escaped, by its class alone without a message), chunked responses; calls naming an unknown agent warned of once for
+  each RPC, the repeats
   at DEBUG; a result or a chunked transfer for a scrape sent to another agent neither completes nor fails it, even when
   its `agentId` or `headerAgentId` names that agent; a transfer ends with its scrape, even one whose scrape ended just
   before it was stored, one stream has at most the agent's backlog cap of transfers under way, a header's strings are
@@ -666,7 +673,8 @@ Five support helpers also live here (not test classes themselves):
   of a 404 without one, an unknown route's or an empty one, and a 404 with a body of its own keeping it; a call
   cancelled by a client disconnect, or a write to one that has gone, is logged at DEBUG, while an unexpected exception
   still logs at WARN; the call log and the disconnect's line show the request's method and path escaped, a long path
-  cut, and the call log names the client by its address, escaped, never looking its host name up; a request Ktor can't
+  cut, the disconnect's line naming an exception with no message by its class alone, and the call log names the client
+  by its address, escaped, never looking its host name up; a request Ktor can't
   read, a malformed percent-escape sent on a raw socket, gets a 400 logged only at DEBUG and escaped, an uncaught
   exception a 500 whose logged message is escaped, and a JVM Error is rethrown, neither logged nor answered (a MockK
   call)
@@ -722,8 +730,9 @@ Five support helpers also live here (not test classes themselves):
   afresh with its own labels when none is left, and its agent's stale connections, of its launch, which it orphans,
   within `maxAgentsPerPath`, `maxPathsPerIdentity`, and the path budgets, though agents with no launch ID stay side by
   side, while a registration from an agent's old connection, handled after its new one registered the path, is refused
-  as `INVALID_AGENT`, and one of another identity is refused while the path's agent is live as it registers, though
-  the agent goes as it's checked; a registration that orphans a context of its own launch removes it, and only it,
+  as `INVALID_AGENT`, on an exclusive path too, its reclaim as well, where the new one keeps the path and isn't
+  orphaned, and one of another identity is refused while the path's agent is live as it registers, though the agent
+  goes as it's checked; a registration that orphans a context of its own launch removes it, and only it,
   once it lets go of the path map; removing an agent that serves and waits on no path reads no entry of the map; the
   index of the paths each agent waits on agrees with the waiting lists through random takeovers,
   reclaims, unregisters, and disconnects; and the snapshots the gauges read give each identity's paths, the busiest
@@ -737,8 +746,9 @@ Five support helpers also live here (not test classes themselves):
   checked against the budgets as the takeover leaves them, and, through random registrations, takeovers, reconnects,
   late registrations from connections agents have left, unregisters, and disconnects, what the paths hold always what
   their registrations and waiting lists were charged, and each agent's newest connection keeping its consolidated
-  paths; and an agent's registration moving the path map's version, for service discovery, only while it serves a
-  path
+  paths and never orphaned; an agent's registration moving the path map's version, for service discovery, only
+  while it serves a path; and a path registered again warned of at WARN once a minute for its agent and path, each
+  kind of warning on its own, the repeats at DEBUG, and its `Added path` logged at DEBUG
 - **NearLimitWarningsTest** — when the proxy warns that a count nears its limit: as it reaches 80%, and again only
   once it has fallen below 70%, for each key on its own; the first whole count past 80% of a small limit, never for a
   limit of 0, without overflow near `Long.MAX_VALUE`, and each threshold rounding as 80% and 70% of every small limit
@@ -856,7 +866,8 @@ Five support helpers also live here (not test classes themselves):
   series' bytes to it (a MockK spy's); `proxy_consolidated_path_agents` going from 2 to 1 to none as the agents leave, with no exclusive path; the connection
   duration histogram's buckets; `proxy_agent_screens_partial` by `reason` from registries holding a copy in part for
   each, and 0 for each with agent screens off; and the labeled counters' known labels exposed at zero before anything is
-  counted, those of the dashboard's refusals, the TLS handshake failures, and the relay's refusals included
+  counted, those of the dashboard's refusals, the TLS handshake failures, and the relay's refusals included, and every
+  type a scrape can end as in `proxy_scrape_requests_total`
 - **ActivityLogTest** — the dashboard's activity feed: lines newest first with each event's agent and time, the oldest
   dropped once full, a burst from one agent folded into one line that counts it and names its first paths, bursts from
   agents registering at once each one line, a burst ending at its window or at another agent, kind, or group, a source's
@@ -1478,8 +1489,10 @@ Three support helpers also live here (not test classes themselves):
   given back as it is, and otherwise each message in its chain, a looping chain's to a bound, with its class, its URL's
   credentials redacted, and its control characters escaped, keeping each stack, so a logged stack trace carries no
   control character from a message; `logStreamFailure` showing a status's description and an exception's message
-  escaped, in its line and its stack trace; and `shownRootCause` naming a chain's last cause as shown, its message put
-  through the redaction it's given first, stopping on a chain that loops
+  escaped, in its line and its stack trace; `shownRootCause` naming a chain's last cause as shown, its message put
+  through the redaction it's given first, stopping on a chain that loops; it and `shownSummary` naming a throwable with
+  no message, or a blank one, by its class alone; and `summary` joining the class and message with its separator, the
+  message shown as it's told
 - **SharedCollectorsTest** — the collectors every agent (or proxy) in a JVM shares register on the first acquire
   and unregister, with their series cleared, on the last release; register again after a registry clear; create a
   counter's series that start at zero again at each registration, after a release cleared them; and, when the registry
@@ -1551,7 +1564,8 @@ Three support helpers also live here (not test classes themselves):
   listed, its header not read at all (MockK); and a client's key for a per-address limit (`clientKey`), an IPv6
   address's /64 and anything else, an IPv4-mapped address or text that is no address, as it is
 - **UtilsTest** — Utility functions: parseHostPort, parseEndpointList, sanitizeUrl, appendQueryParams, toJsonElement,
-  setLogLevel, exceptionDetails; an endpoint with no host, or with anything but `:port` after a bracketed IPv6
+  setLogLevel, exceptionDetails, which names an exception with no message by its class alone; an endpoint with no host,
+  or with anything but `:port` after a bracketed IPv6
   address, refused; failureKey, which keys a failure by its gRPC status code, wrapped or not, and one
   without a status by its class, and its message only when asked; setLogLevel without Logback warning and setting
   nothing, and no main class but `LogbackLevels` naming a Logback class, since the library leaves Logback to the app
@@ -1585,6 +1599,10 @@ These support helpers also live here (not test classes themselves):
 - **EmbeddedTestServer** — `EmbeddedServer.startAndAwaitReady()`, which starts a Ktor server with `wait = false`
   and polls with real HTTP probes until it serves several consecutive clean replies before returning the port, and
   `servingFile`, which serves one file, a config read from a URL, on a loopback port for the length of a block
+- **RawSocketServer** — `rawServer(respond) { port -> … }`, a plain socket server on a loopback port that runs
+  `respond` with each connection it accepts, on a daemon thread of its own, for the length of a block, then closes
+  the server and every connection it accepted, which ends a client still reading one; for a response no HTTP server
+  sends, one that stalls, drips, or is cut short, shared by `ConfigUrlTest` and `AgentHttpServiceTest`
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted,
   optionally at a lower level, restoring the logger's appenders and level afterward, and `withLogLevelsRestored`,
   which puts the root and `io.prometheus` loggers' levels back after a block that sets them, as a `logLevel` does

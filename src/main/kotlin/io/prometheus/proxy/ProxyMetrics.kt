@@ -14,6 +14,7 @@ import io.prometheus.common.MetricBuilders.setToCurrentTime
 import io.prometheus.common.MetricBuilders.DASHBOARD_REFUSALS
 import io.prometheus.common.MetricBuilders.LOGIN_OUTCOMES
 import io.prometheus.common.MetricBuilders.REJECTION_CAUSES
+import io.prometheus.common.MetricBuilders.SUCCESS_LABEL
 import io.prometheus.common.MetricBuilders.metricLabel
 import io.prometheus.common.SharedCollectors
 import io.prometheus.grpc.ProxyServiceGrpc
@@ -192,8 +193,32 @@ internal class ProxyMetrics(
         "maxAgentsPerIdentity" to { if (it.options.transportFilterDisabled) it.maxAgentsPerIdentity else 0 },
       )
 
+    // Every way a Prometheus scrape ends, as proxy_scrape_requests_total's type names it: the outcomes the scrape route
+    // records (ProxyHttpRoutes), the responses it answers without an agent (ProxyUtils), each agent's result or the
+    // proxy's failure of it (ScrapeDispatch), and the failures the proxy names itself (ProxyFailure).
+    private val SCRAPE_TYPES: List<String> =
+      [
+        SUCCESS_LABEL,
+        ScrapeDispatch.PROXY_TIMEOUT_LABEL,
+        ScrapeDispatch.IN_FLIGHT_LIMIT_LABEL,
+        ScrapeDispatch.IDENTITY_IN_FLIGHT_LIMIT_LABEL,
+        ScrapeDispatch.BACKLOG_FULL_LABEL,
+        ScrapeDispatch.MISSING_RESULTS_LABEL,
+        ScrapeDispatch.PAYLOAD_TOO_LARGE_LABEL,
+        ScrapeDispatch.INVALID_GZIP_LABEL,
+        ScrapeDispatch.PATH_NOT_FOUND_LABEL,
+        ScrapeDispatch.UPSTREAM_TIMED_OUT_LABEL,
+        ScrapeDispatch.CONTENT_TOO_LARGE_LABEL,
+        ScrapeDispatch.UPSTREAM_ERROR_LABEL,
+        ProxyUtils.INVALID_AGENT_CONTEXT_LABEL,
+        ProxyUtils.INVALID_PATH_LABEL,
+        ProxyUtils.MISSING_PATH_LABEL,
+        ProxyHttpRoutes.CLIENT_CANCELLED_LABEL,
+        ProxyHttpRoutes.INTERNAL_ERROR_LABEL,
+      ] + ProxyFailure.entries.map { it.label }
+
     private val SCRAPE_REQUEST_COUNT =
-      counter {
+      counter(startingAtZero = SCRAPE_TYPES) {
         name("proxy_scrape_requests_total")
         help("Proxy scrape requests")
         labelNames("type")
