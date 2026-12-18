@@ -48,6 +48,7 @@ import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.proxy.dashboard.RelayPages
 import kotlinx.coroutines.Dispatchers
@@ -196,7 +197,10 @@ class ProxyRelayPagesTest : StringSpec() {
           start = false,
         )
       val client = HttpClient(CIO) { install(WebSockets) }
-      try {
+      withTeardown({
+        client.close()
+        stopAll(agent, proxy)
+      }) {
         client.webSocket(socketUrl(agent.launchId)) {
           // The proxy doesn't hold the launch yet: its agent hasn't registered.
           nextText() shouldContain "This agent is no longer connected to this proxy."
@@ -207,9 +211,6 @@ class ProxyRelayPagesTest : StringSpec() {
           firstFrame { """id="${AgentDashboardHtml.PATH_LIST_ID}"""" in it } shouldContain
             """${DashboardPage.VIEW_ATTR}="1""""
         }
-      } finally {
-        client.close()
-        stopAll(agent, proxy)
       }
     }
 
@@ -334,7 +335,11 @@ class ProxyRelayPagesTest : StringSpec() {
         install(WebSockets)
         followRedirects = false
       }
-    try {
+    withTeardown({
+      client.close()
+      stopAll(agent, proxy)
+      target.stop(0, 0)
+    }) {
       agent.awaitInitialConnection(10.seconds).shouldBeTrue()
       agent.pathManager.registerPath(PATH, "http://$LOOPBACK_HOST:$targetPort/metrics")
       eventually(10.seconds) {
@@ -342,10 +347,6 @@ class ProxyRelayPagesTest : StringSpec() {
       }
       if (agentScreens) eventually(10.seconds) { proxy.relayRegistry.isRelayed(agent.launchId).shouldBeTrue() }
       block(proxy, agent, client)
-    } finally {
-      client.close()
-      stopAll(agent, proxy)
-      target.stop(0, 0)
     }
   }
 

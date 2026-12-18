@@ -259,7 +259,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `agent_connect_count_total` (a MockK constructor mock of `AgentMetrics`); and `processScrapeRequests` itself, fed
   through a connection's channel, running at most `maxConcurrentHttpClients` scrapes and taking no more requests
   meanwhile, and throwing a failed scrape's failure once each scrape has given back its permit and its place in the
-  backlog
+  backlog; and the client cache's size, which `agent_client_cache_size` reads, read without waiting for the cache's
+  mutex
 - **AgentStartupTest** — a start that fails or takes too long releases what the agent opened: a dashboard that fails
   to start, on a port the spec holds, stops the admin, metrics, and Zipkin services and removes the JVM shutdown hook,
   through `startSync()` and through `startAsyncAgent(Config)`, and a release step that throws (a MockK constructor
@@ -337,7 +338,6 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   the gRPC service decides, a failure's reason cut and escaped, and a scrape the proxy's dashboard asked for marked;
   and nothing recorded while recording is off, until it's turned on
 - **AgentHttpServiceHeaderTest** — HTTP Accept header handling per-request (prevents stale headers in cached clients)
-- **AgentContextTest** — Agent context unique ID generation, validity, invalidation, ScrapeRequestWrapper management
 - **AgentContextManagerTest** — Context management: add/remove, concurrent access, chunked contexts
 - **AgentConnectionContextTest** — Connection state, close/drain behavior, concurrent scrape request handling; the
   first of its tasks' failures kept as what ended it; and what it can't send handed to `onUndeliveredResult`, which
@@ -614,7 +614,10 @@ Five support helpers also live here (not test classes themselves):
   the sub-service that failed to start left alone; and a gRPC shutdown that throws (MockK) still lets the scrape and
   metrics servers stop, the Zipkin reporter stop, the tracing close, and the proxy leave the shared metrics; service
   discovery's response built again only once the path map or an agent on it changes, with a URL target prefix's path
-  advertised decoded and each path as registered; and an `initBlock` able to log activity and build that response
+  advertised decoded and each path as registered; an `initBlock` able to log activity and build that response; and
+  `/debug` serving `logActivity`'s entries, newest first, each with its time, as many as `recentRequestsQueueSize`
+  keeps, read from the servlet the proxy adds (a MockK constructor mock of `ServletGroup`), with `logActivity` and
+  `/debug` each waiting for the queue's lock while the spec holds it
 - **ProxyServiceImplTest** — gRPC implementation: registerAgent (recording the identity the call authenticated as for
   the dashboard, without binding the context to it, and the connect in the activity feed), registerPath (a path the
   identity may not register noted as a rejection, and a scrape of a path registered without registerAgent counted
@@ -772,10 +775,11 @@ Five support helpers also live here (not test classes themselves):
   notices (`InvalidatedHasNoNotices`); each agent waiting on a path reads notices, waits once, is of another launch
   than the path's agent, is still connected, and, while valid, has a notice about the path, and no agent has a notice
   about a path it serves
-- **AgentContextTest** — Proxy's AgentContext: unique ID generation, validity, path registration, ScrapeRequestWrapper
-  queue; and a scrape request, or a path notice, queued just as its wait times out returned by that wait, not lost
-  (`lateArrival`); a context invalidated before it was announced is never announced, and one announced before stays so;
-  and how long the agent has been connected (`connectedFor`) measured by the context's own time source
+- **AgentContextTest** — Proxy's AgentContext: unique ID generation, each agentId a number larger than the last, as
+  `ConsolidatedJoin` reads it, validity, path registration, ScrapeRequestWrapper queue, read in the order written; and a
+  scrape request, or a path notice, queued just as its wait times out returned by that wait, not lost (`lateArrival`); a
+  context invalidated before it was announced is never announced, and one announced before stays so; and how long the
+  agent has been connected (`connectedFor`) measured by the context's own time source
 - **AgentContextLincheckTest** — Lincheck (tagged `Lincheck`, run by `make lincheck-tests`): the scrape-request
   hand-off -- write, read, invalidate -- from three threads under model checking and stress; each write's outcome
   must fit a sequential order, and no accepted request may be stranded after invalidate
@@ -873,8 +877,6 @@ Five support helpers also live here (not test classes themselves):
 - **ProxyMetricsLincheckTest** — Lincheck, stress only (tagged `Lincheck`): a path registering, scrapes recording its
   latency and response size, and its removal race; no per-path histogram series outlives the path's removal, and the
   path budget their series counted against holds nothing once every path is removed
-- **RecentReqsSynchronizationTest** — Synchronized access to recentReqs EvictingQueue (prevents
-  ConcurrentModificationException)
 - **ScrapeRequestManagerTest** — Add/remove scrape requests (a replaced scrapeId gives back its in-flight slot),
   timeout handling, concurrent access; a request past its identity's share of the in-flight slots refused, giving back
   the slot it claimed, and an ended or replaced one giving back its identity's; the share from its setting, else half
@@ -1510,6 +1512,15 @@ Three support helpers also live here (not test classes themselves):
   failure with the rest suppressed; `startOrRelease` runs every release step only when the start fails, and throws the
   start's failure with theirs suppressed; and `stopUnlessFailed` stops a running service, terminates one that never
   started, leaves one that FAILED alone, since its wait to terminate would throw, and throws for one that fails to stop
+- **StopAllTest** — the harness's teardown, `TestUtils.stopAll`, over plain Guava services, so no port is bound: every
+  service stopped though another's stop fails, and that failure thrown; the first service's failure thrown, with the
+  others' suppressed, whichever fails first; the services stopped even when the caller's coroutine was cancelled, and
+  a stop's failure thrown to that caller, not its cancellation; and a service already stopped or failed skipped,
+  rather than its failure thrown again. And `TestUtils.withTeardown`, which the harness specs stop their services
+  with: the teardown run after the block, and the block's value returned; a teardown's failure thrown after a block
+  that succeeded; the block's failure thrown, with the teardown's suppressed in it, not replaced by it, as a `finally`
+  replaced it, and thrown alone when the teardown throws that same failure; and the teardown run when the block returns
+  from the function around it
 - **TestPortsTest** — every port in `TestPorts` is distinct, so no two specs can bind the same port, and below 32768,
   outside the ephemeral range the OS hands out to outgoing connections; and none a spec binds is a host port a demo
   publishes (its `docker/compose.yml` ports, its kind configs' `hostPort`s, and its `demo.sh` port defaults), so a
@@ -1660,7 +1671,8 @@ These support helpers also live here (not test classes themselves):
   with the `_total` name it is exposed as; and the latency bucket ranges in `metrics-and-grafana.md`'s tables, and
   the bounds it and the website's Monitoring page list, are `SCRAPE_LATENCY_BUCKETS`. The metrics it builds are
   closed after the spec, which must leave none of their shared collectors registered
-- **DataClassTest** — Config data classes (AdminConfig, MetricsConfig, ZipkinConfig parsing); the buffer pool,
+- **DataClassTest** — Config data classes (AdminConfig, MetricsConfig, ZipkinConfig parsing), each admin and metrics
+  config built, as the options build it, from the enabled flag, port, and host its section sets; the buffer pool,
   compilation, and native memory export flags each turn on only their own MetricsConfig field
 - **DemoLibTest** — `bin/demo-lib.sh`, the helpers every demo's `demo.sh` sources, run in bash with stubs on the `PATH`:
   `check_jdk` reads the version after a `Picked up JAVA_TOOL_OPTIONS` line, and names a `java` that gives no version;
@@ -1855,7 +1867,8 @@ Integration tests exercise full proxy+agent workflows with real instances:
 - **InProcessTestNoAdminMetricsTest** — In-process gRPC tests without admin/metrics
 - **InProcessTestWithAdminMetricsTest** — In-process gRPC tests with admin/metrics enabled
 - **NettyTestNoAdminMetricsTest** — Netty transport tests without admin/metrics
-- **NettyTestWithAdminMetricsTest** — Netty transport tests with admin/metrics enabled; both metrics endpoints serve
+- **NettyTestWithAdminMetricsTest** — Netty transport tests with admin/metrics enabled; each admin port's `/debug`
+  page naming its component; both metrics endpoints serve
   the JVM buffer pool and compilation metrics `harness.conf` turns on, and no native memory metrics, which need
   `-XX:NativeMemoryTracking`; and the proxy's limits, identity series, and agent screens held in part on `/metrics`,
   with two consolidated agents sharing a path, which goes from 2 agents to 1, with a termination's connection lifetime
@@ -2055,7 +2068,10 @@ mechanism that the standard suite cannot reach:
   other process can take it meanwhile, and `HarnessConstants.localConfigFile()` fails for a missing test config rather
   than fetching one from GitHub; `startProxy()` and `startAgent()` bind the `HARNESS_*` ports, not the product
   defaults; and `setupProxyAndAgent()` fails, naming why, and stops the proxy it started, when the agent never connects
-- **TestUtils** — Utility functions: `startProxy()`, `startAgent()`, `exceptionHandler()`
+- **TestUtils** — Utility functions: `startProxy()`, `startAgent()`, `stopAll()`, which stops each service given
+  whatever another's stop does, and even in a cancelled coroutine, then throws the first failure, and
+  `withTeardown()`, a `try`/`finally` whose teardown's failure, after a block that failed, is suppressed in the
+  block's rather than thrown in its place (`StopAllTest`)
 - **EmbeddedAgentScrape** — `withEmbeddedAgentScraped()`, which starts a proxy, a scrape target, which can demand
   Basic Auth, and an agent built with `embeddedAgent { }`, waits until the proxy serves the target's metrics, and tears
   all three down; `EmbeddedAgentApiTest` and `TlsPemTest` share it
@@ -2341,7 +2357,6 @@ iterations used in integration tests.
 
 Several tests serve as regression guards for specific bugs, documented inline:
 
-- **RecentReqsSynchronizationTest** — Prevents ConcurrentModificationException on recentReqs
 - **ChunkedContextTest** — Validates chunk sequencing and input validation
 - **AgentHttpServiceHeaderTest** — Prevents stale Accept headers in cached HTTP clients
 

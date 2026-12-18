@@ -66,6 +66,17 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.maps.shouldBeEmpty
+import io.kotest.matchers.string.shouldMatch
+import io.kotest.matchers.string.shouldNotContain
+import com.pambrose.common.service.ServletGroup
+import io.prometheus.common.BaseOptions.Companion.DEBUG
+import jakarta.servlet.Servlet
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
 
 @Suppress("LargeClass")
 class ProxyTest : StringSpec() {
@@ -95,6 +106,46 @@ class ProxyTest : StringSpec() {
         },
       )
     }
+
+  // A proxy with its admin port and /debug on, built but not started, so no port is bound, and the text its /debug
+  // servlet serves, read as a GET would read it. The admin server keeps its servlets to itself, so a constructor mock
+  // of ServletGroup takes the servlet as the proxy adds it.
+  private fun proxyWithDebugServlet(vararg extraArgs: String): Pair<Proxy, () -> String> {
+    val servlets = ConcurrentHashMap<String, Servlet>()
+    mockkConstructor(ServletGroup::class)
+    try {
+      every { anyConstructed<ServletGroup>().addServlet(any(), any()) } answers {
+        servlets[firstArg()] = secondArg()
+        callOriginal()
+      }
+      val proxy = createTestProxy("--admin", "--debug", *extraArgs)
+      val debugServlet = servlets.getValue(DEBUG)
+      return proxy to { debugServlet.servedText() }
+    } finally {
+      unmockkConstructor(ServletGroup::class)
+    }
+  }
+
+  // What a GET of this servlet answers with.
+  private fun Servlet.servedText(): String {
+    val body = StringWriter()
+    val request = mockk<HttpServletRequest> { every { method } returns "GET" }
+    val response = mockk<HttpServletResponse>(relaxed = true) { every { writer } returns PrintWriter(body) }
+    service(request, response)
+    return body.toString()
+  }
+
+  // A line of /debug's recent requests: the time logActivity was called, then what it was given.
+  private fun activityLine(desc: String) = Regex("""\d{2}:\d{2}:\d{2}\.\d{3}: ${Regex.escape(desc)}""")
+
+  // Waits for this thread to wait for a monitor, failing once it has ended, or waited for none for 5 seconds.
+  private fun Thread.awaitBlocked() {
+    val start = TimeSource.Monotonic.markNow()
+    while (state != Thread.State.BLOCKED) {
+      check(isAlive && start.elapsedNow() < 5.seconds) { "$name never waited for the lock: it was $state" }
+      Thread.sleep(5)
+    }
+  }
 
   // How much proxy_chunked_transfers_abandoned_total rose while an agent's stream opened a transfer, with a header and
   // no summary, and then [ending] removed the agent and ended the stream (endStream), in the order it chooses. The
@@ -828,14 +879,43 @@ class ProxyTest : StringSpec() {
       wrapper.scrapeResults.shouldNotBeNull()
     }
 
-    // ==================== logActivity Tests ====================
+    // ==================== logActivity and /debug Tests ====================
 
-    "logActivity should add timestamped entry without error" {
-      val proxy = createTestProxy()
+    "/debug should serve logActivity's entries, newest first, each with its time, as many as the queue keeps" {
+      val (proxy, debugText) = proxyWithDebugServlet("-Dproxy.admin.recentRequestsQueueSize=2")
+      debugText() shouldNotContain "most recent requests"
 
-      // logActivity adds to a private EvictingQueue; verify it doesn't throw
-      proxy.logActivity("test request to /metrics")
-      proxy.logActivity("another request to /health")
+      proxy.logActivity("first request to /metrics")
+      proxy.logActivity("second request to /health")
+      proxy.logActivity("third request to /metrics")
+
+      val recent = debugText().substringAfter("\n2 most recent requests:\n").lines()
+      recent.size shouldBe 2
+      recent[0] shouldMatch activityLine("third request to /metrics")
+      recent[1] shouldMatch activityLine("second request to /health")
+    }
+
+    // Bug #6: logActivity adds to the queue on the scrape route's threads, and /debug reads it on Jetty's, and an
+    // EvictingQueue isn't thread-safe, so each holds the queue's lock. With the lock held here, both wait for it.
+    "logActivity and /debug should each wait for the recent requests' lock" {
+      val (proxy, debugText) = proxyWithDebugServlet()
+      val recentReqs = Proxy::class.java.getDeclaredField("recentReqs").run {
+        isAccessible = true
+        get(proxy)
+      }
+
+      val (writer, reader) =
+        synchronized(recentReqs) {
+          val writer = thread(name = "activity-writer") { proxy.logActivity("request while the lock was held") }
+          val reader = thread(name = "debug-reader") { debugText() }
+          writer.awaitBlocked()
+          reader.awaitBlocked()
+          writer to reader
+        }
+      writer.join()
+      reader.join()
+
+      debugText() shouldContain ": request while the lock was held"
     }
 
     // ==================== toString Tests ====================

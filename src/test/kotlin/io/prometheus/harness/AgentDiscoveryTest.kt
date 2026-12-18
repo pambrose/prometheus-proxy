@@ -16,6 +16,7 @@ import io.prometheus.common.TestPorts
 import io.prometheus.harness.HarnessConstants.CONFIG_ARG
 import io.prometheus.harness.support.TestUtils
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.proxy.ProxyOptions
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
@@ -44,7 +45,7 @@ class AgentDiscoveryTest : StringSpec() {
             ],
         )
 
-      try {
+      withTeardown({ stopAll(proxy, agent) }) {
         agent.awaitInitialConnection(10.seconds).shouldBeTrue()
 
         // disc_a is discovered and registered (tagged DISCOVERED) within a couple reconcile ticks.
@@ -64,8 +65,6 @@ class AgentDiscoveryTest : StringSpec() {
         eventually(10.seconds) {
           agent.pathManager["disc_b"].shouldBeNull()
         }
-      } finally {
-        stopAll(proxy, agent)
       }
     }
   }

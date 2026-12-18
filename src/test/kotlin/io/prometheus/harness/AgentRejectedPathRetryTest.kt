@@ -20,6 +20,7 @@ import io.prometheus.common.captureLogs
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.proxy.ProxyServiceImpl
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
@@ -39,7 +40,7 @@ class AgentRejectedPathRetryTest : StringSpec() {
       // from ProxyPathManager.
       val proxyWarnings =
         captureLogs(PROXY_LOGGERS, Level.WARN) {
-          try {
+          withTeardown({ stopAll(proxy, *agents.toTypedArray()) }) {
             val agentA = startAgentWithToken(TOKEN_A).also { agents += it }
             agentA.awaitInitialConnection(10.seconds).shouldBeTrue()
             eventually(10.seconds) { ownerOf(proxy, SHARED_PATH) shouldBe agentA.agentId }
@@ -62,8 +63,6 @@ class AgentRejectedPathRetryTest : StringSpec() {
             // With nothing left to retry, the retry task must idle rather than end: a connection task ending ends the
             // connection, which would drop the path and re-register it under a new agentId.
             continually(3.seconds) { ownerOf(proxy, SHARED_PATH) shouldBe agentBId }
-          } finally {
-            stopAll(proxy, *agents.toTypedArray())
           }
         }
 
@@ -83,7 +82,7 @@ class AgentRejectedPathRetryTest : StringSpec() {
       val agents = mutableListOf<Agent>()
       val proxyWarnings =
         captureLogs<ProxyServiceImpl>(Level.WARN) {
-          try {
+          withTeardown({ stopAll(proxy, *agents.toTypedArray()) }) {
             val agent =
               startAgentWithToken(
                 TOKEN_B,
@@ -99,8 +98,6 @@ class AgentRejectedPathRetryTest : StringSpec() {
               discoveryFile.writeText(discoveryPathsHocon(DISCOVERED_DENIED_PATH to TARGET_URL, allowed to TARGET_URL))
               eventually(10.seconds) { agent.pathManager[allowed].shouldNotBeNull() }
             }
-          } finally {
-            stopAll(proxy, *agents.toTypedArray())
           }
         }
 

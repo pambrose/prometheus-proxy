@@ -98,7 +98,7 @@ internal object BasicHarnessTests {
       val mutex = Mutex()
       val jobs =
         List(HARNESS_CONFIG.addRemoveReps) { i ->
-          launch(Dispatchers.IO + exceptionHandler(logger)) {
+          launch(Dispatchers.IO) {
             val path = "test-$i"
             val url = "$proxyPort/$path".withPrefix()
             mutex.withLock { paths += path }
@@ -118,7 +118,7 @@ internal object BasicHarnessTests {
     withTimeoutOrNull(30.seconds) {
       val jobs =
         List(paths.size) {
-          launch(Dispatchers.IO + exceptionHandler(logger)) {
+          launch(Dispatchers.IO) {
             pathManager.unregisterPath(paths[it])
           }
         }

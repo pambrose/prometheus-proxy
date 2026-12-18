@@ -21,14 +21,19 @@ class DataClassTest : StringSpec() {
     return ConfigVals(config.withFallback(ConfigFactory.load().resolve()).resolve())
   }
 
-  // A section's config from [setting]; the enabled flag, port, and host are fixed, as the specs check its fields.
-  private fun agentAdmin(setting: String) = newAdminConfig(true, 444, "0.0.0.0", configVals(setting).agent.admin)
+  // A section's config from [setting], built as AgentOptions and ProxyOptions build it: with the enabled flag, port,
+  // and host the config sets, here the parsed ones, so a check of any of them reads what the setting made of it.
+  private fun agentAdmin(setting: String) =
+    configVals(setting).agent.admin.let { newAdminConfig(it.enabled, it.port, it.host, it) }
 
-  private fun agentMetrics(setting: String) = newMetricsConfig(true, 555, "0.0.0.0", configVals(setting).agent.metrics)
+  private fun agentMetrics(setting: String) =
+    configVals(setting).agent.metrics.let { newMetricsConfig(it.enabled, it.port, it.host, it) }
 
-  private fun proxyAdmin(setting: String) = newAdminConfig(true, 444, "0.0.0.0", configVals(setting).proxy.admin)
+  private fun proxyAdmin(setting: String) =
+    configVals(setting).proxy.admin.let { newAdminConfig(it.enabled, it.port, it.host, it) }
 
-  private fun proxyMetrics(setting: String) = newMetricsConfig(true, 666, "0.0.0.0", configVals(setting).proxy.metrics)
+  private fun proxyMetrics(setting: String) =
+    configVals(setting).proxy.metrics.let { newMetricsConfig(it.enabled, it.port, it.host, it) }
 
   // The names of the JVM export flags [config] turns on, so a test can see that a flag sets only its own field.
   private fun exportFlagsOn(config: MetricsConfig): Set<String> =
@@ -46,17 +51,20 @@ class DataClassTest : StringSpec() {
 
   init {
     "agent admin config should parse all fields correctly" {
-      var vals = configVals("agent.admin.enabled=true")
-      newAdminConfig(vals.agent.admin.enabled, -1, "0.0.0.0", vals.agent.admin)
+      agentAdmin("agent.admin.enabled=true")
         .also {
           it.enabled.shouldBeTrue()
         }
 
-      vals = configVals("agent.admin.port=888")
-      newAdminConfig(vals.agent.admin.enabled, vals.agent.admin.port, "0.0.0.0", vals.agent.admin)
+      agentAdmin("agent.admin.port=888")
         .also {
           it.enabled.shouldBeFalse()
           it.port shouldBe 888
+        }
+
+      agentAdmin("agent.admin.host=127.0.0.4")
+        .also {
+          it.host shouldBe "127.0.0.4"
         }
 
       agentAdmin("agent.admin.pingPath=a pingpath val")
@@ -86,9 +94,15 @@ class DataClassTest : StringSpec() {
           it.enabled.shouldBeTrue()
         }
 
-      agentMetrics("agent.metrics.hostname=testval")
+      agentMetrics("agent.metrics.port=555")
         .also {
+          it.enabled.shouldBeFalse()
           it.port shouldBe 555
+        }
+
+      agentMetrics("agent.metrics.host=127.0.0.5")
+        .also {
+          it.host shouldBe "127.0.0.5"
         }
 
       agentMetrics("agent.metrics.path=a path val")
@@ -174,17 +188,20 @@ class DataClassTest : StringSpec() {
     // ==================== Proxy Admin Config Tests ====================
 
     "proxy admin config should parse all fields correctly" {
-      var vals = configVals("proxy.admin.enabled=true")
-      newAdminConfig(vals.proxy.admin.enabled, -1, "0.0.0.0", vals.proxy.admin)
+      proxyAdmin("proxy.admin.enabled=true")
         .also {
           it.enabled.shouldBeTrue()
         }
 
-      vals = configVals("proxy.admin.port=777")
-      newAdminConfig(vals.proxy.admin.enabled, vals.proxy.admin.port, "0.0.0.0", vals.proxy.admin)
+      proxyAdmin("proxy.admin.port=777")
         .also {
           it.enabled.shouldBeFalse()
           it.port shouldBe 777
+        }
+
+      proxyAdmin("proxy.admin.host=127.0.0.6")
+        .also {
+          it.host shouldBe "127.0.0.6"
         }
 
       proxyAdmin("proxy.admin.pingPath=proxy ping val")
@@ -214,6 +231,17 @@ class DataClassTest : StringSpec() {
       proxyMetrics("proxy.metrics.enabled=true")
         .also {
           it.enabled.shouldBeTrue()
+        }
+
+      proxyMetrics("proxy.metrics.port=666")
+        .also {
+          it.enabled.shouldBeFalse()
+          it.port shouldBe 666
+        }
+
+      proxyMetrics("proxy.metrics.host=127.0.0.7")
+        .also {
+          it.host shouldBe "127.0.0.7"
         }
 
       proxyMetrics("proxy.metrics.path=proxy path val")

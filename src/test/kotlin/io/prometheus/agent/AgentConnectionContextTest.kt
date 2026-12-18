@@ -23,7 +23,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -410,37 +409,6 @@ class AgentConnectionContextTest : StringSpec() {
       // Next receive should show channel is closed (post-close result was dropped)
       val received2 = channel.receiveCatching()
       received2.isClosed.shouldBeTrue()
-    }
-
-    "Bug #7: a counter kept in a try/finally should return to zero when sends are dropped" {
-      // Models the scrape loop's try/finally with a local counter, not the agent's scrapeRequestBacklogSize:
-      // sendScrapeResults drops a result on a closed channel without throwing, and the counter still decrements in
-      // the finally block.
-      val context = AgentConnectionContext(128)
-      val backlogSize = AtomicInt(0)
-
-      coroutineScope {
-        (1..10).forEach { i ->
-          launch(Dispatchers.IO) {
-            backlogSize.incrementAndFetch()
-            try {
-              delay(20.milliseconds)
-              context.sendScrapeResults(
-                ScrapeResults(srAgentId = "agent-1", srScrapeId = i.toLong(), srValidResponse = true),
-              )
-            } finally {
-              backlogSize.decrementAndFetch()
-            }
-          }
-        }
-
-        // Close mid-flight
-        delay(5.milliseconds)
-        context.close()
-      }
-
-      // After all coroutines complete, backlog should be exactly 0
-      backlogSize.load() shouldBe 0
     }
   }
 }

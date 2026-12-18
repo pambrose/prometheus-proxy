@@ -266,7 +266,7 @@ internal object HarnessTests {
     try {
       coroutineScope {
         httpServers.forEach { wrapper ->
-          launch(Dispatchers.IO + exceptionHandler(logger)) {
+          launch(Dispatchers.IO) {
             logger.info { "Starting httpServer listening on ${wrapper.port}" }
             wrapper.server.start()
             awaitPortReady(wrapper.port)
@@ -297,7 +297,7 @@ internal object HarnessTests {
               val counter = AtomicInt(0)
               repeat(args.sequentialQueryCount) { cnt ->
                 val job =
-                  this@withTimeout.launch(dispatcher + exceptionHandler(logger)) {
+                  this@withTimeout.launch(dispatcher) {
                     callRandomProxyPath(client, args.proxyPort, pathMap, "Sequential $cnt")
                     counter += 1
                   }
@@ -320,7 +320,7 @@ internal object HarnessTests {
               val counter = AtomicInt(0)
               val jobs =
                 List(args.parallelQueryCount) { cnt ->
-                  this@withTimeout.launch(dispatcher + exceptionHandler(logger)) {
+                  this@withTimeout.launch(dispatcher) {
                     delay((MIN_DELAY_MILLIS..MAX_DELAY_MILLIS).random().milliseconds)
                     callRandomProxyPath(client, args.proxyPort, pathMap, "Parallel $cnt")
                     counter += 1
@@ -357,7 +357,7 @@ internal object HarnessTests {
       // NonCancellable: a withTimeout expiry is one of the failures this cleanup has to survive.
       withContext(NonCancellable) {
         httpServers.forEach { httpServer ->
-          launch(Dispatchers.IO + exceptionHandler(logger)) {
+          launch(Dispatchers.IO) {
             logger.info { "Shutting down httpServer listening on ${httpServer.port}" }
             // A failed stop is logged, not thrown: thrown from this finally it would replace the failure that brought
             // the test here.

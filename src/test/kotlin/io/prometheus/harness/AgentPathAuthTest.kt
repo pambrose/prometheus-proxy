@@ -12,6 +12,7 @@ import io.prometheus.agent.RequestFailureException
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.TestPorts
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.proxy.ProxyOptions
 import kotlin.time.Duration.Companion.seconds
 
@@ -29,7 +30,7 @@ class AgentPathAuthTest : StringSpec() {
       // The agent presents team_a's token; auto-registration is suppressed so paths are driven below.
       val agent = startAgent(AGENT_PORT, token = TOKEN_A)
 
-      try {
+      withTeardown({ stopAll(proxy, agent) }) {
         agent.awaitInitialConnection(10.seconds).shouldBeTrue()
 
         // team_a_* is authorized for the team_a identity => registration succeeds.
@@ -40,8 +41,6 @@ class AgentPathAuthTest : StringSpec() {
         shouldThrow<RequestFailureException> {
           agent.pathManager.registerPath("team_b_metrics", TARGET_URL)
         }
-      } finally {
-        stopAll(proxy, agent)
       }
     }
   }

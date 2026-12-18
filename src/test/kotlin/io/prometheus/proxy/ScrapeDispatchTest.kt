@@ -361,28 +361,6 @@ class ScrapeDispatchTest : StringSpec() {
       context.scrapeRequestBacklogSize shouldBe 0
     }
 
-    // ==================== authHeaderWithoutTlsWarned Tests ====================
-    // The AtomicBoolean ensures the auth-without-TLS warning fires only once.
-
-    "authHeaderWithoutTlsWarned should be a single-fire AtomicBoolean" {
-      // Access the private field on the ScrapeDispatch object
-      val field = ScrapeDispatch::class.java.getDeclaredField("authHeaderWithoutTlsWarned")
-      field.isAccessible = true
-      val atomicBoolean = field.get(ScrapeDispatch) as AtomicBoolean
-
-      // Reset it for testing
-      atomicBoolean.store(false)
-
-      // First compareAndSet should succeed (false -> true)
-      atomicBoolean.compareAndSet(expectedValue = false, newValue = true) shouldBe true
-
-      // Second compareAndSet should fail (already true)
-      atomicBoolean.compareAndSet(expectedValue = false, newValue = true) shouldBe false
-
-      // Reset for other tests
-      atomicBoolean.store(false)
-    }
-
     // ==================== submitScrapeRequest Tests ====================
     // submitScrapeRequest is internal, so accessible from same-package tests.
     // These tests exercise the error and success branches in the core scrape request handler.

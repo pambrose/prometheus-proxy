@@ -11,7 +11,6 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.doubles.shouldBeGreaterThan
-import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
@@ -38,6 +37,7 @@ import io.prometheus.harness.support.ProxyCallTestArgs
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.harness.support.withPrefix
 import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.seconds
@@ -114,11 +114,12 @@ class NettyTestWithAdminMetricsTest :
       takeDownProxyAndAgent()
     }
 
+    // Each port serves its own component's page, which names it; ProxyTest checks what the proxy's lists.
     "should return debug info from admin endpoints" {
       withHttpClient {
         get("$HARNESS_AGENT_ADMIN_PORT/debug".withPrefix()) { response ->
           val body = response.bodyAsText()
-          body.length shouldBeGreaterThan 100
+          body shouldContain "Prometheus Agent Info"
           response.status shouldBe HttpStatusCode.OK
         }
       }
@@ -126,7 +127,7 @@ class NettyTestWithAdminMetricsTest :
       withHttpClient {
         get("$HARNESS_PROXY_ADMIN_PORT/debug".withPrefix()) { response ->
           val body = response.bodyAsText()
-          body.length shouldBeGreaterThan 100
+          body shouldContain "Prometheus Proxy Info"
           response.status shouldBe HttpStatusCode.OK
         }
       }
@@ -196,7 +197,7 @@ class NettyTestWithAdminMetricsTest :
       val target = "http://localhost:$HARNESS_PROXY_METRICS_PORT/metrics"
       val first = consolidatedAgent("consolidated-a")
       val second = consolidatedAgent("consolidated-b")
-      try {
+      withTeardown({ stopAll(first, second) }) {
         first.pathManager.registerPath(CONSOLIDATED_PATH, target)
         second.pathManager.registerPath(CONSOLIDATED_PATH, target)
 
@@ -226,8 +227,6 @@ class NettyTestWithAdminMetricsTest :
             get("""proxy_agent_connection_duration_seconds_count{reason="termination"}""") shouldBe terminations + 1
           }
         }
-      } finally {
-        stopAll(first, second)
       }
       eventually(10.seconds) {
         proxySeries().keys.filter { it.startsWith("proxy_consolidated_path_agents") }.shouldBeEmpty()

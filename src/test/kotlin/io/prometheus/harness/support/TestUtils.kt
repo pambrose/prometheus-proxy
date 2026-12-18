@@ -2,9 +2,8 @@
 
 package io.prometheus.harness.support
 
-import com.pambrose.common.service.GenericService
+import com.google.common.util.concurrent.Service
 import com.pambrose.common.util.simpleClassName
-import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.Agent
 import io.prometheus.Proxy
@@ -17,11 +16,13 @@ import io.prometheus.common.agentOptions
 import io.prometheus.harness.HarnessConstants.CONFIG_ARG
 import io.prometheus.harness.HarnessConstants.PROXY_PORT
 import io.prometheus.common.proxyOptions
-import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import java.nio.channels.ClosedSelectorException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toJavaDuration
 
 object TestUtils {
   private val logger = logger {}
@@ -103,24 +104,62 @@ object TestUtils {
   }
 
   /**
-   * Stops [services] concurrently, skipping any a test already stopped.
+   * Stops [services] concurrently, skipping any a test already stopped, and waits for every stop, whatever another
+   * does, and even when the caller was cancelled, as a timeout cancels it: a teardown that left a service running
+   * would leave its ports taken from the specs that follow. A stop that fails is thrown once every stop has ended, the
+   * first in [services]' order, with the others' failures suppressed in it, to a cancelled caller too: the wait is a
+   * `withContext(NonCancellable)` on the caller's own dispatcher, which kotlinx.coroutines doesn't cancel on its way
+   * out, where one that changed the dispatcher threw the caller's cancellation in place of the failures.
    */
-  suspend fun stopAll(vararg services: GenericService<*>) {
-    coroutineScope {
-      for (service in services.filter { it.isRunning }) {
-        logger.info { "Stopping ${service.simpleClassName}" }
-        launch(Dispatchers.IO + exceptionHandler(logger)) { service.stopSync() }
+  suspend fun stopAll(vararg services: Service) {
+    val failures =
+      withContext(NonCancellable) {
+        services
+          .filter { it.isRunning }
+          .map { service ->
+            logger.info { "Stopping ${service.simpleClassName}" }
+            async(Dispatchers.IO) {
+              runCatching { service.stopAsync().awaitTerminated(STOP_TIMEOUT) }.exceptionOrNull()
+            }
+          }.awaitAll()
+          .filterNotNull()
       }
+    failures.firstOrNull()?.let { first ->
+      failures.drop(1).forEach(first::addSuppressed)
+      throw first
     }
   }
-}
 
-fun exceptionHandler(logger: KLogger) =
-  CoroutineExceptionHandler { _, e ->
-    if (e is ClosedSelectorException)
-      logger.info { "CoroutineExceptionHandler caught: $e" }
-    else
-      logger.warn(e) { "CoroutineExceptionHandler caught: $e" }
+  /**
+   * Runs [block], then [teardown] however [block] ended, as a `try`/`finally` does, but a [teardown] that fails after
+   * [block] failed has its failure suppressed in [block]'s, which is the one thrown: a `finally` throws the teardown's
+   * in its place, so a stop that failed hid why the test failed (December 16 review, #76). A [teardown] that fails
+   * after [block] succeeded is thrown.
+   */
+  inline fun <T> withTeardown(
+    teardown: () -> Unit,
+    block: () -> T,
+  ): T {
+    var failure: Throwable? = null
+    try {
+      return block()
+    } catch (e: Throwable) {
+      failure = e
+      throw e
+    } finally {
+      val blockFailure = failure
+      // Kotlin's addSuppressed, which this call is, skips the block's own failure, which a teardown can throw again, as
+      // a cancelled coroutine's next suspension throws its cancellation. A `blockFailure::addSuppressed` reference
+      // binds Throwable's own, which throws an IllegalArgumentException for it in place of the block's failure.
+      if (blockFailure == null)
+        teardown()
+      else
+        runCatching(teardown).onFailure { blockFailure.addSuppressed(it) }
+    }
   }
+
+  // As long as GenericService.stopSync() waits by default.
+  private val STOP_TIMEOUT = 30.seconds.toJavaDuration()
+}
 
 fun String.withPrefix(prefix: String = "http://localhost:") = if (this.startsWith(prefix)) this else (prefix + this)

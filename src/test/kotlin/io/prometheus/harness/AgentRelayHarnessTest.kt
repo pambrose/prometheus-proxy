@@ -32,6 +32,7 @@ import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -183,17 +184,17 @@ class AgentRelayHarnessTest : StringSpec() {
         configArgs = CONFIG_ARG,
       )
     val client = HttpClient(CIO)
-    try {
+    withTeardown({
+      client.close()
+      stopAll(agent, proxy)
+      target.stop(0, 0)
+    }) {
       agent.awaitInitialConnection(10.seconds).shouldBeTrue()
       agent.pathManager.registerPath(PATH, "http://$LOOPBACK_HOST:$targetPort/metrics")
       eventually(10.seconds) {
         client.get("http://$LOOPBACK_HOST:$AGENT_RELAY_HTTP_PORT/$PATH").status shouldBe HttpStatusCode.OK
       }
       block(proxy, agent, client)
-    } finally {
-      client.close()
-      stopAll(agent, proxy)
-      target.stop(0, 0)
     }
   }
 

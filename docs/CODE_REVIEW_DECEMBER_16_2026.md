@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 72 resolved, 6 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 78 resolved, 0 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #30, #31, #37, and #38 in #778; #48, #49, #50, #51, #52, #53, and #71 in #779; #58, #59, #60, #61, #62, and #66 in #780; #28, #35, and #36 in #781; #9, #10, #11, #13, and #69 in #782; #15, #67, #68, #70, and #72 in #783.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #30, #31, #37, and #38 in #778; #48, #49, #50, #51, #52, #53, and #71 in #779; #58, #59, #60, #61, #62, and #66 in #780; #28, #35, and #36 in #781; #9, #10, #11, #13, and #69 in #782; #15, #67, #68, #70, and #72 in #783; #73, #74, #75, #76, #77, and #78 in #784.
 
 **Date:** 2026-12-16
 
@@ -88,12 +88,12 @@
 | 70 | Bounded increments are hand-rolled `load`/`compareAndSet` loops where `fetchAndUpdate` does it | Idioms | idiom | low | ✅ |
 | 71 | `BaseOptions.dynamicParams` exposes a `MutableMap` on a public API type | Idioms | idiom | low | ✅ |
 | 72 | What a pushed frame keeps for the next push is typed `Any?` and recovered with `as?` at each layer | Idioms | idiom | low | ✅ |
-| 73 | `AgentTest`'s `currentCacheSize` thread check asserts on another thread, so its failure is lost | Tests | correctness | low | ⬜ |
-| 74 | Several specs test local copies of a pattern or stdlib primitives instead of the production code they name | Tests | correctness | low | ⬜ |
-| 75 | `DataClassTest`'s metrics-config checks read back the helper's own fixed arguments | Tests | correctness | low | ⬜ |
-| 76 | `stopAll`'s child `CoroutineExceptionHandler` never runs, and a failing stop masks the original failure | Tests | correctness | low | ⬜ |
-| 77 | `AgentGrpcServiceTest` pins a crash as the expected result and leaks a channel | Tests | idiom | low | ⬜ |
-| 78 | `agent/AgentContextTest`'s hashCode check runs nothing, and the spec duplicates `proxy/AgentContextTest` | Tests | idiom | low | ⬜ |
+| 73 | `AgentTest`'s `currentCacheSize` thread check asserts on another thread, so its failure is lost | Tests | correctness | low | ✅ |
+| 74 | Several specs test local copies of a pattern or stdlib primitives instead of the production code they name | Tests | correctness | low | ✅ |
+| 75 | `DataClassTest`'s metrics-config checks read back the helper's own fixed arguments | Tests | correctness | low | ✅ |
+| 76 | `stopAll`'s child `CoroutineExceptionHandler` never runs, and a failing stop masks the original failure | Tests | correctness | low | ✅ |
+| 77 | `AgentGrpcServiceTest` pins a crash as the expected result and leaks a channel | Tests | idiom | low | ✅ |
+| 78 | `agent/AgentContextTest`'s hashCode check runs nothing, and the spec duplicates `proxy/AgentContextTest` | Tests | idiom | low | ✅ |
 
 ---
 
@@ -156,7 +156,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 15 | #58, #59, #60, #61, #62, #66 | The proxy dashboard's server and Scrape now | `ScrapeNow.kt`, `RelayPages.kt`, `ProxySnapshot.kt`, `PathTableHtml.kt`, `DashboardServer.kt` | B, after 4 and 9 | ✅ |
 | 16 | #9, #10, #11, #13, #69 | Proxy log throttles, auth patterns, and the proto's comments | `ProxyServiceImpl.kt`, `ScrapeDispatch.kt`, `ProxyUtils.kt`, `ProxyHttpConfig.kt`, `AgentAuthManager.kt`, `HttpClientCache.kt`, `proxy_service.proto` | C, after 1, 4, and 11 | ✅ |
 | 17 | #15, #67, #68, #70, #72 | Typed values, monotonic time, and atomics | `ProxyMetrics.kt`, `proxy/AgentContext.kt`, `Proxy.kt`, `ActivityLog.kt`, `AgentActivityLog.kt`, `AgentRelayRegistry.kt`, `ProxyDashboardHtml.kt`, `ScrapeRequestManager.kt`, `DashboardServer.kt`, `IdentityBytes.kt`, `PathBytes.kt`, `ProxyPathManager.kt`, `ResultBytes.kt`, `DashboardPage.kt`, `ProxySnapshot.kt`, `AgentSnapshot.kt`, `ProxyDashboardService.kt`, `AgentDashboardHtml.kt`, `RelayPages.kt` | C, after 1, 2, 3, 4, 9, 11, 12, and 15 | ✅ |
-| 18 | #73, #74, #75, #76, #77, #78 | Tests that can't fail on what they check | Test sources only, and `docs/TESTING.md` | C, after 6 and 12 | ⬜ |
+| 18 | #73, #74, #75, #76, #77, #78 | Tests that can't fail on what they check | Test sources only, and `docs/TESTING.md` | C, after 6 and 12 | ✅ |
 
 Steps 1 and 2 go first because they hold four Mediums in the proxy's scrape and registration paths. Step 2 also changes `ProxyRegistry.tla`, so it needs `make tla-checks-full`. Step 5 holds #24, a regression whose fix is a few lines. Steps 16 and 17 come last because they touch many files for small gains. Step 16 finishes the December 4 audit's log throttles once the dispatch and relay steps have settled, and step 17's changes are mechanical.
 
@@ -1762,7 +1762,7 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 
 ## 🧪 Tests
 
-### 73. ⬜ `AgentTest`'s `currentCacheSize` thread check asserts on another thread, so its failure is lost
+### 73. ✅ `AgentTest`'s `currentCacheSize` thread check asserts on another thread, so its failure is lost
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1776,9 +1776,11 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 
 **Fix:** Return the value to the test thread and assert it there, for example `val size = CompletableFuture.supplyAsync({ cache.currentCacheSize() }, executor).get(5, SECONDS); size shouldBe 0`, or capture an `AtomicReference<Result<Int>>` and call `getOrThrow()` after `join`. Or delete the test: the one before it asserts the value, and the compiler rules out a suspend read.
 
+**Resolution:** Fixed in #784. The thread check reads currentCacheSize() on another thread while the test holds the cache's mutex, and asserts the value on the test thread through CompletableFuture.get with a timeout, so it now guards Bug #12.
+
 ---
 
-### 74. ⬜ Several specs test local copies of a pattern or stdlib primitives instead of the production code they name
+### 74. ✅ Several specs test local copies of a pattern or stdlib primitives instead of the production code they name
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1808,9 +1810,11 @@ Trigger: drop the `synchronized(recentReqs)` from `logActivity` or from the `/de
 
 **Fix:** Delete the tests that model the code: AgentTest.kt:747-835, AgentGrpcServiceTest.kt:360-428 and 2052-2114, AgentConnectionContextTest.kt:415-446, and ScrapeDispatchTest.kt:302-319. Fix the misleading `store(0)` comments as you go. Replace `RecentReqsSynchronizationTest` and the empty `logActivity` test with a `ProxyTest` that calls `logActivity` and reads the `/debug` servlet's text for the entry, newest first. Update `docs/TESTING.md`'s entries to match.
 
+**Resolution:** Fixed in #784. The tests that modelled the code are deleted, each guarded by a real spec: the backlog models by AgentBacklogDriftTest and AgentTest's processScrapeRequests cases, the channel-close pair by AgentGrpcServiceTest's closed-context case (whose writers now read their flows to the end, so only the producer's close ends the call), the Bug #7 counter by AgentConnectionContextTest's closed-channel cases, and the single-fire AtomicBoolean by ScrapeDispatchTest's warn-once case. RecentReqsSynchronizationTest and the empty logActivity test are replaced by ProxyTest cases that read the real /debug servlet, and NettyTestWithAdminMetricsTest's /debug check requires each page's heading.
+
 ---
 
-### 75. ⬜ `DataClassTest`'s metrics-config checks read back the helper's own fixed arguments
+### 75. ✅ `DataClassTest`'s metrics-config checks read back the helper's own fixed arguments
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1824,9 +1828,11 @@ The helpers pass the enabled flag, port, and host as literals: `private fun agen
 
 **Fix:** Build the config from the parsed values, as the admin cases in the same spec do: `configVals("agent.metrics.enabled=true").agent.metrics.let { newMetricsConfig(it.enabled, it.port, it.host, it) }`, and assert `enabled`, `port`, and `host`, using the real `host` key. Alternatively, assert `AgentOptions` / `ProxyOptions`' `metricsConfig` built from `-Dagent.metrics.port=...`.
 
+**Resolution:** Fixed in #784. DataClassTest builds each admin and metrics config from the enabled flag, port, and host the setting parses to, and checks all three, using the real host key.
+
 ---
 
-### 76. ⬜ `TestUtils.stopAll`'s child `CoroutineExceptionHandler` never runs, and one failing stop cancels the others
+### 76. ✅ `TestUtils.stopAll`'s child `CoroutineExceptionHandler` never runs, and one failing stop cancels the others
 
 **Severity:** low · **Kind:** correctness · **Confidence:** plausible
 
@@ -1844,9 +1850,11 @@ The helpers pass the enabled flag, port, and host as literals: `private fun agen
 
 **Fix:** Stop every service whatever another stop does. In `stopAll`, wrap each `stopSync()` in `runCatching` inside its `launch`, collect the failures, and after the scope throws the first with the rest added as suppressed. In `HarnessSetup`'s catch and `TlsMutualAuthRejectionTest`'s `finally`, run the stop inside `runCatching { ... }.onFailure(e::addSuppressed)` (or log it) so the original failure is the one thrown. Remove `exceptionHandler(logger)` from the child launches, where it never runs, and delete `exceptionHandler` if no root-scope use remains.
 
+**Resolution:** Fixed in #784. TestUtils.stopAll stops every service whatever another stop does, even for a cancelled caller, and throws the first failure with the rest suppressed. A new withTeardown runs each harness spec's teardown so a failed stop is suppressed in the test's own failure; HarnessSetup's catch does the same, and the dead exceptionHandler is gone. StopAllTest covers both without binding ports.
+
 ---
 
-### 77. ⬜ `AgentGrpcServiceTest`'s "Bug #6 ... should crash" pins a crash as the expected result and leaks the service's channel
+### 77. ✅ `AgentGrpcServiceTest`'s "Bug #6 ... should crash" pins a crash as the expected result and leaks the service's channel
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -1861,9 +1869,11 @@ The helpers pass the enabled flag, port, and host as literals: `private fun agen
 
 **Fix:** Delete the test. "grpcStarted should be true, with the channel initialized, after construction" (2172-) already checks the invariant. If you keep it, save the real channel in a local before setting the field to null, and shut that channel down in a `finally`.
 
+**Resolution:** Fixed in #784. The test is deleted with the channel it leaked. The remaining Bug #6 cases check the state after construction, and their comment says why the order can't be observed without forging an instance.
+
 ---
 
-### 78. ⬜ `agent/AgentContextTest`'s hashCode check runs nothing, and the spec duplicates `proxy/AgentContextTest`
+### 78. ✅ `agent/AgentContextTest`'s hashCode check runs nothing, and the spec duplicates `proxy/AgentContextTest`
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -1877,6 +1887,8 @@ The helpers pass the enabled flag, port, and host as literals: `private fun agen
 **Impact:** The test claims to cover the equals/hashCode contract and doesn't. The misplaced duplicate spec means a reader looking for the proxy's context tests finds two, one of them weaker.
 
 **Fix:** Delete the vacuous test, since proxy/AgentContextTest.kt:586-597 asserts the contract. Move any case in `agent/AgentContextTest` that the proxy spec lacks into `proxy/AgentContextTest`, delete the agent-package spec, and remove its entry in `docs/TESTING.md`.
+
+**Resolution:** Fixed in #784. agent/AgentContextTest is deleted, its vacuous hashCode check with it; proxy/AgentContextTest's equality case asserts the contract, and the two cases it lacked (rising numeric agentIds, requests read in order) moved there.
 
 ---
 

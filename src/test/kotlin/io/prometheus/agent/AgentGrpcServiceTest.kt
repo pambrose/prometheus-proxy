@@ -24,7 +24,6 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -68,9 +67,7 @@ import io.prometheus.grpc.registerAgentResponse
 import io.prometheus.grpc.registerPathResponse
 import io.prometheus.grpc.scrapeRequest
 import io.prometheus.grpc.unregisterPathResponse
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.UNLIMITED
@@ -79,7 +76,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -94,10 +90,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit.SECONDS
 import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.decrementAndFetch
-import kotlin.concurrent.atomics.incrementAndFetch
-import kotlin.concurrent.atomics.update
 import kotlin.concurrent.thread
 import kotlin.reflect.full.callSuspend
 import kotlin.reflect.full.declaredMemberFunctions
@@ -352,78 +344,6 @@ class AgentGrpcServiceTest : StringSpec() {
 
       // Clean up
       service.shutDown()
-    }
-
-    // These two tests model a counter incremented on the consumer side, with a local counter and channel; they don't
-    // touch the agent. The agent counts on the producer side instead: readRequestsFromProxy increments
-    // scrapeRequestBacklogSize as it queues a request, and the scrape loop in Agent.processScrapeRequests decrements
-    // it in a finally. AgentBacklogDriftTest and AgentConnectionContextLincheckTest cover that accounting.
-    "backlog counter should never go negative with consumer-side increment pattern" {
-      val channel = Channel<Int>(UNLIMITED)
-      val backlogSize = AtomicInt(0)
-      val wentNegative = AtomicBoolean(false)
-      val itemCount = 10_000
-
-      coroutineScope {
-        // Producer: no increment, just send
-        launch(Dispatchers.IO) {
-          repeat(itemCount) { i ->
-            channel.send(i)
-          }
-          channel.close()
-        }
-
-        // Consumer: increment then try/finally decrement
-        launch(Dispatchers.IO) {
-          for (@Suppress("UnusedPrivateProperty") item in channel) {
-            backlogSize.incrementAndFetch()
-            try {
-              // Simulate processing
-            } finally {
-              val current = backlogSize.decrementAndFetch()
-              if (current < 0) {
-                wentNegative.store(true)
-              }
-            }
-          }
-        }
-      }
-
-      wentNegative.load() shouldBe false
-      backlogSize.load() shouldBe 0
-    }
-
-    "backlog counter should remain non-negative throughout processing" {
-      val channel = Channel<Int>(UNLIMITED)
-      val backlogSize = AtomicInt(0)
-      val minObserved = AtomicInt(Int.MAX_VALUE)
-      val itemCount = 10_000
-
-      coroutineScope {
-        // Producer: no increment, just send
-        launch(Dispatchers.IO) {
-          repeat(itemCount) { i ->
-            channel.send(i)
-          }
-          channel.close()
-        }
-
-        // Consumer: increment then try/finally decrement, track minimum
-        launch(Dispatchers.IO) {
-          for (@Suppress("UnusedPrivateProperty") item in channel) {
-            backlogSize.incrementAndFetch()
-            try {
-              // Simulate processing
-            } finally {
-              val current = backlogSize.decrementAndFetch()
-              minObserved.update { min -> minOf(min, current) }
-            }
-          }
-        }
-      }
-
-      minObserved.load() shouldBeGreaterThanOrEqual 0
-      backlogSize.load() shouldBe 0
     }
 
     // ==================== ShutDown Tests ====================
@@ -2073,6 +1993,10 @@ class AgentGrpcServiceTest : StringSpec() {
     // when accessing channel.shutdownNow().
     //
     // The fix moves grpcStarted=true to AFTER channel is successfully assigned.
+    //
+    // The cases below check the state only after a construction that succeeded, so they don't guard that order: the
+    // first channel is built in the constructor, whose throw leaves no instance to call again, and on a reconnect
+    // grpcStarted is already true, so with the flag set first no caller can reach the uninitialized channel.
 
     "Bug #6: after construction channel and grpcStub should be initialized" {
       val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
@@ -2087,27 +2011,6 @@ class AgentGrpcServiceTest : StringSpec() {
       // shutDown accesses channel via shutDownLocked — should succeed
       service.shutDown()
       service.channel.isTerminated.shouldBeTrue()
-    }
-
-    "Bug #6: simulated stale grpcStarted=true with null channel should crash" {
-      // Demonstrates the old bug: grpcStarted=true but channel not initialized.
-      // If the `else grpcStarted = true` line had run but channel() threw,
-      // calling shutDown() would access the uninitialized lateinit channel.
-      val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
-      val service = AgentGrpcService(agent, agent.options, "test-server")
-
-      // Use reflection to null-out the channel, simulating an uninitialized lateinit.
-      // Using ::channel property reference for compile-time safety: if the field is
-      // renamed, this line will fail to compile instead of failing at runtime.
-      val channelField = AgentGrpcService::class.java.getDeclaredField(AgentGrpcService::channel.name)
-      channelField.isAccessible = true
-      channelField.set(service, null) // makes lateinit "uninitialized"
-
-      // grpcStarted is true (from the successful init), so shutDownLocked()
-      // will try to access channel.shutdownNow() → UninitializedPropertyAccessException
-      shouldThrow<UninitializedPropertyAccessException> {
-        service.shutDown()
-      }
     }
 
     "Bug #6: resetGrpcStubs should recover after shutDown" {
@@ -2129,94 +2032,37 @@ class AgentGrpcServiceTest : StringSpec() {
 
     // ==================== Bug #6 (channel close): Producer-side close is sufficient ====================
 
-    // Bug #6 (channel close): The outer finally block in writeResponsesToProxyUntilDisconnected
-    // redundantly closed both channels after the inner finally (producer) had already closed them.
-    // While Channel.close() is idempotent, the redundancy obscured which code path owned
-    // channel cleanup. The fix removes the outer finally: the producer's finally closes the channels when it ends,
-    // and runStreamTask's closeAll() closes them when a stream fails. These tests verify the producer-close pattern
-    // is sufficient, with consumeAsFlow consumers of their own.
-
-    "Bug #6 (channel close): producer-side close should terminate consumeAsFlow consumers" {
-      // Mirrors the producer in writeResponsesToProxyUntilDisconnected, which closes the channels in its finally
-      // block. The real writers read through streamOf, which ends, as consumeAsFlow() does here, once the channel is
-      // closed and empty.
-      val channel = Channel<Int>(UNLIMITED)
-      val consumed: MutableList<Int> = []
-      val consumerCompleted = AtomicBoolean(false)
-
-      coroutineScope {
-        // Producer: sends items then closes in finally
-        launch(Dispatchers.IO) {
-          try {
-            channel.send(1)
-            channel.send(2)
-            channel.send(3)
-          } finally {
-            channel.close()
-          }
-        }
-
-        // Consumer: consumes via flow
-        launch(Dispatchers.IO) {
-          channel.consumeAsFlow().collect { consumed.add(it) }
-          consumerCompleted.store(true)
-        }
-      }
-
-      consumed shouldBe [1, 2, 3]
-      consumerCompleted.load().shouldBeTrue()
-    }
-
-    "Bug #6 (channel close): producer-side close on error should still terminate consumers" {
-      // When the producer throws, the finally block still closes the channel,
-      // allowing consumers to drain remaining items and complete.
-      val channel = Channel<Int>(UNLIMITED)
-      val consumed: MutableList<Int> = []
-      val consumerCompleted = AtomicBoolean(false)
-
-      coroutineScope {
-        launch(Dispatchers.IO) {
-          try {
-            channel.send(10)
-            channel.send(20)
-            // Simulate producer error (e.g., processScrapeResults throws)
-            error("simulated producer error")
-          } catch (e: IllegalStateException) {
-            // Error handled (mirrors runCatchingCancellable + onFailure): a cancellation, an IllegalStateException too,
-            // is passed on.
-            if (e is CancellationException) throw e
-          } finally {
-            channel.close()
-          }
-        }
-
-        launch(Dispatchers.IO) {
-          channel.consumeAsFlow().collect { consumed.add(it) }
-          consumerCompleted.store(true)
-        }
-      }
-
-      consumed shouldBe [10, 20]
-      consumerCompleted.load().shouldBeTrue()
-    }
+    // Bug #6 (channel close): an outer finally in writeResponsesToProxyUntilDisconnected closed both channels after the
+    // producer had closed them, which obscured which code path owned the close. The producer owns it: as it ends,
+    // however it ends, its runStreamTask's closeAll() and its endConnection() close the channels, which ends the
+    // writers' flows, and a writer's runStreamTask closes them when its stream fails. The outer finally there now
+    // runs only once every task has stopped. The case below runs writeResponsesToProxyUntilDisconnected itself, with
+    // writers that read their flows to the end, as gRPC's do, so it ends only if the producer's close ends those
+    // flows: a writer that returned at once would close the channels itself, in its own runStreamTask, whatever the
+    // producer did.
 
     "Bug #6 (channel close): writeResponsesToProxyUntilDisconnected should complete with closed connectionContext" {
       val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
       val service = AgentGrpcService(agent, agent.options, "test-server")
 
       val mockStub = mockk<ProxyServiceGrpcKt.ProxyServiceCoroutineStub>(relaxed = true)
-      // Stub the streaming calls to return at once, without reading the flow
-      coEvery { mockStub.writeResponsesToProxy(any()) } returns EMPTY_INSTANCE
-      coEvery { mockStub.writeChunkedResponsesToProxy(any()) } returns EMPTY_INSTANCE
+      // Each writer reads its flow until it ends, which only a close of its channel does.
+      coEvery { mockStub.writeResponsesToProxy(any(), any()) } coAnswers {
+        arg<Flow<ScrapeResponse>>(0).collect()
+        EMPTY_INSTANCE
+      }
+      coEvery { mockStub.writeChunkedResponsesToProxy(any(), any()) } coAnswers {
+        arg<Flow<ChunkedScrapeResponse>>(0).collect()
+        EMPTY_INSTANCE
+      }
       service.grpcStub = mockStub
 
       val connectionContext = AgentConnectionContext(128)
-      // Close the connectionContext immediately so processScrapeResults exits,
-      // triggering the inner finally to close both channels.
+      // Closed at once, so processScrapeResults ends at once, and the producer's close is what ends the writers' flows.
       connectionContext.close()
 
-      // Should complete without hanging — the inner finally is sufficient
-      service.writeResponsesToProxyUntilDisconnected(agent, connectionContext)
+      // Times out when the producer ends without closing the channels, which leaves both writers reading.
+      withTimeout(10.seconds) { service.writeResponsesToProxyUntilDisconnected(agent, connectionContext) }
 
       // Verify the streaming calls were invoked (consumers received the flows)
       coVerify { mockStub.writeResponsesToProxy(any(), any()) }

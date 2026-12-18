@@ -22,6 +22,7 @@ import io.prometheus.common.TestPorts
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import kotlin.io.path.createTempFile
 import kotlin.time.Duration.Companion.seconds
@@ -58,8 +59,13 @@ class AgentMetricsProxyPathTest : StringSpec() {
 
       var proxy: Proxy? = null
       var agent: Agent? = null
-      try {
-        // Inside the try, so a proxy that started is stopped when the agent fails to
+      withTeardown({
+        stopAll(*listOfNotNull(agent, proxy).toTypedArray())
+        // The JVM metric groups stay registered once the agent stops, as they do for the metrics port's
+        PrometheusRegistry.defaultRegistry.clear()
+        SystemMetrics.forget(PrometheusRegistry.defaultRegistry)
+      }) {
+        // Inside the block, so a proxy that started is stopped when the agent fails to
         proxy = startProxy(args = ["--agent_port", "$GRPC_PORT"], proxyPort = HTTP_PORT)
         agent =
           startAgent(
@@ -82,11 +88,6 @@ class AgentMetricsProxyPathTest : StringSpec() {
             }
           }
         }
-      } finally {
-        stopAll(*listOfNotNull(agent, proxy).toTypedArray())
-        // The JVM metric groups stay registered once the agent stops, as they do for the metrics port's
-        PrometheusRegistry.defaultRegistry.clear()
-        SystemMetrics.forget(PrometheusRegistry.defaultRegistry)
       }
     }
 
@@ -123,7 +124,10 @@ class AgentMetricsProxyPathTest : StringSpec() {
 
       var proxy: Proxy? = null
       var agent: Agent? = null
-      try {
+      withTeardown({
+        stopAll(*listOfNotNull(agent, proxy).toTypedArray())
+        PrometheusRegistry.defaultRegistry.clear()
+      }) {
         proxy = startProxy(args = ["--agent_port", "$GRPC_PORT"], proxyPort = HTTP_PORT)
         agent =
           startAgent(
@@ -147,9 +151,6 @@ class AgentMetricsProxyPathTest : StringSpec() {
             }
           }
         }
-      } finally {
-        stopAll(*listOfNotNull(agent, proxy).toTypedArray())
-        PrometheusRegistry.defaultRegistry.clear()
       }
     }
   }
