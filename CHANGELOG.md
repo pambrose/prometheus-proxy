@@ -235,6 +235,10 @@ All notable changes to this project are documented in this file.
   step or a VM resuming, recorded connections as 0 seconds long, showed negative uptimes and connection times, and
   folded separate bursts into one line, and one set forward split bursts and dropped every unwatched agent screen at
   once
+- A dashboard login no longer returns to a page whose path has a `.` or `..` segment written with `%2e`, as in
+  `/dashboard/%2e%2e/other`, or before a fragment, as in `/dashboard/..#x`, and goes to the dashboard instead, as it
+  does for one written with dots alone. A browser reads `%2e%2e` as `..`, and resolves the dots before the fragment, so
+  a login link could send it to another page of the same site, outside the dashboard
 
 ### Behavior Changes
 

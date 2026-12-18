@@ -50,6 +50,7 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.prometheus.BuildConfig
+import io.prometheus.common.AgentValues
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.KeyedThrottles
@@ -1266,7 +1267,7 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
     private const val RETRY_AFTER_SECS = "60"
 
     // The longest next the login page carries; a longer one goes to the base.
-    private const val MAX_NEXT_LENGTH = 2_048
+    internal const val MAX_NEXT_LENGTH = 2_048
 
     /** The session cookie's name, for the dashboard of [role] (`proxy` or `agent`) on [port]. */
     internal fun cookieName(
@@ -1276,10 +1277,11 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
 
     /**
      * Where a login sends the browser: [next] when it is a page of the dashboard at [routeBase], or one of the site's
-     * [outsidePages] (with any query), else where the bare root leads: the site's [home], as the proxy's `/screens`,
-     * unless the dashboard is mounted at the root, else the dashboard's base. A path only, not a URL, not a
-     * protocol-relative `//host`, nor one a browser reads as one (`/\host`), with no `.` or `..` segment, and not the
-     * login page itself, so a link to the login page can't send a browser off-site.
+     * [outsidePages] (with any query or fragment), else where the bare root leads: the site's [home], as the proxy's
+     * `/screens`, unless the dashboard is mounted at the root, else the dashboard's base. A path only, not a URL, not a
+     * protocol-relative `//host`, nor one a browser reads as one (`/\host`), with no `.` or `..` segment before its
+     * query or fragment, written out or as `%2e` (`%2e%2e`), and not the login page itself, so a link to the login page
+     * can't send a browser off-site.
      */
     internal fun safeNext(
       next: String?,
@@ -1288,14 +1290,15 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
       home: String? = null,
     ): String {
       val path = next.orEmpty()
-      return if (isPlainPath(path) && isReturnable(path.substringBefore('?'), routeBase, outsidePages))
+      val pagePath = path.substringBefore('?').substringBefore('#')
+      return if (isPlainPath(path) && isReturnable(pagePath, routeBase, outsidePages))
         path
       else
         home?.takeIf { routeBase.isNotEmpty() } ?: routeBase.ifEmpty { "/" }
     }
 
-    // Whether a login may return to [pagePath], the part of a path before its query: one of the site's pages outside
-    // its base, or a page of the dashboard at [routeBase].
+    // Whether a login may return to [pagePath], the part of a path before its query or fragment, the only part whose
+    // dots a browser resolves: one of the site's pages outside its base, or a page of the dashboard at [routeBase].
     private fun isReturnable(
       pagePath: String,
       routeBase: String,
@@ -1309,14 +1312,15 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
       return shaped && path.none { it == '\\' || it.isISOControl() || it.isWhitespace() }
     }
 
-    // A page of the dashboard at [routeBase], by the part of a path before its query: under the base, with no . or ..
-    // segment, and not the login page.
+    // A page of the dashboard at [routeBase], by the part of a path before its query or fragment: under the base, with
+    // no . or .. segment, nor one a browser reads as one once it decodes %2e, in either case, as in %2e%2e or .%2E, and
+    // not the login page.
     private fun isDashboardPage(
       pagePath: String,
       routeBase: String,
     ): Boolean {
       val underBase = routeBase.isEmpty() || pagePath == routeBase || pagePath.startsWith("$routeBase/")
-      return underBase && pagePath != "$routeBase/login" && pagePath.split('/').none { it == "." || it == ".." }
+      return underBase && pagePath != "$routeBase/login" && pagePath.split('/').none(AgentValues::isDotSegment)
     }
 
     // Fetch Metadata's header, which every current browser sends with every request, a WebSocket handshake included,

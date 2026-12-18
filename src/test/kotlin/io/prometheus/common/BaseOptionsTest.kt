@@ -323,13 +323,22 @@ class BaseOptionsTest : StringSpec() {
 
     // ==================== Bug #19: Version flag handled after parsing ====================
 
-    "version flag should not trigger exitProcess during construction" {
-      // Before the fix, passing -v would call exitProcess(0) inside the JCommander
-      // validator during parse(). Now the version flag is checked after parsing,
-      // so constructing with other flags should not exit.
-      // This test verifies normal construction still works (no exitProcess during parsing).
-      val options = proxyOptions(["-b"])
-      options.debugEnabled shouldBe true
+    // -v once called exitProcess(0) from inside JCommander's validator, mid-parse. It's now acted on after the whole
+    // command line parses, through exitOrThrow, which throws in an embedded agent rather than ending this JVM: an
+    // option after -v that doesn't parse is still refused, and with none, -v throws once the parse is done. The forked
+    // specs below check the standalone exit, with code 0.
+    "the version flag should be acted on after parsing, and throw rather than exit when embedded" {
+      val refused =
+        shouldThrow<ConfigLoadException> {
+          agentOptions(["--proxy", "host", "-v", "--admin_port", "not_a_number"], exitOnMissingConfig = false)
+        }
+      val version =
+        shouldThrow<ConfigLoadException> {
+          agentOptions(["--proxy", "host", "-v", "-b"], exitOnMissingConfig = false)
+        }
+
+      refused.message.shouldNotBeNull() shouldContain "admin_port"
+      version.message shouldBe "Version requested via -v/--version"
     }
 
     // ==================== Finding 5: parseArgs must not exitProcess in embedded mode ====================
@@ -337,8 +346,7 @@ class BaseOptionsTest : StringSpec() {
     // In embedded mode (exitOnMissingConfig = false) a JCommander ParameterException must throw a
     // catchable ConfigLoadException rather than exitProcess(1), which would kill the host JVM.
     // (The exitProcess CLI path cannot be asserted directly here: exitProcess would terminate the
-    // test worker -- same reason the "version flag should not trigger exitProcess" test above only
-    // exercises the non-exiting path.)
+    // test worker -- same reason the version flag test above exercises only the embedded, throwing path.)
     "Finding 5: invalid CLI option throws ConfigLoadException when exitOnMissingConfig is false" {
       val ex =
         shouldThrow<ConfigLoadException> {

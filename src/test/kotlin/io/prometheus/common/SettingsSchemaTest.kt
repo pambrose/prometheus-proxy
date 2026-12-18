@@ -13,6 +13,9 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
+import io.mockk.Called
+import io.mockk.mockk
+import io.mockk.verify
 import io.prometheus.agent.AgentOptions
 import io.prometheus.agent.embeddedAgent
 import java.io.File
@@ -96,6 +99,19 @@ class SettingsSchemaTest : StringSpec() {
       val two = """agent { pathConfigs = [{ zzzzzz = 1 }, { zzzzzz = 2 }] }"""
       warnings { SettingsSchema.warnAboutUnknownKeys(parse(two), AGENT) } shouldBe
         ["agent.pathConfigs[0].zzzzzz isn't a setting, so it has no effect. The same key is in 1 more entry."]
+    }
+
+    // The walk reads the whole section, every start, for warnings that go nowhere with WARN off, as an app that quiets
+    // the agent's loggers has it, so it's skipped then and the config isn't read at all. With WARN on, the same config
+    // is read, so this can't pass by a walk that reads nothing.
+    "with WARN off, the unknown keys should not be looked for" {
+      val config = mockk<Config>(relaxed = true)
+
+      captureLogs<SettingsSchema>(Level.ERROR) { SettingsSchema.warnAboutUnknownKeys(config, AGENT) }
+      verify { config wasNot Called }
+
+      captureLogs<SettingsSchema>(Level.WARN) { SettingsSchema.warnAboutUnknownKeys(config, AGENT) }
+      verify { config.hasPath(AGENT) }
     }
 
     // An app built without the copied schema, as by an IDE that doesn't run the Gradle task, would otherwise warn

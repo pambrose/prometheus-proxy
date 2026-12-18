@@ -284,8 +284,20 @@ class ScrapeTracingTest : StringSpec() {
       verify(exactly = 1) { tracing.close() }
     }
 
+    // A call through the client interceptor reports its span where the process's own spans go, which an interceptor
+    // built on a fresh Tracing wouldn't.
     "the gRPC interceptors' tracing should be built on the process's tracing" {
-      scrapeTracing(1.0).use { tracing -> tracing.grpcTracing.newClientInterceptor().shouldNotBeNull() }
+      finished.clear()
+      val brave = Tracing.newBuilder().addSpanHandler(collectInto(finished)).build()
+      ScrapeTracing(brave, 1.0).use { tracing ->
+        servedContext(brave, tracing, emptyMap()) {
+          it.withInterceptors(tracing.grpcTracing.newClientInterceptor())
+            .registerPath(RegisterPathRequest.getDefaultInstance())
+        }
+
+        val client = finished.single { it.kind() == Span.Kind.CLIENT }
+        client.name() shouldBe "${ProxyServiceGrpc.SERVICE_NAME}/registerPath"
+      }
     }
   }
 }

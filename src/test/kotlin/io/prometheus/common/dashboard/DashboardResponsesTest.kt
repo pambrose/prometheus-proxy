@@ -732,6 +732,37 @@ class DashboardResponsesTest : StringSpec() {
       }
     }
 
+    // A client's address comes from X-Forwarded-For, and only from a listed proxy's, never from Forwarded (RFC 7239),
+    // which a reverse proxy that appends to the one passes on from the client untouched. Ktor's ForwardedHeaders
+    // plugin, installed, would have the peer's address read from it, so a guesser naming a fresh client in each wrong
+    // login would walk past the limit, and the WARN would name an address it made up. With no proxy listed, and with
+    // this peer listed, which sends no X-Forwarded-For, the peer is the client.
+    "a Forwarded header should not choose the address a wrong login is counted and logged by" {
+      fun from(client: Int): HttpRequestBuilder.() -> Unit =
+        { header(HttpHeaders.Forwarded, "for=$FORWARDED_NETWORK.$client") }
+
+      [
+        TestPorts.DASHBOARD_RESPONSES_FORWARDED_PORT to [],
+        TestPorts.DASHBOARD_RESPONSES_FORWARDED_TRUSTED_PORT to [LOOPBACK_HOST],
+      ].forEach { (port, trustedProxies) ->
+        withServer(port, login = true, trustedProxies = trustedProxies) {
+          val logged =
+            captureLogs<DashboardServer<*, *, *>>(Level.WARN) {
+              (1..DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS).forEach { n ->
+                signIn(routeBase, "wrong", from(n)).status shouldBe HttpStatusCode.Unauthorized
+              }
+              signIn(routeBase, block = from(DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS + 1)).status shouldBe
+                HttpStatusCode.TooManyRequests
+            }.map { it.formattedMessage }
+
+          logged shouldContain "Refused a dashboard request from $LOOPBACK_HOST with a wrong login"
+          logged.single { it.startsWith("Too many wrong dashboard logins") } shouldContain
+            "from $LOOPBACK_HOST or in all"
+          logged.filter { FORWARDED_NETWORK in it }.shouldBeEmpty()
+        }
+      }
+    }
+
     "a refused Host should be counted each time, and logged cut and escaped, at INFO once a minute for each address" {
       val refusals = mutableListOf<DashboardRefusal>()
       withServer(
@@ -769,6 +800,9 @@ class DashboardResponsesTest : StringSpec() {
     private const val KNOWN_CLIENT = "10.0.0.7"
     private const val GUESSING_CLIENTS =
       DashboardServer.MAX_BAD_LOGINS_OVERALL / DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS
+
+    // The network a guesser names its clients in, in a Forwarded header: TEST-NET-2, which no real client has.
+    private const val FORWARDED_NETWORK = "198.51.100"
     private const val JS_TYPE = "application/javascript"
     private const val SVG_TYPE = "image/svg+xml"
 

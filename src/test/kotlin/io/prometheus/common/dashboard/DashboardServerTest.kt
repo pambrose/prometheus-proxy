@@ -19,7 +19,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -51,20 +54,24 @@ class DashboardServerTest : StringSpec() {
     }
 
     // A targeted change names the pages to push to, so none is dropped: an agent's changes in a burst push to its
-    // pages once, with every other agent's that changed in the interval (December 4 audit, #2).
+    // pages once, with every other agent's that changed in the interval (December 4 audit, #2). In virtual time, so a
+    // pause on a busy machine can't move a change across the interval's end, as it could with real delays; and each
+    // batch's time is checked, so a batch sent early, or held past the interval, fails.
     "targeted changes should be gathered, the first at once, then every distinct one at most once an interval" {
-      val changes =
-        flow {
-          emit("a")
-          delay(50.milliseconds)
-          ["b", "a"].forEach { emit(it) }
-          delay(50.milliseconds)
-          ["c", "b"].forEach { emit(it) }
-        }
-      val batches =
-        withContext(Dispatchers.Default.limitedParallelism(1)) { changes.batched(200.milliseconds).toList() }
+      runTest {
+        val changes =
+          flow {
+            emit("a")
+            delay(50.milliseconds)
+            ["b", "a"].forEach { emit(it) }
+            delay(50.milliseconds)
+            ["c", "b"].forEach { emit(it) }
+          }
 
-      batches shouldBe [setOf("a"), setOf("a", "b", "c")]
+        val batches = changes.batched(200.milliseconds).map { it to currentTime }.toList()
+
+        batches shouldBe [setOf("a") to 0L, setOf("a", "b", "c") to 200L]
+      }
     }
 
     // Where a successful login goes: the page it was asked for, but only a page of this dashboard, so a link to the
@@ -86,9 +93,38 @@ class DashboardServerTest : StringSpec() {
         "dashboard/paths",
         "/dashboard/login",
       ].forEach { safeNext(it, "/dashboard") shouldBe "/dashboard" }
-      // At a root mount every page is under the base, but a protocol-relative URL still isn't a path.
+      // Under the base, so each guard, not the base test, refuses them, and a space inside a path, which no page has.
+      NOT_PLAIN_PATHS.map { "/dashboard$it" }.forEach { safeNext(it, "/dashboard") shouldBe "/dashboard" }
+      safeNext("/dashboard/ /evil.example", "/dashboard") shouldBe "/dashboard"
+      // At a root mount every page is under the base, but a protocol-relative URL still isn't a path, nor is any of
+      // NOT_PLAIN_PATHS; and a next at the longest the login page carries is kept.
       safeNext("/paths", "") shouldBe "/paths"
-      ["//evil.example", "/\\evil.example", null].forEach { safeNext(it, "") shouldBe "/" }
+      safeNext(LONGEST_NEXT, "") shouldBe LONGEST_NEXT
+      (["//evil.example", "/\\evil.example", null] + NOT_PLAIN_PATHS).forEach { safeNext(it, "") shouldBe "/" }
+    }
+
+    // A browser decodes %2e in a path before it resolves the dots, so /dashboard/%2e%2e/other lands on /other, outside
+    // the base that "/dashboard/../other" above is kept in; in either case, and as one of a segment's two dots alone.
+    "safeNext should send a path with a . or .. segment written with %2e to the base" {
+      ["/dashboard/%2e%2e/other", "/dashboard/.%2E/other", "/dashboard/%2E./other", "/dashboard/%2e/x"].forEach {
+        safeNext(it, "/dashboard") shouldBe "/dashboard"
+      }
+      ["/%2e%2e/other", "/paths/%2E%2e/x", "/%2e"].forEach { safeNext(it, "") shouldBe "/" }
+      // Three dots, or a dot inside a name, written out or as %2e, are a page's segment, not a dot segment.
+      ["/dashboard/%2e%2e%2e", "/dashboard/a%2eb", "/dashboard/v1.2"].forEach {
+        safeNext(it, "/dashboard") shouldBe it
+      }
+    }
+
+    // A browser resolves the dots of a path's part before its fragment alone, so /dashboard/..#x lands on /, outside
+    // the base: a next is judged by that part, as by the part before its query, and kept whole.
+    "safeNext should judge a path by the part before its fragment" {
+      ["/dashboard/..#x", "/dashboard/%2e%2e#x", "/dashboard/..#x?y", "/dashboard/login#x"].forEach {
+        safeNext(it, "/dashboard") shouldBe "/dashboard"
+      }
+      ["/..#x", "/a/..#x"].forEach { safeNext(it, "") shouldBe "/" }
+      ["/dashboard/paths#top", "/dashboard/paths?q=a#top"].forEach { safeNext(it, "/dashboard") shouldBe it }
+      safeNext("/outside#x", "/dashboard", ["/outside"]) shouldBe "/outside#x"
     }
 
     // The proxy's /screens is outside its dashboard's base, and a login from it must return there, with its query; no
@@ -278,5 +314,15 @@ class DashboardServerTest : StringSpec() {
       allowed("", ["dash.internal"]).shouldBeFalse()
       allowed("not a host:port:junk", ["dash.internal"]).shouldBeFalse()
     }
+  }
+
+  companion object {
+    // A path as long as the longest next the login page carries.
+    private val LONGEST_NEXT = "/" + "a".repeat(DashboardServer.MAX_NEXT_LENGTH - 1)
+
+    // Nexts a login returns to at no mount. A browser strips a tab or a newline from a URL, and Ktor lets a tab through
+    // in Location, so the first two reach it as //evil.example, another site; it trims a leading space; and the last is
+    // past the longest the login page carries.
+    private val NOT_PLAIN_PATHS = ["/\t/evil.example", "/\n/evil.example", " //evil.example", LONGEST_NEXT + "a"]
   }
 }

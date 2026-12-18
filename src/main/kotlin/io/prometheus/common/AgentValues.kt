@@ -192,7 +192,7 @@ internal object AgentValues {
         "a path is one segment, with no '/' or '\\' after its leading one, encoded or not"
       }
 
-      path.substringBefore(';').isDotSegment() -> {
+      isDotSegment(path.substringBefore(';')) -> {
         "a path can't be '.' or '..', encoded or not, which a server resolves to another path"
       }
 
@@ -205,8 +205,8 @@ internal object AgentValues {
     '/' in this || '\\' in this || contains("%2f", ignoreCase = true) || contains("%5c", ignoreCase = true)
 
   // "." or "..", either dot written as itself or percent-encoded, as RFC 3986 lets a server decode an unreserved
-  // character before it resolves the segment.
-  private fun String.isDotSegment() = replace("%2e", ".", ignoreCase = true).let { it == "." || it == ".." }
+  // character before it resolves the segment, and as a browser does.
+  fun isDotSegment(segment: String) = segment.replace("%2e", ".", ignoreCase = true).let { it == "." || it == ".." }
 
   /** Whether [name] is a label name every Prometheus version accepts in service discovery. */
   fun isValidLabelName(name: String): Boolean = LABEL_NAME.matches(name)

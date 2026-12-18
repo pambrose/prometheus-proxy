@@ -311,6 +311,8 @@ object TestPorts {
   const val DASHBOARD_PUSH_RENDER_FAILURE_PORT = 11416
   const val DASHBOARD_PUSH_VIEW_BURST_PORT = 11417
   const val DASHBOARD_PUSH_VIEW_COUNT_PORT = 11418
+  const val DASHBOARD_PUSH_WRITE_CLOSED_PORT = 11419
+  const val DASHBOARD_PUSH_WRITE_CANCELLED_PORT = 11420
   const val DASHBOARD_PUSH_COLLECT_PAGE_PORT = 11426
   const val DASHBOARD_PUSH_BASIC_LOGIN_PORT = 11427
 
@@ -334,6 +336,8 @@ object TestPorts {
   const val DASHBOARD_RESPONSES_FRAMING_SELF_PORT = 11445
   const val DASHBOARD_RESPONSES_LOGIN_LOG_PORT = 11446
   const val DASHBOARD_RESPONSES_KNOWN_ADDRESS_PORT = 11447
+  const val DASHBOARD_RESPONSES_FORWARDED_PORT = 11448
+  const val DASHBOARD_RESPONSES_FORWARDED_TRUSTED_PORT = 11449
 
   // DashboardServerSecondPageTest: a DashboardServer per case, serving a site with a second kind of page that the spec
   // stands in for, with no proxy or agent.

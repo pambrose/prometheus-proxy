@@ -2,9 +2,11 @@
 
 package io.prometheus.common
 
+import com.pambrose.common.service.MetricsConfig
 import com.typesafe.config.ConfigFactory
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotBeEmpty
@@ -169,6 +171,36 @@ class ConfigWrappersTest : StringSpec() {
 
     // ==================== MetricsConfig Export Flag Tests ====================
 
+    // Every flag is false by default, so the default config can't tell one flag from another: each is turned on alone,
+    // and only it may read true, so two flags crossed in the wrappers fail.
+    "proxy MetricsConfig should read each export flag from its own setting" {
+      EXPORT_FLAGS.forEach { flag ->
+        val metricsConfig =
+          ConfigWrappers.newMetricsConfig(
+            enabled = true,
+            port = PROXY_METRICS_PORT,
+            host = "0.0.0.0",
+            metrics = testConfigVals("proxy.metrics.${flag.name} = true").proxy.metrics,
+          )
+
+        metricsConfig.exportFlags() shouldBe EXPORT_FLAGS.associate { it.name to (it == flag) }
+      }
+    }
+
+    "agent MetricsConfig should read each export flag from its own setting" {
+      EXPORT_FLAGS.forEach { flag ->
+        val metricsConfig =
+          ConfigWrappers.newMetricsConfig(
+            enabled = true,
+            port = AGENT_METRICS_PORT,
+            host = "0.0.0.0",
+            metrics = testConfigVals("agent.metrics.${flag.name} = true").agent.metrics,
+          )
+
+        metricsConfig.exportFlags() shouldBe EXPORT_FLAGS.associate { it.name to (it == flag) }
+      }
+    }
+
     "proxy MetricsConfig should have all export flags accessible" {
       val configVals = loadDefaultConfigVals()
       val metricsConfig = ConfigWrappers.newMetricsConfig(
@@ -179,16 +211,7 @@ class ConfigWrappersTest : StringSpec() {
       )
 
       metricsConfig.path shouldBe "metrics"
-      // Default export flags should be false in the default config
-      metricsConfig.standardExportsEnabled.shouldBeFalse()
-      metricsConfig.memoryPoolsExportsEnabled.shouldBeFalse()
-      metricsConfig.garbageCollectorExportsEnabled.shouldBeFalse()
-      metricsConfig.threadExportsEnabled.shouldBeFalse()
-      metricsConfig.classLoadingExportsEnabled.shouldBeFalse()
-      metricsConfig.versionInfoExportsEnabled.shouldBeFalse()
-      metricsConfig.bufferPoolExportsEnabled.shouldBeFalse()
-      metricsConfig.compilationExportsEnabled.shouldBeFalse()
-      metricsConfig.nativeMemoryExportsEnabled.shouldBeFalse()
+      metricsConfig.exportFlags().values shouldNotContain true
     }
 
     "agent MetricsConfig should have all export flags accessible" {
@@ -201,15 +224,7 @@ class ConfigWrappersTest : StringSpec() {
       )
 
       metricsConfig.path shouldBe "metrics"
-      metricsConfig.standardExportsEnabled.shouldBeFalse()
-      metricsConfig.memoryPoolsExportsEnabled.shouldBeFalse()
-      metricsConfig.garbageCollectorExportsEnabled.shouldBeFalse()
-      metricsConfig.threadExportsEnabled.shouldBeFalse()
-      metricsConfig.classLoadingExportsEnabled.shouldBeFalse()
-      metricsConfig.versionInfoExportsEnabled.shouldBeFalse()
-      metricsConfig.bufferPoolExportsEnabled.shouldBeFalse()
-      metricsConfig.compilationExportsEnabled.shouldBeFalse()
-      metricsConfig.nativeMemoryExportsEnabled.shouldBeFalse()
+      metricsConfig.exportFlags().values shouldNotContain true
     }
 
     // ==================== ZipkinConfig Field Value Tests ====================
@@ -235,5 +250,24 @@ class ConfigWrappersTest : StringSpec() {
       zipkinConfig.path shouldBe "api/v2/spans"
       zipkinConfig.serviceName shouldBe "prometheus-agent"
     }
+  }
+
+  private companion object {
+    // MetricsConfig's export flags, each named as its setting is.
+    val EXPORT_FLAGS =
+      [
+        MetricsConfig::standardExportsEnabled,
+        MetricsConfig::memoryPoolsExportsEnabled,
+        MetricsConfig::garbageCollectorExportsEnabled,
+        MetricsConfig::threadExportsEnabled,
+        MetricsConfig::classLoadingExportsEnabled,
+        MetricsConfig::versionInfoExportsEnabled,
+        MetricsConfig::bufferPoolExportsEnabled,
+        MetricsConfig::compilationExportsEnabled,
+        MetricsConfig::nativeMemoryExportsEnabled,
+      ]
+
+    // Each export flag's value, by its setting's name.
+    fun MetricsConfig.exportFlags(): Map<String, Boolean> = EXPORT_FLAGS.associate { it.name to it.get(this) }
   }
 }

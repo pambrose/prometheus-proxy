@@ -1,12 +1,12 @@
 # Prometheus-Proxy Test Suite Review — December 16, 2026
 
-**Status:** 72 findings: 4 fixed, 68 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
+**Status:** 72 findings: 8 fixed, 64 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
 (#11, #59, #60), and one is documentation drift (#61); the rest are tests that wouldn't catch the regression they're
 named for, or behavior no test asserts.
 
-**Progress:** fixed #59 and #61 in #765, step 1 of the plan; #11 in #774, step 8 of the December 16 code review
-(`docs/CODE_REVIEW_DECEMBER_16_2026.md`), whose #46 is the same defect; #47 in #784, step 18 of the December 16 code
-review.
+**Progress:** fixed #59 and #61 in #765, step 1 of the plan; #2, #21, #60, and #62, and part of #70, in #789, step 2;
+#11 in #774, step 8 of the December 16 code review (`docs/CODE_REVIEW_DECEMBER_16_2026.md`), whose #46 is the same
+defect; #47 in #784, step 18 of the December 16 code review.
 
 **Date:** 2026-12-16
 
@@ -26,7 +26,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | #  | Finding | Kind | Area | Severity | Status |
 |----|---------|------|------|----------|--------|
 | 1  | A scrape whose request the agent's stream drops mid-send waits out the whole timeout, and nothing tests the prompt failure | Gap | Proxy gRPC | high | ⬜ |
-| 2  | A login `next` with a tab, newline, or space, or past 2,048 characters, is never tested, though a tab is what turns it into an off-site redirect | Gap | Dashboard | high | ⬜ |
+| 2  | A login `next` with a tab, newline, or space, or past 2,048 characters, is never tested, though a tab is what turns it into an off-site redirect | Gap | Dashboard | high | ✅ |
 | 3  | No test has the agent refuse a proxy certificate it shouldn't trust | Gap | Agent TLS | high | ⬜ |
 | 4  | The agent's token header with the transport filter disabled, behind nginx, is never tested | Gap | Agent gRPC | high | ⬜ |
 | 5  | The retry-bound test passes without retrying: a MockK chained stub zeroes the agent's options | Weak test | Agent HTTP | high | ⬜ |
@@ -45,7 +45,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 18 | Three of `Agent`'s connection-ending paths never run in a test | Gap | Agent | medium | ⬜ |
 | 19 | The relay's header shrinking, and its last-resort cut of a row, never run in a test | Gap | Agent relay | medium | ⬜ |
 | 20 | Mutual TLS with a client certificate from another CA is never tested | Gap | Proxy TLS | medium | ⬜ |
-| 21 | No test sends the dashboard a `Forwarded` header | Gap | Dashboard | medium | ⬜ |
+| 21 | No test sends the dashboard a `Forwarded` header | Gap | Dashboard | medium | ✅ |
 | 22 | No relayed page is rendered with a hostile agent name | Gap | Relay pages | medium | ⬜ |
 | 23 | Four WARN throttles an agent can trigger are untested | Gap | Proxy gRPC | medium | ⬜ |
 | 24 | The configured `maxZippedContentSizeMBytes` never reaches a transfer in a test | Gap | Proxy gRPC | medium | ⬜ |
@@ -84,9 +84,9 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 57 | The starter's stop is tested only through `toString()` and the bean's own flags | Gap | Spring Boot starter | medium | ⬜ |
 | 58 | `agent/AgentContextTest.kt` and `agent/AgentContextManagerTest.kt` are weaker copies of the proxy's specs | Weak test | Agent | medium | ⬜ |
 | 59 | 🐞 The starter refuses to start with a blank dashboard username, which the Ktor plugin reads as `admin` | Bug | Spring Boot starter | low | ✅ |
-| 60 | 🐞 A login's `next` with `%2e%2e` segments lands outside the dashboard's base | Bug | Dashboard | low | ⬜ |
+| 60 | 🐞 A login's `next` with `%2e%2e` segments lands outside the dashboard's base | Bug | Dashboard | low | ✅ |
 | 61 | 📄 `AGENTS.md` names `recount` and `dropCopy`, which no longer exist | Docs | Agent screens | low | ✅ |
-| 62 | A dashboard socket whose write fails ending its session is untested | Gap | Dashboard | low | ⬜ |
+| 62 | A dashboard socket whose write fails ending its session is untested | Gap | Dashboard | low | ✅ |
 | 63 | Proxy gRPC, auth, and chunking: smaller gaps and weak tests | Mixed | Proxy gRPC | low | ⬜ |
 | 64 | Proxy registry and budgets: smaller gaps and weak tests | Mixed | Proxy registry | low | ⬜ |
 | 65 | Proxy HTTP, options, and metrics: smaller gaps and tests that can't fail | Mixed | Proxy HTTP | low | ⬜ |
@@ -222,6 +222,33 @@ Merge one pull request at a time. Both branches' protection is strict, so each o
 updated before it can merge. Step 9 adds a JavaScript runner (#39), so it's the one step that needs a tool decision
 first: jsdom through Node, which CI's `build` job already has for `make js-check`, or the cached Playwright WebKit.
 
+### Revised December 16: The Code Review's Fixes
+
+The December 16 code review (`docs/CODE_REVIEW_DECEMBER_16_2026.md`) started its own fixes as this plan's wave 2 did,
+and its Wave A rewrites some of the code these tests cover. A test that only shares a file with its fixes goes ahead.
+A test of code it's rewriting waits for that step to merge, so the test is written against the fixed code:
+
+| Waits for the code review's | Findings here |
+|-----------------------------|---------------|
+| Steps 1 and 2 | Step 4, all of it: #8, #9, #13, #25, #26, #27, #64 |
+| Step 3 | #45, #50 |
+| Steps 1 and 3 | #65's `ScrapeDispatch` items: `missing_results`, and the fixed delays in `ScrapeDispatchTest` |
+| Step 4 | #43, and #69's relayed scrape log and Scrape now race |
+| Step 5 | #32, #33, and #66's registry source |
+| Step 6 | #7, #28, and #67's stopping agent |
+| Steps 7 and 8 | #70's missing config, the `BaseOptionsTest` `URI.toURL()` tests, and the `EnvVarsTest` items |
+| Step 10 | #39, so the JavaScript runner's choice waits too |
+| Step 11 | #41 |
+
+Its step 18 fixes tests this review found too, so they're left to it:
+- #47, all of it.
+- #58's `agent/AgentContextTest` half; the `agent/AgentContextManagerTest` half stays in step 6.
+- #65's `ScrapeDispatchTest:302` and `ProxyTest:796`.
+- #67's "Bug #6" test, `AgentGrpcServiceTest:360-426` and `:2052-2114`, `AgentConnectionContextTest:415-444`, and
+  `agent/AgentContextTest:184-220`.
+- #68's "Bug #5" set and its raw `Thread`.
+- #71's dead `CoroutineExceptionHandler`.
+
 ---
 
 ## 🔬 How This Review Was Done
@@ -288,7 +315,7 @@ for each scrape caught in a disconnect and records a timeout rather than a disco
 collector suspends forever, cancel the job, and verify
 `failScrapeRequest(id, "readRequestsFromProxy cancelled", AGENT_DISCONNECTED)`.
 
-### 2. ⬜ A login `next` with a tab, newline, or space, or past 2,048 characters, is never tested, though a tab is what turns it into an off-site redirect
+### 2. ✅ A login `next` with a tab, newline, or space, or past 2,048 characters, is never tested, though a tab is what turns it into an off-site redirect
 
 **Where:** `DashboardServer.kt:1284-1287` (`isPlainPath`); `DashboardServerTest.kt:72-105`. Kover shows the
 control-character and whitespace test (5 of its 6 branches taken) and the length test (3 of 4) partly covered.
@@ -303,6 +330,10 @@ another site, right after a successful login.
 
 **Fix:** add `"/\t/evil.example"`, `"/\n/evil.example"`, `" //evil.example"`, and `"/" + "a".repeat(2_048)` to the
 refused list, for a root mount and for `/dashboard`.
+
+**Resolution:** Fixed in #789 (2026-12-18). `DashboardServerTest` refuses a `next` with a tab or a newline after its
+first `/`, one that starts with a space, and one of 2,049 characters, at a root mount and under `/dashboard`, and keeps
+one of 2,048.
 
 ### 3. ⬜ No test has the agent refuse a proxy certificate it shouldn't trust
 
@@ -601,7 +632,7 @@ with any self-signed certificate would then connect.
 **Fix:** add a client certificate and key from a second CA, present them to `serverContext(mutualAuth = true)` in
 `TlsHandshakesTest`, and expect one `REFUSED` and a failed handshake.
 
-### 21. ⬜ No test sends the dashboard a `Forwarded` header
+### 21. ✅ No test sends the dashboard a `Forwarded` header
 
 **Where:** `TrustedProxies.kt:38` reads `request.origin.remoteAddress`. `TrustedProxiesTest.kt:166` and `:173` mock
 `request.origin`. `ProxyWebDashboardLoginTest:398` sends only `X-Forwarded-For`, from an untrusted peer.
@@ -614,6 +645,10 @@ writes, so a guesser walks past the ten-per-address login limit and the WARN nam
 
 **Fix:** in `DashboardResponsesTest`, with `trustedProxies` empty and with `[LOOPBACK_HOST]`, send ten wrong logins,
 each with a fresh `Forwarded: for=198.51.100.N`. The eleventh should get a 429, and the WARN should name the real peer.
+
+**Resolution:** Fixed in #789 (2026-12-18). `DashboardResponsesTest` sends ten wrong logins, each with a fresh
+`Forwarded: for=198.51.100.N`, with `trustedProxies` empty and with `[LOOPBACK_HOST]`: the next gets a 429, and the
+WARNs name the loopback peer, never `198.51.100`.
 
 ### 22. ⬜ No relayed page is rendered with a hostile agent name
 
@@ -1116,7 +1151,7 @@ password in both subprojects.
 username, so the login keeps `admin`. A test in each subproject checks a blank username with a password; the Ktor
 plugin's `FileSettings.string` already read a blank value as unset.
 
-### 60. ⬜ 🐞 A login's `next` with `%2e%2e` segments lands outside the dashboard's base
+### 60. ✅ 🐞 A login's `next` with `%2e%2e` segments lands outside the dashboard's base
 
 **Where:** `DashboardServer.kt:1296` (`isDashboardPage`).
 
@@ -1125,6 +1160,12 @@ plugin's `FileSettings.string` already read a blank value as unset.
 base the `"/dashboard/../other"` test case means to keep. Found by reading; not run.
 
 **Fix:** compare segments after percent-decoding them, ignoring case. Test `%2e%2e`, `.%2E`, and `%2e`.
+
+**Resolution:** Fixed in #789 (2026-12-18). `isDashboardPage` reads a segment as `.` or `..` once `%2e` is decoded, in
+either case, so such a `next` goes to the dashboard, as one written with dots does. `DashboardServerTest` tests
+`%2e%2e`, `.%2E`, and `%2e`, and keeps `%2e%2e%2e`, `a%2eb`, and `v1.2`. The same review of #789 found a `..` before a
+fragment, as in `/dashboard/..#x`, let through too, since only the query was cut off before the check; `safeNext` now
+cuts the fragment as well, and a test covers it.
 
 ### 61. ✅ 📄 `AGENTS.md` names `recount` and `dropCopy`, which no longer exist
 
@@ -1140,13 +1181,17 @@ checks every way a copy goes.
 **Resolution:** Fixed in #765 (2026-12-16). `AGENTS.md` says the registry reads the total from the copies, under its
 lock, as each update applies (`heldBytes`).
 
-### 62. ⬜ A dashboard socket whose write fails ending its session is untested
+### 62. ✅ A dashboard socket whose write fails ending its session is untested
 
 **Where:** `DashboardServer.kt:874-881` (`write`'s `onFailure`). Kover shows lines 879–881 never ran.
 
 **Lets through:** a gone browser's session not ended, so it counts against `maxSessions` until its socket times out.
 
 **Fix:** a session whose outgoing channel is closed: assert the session is removed and the count goes down.
+
+**Resolution:** Fixed in #789 (2026-12-18). `DashboardPushTest` has `SessionOutbox.drain` send to a closed and to a
+cancelled channel (a MockK constructor mock) while the page keeps its socket open: the page is ended, its connection
+dropped, and its `maxSessions` slot given up to the next page.
 
 ### 63. ⬜ Proxy gRPC, auth, and chunking: smaller gaps and weak tests
 
@@ -1425,6 +1470,12 @@ test thread.
   - The "exactly 60 entries" check is made twice (`:181`, `:248`).
   - `ConstantsTest` re-states its literals.
 - **Settings schema:** `SettingsSchema` skipping its walk with WARN off is untested.
+
+**Partly fixed:** in #789, step 2 of the plan: the batched push test runs in virtual time; the tracing test makes a
+`registerPath` call through the client interceptor and finds its span; the login limiter's result is asserted before,
+at, and after its limit; each export flag is turned on alone; each log level name's level is asserted; the version test
+passes `-v`; `SettingsSchema` skipping its walk with WARN off is tested; and `ConstantsTest` is deleted. The missing
+config, the `URI.toURL()` tests, and the `EnvVarsTest` items are open.
 
 ### 71. ⬜ Harness and containers: smaller gaps and cleanup on failure
 
