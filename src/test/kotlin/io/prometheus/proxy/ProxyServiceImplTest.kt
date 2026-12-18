@@ -4632,5 +4632,85 @@ class ProxyServiceImplTest : StringSpec() {
       levelsOf("no field set") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
       levelsOf("another stream opened") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG, Level.DEBUG]
     }
+
+    // A chunk or a summary that failed its checks logged an ERROR with a stack trace, and a result past
+    // maxZippedContentSizeMBytes fails one on every scrape, so a client of the scrape port could have one logged for
+    // each request; a header past the transfers one stream may have, and a transfer a stream left unfinished, logged a
+    // WARN each. Each kind is a WARN once a minute for the connection, the repeats at DEBUG, and the metrics still
+    // count every one (December 16 review, #9).
+    "a chunked stream's failed checks, refused headers, and unfinished transfers should be warned of once a minute" {
+      val counters = ChunkFailureCounters()
+      val proxy =
+        createMockProxy(metrics = counters.metrics, agentContextManager = AgentContextManager(isTestMode = true))
+      // Twice scrapeRequestBacklogUnhealthySize: two transfers under way on one stream.
+      every { proxy.proxyConfigVals } returns
+        testConfigVals(
+          """
+          proxy {
+            auth = []
+            internal.scrapeRequestBacklogUnhealthySize = 1
+          }
+          agent {
+            pathConfigs = []
+            filters = []
+          }
+          """,
+        ).proxy
+      val service = ProxyServiceImpl(proxy)
+      val data = "metric 1".toByteArray()
+
+      val events =
+        captureLogs<ProxyServiceImpl>(Level.DEBUG) {
+          service.writeChunkedResponsesToProxy(
+            flow {
+              // Three chunks whose checksum isn't their data's.
+              (2001L..2003L).forEach {
+                emit(chunkedHeaderFrom("agent-1", it))
+                emit(chunkFor(it, data, checksum = CRC32()))
+              }
+              // Three summaries whose checksum isn't the chunk's.
+              (2011L..2013L).forEach {
+                emit(chunkedHeaderFrom("agent-1", it))
+                emit(chunkFor(it, data))
+                emit(summaryFor(it, "metric 2".toByteArray()))
+              }
+              // Two transfers under way, three headers refused, and the stream ends with the two unfinished.
+              (2021L..2025L).forEach { emit(chunkedHeaderFrom("agent-1", it)) }
+            },
+          )
+          // Another stream of the connection leaves a third unfinished.
+          service.writeChunkedResponsesToProxy(flowOf(chunkedHeaderFrom("agent-1", 2031L)))
+        }
+
+      fun levelsOf(text: String) = events.filter { text in it.formattedMessage }.map { it.level }
+
+      levelsOf("Chunk validation failed") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      levelsOf("Summary validation failed") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      levelsOf("chunked transfers under way") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      levelsOf("Cleaned up orphaned ChunkedContext") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      events.filter { it.level == Level.ERROR }.map { it.formattedMessage }.shouldBeEmpty()
+      verify(exactly = 3) { counters.chunkStage.inc() }
+      verify(exactly = 3) { counters.summaryStage.inc() }
+      verify(exactly = 3) { counters.abandoned.inc() }
+    }
+
+    // "Connected to" has a throttle of its own, once a minute for each agent with no cap on the agents together, so a
+    // fleet reconnecting at once after a proxy restart logs every agent's connect at INFO, as a warnings throttle,
+    // twenty agents a minute, wouldn't (December 16 review, #9).
+    "a fleet of agents connecting at once should each have its connect logged at INFO" {
+      val proxy = createMockProxy()
+      val agents = List(25) { AgentContext("fleet-$it") }
+      agents.forEach { every { proxy.agentContextManager.getAgentContext(it.agentId) } returns it }
+      val service = ProxyServiceImpl(proxy)
+      val valid = mutableListOf<Boolean>()
+
+      val events =
+        captureLogs<ProxyServiceImpl>(Level.DEBUG) {
+          agents.forEach { valid += service.registerAgent(registerAgentRequest { agentId = it.agentId }).valid }
+        }
+
+      valid shouldBe List(25) { true }
+      events.filter { it.formattedMessage.startsWith("Connected to") }.map { it.level } shouldBe List(25) { Level.INFO }
+    }
   }
 }

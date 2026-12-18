@@ -104,8 +104,8 @@ enum PathRejectionCause {
   INVALID_PATH = 4;
   // The proxy has no context for the request's agentId that this call may act on: the context is gone or invalidated,
   // as when its connection is going away, or it's another identity's, which the proxy answers alike, so a caller can't
-  // tell another identity's agents from agents it doesn't know. A registerPath from an older connection of an agent
-  // whose newer connection serves the path is refused so too.
+  // tell another identity's agents from agents it doesn't know. A consolidated registerPath from an older connection of
+  // an agent whose newer connection serves the path is refused so too.
   INVALID_AGENT = 5;
   // The request's agentId isn't the one the proxy assigned to the connection it came on.
   BINDING_MISMATCH = 6;

@@ -94,14 +94,20 @@ internal class ProxyServiceImpl(
 
   // The same for the lines a caller could still repeat at will (December 16 review, #9): a connect in the other
   // transportFilterDisabled mode, by RPC and identity, which the refusal metric counts; a registration with fields past
-  // their limits, by agent; and on a chunked response stream, a message with no part set, a second header for a
-  // transfer under way, and data for a transfer another stream opened, by the stream's connection, or its identity
-  // with the transport filter off.
+  // their limits, by agent; and on a chunked response stream, by the stream's connection, or its identity with the
+  // transport filter off, a message with no part set, a second header for a transfer under way, data for a transfer
+  // another stream opened, a header past the transfers one stream may have, a chunk or a summary that fails its
+  // checks, which a result past maxZippedContentSizeMBytes does on every scrape, and a transfer the stream left
+  // unfinished. The chunked-transfer metrics count every one.
   private val modeWarnings = KeyedThrottle.forWarnings<String>()
   private val fieldWarnings = KeyedThrottle.forWarnings<String>()
   private val emptyChunkWarnings = KeyedThrottle.forWarnings<String>()
   private val headerWarnings = KeyedThrottle.forWarnings<String>()
   private val foreignWarnings = KeyedThrottle.forWarnings<String>()
+  private val transferLimitWarnings = KeyedThrottle.forWarnings<String>()
+  private val chunkValidationWarnings = KeyedThrottle.forWarnings<String>()
+  private val summaryValidationWarnings = KeyedThrottle.forWarnings<String>()
+  private val orphanWarnings = KeyedThrottle.forWarnings<String>()
 
   // Which agents' "Connected to" may be logged at INFO now, once a minute for each, so an agent calling registerAgent
   // in a loop on its connection logs it at DEBUG, while a fleet reconnecting at once, each agent with an agentId of its
@@ -835,7 +841,7 @@ internal class ProxyServiceImpl(
       if (!isOwner(wrapper))
         return
       if (!hasRoomForTransfer()) {
-        logger.warn {
+        logger.warnThrottled(transferLimitWarnings, warningKey) {
           "Agent stream has $maxTransfers chunked transfers under way, the most one stream may have " +
             "(twice proxy.internal.scrapeRequestBacklogUnhealthySize); refusing the header for scrapeId: $scrapeId"
         }
@@ -925,7 +931,10 @@ internal class ProxyServiceImpl(
         try {
           context.applyChunk(chunkBytes.toByteArray(), chunkByteCount, chunkCount, chunkChecksum)
         } catch (e: ChunkValidationException) {
-          logger.error(e) { "Chunk validation failed for scrapeId: $chunkScrapeId, discarding context" }
+          // No stack trace: the message, the proxy's own text of numbers, says what failed.
+          logger.warnThrottled(chunkValidationWarnings, warningKey) {
+            "Chunk validation failed for scrapeId: $chunkScrapeId, discarding context: ${e.message}"
+          }
           contextManager.removeChunkedContext(chunkScrapeId, context)
           transfers -= chunkScrapeId
           proxy.scrapeRequestManager.failScrapeRequest(
@@ -969,7 +978,9 @@ internal class ProxyServiceImpl(
           if (!proxy.scrapeRequestManager.assignScrapeResults(scrapeResults, isOwner))
             countAbandonedTransfer()
         } catch (e: ChunkValidationException) {
-          logger.error(e) { "Summary validation failed for scrapeId: $summaryScrapeId" }
+          logger.warnThrottled(summaryValidationWarnings, warningKey) {
+            "Summary validation failed for scrapeId: $summaryScrapeId: ${e.message}"
+          }
           proxy.scrapeRequestManager.failScrapeRequest(
             summaryScrapeId,
             "Summary validation failed: ${e.message}",
@@ -997,7 +1008,9 @@ internal class ProxyServiceImpl(
     fun abandonUnfinished() {
       transfers.forEach { (scrapeId, context) ->
         if (contextManager.removeChunkedContext(scrapeId, context)) {
-          logger.warn { "Cleaned up orphaned ChunkedContext for scrapeId: $scrapeId" }
+          logger.warnThrottled(orphanWarnings, warningKey) {
+            "Cleaned up orphaned ChunkedContext for scrapeId: $scrapeId"
+          }
           proxy.scrapeRequestManager.failScrapeRequest(
             scrapeId,
             "Chunked transfer abandoned: stream terminated before summary received",

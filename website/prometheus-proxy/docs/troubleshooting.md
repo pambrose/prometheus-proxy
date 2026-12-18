@@ -112,7 +112,8 @@ The proxy refuses to start with:
   [Proxy Configuration](configuration/proxy.md)), or a negative `proxy.internal.maxTargetUrlLength`,
   `proxy.internal.maxAgentsPerIdentity`, `proxy.internal.maxPathsPerIdentity`, or `proxy.internal.maxLabelsPerPath`.
 - **An auth identity it can't use:** a `proxy.auth` identity named `legacy-agent-token`, the name the legacy shared
-  token has, or a path pattern with a `/` after its leading one, such as `team_a/*`, which no path can match
+  token has, or a path pattern no path can match: one with a `/` after its leading one, such as `team_a/*`, a blank
+  one (`""` or `"/"`), or one with whitespace, a control or invisible formatting character, or `#`
   ([Security](security/index.md#per-agent-identities-and-path-authorization)).
 - **A service discovery address it can't serve:** a `targetPrefix` with a query, a fragment, a port outside
   1-65535, or an encoded `/` (`%2F`) in its path, or, with service discovery on, a `proxy.service.discovery.path` of

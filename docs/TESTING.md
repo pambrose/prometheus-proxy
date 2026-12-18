@@ -631,9 +631,10 @@ Five support helpers also live here (not test classes themselves):
   no new burst; with agent auth off, an agent registering a launch its earlier connection still holds granted the
   relay, its streams ending at once, normally, until that connection goes, and then taking the launch; and the lines a
   caller can repeat at will logged at WARN, or INFO, once a minute, the repeats at DEBUG: a connect in the other
-  `transportFilterDisabled` mode, for each RPC, a registration's cut fields and its "Connected to" for each agent, and
-  on a chunked stream, a message with no part set, a second header, and data for transfers another stream opened, for
-  each connection
+  `transportFilterDisabled` mode, for each RPC, a registration's cut fields and its "Connected to" for each agent, a
+  fleet of 25 agents connecting at once each logging its connect at INFO, and on a chunked stream, a message with no
+  part set, a second header, data for transfers another stream opened, a header past the transfers one stream may
+  have, a chunk or summary that fails its checks, never at ERROR, and a transfer left unfinished, for each connection
 - **ProxyServiceImplMetricsTest** — what each RPC counts, read from real collectors (`CountingProxyMetrics`): a connect
   only once accepted, and a refused one as a refusal by reason (a `transportFilterDisabled` mismatch, the
   `maxAgentsPerIdentity` limit); a heartbeat only once accepted; every path rejection by its cause, not only a path's
