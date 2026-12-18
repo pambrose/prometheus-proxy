@@ -10,6 +10,7 @@ import io.prometheus.Proxy
 import io.prometheus.common.AgentValues.truncate
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.common.KeyedThrottle
+import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.Messages.BLANK_PATH_MSG
 import io.prometheus.common.MetricBuilders.rejectionCauseLabel
 import io.prometheus.common.ScrapeResults.Companion.toScrapeResults
@@ -84,31 +85,57 @@ internal class ProxyServiceImpl(
   private val keepaliveIdle = if (streamKeepalive.isPositive()) streamKeepalive else Duration.INFINITE
   private val relayStreams = RelayStreams(proxy, keepaliveIdle, ::readableAgentContext, ::callerIdentityName)
 
-  // Which calls an agent shouldn't make may be logged at WARN now, by caller, a throttle for each kind, so a flood of
-  // one kind can't use up the lines another's get; the rest go to DEBUG, since a caller can make such calls in a loop
-  // (December 4 audit, #12). The binding-mismatch metric counts every one.
-  private val bindingWarnings = KeyedThrottle.forWarnings<String>()
-  private val missingWarnings = KeyedThrottle.forWarnings<String>()
-  private val identityWarnings = KeyedThrottle.forWarnings<String>()
-  private val deniedWarnings = KeyedThrottle.forWarnings<String>()
-  private val scrapeWarnings = KeyedThrottle.forWarnings<String>()
+  // Which of the WARNs a caller can repeat at will may be logged now, a throttle for each kind (Warning); the rest go
+  // to DEBUG (December 4 audit, #12; December 16 review, #9).
+  private val warnings = KeyedThrottles(Warning::class)
 
-  // The same for the lines a caller could still repeat at will (December 16 review, #9): a connect in the other
-  // transportFilterDisabled mode, by identity, which the refusal metric counts; a registration with fields past
-  // their limits, by agent; and on a chunked response stream, by the stream's connection, or its identity with the
-  // transport filter off, a message with no part set, a second header for a transfer under way, data for a transfer
-  // another stream opened, a header past the transfers one stream may have, a chunk or a summary that fails its
-  // checks, which a result past maxZippedContentSizeMBytes does on every scrape, and a transfer the stream left
-  // unfinished. The chunked-transfer metrics count every one.
-  private val modeWarnings = KeyedThrottle.forWarnings<String>()
-  private val fieldWarnings = KeyedThrottle.forWarnings<String>()
-  private val emptyChunkWarnings = KeyedThrottle.forWarnings<String>()
-  private val headerWarnings = KeyedThrottle.forWarnings<String>()
-  private val foreignWarnings = KeyedThrottle.forWarnings<String>()
-  private val transferLimitWarnings = KeyedThrottle.forWarnings<String>()
-  private val chunkValidationWarnings = KeyedThrottle.forWarnings<String>()
-  private val summaryValidationWarnings = KeyedThrottle.forWarnings<String>()
-  private val orphanWarnings = KeyedThrottle.forWarnings<String>()
+  // The kinds of [warnings], each with what its key is. The metric each names counts every one.
+  private enum class Warning {
+    /** An agentId that isn't the connection's, by the connection's agentId; the binding-mismatch metric. */
+    BINDING_MISMATCH,
+
+    /** A call naming an agent the proxy doesn't know, by RPC and caller identity. */
+    MISSING_CONTEXT,
+
+    /** A call naming another identity's agent, by caller identity; the binding-mismatch metric. */
+    IDENTITY_MISMATCH,
+
+    /** A path the caller's identity may not register, by identity and the path as shown. */
+    DENIED_PATH,
+
+    /** Scrape data for a scrape sent to another agent, by the connection's agentId; the binding-mismatch metric. */
+    FOREIGN_SCRAPE,
+
+    /** A connect in the other transportFilterDisabled mode, by caller identity; the refusal metric. */
+    MODE_MISMATCH,
+
+    /** A registration with fields past their limits, by agentId. */
+    CUT_FIELDS,
+
+    // The rest are a chunked response stream's, by its connection's agentId, or its caller identity with the transport
+    // filter off (ChunkedResponseReader.warningKey); the chunked-transfer metrics.
+
+    /** A message with no part set. */
+    EMPTY_CHUNK,
+
+    /** A second header for a transfer under way. */
+    SECOND_HEADER,
+
+    /** Data for a transfer another stream opened. */
+    FOREIGN_TRANSFER,
+
+    /** A header past the transfers one stream may have. */
+    TRANSFER_LIMIT,
+
+    /** A chunk that fails its checks, as a result past maxZippedContentSizeMBytes does on every scrape. */
+    CHUNK_VALIDATION,
+
+    /** A summary that fails its checks. */
+    SUMMARY_VALIDATION,
+
+    /** A transfer the stream left unfinished. */
+    ORPHANED_TRANSFER,
+  }
 
   // Which agents' "Connected to" may be logged at INFO now, once a minute for each, so an agent calling registerAgent
   // in a loop on its connection logs it at DEBUG, while a fleet reconnecting at once, each agent with an agentId of its
@@ -147,16 +174,16 @@ internal class ProxyServiceImpl(
     return agentInfo { agentId = agentContext.agentId }
   }
 
-  // Refuses the connect of an agent whose transportFilterDisabled, [agentDisabled], isn't the proxy's. Its WARN goes
-  // through modeWarnings: with auth off, any peer that can reach the port can make such a call in a loop, and each
-  // logged an ERROR (December 16 review, #9).
+  // Refuses the connect of an agent whose transportFilterDisabled, [agentDisabled], isn't the proxy's. Its WARN is
+  // throttled (Warning.MODE_MISMATCH): with auth off, any peer that can reach the port can make such a call in a loop,
+  // and each logged an ERROR (December 16 review, #9).
   private fun requireMatchingMode(agentDisabled: Boolean) {
     val proxyDisabled = proxy.options.transportFilterDisabled
     if (agentDisabled == proxyDisabled)
       return
     val msg =
       "Agent ($agentDisabled) and Proxy ($proxyDisabled) do not have matching transportFilterDisabled config values"
-    logger.warnThrottled(modeWarnings, callerIdentityName()) { msg }
+    logger.warnThrottled(warnings[Warning.MODE_MISMATCH], callerIdentityName()) { msg }
     countRefusal(ProxyMetrics.REFUSAL_TRANSPORT_FILTER_MISMATCH)
     throw StatusException(Status.FAILED_PRECONDITION.withDescription(msg))
   }
@@ -187,7 +214,7 @@ internal class ProxyServiceImpl(
       null
     } else {
       val shown = shownAgentId(requestAgentId)
-      logger.warnThrottled(bindingWarnings, connectionAgentId) {
+      logger.warnThrottled(warnings[Warning.BINDING_MISMATCH], connectionAgentId) {
         "Agent on connection $connectionAgentId sent agentId $shown to $rpcName(); rejecting"
       }
       countBindingMismatch(rpcName)
@@ -219,7 +246,7 @@ internal class ProxyServiceImpl(
     rpcName: String,
     agentId: String,
   ) {
-    logger.warnThrottled(missingWarnings, "$rpcName/${callerIdentityName()}") {
+    logger.warnThrottled(warnings[Warning.MISSING_CONTEXT], "$rpcName/${callerIdentityName()}") {
       "$rpcName() missing AgentContext agentId: ${shownAgentId(agentId)}"
     }
   }
@@ -248,7 +275,7 @@ internal class ProxyServiceImpl(
     if (isCallerBoundTo(agentContext))
       return true
     val callerIdentityName = AgentAuthManager.AGENT_IDENTITY_KEY.get()?.name
-    logger.warnThrottled(identityWarnings, callerIdentityName.orEmpty()) {
+    logger.warnThrottled(warnings[Warning.IDENTITY_MISMATCH], callerIdentityName.orEmpty()) {
       "Identity '$callerIdentityName' sent $rpcName() for agentId ${agentContext.agentId}, " +
         "which connected as identity '${agentContext.authIdentityName}'; rejecting"
     }
@@ -355,7 +382,7 @@ internal class ProxyServiceImpl(
         .addAllProxyEndpoints(endpoints.map { if (isLong(it)) truncate(it, maxLength) else it })
         .build()
     if (cut.isNotEmpty())
-      logger.warnThrottled(fieldWarnings, agentId) {
+      logger.warnThrottled(warnings[Warning.CUT_FIELDS], agentId) {
         "Agent $agentId registered with ${cut.joinToString()}, over proxy.internal.maxAgentFieldLength ($maxLength) " +
           "or maxAgentProxyEndpoints ($maxEndpoints); keeping the start of each"
       }
@@ -435,7 +462,7 @@ internal class ProxyServiceImpl(
     if (identity == null || identity.isAuthorized(path))
       return null
     val shown = ProxyPathManager.shownPath(path.removePrefix("/"))
-    logger.warnThrottled(deniedWarnings, "${identity.name}/$shown") {
+    logger.warnThrottled(warnings[Warning.DENIED_PATH], "${identity.name}/$shown") {
       "Agent identity '${identity.name}' denied registration of path /$shown"
     }
     val reason = "Agent identity '${identity.name}' is not authorized to register path /$shown"
@@ -625,7 +652,7 @@ internal class ProxyServiceImpl(
     } else {
       (owner.agentId == connectionAgentId).also { owned ->
         if (!owned) {
-          logger.warnThrottled(scrapeWarnings, connectionAgentId) {
+          logger.warnThrottled(warnings[Warning.FOREIGN_SCRAPE], connectionAgentId) {
             "Agent on connection $connectionAgentId sent $rpcName() data for scrapeId $scrapeId, " +
               "which was sent to agent ${owner.agentId}; ignoring"
           }
@@ -794,7 +821,7 @@ internal class ProxyServiceImpl(
         }
 
         ChunkOneOfCase.CHUNKONEOF_NOT_SET, null -> {
-          logger.warnThrottled(emptyChunkWarnings, warningKey) {
+          logger.warnThrottled(warnings[Warning.EMPTY_CHUNK], warningKey) {
             "Received chunked response with no field set, skipping"
           }
         }
@@ -817,7 +844,7 @@ internal class ProxyServiceImpl(
         return false
       if (scrapeId != lastForeignScrapeId) {
         lastForeignScrapeId = scrapeId
-        logger.warnThrottled(foreignWarnings, warningKey) {
+        logger.warnThrottled(warnings[Warning.FOREIGN_TRANSFER], warningKey) {
           "Agent sent $RPC_NAME() data for scrapeId $scrapeId, whose transfer another stream opened; ignoring"
         }
       }
@@ -839,7 +866,7 @@ internal class ProxyServiceImpl(
       if (!isOwner(wrapper))
         return
       if (!hasRoomForTransfer()) {
-        logger.warnThrottled(transferLimitWarnings, warningKey) {
+        logger.warnThrottled(warnings[Warning.TRANSFER_LIMIT], warningKey) {
           "Agent stream has $maxTransfers chunked transfers under way, the most one stream may have " +
             "(twice proxy.internal.scrapeRequestBacklogUnhealthySize); refusing the header for scrapeId: $scrapeId"
         }
@@ -856,7 +883,7 @@ internal class ProxyServiceImpl(
       val context = ChunkedContext(boundedHeader(response), maxZippedSize, wrapper.agentContext)
       when {
         !contextManager.putChunkedContext(scrapeId, context) -> {
-          logger.warnThrottled(headerWarnings, warningKey) {
+          logger.warnThrottled(warnings[Warning.SECOND_HEADER], warningKey) {
             "Received a second chunked header for scrapeId: $scrapeId, keeping the transfer under way"
           }
         }
@@ -930,7 +957,7 @@ internal class ProxyServiceImpl(
           context.applyChunk(chunkBytes.toByteArray(), chunkByteCount, chunkCount, chunkChecksum)
         } catch (e: ChunkValidationException) {
           // No stack trace: the message, the proxy's own text of numbers, says what failed.
-          logger.warnThrottled(chunkValidationWarnings, warningKey) {
+          logger.warnThrottled(warnings[Warning.CHUNK_VALIDATION], warningKey) {
             "Chunk validation failed for scrapeId: $chunkScrapeId, discarding context: ${e.message}"
           }
           contextManager.removeChunkedContext(chunkScrapeId, context)
@@ -976,7 +1003,7 @@ internal class ProxyServiceImpl(
           if (!proxy.scrapeRequestManager.assignScrapeResults(scrapeResults, isOwner))
             countAbandonedTransfer()
         } catch (e: ChunkValidationException) {
-          logger.warnThrottled(summaryValidationWarnings, warningKey) {
+          logger.warnThrottled(warnings[Warning.SUMMARY_VALIDATION], warningKey) {
             "Summary validation failed for scrapeId: $summaryScrapeId: ${e.message}"
           }
           proxy.scrapeRequestManager.failScrapeRequest(
@@ -1006,7 +1033,7 @@ internal class ProxyServiceImpl(
     fun abandonUnfinished() {
       transfers.forEach { (scrapeId, context) ->
         if (contextManager.removeChunkedContext(scrapeId, context)) {
-          logger.warnThrottled(orphanWarnings, warningKey) {
+          logger.warnThrottled(warnings[Warning.ORPHANED_TRANSFER], warningKey) {
             "Cleaned up orphaned ChunkedContext for scrapeId: $scrapeId"
           }
           proxy.scrapeRequestManager.failScrapeRequest(

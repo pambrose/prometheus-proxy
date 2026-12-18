@@ -18,7 +18,10 @@ import java.lang.System.getenv
  * [PROXY_HOSTNAME], as `EmbeddedAgentConfig.namesProxy` reads it, since an empty list names no proxy to connect to, and
  * [DASHBOARD_USERNAME], since an empty username is one the login refuses.
  */
-enum class EnvVars {
+enum class EnvVars(
+  // Whether a blank value counts as unset, as the class's KDoc says of the two that do
+  private val blankIsUnset: Boolean = false,
+) {
   // ---- Proxy ----
 
   /** Path or URL to the Proxy HOCON config file. Equivalent to the `--config`/`-c` CLI flag. */
@@ -62,7 +65,7 @@ enum class EnvVars {
    * The username of the dashboard's login, which [DASHBOARD_PASSWORD] turns on. Default `admin`. Unlike most
    * variables, a blank value counts as unset, leaving the config's `dashboard.username` in place.
    */
-  DASHBOARD_USERNAME,
+  DASHBOARD_USERNAME(blankIsUnset = true),
 
   /**
    * Requires a login to the proxy's or the agent's dashboard, [DASHBOARD_USERNAME] and this password, from its login
@@ -107,7 +110,7 @@ enum class EnvVars {
    * Agent fails over through in order. Unlike most variables, a blank value counts as unset, leaving the config's
    * `agent.proxy.endpoints` or `agent.proxy.hostname` in place.
    */
-  PROXY_HOSTNAME,
+  PROXY_HOSTNAME(blankIsUnset = true),
 
   /** Friendly name for this Agent reported in metrics and logs. */
   AGENT_NAME,
@@ -275,22 +278,27 @@ enum class EnvVars {
   KEEPALIVE_TIMEOUT_SECS,
   ;
 
-  fun getEnv(defaultVal: String) = getenv(name) ?: defaultVal
+  fun getEnv(defaultVal: String) = valueIn(::getenv) ?: defaultVal
 
   fun getEnv(defaultVal: Boolean): Boolean {
-    val value = getenv(name) ?: return defaultVal
+    val value = valueIn(::getenv) ?: return defaultVal
     return parseBooleanStrict(name, value)
   }
 
   fun getEnv(defaultVal: Int): Int {
-    val value = getenv(name) ?: return defaultVal
+    val value = valueIn(::getenv) ?: return defaultVal
     return parseIntStrict(name, value)
   }
 
   fun getEnv(defaultVal: Long): Long {
-    val value = getenv(name) ?: return defaultVal
+    val value = valueIn(::getenv) ?: return defaultVal
     return parseLongStrict(name, value)
   }
+
+  // This variable's value as [env] gives it, `System::getenv` or a test's lookup, since a test can't set a variable
+  // in-process: null when it's unset, or blank for one that reads a blank value as unset, [PROXY_HOSTNAME] and
+  // [DASHBOARD_USERNAME]. getEnv reads through it, so every reader agrees on the rule.
+  internal fun valueIn(env: (String) -> String?): String? = env(name)?.takeUnless { blankIsUnset && it.isBlank() }
 
   internal companion object {
     internal fun parseBooleanStrict(

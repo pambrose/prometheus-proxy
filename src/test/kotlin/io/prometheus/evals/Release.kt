@@ -110,10 +110,11 @@ private fun gitShow(
   return text
 }
 
-// The entries of the EnvVars enum: its constants come first, each on a line of its own ending in a comma, up to the
-// semicolon that ends them.
+// The entries of the EnvVars enum: its constants come first, each on a line of its own ending in a comma, some with
+// arguments, up to the semicolon that ends them. Read from the class's name, as a release's enum has a constructor or
+// none, and its constructor's parameters are in lower case.
 private fun envVarNames(envVarsKt: String): Set<String> =
-  ENUM_ENTRY.findAll(envVarsKt.substringAfter("enum class EnvVars {").substringBefore("\n  ;")).map {
+  ENUM_ENTRY.findAll(envVarsKt.substringAfter("enum class EnvVars").substringBefore("\n  ;")).map {
     it.groupValues[1]
   }.toSet()
 
@@ -123,5 +124,5 @@ private fun environmentVariables(environmentSettingKt: String): Set<String> =
 private val TO_YAML_VALUES = Regex("""toYaml\s+\.Values\.([\w.]+)""")
 private val TO_YAML_DOT = Regex("""toYaml\s+\.(?!\w)""")
 private val WITH_VALUES = Regex("""\{\{-?\s*with\s+\.Values\.([\w.]+)""")
-private val ENUM_ENTRY = Regex("^ {2}([A-Z][A-Z0-9_]*),", RegexOption.MULTILINE)
+private val ENUM_ENTRY = Regex("""^ {2}([A-Z][A-Z0-9_]*)\s*[(,]""", RegexOption.MULTILINE)
 private val PROMETHEUS_VARIABLE = Regex("\"(PROMETHEUS_[A-Z_]+)\"")

@@ -168,7 +168,7 @@ class EmbeddedAgentConfig private constructor(
 
   // namesProxy, with the environment PROXY_HOSTNAME is read from, which tests give.
   internal fun namesProxy(env: (String) -> String?): Boolean =
-    !env(EnvVars.PROXY_HOSTNAME.name).isNullOrBlank() ||
+    EnvVars.PROXY_HOSTNAME.valueIn(env) != null ||
       PROXY_KEYS.any { key ->
         config.hasPath(key) &&
           when (val value = config.getValue(key).unwrapped()) {

@@ -4547,26 +4547,27 @@ class ProxyServiceImplTest : StringSpec() {
     }
 
     // A connect in the other transportFilterDisabled mode logged an ERROR on every call, and with auth off any peer
-    // that can reach the port can make one in a loop. It's a WARN once a minute for each identity, the repeats at
-    // DEBUG, and every call is still refused (December 16 review, #9).
-    "a connect in the other transport filter mode should be warned of once a minute, the repeats at DEBUG" {
-      val filterOff = ProxyServiceImpl(createMockProxy(transportFilterDisabled = true))
-      val filterOn = ProxyServiceImpl(createMockProxy(transportFilterDisabled = false))
+    // that can reach the port can make one in a loop. It's a WARN once a minute for each caller identity, the repeats
+    // at DEBUG, and every call is still refused (December 16 review, #9). One service takes every call, so its one
+    // throttle sees them all: the second identity's WARN is what shows the throttle's key is the identity.
+    "a connect in the other transport filter mode should be warned of once a minute for each identity" {
+      val service = ProxyServiceImpl(createMockProxy(transportFilterDisabled = true))
       val refusals = mutableListOf<Status.Code?>()
 
-      // The status code [call] was refused with, or null when it wasn't.
-      suspend fun refusalOf(call: suspend () -> Any): Status.Code? =
-        (runCatching { call() }.exceptionOrNull() as? StatusException)?.status?.code
+      // The status code a connect as [identityName] was refused with, or null when it wasn't.
+      suspend fun refusalAs(identityName: String): Status.Code? =
+        withIdentity(AgentIdentity(identityName, ByteArray(0), [])) {
+          (runCatching { service.connectAgent(EMPTY_INSTANCE) }.exceptionOrNull() as? StatusException)?.status?.code
+        }
 
       val events =
         captureLogs<ProxyServiceImpl>(Level.DEBUG) {
-          repeat(3) { refusals += refusalOf { filterOff.connectAgent(EMPTY_INSTANCE) } }
-          repeat(2) { refusals += refusalOf { filterOn.connectAgentWithTransportFilterDisabled(EMPTY_INSTANCE) } }
+          repeat(2) { refusals += refusalAs("east") }
+          refusals += refusalAs("west")
         }
 
-      refusals shouldBe List(5) { Status.Code.FAILED_PRECONDITION }
-      events.levelsOf("do not have matching transportFilterDisabled") shouldBe
-        [Level.WARN, Level.DEBUG, Level.DEBUG, Level.WARN, Level.DEBUG]
+      refusals shouldBe List(3) { Status.Code.FAILED_PRECONDITION }
+      events.levelsOf("do not have matching transportFilterDisabled") shouldBe [Level.WARN, Level.DEBUG, Level.WARN]
     }
 
     // An agent can call registerAgent again and again on its connection, and each call logged a WARN for a field past

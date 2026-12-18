@@ -47,12 +47,9 @@ internal enum class EnvironmentSetting(
     }
 
   // Whether the agent's own variable, read with [env], sets this setting, so the agent uses its value, not the one
-  // fromEnvironment read: any value of it, an empty one included, as the agent reads its variables (EnvVars), but a
-  // blank PROXY_HOSTNAME, which names no proxy (AgentOptions.proxyHostnameSpec)
-  private fun agentVariableSets(env: (String) -> String?): Boolean {
-    val value = env(agentVariable.name)
-    return if (this == PROXY) !value.isNullOrBlank() else value != null
-  }
+  // fromEnvironment read: any value of it, an empty one included, as the agent reads its variables, but a blank
+  // PROXY_HOSTNAME, which names no proxy (EnvVars.valueIn)
+  private fun agentVariableSets(env: (String) -> String?): Boolean = agentVariable.valueIn(env) != null
 
   // Whether a setting() of [key], under agent, replaces this setting's value in the tree: a setting of its key, or of a
   // section it's in, such as tls, which replaces the whole section.

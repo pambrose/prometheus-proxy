@@ -29,7 +29,7 @@ import io.prometheus.Proxy
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.proxy.ProxyUtils.respondWith
-import io.prometheus.common.KeyedThrottle
+import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.captureLogs
 import io.prometheus.proxy.ProxyUtils.toDecodedContent
 import io.prometheus.proxy.ProxyUtils.unzip
@@ -78,7 +78,8 @@ class ProxyUtilsTest : StringSpec() {
     // one each time, logged a WARN for each (December 4 audit, #12). The activity feed still records every one.
     "invalid path WARNs should be throttled by the line and in all, with the repeats at DEBUG" {
       val mockProxy = mockk<Proxy>(relaxed = true)
-      every { mockProxy.pathWarnings } returns KeyedThrottle.forWarnings(TestTimeSource())
+      every { mockProxy.scrapeWarnings } returns
+        KeyedThrottles(Proxy.ScrapeWarning::class, TestTimeSource())
 
       val events =
         captureLogs<ProxyUtils>(Level.DEBUG) {

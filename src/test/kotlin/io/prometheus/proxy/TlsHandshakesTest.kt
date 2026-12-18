@@ -23,7 +23,7 @@ import io.netty.handler.codec.DecoderException
 import io.netty.handler.ssl.NotSslRecordException
 import io.netty.handler.ssl.SslContext
 import io.netty.handler.ssl.SslHandshakeTimeoutException
-import io.prometheus.common.KeyedThrottle
+import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.TestCerts.CA_CERT
 import io.prometheus.common.TestCerts.SERVER_AUTHORITY
 import io.prometheus.common.TestCerts.SERVER_CERT
@@ -108,7 +108,7 @@ class TlsHandshakesTest : StringSpec() {
 
     "a host's WARN for a reason comes once a minute, and another reason's is its own" {
       val time = TestTimeSource()
-      val handshakes = TlsHandshakes(KeyedThrottle.forWarnings(time)) {}
+      val handshakes = TlsHandshakes(KeyedThrottles(HandshakeFailure::class, time)) {}
       val agent = InetSocketAddress("10.0.0.7", 51234)
       val refused = SSLHandshakeException("Received fatal alert: certificate_unknown")
 
@@ -125,6 +125,25 @@ class TlsHandshakesTest : StringSpec() {
         "A TLS handshake on the agent port from 10.0.0.7 failed: " +
         "SSLHandshakeException: Received fatal alert: certificate_unknown"
       events[3].formattedMessage shouldStartWith "A TLS handshake on the agent port from Unknown failed"
+    }
+
+    // Each reason has a cap of its own, so a scanner's flood of clients that don't speak TLS, past the twenty WARNs a
+    // minute, can't send an agent's refused handshake to DEBUG unsaid, as one cap for both reasons did.
+    "a flood of one reason's WARNs should leave another reason its own cap" {
+      val time = TestTimeSource()
+      val handshakes = TlsHandshakes(KeyedThrottles(HandshakeFailure::class, time)) {}
+      val refused = SSLHandshakeException("Received fatal alert: certificate_unknown")
+
+      val events =
+        captureLogs<TlsHandshakes>(Level.DEBUG) {
+          (1..25).forEach { handshakes.failed(InetSocketAddress("10.0.1.$it", 51234), NotSslRecordException("x")) }
+          handshakes.failed(InetSocketAddress("10.0.0.7", 51234), refused)
+        }
+
+      // Twenty pass, the first the cap refuses says so, and the other four go to DEBUG.
+      events.take(25).map { it.level } shouldBe List(21) { Level.WARN } + List(4) { Level.DEBUG }
+      events.last().level shouldBe Level.WARN
+      events.last().formattedMessage shouldContain "certificate_unknown"
     }
   }
 

@@ -334,6 +334,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **ShownFailureTest** — a failure as the agent's dashboard shows it: an exception as its class and the first line of
   its message with text, cut at 200 characters and marked `...`, redacted and escaped, and one with no message, or
   only blank lines, as its class alone; and a reason in the proxy's words kept to the longer limit, every line escaped
+- **AgentStoppingTest** — `isStopping` and `failedAsItStops`, which every site handling a call's failure asks
+  whether the agent's own stop failed it: a stopping agent's failure logged once at DEBUG with the caller's logger, as
+  what became of the call, on one line, its message escaped, and a running agent's (a MockK mock's) left to the caller,
+  logged nowhere; and `streamFailed`, a connection task's or stream's failure logged and noted in its connection
+  context (a MockK mock) while the agent runs, and only logged at DEBUG as it stops
 - **AgentScrapeHistoryTest** — each path's last scrapes as the agent saw them: newest first and bounded per path, keyed
   without leading slashes, and past the paths the agent knows and a few gone ones, the path scraped least recently
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as
@@ -374,10 +379,10 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   the proxy's registrations for it agree exactly
 - **AgentOptionsTest** — CLI parsing, defaults, validation, SSL settings, gRPC options; embedded, a setting the
   options reject, a wrong-typed or unparseable `-D` override included, throws `ConfigLoadException`; `PROXY_HOSTNAME`
-  overrides a malformed or blank config endpoint without parsing it, and a blank `PROXY_HOSTNAME` leaves the
-  configured endpoints in place; and options built from an in-memory config take its settings, fall back to the
-  built-in defaults, resolve its substitutions, and take a trusted certificate as PEM text; a client cache setting of 0
-  refused by its config key; the channel's TLS
+  overrides a malformed or blank config endpoint without parsing it, and a blank `PROXY_HOSTNAME`, read with
+  `EnvVars.valueIn`, leaves the configured endpoints in place; and options built from an in-memory config take its
+  settings, fall back to the built-in defaults, resolve its substitutions, and take a trusted certificate as PEM text; a
+  client cache setting of 0 refused by its config key; the channel's TLS
   (`usesTls`) from `tls.enabled`, a certificate, or a trust collection, and the cleartext token warning only without
   it; the deprecated client timeouts still read, any value, with a warning only when the command line, a `-D`
   property, or the config file sets one
@@ -644,10 +649,11 @@ Five support helpers also live here (not test classes themselves):
   no new burst; with agent auth off, an agent registering a launch its earlier connection still holds granted the
   relay, its streams ending at once, normally, until that connection goes, and then taking the launch; and the lines a
   caller can repeat at will logged at WARN, or INFO, once a minute, the repeats at DEBUG: a connect in the other
-  `transportFilterDisabled` mode, for each identity, a registration's cut fields and its "Connected to" for each agent,
-  a fleet of 25 agents connecting at once each logging its connect at INFO, and on a chunked stream, a message with no
-  part set, a second header, data for transfers another stream opened, a header past the transfers one stream may
-  have, a chunk or summary that fails its checks, never at ERROR, and a transfer left unfinished, for each connection
+  `transportFilterDisabled` mode, for each identity, one service's second connect as an identity at DEBUG and another
+  identity's at WARN, a registration's cut fields and its "Connected to" for each agent, a fleet of 25 agents
+  connecting at once each logging its connect at INFO, and on a chunked stream, a message with no part set, a second
+  header, data for transfers another stream opened, a header past the transfers one stream may have, a chunk or
+  summary that fails its checks, never at ERROR, and a transfer left unfinished, for each connection
 - **ProxyServiceImplMetricsTest** — what each RPC counts, read from real collectors (`CountingProxyMetrics`): a connect
   only once accepted, and a refused one as a refusal by reason (a `transportFilterDisabled` mismatch, the
   `maxAgentsPerIdentity` limit); a heartbeat only once accepted; every path rejection by its cause, not only a path's
@@ -694,6 +700,13 @@ Five support helpers also live here (not test classes themselves):
   registered encoded, asked for as sent or encoded again, reaches the registered key, under which it's sent, recorded,
   and labeled, while one that decodes to a `/` (`/%2Fmetrics`) is a 404 and a malformed escape Ktor's 400; and the
   defaults of `ResponseResults`, the route's answer
+- **RegisteredPathTest** — the one resolver of a scrape's path to its registered key (`RegisteredPath`, through
+  `ProxyPathManager.registeredPath`), which the scrape route calls: a path found as
+  given, with what the path map holds for it; one Prometheus percent-encodes found decoded once, under the key it
+  registered; a key the path is as given winning over the key it decodes to; a double-encoded path decoded only once; a
+  path that doesn't decode finding only a key it is as given; `/`, the empty path, and a path with a slash, as given
+  (`/metrics`, `//metrics`) or decoded (`%2Fmetrics`), finding no key, since the resolver drops no slash; the lookups'
+  order, as given first and decoded only when that finds no key (a MockK lookup); and `decodedOnce`'s decoding
 - **ScrapeDispatchTest** — sending a scrape to a path's agents and merging their answers, which the scrape route and the
   dashboard's scrape-now share: each outcome `submitScrapeRequest` labels (the agent disconnecting before or during the
   scrape, the proxy's timeout or one it is given, the in-flight limit, the agent's backlog cap, the proxy stopping, an
@@ -827,9 +840,9 @@ Five support helpers also live here (not test classes themselves):
   (`allowedHostsOf`): those listed, any with a login, and otherwise `localhost`, the machine's name, and a listen name,
   never an address or a failed lookup, logged at startup; and the login, its
   username `admin` until set and off until a password turns it
-  on, logged with the password masked, a blank `DASHBOARD_USERNAME` leaving the config's username
-  (`dashboardUsernameOf`), its startup failures (an empty username, a colon in it, a control character in either)
-  naming no value, the username left unchecked without a password, and the all-interfaces warning only without a login
+  on, logged with the password masked, its startup failures (an empty username, a colon in it, a control character in
+  either) naming no value, the username left unchecked without a password, and the all-interfaces warning only without
+  a login
 - **SdTargetTest** — `sdTargetPrefix` parsing: host:port as is, a host name with an underscore included; an http(s)
   URL split into the target, `__scheme__`, and a path prefix, decoded; anything else, including a host:port with a
   query or fragment, user info, a port outside 1-65535, a host name with an empty label or one starting or ending
@@ -844,7 +857,8 @@ Five support helpers also live here (not test classes themselves):
   chain; a plaintext client counted as `not_tls` and logged at WARN with its address and no bytes of what it sent; a
   connection closed mid-handshake counted as `closed`, at DEBUG; a mutual-TLS client with no certificate counted as
   `refused` (a MockK handler); a handshake that succeeds counting nothing, the watch gone from the pipeline; and the
-  WARN once a minute for each address and reason
+  WARN once a minute for each address and reason, each reason with a cap of its own, so a flood of plaintext clients
+  past twenty a minute leaves a refused agent's WARN
 - **ProxyUtilsTest** — Helper functions: invalidAgentContextResponse, respondWith; the unknown-path WARNs throttled by
   their line and in all, the repeats at DEBUG, and every one in the activity feed; unzip giving its caller each part of
   a body, in steps, before keeping it, and stopping when the caller throws
@@ -1291,7 +1305,8 @@ Three support helpers also live here (not test classes themselves):
   whose raw `@` leaves it no host refused, naming `%40`, and one with a space, a backslash, a `/`, a `?`, or a `#` in
   its password refused, naming why, each without the password; one whose password the URL class reads as a port and a
   path failing without the password in its log lines or the exception, though the JDK's message and Typesafe's name the
-  URL; the URL as messages show it, masked from its `://` to its last `@`, its query's values redacted; and credentials,
+  URL, and so does an embedded agent's whose config from that URL fails validation, which Typesafe names by the URL;
+  the URL as messages show it, masked from its `://` to its last `@`, its query's values redacted; and credentials,
   which the plain HTTP warning names, counted only for user info the handler reads
 - **CommonSettingsTest** (`dashboard/`) — the Settings groups both dashboards share (`CommonSettings`): the About
   group with only the keys of the `-D` overrides; each TLS file named and a PEM only as set; the admin endpoints, the
@@ -1411,7 +1426,9 @@ Three support helpers also live here (not test classes themselves):
 - **DeferredInterceptorsTest** — the client and server interceptors that build their delegate on the first call, once,
   and again on a later call if building it failed, which lets the Zipkin tracing interceptors be installed before the
   reporter they need exists
-- **EnvVarsTest** — Environment variable mappings and fallback defaults
+- **EnvVarsTest** — Environment variable mappings and fallback defaults; the strict number and boolean parsers; and
+  `valueIn`, which reads a blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME` as unset, so the config's value stays, and
+  keeps every other variable's empty or blank value
 - **ExpositionTest** — how the agent's metric filter and the dashboard's scrape-now both read a text exposition body:
   `isTextContentType` takes a blank, `text/plain`, or OpenMetrics content type, whatever its parameters and case, and
   nothing else; `firstNonBlank` finds a line's first token within its range; `commentFamily` opens a family on a HELP,
@@ -1431,6 +1448,9 @@ Three support helpers also live here (not test classes themselves):
   `forWarnings` passes twenty keys a minute; `warnThrottled` logs at WARN, or the level it's given, when its key passes,
   the first line the cap refuses in an interval saying the rest go to DEBUG, and at DEBUG otherwise (a MockK logger and
   throttle too)
+- **KeyedThrottlesTest** — a throttle for each kind of an owner's enum (`KeyedThrottles`): each kind's its own, a key
+  that passed for one kind passing for another, each kind keeping its own cap on the clock it was given, and a warnings
+  throttle by default
 - **LoginHtmlTest** (`dashboard/`) — a dashboard's login page: the heading it is given, escaped, a form posting to the
   login route with labeled, autocompleting, length-capped fields and one Log in button; after a failure the alert, the
   username kept, and the password focused, and without one neither; the alert for too many wrong logins; the next path
@@ -1663,7 +1683,8 @@ These support helpers also live here (not test classes themselves):
   one its role's options read (an `EnvVars` entry they import), every one they read has a row, and every `EnvVars`
   entry is read by one role or the other; each row's `<span id>` is its key; each option sets its row's key, the
   options built from it equal to those built from `-D<key>=<value>` (`true` for a flag); each variable is read in the
-  options' source by the call that takes its row's option's field, or, without an option, names its key's last part;
+  options' source by the call that takes its row's option's field, or, without an option, names its key's last part,
+  or by a `valueIn` whose fallback names it;
   each configuration page row that links to the CLI Reference links to its key's row and gives its option, variable,
   and default, and a configuration page's row for a key that has an option or a variable links to it; and every link
   to the CLI Reference, from any page, lands on an anchor it has

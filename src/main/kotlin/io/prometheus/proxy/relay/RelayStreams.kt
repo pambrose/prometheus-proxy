@@ -6,7 +6,7 @@ import io.grpc.StatusException
 import io.prometheus.Proxy
 import io.prometheus.agent.relay.RelayCodec.MAX_MESSAGE_BYTES
 import io.prometheus.common.AgentValues.shownValue
-import io.prometheus.common.KeyedThrottle
+import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.MetricBuilders.metricLabel
 import io.prometheus.common.receiveCatchingWithin
 import io.prometheus.common.warnThrottled
@@ -33,16 +33,31 @@ private val KEEPALIVE_DASHBOARD_REQUEST: DashboardRequest = dashboardRequest { k
  * [callerIdentity] the name of the auth identity the call presented.
  *
  * What the registry refuses, a launch or an update, and an update stream naming a second agent, is logged at WARN, at
- * most once a minute for each kind and identity, and twenty a minute in all ([warnings]), since an agent can cause one
- * on every call it makes (December 4 audit, #23); a stream that ends routinely, superseded or its agent gone, at DEBUG.
+ * most once a minute for each kind, refusal, and identity, and twenty a minute in all for each kind ([warnings]), since
+ * an agent can cause one on every call it makes (December 4 audit, #23); a stream that ends routinely, superseded or
+ * its agent gone, at DEBUG.
  */
 internal class RelayStreams(
   private val proxy: Proxy,
   private val keepaliveIdle: Duration,
   private val readableAgent: (agentId: String, rpcName: String) -> AgentContext,
   private val callerIdentity: () -> String,
-  private val warnings: KeyedThrottle<String> = KeyedThrottle.forWarnings(),
 ) {
+  // Which of the relay's WARNs may be logged now, a throttle for each kind.
+  private val warnings = KeyedThrottles(Warning::class)
+
+  // The kinds of [warnings], each with what its key is.
+  private enum class Warning {
+    /** A launch the registry refused, or has wait, by the refusal and the caller identity. */
+    LAUNCH,
+
+    /** An update stream the registry ended, but for a routine end, by the refusal and the caller identity. */
+    UPDATE,
+
+    /** An update stream that named a second agent, by the caller identity. */
+    SECOND_AGENT,
+  }
+
   // Whether the proxy wants the dashboard of the agent that registered as [registration]: agent screens are on, the
   // agent offered it, and the relay registry accepts its launch, or has it wait for the launch's agent to go, with
   // agent auth off, as when the agent reconnects before the proxy has dropped the connection it lost: its relay's
@@ -77,9 +92,10 @@ internal class RelayStreams(
       counted(refusal)
       val outcome = if (refusal.waits) "waits for its dashboard relay" else "gets no dashboard relay"
       warn(
-        "launch/${refusal.name}",
+        Warning.LAUNCH,
         identity,
         "Agent $agentId's launch ${shownValue(registration.launchId)} $outcome: ${refusal.reason}",
+        refusal,
       )
     }
     return refusal == null || refusal.waits
@@ -102,16 +118,21 @@ internal class RelayStreams(
     if (refusal.routine)
       logger.debug { message }
     else
-      warn("update/${refusal.name}", callerIdentity(), message)
+      warn(Warning.UPDATE, callerIdentity(), message, refusal)
     throw StatusException(statusOf(refusal))
   }
 
-  // Logs [message] at WARN unless one of [kind] for [identity] was logged within the minute, then at DEBUG.
+  // Logs [message] at WARN unless one of [kind] for [identity], and [refusal] when given, was logged within the minute,
+  // then at DEBUG.
   private fun warn(
-    kind: String,
+    kind: Warning,
     identity: String,
     message: String,
-  ) = logger.warnThrottled(warnings, "$kind/$identity") { "$message${identityOf(identity)}" }
+    refusal: Refusal? = null,
+  ) {
+    val key = if (refusal == null) identity else "${refusal.name}/$identity"
+    logger.warnThrottled(warnings[kind], key) { "$message${identityOf(identity)}" }
+  }
 
   // Sends the agent the requests of the proxy's screens page for its dashboard, with a keepalive after keepaliveIdle
   // with none (see Proxy.streamKeepalive), until the channel closes (the agent was removed, or a newer stream took its
@@ -238,7 +259,7 @@ internal class RelayStreams(
         fixAgent(update.agentId)
       } else if (update.agentId.isNotEmpty() && update.agentId != agentId) {
         warn(
-          "second-agent",
+          Warning.SECOND_AGENT,
           callerIdentity(),
           "Agent $agentId's dashboard update stream named agentId ${ProxyPathManager.shownPath(update.agentId)}; " +
             "rejecting",

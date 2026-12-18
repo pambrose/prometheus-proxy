@@ -14,6 +14,7 @@ import io.ktor.http.withCharset
 import io.ktor.server.request.ApplicationRequest
 import io.ktor.server.request.header
 import io.prometheus.Proxy
+import io.prometheus.Proxy.ScrapeWarning
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.Exposition
 import io.prometheus.common.MetricBuilders.SUCCESS_LABEL
@@ -204,7 +205,7 @@ internal object ScrapeDispatch {
       val line =
         "The agents of /${ProxyPathManager.shownPath(path)} answered in more than one format: serving $served, " +
           "and leaving out the bodies of $agents"
-      logger.warnThrottled(proxy.pathWarnings, line) { line }
+      logger.warnThrottled(proxy.scrapeWarnings[ScrapeWarning.PATH], line) { line }
     }
   }
 
@@ -299,7 +300,7 @@ internal object ScrapeDispatch {
     scrapeResults: ScrapeResults,
   ): ScrapeRequestResponse {
     val status = scrapeResults.srStatusCode
-    logger.warnThrottled(proxy.statusWarnings, path) {
+    logger.warnThrottled(proxy.scrapeWarnings[ScrapeWarning.STATUS], path) {
       "Agent ${scrapeRequest.agentContext.agentId} answered /${ProxyPathManager.shownPath(path)} with HTTP status " +
         "$status, which the proxy can't serve; answering ${ProxyFailure.INVALID_RESPONSE.statusCode.value}"
     }
@@ -394,7 +395,7 @@ internal object ScrapeDispatch {
   ): ContentType =
     runCatching { ContentType.parse(rawContentType) }
       .getOrElse { e ->
-        logger.warnThrottled(proxy.contentTypeWarnings, path) {
+        logger.warnThrottled(proxy.scrapeWarnings[ScrapeWarning.CONTENT_TYPE], path) {
           "Error parsing content type for /${ProxyPathManager.shownPath(path)}: " +
             "'${shownValue(rawContentType, MAX_SHOWN_RESULT_CHARS)}' (${e.simpleClassName}); falling back to text/plain"
         }
@@ -473,7 +474,7 @@ internal object ScrapeDispatch {
       )
     } catch (e: ProxyUtils.ContentTooLargeException) {
       val reason = e.message ?: "Unzipped content too large"
-      logger.warnThrottled(proxy.bodySizeWarnings, path) {
+      logger.warnThrottled(proxy.scrapeWarnings[ScrapeWarning.BODY_SIZE], path) {
         "Agent ${scrapeRequest.agentContext.agentId} answered /${ProxyPathManager.shownPath(path)} with a body past " +
           "proxy.internal.maxUnzippedContentSizeMBytes: $reason; answering ${HttpStatusCode.PayloadTooLarge.value}"
       }

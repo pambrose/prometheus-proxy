@@ -6,6 +6,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.shouldBe
 import java.io.File
+import io.prometheus.common.EnvVars
 
 // unknownSettings finds the settings, variables, properties, and chart values a coding agent's files give that a
 // release doesn't have. The release is the checkout's, with a small starter metadata, so the spec runs without git.
@@ -259,6 +260,12 @@ class SettingsCheckTest : StringSpec() {
         ["PROXY_HOSTNAME", "AGENT_TOKEN", "PROMETHEUS_PROXY", "PROMETHEUS_AGENT_TOKEN"],
       ) shouldBe
         true
+    }
+
+    // Read from the source, as a release's can't be compiled: every entry of this checkout's enum, those with
+    // arguments too.
+    "a release's envVars should hold every EnvVars entry" {
+      release.envVars.containsAll(EnvVars.entries.map { it.name }) shouldBe true
     }
   }
 

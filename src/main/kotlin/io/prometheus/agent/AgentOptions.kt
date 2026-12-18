@@ -468,7 +468,7 @@ class AgentOptions internal constructor(
     // one expression -- agent.proxy.port becomes the per-entry default, and once this string reaches
     // AgentGrpcService the only default left is 50051. Built only when needed, so a malformed config entry
     // doesn't fail an agent given --proxy or PROXY_HOSTNAME.
-    proxyHostname = proxyHostnameSpec(proxyHostname, System.getenv(PROXY_HOSTNAME.name), proxy)
+    proxyHostname = proxyHostnameSpec(proxyHostname, PROXY_HOSTNAME.valueIn(System::getenv), proxy)
     // Parse the value used eagerly, so a malformed endpoint fails at startup with a clear message rather than surfacing
     // later as a connect failure that rotation would paper over by moving to the next endpoint. Written back with
     // agent.proxy.port as the default, so a host-only entry from --proxy or PROXY_HOSTNAME gets the configured port
@@ -691,14 +691,14 @@ class AgentOptions internal constructor(
 
     /**
      * The proxy endpoints the agent dials, before they're parsed: [cliValue] (`--proxy`) when given, else [envValue]
-     * (`PROXY_HOSTNAME`, as `System.getenv` returns it) when it isn't blank, else the config's `agent.proxy.endpoints`,
-     * or, when that's empty, its `agent.proxy.hostname`, each entry with `agent.proxy.port` as its default port.
+     * (`PROXY_HOSTNAME`, as `EnvVars.valueIn` reads it) when it's set, else the config's `agent.proxy.endpoints`, or,
+     * when that's empty, its `agent.proxy.hostname`, each entry with `agent.proxy.port` as its default port.
      *
      * The config's entries are parsed only when they're the value used, so a malformed or blank one doesn't fail an
      * agent that `--proxy` or `PROXY_HOSTNAME` points elsewhere (November #10). A blank `PROXY_HOSTNAME`, as Compose's
-     * `${PROXY_HOSTNAME}` gives with nothing exported, names no proxy, as [EmbeddedAgentConfig.namesProxy] reads it:
-     * an empty list of endpoints, it failed an agent whose config named one (December 16 review, #46). Takes the env
-     * var's value as an argument, since a test can't set one in-process.
+     * `${PROXY_HOSTNAME}` gives with nothing exported, comes as null, naming no proxy, as it does for
+     * [EmbeddedAgentConfig.namesProxy]: as an empty list of endpoints, it failed an agent whose config named one
+     * (December 16 review, #46). Takes the env var's value as an argument, since a test can't set one in-process.
      */
     internal fun proxyHostnameSpec(
       cliValue: String,
@@ -706,7 +706,7 @@ class AgentOptions internal constructor(
       proxy: ConfigVals.Agent.Proxy,
     ): String =
       cliValue.ifEmpty {
-        envValue?.takeUnless { it.isBlank() } ?: proxy.endpoints
+        envValue ?: proxy.endpoints
           .ifEmpty { [proxy.hostname] }
           .joinToString(",") { parseHostPort(stripScheme(it.trim()), proxy.port).spec }
       }

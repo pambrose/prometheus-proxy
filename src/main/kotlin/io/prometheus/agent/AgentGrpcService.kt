@@ -26,7 +26,6 @@ import io.prometheus.common.Messages.BLANK_PATH_MSG
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.TlsMaterial
 import io.prometheus.common.Utils.failureKey
-import io.prometheus.common.Utils.logStreamFailure
 import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseEndpointList
 import io.prometheus.common.runCatchingNonFatal
@@ -510,14 +509,11 @@ internal class AgentGrpcService(
     }.getOrElse { e ->
       // runCatchingNonFatal rethrows JVM Errors (OutOfMemoryError, StackOverflowError, etc.), so they propagate to
       // handleConnectionFailure() and terminate the agent instead of being collapsed into a routine "couldn't connect,
-      // will retry". Only transient connection failures return false. As the agent stops, its stop cut the attempt
-      // short, so it's no failed connect, as registrationFailed says: logged as one, it put a WARN with a stack trace,
-      // blaming the proxy, and a line in the stopping dashboard's feed, on nearly every stop of an agent whose connect
-      // was still waiting for an unreachable proxy (December 16 #27).
-      if (agent.isRunning)
+      // will retry". Only transient connection failures return false. One as the agent stops is no failed connect
+      // (see isStopping): nearly every stop of an agent whose connect was still waiting for an unreachable proxy
+      // catches one.
+      if (!agent.failedAsItStops(logger, e, "Connect to proxy at $proxyHost cut short"))
         connectFailed(proxyHost, e)
-      else
-        logger.debug { "Connect to proxy at $proxyHost cut short as the agent stops: ${e.shownSummary}" }
       false
     }
   }
@@ -540,14 +536,14 @@ internal class AgentGrpcService(
    * holds the attempt's own lines in the feed, its connect and its paths', which are released with the failure when
    * it's news and dropped when it isn't. Compared by [step] and gRPC status code, or class without one, since the
    * proxy's refusal of the agent names the agent ID the connect gave it, which changes every attempt. Nothing, as the
-   * agent stops: its attempt was cut short, and its dashboard is stopping too.
+   * agent stops: its attempt was cut short, and its dashboard is stopping too (see isStopping).
    */
   fun registrationFailed(
     step: String,
     e: Throwable,
     attempt: AgentActivityLog.Hold?,
   ) {
-    if (agent.isRunning)
+    if (!agent.isStopping)
       connectFailed(agent.proxyHost, e, "$step ${failureKey(e)}", attempt)
   }
 
@@ -770,9 +766,8 @@ internal class AgentGrpcService(
   // half-open transport (finding 2). Cancellation propagates for clean shutdown, and a JVM Error to stop the agent
   // (runCatchingNonFatal, November #7).
   // Takes its own deadline (see Agent.heartbeatDeadlineSecs) so a half-open connection is detected within a few
-  // heartbeat intervals rather than several unary deadlines. A failure as the agent stops is its stop's doing, which
-  // fails every call in flight, so it's logged at DEBUG, and no heartbeat then counts, as connectAgent leaves out a
-  // connect the stop cut short (December 16 #27).
+  // heartbeat intervals rather than several unary deadlines. A failure as the agent stops is logged at DEBUG and
+  // counts no heartbeat (see isStopping).
   suspend fun sendHeartBeat(deadlineSecs: Long = unaryDeadlineSecs): HeartBeatResult {
     val anAgentId = agent.agentId
     if (anAgentId.isEmpty())
@@ -791,13 +786,11 @@ internal class AgentGrpcService(
         }
     }.getOrElse { e ->
       // Log at WARN with the throwable attached so the stack trace is preserved (finding 13).
-      if (agent.isRunning)
+      if (!agent.failedAsItStops(logger, e, "Heartbeat cut short"))
         logger.warn(ShownThrowable.of(e)) { "Heartbeat failure: ${e.summary(" - ")}" }
-      else
-        logger.debug { "Heartbeat cut short as the agent stops: ${e.shownSummary}" }
       HeartBeatResult.TRANSIENT_FAILURE
     }.also { result ->
-      if (agent.isRunning)
+      if (!agent.isStopping)
         agent.metrics { heartbeatCount.labelValues(agent.launchId, result.metricLabel).inc() }
     }
   }
@@ -1009,10 +1002,10 @@ internal class AgentGrpcService(
       connectionContext.dropUnsentResults()
     }
 
-    // Shared per-stream policy: run [block], and on a failure, while the agent is still running, log it (tagged with
-    // [name]) and note it as what ended the connection, for the activity feed's disconnect. However [block] ends, the
-    // shared channels are torn down: a writer the proxy ended with an answer, as it ends a stream it can't read, left
-    // the other stream and the producer running until the next result for it, which was lost (November 26 #15).
+    // Shared per-stream policy: run [block], and hand a failure to streamFailed, tagged with [name]. However
+    // [block] ends, the shared channels are torn down: a writer the proxy ended with an answer, as it ends a stream it
+    // can't read, left the other stream and the producer running until the next result for it, which was lost
+    // (November 26 #15).
     // Cancellation and a JVM Error propagate, the Error failing the connection and stopping the agent (November #7).
     // Factored out of the three coroutines below so the policy lives in one place.
     suspend fun runStreamTask(
@@ -1020,13 +1013,7 @@ internal class AgentGrpcService(
       block: suspend () -> Unit,
     ) {
       try {
-        runCatchingNonFatal { block() }
-          .onFailure { e ->
-            if (agent.isRunning) {
-              logger.logStreamFailure(name, e)
-              connectionContext.noteFailure(e)
-            }
-          }
+        runCatchingNonFatal { block() }.onFailure { e -> agent.streamFailed(logger, name, e, connectionContext) }
       } finally {
         closeAll()
       }

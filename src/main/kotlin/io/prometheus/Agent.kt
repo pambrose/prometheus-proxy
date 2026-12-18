@@ -33,6 +33,8 @@ import io.prometheus.agent.EndpointFailover
 import io.prometheus.agent.HeartBeatResult
 import io.prometheus.agent.RuntimeLibraries
 import io.prometheus.agent.connectOutcome
+import io.prometheus.agent.isStopping
+import io.prometheus.agent.streamFailed
 import io.prometheus.agent.dashboard.AgentDashboardService
 import io.prometheus.agent.dashboard.AgentScrapeNow
 import io.prometheus.agent.dashboard.AgentSettings
@@ -50,7 +52,6 @@ import io.prometheus.common.BaseOptions.Companion.failOnInvalidConfig
 import io.prometheus.common.ConfigVals
 import io.prometheus.common.ConfigWrappers.newZipkinConfig
 import io.prometheus.common.Utils.getVersionDesc
-import io.prometheus.common.Utils.logStreamFailure
 import io.prometheus.common.runCatchingNonFatal
 import io.prometheus.common.runEachOrThrow
 import io.prometheus.common.startOrRelease
@@ -449,8 +450,7 @@ class Agent(
     val attempt = activityLog?.holdAttempt()
     try {
       if (!grpcService.connectAgent()) {
-        // Not as the agent stops, whose stop cut the connect short (see AgentGrpcService.connectAgent).
-        if (isRunning)
+        if (!isStopping)
           metrics { connectCount.labelValues(launchId, AgentMetrics.FAILURE).inc() }
         return
       }
@@ -473,10 +473,10 @@ class Agent(
     attempt: AgentActivityLog.Hold?,
   ) {
     // The connect attempt counts once the proxy has answered the registration: a proxy that took the connection and
-    // then refused the agent counted as a success. Not as the agent stops, whose stop fails the call in flight.
+    // then refused the agent counted as a success.
     runCatchingNonFatal { grpcService.registerAgent(initialConnectionLatch) }
       .also { result ->
-        if (isRunning)
+        if (!isStopping)
           metrics { connectCount.labelValues(launchId, connectOutcome(result.exceptionOrNull())).inc() }
       }.onFailure { e ->
         grpcService.registrationFailed("registerAgent", e, attempt)
@@ -509,11 +509,10 @@ class Agent(
     } finally {
       liveConnection.store(null)
       // Only a connection that registered the agent ends as a disconnect, as only one that did counted as a connect.
-      if (isRunning)
+      if (!isStopping)
         metrics { disconnectCount.labelValues(launchId).inc() }
-      // Only one that registered its paths too ends as a disconnect in the activity feed, and not as the agent stops:
-      // its dashboard is stopping too.
-      if (pathsRegistered && isRunning)
+      // Only one that registered its paths too ends as a disconnect in the activity feed.
+      if (pathsRegistered && !isStopping)
         activityLog?.record(
           AgentActivityKind.DISCONNECTED,
           detail = listOfNotNull(proxyHost, cause?.let { ShownFailure.of(it).message }).joinToString(": "),
@@ -642,8 +641,8 @@ class Agent(
   }
 
   /**
-   * Launches one connection-lifetime task on [Dispatchers.IO]: runs [block], logs any
-   * non-cancellation failure (only while the agent is still running) tagged with [name], and on
+   * Launches one connection-lifetime task on [Dispatchers.IO]: runs [block], hands any
+   * non-cancellation failure to [streamFailed], tagged with [name], and on
    * completion closes the shared [connectionContext], decrementing the backlog by whatever it
    * drained. A task that launches coroutines gives them a scope of its own, as processScrapeRequests
    * does its scrapes, so a failure of one is thrown from [block] and handled here.
@@ -664,14 +663,7 @@ class Agent(
   ): Job {
     val connectionJob = coroutineContext.job
     return launch(Dispatchers.IO) {
-      runCatchingNonFatal { block() }
-        .onFailure { e ->
-          if (isRunning) {
-            logger.logStreamFailure(name, e)
-            // What ended the connection, for the activity feed's disconnect.
-            connectionContext.noteFailure(e)
-          }
-        }
+      runCatchingNonFatal { block() }.onFailure { e -> streamFailed(logger, name, e, connectionContext) }
     }.apply {
       invokeOnCompletion {
         val drained = connectionContext.close()

@@ -38,10 +38,18 @@ All notable changes to this project are documented in this file.
 - The proxy warns of a path registration's reserved labels, labels service discovery can't serve, and cut target URL
   or source at most once a minute for each agent and path, the repeats at DEBUG, and logs `Added path` at DEBUG for a
   path the agent already serves. An agent calling `registerPath` again and again for a path logged them on every call
+- The proxy's WARNs for failed TLS handshakes on the agent port, and for agent screens' refused launches and update
+  streams, have a cap of twenty a minute for each kind, each handshake failure reason a kind, as its other throttled
+  WARNs have. Each set shared one cap, so a flood of plaintext connections could send a refused agent's handshake
+  WARN to DEBUG
 - The scrape port's request log (`proxy.http.requestLoggingEnabled`, at DEBUG) names a client by its IP address. It
   looked the address's host name up in DNS, on the thread serving the request, for every connection a client opened,
   so with the proxy's log at DEBUG, clients opening a connection per request could stall the scrape port for as long
   as the resolver took
+- An embedded agent whose config URL serves a setting the agent refuses, such as a value of the wrong type, masks the
+  URL up to its last `@` in its `ConfigLoadException`, the exception's causes, and its log line, as it does for a
+  config URL that fails to load. Typesafe names the setting by the URL, and a password the URL class reads as a port
+  and a path, one that begins with digits and holds a `/`, showed past the `/`
 
 ### Bug Fixes
 

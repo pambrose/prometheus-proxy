@@ -52,6 +52,7 @@ import io.ktor.websocket.readText
 import io.prometheus.BuildConfig
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.KeyedThrottle
+import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.runCatchingNonFatal
 import io.prometheus.common.warnThrottled
 import io.prometheus.common.dashboard.LoginHtml.renderLogin
@@ -487,8 +488,9 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
     return "Origin not allowed"
   }
 
-  // Which addresses' refused Origins, and which addresses' refused Hosts, may be logged at INFO now.
-  private val refusalNotices = DashboardRefusal.entries.associateWith { KeyedThrottle.forWarnings<String>() }
+  // Which addresses' refused Origins, and which addresses' refused Hosts, may be logged at INFO now: a throttle for
+  // each kind, by address.
+  private val refusalNotices = KeyedThrottles(DashboardRefusal::class)
 
   // A request from [address] refused for its Origin or Host, which needs no login: counted (onRefusal), and logged at
   // INFO at most once a minute for each address and kind, and twenty a minute in all for each kind, and at DEBUG
@@ -500,7 +502,7 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
     message: () -> String,
   ) {
     onRefusal(refusal)
-    logger.warnThrottled(refusalNotices.getValue(refusal), address, Level.INFO, message)
+    logger.warnThrottled(refusalNotices[refusal], address, Level.INFO, message)
   }
 
   // The cookie that carries a login page's session: named for the role and the port, since a browser sends a host's

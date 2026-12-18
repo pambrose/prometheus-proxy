@@ -342,14 +342,13 @@ internal class AgentPathManager(
   // time-out held the retry loop for a whole unary deadline. As in registerDiscoveredPath, the stack trace is logged
   // when a failure first appears and a repeat at DEBUG. The proxy's answer, whose message is its reason, never comes
   // here, so as in connectAgent a failure is keyed by its gRPC status code, or its class without one, not its message.
-  // A failure as the agent stops is only logged, at DEBUG (see failedAsItStops).
   private fun staticRetryFailed(
     config: PathConfig,
     prior: StaticRetry,
     e: Throwable,
   ) {
     val path = config.path.removePrefix("/")
-    if (failedAsItStops(agent, "Retry of static path /$path", e))
+    if (agent.failedAsItStops(logger, e, "Retry of static path /$path failed"))
       return
     val failure = failureKey(e)
     val next = StaticRetry(nextBackoff(prior.backoff, staticRetryInterval), failure)
@@ -696,7 +695,6 @@ internal class AgentPathManager(
   // appears for the path, and a repeat at DEBUG, as registerDiscoveredPath does (November #42). doUnregisterPath
   // handles the proxy's answer itself, so only a failure that kept the proxy from answering comes here, keyed, as in
   // connectAgent, by its gRPC status code, or its class without one, not by a message that can change every attempt.
-  // A failure as the agent stops is only logged, at DEBUG (see failedAsItStops).
   private suspend fun unregisterStaleDiscoveredPaths(desired: Set<String>) {
     val stale =
       paths.mapNotNullTo(HashSet()) { (path, entry) ->
@@ -708,7 +706,7 @@ internal class AgentPathManager(
       runCatchingNonFatal { doUnregisterPath(path) }
         .onSuccess { staleUnregisterFailures -= path }
         .onFailure { e ->
-          if (failedAsItStops(agent, "Unregister of discovered path /$path", e))
+          if (agent.failedAsItStops(logger, e, "Unregister of discovered path /$path failed"))
             return@onFailure
           val failure = failureKey(e)
           if (staleUnregisterFailures.put(path, failure) == failure)
@@ -745,8 +743,7 @@ internal class AgentPathManager(
   // discoveredRejections, and a rejection whose cause can't clear (see RETRYABLE_CAUSES) isn't tried again until the
   // entry's URL or labels change, it leaves the desired set and returns, or the agent reconnects. One that can clear
   // is retried once its backoff is up (see nextBackoff). Any other failure is still retried on the next reconcile, and
-  // its stack trace is logged once rather than on every one. A failure as the agent stops is only logged, at DEBUG
-  // (see failedAsItStops).
+  // its stack trace is logged once rather than on every one.
   private suspend fun registerDiscoveredPath(
     path: String,
     entry: DiscoveredPath,
@@ -768,7 +765,7 @@ internal class AgentPathManager(
     }.onSuccess {
       discoveredRejections -= path
     }.onFailure { e ->
-      if (failedAsItStops(agent, "Registration of discovered path /$path", e))
+      if (agent.failedAsItStops(logger, e, "Registration of discovered path /$path failed"))
         return@onFailure
       val record = discoveredRejection(entry.url, labels, e, prior?.backoff)
       discoveredRejections[path] = record
@@ -1024,22 +1021,6 @@ internal class AgentPathManager(
     // retry loop, which is what "retrying" has always meant here.
     private fun retryingIn(wait: Duration?): String =
       if (wait == null || wait == Duration.ZERO) "retrying" else "retrying in $wait"
-
-    // Whether [agent] is stopping, logging at DEBUG that [what] failed with [e] as it does if so. Guava sets STOPPING
-    // before Agent.triggerShutdown's shutdownNow() fails every call in flight, so such a failure is the stop's doing,
-    // not the proxy's: a static path's retry, a discovered path's registration, or a stale one's unregister logged it
-    // at WARN with a stack trace, and recorded it as the path's failure, as connectAgent and sendHeartBeat once did a
-    // connect and a heartbeat (December 16 #27). Here, not in the class, which is at detekt's function limit.
-    private fun failedAsItStops(
-      agent: Agent,
-      what: String,
-      e: Throwable,
-    ): Boolean {
-      if (agent.isRunning)
-        return false
-      logger.debug { "$what failed as the agent stops: ${e.shownSummary}" }
-      return true
-    }
 
     // A path's place in registering while no notice about it has come.
     private val NO_NOTICE: PathNotice = PathNotice.getDefaultInstance()
