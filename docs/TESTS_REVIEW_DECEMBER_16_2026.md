@@ -27,7 +27,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 |----|---------|------|------|----------|--------|
 | 1  | A scrape whose request the agent's stream drops mid-send waits out the whole timeout, and nothing tests the prompt failure | Gap | Proxy gRPC | high | ⬜ |
 | 2  | A login `next` with a tab, newline, or space, or past 2,048 characters, is never tested, though a tab is what turns it into an off-site redirect | Gap | Dashboard | high | ✅ |
-| 3  | No test has the agent refuse a proxy certificate it shouldn't trust | Gap | Agent TLS | high | ⬜ |
+| 3  | No test has the agent refuse a proxy certificate it shouldn't trust | Gap | Agent TLS | high | ✅ |
 | 4  | The agent's token header with the transport filter disabled, behind nginx, is never tested | Gap | Agent gRPC | high | ⬜ |
 | 5  | The retry-bound test passes without retrying: a MockK chained stub zeroes the agent's options | Weak test | Agent HTTP | high | ⬜ |
 | 6  | The same-origin redirect check is tested on the port alone, never the host or scheme | Gap | Agent HTTP | high | ⬜ |
@@ -38,8 +38,8 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 11 | 🐞 An empty `PROXY_HOSTNAME` overrides the configured proxy and fails startup, while `namesProxy()` reads it as unset | Bug | Agent options | medium | ✅ |
 | 12 | Two "happy path" chunked-response tests run the refusal path through a relaxed mock | Weak test | Proxy gRPC | medium | ⬜ |
 | 13 | The path manager spec's mock-context helper answers `isValid()` and `isNotValid()` both false | Weak test | Proxy registry | medium | ⬜ |
-| 14 | CI's MINI harness profile never has two scrapes or registrations in flight at once | Weak test | Harness | medium | ⬜ |
-| 15 | No end-to-end test loses an agent with scrapes in flight | Gap | Harness | medium | ⬜ |
+| 14 | CI's MINI harness profile never has two scrapes or registrations in flight at once | Weak test | Harness | medium | ✅ |
+| 15 | No end-to-end test loses an agent with scrapes in flight | Gap | Harness | medium | ✅ |
 | 16 | The Bug #11 header tests never call `AgentHttpService` | Weak test | Agent HTTP | medium | ⬜ |
 | 17 | A JVM `Error` from registering the agent or its paths isn't tested to stop the agent | Gap | Agent | medium | ⬜ |
 | 18 | Three of `Agent`'s connection-ending paths never run in a test | Gap | Agent | medium | ⬜ |
@@ -75,10 +75,10 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 48 | The event bus test of a disconnect never removes an agent | Weak test | Proxy | medium | ⬜ |
 | 49 | Size limits aren't tested at their exact boundary for gzip and content-type tokens | Gap | Proxy HTTP | medium | ⬜ |
 | 50 | Service discovery is never tested with a consolidated path | Gap | Proxy HTTP | medium | ⬜ |
-| 51 | No end-to-end test of a consolidated path with one member down | Gap | Harness | medium | ⬜ |
-| 52 | No test runs a released agent against the checkout's proxy | Gap | Containers | medium | ⬜ |
-| 53 | Failover is tested only from a primary that stops cleanly | Gap | Harness | medium | ⬜ |
-| 54 | The container test of a passed-through 404 passes for an unregistered path | Weak test | Containers | medium | ⬜ |
+| 51 | No end-to-end test of a consolidated path with one member down | Gap | Harness | medium | ✅ |
+| 52 | No test runs a released agent against the checkout's proxy | Gap | Containers | medium | ✅ |
+| 53 | Failover is tested only from a primary that stops cleanly | Gap | Harness | medium | ✅ |
+| 54 | The container test of a passed-through 404 passes for an unregistered path | Weak test | Containers | medium | ✅ |
 | 55 | The Spring Boot and Ktor pages' settings tables are checked by nothing | Gap | Docs checks | medium | ⬜ |
 | 56 | The release check sees only the files already on its list | Gap | Release checks | medium | ⬜ |
 | 57 | The starter's stop is tested only through `toString()` and the bean's own flags | Gap | Spring Boot starter | medium | ⬜ |
@@ -335,7 +335,7 @@ refused list, for a root mount and for `/dashboard`.
 first `/`, one that starts with a space, and one of 2,049 characters, at a root mount and under `/dashboard`, and keeps
 one of 2,048.
 
-### 3. ⬜ No test has the agent refuse a proxy certificate it shouldn't trust
+### 3. ✅ No test has the agent refuse a proxy certificate it shouldn't trust
 
 **Where:** `TlsMutualAuthRejectionTest.kt:38`, `TlsNoMutualAuthTest`, `TlsWithMutualAuthTest`, `TlsPemTest`,
 `ContainersTlsTest`, `TlsMaterialTest`.
@@ -351,6 +351,10 @@ Either leaves the agent open to a man in the middle, with every spec green.
 **Fix:** add Netty cases to `TlsMutualAuthRejectionTest`: an agent with `-Dagent.tls.enabled=true` and no `--trust`,
 and one with `--trust ca.pem` and no `--override`, against the harness's TLS proxy. Assert a handshake failure in
 `connectFailuresByEndpoint` and `awaitInitialConnection(ZERO)` false. The test certificates already cover both.
+
+**Resolution:** Fixed in #798 (2026-12-18). `TlsMutualAuthRejectionTest` has an agent that trusts only the JVM's
+store, and one that dials `localhost`, a name the certificate doesn't give, with no `--override`. Each never connects,
+and its failed connect's WARN has an `SSLHandshakeException` among its causes.
 
 ### 4. ⬜ The agent's token header with the transport filter disabled, behind nginx, is never tested
 
@@ -530,7 +534,7 @@ tests orphaning, not a takeover. No mock-based test can reach an identity confli
 
 **Fix:** stub `isValid()` true and give each mock its own launch ID, or move these tests to real contexts.
 
-### 14. ⬜ CI's MINI harness profile never has two scrapes or registrations in flight at once
+### 14. ✅ CI's MINI harness profile never has two scrapes or registrations in flight at once
 
 **Where:** `HarnessConfig.kt:12-20` (MINI), `.github/workflows/ci.yml:28`, `BasicHarnessTests.kt:86`,
 `HarnessTests.kt:314-338`.
@@ -548,7 +552,11 @@ No harness spec uses `async` and `awaitAll`, and CI leaves the Lincheck specs ou
 **Fix:** give MINI a small concurrent floor: 3 servers, 8 parallel queries, 4 clients, 20 repetitions, seconds of cost.
 Or add one spec that fires N concurrent scrapes at paths with distinct bodies and checks each body.
 
-### 15. ⬜ No end-to-end test loses an agent with scrapes in flight
+**Resolution:** Fixed in #798 (2026-12-18), both ways: MINI has the floor above, and the standard suite's
+`concurrentScrapeTest` has four scrapes, each of a body several chunks long, wait at their targets until all four are
+in flight, then checks each client gets its own target's body.
+
+### 15. ✅ No end-to-end test loses an agent with scrapes in flight
 
 **Where:** `ScrapeDispatchTest.kt:441` and `:458` (a spy proxy), `InProcessReconnectTest.kt:52` (no scrape outstanding).
 
@@ -560,6 +568,8 @@ which then hold their in-flight slots until `scrapeRequestTimeoutSecs`.
 **Fix:** over Netty, with a target that answers after 5 seconds: start a scrape and stop the agent. Assert a 503 within
 about 2 seconds, the history's `agent_disconnected`, and an empty scrape map. Then a new launch on the same path
 answers 200.
+
+**Resolution:** Fixed in #798 (2026-12-18). `AgentLossTest` does this over Netty, the 503 within 5 seconds.
 
 ### 16. ⬜ The Bug #11 header tests never call `AgentHttpService`
 
@@ -1025,7 +1035,7 @@ agent-name and host-name labels.
 
 **Fix:** one consolidated path from two agents; assert one entry, whose labels are the `", "`-joined values.
 
-### 51. ⬜ No end-to-end test of a consolidated path with one member down
+### 51. ✅ No end-to-end test of a consolidated path with one member down
 
 **Where:** `ContainersConsolidatedTest.kt:72` (both members up); `NettyTestWithAdminMetricsTest.kt:195-234` stops one
 member but checks metric series, never scraping the path.
@@ -1035,7 +1045,10 @@ member but checks metric series, never scraping the path.
 **Fix:** two agents with distinct bodies. Expect both bodies, then stop one and expect a 200 with the survivor's alone.
 Then point one at a dead target and expect a 200 with the other's.
 
-### 52. ⬜ No test runs a released agent against the checkout's proxy
+**Resolution:** Fixed in #798 (2026-12-18). `AgentLossTest` serves the path with two agents over Netty, then fails
+one's target, then stops that agent, expecting a 200 with the other's body alone each time.
+
+### 52. ✅ No test runs a released agent against the checkout's proxy
 
 **Where:** the keepalive, path-notice, and relay gates on registration flags are tested with mocks
 (`ProxyServiceImplTest:1487`, `AgentGrpcServiceTest:897`). The nginx demo's 4.6.0 agent
@@ -1047,7 +1060,11 @@ the field when their proxy is upgraded.
 **Fix:** a container spec running the demo's digest-pinned `pambrose/prometheus-agent:4.6.0` against the proxy image
 with `streamKeepAliveSecs=2`. Idle for several intervals, then assert scrapes succeed and no stream ended.
 
-### 53. ⬜ Failover is tested only from a primary that stops cleanly
+**Resolution:** Fixed in #798 (2026-12-18). `ContainersLegacyAgentTest` runs that image against the proxy image, and
+checks throughout five idle intervals that the agent stays on its first connection, with no stream ended and no late
+result, then scrapes again.
+
+### 53. ✅ Failover is tested only from a primary that stops cleanly
 
 **Where:** `AgentProxyFailoverTest.kt:90` (`stopSync`), `ContainersProxyFailoverTest.kt:96` (`docker stop`).
 
@@ -1057,7 +1074,10 @@ usual reason to fail over, is found only by the heartbeat and the call deadlines
 **Fix:** pause proxy A's container through the Docker client, and assert the path is served through B within a bound
 derived from those settings.
 
-### 54. ⬜ The container test of a passed-through 404 passes for an unregistered path
+**Resolution:** Fixed in #798 (2026-12-18). `ContainersProxyFailoverTest` pauses A and expects the path through B
+within 32 seconds, twice what the agent's heartbeat, deadline, and reconnect settings take; it took about 13.
+
+### 54. ✅ The container test of a passed-through 404 passes for an unregistered path
 
 **Where:** `ContainersProxyHttpTest.kt:119`, "proxy passes through an upstream 404".
 
@@ -1066,6 +1086,10 @@ line (`waitTimes = 1`), and `missing_target` is its third path.
 
 **Fix:** wait until `/discovery` lists `missing_target`, then assert the 404, and that
 `proxy_scrape_requests_total{type="path_not_found"}` didn't rise.
+
+**Resolution:** Fixed in #798 (2026-12-18). The agent's container waits for all four of its paths' registrations. The
+fix above had the label inverted: an upstream 404 counts as `path_not_found`, and a path the proxy doesn't know as
+`invalid_path`, so the case expects the first to rise and the second not.
 
 ### 55. ⬜ The Spring Boot and Ktor pages' settings tables are checked by nothing
 
@@ -1514,6 +1538,11 @@ config, the `URI.toURL()` tests, and the `EnvVarsTest` items are open.
 **Partly fixed:** in #784, step 18 of the December 16 code review: the dead `CoroutineExceptionHandler` is gone.
 `TestUtils.stopAll` stops every service whatever another stop does and throws the first failure with the rest
 suppressed, and `TestUtils.withTeardown` keeps a test's own failure over a failed stop (`StopAllTest`).
+
+**Partly fixed:** in #784 and #798 (2026-12-18). #798 covers every other item: `AgentDiscoveryTest` scrapes through the
+proxy after each change, `TestUtils.withServices` stops each service built in the specs named, the negative checks
+assert their causes, and new cases cover OpenMetrics, the relay over Netty with the transport filter on and off, and
+eviction. Left: the relay from the packaged JARs.
 
 ### 72. ⬜ `misc/` checks and the subprojects: smaller gaps and fragile parsers
 
