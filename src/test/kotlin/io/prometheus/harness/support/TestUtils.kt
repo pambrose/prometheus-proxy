@@ -130,15 +130,19 @@ object TestUtils {
     }
   }
 
+  /** The agentId of the one agent serving [path], or null when none, or more than one, does. */
+  fun Proxy.ownerOf(path: String): String? =
+    pathManager.getAgentContextInfo(path)?.agentContexts?.singleOrNull()?.agentId
+
   /**
-   * Runs [block] with a list it adds each service to as soon as the service is built, and stops them all once [block]
-   * ends, however it ends, as [withTeardown] stops them. A service built before the `try`, or added to the list only
-   * once it had connected, leaked when a later one failed to start or connect, and kept dialing the harness's ports
-   * into the specs after it (December 16 tests review, #71).
+   * Runs [block] with `stopAfter`, which [block] gives each service as soon as it's built (`startAgent(...)
+   * .also(stopAfter)`), and stops them all once [block] ends, however it ends, as [withTeardown] stops them. A service
+   * built before the `try`, or handed over only once it had connected, leaked when a later one failed to start or
+   * connect, and kept dialing the harness's ports into the specs after it (December 16 tests review, #71).
    */
-  suspend inline fun <T> withServices(block: (started: MutableList<Service>) -> T): T {
+  suspend inline fun <T> withServices(block: (stopAfter: (Service) -> Unit) -> T): T {
     val started = mutableListOf<Service>()
-    return withTeardown({ stopAll(*started.toTypedArray()) }) { block(started) }
+    return withTeardown({ stopAll(*started.toTypedArray()) }) { block { started += it } }
   }
 
   /**

@@ -13,25 +13,20 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.engine.embeddedServer
 import io.ktor.server.response.respondText
+import io.ktor.server.routing.Routing
 import io.ktor.server.routing.get
-import io.ktor.server.routing.routing
-import io.prometheus.Proxy
 import io.prometheus.agent.PathSource
 import io.prometheus.agent.discovery.DiscoveryTestSupport.discoveryPathsHocon
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
-import io.prometheus.common.startAndAwaitReady
-import io.prometheus.harness.HarnessConstants.CONFIG_ARG
-import io.prometheus.harness.support.TestUtils
+import io.prometheus.common.serving
+import io.prometheus.harness.support.TestUtils.startAgent
+import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.withServices
-import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
-import io.prometheus.proxy.ProxyOptions
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
-import io.ktor.server.cio.CIO as ServerCIO
 
 // Dynamic target discovery (Feature 1). The agent polls a discovery file every second and reconciles the DISCOVERED
 // path set with no restart. Each change is checked at the proxy too, by scraping the path through it: a regression
@@ -43,25 +38,19 @@ class AgentDiscoveryTest : StringSpec() {
       PrometheusRegistry.defaultRegistry.clear()
 
       val discoveryFile = File.createTempFile("discovery", ".conf").apply { deleteOnExit() }
-      val target =
-        embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-          routing {
-            get("/a") { call.respondText(BODY_A) }
-            get("/b") { call.respondText(BODY_B) }
-          }
-        }
-      val targetUrl = "http://$LOOPBACK_HOST:${target.startAndAwaitReady()}"
-      discoveryFile.writeText(discoveryPathsHocon("disc_a", "$targetUrl/a"))
+      val routes: Routing.() -> Unit = {
+        get("/a") { call.respondText(BODY_A) }
+        get("/b") { call.respondText(BODY_B) }
+      }
+      serving(routes) { targetPort ->
+        val targetUrl = "http://$LOOPBACK_HOST:$targetPort"
+        discoveryFile.writeText(discoveryPathsHocon("disc_a", "$targetUrl/a"))
 
-      val client = HttpClient(CIO)
-      withTeardown({
-        client.close()
-        target.stop(0, 0)
-      }) {
-        withServices { started ->
-          started += startProxy(HTTP_PORT, AGENT_PORT)
+        HttpClient(CIO).use { client ->
+        withServices { stopAfter ->
+          startProxy(proxyPort = HTTP_PORT, args = ["--agent_port", "$AGENT_PORT"]).also(stopAfter)
           val agent =
-            TestUtils.startAgent(
+            startAgent(
               args =
                 [
                   "--proxy",
@@ -70,7 +59,7 @@ class AgentDiscoveryTest : StringSpec() {
                   "-Dagent.discovery.file.path=${discoveryFile.absolutePath}",
                   "-Dagent.discovery.reconcileIntervalSecs=1",
                 ],
-            ).also { started += it }
+            ).also(stopAfter)
 
           // The proxy's answer for path: its status, and its body when it's served.
           suspend fun scrape(path: String): Pair<HttpStatusCode, String> =
@@ -104,24 +93,9 @@ class AgentDiscoveryTest : StringSpec() {
             scrape("disc_b").first shouldBe HttpStatusCode.NotFound
           }
         }
+        }
       }
     }
-  }
-
-  private fun startProxy(
-    httpPort: Int,
-    agentPort: Int,
-  ): Proxy {
-    val proxyOptions =
-      ProxyOptions(
-        buildList {
-          addAll(CONFIG_ARG)
-          addAll(["--agent_port", agentPort.toString()])
-          add("-Dproxy.admin.enabled=false")
-          add("-Dproxy.metrics.enabled=false")
-        },
-      )
-    return Proxy(options = proxyOptions, proxyPort = httpPort, testMode = true) { startSync() }
   }
 
   companion object {

@@ -2133,9 +2133,9 @@ mechanism that the standard suite cannot reach:
 - **TestUtils** — Utility functions: `startProxy()`, `startAgent()`, `stopAll()`, which stops each service given
   whatever another's stop does, and even in a cancelled coroutine, then throws the first failure,
   `withTeardown()`, a `try`/`finally` whose teardown's failure, after a block that failed, is suppressed in the
-  block's rather than thrown in its place (`StopAllTest`), and `withServices()`, which gives its block a list to add
-  each service to as soon as it's built and stops them all after, so a service is stopped when a later one fails to
-  start or connect
+  block's rather than thrown in its place (`StopAllTest`), `withServices()`, whose block hands each service to
+  `stopAfter` as soon as it's built, and which stops them all after, so a service is stopped when a later one fails to
+  start or connect, and `Proxy.ownerOf()`, the one agent serving a path
 - **EmbeddedAgentScrape** — `withEmbeddedAgentScraped()`, which starts a proxy, a scrape target, which can demand
   Basic Auth, and an agent built with `embeddedAgent { }`, waits until the proxy serves the target's metrics, and tears
   all three down; `EmbeddedAgentApiTest` and `TlsPemTest` share it
@@ -2191,8 +2191,8 @@ process, which surfaces as a wait strategy timing out against a status the conta
 - **ContainersServiceDiscoveryTest** — Prometheus finds the agent's path only through `http_sd_configs`, with
   `sdTargetPrefix` given as a URL, and scrapes it (`up == 1`)
 - **ContainersProxyHttpTest** — HTTP surfaces: registered-path scrapes, 404/503 passthrough, admin servlets,
-  self-metrics, service discovery; the upstream 404 checked only once `/discovery` lists its path, and counted as
-  `path_not_found`, not `invalid_path`, the proxy's answer for a path it doesn't know
+  self-metrics, service discovery; with the agent's every path registered before the cases run, the upstream 404
+  counted as `path_not_found`, not `invalid_path`, the proxy's answer for a path it doesn't know
 - **ContainersConsolidatedTest** — two consolidated agents register the same path; the proxy merges responses
 - **ContainersLargePayloadTest** — forces the chunked + gzipped scrape path with a large synthetic payload, which
   arrives whole: every metric line, and the payload byte for byte

@@ -5,14 +5,10 @@ package io.prometheus.containers
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.string.shouldContain
-import io.prometheus.containers.support.ContainerTestSupport.LARGE_PAYLOAD_SERIES
 import io.prometheus.containers.support.ContainerTestSupport.METRICS_STUB_ALIAS
 import io.prometheus.common.TestPorts.NGINX_PORT
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 import io.prometheus.containers.support.ContainerTestSupport.NGINX_IMAGE
-import io.prometheus.containers.support.ContainerTestSupport.SENTINEL_METRIC
-import io.prometheus.containers.support.ContainerTestSupport.SENTINEL_VALUE
 import io.prometheus.containers.support.ContainerTestSupport.agentContainer
 import io.prometheus.containers.support.ContainerTestSupport.containerTestsEnabled
 import io.prometheus.containers.support.ContainerTestSupport.httpClient
@@ -81,12 +77,8 @@ class ContainersLargePayloadTest : StringSpec() {
       "a large payload is reassembled intact through the proxy" {
         eventually(60.seconds) {
           val body = httpClient.bodyOf(proxy.baseUrl(PROXY_HTTP_PORT) + "/large_metrics")
-          // Sentinel proves the tail of the payload survived chunk reassembly.
-          body shouldContain "$SENTINEL_METRIC $SENTINEL_VALUE"
-          // The final synthetic series (index seriesCount - 1) must also be present.
-          body shouldContain "synthetic_metric{series=\"${LARGE_PAYLOAD_SERIES - 1}\"}"
-          // Every metric line, so a chunk lost or repeated in the middle fails too, and then the payload itself, byte
-          // for byte (December 16 tests review, #71).
+          // Every metric line, the sentinel at the end included, so a chunk lost or repeated anywhere fails with a
+          // short message, and then the payload itself, byte for byte (December 16 tests review, #71).
           body.lines().count { it.isNotBlank() && !it.startsWith("#") } shouldBe metricLines
           body shouldBe largePayload
         }

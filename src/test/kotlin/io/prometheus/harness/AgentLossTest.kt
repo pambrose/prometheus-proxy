@@ -20,21 +20,18 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.engine.EmbeddedServer
-import io.ktor.server.engine.embeddedServer
 import io.ktor.server.response.respondText
+import io.ktor.server.routing.Routing
 import io.ktor.server.routing.get
-import io.ktor.server.routing.routing
 import io.prometheus.Agent
-import io.prometheus.Proxy
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
-import io.prometheus.common.startAndAwaitReady
+import io.prometheus.common.serving
+import io.prometheus.harness.support.TestUtils.ownerOf
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.withServices
-import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.proxy.AgentContextCleanupService
 import kotlinx.coroutines.CompletableDeferred
@@ -44,9 +41,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
-import io.ktor.server.cio.CIO as ServerCIO
 
 // An agent lost while the proxy relies on it, end to end (December 16 tests review, #15, #51, and #71's eviction). The
 // pieces are unit-tested against a spy proxy or a context planted in the manager; these run the wiring that joins them:
@@ -59,15 +56,17 @@ class AgentLossTest : StringSpec() {
     "a scrape in flight as its agent stops should fail at once, and a new launch of the agent serve the path" {
       PrometheusRegistry.defaultRegistry.clear()
       val atTarget = CompletableDeferred<Unit>()
-      withTarget(
-        "/slow" to {
+      val routes: Routing.() -> Unit = {
+        get("/slow") {
           atTarget.complete(Unit)
           delay(SLOW_TARGET_DELAY)
-          "slow_metric 1\n"
-        },
-        "/fast" to { FAST_BODY },
-      ) { targetUrl, client ->
-        withServices { started ->
+          call.respondText("slow_metric 1\n")
+        }
+        get("/fast") { call.respondText(FAST_BODY) }
+      }
+      serving(routes) { targetPort ->
+        HttpClient(CIO).use { client ->
+        withServices { stopAfter ->
           val proxy =
             startProxy(
               proxyPort = AGENT_LOSS_HTTP_PORT,
@@ -77,10 +76,10 @@ class AgentLossTest : StringSpec() {
                 "--dashboard", "--dashboard_port", "$AGENT_LOSS_DASHBOARD_PORT",
                 "-Dproxy.internal.scrapeRequestTimeoutSecs=60",
               ],
-            ).also { started += it }
-          val agent = nettyAgent(AGENT_LOSS_GRPC_PORT).also { started += it }
+            ).also(stopAfter)
+          val agent = nettyAgent(AGENT_LOSS_GRPC_PORT).also(stopAfter)
           agent.awaitInitialConnection(10.seconds).shouldBeTrue()
-          agent.pathManager.registerPath(PATH, targetUrl("/slow"))
+          agent.pathManager.registerPath(PATH, "http://$LOOPBACK_HOST:$targetPort/slow")
 
           coroutineScope {
             val scrape = async { client.get("http://$LOOPBACK_HOST:$AGENT_LOSS_HTTP_PORT/$PATH") }
@@ -99,15 +98,16 @@ class AgentLossTest : StringSpec() {
           }
           proxy.scrapeRequestManager.scrapeMapSize shouldBe 0
 
-          val next = nettyAgent(AGENT_LOSS_GRPC_PORT).also { started += it }
+          val next = nettyAgent(AGENT_LOSS_GRPC_PORT).also(stopAfter)
           next.awaitInitialConnection(10.seconds).shouldBeTrue()
           next.launchId shouldNotBe agent.launchId
-          next.pathManager.registerPath(PATH, targetUrl("/fast"))
+          next.pathManager.registerPath(PATH, "http://$LOOPBACK_HOST:$targetPort/fast")
           eventually(10.seconds) {
             val answer = client.get("http://$LOOPBACK_HOST:$AGENT_LOSS_HTTP_PORT/$PATH")
             answer.status shouldBe HttpStatusCode.OK
             answer.bodyAsText() shouldBe FAST_BODY
           }
+        }
         }
       }
     }
@@ -116,21 +116,31 @@ class AgentLossTest : StringSpec() {
     // member that leaves, must leave the path served by the others rather than failing it.
     "a consolidated path should serve the agent left when the other's target fails, and when the other leaves" {
       PrometheusRegistry.defaultRegistry.clear()
-      withTarget("/b" to { BODY_B }) { urlOfB, _ ->
-        withTarget("/a" to { BODY_A }) { urlOfA, client ->
-          withServices { started ->
+      val targetBFails = AtomicBoolean(false)
+      val routes: Routing.() -> Unit = {
+        get("/a") { call.respondText(BODY_A) }
+        get("/b") {
+          if (targetBFails.load())
+            call.respondText("Target B is down", status = HttpStatusCode.ServiceUnavailable)
+          else
+            call.respondText(BODY_B)
+        }
+      }
+      serving(routes) { targetPort ->
+        HttpClient(CIO).use { client ->
+          withServices { stopAfter ->
             val proxy =
               startProxy(
                 proxyPort = CONSOLIDATED_LOSS_HTTP_PORT,
                 args = ["--agent_port", "$CONSOLIDATED_LOSS_GRPC_PORT"],
               )
-                .also { started += it }
-            val agentA = nettyAgent(CONSOLIDATED_LOSS_GRPC_PORT, consolidated = true).also { started += it }
-            val agentB = nettyAgent(CONSOLIDATED_LOSS_GRPC_PORT, consolidated = true).also { started += it }
+                .also(stopAfter)
+            val agentA = nettyAgent(CONSOLIDATED_LOSS_GRPC_PORT, consolidated = true).also(stopAfter)
+            val agentB = nettyAgent(CONSOLIDATED_LOSS_GRPC_PORT, consolidated = true).also(stopAfter)
             agentA.awaitInitialConnection(10.seconds).shouldBeTrue()
             agentB.awaitInitialConnection(10.seconds).shouldBeTrue()
-            agentA.pathManager.registerPath(PATH, urlOfA("/a"))
-            agentB.pathManager.registerPath(PATH, urlOfB("/b"))
+            agentA.pathManager.registerPath(PATH, "http://$LOOPBACK_HOST:$targetPort/a")
+            agentB.pathManager.registerPath(PATH, "http://$LOOPBACK_HOST:$targetPort/b")
 
             suspend fun scrape(): String {
               val answer = client.get("http://$LOOPBACK_HOST:$CONSOLIDATED_LOSS_HTTP_PORT/$PATH")
@@ -145,8 +155,8 @@ class AgentLossTest : StringSpec() {
               }
             }
 
-            // Agent B's target is gone, so its scrape fails, but the path is A's to serve.
-            stopTarget(urlOfB)
+            // Agent B's target fails, so its scrape does, but the path is A's to serve.
+            targetBFails.store(true)
             scrape().apply {
               this shouldContain BODY_A
               this shouldNotContain BODY_B
@@ -170,7 +180,7 @@ class AgentLossTest : StringSpec() {
     "an idle agent with heartbeats off should be evicted, then reconnect and register its static path again" {
       PrometheusRegistry.defaultRegistry.clear()
       val serverName = "agent-loss-eviction-${System.nanoTime()}"
-      withServices { started ->
+      withServices { stopAfter ->
         val proxy =
           startProxy(
             serverName = serverName,
@@ -180,7 +190,7 @@ class AgentLossTest : StringSpec() {
               "-Dproxy.internal.maxAgentInactivitySecs=2",
               "-Dproxy.internal.staleAgentCheckPauseSecs=1",
             ],
-          ).also { started += it }
+          ).also(stopAfter)
         var firstAgentId = ""
         val evictions =
           captureLogs<AgentContextCleanupService>(Level.INFO) {
@@ -188,10 +198,10 @@ class AgentLossTest : StringSpec() {
               startAgent(
                 serverName = serverName,
                 args = ["-Dagent.internal.heartbeatEnabled=false", "-Dagent.internal.reconnectPauseSecs=1"],
-              ).also { started += it }
+              ).also(stopAfter)
             agent.awaitInitialConnection(10.seconds).shouldBeTrue()
             firstAgentId = agent.agentId
-            eventually(10.seconds) { ownerOf(proxy, STATIC_PATH) shouldBe firstAgentId }
+            eventually(10.seconds) { proxy.ownerOf(STATIC_PATH) shouldBe firstAgentId }
 
             eventually(15.seconds) { proxy.agentContextManager.getAgentContext(firstAgentId).shouldBeNull() }
             // Each connection after it is evicted in turn as it goes quiet, so the agentId it has now is read with the
@@ -199,7 +209,7 @@ class AgentLossTest : StringSpec() {
             eventually(15.seconds) {
               val current = agent.agentId
               current shouldNotBe firstAgentId
-              ownerOf(proxy, STATIC_PATH) shouldBe current
+              proxy.ownerOf(STATIC_PATH) shouldBe current
             }
           }
         // Evicted, rather than gone for another reason.
@@ -207,11 +217,6 @@ class AgentLossTest : StringSpec() {
       }
     }
   }
-
-  private fun ownerOf(
-    proxy: Proxy,
-    path: String,
-  ): String? = proxy.pathManager.getAgentContextInfo(path)?.agentContexts?.singleOrNull()?.agentId
 
   // An agent dialing the proxy over Netty on [grpcPort], with no static paths and its ports off.
   private fun nettyAgent(
@@ -224,35 +229,6 @@ class AgentLossTest : StringSpec() {
       args = ["--proxy", "localhost:$grpcPort", "-Dagent.consolidated=$consolidated"],
       configArgs = [],
     )
-
-  private val targets = mutableMapOf<String, EmbeddedServer<*, *>>()
-
-  // Runs [block] with a target serving [routes], each the body its route answers with, the URL of a route, and an HTTP
-  // client, and stops them after.
-  private suspend fun withTarget(
-    vararg routes: Pair<String, suspend () -> String>,
-    block: suspend (url: (String) -> String, HttpClient) -> Unit,
-  ) {
-    val target =
-      embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing { routes.forEach { (route, body) -> get(route) { call.respondText(body()) } } }
-      }
-    val base = "http://$LOOPBACK_HOST:${target.startAndAwaitReady()}"
-    targets[base] = target
-    val client = HttpClient(CIO)
-    withTeardown({
-      client.close()
-      targets.remove(base)?.stop(0, 0)
-    }) {
-      block({ route -> base + route }, client)
-    }
-  }
-
-  // Stops the target whose route [url] gives, so its scrapes are refused.
-  private fun stopTarget(url: (String) -> String) {
-    val base = url("")
-    targets.remove(base).shouldNotBeNull().stop(0, 0)
-  }
 
   companion object {
     private const val AGENT_LOSS_HTTP_PORT = TestPorts.AGENT_LOSS_HTTP_PORT

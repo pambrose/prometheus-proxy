@@ -58,7 +58,7 @@ class InProcessTransportFilterDisabledTest : StringSpec() {
         client.close()
         stub.stop(0, 0)
       }) {
-        withServices { started ->
+        withServices { stopAfter ->
           val proxy =
             startProxy(
               serverName = serverName,
@@ -69,8 +69,8 @@ class InProcessTransportFilterDisabledTest : StringSpec() {
                 // the only thing that can reclaim a context whose agent died before opening its stream.
                 "-Dproxy.internal.staleAgentCheckEnabled=false",
               ],
-            ).also { started += it }
-          val agent = startAgent(serverName = serverName, args = ["--tf_disabled"]).also { started += it }
+            ).also(stopAfter)
+          val agent = startAgent(serverName = serverName, args = ["--tf_disabled"]).also(stopAfter)
           agent.awaitInitialConnection(10.seconds).shouldBeTrue()
 
           // No client interceptor runs in this mode, so the id can only have come from the RPC response.
@@ -104,16 +104,16 @@ class InProcessTransportFilterDisabledTest : StringSpec() {
 
       val serverName = "tf-disabled-limit-${System.nanoTime()}"
       val agentArgs = ["--tf_disabled", "-Dagent.internal.reconnectPauseSecs=1"]
-      withServices { started ->
+      withServices { stopAfter ->
         val proxy =
           startProxy(
             serverName = serverName,
             proxyPort = LIMIT_HTTP_PORT,
             args = ["--tf_disabled", "-Dproxy.internal.maxAgentsPerIdentity=1"],
-          ).also { started += it }
-        val first = startAgent(serverName = serverName, args = agentArgs).also { started += it }
+          ).also(stopAfter)
+        val first = startAgent(serverName = serverName, args = agentArgs).also(stopAfter)
         first.awaitInitialConnection(10.seconds).shouldBeTrue()
-        val second = startAgent(serverName = serverName, args = agentArgs).also { started += it }
+        val second = startAgent(serverName = serverName, args = agentArgs).also(stopAfter)
 
         // Refused on each attempt, about one a second, while the first agent holds the only slot: the proxy's refusal,
         // not a connect that is merely slow (December 16 tests review, #71).

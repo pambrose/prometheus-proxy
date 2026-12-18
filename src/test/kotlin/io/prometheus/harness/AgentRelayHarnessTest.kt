@@ -184,7 +184,11 @@ class AgentRelayHarnessTest : StringSpec() {
     PrometheusRegistry.defaultRegistry.clear()
     // An empty server name is Netty.
     val serverName = if (overNetty) "" else "agent-relay-${System.nanoTime()}"
-    val httpPort = if (overNetty) AGENT_RELAY_NETTY_HTTP_PORT else AGENT_RELAY_HTTP_PORT
+    val (httpPort, dashboardPort) =
+      if (overNetty)
+        AGENT_RELAY_NETTY_HTTP_PORT to AGENT_RELAY_NETTY_DASHBOARD_PORT
+      else
+        AGENT_RELAY_HTTP_PORT to AGENT_RELAY_DASHBOARD_PORT
     val tfArgs: List<String> = if (transportFilterDisabled) ["--tf_disabled"] else []
     val target =
       embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
@@ -196,22 +200,20 @@ class AgentRelayHarnessTest : StringSpec() {
       client.close()
       target.stop(0, 0)
     }) {
-      withServices { started ->
+      withServices { stopAfter ->
         val proxy =
           startProxy(
             serverName,
             proxyPort = httpPort,
             args =
               buildList {
-                add("--dashboard")
-                add("--dashboard_port")
-                add("${if (overNetty) AGENT_RELAY_NETTY_DASHBOARD_PORT else AGENT_RELAY_DASHBOARD_PORT}")
+                addAll(["--dashboard", "--dashboard_port", "$dashboardPort"])
                 if (overNetty) addAll(["--agent_port", "$AGENT_RELAY_NETTY_GRPC_PORT"])
                 if (agentScreens) add("-Dproxy.dashboard.agentScreens=true")
                 addAll(tfArgs)
               },
             configArgs = CONFIG_ARG,
-          ).also { started += it }
+          ).also(stopAfter)
         val agent =
           startAgent(
             serverName,
@@ -223,7 +225,7 @@ class AgentRelayHarnessTest : StringSpec() {
                 addAll(agentArgs)
               },
             configArgs = CONFIG_ARG,
-          ).also { started += it }
+          ).also(stopAfter)
         agent.awaitInitialConnection(10.seconds).shouldBeTrue()
         agent.pathManager.registerPath(PATH, "http://$LOOPBACK_HOST:$targetPort/metrics")
         eventually(10.seconds) {

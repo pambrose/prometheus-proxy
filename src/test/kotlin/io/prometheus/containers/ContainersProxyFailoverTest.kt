@@ -7,19 +7,18 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.string.shouldContain
 import io.ktor.client.HttpClient
 import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
-import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 import io.prometheus.containers.support.ContainerTestSupport.agentContainer
 import io.prometheus.containers.support.ContainerTestSupport.containerTestsEnabled
 import io.prometheus.containers.support.ContainerTestSupport.httpClient
 import io.prometheus.containers.support.ContainerTestSupport.metricsStub
 import io.prometheus.containers.support.ContainerTestSupport.proxyContainer
-import io.prometheus.containers.support.baseUrl
-import io.prometheus.containers.support.bodyOf
 import io.prometheus.containers.support.closeQuietly
+import io.prometheus.containers.support.scrape
 import io.prometheus.containers.support.stopQuietly
 import org.testcontainers.DockerClientFactory
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.Network
+import org.testcontainers.lifecycle.Startables
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -92,9 +91,8 @@ class ContainersProxyFailoverTest : StringSpec() {
       )
 
     try {
-      metricsStub.start()
-      proxyA.start()
-      proxyB.start()
+      // The stub and the proxies don't need each other, so they start together; the agent dials A once they're up.
+      Startables.deepStart(metricsStub, proxyA, proxyB).join()
       agent.start()
 
       // The list is a priority order, so the agent must come up on A while both are healthy.
@@ -121,21 +119,13 @@ class ContainersProxyFailoverTest : StringSpec() {
     // answers, until the connect's deadline, which at the default 30s was most of this spec's run.
     private const val UNARY_DEADLINE_SECS = 3
 
-    // The agent's: a heartbeat's deadline is its interval, capped at the unary deadline (Agent.heartbeatDeadlineSecs),
-    // and it gives up on a connection after MAX_HEARTBEAT_FAILURES heartbeats fail in a row, each about a second apart.
-    private const val HEARTBEAT_DEADLINE_SECS = HEARTBEAT_INACTIVITY_SECS
-    private const val MAX_HEARTBEAT_FAILURES = 3
-
-    // How long the agent takes to fail over from a proxy that never answers: the quiet that starts its heartbeats,
-    // three that fail, then, since a connection that had registered retries from the head of the list, a pause, a
-    // connect to A that waits out its deadline, and a pause before B. About 17 seconds, held to twice that.
+    // How long the agent takes to fail over from a proxy that never answers, about 16 seconds at these settings: the
+    // quiet that starts its heartbeats, then three heartbeats that fail at their deadline, the heartbeat interval
+    // (Agent.heartbeatDeadlineSecs caps it at the unary deadline), each with a second's slack, after which the agent
+    // ends the connection; then, since a connection that had registered retries from the head of the list, a pause, a
+    // connect to A that waits out the unary deadline, and a pause before B. Twice that, for a loaded runner.
     private val PAUSED_FAILOVER_BOUND =
-      (
-        2 * (
-          HEARTBEAT_INACTIVITY_SECS + MAX_HEARTBEAT_FAILURES * (HEARTBEAT_DEADLINE_SECS + 1) +
-            RECONNECT_PAUSE_SECS + UNARY_DEADLINE_SECS + RECONNECT_PAUSE_SECS + 1
-        )
-      ).seconds
+      (2 * (4 * HEARTBEAT_INACTIVITY_SECS + 3 + 2 * RECONNECT_PAUSE_SECS + UNARY_DEADLINE_SECS)).seconds
 
     // The endpoint list is config-file-only in this fixture rather than a -D override: a -D value is a
     // string, never a HOCON list, so the list goes in the file.
@@ -163,8 +153,5 @@ class ContainersProxyFailoverTest : StringSpec() {
         }
       }
       """.trimIndent()
-
-    private suspend fun HttpClient.scrape(proxy: GenericContainer<*>): String =
-      bodyOf(proxy.baseUrl(PROXY_HTTP_PORT) + "/test_metrics")
   }
 }

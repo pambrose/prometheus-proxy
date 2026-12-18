@@ -3,9 +3,8 @@
 package io.prometheus.containers
 
 import io.kotest.assertions.nondeterministic.eventually
-import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldExist
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.prometheus.containers.support.ContainerTestSupport.NGINX_IMAGE
@@ -70,7 +69,7 @@ class ContainersHttpsTargetTest : StringSpec() {
             network,
             configResource = "containers/agent-https-target.conf",
             env = mapOf("TRUST_ALL_X509_CERTIFICATES" to "true"),
-            waitLogRegex = ".*Registered https://waterzooi.test.google.be/metrics as /https_metrics.*",
+            waitLogRegex = ".*Registered $TARGET_URL as /https_metrics.*",
           )
         try {
           metricsStub.start()
@@ -93,7 +92,7 @@ class ContainersHttpsTargetTest : StringSpec() {
           agentContainer(
             network,
             configResource = "containers/agent-https-target.conf",
-            waitLogRegex = ".*Registered https://waterzooi.test.google.be/metrics as /https_metrics.*",
+            waitLogRegex = ".*Registered $TARGET_URL as /https_metrics.*",
           )
         try {
           metricsStub.start()
@@ -106,8 +105,9 @@ class ContainersHttpsTargetTest : StringSpec() {
           // For the certificate, and not another failure, as a target that never answered: the agent logs each failed
           // scrape with its exception (December 16 tests review, #71).
           eventually(10.seconds) {
-            val failures = agent.logs.lines().filter { it.contains("Scrape of $TARGET_URL failed") }
-            withClue(failures) { failures.any { CERTIFICATE_FAILURE.containsMatchIn(it) }.shouldBeTrue() }
+            agent.logs.lines().filter { "Scrape of $TARGET_URL failed" in it }.shouldExist {
+              CERTIFICATE_FAILURE.containsMatchIn(it)
+            }
           }
         } finally {
           stopQuietly(agent, proxy, metricsStub)

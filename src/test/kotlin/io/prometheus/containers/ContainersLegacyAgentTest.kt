@@ -2,12 +2,10 @@
 
 package io.prometheus.containers
 
-import io.kotest.assertions.nondeterministic.continually
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import io.ktor.client.HttpClient
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 import io.prometheus.common.TestPorts.PROXY_METRICS_PORT
 import io.prometheus.containers.support.ContainerTestSupport.LEGACY_AGENT_IMAGE
@@ -16,13 +14,12 @@ import io.prometheus.containers.support.ContainerTestSupport.containerTestsEnabl
 import io.prometheus.containers.support.ContainerTestSupport.httpClient
 import io.prometheus.containers.support.ContainerTestSupport.metricsStub
 import io.prometheus.containers.support.ContainerTestSupport.proxyContainer
-import io.prometheus.containers.support.baseUrl
-import io.prometheus.containers.support.bodyOf
 import io.prometheus.containers.support.closeQuietly
 import io.prometheus.containers.support.sampleValue
+import io.prometheus.containers.support.scrape
+import io.prometheus.containers.support.shouldKeepFirstConnection
 import io.prometheus.containers.support.startOrTearDown
 import io.prometheus.containers.support.stopQuietly
-import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.Network
 import java.util.concurrent.CompletableFuture
 import kotlin.time.Duration.Companion.seconds
@@ -81,12 +78,7 @@ class ContainersLegacyAgentTest : StringSpec() {
 
       "a 4.6.0 agent stays on its first connection, idle past the proxy's keepalive interval, and its path scrapes" {
         eventually(30.seconds) { httpClient.scrape(proxy) shouldContain METRIC }
-        continually(IDLE_WAIT) {
-          val metrics = httpClient.bodyOf(proxy.baseUrl(PROXY_METRICS_PORT) + "/metrics")
-          metrics.sampleValue(CONNECTS) shouldBe 1.0
-          metrics.sampleValue(STREAMS_ENDED) shouldBe 0.0
-          metrics.sampleValue(LATE_RESULTS) shouldBe 0.0
-        }
+        httpClient.shouldKeepFirstConnection(proxy, IDLE_WAIT) { it.sampleValue(LATE_RESULTS) shouldBe 0.0 }
         httpClient.scrape(proxy) shouldContain METRIC
       }
     }
@@ -99,11 +91,6 @@ class ContainersLegacyAgentTest : StringSpec() {
     private val IDLE_WAIT = (KEEPALIVE_SECS * 5).seconds
 
     private const val METRIC = "metric_under_test 42"
-    private const val CONNECTS = "proxy_connect_count_total"
-    private const val STREAMS_ENDED = """proxy_agent_disconnects_total{reason="stream_terminated"}"""
     private const val LATE_RESULTS = "proxy_late_scrape_results_total"
-
-    private suspend fun HttpClient.scrape(proxy: GenericContainer<*>): String =
-      bodyOf(proxy.baseUrl(PROXY_HTTP_PORT) + "/test_metrics")
   }
 }

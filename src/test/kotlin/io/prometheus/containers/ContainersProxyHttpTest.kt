@@ -62,6 +62,8 @@ class ContainersProxyHttpTest : StringSpec() {
           configResource = "containers/agent-http.conf",
           env = mapOf("ADMIN_ENABLED" to "true", "METRICS_ENABLED" to "true"),
           exposedPorts = [AGENT_METRICS_PORT, AGENT_ADMIN_PORT],
+          // Every path of its config registered, so a case's 404 is never a path the proxy doesn't know yet.
+          waitTimes = 4,
         )
       val httpClient = httpClient()
 
@@ -117,13 +119,10 @@ class ContainersProxyHttpTest : StringSpec() {
         httpClient.statusOf(proxyHttp("/favicon.ico")) shouldBe 404
       }
 
-      // The proxy answers 404 for a path it doesn't know too, and the agent's container waits only for its first path's
-      // registration, so the 404 counts only once the proxy lists missing_target, and only as the target's answer:
-      // path_not_found, where a path the proxy doesn't know is invalid_path (December 16 tests review, #54).
+      // The proxy answers 404 for a path it doesn't know too, so the 404 counts only as the target's answer:
+      // path_not_found, where a path the proxy doesn't know is invalid_path. The agent's container waited for each of
+      // its paths' registrations, where it once waited for its first alone (December 16 tests review, #54).
       "proxy passes through an upstream 404" {
-        eventually(30.seconds) {
-          httpClient.bodyOf(proxyHttp("/discovery")) shouldContain "\"/missing_target\""
-        }
         val notFound = """proxy_scrape_requests_total{type="path_not_found"}"""
         val invalidPath = """proxy_scrape_requests_total{type="invalid_path"}"""
         val before = httpClient.bodyOf(proxyMetrics("/metrics"))

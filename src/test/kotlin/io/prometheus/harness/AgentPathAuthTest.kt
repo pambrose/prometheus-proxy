@@ -27,10 +27,10 @@ class AgentPathAuthTest : StringSpec() {
     "an agent may register a path its identity is authorized for and is denied others" {
       PrometheusRegistry.defaultRegistry.clear()
 
-      withServices { started ->
-        started += startAuthProxy(HTTP_PORT, AGENT_PORT)
+      withServices { stopAfter ->
+        stopAfter(startAuthProxy(HTTP_PORT, AGENT_PORT))
         // The agent presents team_a's token; auto-registration is suppressed so paths are driven below.
-        val agent = startAgent(AGENT_PORT, token = TOKEN_A).also { started += it }
+        val agent = startAgent(AGENT_PORT, token = TOKEN_A).also(stopAfter)
         agent.awaitInitialConnection(10.seconds).shouldBeTrue()
 
         // team_a_* is authorized for the team_a identity => registration succeeds.

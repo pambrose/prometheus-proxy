@@ -14,13 +14,16 @@ import io.kotest.matchers.maps.shouldNotBeEmpty
 import io.prometheus.Agent
 import io.prometheus.Proxy
 import io.prometheus.agent.AgentGrpcService
-import io.prometheus.agent.AgentOptions
 import io.prometheus.metrics.model.registry.PrometheusRegistry
+import io.prometheus.common.TestCerts.CA_CERT
+import io.prometheus.common.TestCerts.SERVER_AUTHORITY
+import io.prometheus.common.TestCerts.SERVER_CERT
+import io.prometheus.common.TestCerts.SERVER_KEY
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
-import io.prometheus.harness.HarnessConstants.CONFIG_ARG
+import io.prometheus.harness.support.TestUtils.startAgent
+import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.withServices
-import io.prometheus.proxy.ProxyOptions
 import io.prometheus.proxy.TlsHandshakes
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -38,11 +41,11 @@ class TlsMutualAuthRejectionTest : StringSpec() {
     "agent without a client certificate is rejected by a mutual-auth proxy" {
       PrometheusRegistry.defaultRegistry.clear()
 
-      withServices { started ->
+      withServices { stopAfter ->
         // The proxy requires a client certificate (--trust enables mutual auth).
-        started += tlsProxy(HTTP_PORT, AGENT_PORT, "--trust", CA_CERT)
+        stopAfter(tlsProxy(HTTP_PORT, AGENT_PORT, "--trust", CA_CERT))
         // Trust the proxy's server cert, but present NO client certificate (no --cert/--key).
-        val agent = tlsAgent(AGENT_PORT, "--trust", CA_CERT, "--override", CERT_NAME).also { started += it }
+        val agent = tlsAgent(AGENT_PORT, "--trust", CA_CERT, "--override", SERVER_AUTHORITY).also(stopAfter)
 
         // The handshake fails (no client cert), so the agent keeps retrying and never registers. Waiting for the first
         // refusal, rather than a fixed 5s without a connect, also shows the agent tried. The proxy logs the handshake
@@ -61,10 +64,10 @@ class TlsMutualAuthRejectionTest : StringSpec() {
     "an agent trusting only the JVM's trust store refuses a proxy certificate from another CA" {
       PrometheusRegistry.defaultRegistry.clear()
 
-      withServices { started ->
-        started += tlsProxy(UNTRUSTED_HTTP_PORT, UNTRUSTED_AGENT_PORT)
+      withServices { stopAfter ->
+        stopAfter(tlsProxy(UNTRUSTED_HTTP_PORT, UNTRUSTED_AGENT_PORT))
         val agent =
-          tlsAgent(UNTRUSTED_AGENT_PORT, "-Dagent.tls.enabled=true", "--override", CERT_NAME).also { started += it }
+          tlsAgent(UNTRUSTED_AGENT_PORT, "-Dagent.tls.enabled=true", "--override", SERVER_AUTHORITY).also(stopAfter)
 
         agent.shouldRefuseTheProxy(UNTRUSTED_AGENT_PORT)
       }
@@ -74,9 +77,9 @@ class TlsMutualAuthRejectionTest : StringSpec() {
     "an agent refuses a proxy certificate that doesn't name the host it dials" {
       PrometheusRegistry.defaultRegistry.clear()
 
-      withServices { started ->
-        started += tlsProxy(WRONG_NAME_HTTP_PORT, WRONG_NAME_AGENT_PORT)
-        val agent = tlsAgent(WRONG_NAME_AGENT_PORT, "--trust", CA_CERT).also { started += it }
+      withServices { stopAfter ->
+        stopAfter(tlsProxy(WRONG_NAME_HTTP_PORT, WRONG_NAME_AGENT_PORT))
+        val agent = tlsAgent(WRONG_NAME_AGENT_PORT, "--trust", CA_CERT).also(stopAfter)
 
         agent.shouldRefuseTheProxy(WRONG_NAME_AGENT_PORT)
       }
@@ -84,47 +87,23 @@ class TlsMutualAuthRejectionTest : StringSpec() {
   }
 
   // A TLS proxy on [agentPort], presenting server1.pem, which the test CA signed for *.test.google.fr and a few other
-  // names, none of them localhost; with [args] added.
+  // names, none of them localhost; with [args] added. The empty server name is Netty, so a real handshake is performed.
   private fun tlsProxy(
     httpPort: Int,
     agentPort: Int,
     vararg args: String,
-  ): Proxy {
-    val proxyOptions =
-      ProxyOptions(
-        buildList {
-          addAll(CONFIG_ARG)
-          addAll(["--agent_port", agentPort.toString()])
-          addAll(["--cert", "testing/certs/server1.pem"])
-          addAll(["--key", "testing/certs/server1.key"])
-          addAll(args)
-          add("-Dproxy.admin.enabled=false")
-          add("-Dproxy.metrics.enabled=false")
-        },
-      )
-    // Empty inProcessServerName => Netty transport => a real TLS handshake is performed.
-    return Proxy(options = proxyOptions, proxyPort = httpPort, testMode = true) { startSync() }
-  }
+  ): Proxy =
+    startProxy(
+      proxyPort = httpPort,
+      args = ["--agent_port", "$agentPort", "--cert", SERVER_CERT, "--key", SERVER_KEY] + args,
+    )
 
-  // An agent dialing localhost:[agentPort] over Netty, with [args] for its TLS settings.
+  // An agent dialing localhost:[agentPort] over Netty, with [args] for its TLS settings. Its stop waits out the pause
+  // between its failed connects, so the pause is the shortest the agent takes.
   private fun tlsAgent(
     agentPort: Int,
     vararg args: String,
-  ): Agent {
-    val agentOptions =
-      AgentOptions(
-        args =
-          buildList {
-            addAll(CONFIG_ARG)
-            addAll(["--proxy", "localhost:$agentPort"])
-            addAll(args)
-            add("-Dagent.admin.enabled=false")
-            add("-Dagent.metrics.enabled=false")
-          },
-        exitOnMissingConfig = false,
-      )
-    return Agent(options = agentOptions, testMode = true) { startSync() }
-  }
+  ): Agent = startAgent(args = ["--proxy", "localhost:$agentPort", "-Dagent.internal.reconnectPauseSecs=1"] + args)
 
   // The agent fails to connect to the proxy on [agentPort], for its own check of the proxy's certificate: its first
   // failed connect is logged at WARN with the handshake's failure in its causes, and it never connects. A connect
@@ -153,10 +132,5 @@ class TlsMutualAuthRejectionTest : StringSpec() {
     private const val UNTRUSTED_AGENT_PORT = TestPorts.TLS_UNTRUSTED_AGENT_PORT
     private const val WRONG_NAME_HTTP_PORT = TestPorts.TLS_WRONG_NAME_HTTP_PORT
     private const val WRONG_NAME_AGENT_PORT = TestPorts.TLS_WRONG_NAME_AGENT_PORT
-
-    private const val CA_CERT = "testing/certs/ca.pem"
-
-    // A name server1.pem gives, which the agent checks the certificate against in place of the host it dials.
-    private const val CERT_NAME = "foo.test.google.fr"
   }
 }

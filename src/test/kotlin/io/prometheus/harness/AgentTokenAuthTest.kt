@@ -28,9 +28,9 @@ class AgentTokenAuthTest : StringSpec() {
     "agent presenting the matching token connects to a token-protected proxy" {
       PrometheusRegistry.defaultRegistry.clear()
 
-      withServices { started ->
-        started += startTokenProxy(HTTP_PORT_OK, AGENT_PORT_OK, token = TOKEN)
-        val agent = startAgent(AGENT_PORT_OK, token = TOKEN).also { started += it }
+      withServices { stopAfter ->
+        stopAfter(startTokenProxy(HTTP_PORT_OK, AGENT_PORT_OK, token = TOKEN))
+        val agent = startAgent(AGENT_PORT_OK, token = TOKEN).also(stopAfter)
         // Matching token => connectAgent passes the interceptor and the agent registers.
         agent.awaitInitialConnection(10.seconds).shouldBeTrue()
       }
@@ -39,9 +39,9 @@ class AgentTokenAuthTest : StringSpec() {
     "agent presenting the wrong token is rejected by a token-protected proxy" {
       PrometheusRegistry.defaultRegistry.clear()
 
-      withServices { started ->
-        started += startTokenProxy(HTTP_PORT_BAD, AGENT_PORT_BAD, token = TOKEN)
-        val agent = startAgent(AGENT_PORT_BAD, token = "wrong-token").also { started += it }
+      withServices { stopAfter ->
+        stopAfter(startTokenProxy(HTTP_PORT_BAD, AGENT_PORT_BAD, token = TOKEN))
+        val agent = startAgent(AGENT_PORT_BAD, token = "wrong-token").also(stopAfter)
         // Wrong token => every RPC is rejected with UNAUTHENTICATED, so the agent keeps retrying and never registers.
         // Waiting for the first refusal, rather than a fixed 5s without a connect, also shows the agent tried.
         eventually(10.seconds) {

@@ -28,6 +28,7 @@ import io.ktor.server.cio.CIOApplicationEngine
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.response.respondText
+import io.ktor.server.routing.Routing
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.server.util.getOrFail
@@ -36,10 +37,9 @@ import io.prometheus.common.TestPorts.HARNESS_TIMEOUT_TARGET_PORT
 import io.prometheus.Agent
 import io.prometheus.agent.AgentPathManager
 import io.prometheus.agent.RequestFailureException
-import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
-import io.prometheus.common.startAndAwaitReady
+import io.prometheus.common.serving
 import io.prometheus.proxy.ProxyServiceImpl
 import io.prometheus.proxy.ScrapeHeaders
 import io.prometheus.harness.HarnessConstants.HARNESS_CONFIG
@@ -92,7 +92,7 @@ internal object HarnessTests {
 
   // concurrentScrapeTest's scrapes, all in flight at once, which the agent's concurrentClients must allow, and the
   // lines of each target's body, about 9 KB, which gzip to several of the specs' 1 KB chunks.
-  internal const val CONCURRENT_SCRAPES = 4
+  private const val CONCURRENT_SCRAPES = 4
   private const val CONCURRENT_LINE_COUNT = 200
   private val CONCURRENT_ARRIVAL_TIMEOUT = 10.seconds
 
@@ -245,6 +245,11 @@ internal object HarnessTests {
     caller: String,
   ) {
     logger.debug { "Calling concurrentScrapeTest() from $caller" }
+    // Fewer, and the scrapes past them would wait behind the rest, which wait for them at their targets.
+    check(agent.options.maxConcurrentHttpClients >= CONCURRENT_SCRAPES) {
+      "concurrentScrapeTest needs an agent with maxConcurrentClients of at least $CONCURRENT_SCRAPES, not " +
+        "${agent.options.maxConcurrentHttpClients}: pass the HarnessConfig's concurrentClients"
+    }
 
     val bodies =
       List(CONCURRENT_SCRAPES) { target ->
@@ -254,65 +259,45 @@ internal object HarnessTests {
       }
     val arrived = AtomicInt(0)
     val allArrived = CompletableDeferred<Unit>()
-    val httpServer =
-      embeddedServer(CIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          get("/concurrent-{target}") {
-            if (arrived.incrementAndFetch() == CONCURRENT_SCRAPES)
-              allArrived.complete(Unit)
-            // A scrape that waits here past the bound was never joined by the others: the agent or the proxy ran them
-            // one at a time.
-            if (withTimeoutOrNull(CONCURRENT_ARRIVAL_TIMEOUT) { allArrived.await() } == null)
-              call.respondText(
-                "${arrived.load()} of $CONCURRENT_SCRAPES scrapes reached their targets at once",
-                status = HttpStatusCode.ServiceUnavailable,
-              )
-            else
-              call.respondText(
-                bodies[call.parameters.getOrFail("target").toInt()],
-                Text.Plain.withCharset(Charsets.UTF_8),
-              )
-          }
-        }
+    val routes: Routing.() -> Unit = {
+      get("/concurrent-{target}") {
+        if (arrived.incrementAndFetch() == CONCURRENT_SCRAPES)
+          allArrived.complete(Unit)
+        // A scrape that waits here past the bound was never joined by the others: the agent or the proxy ran them one
+        // at a time.
+        if (withTimeoutOrNull(CONCURRENT_ARRIVAL_TIMEOUT) { allArrived.await() } == null)
+          call.respondText(
+            "${arrived.load()} of $CONCURRENT_SCRAPES scrapes reached their targets at once",
+            status = HttpStatusCode.ServiceUnavailable,
+          )
+        else
+          call.respondText(bodies[call.parameters.getOrFail("target").toInt()], Text.Plain.withCharset(Charsets.UTF_8))
       }
-    val targetPort = httpServer.startAndAwaitReady()
+    }
     val paths = List(CONCURRENT_SCRAPES) { "proxy-concurrent-$it" }
 
-    try {
+    serving(routes) { targetPort ->
       paths.forEachIndexed { target, path ->
         agent.pathManager.registerPath(path, "$targetPort/concurrent-$target".withPrefix())
       }
-      withTeardown({
-        paths.forEach { agent.pathManager.unregisterPath(it) }
-      }) { scrapeConcurrently(proxyPort, paths, bodies) }
-    } finally {
-      httpServer.stop(SERVER_STOP_GRACE_MS, SERVER_STOP_TIMEOUT_MS)
-    }
-  }
-
-  // Scrapes [paths] through the proxy at once, and checks each answer is its target's body, in [bodies].
-  private suspend fun scrapeConcurrently(
-    proxyPort: Int,
-    paths: List<String>,
-    bodies: List<String>,
-  ) {
-      withHttpClient {
-        coroutineScope {
-          paths
-            .map { path ->
-              async {
-                var answer: Pair<HttpStatusCode, String>? = null
-                get("$proxyPort/$path".withPrefix()) { answer = it.status to it.bodyAsText() }
-                answer
-              }
-            }.awaitAll()
-        }.forEachIndexed { target, answer ->
+      withTeardown({ paths.forEach { agent.pathManager.unregisterPath(it) } }) {
+        // Each scrape's status and body, in the order of paths, all in flight at once.
+        val answers =
+          withHttpClient {
+            coroutineScope {
+              paths
+                .map { path -> async { get("$proxyPort/$path".withPrefix()) { it.status to it.bodyAsText() } } }
+                .awaitAll()
+            }
+          }
+        answers.forEachIndexed { target, (status, body) ->
           withClue("The scrape of target $target") {
-            answer.shouldNotBeNull().second shouldBe bodies[target]
-            answer.first shouldBe HttpStatusCode.OK
+            body shouldBe bodies[target]
+            status shouldBe HttpStatusCode.OK
           }
         }
       }
+    }
   }
 
   private class HttpServerWrapper(

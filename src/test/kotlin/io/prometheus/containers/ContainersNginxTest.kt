@@ -2,13 +2,10 @@
 
 package io.prometheus.containers
 
-import io.kotest.assertions.nondeterministic.continually
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.doubles.shouldBeGreaterThanOrEqual
-import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import io.ktor.client.HttpClient
 import io.prometheus.common.TestCerts.CA_CERT
 import io.prometheus.common.TestCerts.SERVER_CERT
 import io.prometheus.common.TestCerts.SERVER_KEY
@@ -23,9 +20,12 @@ import io.prometheus.containers.support.ContainerTestSupport.logConsumer
 import io.prometheus.containers.support.ContainerTestSupport.metricsStub
 import io.prometheus.containers.support.ContainerTestSupport.proxyContainer
 import io.prometheus.containers.support.ContainerTestSupport.transferable
-import io.prometheus.containers.support.baseUrl
-import io.prometheus.containers.support.bodyOf
+import io.prometheus.containers.support.ContainerTestSupport.PROXY_CONNECTS
+import io.prometheus.containers.support.ContainerTestSupport.PROXY_STREAMS_ENDED
 import io.prometheus.containers.support.closeQuietly
+import io.prometheus.containers.support.proxyMetrics
+import io.prometheus.containers.support.scrape
+import io.prometheus.containers.support.shouldKeepFirstConnection
 import io.prometheus.containers.support.sampleValue
 import io.prometheus.containers.support.stopQuietly
 import org.testcontainers.containers.GenericContainer
@@ -63,11 +63,7 @@ class ContainersNginxTest : StringSpec() {
           eventually(30.seconds) { httpClient.scrape(proxy) shouldContain METRIC }
           // Nothing scrapes the agent now, so its streams carry only keepalives, for more than twice nginx's timeouts.
           // Checked throughout, so the first cut fails the case as it comes.
-          continually(IDLE_WAIT) {
-            val metrics = httpClient.proxyMetrics(proxy)
-            metrics.sampleValue(CONNECTS) shouldBe 1.0
-            metrics.sampleValue(STREAMS_ENDED) shouldBe 0.0
-          }
+          httpClient.shouldKeepFirstConnection(proxy, IDLE_WAIT)
           httpClient.scrape(proxy) shouldContain METRIC
         }
       }
@@ -75,11 +71,11 @@ class ContainersNginxTest : StringSpec() {
       "without keepalives, nginx's stream timeouts cut an idle agent off" {
         withProxyBehindNginx(keepaliveSecs = 0) { proxy ->
           eventually(IDLE_WAIT) {
-            httpClient.proxyMetrics(proxy).sampleValue(STREAMS_ENDED) shouldBeGreaterThanOrEqual 1.0
+            httpClient.proxyMetrics(proxy).sampleValue(PROXY_STREAMS_ENDED) shouldBeGreaterThanOrEqual 1.0
           }
           // The agent reconnects after each cut, so the proxy has seen it connect again.
           eventually(30.seconds) {
-            httpClient.proxyMetrics(proxy).sampleValue(CONNECTS) shouldBeGreaterThanOrEqual 2.0
+            httpClient.proxyMetrics(proxy).sampleValue(PROXY_CONNECTS) shouldBeGreaterThanOrEqual 2.0
           }
         }
       }
@@ -157,8 +153,6 @@ class ContainersNginxTest : StringSpec() {
     private val IDLE_WAIT = (NGINX_TIMEOUT_SECS * 2 + 5).seconds
 
     private const val METRIC = "metric_under_test 42"
-    private const val CONNECTS = "proxy_connect_count_total"
-    private const val STREAMS_ENDED = """proxy_agent_disconnects_total{reason="stream_terminated"}"""
 
     private val NGINX_CONFIG =
       """
@@ -198,12 +192,5 @@ class ContainersNginxTest : StringSpec() {
         }
       }
       """.trimIndent()
-
-    // The path's scrape through the proxy, and the proxy's own metrics.
-    private suspend fun HttpClient.scrape(proxy: GenericContainer<*>): String =
-      bodyOf(proxy.baseUrl(PROXY_HTTP_PORT) + "/test_metrics")
-
-    private suspend fun HttpClient.proxyMetrics(proxy: GenericContainer<*>): String =
-      bodyOf(proxy.baseUrl(PROXY_METRICS_PORT) + "/metrics")
   }
 }

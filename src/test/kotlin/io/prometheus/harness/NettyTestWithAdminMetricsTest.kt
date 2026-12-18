@@ -194,9 +194,9 @@ class NettyTestWithAdminMetricsTest :
     // lifetime recorded as a termination, and the second takes the path's series with it.
     "metrics endpoint should serve the limits, identities, consolidated paths, and connection lifetimes" {
       val target = "http://localhost:$HARNESS_PROXY_METRICS_PORT/metrics"
-      withServices { started ->
-        val first = consolidatedAgent("consolidated-a").also { started += it }
-        val second = consolidatedAgent("consolidated-b").also { started += it }
+      withServices { stopAfter ->
+        val first = consolidatedAgent("consolidated-a").also(stopAfter)
+        val second = consolidatedAgent("consolidated-b").also(stopAfter)
         first.awaitInitialConnection(10.seconds).shouldBeTrue()
         second.awaitInitialConnection(10.seconds).shouldBeTrue()
         first.pathManager.registerPath(CONSOLIDATED_PATH, target)
