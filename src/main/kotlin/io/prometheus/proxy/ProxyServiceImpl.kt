@@ -115,8 +115,7 @@ internal class ProxyServiceImpl(
   private val connectedLines = KeyedThrottle<String>(1.minutes, MAX_CONNECTED_AGENTS)
 
   override suspend fun connectAgent(request: Empty): Empty {
-    if (proxy.options.transportFilterDisabled)
-      refuseModeMismatch()
+    requireMatchingMode(agentDisabled = false)
 
     proxy.metrics { connectCount.inc() }
     // The connection's context is already announced: ProxyServerInterceptor announces it on every authenticated call,
@@ -125,8 +124,7 @@ internal class ProxyServiceImpl(
   }
 
   override suspend fun connectAgentWithTransportFilterDisabled(request: Empty): AgentInfo {
-    if (!proxy.options.transportFilterDisabled)
-      refuseModeMismatch()
+    requireMatchingMode(agentDisabled = true)
 
     // With no transport filter there is no connection-assigned agentId to bind later calls to, so bind them
     // to the auth identity this call presented instead (see callerMayActOn). Empty when auth is off.
@@ -148,13 +146,15 @@ internal class ProxyServiceImpl(
     return agentInfo { agentId = agentContext.agentId }
   }
 
-  // Refuses the connect of an agent whose transportFilterDisabled isn't the proxy's. Logged at WARN once a minute for
-  // each identity, the repeats at DEBUG: any peer that can reach the port, when auth is off, can call it in a loop,
-  // which logged an ERROR for each (December 16 review, #9). The refusal metric counts every one.
-  private fun refuseModeMismatch(): Nothing {
+  // Refuses the connect of an agent whose transportFilterDisabled, [agentDisabled], isn't the proxy's. Its WARN goes
+  // through modeWarnings: with auth off, any peer that can reach the port can make such a call in a loop, and each
+  // logged an ERROR (December 16 review, #9).
+  private fun requireMatchingMode(agentDisabled: Boolean) {
     val proxyDisabled = proxy.options.transportFilterDisabled
+    if (agentDisabled == proxyDisabled)
+      return
     val msg =
-      "Agent (${!proxyDisabled}) and Proxy ($proxyDisabled) do not have matching transportFilterDisabled config values"
+      "Agent ($agentDisabled) and Proxy ($proxyDisabled) do not have matching transportFilterDisabled config values"
     logger.warnThrottled(modeWarnings, callerIdentityName()) { msg }
     countRefusal(ProxyMetrics.REFUSAL_TRANSPORT_FILTER_MISMATCH)
     throw StatusException(Status.FAILED_PRECONDITION.withDescription(msg))
