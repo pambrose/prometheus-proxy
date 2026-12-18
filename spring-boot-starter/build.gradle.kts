@@ -80,6 +80,15 @@ tasks.javadoc {
   (options as StandardJavadocDocletOptions).addStringOption("Xdoclint:all,-missing", "-quiet")
 }
 
+// The docs site's Spring Boot Starter page, whose properties table PropertiesPageTest checks, so an edit to it reruns
+// the tests, under either Spring Boot
+tasks.withType<Test>().configureEach {
+  inputs
+    .file("../website/prometheus-proxy/docs/spring-boot-starter.md")
+    .withPropertyName("propertiesPage")
+    .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 tasks.test {
   useJUnitPlatform()
   // `./gradlew test --tests "io.prometheus.containers.*"`, as make container-tests, lincheck-tests, and the like run,

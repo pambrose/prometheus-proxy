@@ -16,6 +16,7 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.maps.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
@@ -122,6 +123,39 @@ class CiHygieneTest : StringSpec() {
       images.keys shouldContainAll ["PROMETHEUS_IMAGE", "HELM_IMAGE", "KUBECONFORM_IMAGE", "ZIZMOR_IMAGE"]
 
       images.forEach { (name, image) -> withClue(name) { image shouldMatch DIGEST_PINNED } }
+    }
+
+    // The digest check reads the assignments it finds, so one it can't read, as an *_IMAGE ?= would have been, escapes
+    // it (December 16 tests review, #72).
+    "the Makefile's assignments should be read whatever operator makes them" {
+      makeVars.keys shouldContainAll ["PROMETHEUS_IMAGE", "RELEASE_BRANCH", "IMAGE_LABELS"]
+      val operators = ["=", ":=", "::=", "?=", "+=", "!="]
+      operators.map { "A_IMAGE $it x" }.filterNot { MAKE_ASSIGNMENT.matches(it) }.shouldBeEmpty()
+    }
+
+    // make zizmor runs the audit the zizmor workflow runs, so a finding one reports, the other does too: the two pin
+    // the same zizmor, which AGENTS.md says to update together.
+    "make zizmor and the zizmor workflow should run the same zizmor" {
+      val version = ZIZMOR_TAG.find(makeVars["ZIZMOR_IMAGE"].orEmpty())?.groupValues?.get(1)
+      version shouldNotBe null
+      val runs = stepsUsing(ZIZMOR_ACTION)
+      runs.shouldNotBeEmpty()
+
+      runs.map { (_, step) -> step.input("version") }.distinct() shouldBe [version]
+    }
+
+    // The nginx demo's agent-legacy is release 4.6.0's agent on purpose, from before the stream keepalives the demo
+    // shows, so Dependabot, which would move it to the latest release, leaves its image alone.
+    "the nginx demo's legacy agent should stay release 4.6.0's, which Dependabot leaves alone" {
+      LEGACY_AGENT_IMAGE.find(File(NGINX_DEMO_COMPOSE).readText())?.groupValues?.get(1).orEmpty() shouldMatch
+        Regex("""pambrose/prometheus-agent:4\.6\.0@sha256:[0-9a-f]{64}""")
+
+      val nginx = dependabotUpdates().single { it.get<YamlScalar>("directory")?.content == "/$NGINX_DEMO_DIR" }
+      nginx
+        .get<YamlList>("ignore")
+        ?.items
+        .orEmpty()
+        .map { (it as YamlMap).get<YamlScalar>("dependency-name")?.content } shouldContain "pambrose/prometheus-agent"
     }
 
     // container-tests is a required check, and an nginx tag moves with every nginx and Alpine rebuild (November #37).
@@ -480,7 +514,18 @@ class CiHygieneTest : StringSpec() {
 
     // A push that could replace master's history rather than fast-forward it.
     private val FORCED_PUSH = Regex("""--force|\s-f\b|["\s]\+""")
-    private val MAKE_ASSIGNMENT = Regex("""(?m)^([A-Z][A-Z0-9_]*) :?= (.*)$""")
+
+    // A Makefile assignment, by any of make's operators
+    private val MAKE_ASSIGNMENT = Regex("""(?m)^([A-Z][A-Z0-9_]*) (?:::|[:?+!])?= (.*)$""")
+
+    // ZIZMOR_IMAGE's tag, zizmor's version, and the action the zizmor workflow runs it with
+    private val ZIZMOR_TAG = Regex("""^ghcr\.io/zizmorcore/zizmor:([^@]+)@""")
+    private const val ZIZMOR_ACTION = "zizmorcore/zizmor-action@"
+
+    // The nginx demo's compose file, and the image its agent-legacy service runs
+    private const val NGINX_DEMO_DIR = "$DEMOS_DIR/nginx/docker"
+    private const val NGINX_DEMO_COMPOSE = "$NGINX_DEMO_DIR/compose.yml"
+    private val LEGACY_AGENT_IMAGE = Regex("""(?m)^ {2}agent-legacy:\n(?: {4}.*\n)*? {4}image: (\S+)""")
 
     // RELEASE_REQUIRED_JOBS' value, with the lines it continues onto, and a line's backslash-newline, which make reads
     // as a space.

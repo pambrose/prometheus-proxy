@@ -1761,8 +1761,9 @@ These support helpers also live here (not test classes themselves):
 ### Unit Tests — Misc (`misc/`)
 
 - **AgentSkillTest** — the plugin users' coding assistants install (`plugins/prometheus-proxy`): every fenced code
-  block of its skill is the snippet section the `<!-- snippet: file:section -->` comment above it names, found from the
-  docs site's snippet base paths, so it shows what the build compiles or tests; every link the skill makes to the docs
+  block of its skill, at any indent, as a list item's, is the snippet section the `<!-- snippet: file:section -->`
+  comment above it names, found from the docs site's snippet base paths, so it shows what the build compiles or tests;
+  every link the skill makes to the docs
   site reaches a page and the section it names, and every link to a file of its own reaches the file and section; its
   `SKILL.md`'s front matter names it as its directory is named, in lowercase words of at most 64 characters, with a
   description of at most 1,024, and the file runs to at most 500 lines; and `.claude-plugin/marketplace.json` lists the
@@ -1785,7 +1786,9 @@ These support helpers also live here (not test classes themselves):
   deploy, and the `Base Branch` check's script, run with each pair of branches, passes a pull request into `master`
   only from a `hotfix/` branch, so a hung job gives its check back, what CI runs changes only with a diff here, a
   push leaves the live site alone, a release waits for the build its deploy repeats, and `master` shows visitors only
-  the last release
+  the last release. It reads the `Makefile`'s assignments whatever operator makes them (`=`, `:=`, `?=`, …); `make
+  zizmor` (`ZIZMOR_IMAGE`) runs the zizmor the zizmor workflow's every step does; and the nginx demo's `agent-legacy`
+  runs release 4.6.0's agent, pinned by digest, which its Dependabot entry ignores
 - **CliReferenceTest** — the CLI Reference's tables against the code: each row's options are all the names of one
   JCommander `@Parameter` of its role's options or `BaseOptions`, and every option has a row; each row's variable is
   one its role's options read (an `EnvVars` entry they import), every one they read has a row, and every `EnvVars`
@@ -1795,7 +1798,8 @@ These support helpers also live here (not test classes themselves):
   or by a `valueIn` whose fallback names it;
   each configuration page row that links to the CLI Reference links to its key's row and gives its option, variable,
   and default, and a configuration page's row for a key that has an option or a variable links to it; and every link
-  to the CLI Reference, from any page, lands on an anchor it has
+  to the CLI Reference, from any page, lands on an anchor it has. For each role, an option put on another option's key
+  is told apart, so options that failed to build alike can't pass every row
 - **ConfigFileKeysTest** — every setting in a HOCON config the repo ships or its tests load (`config/test-configs`,
   `examples`, `testing`, `etc/compose`, each demo's `demos/<name>/config`, the container suite's agent configs, and the
   bundled `reference.conf`) is one `config/config.conf` declares, with the same shape, since HOCON ignores a key it
@@ -1810,12 +1814,15 @@ These support helpers also live here (not test classes themselves):
   unknown one `SettingsSchemaTest` does; and every setting in a fenced HOCON block of those docs, with the snippet-file
   sections the docs site includes in it, checked as a proxy or agent config, a discovery targets file, or a lone entry
   of any list of objects the schema declares, found in it, such as an `agent.filters` or `proxy.dashboard.screens`
-  entry; a block that doesn't parse fails too
+  entry; a block that doesn't parse fails too. The HOCON YAML holds in a block scalar is checked the same way: a Helm
+  values file's `config` and `discovery.targets` and a ConfigMap's `*.conf` keys, in the YAML files under `charts` and
+  `demos` (not a chart's templates) and in the YAML blocks of those docs and the charts' READMEs
 - **ConfigValsTest** — ConfigVals auto-generated from HOCON schema (validates default values, including the empty
   `proxy.dashboard.links`); a config that still sets the retired `proxy.dashboard.recentScrapesQueueSize` loads
-- **DashboardMetricNamesTest** — the Grafana dashboards, the alert rules, the docs' PromQL, and the metric names
-  on the website's pages all name series the proxy and agent expose (a counter only with its `_total` suffix); proxy
-  panels filter by the job and instance pickers and agent panels by the agent picker; every counter is declared
+- **DashboardMetricNamesTest** — the Grafana dashboards, the alert rules, every demo's dashboards and rule files
+  (found under `demos/*/grafana/dashboards` and `demos/*/prometheus`), the docs' PromQL, and the metric names on the
+  website's pages all name series the proxy and agent expose (a counter only with its `_total` suffix); proxy panels
+  filter by the job and instance pickers and agent panels by the agent picker, each dashboard having some; every counter is declared
   with the `_total` name it is exposed as; and the latency bucket ranges in `metrics-and-grafana.md`'s tables, and
   the bounds it and the website's Monitoring page list, are `SCRAPE_LATENCY_BUCKETS`. The metrics it builds are
   closed after the spec, which must leave none of their shared collectors registered
@@ -1952,6 +1959,9 @@ These support helpers also live here (not test classes themselves):
   than that it refused the config, and a config nginx refuses shows nginx's reason; and `make up` restarts nginx,
   once, when it recreated the proxy and not nginx
 - **OptionsTest** — ProxyOptions and AgentOptions config file loading
+- **PackagesDocTest** — `docs/packages.md`, the Dokka module page, links every public top-level type and function of
+  the main sources (`embeddedAgent` among them), and no other, so a type made public or internal again changes the page
+  too
 - **ReleaseCheckTest** — the parts of `make release-check` that read the checkout, run as `make` runs them:
   `_check-version-files`, given the version as the previous one, names every line of the files step 2 of
   `docs/RELEASE.md` bumps that gives the version (the Quick Start's JAR links among them), but the README's New
@@ -1960,7 +1970,9 @@ These support helpers also live here (not test classes themselves):
   refuses a release at or below a demo's `NEEDS_RELEASE_AFTER`, or a demo whose value it can't read (in a temporary
   copy of the demos). `make github-release-notes` gives a release's `RELEASE_NOTES.md` section with each paragraph and
   list item on one line, its headings a level up, and the full changelog's link last. Step 2 of `docs/RELEASE.md` and
-  the publishing-release skill name the website pages `RELEASE_VERSION_FILES` lists, no more and no fewer. The
+  the publishing-release skill name the files `RELEASE_VERSION_FILES` lists, no more and no fewer, and every file git
+  doesn't ignore that gives the docs' release where a bump changes it, as `_check-version-files` finds, is on it, but
+  the history the release docs keep (the changelogs, the upgrade notes, `docs/PRODUCT.md`, and the reviews). The
   security guide gives the release key's fingerprint, `RELEASE_KEY_FINGERPRINT`; `_check-gpg-env`, run against a
   stub gpg and keychain on the `PATH`, passes only a `GPG_SIGNING_KEY_ID` that names that key, by its primary key's
   fingerprint, and no other; the publish targets sign as the maintainer's other projects do, giving Gradle, run without
@@ -2327,7 +2339,8 @@ and leaves `oldestSpringBootTest` out. `TestingGuideTest` fails on a spec of the
 support file that isn't named in this document.
 
 - **PrometheusProxyAgentAutoConfigurationTest** — the auto-configuration, through `ApplicationContextRunner`: the agent
-  stays off without a proxy, starts and stops with the context with one, and isn't made with `enabled=false`; each
+  stays off without a proxy, starts and stops with the context with one, the agent itself stopped through its handle,
+  in the last phase, and isn't made with `enabled=false`; each
   property becomes its `EmbeddedAgentConfig` setting, `metrics-proxy-path` and its labels included, with the secrets
   out of `toString`, and a target URL's user info and query values masked in the properties' own, and labels without a
   path are warned of; the default name (the app's,
@@ -2351,7 +2364,7 @@ support file that isn't named in this document.
   at a proxy in the same JVM, on fixed ports that the root project's `TestPorts` lists (`STARTER_PROXY_*`): the proxy
   serves the app's Micrometer meter and Spring Boot's JVM metrics at
   `/roastery_metrics`, its service discovery has the path's labels, and the health component is UP with the agent's
-  name and proxy.
+  name and proxy; and a second app on the same proxy, once closed, has its path dropped.
 - **ConfigurationMetadataTest** — the configuration metadata in the jar, which IDEs complete the properties from: every
   property has a description, and the defaults are the fields' initial values. An incremental compile drops the
   descriptions, so the build compiles the starter in full.
@@ -2362,6 +2375,10 @@ support file that isn't named in this document.
   **Alerts**, sets the certificate, serves a second registry, and alerts why an agent couldn't start; and
   **ActuatorSanitizing** (`website.ActuatorSanitizing`) masks the agent's secrets in what Actuator shows, the keys
   ending in `pem` that Spring Boot's likely-sensitive ones miss among them.
+- **PropertiesPageTest** — the Spring Boot Starter page's table of properties against the configuration metadata: every
+  property it gives is the starter's, and every one has a row (the login's username, in its password's); each default
+  in backticks is the metadata's; and the `paths` row names each field of an entry. The page is an input of the test
+  tasks, so an edit to it reruns them.
 
 ### Ktor Plugin Tests (`ktor-plugin/`)
 
@@ -2382,19 +2399,21 @@ in this document.
   whichever come, waits through an interrupt, which the thread keeps, with a stop timeout and without one, and waits
   for a stop the engine's stop is still beginning; an agent whose start ends after the app's stop began is stopped,
   and waited for when the disposal comes after; a second start event, or one after the stop began, starts nothing; an
-  agent that fails to stop doesn't fail the app's; and the handlers are gone once the app stops.
+  agent that fails to stop doesn't fail the app's; another app's `ApplicationStopping` or `ApplicationStopped` on the
+  same monitor, as a reload gives, neither stops the agent nor takes the app's handlers; and the handlers are gone once
+  the app stops.
 - **PrometheusProxyAgentConfigTest** — `prometheus-proxy.agent` in HOCON, YAML (`full-section.yaml`), and a
   `MapApplicationConfig` builds the tree the same builder calls do, `metrics-proxy-path` and its labels included; a
   blank value, such as YAML's empty default for an unset environment variable (`unset-proxy.yaml`), counts as unset; the
   dashboard login's default username; a boolean as HOCON's `yes`, `on`, `no`, or `off`, in any case; a value that
-  isn't a boolean or a number; metrics proxy path labels without a path
+  isn't a boolean, `enabled`'s and `required`'s each, or a number; metrics proxy path labels without a path
   warned of; a `paths` entry without a `url`; a `path` or `labels` the plugin can't read failing the settings, not the
   install; the registry served at its path, and refused without one; the install block's settings taking precedence, and
   every `agent { }` block running in turn; a key of the section, or of a `paths` entry, the plugin doesn't read warned
   of once, with the nearest name it reads (`stop-timout`, `paths[0].urll`), the same key in the section a misspelled one
   is near (`lables.team`), or none, and none for a section of every name it reads, in HOCON, YAML, or text; and every
-  name the plugin's sources read (`string("proxy")`, `target.string("url")`, …) one `FileSettings` lists, so a new
-  setting isn't warned of as unknown.
+  name the plugin's sources read (`string("proxy")`, `target.string("url")`, …, found by `sourceReads()` in
+  **TestSupport.kt**) one `FileSettings` lists, so a new setting isn't warned of as unknown.
 - **PrometheusProxyAgentPluginTest** — the plugin in a `testApplication`, with a real agent pointed at a port nothing
   listens on (`closedPort()`, in **TestSupport.kt**): started by the file's proxy or the install block's, and stopped
   with the app; off when the file disables it; off on a setting it rejects, which fails the app's start when required;
@@ -2411,8 +2430,13 @@ in this document.
 - **KtorPluginExamplesTest** — the Ktor Plugin page's examples, in `website/KtorPluginExample.kt` and the test
   resources' `website/application.conf`: the module runs without the agent where `PROMETHEUS_PROXY` isn't set, and its
   health route says so; the file starts the agent with the environment's proxy and the file's name, and leaves it off
-  without one, and builds settings that serve the registry at its path; and the health route says `stopped` for an
+  without one, and builds settings that serve the registry at its path, with the environment's token, and with no key
+  the plugin warns of; and the health route says `stopped` for an
   agent that stopped for good, and names what ended a failed one.
+- **KtorPluginPageTest** — the Ktor Plugin page's table of keys against `FileSettings`: every key it gives, a `paths`
+  entry's among them, is one the plugin reads, and every name the plugin's sources read has a row (the login's
+  username, in its password's); and each default in backticks is the one the key takes, the plugin's or the agent's.
+  The page is an input of the test task, so an edit to it reruns the specs.
 
 ### LLM Eval Check (`evals/`)
 

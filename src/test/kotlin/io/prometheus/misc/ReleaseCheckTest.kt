@@ -10,6 +10,8 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.ints.shouldNotBeZero
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -22,8 +24,9 @@ import kotlin.io.path.createTempDirectory
 
 // The parts of make release-check that read the checkout, run as make runs them (November 23 #25, #61, #62): the
 // bumped files' stale-version check, the changelogs' release date, and the demos' NEEDS_RELEASE_AFTER; the notes make
-// github-release gives the GitHub release; the bumped files the release docs list, against the check's (#70); and how
-// a release is signed and what it publishes to be verified by (December 4 audit, #8 and #9).
+// github-release gives the GitHub release; the bumped files the release docs list, against the check's (#70), and the
+// files off it that give the release (December 16 tests review, #56); and how a release is signed and what it
+// publishes to be verified by (December 4 audit, #8 and #9).
 class ReleaseCheckTest : StringSpec() {
   private class MakeResult(
     val exitCode: Int,
@@ -261,35 +264,34 @@ class ReleaseCheckTest : StringSpec() {
 
     // Step 2 of docs/RELEASE.md and the publishing-release skill list the files a bump edits, for whoever bumps the
     // version, and RELEASE_VERSION_FILES lists them for release-check. #546 took the home page, which names no version
-    // now, out of the first and the last but not the skill, which sent the next bump to look for one there. The
-    // website's pages are compared, which each list names in its own way: step 2 by a page's name, the skill in braces.
-    "step 2 of docs/RELEASE.md and the publishing-release skill should name the pages RELEASE_VERSION_FILES lists" {
-      val listed = releaseVersionFiles.filter { it.startsWith(WEBSITE_DOCS) }.toSortedSet()
-      listed.shouldNotBeEmpty()
+    // now, out of the first and the last but not the skill, which sent the next bump to look for one there. Every
+    // entry is compared, each list naming a file in its own way: step 2 by its path, or its name in the directory the
+    // list names it in, the skill in braces too.
+    "step 2 of docs/RELEASE.md and the publishing-release skill should name the files RELEASE_VERSION_FILES lists" {
+      val listed = releaseVersionFiles.toSortedSet()
+      listed.size shouldBeGreaterThan 30
 
-      val step = listedSection(RELEASE_GUIDE, RELEASE_STEP)
-      val stepPages =
-        BACKTICKED
-          .findAll(step)
-          .map { it.groupValues[1] }
-          .mapNotNull { name ->
-            when {
-              name.startsWith(WEBSITE_DOCS) -> name
-              '/' !in name && name.endsWith(".md") && File(WEBSITE_DOCS, name).isFile -> "$WEBSITE_DOCS$name"
-              else -> null
-            }
-          }.toSortedSet()
-      withClue("the website pages step 2 of $RELEASE_GUIDE names") { stepPages shouldBe listed }
+      withClue("the files step 2 of $RELEASE_GUIDE names") { namedFiles(RELEASE_GUIDE, RELEASE_STEP) shouldBe listed }
+      withClue("the files $SKILL names") { namedFiles(SKILL, SKILL_BUMP) shouldBe listed }
+    }
 
-      val bump = listedSection(SKILL, SKILL_BUMP)
-      val skillPages =
-        BACKTICKED
-          .findAll(bump)
-          .map { it.groupValues[1] }
-          .filter { it.startsWith(WEBSITE_DOCS) }
-          .flatMap { expandBraces(it) }
-          .toSortedSet()
-      withClue("the website pages $SKILL names") { skillPages shouldBe listed }
+    // A file a bump doesn't edit that gives the release's version where a bump changes it, as an image tag, a Maven
+    // coordinate, a git clone's --branch, or a release's link, which _check-version-files finds, still gives it after
+    // the next release: a new demo README, plugin reference, or compose file. So every file that does, but the
+    // history the release docs keep, is on RELEASE_VERSION_FILES. A file git ignores isn't read; one not yet added is.
+    "every file that gives the release's version where a bump changes it should be on RELEASE_VERSION_FILES" {
+      val version = siteVersion
+      val unlisted = filesNaming(version).filterNot { it in releaseVersionFiles || isHistory(it) }
+
+      if (unlisted.isNotEmpty()) {
+        val files = unlisted.joinToString(" ")
+        val result =
+          make("_check-version-files", "VERSION=$version", "PREVIOUS_RELEASE=$version", "RELEASE_VERSION_FILES=$files")
+        withClue("lines of files off RELEASE_VERSION_FILES a bump would leave at $version\n${result.errors}") {
+          STALE_LINE.findAll(result.errors).map { it.groupValues[1] }.toList().shouldBeEmpty()
+          result.exitCode shouldBe 0
+        }
+      }
     }
 
     // Gradle reruns unitTest when one of its inputs changes, not when a file its specs open does, so a file these
@@ -345,6 +347,40 @@ class ReleaseCheckTest : StringSpec() {
     text shouldContain VERSION_FILES_NOTE
     return text.substringAfter(start).substringBefore(VERSION_FILES_NOTE)
   }
+
+  // The files a release doc's list of bumped files names, the doc itself among them, which step 2 names as "this step"
+  // and the skill as "this line": each backticked file, a {a,b} group as each of its files, found from the
+  // repository's root or the first directory the lists name files in that has it; but those it names without listing
+  // them for release-check.
+  private fun namedFiles(
+    path: String,
+    start: String,
+  ) = (
+    BACKTICKED
+      .findAll(listedSection(path, start))
+      .map { it.groupValues[1] }
+      .flatMap { expandBraces(it) }
+      .filter { FILE_NAME.matches(it) }
+      .map { name ->
+        NAMING_DIRS.map { if (it.isEmpty()) name else "$it/$name" }.firstOrNull { File(it).isFile } ?: "$name?"
+      }.filterNot { it in NAMED_NOT_LISTED } + path
+  ).toSortedSet()
+
+  // The files, tracked or not yet added, that hold [version]: those git ignores, and binary files, aren't read.
+  private fun filesNaming(version: String): List<String> {
+    val process =
+      ProcessBuilder(["git", "grep", "-l", "-I", "-F", "--untracked", "-e", version]).redirectErrorStream(true).start()
+    val output = process.inputStream.bufferedReader().use { it.readText() }
+    process.waitFor(MAKE_TIMEOUT_SECS, TimeUnit.SECONDS).shouldBeTrue()
+    // git grep exits 1 when nothing matches
+    withClue(output) { process.exitValue() shouldBeLessThanOrEqual 1 }
+    return output.lines().filter { it.isNotBlank() }
+  }
+
+  // The files that name releases on purpose: the changelogs, the upgrade notes, the product notes, the version itself,
+  // the archived docs, and the code and test reviews, which quote what they found.
+  private fun isHistory(path: String) =
+    path in HISTORY_FILES || path.startsWith(ARCHIVED_DOCS) || "_REVIEW_" in path.substringAfterLast('/')
 
   // A path with a {a,b} group, as the skill writes several files in one, as each file.
   private fun expandBraces(path: String): List<String> {
@@ -492,7 +528,7 @@ class ReleaseCheckTest : StringSpec() {
     private const val SIGNED_UPLOAD = "\$\$files $(RELEASE_SUMS_SIGNATURE)"
     private const val RELEASE_GUIDE = "docs/RELEASE.md"
     private const val SKILL = ".claude/skills/publishing-release/SKILL.md"
-    private const val WEBSITE_DOCS = "website/prometheus-proxy/docs/"
+    private const val SITE_DOCS = "website/prometheus-proxy/docs"
     private const val RELEASE_STEP = "\n2) Update "
     private const val SKILL_BUMP = "\n## Bumping the version\n"
     private const val VERSION_FILES_NOTE = "`RELEASE_VERSION_FILES` in the `Makefile`"
@@ -503,6 +539,32 @@ class ReleaseCheckTest : StringSpec() {
     private val STALE_LINE = Regex("""(?m)^ {2}([^:\s]+:[0-9]+):""")
     private val NEEDS_RELEASE_AFTER = Regex("""(?m)^NEEDS_RELEASE_AFTER=([0-9.]+)$""")
     private val BACKTICKED = Regex("""`([^`\s]+)`""")
+
+    // A backticked name in a release doc that's a file's, its {a,b} group expanded: a path or a name, with a file
+    // extension the bumped files have.
+    private val FILE_NAME = Regex("""[\w./-]+\.(md|txt|ya?ml|json|xml)""")
+
+    // Where the release docs' lists name files from, besides the repository's root: the docs site's pages, the snippet
+    // sources, the plugin, its skill, and its evals.
+    private val NAMING_DIRS =
+      [
+        "",
+        SITE_DOCS,
+        "src/test/kotlin/website",
+        "plugins/prometheus-proxy",
+        "plugins/prometheus-proxy/skills/prometheus-proxy",
+        "plugins/prometheus-proxy/evals",
+      ]
+
+    // Files the lists name that release-check doesn't read: the release notes, where the README's summary of the last
+    // release goes, and gradle.properties, the version itself, which can be a -SNAPSHOT.
+    private val NAMED_NOT_LISTED: Set<String> = [RELEASE_NOTES, GRADLE_PROPERTIES]
+
+    // The files that name releases on purpose, as history (isHistory).
+    private val HISTORY_FILES: Set<String> =
+      [CHANGELOG, RELEASE_NOTES, GRADLE_PROPERTIES, "$SITE_DOCS/upgrading.md", "docs/PRODUCT.md"]
+    private const val ARCHIVED_DOCS = "docs/archive/"
+
     private val BRACES = Regex("""^([^{]*)\{([^}]*)}(.*)$""")
 
     // checkedFiles()'s list in build.gradle.kts, a file it names on a line of its own, and a directory it takes whole.

@@ -1,6 +1,6 @@
 # Prometheus-Proxy Test Suite Review — December 16, 2026
 
-**Status:** 72 findings: 50 fixed, 22 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
+**Status:** 72 findings: 53 fixed, 19 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
 (#11, #59, #60), and one is documentation drift (#61); the rest are tests that wouldn't catch the regression they're
 named for, or behavior no test asserts.
 
@@ -10,7 +10,7 @@ defect; #47 in #784, step 18 of the December 16 code review; #8, #9, #13, #25, #
 #12, #20, #23, #24, #30, and #63 in #791, step 3; #4, #7, #28, #34, #35, #36, #58, and #67 in #792, step 6, #58 and #67
 with #784; #45, #46, #48, #49, #50, and #65 in #793, step 5, #65 with #784, and the proxy half of #38; #10, #17, #18,
 #37, and #68 in #794, step 8, #68 with #784; and #38 in #793 and #794; #5, #6, #16, #29, #31, #32, #33, and #66 in #795,
-step 7.
+step 7; #55, #56, and #57 in #796, step 11, and part of #72.
 
 **Date:** 2026-12-16
 
@@ -83,9 +83,9 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 52 | No test runs a released agent against the checkout's proxy | Gap | Containers | medium | ⬜ |
 | 53 | Failover is tested only from a primary that stops cleanly | Gap | Harness | medium | ⬜ |
 | 54 | The container test of a passed-through 404 passes for an unregistered path | Weak test | Containers | medium | ⬜ |
-| 55 | The Spring Boot and Ktor pages' settings tables are checked by nothing | Gap | Docs checks | medium | ⬜ |
-| 56 | The release check sees only the files already on its list | Gap | Release checks | medium | ⬜ |
-| 57 | The starter's stop is tested only through `toString()` and the bean's own flags | Gap | Spring Boot starter | medium | ⬜ |
+| 55 | The Spring Boot and Ktor pages' settings tables are checked by nothing | Gap | Docs checks | medium | ✅ |
+| 56 | The release check sees only the files already on its list | Gap | Release checks | medium | ✅ |
+| 57 | The starter's stop is tested only through `toString()` and the bean's own flags | Gap | Spring Boot starter | medium | ✅ |
 | 58 | `agent/AgentContextTest.kt` and `agent/AgentContextManagerTest.kt` are weaker copies of the proxy's specs | Weak test | Agent | medium | ✅ |
 | 59 | 🐞 The starter refuses to start with a blank dashboard username, which the Ktor plugin reads as `admin` | Bug | Spring Boot starter | low | ✅ |
 | 60 | 🐞 A login's `next` with `%2e%2e` segments lands outside the dashboard's base | Bug | Dashboard | low | ✅ |
@@ -1212,7 +1212,7 @@ line (`waitTimes = 1`), and `missing_target` is its third path.
 **Fix:** wait until `/discovery` lists `missing_target`, then assert the 404, and that
 `proxy_scrape_requests_total{type="path_not_found"}` didn't rise.
 
-### 55. ⬜ The Spring Boot and Ktor pages' settings tables are checked by nothing
+### 55. ✅ The Spring Boot and Ktor pages' settings tables are checked by nothing
 
 **Where:** `website/prometheus-proxy/docs/spring-boot-starter.md:163` and `ktor-plugin.md:177`.
 
@@ -1226,7 +1226,12 @@ with the page left behind.
 **Fix:** a `misc/` spec comparing each table's names with the metadata JSON and `FileSettings`, and its defaults with
 the metadata's. `evals/SettingsCheck` already matches the properties (`Release.starterProperties`).
 
-### 56. ⬜ The release check sees only the files already on its list
+**Resolution:** Fixed in #796 (2026-12-18). The subprojects' own tests check their pages, where the metadata and
+`FileSettings` are at hand: `PropertiesPageTest` matches the starter's table with the jar's metadata both ways, and its
+defaults, and `KtorPluginPageTest` matches the plugin's with `FileSettings` and the defaults the keys take. Each page is
+an input of its subproject's test tasks.
+
+### 56. ✅ The release check sees only the files already on its list
 
 **Where:** `Makefile:66` (`RELEASE_VERSION_FILES`), `_check-version-files`, `ReleaseCheckTest`.
 
@@ -1241,7 +1246,11 @@ bump.
 `RELEASE_VERSION_FILES` or a short list of history files: `CHANGELOG.md`, `RELEASE_NOTES.md`, `upgrading.md`,
 `docs/PRODUCT.md`, and `gradle.properties`. Then compare every entry of the three lists, not only the website's.
 
-### 57. ⬜ The starter's stop is tested only through `toString()` and the bean's own flags
+**Resolution:** Fixed in #796 (2026-12-18). `ReleaseCheckTest` compares every entry of the three lists, and runs
+`_check-version-files` over each file `git grep` finds the docs' release in that's off the list and isn't history (those
+five, `docs/archive/`, and the reviews), so a line the next bump would miss fails it.
+
+### 57. ✅ The starter's stop is tested only through `toString()` and the bean's own flags
 
 **Where:** `PrometheusProxyAgent.java:122` (`stop()` calls `started.shutdown()`);
 `PrometheusProxyAgentAutoConfigurationTest.java:363-374`.
@@ -1256,6 +1265,11 @@ seconds and then throws. Or a phase change that moves the agent's stop past the 
 
 **Fix:** in the integration test, close the context and assert the proxy no longer serves the path. In a unit test with
 a mocked `EmbeddedAgentInfo`, verify `shutdown()`, and assert `getPhase()`.
+
+**Resolution:** Fixed in #796 (2026-12-18). The integration test closes a second app on the same proxy and waits for its
+path's 404, and the unit test asserts the started agent's own handle stops with the context, and `getPhase()`.
+`EmbeddedAgentInfo` has no `stop()` (only `shutdown()` and `close()`, which calls it), so the tests check the effect,
+not the call.
 
 ### 58. ✅ `agent/AgentContextTest.kt` and `agent/AgentContextManagerTest.kt` are weaker copies of the proxy's specs
 
@@ -1730,3 +1744,9 @@ suppressed, and `TestUtils.withTeardown` keeps a test's own failure over a faile
 - **Website snippets:** the `website/` and `hosts/` snippets are compiled, never run, by design. Running them against a
   closed port, as `MetricsSourceTest` does for the source examples, would catch a snippet that compiles but closes
   before use.
+
+**Partly fixed:** in #796: everything but the website snippets. `ConfigFileKeysTest` checks the HOCON YAML holds; the
+Ktor plugin's specs check `required` alone, the examples' token and unknown keys, and the stop events' filters; the
+proxy has a CLI Reference sentinel; `CiHygieneTest` pins zizmor and `agent-legacy` and reads every make operator;
+`PackagesDocTest` checks `docs/packages.md`; `AgentSkillTest` reads indented fences; and `DashboardMetricNamesTest`
+finds the demos' files and requires its selectors to match. The `website/` and `hosts/` snippets still aren't run.

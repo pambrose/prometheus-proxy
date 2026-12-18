@@ -22,7 +22,6 @@ import io.prometheus.agent.EmbeddedAgentConfig
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import org.slf4j.LoggerFactory
-import java.io.File
 import kotlin.time.Duration.Companion.seconds
 
 class PrometheusProxyAgentConfigTest : StringSpec() {
@@ -77,24 +76,15 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
     // The plugin's names are listed in FileSettings, apart from the calls that read them, so a new setting read in one
     // place and not listed in the other would be warned about as unknown
     "every name the plugin's sources read should be one it knows" {
-      val sources =
-        File(PLUGIN_SOURCES)
-          .listFiles { file -> file.extension == "kt" }
-          .orEmpty()
-          .joinToString("\n") { it.readText() }
-      val reads = READ_CALL.findAll(sources).toList()
+      val reads = sourceReads()
       reads.size shouldBeGreaterThan 20
 
-      // A name read as a section is given a key inside it; a paths entry's are read through target
-      fun key(read: MatchResult): String {
-        val (_, reader, name) = read.destructured
-        return if (reader in SECTION_READERS) "$name.x" else name
-      }
-      val (entryReads, sectionReads) = reads.partition { it.groupValues[1].isNotEmpty() }
+      // A paths entry's names are read through target
+      val (entryReads, sectionReads) = reads.partition { it.inEntry }
 
-      FileSettings(MapApplicationConfig(*sectionReads.map { key(it) to "1" }.toTypedArray())).unknownKeys() shouldBe
+      FileSettings(MapApplicationConfig(*sectionReads.map { it.key to "1" }.toTypedArray())).unknownKeys() shouldBe
         emptyList()
-      val entry = arrayOf("paths.size" to "1") + entryReads.map { "paths.0.${key(it)}" to "1" }
+      val entry = arrayOf("paths.size" to "1") + entryReads.map { "paths.0.${it.key}" to "1" }
       FileSettings(MapApplicationConfig(*entry)).unknownKeys() shouldBe emptyList()
     }
 
@@ -207,10 +197,13 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
         listOf("prometheus-proxy.agent.metrics-proxy-path-labels is set without metrics-proxy-path, so it does nothing")
     }
 
+    // Each alone, with the other valid, so a check of one doesn't pass for the other's
     "enabled and required that aren't a boolean fail at once, naming the words they take" {
-      shouldThrow<ConfigLoadException> {
-        PrometheusProxyAgentConfig(MapApplicationConfig("enabled" to "maybe"))
-      }.message shouldBe "prometheus-proxy.agent.enabled must be true, false, yes, no, on, or off: maybe"
+      listOf("enabled", "required").forEach { key ->
+        shouldThrow<ConfigLoadException> {
+          PrometheusProxyAgentConfig(MapApplicationConfig(key to "maybe"))
+        }.message shouldBe "prometheus-proxy.agent.$key must be true, false, yes, no, on, or off: maybe"
+      }
     }
 
     // As Typesafe Config's getBoolean reads them, the agent's own settings among them, and as Spring Boot's relaxed
@@ -359,13 +352,6 @@ class PrometheusProxyAgentConfigTest : StringSpec() {
   }
 
   private companion object {
-    const val PLUGIN_SOURCES = "src/main/kotlin/io/prometheus/agent/ktor"
-
-    // A call that reads a name of the plugin's section, or, through target, of a paths entry: string("proxy")
-    val READ_CALL =
-      Regex("""(target\.)?\b(string|boolean|int|positiveDuration|stringMap|section|has)\("([a-z.-]+)"\)""")
-    val SECTION_READERS = setOf("stringMap", "section", "has")
-
     // FULL_SECTION as a MapApplicationConfig holds it: every value as text, and a list as numbered keys
     val FULL_TEXT_SECTION =
       arrayOf(
