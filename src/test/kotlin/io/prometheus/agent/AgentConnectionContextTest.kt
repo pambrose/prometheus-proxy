@@ -13,18 +13,16 @@ import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.prometheus.common.ScrapeResults
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import java.util.concurrent.CountDownLatch
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.time.Duration.Companion.seconds
 
 class AgentConnectionContextTest : StringSpec() {
@@ -359,32 +357,20 @@ class AgentConnectionContextTest : StringSpec() {
     "Bug #7: in-flight scrape coroutines should not be cancelled by closed channel" {
       // Simulates the real bug scenario: several scrapes finish just after the connection closes. With the old send(),
       // the first ClosedSendChannelException cancelled every sibling scrape; sendScrapeResults now catches it, so each
-      // scrape finishes on its own, its result dropped.
+      // scrape finishes on its own, its result dropped. One that threw would fail the test as awaitAll rethrew it.
       val context = AgentConnectionContext(128)
-      val closed = CompletableDeferred<Unit>()
-      val droppedCount = AtomicInt(0)
+      context.close()
 
       coroutineScope {
-        (1..5).forEach { i ->
-          launch(Dispatchers.IO) {
-            // The scrape finishes once the connection has closed.
-            closed.await()
-            val sent =
+        (1..5)
+          .map { i ->
+            async(Dispatchers.IO) {
               context.sendScrapeResults(
                 ScrapeResults(srAgentId = "agent-1", srScrapeId = i.toLong(), srValidResponse = true),
               )
-            if (!sent)
-              droppedCount.incrementAndFetch()
-          }
-        }
-
-        context.close()
-        closed.complete(Unit)
+            }
+          }.awaitAll() shouldBe List(5) { false }
       }
-
-      // None threw, or coroutineScope would have rethrown it here, failing the test; and none was cancelled by a
-      // sibling's failure, which is what the old send() did: each finished, its result dropped.
-      droppedCount.load() shouldBe 5
     }
 
     "Bug #7: results sent before close should be drainable alongside dropped post-close sends" {

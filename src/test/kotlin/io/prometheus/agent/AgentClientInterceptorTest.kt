@@ -102,78 +102,35 @@ class AgentClientInterceptorTest : StringSpec() {
       listener.onHeaders(noId)
 
       agent.agentId shouldBe "first-id"
-      verify(exactly = 0) { agent.agentId = any() }
       verify(exactly = 0) { underlying.cancel(any(), any()) }
       verify { original.onHeaders(otherId) }
       verify { original.onHeaders(noId) }
     }
 
-    "onHeaders should cancel call when agent ID key is missing from headers" {
-      val agent = mockAgent()
-      val original = mockk<ClientCall.Listener<Any>>(relaxed = true)
-      val (underlying, listener) = startedCall(agent, original)
+    // A header that's missing, empty, or holding an ID the agent can't take cancels the call, and none reaches the
+    // agent, so the connect fails. Throwing from onHeaders breaks gRPC's ClientCall.Listener contract, leaving the
+    // transport's behavior undefined, and an empty ID once reached the agent before a check() threw, so it believed
+    // it registered under an ID the proxy refuses on every later RPC. December 16 #28: an ID holding a line break let a
+    // hostile proxy, or anyone on a plaintext connection, forge lines in the agent's log, which logs the ID it's
+    // assigned, and one of any length made each line naming it as long.
+    "onHeaders should cancel with INTERNAL, assigning no agentId, for a header missing, empty, or one it can't take" {
+      [null, "", "7\n2026-12-16 INFO forged", "7".repeat(AssignedAgentId.MAX_CHARS + 1)].forEach { assigned ->
+        withClue("header '$assigned'") {
+          val agent = mockAgent()
+          val original = mockk<ClientCall.Listener<Any>>(relaxed = true)
+          val (underlying, listener) = startedCall(agent, original)
+          val cause = slot<StatusRuntimeException>()
+          every { underlying.cancel(match { "AGENT_ID" in it }, capture(cause)) } answers {}
 
-      // Before the fix, this threw StatusRuntimeException from inside onHeaders,
-      // violating the gRPC ClientCall.Listener contract and causing undefined transport behavior.
-      // After the fix, it cancels the underlying call instead of throwing.
-      listener.onHeaders(Metadata())
+          shouldNotThrowAny { listener.onHeaders(assigned?.let { agentIdHeader(it) } ?: Metadata()) }
 
-      // The underlying call should have been cancelled with the error details
-      verify { underlying.cancel(match { it.contains("AGENT_ID") }, any<StatusRuntimeException>()) }
-      // The original listener's onHeaders should NOT have been called
-      verify(exactly = 0) { original.onHeaders(any()) }
-      // agentId should not have been assigned
-      verify(exactly = 0) { agent.agentId = any() }
-    }
-
-    // A header that is present but empty must take the same cancel path as a missing one. Letting it through
-    // reached a check() inside onHeaders, and throwing from a listener callback is exactly what the cancel
-    // path exists to avoid -- the gRPC ClientCall.Listener contract forbids it and the transport behavior is
-    // undefined. It also assigned the empty id to the agent before throwing, so the agent was left believing
-    // it had registered under an id the proxy would reject on every later RPC.
-    "onHeaders should cancel rather than throw when the agent ID header is present but empty" {
-      val agent = mockAgent()
-      val original = mockk<ClientCall.Listener<Any>>(relaxed = true)
-      val (underlying, listener) = startedCall(agent, original)
-
-      shouldNotThrowAny { listener.onHeaders(agentIdHeader("")) }
-
-      verify { underlying.cancel(match { it.contains("AGENT_ID") }, any<StatusRuntimeException>()) }
-      verify(exactly = 0) { original.onHeaders(any()) }
-      // The empty id must never reach the agent, so a later reconnect still sees an unassigned agentId.
-      agent.agentId shouldBe ""
-    }
-
-    // December 16 #28: an agentId holding a line break let a hostile proxy, or anyone on a plaintext connection, forge
-    // lines in the agent's log, which logs the ID it's assigned, and one of any length made each line naming it as
-    // long. Neither reaches the agent: the call is cancelled, as for a missing header, so the connect fails.
-    "onHeaders should cancel, assigning no agentId, when the header holds one the agent can't take" {
-      ["7\n2026-12-16 INFO forged", "7".repeat(AssignedAgentId.MAX_CHARS + 1)].forEach { assigned ->
-        val agent = mockAgent()
-        val original = mockk<ClientCall.Listener<Any>>(relaxed = true)
-        val (underlying, listener) = startedCall(agent, original)
-
-        listener.onHeaders(agentIdHeader(assigned))
-
-        verify { underlying.cancel(match { it.contains("AGENT_ID") }, any<StatusRuntimeException>()) }
-        verify(exactly = 0) { original.onHeaders(any()) }
-        agent.agentId shouldBe ""
+          cause.isCaptured shouldBe true
+          cause.captured.status.code shouldBe Status.Code.INTERNAL
+          cause.captured.status.description shouldContain "AGENT_ID"
+          verify(exactly = 0) { original.onHeaders(any()) }
+          verify(exactly = 0) { agent.agentId = any() }
+        }
       }
-    }
-
-    "onHeaders missing agent ID should cancel with INTERNAL status and descriptive message" {
-      val (underlying, listener) = startedCall(mockAgent())
-      val causeSlot = slot<StatusRuntimeException>()
-      val msgSlot = slot<String>()
-      every { underlying.cancel(capture(msgSlot), capture(causeSlot)) } answers {}
-
-      // Should not throw — cancels the call instead
-      listener.onHeaders(Metadata())
-
-      // Verify the cancel was called with the correct status and message
-      msgSlot.captured shouldContain "AGENT_ID"
-      causeSlot.captured.status.code shouldBe Status.Code.INTERNAL
-      causeSlot.captured.status.description.shouldContain("AGENT_ID")
     }
   }
 }

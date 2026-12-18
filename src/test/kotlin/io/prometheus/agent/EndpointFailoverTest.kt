@@ -18,20 +18,15 @@ class EndpointFailoverTest : StringSpec() {
   private fun grpcServiceWithEndpoints(count: Int): AgentGrpcService =
     mockk<AgentGrpcService>(relaxed = true).also { every { it.advanceEndpoint() } returns (count > 1) }
 
-  // A real service for a mock agent whose failover list is [endpoints]. Its channels are never dialed.
+  // A real service for a mock agent whose failover list is [endpoints]. Its channels are never dialed. The relaxed
+  // mocks' blank paths and tokens, and false flags, are an agent's defaults; its unset keepalives are -1, not 0.
   private fun grpcServiceFor(vararg endpoints: String): AgentGrpcService {
     val options = mockk<AgentOptions>(relaxed = true)
     every { options.proxyHostname } returns endpoints.joinToString(",")
-    every { options.certChainFilePath } returns ""
-    every { options.privateKeyFilePath } returns ""
-    every { options.trustCertCollectionFilePath } returns ""
     every { options.keepAliveTimeSecs } returns -1L
     every { options.keepAliveTimeoutSecs } returns -1L
-    every { options.overrideAuthority } returns ""
-    every { options.agentToken } returns ""
     val agent = mockk<Agent>(relaxed = true)
     every { agent.options } returns options
-    every { agent.isZipkinEnabled } returns false
     every { agent.activityLog } returns null
     every { agent.metrics(any<AgentMetrics.() -> Unit>()) } answers {}
     return AgentGrpcService(agent, options, "")

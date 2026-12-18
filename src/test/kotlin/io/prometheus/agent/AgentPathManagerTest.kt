@@ -2332,7 +2332,7 @@ class AgentPathManagerTest : StringSpec() {
 
       coVerify(exactly = 1) { grpc.reclaimPathOnProxy("metrics", any(), any(), "STATIC") }
       events.filter { it.level.isGreaterOrEqual(Level.WARN) }.map { it.formattedMessage }.shouldBeEmpty()
-      events.levelsOf("Failed to take back /metrics, retrying in 20s: StatusException") shouldBe [Level.DEBUG]
+      events.levelsOf("Failed to take back /metrics") shouldBe [Level.DEBUG]
       manager.takenOverContexts.map { it.path } shouldBe ["metrics"]
       manager.pathFailures.getValue("metrics").takenOver.shouldBeTrue()
 

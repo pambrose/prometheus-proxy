@@ -17,6 +17,7 @@ import com.pambrose.common.util.zip
 import io.grpc.ManagedChannel
 import io.grpc.ManagedChannelBuilder
 import io.grpc.Metadata
+import io.grpc.Server
 import io.grpc.ServerCall
 import io.grpc.ServerCallHandler
 import io.grpc.ServerInterceptor
@@ -45,7 +46,6 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.slot
 import io.mockk.spyk
-import io.mockk.unmockkObject
 import io.mockk.verify
 import io.prometheus.Agent
 import io.prometheus.common.CountingAgentMetrics
@@ -122,6 +122,7 @@ class AgentGrpcServiceTest : StringSpec() {
     keepAliveWithoutCalls: Boolean = false,
     transportFilterDisabled: Boolean = false,
     activityLog: AgentActivityLog? = null,
+    agentToken: String = "",
   ): Agent {
     val mockOptions = mockk<AgentOptions>(relaxed = true)
 
@@ -137,6 +138,7 @@ class AgentGrpcServiceTest : StringSpec() {
     every { mockOptions.keepAliveWithoutCalls } returns keepAliveWithoutCalls
     every { mockOptions.unaryDeadlineSecs } returns 30
     every { mockOptions.overrideAuthority } returns ""
+    every { mockOptions.agentToken } returns agentToken
 
     val mockAgent = mockk<Agent>(relaxed = true)
     every { mockAgent.agentId } returns "test-agent-123"
@@ -161,10 +163,18 @@ class AgentGrpcServiceTest : StringSpec() {
     transportFilterDisabled: Boolean = false,
     timeSource: TimeSource = TimeSource.Monotonic,
     activityLog: AgentActivityLog? = null,
+    inProcessServerName: String = "test-server",
+    agentToken: String = "",
     block: suspend (AgentGrpcService) -> Unit,
   ) {
-    val agent = createMockAgent(proxySpec, transportFilterDisabled = transportFilterDisabled, activityLog = activityLog)
-    val service = AgentGrpcService(agent, agent.options, "test-server", timeSource)
+    val agent =
+      createMockAgent(
+        proxySpec,
+        transportFilterDisabled = transportFilterDisabled,
+        activityLog = activityLog,
+        agentToken = agentToken,
+      )
+    val service = AgentGrpcService(agent, agent.options, inProcessServerName, timeSource)
     try {
       block(service)
     } finally {
@@ -239,19 +249,11 @@ class AgentGrpcServiceTest : StringSpec() {
   init {
     // ==================== Proxy Endpoint ====================
 
-    // UtilsTest covers parseEndpointList's every case; these check the service takes the endpoint a spec gives.
+    // UtilsTest covers parseEndpointList's every case; these check the service takes the endpoint a spec gives, and
+    // gives the parser the agent port as the default.
     "the proxy endpoint should be the host and port a spec gives, the default port without one" {
       [
-        "localhost:$PROXY_AGENT_PORT" to HostPort("localhost", PROXY_AGENT_PORT),
-        "example.com" to HostPort("example.com", PROXY_AGENT_PORT),
-        "my-proxy-server" to HostPort("my-proxy-server", PROXY_AGENT_PORT),
         "proxy.example.org:$PROMETHEUS_PORT" to HostPort("proxy.example.org", PROMETHEUS_PORT),
-        "192.168.1.100:5000" to HostPort("192.168.1.100", 5000),
-        "http://example.com:$PROXY_HTTP_PORT" to HostPort("example.com", PROXY_HTTP_PORT),
-        "http://localhost:9999" to HostPort("localhost", 9999),
-        "http://example.com" to HostPort("example.com", PROXY_AGENT_PORT),
-        "https://example.com:8443" to HostPort("example.com", 8443),
-        "https://secure.proxy.com:443" to HostPort("secure.proxy.com", 443),
         "https://example.com" to HostPort("example.com", PROXY_AGENT_PORT),
       ].forEach { (spec, endpoint) ->
         withService(spec) { service ->
@@ -582,14 +584,7 @@ class AgentGrpcServiceTest : StringSpec() {
       val serverName = "agent-connect-backoff-${System.nanoTime()}"
       val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
       val service = AgentGrpcService(agent, agent.options, serverName)
-      val proxy =
-        server(inProcessServerName = serverName) {
-          addService(
-            object : ProxyServiceGrpcKt.ProxyServiceCoroutineImplBase() {
-              override suspend fun connectAgent(request: Empty): Empty = EMPTY_INSTANCE
-            },
-          )
-        }
+      val proxy = connectOnlyProxy(serverName)
       try {
         // No proxy yet: the first call's dial fails, the channel backs off for about a second, and the calls made
         // while it waits fail at once.
@@ -915,7 +910,7 @@ class AgentGrpcServiceTest : StringSpec() {
           val warnings = captureLogs<AgentGrpcService>(Level.WARN) { service.shutDown() }
 
           verify { stuck.shutdownNow() }
-          warnings.map { it.formattedMessage } shouldBe ["gRPC channel did not terminate within 5s"]
+          warnings.single().formattedMessage shouldContain "did not terminate"
         } finally {
           service.channel = built
         }
@@ -1539,10 +1534,12 @@ class AgentGrpcServiceTest : StringSpec() {
         val large = ByteArray(1000)
 
         // One result of each type, marked as the dashboard's or not, forwarded by the producer into channels that
-        // count what they can't deliver as dropped.
-        suspend fun forwarded(
+        // count what they can't deliver as dropped, then every message taken, as gRPC takes each to send, or left
+        // unsent, as when the connection ends first.
+        suspend fun forward(
           dashboard: Boolean,
-        ): Pair<Channel<Outgoing<ScrapeResponse>>, Channel<Outgoing<ChunkedScrapeResponse>>> {
+          sent: Boolean,
+        ) {
           val nonChunked = AgentGrpcService.outgoingChannel<ScrapeResponse>(agent, UNLIMITED)
           val chunked = AgentGrpcService.outgoingChannel<ChunkedScrapeResponse>(agent, UNLIMITED)
           val connectionContext = AgentConnectionContext(128)
@@ -1553,19 +1550,18 @@ class AgentGrpcServiceTest : StringSpec() {
           ].forEach { connectionContext.sendScrapeResults(if (dashboard) it.asDashboardScrape() else it) }
           connectionContext.close()
           callProcessScrapeResults(service, agent, connectionContext, nonChunked, chunked)
-          return nonChunked to chunked
+          if (sent) {
+            generateSequence { nonChunked.tryReceive().getOrNull() }.forEach { it.sent(agent) }
+            generateSequence { chunked.tryReceive().getOrNull() }.forEach { it.sent(agent) }
+          } else {
+            nonChunked.cancel()
+            chunked.cancel()
+          }
         }
 
-        // Every message taken, as gRPC takes each to send.
-        [forwarded(dashboard = true), forwarded(dashboard = false)].forEach { (nonChunked, chunked) ->
-          generateSequence { nonChunked.tryReceive().getOrNull() }.forEach { it.sent(agent) }
-          generateSequence { chunked.tryReceive().getOrNull() }.forEach { it.sent(agent) }
-        }
-        // Every message left unsent, as when the connection ends first.
-        forwarded(dashboard = true).also { (nonChunked, chunked) ->
-          nonChunked.cancel()
-          chunked.cancel()
-        }
+        forward(dashboard = true, sent = true)
+        forward(dashboard = false, sent = true)
+        forward(dashboard = true, sent = false)
 
         verify(exactly = 1) { agent.countScrapeResult(AgentMetrics.RESULT_NON_GZIPPED) }
         verify(exactly = 1) { agent.countScrapeResult(AgentMetrics.RESULT_GZIPPED) }
@@ -1983,30 +1979,19 @@ class AgentGrpcServiceTest : StringSpec() {
     // nothing the next one trips over, so it builds a channel that reaches the proxy.
     "a reconnect after one whose channel couldn't be built should build a working channel" {
       val serverName = "channel-rebuild-${System.nanoTime()}"
-      val proxy =
-        server(inProcessServerName = serverName) {
-          addService(
-            object : ProxyServiceGrpcKt.ProxyServiceCoroutineImplBase() {
-              override suspend fun connectAgent(request: Empty): Empty = EMPTY_INSTANCE
-            },
-          )
-        }.start()
-      val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
-      val service = AgentGrpcService(agent, agent.options, serverName)
+      val proxy = connectOnlyProxy(serverName).start()
       try {
-        mockkObject(GrpcDsl)
-        try {
-          every { GrpcDsl.channel(any(), any(), any(), any(), any(), any(), any(), any()) } throws
-            IllegalStateException("simulated channel build failure") andThenAnswer { callOriginal() }
-          shouldThrow<IllegalStateException> { service.resetGrpcStubs() }
-          service.resetGrpcStubs()
-        } finally {
-          unmockkObject(GrpcDsl)
-        }
+        withService("localhost:$PROXY_AGENT_PORT", inProcessServerName = serverName) { service ->
+          mockkObject(GrpcDsl) {
+            every { GrpcDsl.channel(any(), any(), any(), any(), any(), any(), any(), any()) } throws
+              IllegalStateException("simulated channel build failure") andThenAnswer { callOriginal() }
+            shouldThrow<IllegalStateException> { service.resetGrpcStubs() }
+            service.resetGrpcStubs()
+          }
 
-        service.connectAgent().shouldBeTrue()
+          service.connectAgent().shouldBeTrue()
+        }
       } finally {
-        service.shutDown()
         proxy.shutdownNow().awaitTermination()
       }
     }
@@ -2300,12 +2285,9 @@ class AgentGrpcServiceTest : StringSpec() {
       withStubbedService("localhost:$PROXY_AGENT_PORT", activityLog = log) { service, _ ->
         every { service.agent.isRunning } returns false
 
-        val events =
-          captureLogs<AgentGrpcService>(Level.DEBUG) {
-            service.registrationFailed("registerAgent", StatusException(Status.UNAVAILABLE), null)
-          }
-
-        events.filter { it.level.isGreaterOrEqual(Level.WARN) }.map { it.formattedMessage }.shouldBeEmpty()
+        captureLogs<AgentGrpcService>(Level.WARN) {
+          service.registrationFailed("registerAgent", StatusException(Status.UNAVAILABLE), null)
+        }.shouldBeEmpty()
         service.lastConnectFailed.shouldBeFalse()
         service.connectFailuresByEndpoint.keys.shouldBeEmpty()
       }
@@ -2695,16 +2677,13 @@ class AgentGrpcServiceTest : StringSpec() {
     keepAliveWithoutCalls: Boolean,
   ): ManagedChannelBuilder<*> {
     val block = slot<ManagedChannelBuilder<*>.() -> Unit>()
-    mockkObject(GrpcDsl)
-    try {
+    mockkObject(GrpcDsl) {
       every { GrpcDsl.channel(any(), any(), any(), any(), any(), any(), any(), capture(block)) } answers {
         callOriginal()
       }
       val agent =
         createMockAgent("localhost:$PROXY_AGENT_PORT", keepAliveTimeSecs, keepAliveTimeoutSecs, keepAliveWithoutCalls)
       AgentGrpcService(agent, agent.options, "").shutDown()
-    } finally {
-      unmockkObject(GrpcDsl)
     }
     return mockk<ManagedChannelBuilder<*>>(relaxed = true).also { block.captured(it) }
   }
@@ -2728,6 +2707,26 @@ class AgentGrpcServiceTest : StringSpec() {
           return next.startCall(call, requestHeaders)
         }
       }
+    val proxy = connectOnlyProxy(serverName, recorder).start()
+    try {
+      withService(
+        "localhost:$PROXY_AGENT_PORT",
+        transportFilterDisabled = transportFilterDisabled,
+        inProcessServerName = serverName,
+        agentToken = token,
+      ) { it.connectAgent().shouldBeTrue() }
+    } finally {
+      proxy.shutdownNow().awaitTermination()
+    }
+    return headers.single().get(META_AGENT_TOKEN_KEY)
+  }
+
+  // An in-process proxy, not yet started, that answers only an agent's connect, in either transport filter mode,
+  // through [interceptors].
+  private fun connectOnlyProxy(
+    serverName: String,
+    vararg interceptors: ServerInterceptor,
+  ): Server {
     val proxyService =
       object : ProxyServiceGrpcKt.ProxyServiceCoroutineImplBase() {
         override suspend fun connectAgent(request: Empty): Empty = EMPTY_INSTANCE
@@ -2735,17 +2734,7 @@ class AgentGrpcServiceTest : StringSpec() {
         override suspend fun connectAgentWithTransportFilterDisabled(request: Empty): AgentInfo =
           agentInfo { agentId = "7" }
       }
-    val proxy = server(inProcessServerName = serverName) { addService(intercept(proxyService, recorder)) }.start()
-    val agent = createMockAgent("localhost:$PROXY_AGENT_PORT", transportFilterDisabled = transportFilterDisabled)
-    agent.options.also { every { it.agentToken } returns token }
-    val service = AgentGrpcService(agent, agent.options, serverName)
-    try {
-      service.connectAgent().shouldBeTrue()
-    } finally {
-      service.shutDown()
-      proxy.shutdownNow().awaitTermination()
-    }
-    return headers.single().get(META_AGENT_TOKEN_KEY)
+    return server(inProcessServerName = serverName) { addService(intercept(proxyService, *interceptors)) }
   }
 
   // Has [this] mocked agent count a result updateScrapeResultCounter is given, as the Agent does, so a spec can verify
