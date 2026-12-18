@@ -222,6 +222,33 @@ Merge one pull request at a time. Both branches' protection is strict, so each o
 updated before it can merge. Step 9 adds a JavaScript runner (#39), so it's the one step that needs a tool decision
 first: jsdom through Node, which CI's `build` job already has for `make js-check`, or the cached Playwright WebKit.
 
+### Revised December 16: The Code Review's Fixes
+
+The December 16 code review (`docs/CODE_REVIEW_DECEMBER_16_2026.md`) started its own fixes as this plan's wave 2 did,
+and its Wave A rewrites some of the code these tests cover. A test that only shares a file with its fixes goes ahead.
+A test of code it's rewriting waits for that step to merge, so the test is written against the fixed code:
+
+| Waits for the code review's | Findings here |
+|-----------------------------|---------------|
+| Steps 1 and 2 | Step 4, all of it: #8, #9, #13, #25, #26, #27, #64 |
+| Step 3 | #45, #50 |
+| Steps 1 and 3 | #65's `ScrapeDispatch` items: `missing_results`, and the fixed delays in `ScrapeDispatchTest` |
+| Step 4 | #43, and #69's relayed scrape log and Scrape now race |
+| Step 5 | #32, #33, and #66's registry source |
+| Step 6 | #7, #28, and #67's stopping agent |
+| Steps 7 and 8 | #70's missing config, the `BaseOptionsTest` `URI.toURL()` tests, and the `EnvVarsTest` items |
+| Step 10 | #39, so the JavaScript runner's choice waits too |
+| Step 11 | #41 |
+
+Its step 18 fixes tests this review found too, so they're left to it:
+- #47, all of it.
+- #58's `agent/AgentContextTest` half; the `agent/AgentContextManagerTest` half stays in step 6.
+- #65's `ScrapeDispatchTest:302` and `ProxyTest:796`.
+- #67's "Bug #6" test, `AgentGrpcServiceTest:360-426` and `:2052-2114`, `AgentConnectionContextTest:415-444`, and
+  `agent/AgentContextTest:184-220`.
+- #68's "Bug #5" set and its raw `Thread`.
+- #71's dead `CoroutineExceptionHandler`.
+
 ---
 
 ## 🔬 How This Review Was Done

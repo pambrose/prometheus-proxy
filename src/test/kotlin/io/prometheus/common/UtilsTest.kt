@@ -59,6 +59,17 @@ class UtilsTest : StringSpec() {
   private val rootLogger = LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME) as Logger
   private lateinit var originalLogLevel: Level
 
+  // The names setLogLevel takes, each with the level it sets, which differs from the one before it.
+  private val levelsByName =
+    [
+      "trace" to Level.TRACE,
+      "debug" to Level.DEBUG,
+      "info" to Level.INFO,
+      "warn" to Level.WARN,
+      "error" to Level.ERROR,
+      "off" to Level.OFF,
+    ]
+
   // Runs block with kotlin-logging's process-wide startup-message flag set to value, then restores it.
   private inline fun withStartupMessage(
     value: Boolean,
@@ -184,24 +195,22 @@ class UtilsTest : StringSpec() {
 
     // ==================== setLogLevel Tests ====================
 
-    "setLogLevel should accept valid log levels" {
-      // These should not throw
-      setLogLevel("test", "trace")
-      setLogLevel("test", "debug")
-      setLogLevel("test", "info")
-      setLogLevel("test", "warn")
-      setLogLevel("test", "error")
-      setLogLevel("test", "off")
+    // Each name sets its own level on the root logger, the default, and each differs from the one before it, so a name
+    // that set nothing, or another name's level, fails; not throwing was all these checked.
+    "setLogLevel should set the level each name names" {
+      levelsByName.forEach { (name, level) ->
+        setLogLevel("test", name)
+        rootLogger.level shouldBe level
+      }
     }
 
     "setLogLevel should be case insensitive" {
-      // These should not throw
-      setLogLevel("test", "TRACE")
-      setLogLevel("test", "DEBUG")
-      setLogLevel("test", "INFO")
-      setLogLevel("test", "WARN")
-      setLogLevel("test", "ERROR")
-      setLogLevel("test", "OFF")
+      levelsByName.forEach { (name, level) ->
+        setLogLevel("test", name.uppercase())
+        rootLogger.level shouldBe level
+        setLogLevel("test", name.replaceFirstChar { it.uppercase() })
+        rootLogger.level shouldBe level
+      }
     }
 
     // "all" is no longer a valid level: ch.qos.logback.classic.Level.ALL is deprecated, so the

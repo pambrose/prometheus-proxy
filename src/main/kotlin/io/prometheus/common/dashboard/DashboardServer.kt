@@ -1278,8 +1278,8 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
      * Where a login sends the browser: [next] when it is a page of the dashboard at [routeBase], or one of the site's
      * [outsidePages] (with any query), else where the bare root leads: the site's [home], as the proxy's `/screens`,
      * unless the dashboard is mounted at the root, else the dashboard's base. A path only, not a URL, not a
-     * protocol-relative `//host`, nor one a browser reads as one (`/\host`), with no `.` or `..` segment, and not the
-     * login page itself, so a link to the login page can't send a browser off-site.
+     * protocol-relative `//host`, nor one a browser reads as one (`/\host`), with no `.` or `..` segment, written out
+     * or as `%2e` (`%2e%2e`), and not the login page itself, so a link to the login page can't send a browser off-site.
      */
     internal fun safeNext(
       next: String?,
@@ -1310,14 +1310,18 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
     }
 
     // A page of the dashboard at [routeBase], by the part of a path before its query: under the base, with no . or ..
-    // segment, and not the login page.
+    // segment, nor one a browser reads as one once it decodes %2e, in either case, as in %2e%2e or .%2E, and not the
+    // login page.
     private fun isDashboardPage(
       pagePath: String,
       routeBase: String,
     ): Boolean {
       val underBase = routeBase.isEmpty() || pagePath == routeBase || pagePath.startsWith("$routeBase/")
-      return underBase && pagePath != "$routeBase/login" && pagePath.split('/').none { it == "." || it == ".." }
+      val dotSegment = pagePath.split('/').any { it.replace("%2e", ".", ignoreCase = true) in DOT_SEGMENTS }
+      return underBase && pagePath != "$routeBase/login" && !dotSegment
     }
+
+    private val DOT_SEGMENTS: Set<String> = [".", ".."]
 
     // Fetch Metadata's header, which every current browser sends with every request, a WebSocket handshake included,
     // but only to an https or localhost origin, and a script such as curl doesn't.

@@ -5,6 +5,7 @@ package io.prometheus.common.dashboard
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.shouldBe
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -25,6 +26,20 @@ class LoginLimiterTest : StringSpec() {
         repeat(2) { recordFailure(A) }
         isBlocked(A).shouldBeFalse()
       }
+    }
+
+    // recordFailure's answer is what has the server warn, once, that it's refusing logins: true for the wrong login
+    // that reaches a limit, and for no other, before it or after it.
+    "only the wrong login that reaches the limit should say so" {
+      val limiter =
+        LoginLimiter(
+          perAddress = DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS,
+          overall = DashboardServer.MAX_BAD_LOGINS_OVERALL,
+        )
+
+      val reached = (1..DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS + 1).map { limiter.recordFailure(A) }
+
+      reached shouldBe List(DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS - 1) { false } + true + false
     }
 
     "an address at its limit should be refused, and no other" {

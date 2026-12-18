@@ -1317,8 +1317,8 @@ Three support helpers also live here (not test classes themselves):
   login, its trusted proxies or none, Zipkin, and the log
   level, `info` when unset; and where the config came from (`configShown`): a file, a URL with its credentials redacted, in memory, or the
   built-in defaults
-- **ConfigWrappersTest** — Factory methods for AdminConfig, MetricsConfig, ZipkinConfig
-- **ConstantsTest** — Constant values (BLANK_AGENT_ID_MSG, BLANK_PATH_MSG, EMPTY_INSTANCE)
+- **ConfigWrappersTest** — Factory methods for AdminConfig, MetricsConfig, ZipkinConfig; each JVM export flag,
+  the proxy's and the agent's, turned on alone and read from its own setting, the others staying off
 - **DashboardLoginTest** (`dashboard/`) — a dashboard's login read from a request's `Authorization` header: the right
   pair accepted; no header, a wrong username or password, a prefix of either, another scheme, a value that isn't
   base64, or one with no colon refused, never thrown on; the scheme matched in any case; a split at the first colon,
@@ -1326,26 +1326,30 @@ Three support helpers also live here (not test classes themselves):
   halves right; and neither value in its `toString`
 - **DashboardServerTest** (`dashboard/`) — the request rules every dashboard shares (`DashboardServer`): where a login
   may send the browser (`safeNext`: a page under the base, never off-site, a protocol-relative or backslashed path, a
-  `.` or `..` segment, or the login page itself, at a root mount too), the session cookie named for the role and the
-  port, so a proxy's and an agent's on one host differ, the WebSocket Origin check (own host, over http or https,
+  tab, a newline, or a space, which a browser strips or trims, a path past the 2,048 characters the login page
+  carries, a `.` or `..` segment, written out or with `%2e` in either case, or the login page itself, at a root mount
+  too), the session cookie named for the role and the port, so a proxy's and an agent's on one host differ, the
+  WebSocket Origin check (own host, over http or https,
   `allowedOrigins`, an entry pinning the scheme of the host it names, foreign or malformed origins refused, and one of
   another scheme, or with a path, a query, a fragment, or user info), and the `allowedHosts` Host check against
   DNS rebinding, an `allowedOrigins` host with an underscore allowed as its Origin is, and an entry that isn't an
-  origin still adding its host; changes waking the push loop at once, then at most once an interval, with the latest; and
-  targeted changes gathered, the first at once, then every distinct one at most once an interval (`batched`)
-- **DashboardPushTest** (`dashboard/`) — `DashboardServer`'s push loop over real sockets, serving a site the spec
-  stands in for, with no proxy or agent, and ticking once an hour, so a frame comes only from the wake each case tests,
-  within 5 seconds: a change pushing a fresh snapshot to every page at once; a collect that throws logged once at ERROR,
-  the loop pushing at its next wake, and costing a page's first push and its message's push alone, logged only at
-  DEBUG, its socket kept open for the loop's next good collect; a render that throws logged at ERROR once a run and at
-  DEBUG for the rest of it, a render between two runs ending the first; a page's message that repeats what it shows
-  rendering nothing, as does a run of messages that change only their count, the next frame carrying the latest count,
-  and a burst of 50 messages rendering a few times at most, the latest last; a Log out naming no session, 100 of them,
-  collecting and pushing nothing, and one naming a session closing its page (`VIOLATED_POLICY`) and no other; a
-  script's socket let in by its Basic login kept open across the push loop's pushes, though it sent a stale session
-  cookie too; a page whose socket never reads, after a frame larger than every buffer, holding up no other page's
-  pushes when Log out or the push loop (its login past its age) closes it; and, on a 50 ms tick, such a page closed
-  once its buffer is full, giving up its `maxSessions` slot
+  origin still adding its host; changes waking the push loop at once, then at most once an interval, with the latest;
+  and targeted changes gathered, the first at once, then every distinct one at most once an interval (`batched`, in
+  virtual time)
+- **DashboardPushTest** (`dashboard/`) — `DashboardServer`'s push loop over real sockets, serving a site the spec stands
+  in for, with no proxy or agent, and ticking once an hour, so a frame comes only from the wake each case tests, within
+  5 seconds: a change pushing a fresh snapshot to every page at once; a collect that throws logged once at ERROR, the
+  loop pushing at its next wake, and costing a page's first push and its message's push alone, logged only at DEBUG, its
+  socket kept open for the loop's next good collect; a render that throws logged at ERROR once a run and at DEBUG for
+  the rest of it, a render between two runs ending the first; a page's message that repeats what it shows rendering
+  nothing, as does a run of messages that change only their count, the next frame carrying the latest count, and a burst
+  of 50 messages rendering a few times at most, the latest last; a Log out naming no session, 100 of them, collecting
+  and pushing nothing, and one naming a session closing its page (`VIOLATED_POLICY`) and no other; a script's socket let
+  in by its Basic login kept open across the push loop's pushes, though it sent a stale session cookie too; a page whose
+  socket never reads, after a frame larger than every buffer, holding up no other page's pushes when Log out or the push
+  loop (its login past its age) closes it; on a 50 ms tick, such a page closed once its buffer is full, giving up its
+  `maxSessions` slot; and a page whose socket write fails, sent to a channel closed or cancelled (a MockK constructor
+  mock of `SessionOutbox`) while the page keeps its socket open, ended, its connection dropped and its slot given up
 - **DashboardResponsesTest** (`dashboard/`) — what `DashboardServer` answers over real sockets, serving a site the spec
   stands in for, with no proxy or agent: with framing refused (`framingEnabled = false`), every response refusing it
   and carrying the script policy, `nosniff`, and `Referrer-Policy: same-origin`, each once (`SecurityHeaders`, with
@@ -1373,7 +1377,9 @@ Three support helpers also live here (not test classes themselves):
   root sending a browser to the site's home before any login, and at a root mount, where the root is the
   dashboard's page, to the login page; a sign-in and a Log out each logged at INFO with the client's address, and a Log
   out naming no session not logged; past the limit on wrong logins from every address, an address that logged in
-  rightly let in again, through a trusted proxy's `X-Forwarded-For`, and any other refused; and with framing enabled,
+  rightly let in again, through a trusted proxy's `X-Forwarded-For`, and any other refused; ten wrong logins, each
+  naming a fresh client in a `Forwarded` header, counted and logged by the peer's address, with no trusted proxy
+  and with the peer one, the next login refused with 429; and with framing enabled,
   the default, no response with either framing header, but every one with the script policy, `nosniff`, and the
   referrer policy, a login's `no-store` and a brand mark's `sandbox` policy kept
 - **DashboardServerSecondPageTest** (`dashboard/`) — `DashboardServer` serving a second kind of page over real
@@ -1466,7 +1472,8 @@ Three support helpers also live here (not test classes themselves):
   refused and no other, let in again once its oldest wrong login is a minute old; every address refused at the overall
   limit, until its oldest is a minute old, but for one that logged in rightly within the week, which still meets its
   own limit, and is refused once its login is a week old; the addresses of one IPv6 /64 sharing a limit, and no other
-  /64's; and at most so many addresses remembered, the least recent going first
+  /64's; at most so many addresses remembered, the least recent going first; and only the wrong login that reaches
+  the limit saying so (`recordFailure`'s answer, which the server's one WARN that it's refusing logins reads)
 - **MetricBuildersTest** — the metric builders keep no exemplars and only classic histogram buckets; a `sampledGauge`
   value that throws is reported as NaN instead of failing the scrape, and a sampler that throws outside a value is left
   out of the scrape, with what it reported, while the registry's other metrics are still scraped; and `setToCurrentTime`
@@ -1501,7 +1508,8 @@ Three support helpers also live here (not test classes themselves):
   still joins the caller's trace; an extracted trace loses its decision and keeps its IDs and extra fields; a span's
   outcome, status, and error tags; `traced`
   finishing its span with what the block returned, a cancellation, or the error it threw, and running the block alone
-  without a span; and closing closes the process's tracing
+  without a span; closing closes the process's tracing; and a call through the gRPC client interceptor reports its
+  client span to the process's tracing
 - **SecurityHeadersTest** (`dashboard/`) — the policy every dashboard response carries (`SecurityHeaders`): the hash of
   each inline script the pages render, the theme script and the login page's, named in its `script-src` beside
   `'self'`, computed apart; `object-src`, `base-uri`, and `form-action` refused but for `'self'`, and each `Framing`'s
@@ -1530,7 +1538,7 @@ Three support helpers also live here (not test classes themselves):
   the section checking nothing; the warning's text, a key a list's entries repeat told once with how many more entries
   have it; and that an agent or a proxy loading a config file, a `-D` setting, or an embedded agent's `setting()` warns
   once for each unknown key, while every example config, `simple.conf`'s two sections and root of its own included,
-  warns about nothing
+  warns about nothing; and with WARN off, the config not read at all (a MockK `Config`)
 - **SettingsViewTest** (`dashboard/`) — the Settings view's region both dashboards render (`SettingsHtml`): a section
   header for each group and a row for each setting, escaped, a moment shown as a time, out of band in a push, and an
   empty state; and the wording both use (`SettingText`), a secret only as set and TLS material only by its source
@@ -1586,11 +1594,11 @@ Three support helpers also live here (not test classes themselves):
   listed, its header not read at all (MockK); and a client's key for a per-address limit (`clientKey`), an IPv6
   address's /64 and anything else, an IPv4-mapped address or text that is no address, as it is
 - **UtilsTest** — Utility functions: parseHostPort, parseEndpointList, sanitizeUrl, appendQueryParams, toJsonElement,
-  setLogLevel, exceptionDetails, which names an exception with no message by its class alone; an endpoint with no host,
-  or with anything but `:port` after a bracketed IPv6
-  address, refused; failureKey, which keys a failure by its gRPC status code, wrapped or not, and one
-  without a status by its class, and its message only when asked; setLogLevel without Logback warning and setting
-  nothing, and no main class but `LogbackLevels` naming a Logback class, since the library leaves Logback to the app
+  setLogLevel, each name setting its own level, in any case, exceptionDetails, which names an exception with no message
+  by its class alone; an endpoint with no host, or with anything but `:port` after a bracketed IPv6 address, refused;
+  failureKey, which keys a failure by its gRPC status code, wrapped or not, and one without a status by its class, and
+  its message only when asked; setLogLevel without Logback warning and setting nothing, and no main class but
+  `LogbackLevels` naming a Logback class, since the library leaves Logback to the app
 
 These support helpers also live here (not test classes themselves):
 

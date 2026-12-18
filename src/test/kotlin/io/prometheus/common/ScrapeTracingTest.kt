@@ -284,8 +284,37 @@ class ScrapeTracingTest : StringSpec() {
       verify(exactly = 1) { tracing.close() }
     }
 
+    // The check was that an interceptor was built, which one built on a fresh Tracing passed too: a call through it
+    // must report its span where the process's own spans go.
     "the gRPC interceptors' tracing should be built on the process's tracing" {
-      scrapeTracing(1.0).use { tracing -> tracing.grpcTracing.newClientInterceptor().shouldNotBeNull() }
+      scrapeTracing(1.0).use { tracing ->
+        val service =
+          object : ProxyServiceGrpc.ProxyServiceImplBase() {
+            override fun registerPath(
+              request: RegisterPathRequest,
+              observer: StreamObserver<RegisterPathResponse>,
+            ) {
+              observer.onNext(RegisterPathResponse.getDefaultInstance())
+              observer.onCompleted()
+            }
+          }
+        val name = "scrape-tracing-client-test-${System.nanoTime()}"
+        val server = server(inProcessServerName = name) { addService(service) }.start()
+        val channel = channel(inProcessServerName = name) {}
+        try {
+          ProxyServiceGrpc.newBlockingStub(channel)
+            .withInterceptors(tracing.grpcTracing.newClientInterceptor())
+            .registerPath(RegisterPathRequest.getDefaultInstance())
+        } finally {
+          channel.shutdownNow()
+          server.shutdownNow()
+        }
+
+        finished.single().apply {
+          kind() shouldBe Span.Kind.CLIENT
+          name() shouldBe "${ProxyServiceGrpc.SERVICE_NAME}/registerPath"
+        }
+      }
     }
   }
 }

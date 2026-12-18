@@ -28,6 +28,9 @@ import io.ktor.server.routing.Route
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
+import io.mockk.coEvery
+import io.mockk.mockkConstructor
+import io.mockk.unmockkConstructor
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
@@ -537,6 +540,46 @@ class DashboardPushTest : StringSpec() {
           eventually(10.seconds) { server.sessionsOpen shouldBe 0 }
           // Its slot is free, so the one page maxSessions allows is let in, and pushed to.
           eventually(10.seconds) { page().nextText() shouldStartWith "snapshot" }
+        }
+      }
+    }
+
+    // A write to a gone browser's socket fails, its channel closed, or cancelled, which fails a send with a
+    // CancellationException that isn't the writer's own; either way the session ends then, rather than holding a slot
+    // of maxSessions until its socket times out. Ktor closes a socket's incoming frames before its outgoing ones, so a
+    // client can't make the server's write fail while it still reads: the session's outbox stands in for the socket,
+    // its writer sending to a channel closed or cancelled as Ktor's would be, once the session is open, while the page
+    // keeps its socket open, so nothing but the failed write can end it.
+    "a page whose socket write fails should be ended, giving up its slot" {
+      [
+        TestPorts.DASHBOARD_PUSH_WRITE_CLOSED_PORT to Channel<Frame>().apply { close() },
+        TestPorts.DASHBOARD_PUSH_WRITE_CANCELLED_PORT to Channel<Frame>().apply { cancel() },
+      ].forEach { (port, gone) ->
+        withServer(port, maxSessions = 1) {
+          val writing = CompletableDeferred<Unit>()
+          mockkConstructor(SessionOutbox::class)
+          try {
+            coEvery { anyConstructed<SessionOutbox>().drain(any()) } coAnswers {
+              writing.await()
+              gone.send(Frame.Text("a frame"))
+            }
+            val page = page()
+            eventually(PATIENCE) { server.sessionsOpen shouldBe 1 }
+
+            writing.complete(Unit)
+
+            eventually(PATIENCE) { server.sessionsOpen shouldBe 0 }
+            // Its connection dropped, not left open.
+            withTimeout(PATIENCE) {
+              while (!page.incoming.receiveCatching().isClosed) {
+                // No frame was written; the close follows.
+              }
+            }
+          } finally {
+            unmockkConstructor(SessionOutbox::class)
+          }
+          // Its slot is free, so the one page maxSessions allows is let in, and pushed to.
+          eventually(PATIENCE) { page().nextText() shouldStartWith "snapshot" }
         }
       }
     }
