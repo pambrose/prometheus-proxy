@@ -29,6 +29,7 @@ import io.prometheus.common.dashboard.SettingsHtml
 import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.inlineScripts
 import io.prometheus.common.dashboard.scriptTags
+import io.prometheus.common.dashboard.shouldPrecede
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
 import kotlinx.serialization.json.buildJsonObject
@@ -41,7 +42,6 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TestTimeSource
-import io.prometheus.common.dashboard.shouldPrecede
 
 /**
  * [AgentDashboardHtml]: the agent dashboard's markup, from snapshots built with [AgentDashboardFixtures]. Every value

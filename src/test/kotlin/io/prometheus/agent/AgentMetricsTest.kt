@@ -71,7 +71,7 @@ class AgentMetricsTest : StringSpec() {
   // A mock agent with [launchId], with discovery, a dashboard, TLS, a relay its proxy granted, and an in-process
   // source, so it has every agent metric's series.
   private fun fullyEquippedAgent(launchId: String) =
-    mockAgentForMetrics().also { agent ->
+    mockAgentForMetrics(metricsSources = [SOURCE_CONFIG]).also { agent ->
       every { agent.launchId } returns launchId
       every { agent.pathDiscoveryService } returns mockk(relaxed = true)
       every { agent.dashboardService } returns mockk<AgentDashboardService>(relaxed = true)
@@ -80,7 +80,6 @@ class AgentMetricsTest : StringSpec() {
       every { agent.isConnectedToProxy } returns true
       every { agent.grpcService.proxyWantsRelay } returns true
       every { agent.relay } returns mockk<AgentRelay>(relaxed = true)
-      agent.options.let { every { it.metricsSources } returns [SOURCE_CONFIG] }
     }
 
   // A sampled gauge's values, by launch_id.
@@ -625,9 +624,7 @@ class AgentMetricsTest : StringSpec() {
       ) = mockAgentForMetrics().also { agent ->
         every { agent.launchId } returns launchId
         every { agent.scrapeRequestBacklogSize } returns AtomicInt(backlog)
-        // Through a local: a chained stub would replace the agent's HTTP service with a new mock.
-        val cache = agent.agentHttpService.httpClientCache
-        every { cache.currentCacheSize() } returns clients
+        every { agent.agentHttpService.httpClientCache.currentCacheSize() } returns clients
       }
       val (busy, quiet) = "busy-launch-id" to "quiet-launch-id"
       opened(AgentMetrics(sizedAgent(busy, backlog = 3, clients = 2)))
@@ -639,17 +636,13 @@ class AgentMetricsTest : StringSpec() {
 
     "agent_stuck_sources should count an agent's stuck in-process sources, and report nothing without a source" {
       val withSources =
-        mockAgentForMetrics().also { agent ->
+        mockAgentForMetrics(metricsSources = [SOURCE_CONFIG]).also { agent ->
           every { agent.launchId } returns "sources-launch-id"
-          agent.options.let { every { it.metricsSources } returns [SOURCE_CONFIG] }
-          // Through a local, as above
-          val service = agent.agentHttpService
-          every { service.stuckSourceCount } returns 2
+          every { agent.agentHttpService.stuckSourceCount } returns 2
         }
       val idle =
-        mockAgentForMetrics().also { agent ->
+        mockAgentForMetrics(metricsSources = [SOURCE_CONFIG]).also { agent ->
           every { agent.launchId } returns "idle-launch-id"
-          agent.options.let { every { it.metricsSources } returns [SOURCE_CONFIG] }
         }
       opened(AgentMetrics(withSources))
       opened(AgentMetrics(idle))

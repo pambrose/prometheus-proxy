@@ -1747,8 +1747,9 @@ These support helpers also live here (not test classes themselves):
   good (`YEAR_CACHED`, `max-age=31536000, public, immutable`), plain to a request that takes no gzip and gzipped to one
   that does (`gunzip`), each with `Vary: Accept-Encoding`, and `shouldServePageScripts`, which checks a page's scripts
   are the files it should load, in order, each served so, to the session when the page has one, and a 401 without it;
-  and `shouldPrecede`, snippets in the order a text first holds them, failing on one it lacks; shared by the script
-  specs, the page specs, `DashboardResponsesTest`, and the harness specs that fetch the scripts
+  and `shouldPrecede`, snippets in the order a text first holds them, failing on one it lacks, every spec's check of
+  an order, `CiHygieneTest`'s of the release's steps among them; shared by the script specs, the page specs,
+  `DashboardResponsesTest`, and the harness specs that fetch the scripts
 - **EmbeddedTestServer** — `EmbeddedServer.startAndAwaitReady()`, which starts a Ktor server with `wait = false`
   and polls with real HTTP probes until it serves several consecutive clean replies before returning the port, and
   `servingFile`, which serves one file, a config read from a URL, on a loopback port for the length of a block
@@ -2573,13 +2574,16 @@ Tests use relaxed mocks for dependencies that aren't central to the test:
 
 ```kotlin
 val mockProxy = mockk<Proxy>(relaxed = true)
-every { mockProxy.options } returns mockOptions
+every { mockProxy.options.transportFilterDisabled } returns true
 ```
 
-Stub a setting on the options mock itself, through a local, never through the mock that returns it. A chained stub,
-`every { mockAgent.options.scrapeTimeoutSecs } returns 3`, has MockK make a new relaxed `options` mock and return it in
-place of the one configured, so every other setting reads 0 or false: `AgentHttpServiceTest`'s retry-bound test passed
-with no retries at all that way.
+A chained stub like that one adds to the child mock MockK makes for the property, `options` here, which every chain
+through it shares. Once something returns a mock of its own for the property, `every { mockProxy.options } returns
+mockOptions`, a chained stub has MockK make a new relaxed child and return it in place of the one configured, so every
+other stub on it is lost, and a setting reads 0 or false: `AgentHttpServiceTest`'s retry-bound test passed with no
+retries at all that way, and `ProxyServiceImplTest`'s relay tests named for a disabled transport filter ran with it on.
+So a builder stubs the child MockK made rather than returning a mock (`createMockProxy` in `ProxyServiceImplTest`, and
+`MetricsMocks`), and a test given a mock that was returned stubs it through a local:
 
 ```kotlin
 val options = mockAgent.options

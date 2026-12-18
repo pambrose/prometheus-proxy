@@ -41,10 +41,10 @@ class ProxyServiceImplMetricsTest : StringSpec() {
   ) {
     val counts = CountingProxyMetrics()
     val scrapeRequestManager = ScrapeRequestManager()
+    val options =
+      mockk<ProxyOptions>(relaxed = true).also { every { it.transportFilterDisabled } returns transportFilterDisabled }
     val proxy: Proxy =
       counts.installOn(mockk(relaxed = true)).also { proxy ->
-        val options = mockk<ProxyOptions>(relaxed = true)
-        every { options.transportFilterDisabled } returns transportFilterDisabled
         every { proxy.options } returns options
         every { proxy.proxyConfigVals } returns CONFIG_VALS.proxy
         every { proxy.agentContextManager } returns contextManager
@@ -61,8 +61,6 @@ class ProxyServiceImplMetricsTest : StringSpec() {
     // This fixture, its proxy's agent screens on, with a relay registry of its own.
     fun withRelay(): Fixture =
       apply {
-        // Through a local, keeping the fixture's options and their transportFilterDisabled (docs/TESTING.md).
-        val options = proxy.options
         every { options.dashboardAgentScreens } returns true
         every { proxy.relayRegistry } returns AgentRelayRegistry(relayLimits(0), 0)
       }

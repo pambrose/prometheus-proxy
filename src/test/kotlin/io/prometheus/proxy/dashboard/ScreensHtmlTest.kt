@@ -16,6 +16,7 @@ import io.prometheus.common.dashboard.LoginHtml
 import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.inlineScripts
 import io.prometheus.common.dashboard.scriptTags
+import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.proxy.AgentAuthManager.Companion.LEGACY_IDENTITY_NAME
 import io.prometheus.proxy.dashboard.DashboardFixtures.PROXY_NAME
 import io.prometheus.proxy.dashboard.ScreensHtml.renderScreens
@@ -23,7 +24,6 @@ import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.html
 import kotlinx.html.stream.createHTML
 import java.io.File
-import io.prometheus.common.dashboard.shouldPrecede
 
 /**
  * The proxy's screens page, [ScreensHtml]: a tab and a pane per screen, the proxy's first, the markup its script

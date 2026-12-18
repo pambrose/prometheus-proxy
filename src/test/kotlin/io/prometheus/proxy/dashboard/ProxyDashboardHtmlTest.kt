@@ -27,6 +27,7 @@ import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.inlineScripts
 import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.common.dashboard.scriptText
+import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.ScrapeRecord
 import io.prometheus.proxy.dashboard.DashboardFixtures.departedPathView
@@ -40,7 +41,6 @@ import kotlin.time.Instant
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import io.prometheus.common.dashboard.shouldPrecede
 
 /**
  * The dashboard's renderer, [ProxyDashboardHtml]: the Agents view's list and detail pane, the pushes' out-of-band

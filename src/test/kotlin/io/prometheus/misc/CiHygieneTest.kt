@@ -20,12 +20,12 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.containers.support.ContainerTestSupport
 import io.prometheus.misc.MakeRecipes.recipe
 import org.testcontainers.utility.DockerImageName
 import java.io.File
 import java.util.concurrent.TimeUnit
-import io.prometheus.common.dashboard.shouldPrecede
 
 // What CI runs should change only with a diff in the repo, and a hung job should give its check back (October #38).
 class CiHygieneTest : StringSpec() {

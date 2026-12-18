@@ -402,9 +402,11 @@ returns 3`), and assert the target saw more than one request, so the test shows 
 
 **Resolution:** Fixed in #795 (2026-12-18). `AgentHttpServiceTest`'s mock agent builder takes the scrape timeout, so
 the retry-bound test keeps its retries and asserts the target saw more than one request, and the timed-out and
-trust-store tests no longer chain their stubs; `docs/TESTING.md`'s MockK section explains the trap. #799 stubs the
-other specs' settings on the options mock itself too. One chain had dropped a setting: `ProxyServiceImplTest`'s
-`proxyWithRelay` lost `transportFilterDisabled`, so the five relay tests named for a disabled filter ran with it on.
+trust-store tests no longer chain their stubs; `docs/TESTING.md`'s MockK section explains the trap. In #799, the
+builders other specs chain through, `ProxyServiceImplTest`'s `createMockProxy` and `MetricsMocks`, stub the child mock
+MockK makes for each property rather than return a mock of their own, so a spec's chain adds to their stubs; about 60
+chains in `ProxyServiceImplTest` had swapped in a bare manager. One had dropped a setting: `proxyWithRelay` lost
+`transportFilterDisabled`, so the five relay tests named for a disabled filter ran with it on.
 
 ### 6. ✅ The same-origin redirect check is tested on the port alone, never the host or scheme
 

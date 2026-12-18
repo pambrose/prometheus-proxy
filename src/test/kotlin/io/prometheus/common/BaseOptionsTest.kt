@@ -789,7 +789,7 @@ class BaseOptionsTest : StringSpec() {
         ProcessBuilder([javaBin, "-cp", System.getProperty("java.class.path"), mainClass] + args)
           .redirectErrorStream(true)
           .redirectOutput(outputFile)
-          .apply { EnvVars.entries.forEach { environment().remove(it.name) } }
+          .apply { environment().keys.removeAll(EnvVars.entries.map { it.name }.toSet()) }
           .start()
       val exited = process.waitFor(CLI_TIMEOUT_SECS, TimeUnit.SECONDS)
       if (!exited)

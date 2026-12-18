@@ -6,10 +6,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.Agent
 import io.prometheus.Proxy
-import io.prometheus.agent.AgentHttpService
 import io.prometheus.agent.AgentMetrics
 import io.prometheus.agent.AgentPathManager
-import io.prometheus.agent.HttpClientCache
 import io.prometheus.metrics.core.metrics.Counter
 import io.prometheus.metrics.core.metrics.Gauge
 import io.prometheus.metrics.core.metrics.Histogram
@@ -19,28 +17,24 @@ import io.prometheus.metrics.model.snapshots.MetricSnapshot
 import io.prometheus.proxy.AgentContextManager
 import io.prometheus.proxy.PathCounts
 import io.prometheus.proxy.ProxyMetrics
-import io.prometheus.proxy.ProxyPathManager
 import io.prometheus.proxy.ScrapeRequestManager
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import io.prometheus.proxy.relay.relayLimits
 import kotlin.concurrent.atomics.AtomicInt
 
 // Mocks that stub just what ProxyMetrics and AgentMetrics read when they are built and scraped: the members behind
-// their sampled gauges, and the agent's launch ID.
+// their sampled gauges, and the agent's launch ID. A mocked member is the child mock MockK makes for its property,
+// stubbed through a chain, so a spec's own chained every { agent.pathManager.x } adds to these stubs; had a builder
+// returned a mock of its own, every { agent.pathManager } returns mock, the spec's chain would swap in a fresh relaxed
+// child without them (docs/TESTING.md).
 
 internal fun mockProxyForMetrics(): Proxy {
-  val mockAgentContextManager = AgentContextManager(isTestMode = true)
-  val mockPathManager = mockk<ProxyPathManager>(relaxed = true)
-  val mockScrapeRequestManager = ScrapeRequestManager()
-
-  every { mockPathManager.pathMapSize } returns 0
-  every { mockPathManager.pathCountSnapshot() } returns PathCounts.Snapshot(emptyMap(), 0)
-  every { mockPathManager.consolidatedPathAgents() } returns emptyMap()
-
   val mockProxy = mockk<Proxy>(relaxed = true)
-  every { mockProxy.agentContextManager } returns mockAgentContextManager
-  every { mockProxy.pathManager } returns mockPathManager
-  every { mockProxy.scrapeRequestManager } returns mockScrapeRequestManager
+  every { mockProxy.agentContextManager } returns AgentContextManager(isTestMode = true)
+  every { mockProxy.scrapeRequestManager } returns ScrapeRequestManager()
+  every { mockProxy.pathManager.pathMapSize } returns 0
+  every { mockProxy.pathManager.pathCountSnapshot() } returns PathCounts.Snapshot(emptyMap(), 0)
+  every { mockProxy.pathManager.consolidatedPathAgents() } returns emptyMap()
   // A proxy without TLS, unless a spec stubs it.
   every { mockProxy.tlsExpiries } returns emptyMap()
   // A proxy relaying no agent's dashboard, unless a spec stubs it.
@@ -49,24 +43,15 @@ internal fun mockProxyForMetrics(): Proxy {
   return mockProxy
 }
 
-internal fun mockAgentForMetrics(): Agent {
-  val mockHttpClientCache = mockk<HttpClientCache>(relaxed = true)
-  every { mockHttpClientCache.currentCacheSize() } returns 0
-
-  val mockAgentHttpService = mockk<AgentHttpService>(relaxed = true)
-  every { mockAgentHttpService.httpClientCache } returns mockHttpClientCache
-
-  val mockPathManager = mockk<AgentPathManager>(relaxed = true)
-  every { mockPathManager.registeredPaths } returns []
-  every { mockPathManager.takenOverContexts } returns []
-  every { mockPathManager.pathFailures } returns emptyMap()
-
+internal fun mockAgentForMetrics(metricsSources: List<AgentPathManager.PathConfig> = []): Agent {
   val mockAgent = mockk<Agent>(relaxed = true)
   every { mockAgent.launchId } returns "test-launch-id"
   every { mockAgent.agentName } returns "test-agent"
   every { mockAgent.scrapeRequestBacklogSize } returns AtomicInt(0)
-  every { mockAgent.agentHttpService } returns mockAgentHttpService
-  every { mockAgent.pathManager } returns mockPathManager
+  every { mockAgent.agentHttpService.httpClientCache.currentCacheSize() } returns 0
+  every { mockAgent.pathManager.registeredPaths } returns []
+  every { mockAgent.pathManager.takenOverContexts } returns []
+  every { mockAgent.pathManager.pathFailures } returns emptyMap()
   every { mockAgent.isConnectedToProxy } returns false
   // An agent without discovery or a dashboard, unless a spec stubs them.
   every { mockAgent.pathDiscoveryService } returns null
@@ -76,7 +61,7 @@ internal fun mockAgentForMetrics(): Agent {
   // An agent that offers its dashboard to no proxy, and serves no path in-process, unless a spec stubs it.
   every { mockAgent.showsOnProxy } returns false
   every { mockAgent.grpcService.proxyWantsRelay } returns false
-  mockAgent.options.let { every { it.metricsSources } returns [] }
+  every { mockAgent.options.metricsSources } returns metricsSources
 
   return mockAgent
 }

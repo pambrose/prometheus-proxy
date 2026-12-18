@@ -10,12 +10,12 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.common.dashboard.DashboardPage
+import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.proxy.ActivityEntry
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.dashboard.DashboardFixtures.activityEntry
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import io.prometheus.common.dashboard.RowFilter
-import io.prometheus.common.dashboard.shouldPrecede
 
 /**
  * The Activity view, [ActivityHtml]: the feed's table, its tags and bursts, its Identity column, its search and empty

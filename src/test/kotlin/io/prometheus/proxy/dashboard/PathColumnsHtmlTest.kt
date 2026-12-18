@@ -10,11 +10,11 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.TestPorts
 import io.prometheus.common.dashboard.DashboardPage
+import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.proxy.dashboard.DashboardFixtures.departedPathView
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import io.prometheus.proxy.dashboard.DashboardFixtures.snapshot
 import kotlin.time.Instant
-import io.prometheus.common.dashboard.shouldPrecede
 
 /**
  * The Paths view's long-standing columns, [PathTableHtml]: a row's path, agent, target, source, and last scrape, with

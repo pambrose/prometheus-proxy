@@ -442,9 +442,8 @@ class ProxyPathManagerTest : StringSpec() {
     // discovery but could never be scraped: the SD path returned the SD JSON, favicon.ico a 404, and blitz "42".
     "addPath should reject a path the scrape port serves itself" {
       val proxy = createMockProxy()
-      val options = proxy.options
-      every { options.sdEnabled } returns true
-      every { options.sdPath } returns "/discovery"
+      every { proxy.options.sdEnabled } returns true
+      every { proxy.options.sdPath } returns "/discovery"
       every { proxy.isBlitzRequest(any()) } answers { firstArg<String>() == "blitz-check" }
       val manager = ProxyPathManager(proxy, isTestMode = true)
       val context = createMockAgentContext()

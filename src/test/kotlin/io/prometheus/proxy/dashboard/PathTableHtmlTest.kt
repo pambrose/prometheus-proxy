@@ -9,6 +9,7 @@ import io.kotest.matchers.string.shouldEndWith
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.dashboard.DashboardCss
 import io.prometheus.common.dashboard.scriptText
+import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.proxy.dashboard.DashboardFixtures.PROXY_NAME
 import io.prometheus.common.dashboard.DashboardPage
 import io.prometheus.common.dashboard.DashboardServer
@@ -17,7 +18,6 @@ import io.prometheus.proxy.dashboard.DashboardFixtures.iconLinks
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import io.prometheus.proxy.dashboard.DashboardFixtures.scrapeRecord
 import io.prometheus.common.dashboard.RowFilter
-import io.prometheus.common.dashboard.shouldPrecede
 
 /**
  * The Paths view's table and search, [PathTableHtml]: the History column, the Identity column, the Links column, the
