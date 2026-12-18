@@ -312,9 +312,9 @@ class AgentContextManagerTest : StringSpec() {
     // The activity feed is where an operator sees a team's agents refused, at the rate the log warns of it.
     "a refused connect should go in the activity feed at most once a minute for each identity" {
       val clock = TestTimeSource()
-      // The feed's lines carry wall-clock times, which move with the manager's clock here.
+      // The feed's lines carry wall-clock times, which move with the manager's clock here, as its windows do.
       var now = Instant.parse("2026-11-15T12:00:00Z")
-      val log = ActivityLog(100, clock = mockk<Clock> { every { now() } answers { now } })
+      val log = ActivityLog(100, clock = mockk<Clock> { every { now() } answers { now } }, timeSource = clock)
       val manager = AgentContextManager(isTestMode = true, clock = clock, activityLog = log)
 
       fun add() = manager.addAgentContextWithinLimit(AgentContext("remote", "team-a"), 1)

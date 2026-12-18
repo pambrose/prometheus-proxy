@@ -15,6 +15,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.captureLogs
+import io.prometheus.proxy.IdentityBytes.Budgets
 
 // PathBytes counts what the proxy's paths hold, for each auth identity and for all of them, against the path budgets
 // (December 4 audit, #4): the path limits count paths, and a path's labels alone can take 18 KiB.
@@ -35,20 +36,23 @@ class PathBytesTest : StringSpec() {
 
     "a setting above 0 should be its budget, in MiB" {
       PathBytes.budgets(totalMBytes = 100, identityMBytes = 30, identityCount = 3, maxHeap = 1L shl 40) shouldBe
-        (100L * MIB to 30L * MIB)
+        Budgets(total = 100L * MIB, perIdentity = 30L * MIB)
     }
 
     // 0, the default, fits the budget to whatever heap the proxy has.
     "a total of 0 should be half the JVM's max heap" {
       PathBytes.budgets(totalMBytes = 0, identityMBytes = 0, identityCount = 0, maxHeap = 384 * MIB) shouldBe
-        (192 * MIB to 192 * MIB)
+        Budgets(total = 192 * MIB, perIdentity = 192 * MIB)
     }
 
     // With two identities or more, no one of them can fill the whole; with one, or none, every agent shares the one.
     "a per-identity budget of 0 should be half the total with two identities or more, and else all of it" {
-      PathBytes.budgets(totalMBytes = 100, identityMBytes = 0, identityCount = 2, maxHeap = 0).second shouldBe 50 * MIB
-      PathBytes.budgets(totalMBytes = 100, identityMBytes = 0, identityCount = 1, maxHeap = 0).second shouldBe 100 * MIB
-      PathBytes.budgets(totalMBytes = 100, identityMBytes = 0, identityCount = 0, maxHeap = 0).second shouldBe 100 * MIB
+      PathBytes.budgets(totalMBytes = 100, identityMBytes = 0, identityCount = 2, maxHeap = 0).perIdentity shouldBe
+        50 * MIB
+      PathBytes.budgets(totalMBytes = 100, identityMBytes = 0, identityCount = 1, maxHeap = 0).perIdentity shouldBe
+        100 * MIB
+      PathBytes.budgets(totalMBytes = 100, identityMBytes = 0, identityCount = 0, maxHeap = 0).perIdentity shouldBe
+        100 * MIB
     }
 
     // A path holds about a KB, a budget hundreds of MB.

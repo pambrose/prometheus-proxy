@@ -21,6 +21,7 @@ import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.ConnectionState
 import io.prometheus.agent.dashboard.ConnectionView
 import io.prometheus.agent.dashboard.DiscoveryView
+import io.prometheus.agent.dashboard.SkippedEntry
 import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
@@ -306,9 +307,7 @@ class RelayDifferTest : StringSpec() {
           30,
           null,
           1_000,
-          List(1_000) {
-          huge to huge
-        },
+          List(1_000) { SkippedEntry(huge, huge) },
           List(1_000) { huge },
           List(1_000) { huge },
         )

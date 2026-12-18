@@ -57,7 +57,6 @@ import io.prometheus.common.stopUnlessFailed
 import io.prometheus.common.ScrapeRequestAction
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.Utils.sanitizeUrl
-import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -302,8 +301,9 @@ class Agent(
   // Whether the agent is connected to a proxy that can scrape through it now (EmbeddedAgentInfo.isConnected).
   internal val isConnectedToProxy: Boolean get() = isRunning && liveConnection.load()?.connected == true
 
-  // When the agent's current connection to a proxy began, for its dashboard; null while it has none.
-  internal val connectedAt: Instant? get() = liveConnection.load()?.startedAt
+  // The agent's current connection to a proxy, whose start its dashboard reads, read once for both of the start's
+  // clocks; null while it has none.
+  internal val currentConnection: AgentConnectionContext? get() = liveConnection.load()
 
   // The endpoint of that connection, as host:port, or null without one (EmbeddedAgentInfo.proxyEndpoint).
   internal val connectedProxyEndpoint: String? get() = if (isConnectedToProxy) proxyHost else null

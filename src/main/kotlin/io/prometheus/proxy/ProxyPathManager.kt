@@ -41,7 +41,7 @@ import kotlinx.serialization.json.JsonObject
 internal class ProxyPathManager(
   private val proxy: Proxy,
   private val isTestMode: Boolean,
-  budgets: Pair<Long, Long> =
+  budgets: IdentityBytes.Budgets =
     PathBytes.budgets(
       totalMBytes = proxy.maxPathMBytes,
       identityMBytes = proxy.maxPathMBytesPerIdentity,
@@ -138,7 +138,7 @@ internal class ProxyPathManager(
   // What the paths of each identity, and all of them, hold, against the path budgets (December 4 audit, #4). Each
   // agent's registrations add to it through pathCounts, each path's waiting list through pathMap, and each path's
   // metric series through ProxyMetrics.
-  internal val pathBytes: PathBytes = PathBytes(budgets.first, budgets.second, logger)
+  internal val pathBytes: PathBytes = PathBytes(budgets.total, budgets.perIdentity, logger)
 
   // The path map, and the paths each agent waits on, which it indexes; also the lock that guards it and the counts.
   // Changed only through its store, which keeps the index in step, and charges the waiting lists to pathBytes.

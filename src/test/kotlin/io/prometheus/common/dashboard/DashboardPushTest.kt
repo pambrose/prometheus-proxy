@@ -70,7 +70,7 @@ class DashboardPushTest : StringSpec() {
   // page has said. A page showing BIG is sent one frame larger than every buffer between the server and the page, and
   // small ones after it, so a page that never reads stalls its socket's writer for good. A page on STALLED_ROUTE shows
   // the view its route names from the start, as a relayed agent's page shows its agent.
-  private class CountingSite : DashboardSite<String, Int> {
+  private class CountingSite : DashboardSite<String, Int, String> {
     val changeFlow = MutableSharedFlow<Unit>()
     override val changes: Flow<Any?> = changeFlow
 
@@ -111,7 +111,7 @@ class DashboardPushTest : StringSpec() {
       return attempt
     }
 
-    override fun Route.pages(server: DashboardServer<String, Int>) = Unit
+    override fun Route.pages(server: DashboardServer<String, Int, String>) = Unit
 
     override val eventPaths: List<String> = [STALLED_ROUTE]
 
@@ -134,9 +134,9 @@ class DashboardPushTest : StringSpec() {
     override fun frame(
       snapshot: Int,
       view: String?,
-      sent: Any?,
+      sent: String?,
       routeBase: String,
-    ): DashboardFrame {
+    ): DashboardFrame<String> {
       rendered += view
       renders.trySend(view)
       if (renderFailures > 0) {
@@ -154,7 +154,7 @@ class DashboardPushTest : StringSpec() {
   // One case's server, its site and sessions, and a client that follows no redirect.
   private class Fixture(
     val port: Int,
-    val server: DashboardServer<String, Int>,
+    val server: DashboardServer<String, Int, String>,
     val site: CountingSite,
     val logins: DashboardSessions,
     val client: HttpClient,
@@ -370,7 +370,7 @@ class DashboardPushTest : StringSpec() {
         site.nextRender()
 
         val logged =
-          captureLogs<DashboardServer<*, *>>(Level.DEBUG) {
+          captureLogs<DashboardServer<*, *, *>>(Level.DEBUG) {
             site.renderFailures = 1
             change()
             site.nextRender()

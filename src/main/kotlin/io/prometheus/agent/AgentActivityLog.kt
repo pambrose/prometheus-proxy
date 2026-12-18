@@ -6,8 +6,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.time.Clock
+import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 
 /**
  * What happened, as the agent dashboard's activity feed names it.
@@ -97,6 +99,10 @@ internal data class AgentActivityEntry(
  *   wait in a [Hold] until the attempt knows whether they're news: an attempt the proxy refuses again as it refused the
  *   last one would add them on every retry.
  *
+ * The window is measured by [timeSource], a monotonic clock, from a mark each line keeps of when its run began, never
+ * from the times of day the lines show: measured from those, a wall clock set back folded separate bursts into one
+ * line, and one set forward split a burst.
+ *
  * Kept in memory only, so a restart empties it, and only with the dashboard on, since nothing else reads it.
  *
  * Every write, a fold and a hold's release included, adds one to a change count, which [snapshot] reads with the lines
@@ -108,11 +114,14 @@ internal data class AgentActivityEntry(
  * go.
  *
  * @param capacity the most lines kept, `agent.dashboard.activityLogSize`
- * @param clock where an event's time comes from; injectable so tests move time instead of sleeping
+ * @param clock where an event's time of day comes from, which the feed shows; injectable so tests move time instead of
+ *   sleeping
+ * @param timeSource what the window is measured by; injectable so tests move time instead of sleeping
  */
 internal class AgentActivityLog(
   private val capacity: Int,
   private val clock: Clock = Clock.System,
+  private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) {
   init {
     require(capacity > 0) { "capacity must be positive: $capacity" }
@@ -143,10 +152,12 @@ internal class AgentActivityLog(
     fun discard() = endHold(this, keep = false)
   }
 
-  // A line, with every path it has counted while a burst can still join it: within COALESCE_WINDOW of its start (see
-  // settle). Past that, only a repeat can, whose paths are the line's own, so the sample alone tells them apart.
+  // A line, with when its run began, by timeSource, and every path it has counted while a burst can still join it:
+  // within COALESCE_WINDOW of its start (see settle). Past that, only a repeat can, whose paths are the line's own, so
+  // the sample alone tells them apart.
   private class Line(
     var entry: AgentActivityEntry,
+    val began: ComparableTimeMark,
   ) {
     var counted: MutableSet<String>? = entry.paths.toHashSet()
 
@@ -198,12 +209,14 @@ internal class AgentActivityLog(
       )
     val count =
       synchronized(lines) {
+        // Marked under the monitor, so the marks follow the order the log takes its events in.
+        val now = timeSource.markNow()
         if (hold != null && kind in ATTEMPT_KINDS) {
-          fold(held, entry)
+          fold(held, entry, now)
           return
         }
-        settle(entry)
-        fold(lines, entry)
+        settle(now)
+        fold(lines, entry, now)
         changeCount += 1
         changeCount
       }
@@ -251,17 +264,18 @@ internal class AgentActivityLog(
     changeFlow.update { maxOf(it, count) }
   }
 
-  // Folds [entry] into the line of [into] it joins (see [joinable]), or adds it as a line of its own. Callers MUST hold
-  // lines' monitor.
+  // Folds [entry], marked [now], into the line of [into] it joins (see [joinable]), or adds it as a line of its own.
+  // Callers MUST hold lines' monitor.
   private fun fold(
     into: ArrayDeque<Line>,
     entry: AgentActivityEntry,
+    now: ComparableTimeMark,
   ) {
-    val at = joinable(into, entry)
+    val at = joinable(into, entry, now)
     if (at >= 0)
       into[at].join(entry)
     else
-      append(into, Line(entry))
+      append(into, Line(entry, now))
   }
 
   // The index of the line of [into] that [entry] joins, or -1 for none: the newest line, when [entry] repeats it, or
@@ -270,34 +284,36 @@ internal class AgentActivityLog(
   private fun joinable(
     into: ArrayDeque<Line>,
     entry: AgentActivityEntry,
+    now: ComparableTimeMark,
   ): Int =
     when {
       into.lastOrNull()?.entry?.isRepeatedBy(entry) == true -> into.lastIndex
       entry.kind.isBoundary -> -1
-      else -> burstLine(into, entry)
+      else -> burstLine(into, entry, now)
     }
 
-  // The newest line of [into] like [entry] within the window of its burst's start, or -1 for none. Lines are in the
-  // order their bursts began, so the search ends at the first line outside the window, and at a connect or a
+  // The newest line of [into] like [entry] whose burst began within the window of [now], or -1 for none. Lines are in
+  // the order their bursts began, so the search ends at the first line outside the window, and at a connect or a
   // disconnect, which starts a run no later event folds back past. Callers MUST hold lines' monitor.
   private fun burstLine(
     into: ArrayDeque<Line>,
     entry: AgentActivityEntry,
+    now: ComparableTimeMark,
   ): Int {
     for (i in into.indices.reversed()) {
-      val line = into[i].entry
-      if (line.kind.isBoundary || entry.at - line.at >= COALESCE_WINDOW)
+      val line = into[i]
+      if (line.entry.kind.isBoundary || now - line.began >= COALESCE_WINDOW)
         break
-      if (line.isLike(entry))
+      if (line.entry.isLike(entry))
         return i
     }
     return -1
   }
 
-  // Has each line that no burst can join any more, as of [entry], let go of the paths it counted: lines are in the
-  // order their bursts began, so those are the oldest, and each is let go of once. Callers MUST hold lines' monitor.
-  private fun settle(entry: AgentActivityEntry) {
-    while (unsettled < lines.size && entry.at - lines[unsettled].entry.at >= COALESCE_WINDOW) {
+  // Has each line that no burst can join any more, as of [now], let go of the paths it counted: lines are in the order
+  // their bursts began, so those are the oldest, and each is let go of once. Callers MUST hold lines' monitor.
+  private fun settle(now: ComparableTimeMark) {
+    while (unsettled < lines.size && now - lines[unsettled].began >= COALESCE_WINDOW) {
       lines[unsettled].counted = null
       unsettled += 1
     }

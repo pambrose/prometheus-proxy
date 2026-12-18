@@ -14,14 +14,28 @@ import io.prometheus.proxy.ActivityKind.BAD_TOKEN
 import io.prometheus.proxy.ActivityKind.PATH_REGISTERED
 import io.prometheus.proxy.ActivityKind.PATH_REJECTED
 import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 
 class ActivityLogTest : StringSpec() {
   private val start: Instant = Instant.parse("2026-11-15T12:00:00Z")
-  private var now = start
 
-  private fun log(capacity: Int = 100) = ActivityLog(capacity, clock = mockk<Clock> { every { now() } answers { now } })
+  // The wall clock, which the lines' times read, and the monotonic clock, which the windows are measured by. A test
+  // moves both with advance, and one alone to set the wall clock back or forward.
+  private var now = start
+  private val ticks = TestTimeSource()
+
+  private fun advance(by: Duration) {
+    now += by
+    ticks += by
+  }
+
+  private fun log(capacity: Int = 100) =
+    ActivityLog(capacity, clock = mockk<Clock> { every { now() } answers { now } }, timeSource = ticks)
 
   private fun agent(
     name: String,
@@ -37,7 +51,7 @@ class ActivityLogTest : StringSpec() {
       val east = agent("agent-east", identity = "east")
 
       log.record(AGENT_CONNECTED, east, detail = "from 10.0.1.14:5555")
-      now += 10.seconds
+      advance(10.seconds)
       log.record(PATH_REGISTERED, east, "orders_metrics")
 
       log.entries().map { it.kind } shouldBe [PATH_REGISTERED, AGENT_CONNECTED]
@@ -56,7 +70,7 @@ class ActivityLogTest : StringSpec() {
 
       (1..5).forEach {
         log.record(PATH_REGISTERED, agent("agent-$it"), "p$it")
-        now += 10.seconds
+        advance(10.seconds)
       }
 
       log.entries().map { it.paths.single() } shouldBe ["p5", "p4", "p3"]
@@ -69,7 +83,7 @@ class ActivityLogTest : StringSpec() {
 
       (1..10).forEach {
         log.record(PATH_REGISTERED, east, "p$it")
-        now += 0.2.seconds
+        advance(0.2.seconds)
       }
 
       log.entries().single().apply {
@@ -88,7 +102,7 @@ class ActivityLogTest : StringSpec() {
 
       ["p1", "p1", "p2", "p3", "p4", "p5", "p4", "p1"].forEach {
         log.record(ActivityKind.SCRAPED_NOW, east, it)
-        now += 0.5.seconds
+        advance(0.5.seconds)
       }
 
       log.entries().single().apply {
@@ -105,7 +119,7 @@ class ActivityLogTest : StringSpec() {
 
       log.record(ActivityKind.SCRAPED_NOW, east, "orders")
       log.record(ActivityKind.SCRAPED_NOW, east, "orders")
-      now += ActivityLog.COALESCE_WINDOW
+      advance(ActivityLog.COALESCE_WINDOW)
       log.record(ActivityKind.SCRAPED_NOW, east, "orders")
 
       log.entries().map { Triple(it.count, it.paths, it.pathCount) } shouldBe
@@ -132,7 +146,7 @@ class ActivityLogTest : StringSpec() {
 
       log().apply {
         record(PATH_REGISTERED, east, "a")
-        now += ActivityLog.COALESCE_WINDOW
+        advance(ActivityLog.COALESCE_WINDOW)
         record(PATH_REGISTERED, east, "b")
       }.entries() shouldHaveSize 2
 
@@ -161,13 +175,13 @@ class ActivityLogTest : StringSpec() {
 
       repeat(5) { badToken("10.9.9.9") }
       badToken("10.8.8.8")
-      now += ActivityLog.SOURCE_WINDOW - 1.seconds
+      advance(ActivityLog.SOURCE_WINDOW - 1.seconds)
       badToken("10.9.9.9")
 
       log.entries().map { it.group to it.count } shouldBe ["10.8.8.8" to 1, "10.9.9.9" to 6]
 
       // Past its window, a source starts a line again.
-      now += 1.seconds
+      advance(1.seconds)
       badToken("10.9.9.9")
       log.entries() shouldHaveSize 3
     }
@@ -179,7 +193,7 @@ class ActivityLogTest : StringSpec() {
       fun badToken(host: String) = log.recordFromSource(host, BAD_TOKEN, "An unknown agent token, from $host")
 
       (1..25).forEach { badToken("host-$it") }
-      now += 30.seconds
+      advance(30.seconds)
       badToken("host-26")
       // A source with a line of its own still counts there.
       badToken("host-1")
@@ -192,9 +206,50 @@ class ActivityLogTest : StringSpec() {
       log.entries().last().count shouldBe 2
 
       // A new window lists its sources again.
-      now += 30.seconds
+      advance(30.seconds)
       badToken("host-27")
       log.entries().first().detail shouldBe "An unknown agent token, from host-27"
+    }
+
+    // ==================== The wall clock set back or forward ====================
+
+    // The windows are measured on the monotonic clock. Measured on the wall clock, which the lines' times show, one set
+    // back folded a burst into an older like line, a negative difference being within any window, and one set forward
+    // split a burst (December 16 review, #67).
+    "a burst's window should be measured on the monotonic clock, whichever way the wall clock is set" {
+      val east = agent("agent-east")
+
+      // Past the window, with the wall clock set back a minute: a line of its own.
+      log().apply {
+        record(PATH_REGISTERED, east, "a")
+        ticks += ActivityLog.COALESCE_WINDOW
+        now -= 1.minutes
+        record(PATH_REGISTERED, east, "b")
+      }.entries().map { it.paths } shouldBe [["b"], ["a"]]
+
+      // Within the window, with the wall clock set forward an hour: one more of the burst.
+      log().apply {
+        record(PATH_REGISTERED, east, "a")
+        ticks += 1.seconds
+        now += 1.hours
+        record(PATH_REGISTERED, east, "b")
+      }.entries().single().count shouldBe 2
+    }
+
+    // Measured on the wall clock, a source window set back didn't end until the wall clock passed its start again, so
+    // every new source in that time was counted on the line for the rest, however long it went on.
+    "a source window should end when its time is up though the wall clock was set back" {
+      val log = log()
+
+      fun badToken(host: String) = log.recordFromSource(host, BAD_TOKEN, "An unknown agent token, from $host")
+
+      (1..ActivityLog.MAX_SOURCES_PER_WINDOW + 1).forEach { badToken("host-$it") }
+      log.entries().first().detail shouldBe ActivityLog.MORE_SOURCES_DETAIL
+
+      ticks += ActivityLog.SOURCE_WINDOW
+      now -= 10.minutes
+      badToken("host-new")
+      log.entries().first().detail shouldBe "An unknown agent token, from host-new"
     }
 
     "an event with no agent should name its own identity" {
@@ -267,7 +322,7 @@ class ActivityLogTest : StringSpec() {
     "a read should leave the change count as it was, and a snapshot should hold the lines entries() lists" {
       val log = log()
       log.record(AGENT_CONNECTED, agent("agent-east"))
-      now += 10.seconds
+      advance(10.seconds)
       log.record(PATH_REGISTERED, agent("agent-west"), "p1")
 
       val first = log.snapshot()

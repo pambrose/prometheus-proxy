@@ -65,7 +65,6 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -629,9 +628,8 @@ class Proxy(
       recordDeparture(agentContext, reason, servedPaths)
       metrics {
         agentDisconnectCount.labelValues(reason.metricLabel).inc()
-        // How long it was connected, from connectTime; never negative, should the wall clock be set back.
-        val connected = (Clock.System.now() - agentContext.connectTime).coerceAtLeast(Duration.ZERO)
-        agentConnectionDuration.labelValues(reason.metricLabel).observe(connected.toDouble(SECONDS))
+        // How long it was connected, by the monotonic clock, so a wall clock set back or forward changes nothing.
+        agentConnectionDuration.labelValues(reason.metricLabel).observe(agentContext.connectedFor.toDouble(SECONDS))
       }
     }
     // Proactively reclaim any in-flight chunked-transfer buffers for this agent rather than waiting for each stream's

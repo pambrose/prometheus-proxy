@@ -29,12 +29,12 @@ import io.prometheus.common.dashboard.DashboardPage.timeOfDay
 import io.prometheus.common.dashboard.DashboardScript
 import io.prometheus.common.dashboard.DashboardView
 import io.prometheus.common.dashboard.PathTableShown
+import io.prometheus.common.dashboard.RegionShown
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.SettingsHtml.settingsInner
 import io.prometheus.common.dashboard.SettingsShown
 import io.prometheus.common.dashboard.TabIcon
 import io.prometheus.common.dashboard.kv
-import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.html.BODY
 import kotlinx.html.DIV
@@ -103,7 +103,7 @@ internal data class RelayChrome(
  * message since, leaves it out.
  */
 internal data class AgentFrameSent(
-  val shown: Any?,
+  val shown: RegionShown?,
   val pathList: PathTableShown?,
 )
 
@@ -307,13 +307,12 @@ internal object AgentDashboardHtml {
   fun agentFrame(
     snapshot: AgentSnapshot,
     view: AgentView?,
-    sent: Any?,
+    sent: AgentFrameSent?,
     routeBase: String,
     relay: RelayChrome? = null,
-  ): DashboardFrame {
-    val before = sent as? AgentFrameSent
+  ): DashboardFrame<AgentFrameSent> {
     val seq = view?.seq ?: 0L
-    val shown =
+    val shown: RegionShown? =
       when (view?.layout) {
         AgentLayout.ACTIVITY -> ActivityTable(snapshot.activityChangeCount, seq, view.filter)
         AgentLayout.SETTINGS -> SettingsShown(seq)
@@ -322,7 +321,7 @@ internal object AgentDashboardHtml {
     val pathList =
       if (view?.layout == AgentLayout.PATHS) AgentPathListHtml.pathListMarkup(snapshot, view, routeBase) else null
     val listShown = pathList?.let { PathTableShown.of(seq, it) }
-    val changed = if (listShown != null) listShown != before?.pathList else shown != before?.shown
+    val changed = if (listShown != null) listShown != sent?.pathList else shown != sent?.shown
     val text = pushFragment(snapshot, view, routeBase, changed, relay, pathList)
     return DashboardFrame(text, AgentFrameSent(shown, listShown))
   }
@@ -496,7 +495,7 @@ internal object AgentDashboardHtml {
       snapshot.agentId.ifEmpty { null }?.let { "id $it" },
       "launch ${snapshot.launchId}",
       "up ${humanize(snapshot.uptime)}",
-      connection.since?.let { "connected ${humanize(Clock.System.now() - it)}" },
+      connection.connectedFor?.let { "connected ${humanize(it)}" },
       "${connection.connects} ${if (connection.connects == 1) "connect" else "connects"}",
       "backlog ${snapshot.backlog}",
       connection.transport,

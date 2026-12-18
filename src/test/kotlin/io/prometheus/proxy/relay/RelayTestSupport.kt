@@ -13,6 +13,7 @@ import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.ConnectionState
 import io.prometheus.agent.dashboard.ConnectionView
 import io.prometheus.agent.dashboard.DiscoveryView
+import io.prometheus.agent.dashboard.SkippedEntry
 import io.prometheus.agent.dashboard.EndpointView
 import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.dashboard.PathState
@@ -30,8 +31,10 @@ import io.prometheus.grpc.relayPaths
 import io.prometheus.grpc.relayStart
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -70,7 +73,7 @@ internal fun relayDiscovery() =
     30,
     ShownFailure("unreadable", relayAt),
     4,
-    ["bad" to "http://x/m"],
+    [SkippedEntry("bad", "http://x/m")],
     ["c1"],
     ["d1"],
   )
@@ -199,11 +202,22 @@ internal fun retryingView(
   filter = FilterView(["a"], ["b"], 1, 2, "oops"),
 )
 
-/** A clock that reads [at], which a test moves. */
+/**
+ * A wall clock that reads [at], which a test moves, and the monotonic clock beside it, [ticks]: [advance] moves both,
+ * and a test sets the wall clock back or forward by moving [at] alone.
+ */
 internal class TestClock(
   var at: Instant = relayAt,
 ) : Clock {
+  val ticks = TestTimeSource()
+
   override fun now(): Instant = at
+
+  /** Moves both clocks on by [by]. */
+  fun advance(by: Duration) {
+    at += by
+    ticks += by
+  }
 }
 
 /** Applies each of [updates], each accepted, [clock] seeing each first when given. */

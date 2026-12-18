@@ -21,12 +21,12 @@ import java.net.BindException
  */
 class DashboardServiceTest : StringSpec() {
   private class TestDashboardService(
-    override val server: DashboardServer<Any, Any>,
+    override val server: DashboardServer<Any, Any, Any>,
   ) : DashboardService<Any, Any>()
 
   // A server whose start fails as Ktor's does on a port that's taken.
-  private fun serverFailingToStart(): DashboardServer<Any, Any> =
-    mockk<DashboardServer<Any, Any>>(relaxed = true).also { server ->
+  private fun serverFailingToStart(): DashboardServer<Any, Any, Any> =
+    mockk<DashboardServer<Any, Any, Any>>(relaxed = true).also { server ->
       every { server.start() } throws BindException("Address already in use")
     }
 
@@ -66,7 +66,7 @@ class DashboardServiceTest : StringSpec() {
     }
 
     "a server that starts should be stopped only when the service stops" {
-      val server = mockk<DashboardServer<Any, Any>>(relaxed = true)
+      val server = mockk<DashboardServer<Any, Any, Any>>(relaxed = true)
       val service = TestDashboardService(server)
 
       service.startSync()

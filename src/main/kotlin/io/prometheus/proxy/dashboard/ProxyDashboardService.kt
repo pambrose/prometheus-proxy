@@ -30,6 +30,7 @@ import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.ActivityTable
 import io.prometheus.common.dashboard.SettingsShown
 import io.prometheus.common.dashboard.PathTableShown
+import io.prometheus.common.dashboard.RegionShown
 import io.prometheus.common.dashboard.scrapeNowRoute
 
 /**
@@ -106,7 +107,7 @@ internal class ProxyDashboardService(
   private val relayPages = RelayPages(proxy.relayRegistry, dashboardConfig.scrapeNowEnabled)
 
   private val site =
-    object : DashboardSite<ProxyPageView, ProxySnapshot> {
+    object : DashboardSite<ProxyPageView, ProxySnapshot, ProxyFrameSent> {
       // Topology changes wake the loop; scrape completions do not -- see the class KDoc.
       override val changes: Flow<Any?> = proxy.eventBus.flow.filter { it !is ProxyEvent.ScrapeCompleted }
 
@@ -149,9 +150,9 @@ internal class ProxyDashboardService(
       override fun frame(
         snapshot: ProxySnapshot,
         view: ProxyPageView?,
-        sent: Any?,
+        sent: ProxyFrameSent?,
         routeBase: String,
-      ): DashboardFrame =
+      ): DashboardFrame<ProxyFrameSent> =
         when (view) {
           is RelayView -> relayPages.frame(view, sent, routeBase)
           is ProxyView, null -> proxyFrame(snapshot, view, sent, routeBase)
@@ -163,14 +164,14 @@ internal class ProxyDashboardService(
       // The relayed pages with an open socket are what has their agents send their state.
       override fun viewsChanged(views: List<ProxyPageView?>) = relayPages.viewsChanged(views)
 
-      override fun Route.pages(server: DashboardServer<ProxyPageView, ProxySnapshot>) {
+      override fun Route.pages(server: DashboardServer<ProxyPageView, ProxySnapshot, ProxyFrameSent>) {
         pageRoutes(server)
         if (agentScreens) with(relayPages) { relayRoutes(server) }
       }
     }
 
   // Typed, since the site's event paths read its route base.
-  override val server: DashboardServer<ProxyPageView, ProxySnapshot> =
+  override val server: DashboardServer<ProxyPageView, ProxySnapshot, ProxyFrameSent> =
     DashboardServer(
       DashboardSettings(
         role = "proxy",
@@ -192,7 +193,7 @@ internal class ProxyDashboardService(
     ) { outcome -> proxy.metrics { dashboardLoginCount.labelValues(outcome.metricLabel).inc() } }
 
   // The proxy's pages: the four layouts, an agent's detail, scrape-now, and the screens page.
-  private fun Route.pageRoutes(server: DashboardServer<ProxyPageView, ProxySnapshot>) {
+  private fun Route.pageRoutes(server: DashboardServer<ProxyPageView, ProxySnapshot, ProxyFrameSent>) {
     val routeBase = server.routeBase
     val loginEnabled = server.loginEnabled
     if (hasScreensPage)
@@ -253,7 +254,7 @@ internal class ProxyDashboardService(
   // on, the agent list its script polls for agents that connect later, and for the gone agents' launches the proxy
   // still keeps, whose tabs a page may keep, behind the login, which doesn't count it as a request (quietPaths), and
   // never cached, so each poll reads the registry.
-  private fun Route.screensRoutes(server: DashboardServer<ProxyPageView, ProxySnapshot>) {
+  private fun Route.screensRoutes(server: DashboardServer<ProxyPageView, ProxySnapshot, ProxyFrameSent>) {
     val routeBase = server.routeBase
     val proxyName by lazy { ProxySnapshot.dashboardName(hostInfo.hostName, proxy.scrapePort) }
     get(SCREENS_PATH) {
@@ -296,9 +297,9 @@ internal class ProxyDashboardService(
     internal fun proxyFrame(
       snapshot: ProxySnapshot,
       view: ProxyView?,
-      sent: Any?,
+      sent: ProxyFrameSent?,
       routeBase: String,
-    ): DashboardFrame {
+    ): DashboardFrame<ProxyFrameSent> {
       val seq = view?.seq ?: 0L
       val filter = view?.filter ?: RowFilter.NONE
       // The Paths table goes only when it differs from the one the page shows, or the page has sent a message since,
@@ -306,7 +307,9 @@ internal class ProxyDashboardService(
       // sent them, see SettingsShown. For another layout the flag changes nothing.
       val pathTable =
         if (view?.layout == DashboardLayout.PATH) PathTableHtml.pathTableMarkup(snapshot, filter) else null
-      val shown = pathTable?.let { PathTableShown.of(seq, it) } ?: shownRegion(snapshot, view?.layout, seq, filter)
+      val shown =
+        pathTable?.let { ProxyFrameSent.PathTable(PathTableShown.of(seq, it)) }
+          ?: shownRegion(snapshot, view?.layout, seq, filter)?.let { ProxyFrameSent.Region(it) }
       val text =
         ProxyDashboardHtml.pushFragment(
           snapshot,
@@ -331,7 +334,7 @@ internal class ProxyDashboardService(
       layout: DashboardLayout?,
       seq: Long,
       filter: RowFilter,
-    ): Any? =
+    ): RegionShown? =
       when (layout) {
         DashboardLayout.ACTIVITY -> ActivityTable(snapshot.activityChangeCount, seq, filter)
         DashboardLayout.SETTINGS -> SettingsShown(seq)

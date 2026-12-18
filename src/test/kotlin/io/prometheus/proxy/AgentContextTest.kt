@@ -8,7 +8,6 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
-import io.kotest.matchers.ranges.shouldBeIn
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -30,7 +29,6 @@ import io.prometheus.grpc.pathNotice
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -714,14 +712,16 @@ class AgentContextTest : StringSpec() {
       context.launchId shouldBe "launch-abc"
     }
 
-    // Every other timing field is a Monotonic TimeMark, which measures elapsed time correctly but
-    // cannot be rendered as a time of day. connectTime exists solely so the dashboard can show "connected at".
-    "connectTime should be a wall-clock instant set at construction" {
-      val before = Clock.System.now()
-      val context = AgentContext("10.0.1.14:54321")
-      val after = Clock.System.now()
+    // The dashboard's uptime for an agent, and proxy_agent_connection_duration_seconds, read connectedFor, which the
+    // context's own time source, the monotonic clock, measures: measured on the wall clock, from when the agent
+    // connected, a wall clock set back made both 0, or less (December 16 review, #67).
+    "connectedFor should be how far the context's time source has moved since the agent connected" {
+      val clock = TestTimeSource()
+      val context = AgentContext("10.0.1.14:54321", clock = clock)
+      context.connectedFor shouldBe Duration.ZERO
 
-      context.connectTime shouldBeIn before..after
+      clock += 90.seconds
+      context.connectedFor shouldBe 90.seconds
     }
   }
 }

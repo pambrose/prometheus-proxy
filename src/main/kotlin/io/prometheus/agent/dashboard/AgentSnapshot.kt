@@ -9,9 +9,12 @@ import io.prometheus.agent.ShownFailure
 import io.prometheus.agent.filter.MetricFilter
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.dashboard.DashboardPage
+import io.prometheus.common.dashboard.DashboardPage.HistoryRun
 import io.prometheus.common.dashboard.SettingsGroup
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
+import kotlin.time.TimeMark
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import io.prometheus.agent.AgentActivityEntry
@@ -47,10 +50,12 @@ internal data class EndpointView(
  * The agent's connection to its proxy, as only the agent can see it: the proxy shows nothing of an agent that can't
  * reach it.
  *
- * @param since when the current connection began, while connected
+ * @param since when the current connection began, while connected, as a time of day: what the relay sends the proxy
  * @param connects how many times the agent has connected
  * @param transport how the agent reaches its proxy: plaintext, TLS, or mutual TLS
  * @param tokenSet whether the agent presents a token, never the token
+ * @param sinceMark [since] as a monotonic mark, which the agent's own page measures the connection's age from, so a
+ *   wall clock set back or forward doesn't skew it; null on a relayed page, to which the relay sends [since] alone
  */
 internal data class ConnectionView(
   val state: ConnectionState,
@@ -59,12 +64,21 @@ internal data class ConnectionView(
   val connects: Int = 0,
   val transport: String = "plaintext",
   val tokenSet: Boolean = false,
+  val sinceMark: TimeMark? = null,
 ) {
   /** The endpoint in use, or being tried. */
   val endpoint: String get() = endpoints.firstOrNull { it.current }?.spec.orEmpty()
 
   /** Whether the endpoint in use is not the first, the primary. */
   val failedOver: Boolean get() = endpoints.indexOfFirst { it.current } > 0
+
+  /**
+   * How long the connection has been up, or null without one: from [sinceMark] on the agent's own page, so a wall clock
+   * set back or forward doesn't skew it, and on a relayed page from [since], which the proxy has shifted into its own
+   * time, by the proxy's wall clock, never below zero.
+   */
+  val connectedFor: Duration?
+    get() = sinceMark?.elapsedNow() ?: since?.let { (Clock.System.now() - it).coerceAtLeast(Duration.ZERO) }
 }
 
 /** Where a path stands with the proxy. */
@@ -124,10 +138,16 @@ internal data class AgentPathView(
   val isProblem: Boolean get() = state == PathState.REFUSED || state == PathState.RETRYING
 
   /** [history] as the strip draws it (see [DashboardPage.historyRuns]); computed once, as a snapshot renders often. */
-  val historyRuns: List<Pair<Boolean, Int>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+  val historyRuns: List<HistoryRun> by lazy(LazyThreadSafetyMode.PUBLICATION) {
     DashboardPage.historyRuns(history.map { it.isSuccess })
   }
 }
+
+/** A discovery file entry the agent skipped as unusable: its [path] and [url], either perhaps blank. */
+internal data class SkippedEntry(
+  val path: String,
+  val url: String,
+)
 
 /**
  * The agent's path discovery (`agent.discovery`), and how its last read went.
@@ -143,7 +163,7 @@ internal data class DiscoveryView(
   val intervalSecs: Int,
   val failure: ShownFailure? = null,
   val entries: Int = 0,
-  val skipped: List<Pair<String, String>> = [],
+  val skipped: List<SkippedEntry> = [],
   val collisions: List<String> = [],
   val duplicates: List<String> = [],
 )
@@ -210,8 +230,9 @@ internal data class AgentSnapshot(
       )
     }
 
-    private fun connection(agent: Agent): ConnectionView {
+    internal fun connection(agent: Agent): ConnectionView {
       val grpc = agent.grpcService
+      val live = agent.currentConnection
       val failures = grpc.connectFailuresByEndpoint
       val state =
         when {
@@ -223,10 +244,11 @@ internal data class AgentSnapshot(
       return ConnectionView(
         state = state,
         endpoints = grpc.endpointSpecs.mapIndexed { i, spec -> EndpointView(spec, i == current, failures[spec]) },
-        since = agent.connectedAt,
+        since = live?.startedAt,
         connects = grpc.connects,
         transport = grpc.tlsDescription,
         tokenSet = agent.options.agentToken.isNotEmpty(),
+        sinceMark = live?.startMark,
       )
     }
 
@@ -322,7 +344,7 @@ internal data class AgentSnapshot(
         intervalSecs = config.reconcileIntervalSecs,
         failure = service.reconcileFailure,
         entries = service.discoveredEntries.size,
-        skipped = service.skippedEntries.map { it.path to sanitizeUrl(it.url) },
+        skipped = service.skippedEntries.map { SkippedEntry(it.path, sanitizeUrl(it.url)) },
         collisions = conflicts.collisions,
         duplicates = conflicts.duplicates,
       )

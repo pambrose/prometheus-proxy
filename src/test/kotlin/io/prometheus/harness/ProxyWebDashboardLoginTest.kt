@@ -212,7 +212,7 @@ class ProxyWebDashboardLoginTest : StringSpec() {
     "a wrong login should say so, and be logged at WARN once, without the username given" {
       withProxy {
         val logs =
-          captureLogs<DashboardServer<*, *>>(Level.DEBUG) {
+          captureLogs<DashboardServer<*, *, *>>(Level.DEBUG) {
             repeat(2) {
               val response = logIn(username = WRONG_USERNAME, password = "wrong")
               response.status shouldBe HttpStatusCode.Unauthorized
@@ -301,7 +301,7 @@ class ProxyWebDashboardLoginTest : StringSpec() {
     "behind a trusted reverse proxy, a refused Origin should be noticed at INFO once a minute for each client" {
       withProxy(configFile = TRUSTED_PROXIES_CONFIG_FILE) {
         val notices =
-          captureLogs<DashboardServer<*, *>>(Level.INFO) {
+          captureLogs<DashboardServer<*, *, *>>(Level.INFO) {
             [CLIENT_A, CLIENT_A, CLIENT_B].forEach { client ->
               logIn(origin = "https://evil.example.com", forwardedFor = client).status shouldBe HttpStatusCode.Forbidden
             }
@@ -375,7 +375,7 @@ class ProxyWebDashboardLoginTest : StringSpec() {
     "behind a trusted reverse proxy, each client should have a limit of its own, and be named in the log" {
       withProxy(configFile = TRUSTED_PROXIES_CONFIG_FILE) {
         val logs =
-          captureLogs<DashboardServer<*, *>>(Level.WARN) {
+          captureLogs<DashboardServer<*, *, *>>(Level.WARN) {
             repeat(DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS) { attempt ->
               logIn(password = "wrong", forwardedFor = "198.51.100.$attempt, $CLIENT_A").status shouldBe
                 HttpStatusCode.Unauthorized
@@ -457,7 +457,7 @@ class ProxyWebDashboardLoginTest : StringSpec() {
     "a browser's saved Basic login should not get past the login page" {
       withProxy {
         val logs =
-          captureLogs<DashboardServer<*, *>>(Level.DEBUG) {
+          captureLogs<DashboardServer<*, *, *>>(Level.DEBUG) {
             page("/dashboard") { browserBasic("navigate") }.apply {
               status shouldBe HttpStatusCode.SeeOther
               headers[HttpHeaders.Location] shouldBe "/dashboard/login?next=%2Fdashboard"

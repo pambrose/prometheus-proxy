@@ -319,6 +319,8 @@ class ProxyDashboardHtmlTest : StringSpec() {
       }
     }
 
+    // From the view's connectedFor, which the agent's context measures on the monotonic clock, not from when it
+    // connected by the wall clock, which a wall clock set back gave as "up 0s" or "up -30s" (December 16 review, #67).
     "the agent detail should show how long the agent has been connected" {
       val agent = DashboardFixtures.agentView(agentId = "1")
       ProxyDashboardHtml.detailFragment(snapshot(agents = [agent]), selectedId = "1") shouldContain " · up 2m · "

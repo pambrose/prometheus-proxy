@@ -23,9 +23,7 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.concurrent.atomics.minusAssign
 import kotlin.concurrent.atomics.update
-import kotlin.time.Clock
 import kotlin.time.Duration
-import kotlin.time.Instant
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlin.time.TimeSource.Monotonic
@@ -82,14 +80,10 @@ internal class AgentContext(
   // them, so filling up again is said again. Guarded by pendingPathNotices' monitor.
   private var pathNoticesFull = false
 
-  /**
-   * Wall-clock instant this context was created, i.e. when the agent connected.
-   *
-   * Every other timing field is a [Monotonic] [TimeMark], which measures elapsed time correctly but
-   * cannot be rendered as a time of day. Kept separate rather than replacing them: monotonic marks are
-   * immune to clock adjustments and remain the right basis for eviction.
-   */
-  val connectTime: Instant = Clock.System.now()
+  // When the context was created, i.e. when the agent connected, by [clock], which a wall clock set back or forward
+  // doesn't move: the dashboard's uptime and proxy_agent_connection_duration_seconds read it. Measured from a
+  // wall-clock Instant, both went to zero, or below, for an agent that connected before the wall clock was set back.
+  private val connectMark = clock.markNow()
   private var lastActivityTimeMark: TimeMark by nonNullableReference(clock.markNow())
   private var lastRequestTimeMark: TimeMark by nonNullableReference(clock.markNow())
 
@@ -162,6 +156,10 @@ internal class AgentContext(
 
   val inactivityDuration
     get() = lastActivityTimeMark.elapsedNow()
+
+  /** How long the agent has been connected, since the context was created. */
+  val connectedFor: Duration
+    get() = connectMark.elapsedNow()
 
   val scrapeRequestBacklogSize: Int
     get() = scrapeRequestQueue.size

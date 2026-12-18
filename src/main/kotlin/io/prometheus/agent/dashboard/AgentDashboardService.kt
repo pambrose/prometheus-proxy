@@ -62,8 +62,8 @@ internal class AgentDashboardService(
   private val settings by lazy { AgentSettings.of(agent) }
 
   // Internal for AgentDashboardServiceTest, which checks that a write to the activity feed reaches the push loop.
-  internal val site: DashboardSite<AgentView, AgentSnapshot> =
-    object : DashboardSite<AgentView, AgentSnapshot> {
+  internal val site: DashboardSite<AgentView, AgentSnapshot, AgentFrameSent> =
+    object : DashboardSite<AgentView, AgentSnapshot, AgentFrameSent> {
       // A write to the activity feed, a fold included; the first value is the count at the start, which is no change.
       override val changes: Flow<Any?> = agent.activityLog?.changes?.drop(1) ?: emptyFlow()
 
@@ -95,9 +95,9 @@ internal class AgentDashboardService(
       override fun frame(
         snapshot: AgentSnapshot,
         view: AgentView?,
-        sent: Any?,
+        sent: AgentFrameSent?,
         routeBase: String,
-      ): DashboardFrame = AgentDashboardHtml.agentFrame(snapshot, view, sent, routeBase)
+      ): DashboardFrame<AgentFrameSent> = AgentDashboardHtml.agentFrame(snapshot, view, sent, routeBase)
 
       // Every push goes to every page.
       override val targetedChanges: Flow<(AgentView) -> Boolean> = emptyFlow()
@@ -105,7 +105,7 @@ internal class AgentDashboardService(
       // Nothing the agent serves depends on which pages are open.
       override fun viewsChanged(views: List<AgentView?>) = Unit
 
-      override fun Route.pages(server: DashboardServer<AgentView, AgentSnapshot>) = pageRoutes(server)
+      override fun Route.pages(server: DashboardServer<AgentView, AgentSnapshot, AgentFrameSent>) = pageRoutes(server)
     }
 
   override val server =
@@ -131,7 +131,7 @@ internal class AgentDashboardService(
     ) { outcome -> agent.metrics { dashboardLoginCount.labelValues(agent.launchId, outcome.metricLabel).inc() } }
 
   // The agent's pages: its four views, a selected path's, and Scrape now.
-  private fun Route.pageRoutes(server: DashboardServer<AgentView, AgentSnapshot>) {
+  private fun Route.pageRoutes(server: DashboardServer<AgentView, AgentSnapshot, AgentFrameSent>) {
     val routeBase = server.routeBase
     val loginEnabled = server.loginEnabled
     for (layout in AgentLayout.entries) {

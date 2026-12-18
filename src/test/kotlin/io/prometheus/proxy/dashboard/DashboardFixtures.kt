@@ -103,7 +103,7 @@ internal object DashboardFixtures {
     launchId = launchId,
     consolidated = false,
     isValid = true,
-    connectTime = Clock.System.now() - 120.seconds,
+    connectedFor = 120.seconds,
     inactivity = inactivity,
     backlogSize = 0,
     paths = paths,

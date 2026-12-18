@@ -34,7 +34,7 @@ internal data class SettingsGroup(
  */
 internal data class SettingsShown(
   val seq: Long,
-)
+) : RegionShown
 
 /** The Settings view's region, which both dashboards render from their own [SettingsGroup]s. */
 internal object SettingsHtml {

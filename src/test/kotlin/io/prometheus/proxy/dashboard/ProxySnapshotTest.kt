@@ -14,13 +14,16 @@ import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.mockk.every
 import io.mockk.spyk
 import io.prometheus.Proxy
+import io.prometheus.common.dashboard.DashboardPage.HistoryRun
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.AgentContext
 import io.prometheus.proxy.PathHistory
 import io.prometheus.proxy.ProxyOptions
 import io.prometheus.proxy.ScrapeRecord
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TestTimeSource
 
 class ProxySnapshotTest : StringSpec() {
   private fun agentView(
@@ -148,7 +151,7 @@ class ProxySnapshotTest : StringSpec() {
     "history runs should group consecutive like results, oldest first" {
       val history = [200, 503, 200, 200].map { DashboardFixtures.scrapeRecord(statusCode = it) }
       DashboardFixtures.pathView(history = history).apply {
-        historyRuns shouldBe [true to 2, false to 1, true to 1]
+        historyRuns shouldBe [HistoryRun(true, 2), HistoryRun(false, 1), HistoryRun(true, 1)]
       }
       DashboardFixtures.pathView().historyRuns shouldBe []
     }
@@ -495,6 +498,17 @@ class ProxySnapshotTest : StringSpec() {
 
       log.record(ActivityKind.BAD_TOKEN, detail = "An unknown agent token")
       ProxySnapshot.collect(proxy).activityChangeCount shouldBe first.activityChangeCount + 1
+    }
+
+    // The agent detail's uptime, measured by the agent's context on the monotonic clock: a wall-clock difference, from
+    // when the agent connected, went to zero or less once the wall clock was set back (December 16 review, #67).
+    "a collect should carry how long each agent has been connected, by its context's clock" {
+      val proxy = unstartedProxy()
+      val clock = TestTimeSource()
+      proxy.agentContextManager.addAgentContext(AgentContext("10.0.0.1", clock = clock))
+      clock += 2.minutes
+
+      ProxySnapshot.collect(proxy).agents.single().connectedFor shouldBe 2.minutes
     }
 
     // An agent may register again on its connection, naming another launch, between two reads of its context's: the

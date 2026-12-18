@@ -20,6 +20,7 @@ import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.ConnectionState
 import io.prometheus.agent.dashboard.ConnectionView
 import io.prometheus.agent.dashboard.DiscoveryView
+import io.prometheus.agent.dashboard.SkippedEntry
 import io.prometheus.agent.dashboard.EndpointView
 import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.dashboard.PathState
@@ -102,7 +103,7 @@ class RelayCodecTest : StringSpec() {
 
     "header should carry the discovery when the agent has one" {
       val discovery =
-        DiscoveryView("d.conf", 30, ShownFailure("bad", at), 2, ["x" to "http://u"], ["c"], ["d"])
+        DiscoveryView("d.conf", 30, ShownFailure("bad", at), 2, [SkippedEntry("x", "http://u")], ["c"], ["d"])
       RelayCodec.header(snapshot(discovery)).discovery.run {
         file shouldBe "d.conf"
         intervalSecs shouldBe 30
@@ -183,7 +184,7 @@ class RelayCodecTest : StringSpec() {
 
     "a header's and a filter's lists should keep their first 1,000 entries" {
       val many = List(1_500) { "n$it" }
-      val discovery = DiscoveryView("d.conf", 30, null, 2, many.map { it to "http://u" }, many, many)
+      val discovery = DiscoveryView("d.conf", 30, null, 2, many.map { SkippedEntry(it, "http://u") }, many, many)
       RelayCodec.header(snapshot(discovery)).discovery.run {
         skippedCount shouldBe 1_000
         collisionsCount shouldBe 1_000

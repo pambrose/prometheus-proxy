@@ -480,18 +480,24 @@ internal object DashboardPage {
     span(if (isSuccess) "pill ok" else "pill crit") { +"$statusCode" }
   }
 
+  /** A run of [count] consecutive scrapes of a path that all [succeeded], or all failed: one element of a strip. */
+  data class HistoryRun(
+    val succeeded: Boolean,
+    val count: Int,
+  )
+
   /**
-   * A path's recent scrapes, [succeeded] each, **newest first**, as runs of consecutive like results, **oldest first**,
-   * each a `(succeeded, count)` pair: what [historyStrip] draws, one element per run.
+   * A path's recent scrapes, [succeeded] each, **newest first**, as runs of consecutive like results, **oldest first**:
+   * what [historyStrip] draws, one element per run.
    */
-  fun historyRuns(succeeded: List<Boolean>): List<Pair<Boolean, Int>> =
+  fun historyRuns(succeeded: List<Boolean>): List<HistoryRun> =
     buildList {
       succeeded.asReversed().forEach { ok ->
         val last = lastOrNull()
-        if (last != null && last.first == ok)
-          set(lastIndex, ok to last.second + 1)
+        if (last != null && last.succeeded == ok)
+          set(lastIndex, last.copy(count = last.count + 1))
         else
-          add(ok to 1)
+          add(HistoryRun(succeeded = ok, count = 1))
       }
     }
 
@@ -510,15 +516,15 @@ internal object DashboardPage {
    * a column of strips doesn't widen on every refresh as the histories fill.
    */
   fun FlowOrPhrasingContent.historyStrip(
-    runs: List<Pair<Boolean, Int>>,
+    runs: List<HistoryRun>,
     capacity: Int,
   ) {
-    val total = runs.sumOf { it.second }
+    val total = runs.sumOf { it.count }
     if (total == 0) {
       +DASH
       return
     }
-    val succeeded = runs.filter { it.first }.sumOf { it.second }
+    val succeeded = runs.filter { it.succeeded }.sumOf { it.count }
     val summary = "$succeeded of $total recent scrapes succeeded"
     span("hist") {
       attributes["role"] = "img"

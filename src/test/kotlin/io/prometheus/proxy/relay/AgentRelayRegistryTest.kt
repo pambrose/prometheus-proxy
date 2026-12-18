@@ -46,7 +46,7 @@ import kotlin.time.Duration.Companion.seconds
 class AgentRelayRegistryTest : StringSpec() {
   private val clock = TestClock()
 
-  private fun registry() = AgentRelayRegistry(relayLimits(1_000), 100, clock)
+  private fun registry() = AgentRelayRegistry(relayLimits(1_000), 100, clock, timeSource = clock.ticks)
 
   private fun fullState(name: String = "a") = RelayDiffer("1").full(relaySnapshot([relayView("p")], agentName = name))
 
@@ -54,7 +54,7 @@ class AgentRelayRegistryTest : StringSpec() {
 
   // A registry as the proxy builds one, of its proxy.internal settings: the defaults, but for any [overrides] sets.
   private fun settingsRegistry(vararg overrides: String): AgentRelayRegistry =
-    AgentRelayRegistry.of(proxyOptions(overrides.map { "-Dproxy.internal.$it" }).configVals.proxy, clock)
+    AgentRelayRegistry.of(proxyOptions(overrides.map { "-Dproxy.internal.$it" }).configVals.proxy, clock, clock.ticks)
 
   // What the registry shows of [snapshot], sent whole by agent 1 for launch L1 while a page of it is open, as [updates].
   private fun AgentRelayRegistry.watched(
@@ -211,11 +211,11 @@ class AgentRelayRegistryTest : StringSpec() {
       repeat(102) { r.register("a$it", "L$it", "n$it", "") }
       repeat(102) {
         r.removed("a$it")
-        clock.at += 1.seconds
+        clock.advance(1.seconds)
       }
       (0..1).forEach { r.page("L$it").shouldBeNull() }
       (2..101).forEach { r.page("L$it").shouldNotBeNull() }
-      clock.at += 11.minutes
+      clock.advance(11.minutes)
       r.page("L50").shouldBeNull()
     }
 
@@ -256,7 +256,7 @@ class AgentRelayRegistryTest : StringSpec() {
       r.page("L1")!!.connected.shouldBeFalse()
       r.tabs().map { it.launch } shouldBe ["L2"]
       r.viewers(mapOf("L1" to 0))
-      clock.at += 10.minutes
+      clock.advance(10.minutes)
       r.page("L1").shouldBeNull()
     }
 
@@ -453,20 +453,20 @@ class AgentRelayRegistryTest : StringSpec() {
       val r = registry()
       r.register("p", "PINNED", "a", "team-a")
       r.removed("p")
-      clock.at += 1.seconds
+      clock.advance(1.seconds)
       repeat(101) {
         r.register("a$it", "L$it", "n", "")
         r.removed("a$it")
-        clock.at += 1.seconds
+        clock.advance(1.seconds)
       }
       r.page("PINNED").shouldBeNull()
       r.register("x", "PINNED", "a", "team-b") shouldBe Refusal.OTHER_IDENTITY
       r.register("y", "PINNED", "a", "team-a").shouldBeNull()
       r.removed("y")
-      clock.at += 11.minutes
+      clock.advance(11.minutes)
       r.page("PINNED").shouldBeNull()
       r.register("x", "PINNED", "a", "team-b") shouldBe Refusal.OTHER_IDENTITY
-      clock.at += 11.minutes
+      clock.advance(11.minutes)
       r.register("x", "PINNED", "a", "team-b").shouldBeNull()
     }
 
@@ -475,12 +475,12 @@ class AgentRelayRegistryTest : StringSpec() {
       val r = registry().apply { register("1", "L1", "a", "") }
       r.viewers(mapOf("L1" to 1))
       r.removed("1")
-      clock.at += 30.minutes
+      clock.advance(30.minutes)
       r.page("L1").shouldNotBeNull()
       r.viewers(mapOf("L1" to 0))
-      clock.at += 10.minutes - 1.seconds
+      clock.advance(10.minutes - 1.seconds)
       r.page("L1").shouldNotBeNull()
-      clock.at += 2.seconds
+      clock.advance(2.seconds)
       r.page("L1").shouldBeNull()
     }
 
@@ -493,7 +493,7 @@ class AgentRelayRegistryTest : StringSpec() {
         open["L$it"] = 1
         r.viewers(open)
         r.removed("a$it")
-        clock.at += 1.seconds
+        clock.advance(1.seconds)
       }
       (0..104).forEach { r.page("L$it").shouldNotBeNull() }
     }
@@ -573,12 +573,12 @@ class AgentRelayRegistryTest : StringSpec() {
       val r = registry()
       r.register("a", "A-LAUNCH", "n", "team-a")
       r.removed("a")
-      clock.at += 6.minutes
+      clock.advance(6.minutes)
       (0..AgentRelayRegistry.MAX_TOMBSTONES_PER_IDENTITY + AgentRelayRegistry.MAX_DISCONNECTED).forEach {
         r.register("b$it", "B$it", "n", "team-b")
         r.removed("b$it")
       }
-      clock.at += 5.minutes
+      clock.advance(5.minutes)
       r.page("A-LAUNCH").shouldBeNull()
       // The cap of 100 pushed the entry out, and its tombstone still holds the launch.
       r.register("x", "A-LAUNCH", "n", "team-b") shouldBe Refusal.OTHER_IDENTITY

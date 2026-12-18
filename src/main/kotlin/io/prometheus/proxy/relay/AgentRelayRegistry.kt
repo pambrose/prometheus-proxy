@@ -20,10 +20,12 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
+import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 
 /**
  * What the proxy holds of the agents that relay their dashboards: for each launch, the agent now serving it, the
@@ -59,9 +61,12 @@ import kotlin.time.Instant
  *
  * @param limits the longest each kind of agent-supplied string is kept
  * @param maxPaths the most paths a copy holds, where 0 is unlimited
+ * @param clock where the time of a copy's state comes from, which its page shows
  * @param maxCopyBytes the most a copy holds, as [RelayFootprint] estimates it (see [RelayCopy])
  * @param maxTotalBytes the most every copy holds together, as [RelayFootprint] estimates it,
  *   `proxy.dashboard.agentScreensMaxMBytes`
+ * @param timeSource the monotonic clock that measures how long a launch has gone unwatched, or been dropped, so a wall
+ *   clock set back or forward neither keeps a launch, or its tombstone, past [KEEP] nor drops it sooner
  */
 internal class AgentRelayRegistry(
   limits: RelayFieldLimits,
@@ -69,6 +74,7 @@ internal class AgentRelayRegistry(
   private val clock: Clock = Clock.System,
   private val maxCopyBytes: Long = RelayLimits.MAX_COPY_BYTES,
   val maxTotalBytes: Long = Long.MAX_VALUE,
+  private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) {
   /**
    * A launch's tab on the screens page: its [title], which adds the start of the launch ID to the agent's [name] while
@@ -149,7 +155,7 @@ internal class AgentRelayRegistry(
     val identity: String,
     var name: String,
     var agentId: String?,
-    var idleSince: Instant,
+    var idleSince: ComparableTimeMark,
   ) {
     // The current update stream's generation, 0 for none.
     var generation = 0L
@@ -167,7 +173,7 @@ internal class AgentRelayRegistry(
 
   private class Tombstone(
     val identity: String,
-    val droppedAt: Instant,
+    val droppedAt: ComparableTimeMark,
   )
 
   private class Pending(
@@ -274,7 +280,7 @@ internal class AgentRelayRegistry(
     byAgent[agentId]?.takeIf { it.launch != launch }?.also { disconnect(it, fx) }
     // A page already open is counted in sockets, so the new entry's first request channel queues the watch.
     val entry =
-      held ?: Entry(launch, identity, "", null, clock.now()).also {
+      held ?: Entry(launch, identity, "", null, timeSource.markNow()).also {
         byLaunch[launch] = it
         tombstones.remove(launch)
       }
@@ -578,7 +584,7 @@ internal class AgentRelayRegistry(
     entry.generation = 0L
     entry.requests?.close()
     entry.requests = null
-    entry.idleSince = clock.now()
+    entry.idleSince = timeSource.markNow()
     entry.copy?.dropUnfinished()
     failPending(agentId, fx)
     bump(entry, fx)
@@ -627,7 +633,7 @@ internal class AgentRelayRegistry(
       }
 
       before > 0 && count == 0 -> {
-        entry.idleSince = clock.now()
+        entry.idleSince = timeSource.markNow()
         entry.requests?.trySend(UNWATCH)
         if (entry.connected) {
           entry.copy = null
@@ -748,7 +754,7 @@ internal class AgentRelayRegistry(
 
   // Drops what has been kept too long: disconnected entries nobody has watched for KEEP, and the oldest past the cap.
   private fun sweep(fx: Effects) {
-    val now = clock.now()
+    val now = timeSource.markNow()
     val gone =
       byLaunch.values.filter { !it.connected && socketsOf(it) == 0 && now - it.idleSince >= KEEP }.toMutableList()
     val kept = byLaunch.values.filter { !it.connected && it !in gone }
@@ -763,7 +769,7 @@ internal class AgentRelayRegistry(
   }
 
   // Oldest first, since a tombstone is put at the end.
-  private fun dropOldTombstones(now: Instant) {
+  private fun dropOldTombstones(now: ComparableTimeMark) {
     val old = tombstones.entries.iterator()
     while (old.hasNext() && now - old.next().value.droppedAt >= KEEP) old.remove()
   }
@@ -771,7 +777,7 @@ internal class AgentRelayRegistry(
   // Leaves a tombstone of the entry, dropping its identity's oldest when the identity is over its quota.
   private fun tombstone(
     entry: Entry,
-    now: Instant,
+    now: ComparableTimeMark,
   ) {
     tombstones.remove(entry.launch)
     tombstones[entry.launch] = Tombstone(entry.identity, now)
@@ -793,12 +799,14 @@ internal class AgentRelayRegistry(
     fun of(
       proxy: ConfigVals.Proxy2,
       clock: Clock = Clock.System,
+      timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     ): AgentRelayRegistry =
       AgentRelayRegistry(
         RelayFieldLimits.of(proxy.internal),
         proxy.internal.maxPathsPerAgent,
         clock,
         maxTotalBytes = proxy.dashboard.agentScreensMaxMBytes * BYTES_PER_MBYTE,
+        timeSource = timeSource,
       )
 
     /** The most disconnected launches kept. */

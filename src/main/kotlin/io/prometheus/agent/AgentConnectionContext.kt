@@ -7,6 +7,8 @@ import io.prometheus.common.ScrapeRequestAction
 import io.prometheus.common.ScrapeResults
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlin.concurrent.atomics.AtomicReference
@@ -30,11 +32,19 @@ internal class AgentConnectionContext(
   val backlogCapacity: Int,
   // How many finished results wait for the agent's writer at most, which tests set lower or higher.
   resultCapacity: Int = RESULT_CAPACITY,
+  // What startMark is read from, which tests set.
+  timeSource: TimeSource = TimeSource.Monotonic,
   // The agent counts each one as dropped (newConnectionContext). Tests leave it out.
   onUndeliveredResult: (ScrapeResults) -> Unit = {},
 ) {
-  /** When the connection began, for the agent's dashboard. */
+  /** When the connection began, as a time of day: the relay sends it to the proxy, whose page has nothing else. */
   val startedAt: Instant = Clock.System.now()
+
+  /**
+   * The same moment as a monotonic mark, which the agent's own dashboard measures the connection's age from, so a wall
+   * clock set back or forward doesn't skew it.
+   */
+  val startMark: TimeMark = timeSource.markNow()
 
   private val firstFailure = AtomicReference<Throwable?>(null)
 

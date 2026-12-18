@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 67 resolved, 11 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 72 resolved, 6 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #30, #31, #37, and #38 in #778; #48, #49, #50, #51, #52, #53, and #71 in #779; #58, #59, #60, #61, #62, and #66 in #780; #28, #35, and #36 in #781; #9, #10, #11, #13, and #69 in #782.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #30, #31, #37, and #38 in #778; #48, #49, #50, #51, #52, #53, and #71 in #779; #58, #59, #60, #61, #62, and #66 in #780; #28, #35, and #36 in #781; #9, #10, #11, #13, and #69 in #782; #15, #67, #68, #70, and #72 in #783.
 
 **Date:** 2026-12-16
 
@@ -30,7 +30,7 @@
 | 12 | The scrape route looks paths up percent-encoded, and service discovery advertises raw paths | Proxy | correctness | low | ✅ |
 | 13 | The scrape port's call log resolves each client's address by reverse DNS on the request's thread | Proxy | correctness | low | ✅ |
 | 14 | `ScrapeRequestWrapper` hand-rolls a one-shot completion, with `scrapeResults` publicly settable | Proxy | idiom | low | ✅ |
-| 15 | `ProxyMetrics`' lambdas shadow `PathSeries`' properties and hide a mutation in a condition | Proxy | idiom | low | ⬜ |
+| 15 | `ProxyMetrics`' lambdas shadow `PathSeries`' properties and hide a mutation in a condition | Proxy | idiom | low | ✅ |
 | 16 | With auth off, the relay refuses an agent's own reconnect as `CONNECTED`, so it stays down | Relay | correctness | medium | ✅ |
 | 17 | `RelayDiffer.activityChange` keeps a tail the agent cut, so the relayed feed grows to 1,000 lines | Relay | correctness | low | ✅ |
 | 18 | A change crowded by removed paths sets `feedLimit` to 0 for good, emptying the relayed feed | Relay | correctness | low | ✅ |
@@ -82,12 +82,12 @@
 | 64 | The Left/Right view switch fires in a focused scroll region, blocking keyboard scrolling sideways | Dashboards | correctness | low | ✅ |
 | 65 | Two routes read their segment with `call.parameters`, where a query's value overrides it | Dashboards | correctness | low | ✅ |
 | 66 | `Triple` and `Pair` tuples carry named data in `goneAgentNames` and `linksCell` | Dashboards | idiom | low | ✅ |
-| 67 | Elapsed times are taken as differences of wall-clock `Instant`s where a monotonic mark is at hand | Idioms | correctness | low | ⬜ |
-| 68 | `Pair`s of same-typed or meaning-laden values cross function and class boundaries | Idioms | idiom | low | ⬜ |
+| 67 | Elapsed times are taken as differences of wall-clock `Instant`s where a monotonic mark is at hand | Idioms | correctness | low | ✅ |
+| 68 | `Pair`s of same-typed or meaning-laden values cross function and class boundaries | Idioms | idiom | low | ✅ |
 | 69 | `Credentials` and `AuthEntry` are data classes whose generated `toString()` prints the secret | Idioms | idiom | low | ✅ |
-| 70 | Bounded increments are hand-rolled `load`/`compareAndSet` loops where `fetchAndUpdate` does it | Idioms | idiom | low | ⬜ |
+| 70 | Bounded increments are hand-rolled `load`/`compareAndSet` loops where `fetchAndUpdate` does it | Idioms | idiom | low | ✅ |
 | 71 | `BaseOptions.dynamicParams` exposes a `MutableMap` on a public API type | Idioms | idiom | low | ✅ |
-| 72 | What a pushed frame keeps for the next push is typed `Any?` and recovered with `as?` at each layer | Idioms | idiom | low | ⬜ |
+| 72 | What a pushed frame keeps for the next push is typed `Any?` and recovered with `as?` at each layer | Idioms | idiom | low | ✅ |
 | 73 | `AgentTest`'s `currentCacheSize` thread check asserts on another thread, so its failure is lost | Tests | correctness | low | ⬜ |
 | 74 | Several specs test local copies of a pattern or stdlib primitives instead of the production code they name | Tests | correctness | low | ⬜ |
 | 75 | `DataClassTest`'s metrics-config checks read back the helper's own fixed arguments | Tests | correctness | low | ⬜ |
@@ -155,7 +155,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 14 | #48, #49, #50, #51, #52, #53, #71 | Options, config files, and the shipped log config | `BaseOptions.kt`, `SettingsSchema.kt`, `TlsMaterial.kt`, `src/shadow/resources/logback.xml`, `logback/docker-logback.xml` | B, after 7 | ✅ |
 | 15 | #58, #59, #60, #61, #62, #66 | The proxy dashboard's server and Scrape now | `ScrapeNow.kt`, `RelayPages.kt`, `ProxySnapshot.kt`, `PathTableHtml.kt`, `DashboardServer.kt` | B, after 4 and 9 | ✅ |
 | 16 | #9, #10, #11, #13, #69 | Proxy log throttles, auth patterns, and the proto's comments | `ProxyServiceImpl.kt`, `ScrapeDispatch.kt`, `ProxyUtils.kt`, `ProxyHttpConfig.kt`, `AgentAuthManager.kt`, `HttpClientCache.kt`, `proxy_service.proto` | C, after 1, 4, and 11 | ✅ |
-| 17 | #15, #67, #68, #70, #72 | Typed values, monotonic time, and atomics | `ProxyMetrics.kt`, `proxy/AgentContext.kt`, `Proxy.kt`, `ActivityLog.kt`, `AgentActivityLog.kt`, `AgentRelayRegistry.kt`, `ProxyDashboardHtml.kt`, `ScrapeRequestManager.kt`, `DashboardServer.kt`, `IdentityBytes.kt`, `PathBytes.kt`, `ProxyPathManager.kt`, `ResultBytes.kt`, `DashboardPage.kt`, `ProxySnapshot.kt`, `AgentSnapshot.kt`, `ProxyDashboardService.kt`, `AgentDashboardHtml.kt`, `RelayPages.kt` | C, after 1, 2, 3, 4, 9, 11, 12, and 15 | ⬜ |
+| 17 | #15, #67, #68, #70, #72 | Typed values, monotonic time, and atomics | `ProxyMetrics.kt`, `proxy/AgentContext.kt`, `Proxy.kt`, `ActivityLog.kt`, `AgentActivityLog.kt`, `AgentRelayRegistry.kt`, `ProxyDashboardHtml.kt`, `ScrapeRequestManager.kt`, `DashboardServer.kt`, `IdentityBytes.kt`, `PathBytes.kt`, `ProxyPathManager.kt`, `ResultBytes.kt`, `DashboardPage.kt`, `ProxySnapshot.kt`, `AgentSnapshot.kt`, `ProxyDashboardService.kt`, `AgentDashboardHtml.kt`, `RelayPages.kt` | C, after 1, 2, 3, 4, 9, 11, 12, and 15 | ✅ |
 | 18 | #73, #74, #75, #76, #77, #78 | Tests that can't fail on what they check | Test sources only, and `docs/TESTING.md` | C, after 6 and 12 | ⬜ |
 
 Steps 1 and 2 go first because they hold four Mediums in the proxy's scrape and registration paths. Step 2 also changes `ProxyRegistry.tla`, so it needs `make tla-checks-full`. Step 5 holds #24, a regression whose fix is a few lines. Steps 16 and 17 come last because they touch many files for small gains. Step 16 finishes the December 4 audit's log throttles once the dispatch and relay steps have settled, and step 17's changes are mechanical.
@@ -534,7 +534,7 @@ Completion is spread over four pieces of state: an `AtomicBoolean completed`, a 
 
 ---
 
-### 15. ⬜ `ProxyMetrics`' compute lambdas shadow `PathSeries`' properties with parameters of the same names and hide a mutation in a condition
+### 15. ✅ `ProxyMetrics`' compute lambdas shadow `PathSeries`' properties with parameters of the same names and hide a mutation in a condition
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -547,6 +547,8 @@ Completion is spread over four pieces of state: an `AtomicBoolean completed`, a 
 **Impact:** Nothing goes wrong today. But an edit that drops a `this.` in `pathRegistered` would either never move a path's series bytes on a takeover (`identity != identity`) or release them from the new identity (`budget.release(identity, ...)`). Swapping the `||` operands in `observe` would charge an already-recorded series again on every scrape. Either change makes the path budget and `proxy_identity_path_bytes` drift from what the paths actually hold, and the code gives no hint of the danger.
 
 **Fix:** Name the receiver instead of using `apply`: `held?.also { s -> if (s.identity != identity) { val moved = s.bytes(); s.budget.release(s.identity, moved); s.budget.add(identity, moved); s.identity = identity } } ?: PathSeries(identity, budget)`. Alternatively, rename the parameters (`newIdentity`). Write `observe`'s charge as statements: `if (series !in held.series) { if (!held.budget.tryAdd(held.identity, seriesBytes(histogram)) { ... }) return@computeIfPresent held; held.series += series }`, then `histogram.labelValues(registered, label).observe(value)` and `held`.
+
+**Resolution:** Fixed in #783. pathRegistered moves a path's series to a new identity with a PathSeries.moveTo of named reads, and observe charges and records a new series as plain statements, with no mutation inside a condition.
 
 ---
 
@@ -1632,7 +1634,7 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 
 ## 🧩 Kotlin Idioms Across the Codebase
 
-### 67. ⬜ Elapsed times are taken as differences of wall-clock `Instant`s where a monotonic mark is at hand
+### 67. ✅ Elapsed times are taken as differences of wall-clock `Instant`s where a monotonic mark is at hand
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -1651,9 +1653,11 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 
 **Fix:** Keep the Instants for display, and measure durations with marks. In `AgentContext`, add `private val connectMark = clock.markNow()` and `val connectedFor: Duration get() = connectMark.elapsedNow()`. Record `connectedFor` at Proxy.kt:615, without the coerce, and have `ProxySnapshot` carry it for the hero in place of `now - connectTime`. In `ActivityLog` and `AgentActivityLog`, keep a `TimeMark` on each `Line` from an injected `TimeSource`, with a `TestTimeSource` in tests, beside the `Clock` that stamps `at`, and compare marks for the coalesce, source, and settle windows. In `AgentRelayRegistry`, hold `idleSince` and `Tombstone.droppedAt` as `ComparableTimeMark`s from a `TimeSource.WithComparableMarks` (default `TimeSource.Monotonic`), since `spareCopies` and `sweep` sort by `idleSince`. Nothing here adds a function to `Agent`.
 
+**Resolution:** Fixed in #783. Elapsed times are measured from monotonic marks: proxy_agent_connection_duration_seconds and the proxy's agent uptime (AgentContext.connectedFor), the coalesce, source, and settle windows of ActivityLog and AgentActivityLog (a mark per line, from an injectable TimeSource), AgentRelayRegistry's idle and tombstone times, and the agent's own dashboard's connected time (AgentConnectionContext.startMark). A relayed page, which has only the agent's start, never shows a negative time. Instants remain for what pages show as a time of day.
+
 ---
 
-### 68. ⬜ `Pair`s of same-typed or meaning-laden values cross function and class boundaries
+### 68. ✅ `Pair`s of same-typed or meaning-laden values cross function and class boundaries
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -1672,6 +1676,8 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 **Impact:** No defect today; the `Long` pair is the one where a reorder fails silently rather than to the compiler, and `.first`/`.second` reads hide what the strip and the gone-agent pass compute.
 
 **Fix:** Name the values. Return `data class Budgets(val total: Long, val perIdentity: Long)` from `IdentityBytes.budgets` and `PathBytes.budgets`, take it in `ProxyPathManager` (`PathBytes(budgets.total, budgets.perIdentity, logger)`), and keep `ResultBytes`' destructuring, which still works. Use `data class HistoryRun(val succeeded: Boolean, val count: Int)` for `historyRuns` and `historyStrip`, with `copy(count = count + 1)` when a run grows. Use `data class SkippedEntry(val path: String, val url: String)` for `DiscoveryView.skipped`, whose order keeps the existing destructuring in `AgentDashboardHtml` and `RelayCodec` working.
+
+**Resolution:** Fixed in #783. IdentityBytes.Budgets(total, perIdentity), DashboardPage.HistoryRun(succeeded, count), and SkippedEntry(path, url) replace the Pairs; destructuring still works where it was used.
 
 ---
 
@@ -1694,7 +1700,7 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 
 ---
 
-### 70. ⬜ Bounded increments are hand-rolled `load`/`compareAndSet` loops where `fetchAndUpdate` does it
+### 70. ✅ Bounded increments are hand-rolled `load`/`compareAndSet` loops where `fetchAndUpdate` does it
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed (checked with `javap`)
 
@@ -1708,6 +1714,8 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 **Impact:** Readability only: both loops are correct, and they are the last two of their kind in main code.
 
 **Fix:** In `admit`, use `val before = inFlightCount.fetchAndUpdate { if (it < maxInFlight) it + 1 else it }`, then `if (before >= maxInFlight) return Admission.IN_FLIGHT_LIMIT`. In `reserveSession`, use `return sessionCount.fetchAndUpdate { if (it < settings.maxSessions) it + 1 else it } < settings.maxSessions`. This matches the `update { }` form July #38 adopted for `decrementBacklog`.
+
+**Resolution:** Fixed in #783. ScrapeRequestManager.admit and DashboardServer.reserveSession use AtomicInt.fetchAndUpdate in place of their compare-and-set loops.
 
 ---
 
@@ -1730,7 +1738,7 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 
 ---
 
-### 72. ⬜ What a pushed frame keeps for the next push is typed `Any?` and recovered with `as?` at each layer
+### 72. ✅ What a pushed frame keeps for the next push is typed `Any?` and recovered with `as?` at each layer
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -1747,6 +1755,8 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 **Impact:** No defect today, and a wrong type fails safe (the `as?` gives null and the frame sends everything); but the compiler can't check that a site reads back what it stored, and a mismatch would show only as every push resending every region, the cost the memo exists to avoid.
 
 **Fix:** Type the two inner layers, which needs no change to `DashboardServer`. Add `internal sealed interface RegionShown` in common.dashboard, implemented by `ActivityTable` and `SettingsShown`, which share that package. Type `AgentFrameSent.shown` and `ProxyDashboardService.shownRegion` as `RegionShown?`, and `RelaySent.agent` as `AgentFrameSent?`. For the outer layer, give `DashboardSite` and `DashboardServer` a memo type parameter (`DashboardSite<V, S, M : Any>`, `DashboardFrame<M>`, `Session.sent: M?`). The agent's `M` is `AgentFrameSent`, and the proxy's is a sealed interface in proxy.dashboard whose subtypes wrap a `PathTableShown`, a `RegionShown`, or a `RelaySent`, since a sealed interface can't list classes of other packages.
+
+**Resolution:** Fixed in #783. DashboardSite, DashboardServer, Session, and DashboardFrame take a memo type parameter. The agent's memo is AgentFrameSent, holding a RegionShown, a new sealed interface ActivityTable and SettingsShown implement, and the proxy's a sealed ProxyFrameSent (PathTable, Region, or RelaySent), so no layer casts Any?.
 
 ---
 

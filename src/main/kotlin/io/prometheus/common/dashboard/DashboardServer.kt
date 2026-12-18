@@ -79,6 +79,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.fetchAndUpdate
 import kotlin.concurrent.atomics.minusAssign
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -152,18 +153,20 @@ internal enum class DashboardRefusal {
 }
 
 /**
- * A pushed frame's HTML, and what the site keeps of it for the next push to compare with (see [DashboardSite.frame]).
+ * A pushed frame's HTML, and what the site keeps of it for the next push to compare with, an [M], or null when it keeps
+ * nothing (see [DashboardSite.frame]).
  */
-internal class DashboardFrame(
+internal class DashboardFrame<M : Any>(
   val text: String,
-  val sent: Any? = null,
+  val sent: M? = null,
 )
 
 /**
  * The part of a dashboard that is its own, which [DashboardServer] serves: what it collects, what it shows, and what it
- * does. [V] is what a page's browser says it shows, and [S] the snapshot every page renders from.
+ * does. [V] is what a page's browser says it shows, [S] the snapshot every page renders from, and [M] what a frame
+ * pushed to a page keeps for the next push to it to compare with ([DashboardFrame.sent]).
  */
-internal interface DashboardSite<V : Any, S : Any> {
+internal interface DashboardSite<V : Any, S : Any, M : Any> {
   /**
    * The changes that retire the cached snapshot and push to every page at once, rather than at the next tick. Read
    * once, as the server starts.
@@ -190,7 +193,7 @@ internal interface DashboardSite<V : Any, S : Any> {
    * The site's pages and actions, under [DashboardServer.routeBase] but for [outsidePages]. Each action installs its
    * `pageGuard`.
    */
-  fun Route.pages(server: DashboardServer<V, S>)
+  fun Route.pages(server: DashboardServer<V, S, M>)
 
   /**
    * The site's WebSocket routes beside the base's `<base>/events`, as full paths, with any `{parameters}`, such as the
@@ -260,9 +263,9 @@ internal interface DashboardSite<V : Any, S : Any> {
   fun frame(
     snapshot: S,
     view: V?,
-    sent: Any?,
+    sent: M?,
     routeBase: String,
-  ): DashboardFrame
+  ): DashboardFrame<M>
 }
 
 /**
@@ -305,9 +308,9 @@ internal interface DashboardSite<V : Any, S : Any> {
  *   and the site is told every open page's view as they change ([DashboardSite.viewsChanged]), to do only the work a
  *   page watches.
  */
-internal class DashboardServer<V : Any, S : Any>(
+internal class DashboardServer<V : Any, S : Any, M : Any>(
   val settings: DashboardSettings,
-  private val site: DashboardSite<V, S>,
+  private val site: DashboardSite<V, S, M>,
   // The login page's sessions. A spec passes its own, with a time source it moves, to end one without waiting.
   private val logins: DashboardSessions = DashboardSessions(),
   // Told of each request refused for its Origin or Host, for the owner's metrics.
@@ -338,7 +341,7 @@ internal class DashboardServer<V : Any, S : Any>(
   fun clientAddress(request: ApplicationRequest): String = settings.trustedProxies.clientAddress(request)
 
   /** One connected browser: how to reach it, and what its page shows. */
-  private class Session<V : Any>(
+  private class Session<V : Any, M : Any>(
     // The login session the page's socket was let in with, which the push loop ends it with; null without a login, or
     // for a script's socket, which logs in with Basic Auth on every request rather than keeping a session.
     val login: String?,
@@ -369,10 +372,10 @@ internal class DashboardServer<V : Any, S : Any>(
 
     // What the last frame sent to this page kept for the next to compare with (DashboardFrame.sent). Guarded by
     // pushing.
-    var sent: Any? = null
+    var sent: M? = null
   }
 
-  private val sessions = ConcurrentHashMap.newKeySet<Session<V>>()
+  private val sessions = ConcurrentHashMap.newKeySet<Session<V, M>>()
   private val wake = Channel<Unit>(Channel.CONFLATED)
 
   // Sent as a socket opens or closes, or its page's view changes, for the site to be told every open page's view (see
@@ -848,7 +851,7 @@ internal class DashboardServer<V : Any, S : Any>(
             return@webSocket
           }
           val session =
-            Session(
+            Session<V, M>(
               // The session the login check let the socket in with: none without a login, whose check never runs,
               // nor for a script's Basic login, whose socket the push loop ended at its next tick, every time it
               // reconnected, when it sent a stale cookie too (December 16 review, #62).
@@ -883,7 +886,7 @@ internal class DashboardServer<V : Any, S : Any>(
   // Writes [session]'s frames to its socket as its browser takes them. A write fails when the browser has gone, and the
   // session is ended then. Only this coroutine's own cancellation, as the socket ends, is passed on: a gone browser's
   // cancelled channel fails a send with a CancellationException too.
-  private suspend fun DefaultWebSocketServerSession.write(session: Session<V>) {
+  private suspend fun DefaultWebSocketServerSession.write(session: Session<V, M>) {
     runCatching { session.outbox.drain { text -> outgoing.send(Frame.Text(text)) } }
       .onFailure {
         currentCoroutineContext().ensureActive()
@@ -905,7 +908,7 @@ internal class DashboardServer<V : Any, S : Any>(
   // render as fast as it sends; a message that changes nothing pushes nothing, nor does one that changes only the
   // page's message count (DashboardSite.unstamped), which the next push stamps. The view is recorded as it comes, so a
   // push from the loop in between renders it too.
-  private suspend fun DefaultWebSocketServerSession.readViews(session: Session<V>) =
+  private suspend fun DefaultWebSocketServerSession.readViews(session: Session<V, M>) =
     coroutineScope {
       // The socket route's, which the site reads a message with, as the proxy's agent pages name their agent.
       val parameters = call.routeParameters
@@ -956,7 +959,7 @@ internal class DashboardServer<V : Any, S : Any>(
   // Ends [session], once however many find it ended: out of the pushes at once, and closed (Session.close) on a
   // coroutine of its own, so no caller, the push loop or a Log out, waits on its browser.
   private fun end(
-    session: Session<V>,
+    session: Session<V, M>,
     reason: CloseReason?,
   ) {
     if (sessions.remove(session)) {
@@ -1031,7 +1034,7 @@ internal class DashboardServer<V : Any, S : Any>(
   // for a batch of the site's targeted changes, without waking the push loop. A pick that throws costs only itself, and
   // a collect that throws when no snapshot is usable this push alone; the push loop logs its own collects.
   private suspend fun pushToMatching(picks: Set<(V) -> Boolean>) {
-    val targets = LinkedHashSet<Session<V>>()
+    val targets = LinkedHashSet<Session<V, M>>()
     picks.forEach { matches ->
       runCatchingNonFatal { sessions.filter { session -> session.view?.let(matches) == true } }
         .onSuccess { matchFailures.succeeded() }
@@ -1063,7 +1066,7 @@ internal class DashboardServer<V : Any, S : Any>(
       }.getOrNull()
 
   private suspend fun push(
-    session: Session<V>,
+    session: Session<V, M>,
     snapshot: S,
   ) {
     session.pushing.withLock {
@@ -1090,9 +1093,9 @@ internal class DashboardServer<V : Any, S : Any>(
   // it froze every session on that page with nothing logged above DEBUG. The first failure of a run is logged at ERROR,
   // and the rest at DEBUG, as the push loop's collects are. Callers hold the session's pushing lock.
   private fun render(
-    session: Session<V>,
+    session: Session<V, M>,
     snapshot: S,
-  ): DashboardFrame? =
+  ): DashboardFrame<M>? =
     runCatching { site.frame(snapshot, session.view, session.sent, routeBase) }
       .onSuccess { session.renderFailed = false }
       .onFailure { e ->
@@ -1105,11 +1108,8 @@ internal class DashboardServer<V : Any, S : Any>(
 
   /** Claims a session slot, or returns false when maxSessions sessions are already connected. */
   private fun reserveSession(): Boolean {
-    while (true) {
-      val current = sessionCount.load()
-      if (current >= settings.maxSessions) return false
-      if (sessionCount.compareAndSet(current, current + 1)) return true
-    }
+    val max = settings.maxSessions
+    return sessionCount.fetchAndUpdate { if (it < max) it + 1 else it } < max
   }
 
   /**

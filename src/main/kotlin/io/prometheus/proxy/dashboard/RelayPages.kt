@@ -12,6 +12,7 @@ import io.ktor.server.routing.RoutingCall
 import io.ktor.server.routing.get
 import io.prometheus.agent.dashboard.AgentDashboardHtml
 import io.prometheus.agent.dashboard.AgentDashboardHtml.SELECTION_SEGMENT
+import io.prometheus.agent.dashboard.AgentFrameSent
 import io.prometheus.agent.dashboard.AgentLayout
 import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.RelayChrome
@@ -76,7 +77,7 @@ internal class RelayPages(
     registry.viewers(views.filterIsInstance<RelayView>().groupingBy { it.launch }.eachCount())
 
   /** The relayed pages' routes, under [server]'s base; the socket's is the site's event path ([eventPath]). */
-  fun Route.relayRoutes(server: DashboardServer<ProxyPageView, ProxySnapshot>) {
+  fun Route.relayRoutes(server: DashboardServer<ProxyPageView, ProxySnapshot, ProxyFrameSent>) {
     val routeBase = server.routeBase
     val loginEnabled = server.loginEnabled
     val relayRoute = relayBase(routeBase, "{$LAUNCH_PARAM}")
@@ -119,9 +120,9 @@ internal class RelayPages(
    */
   fun frame(
     view: RelayView,
-    sent: Any?,
+    sent: ProxyFrameSent?,
     routeBase: String,
-  ): DashboardFrame {
+  ): DashboardFrame<ProxyFrameSent> {
     val page = registry.page(view.launch)
     val before = sent as? RelaySent
     if (before?.shows(page, view.agent) == true)
@@ -129,7 +130,7 @@ internal class RelayPages(
     val seq = view.agent?.seq ?: 0L
     val snapshot = page?.snapshot
     val relayBase = relayBase(routeBase, view.launch)
-    val frame =
+    val frame: DashboardFrame<AgentFrameSent> =
       when {
         page == null -> DashboardFrame(RelayPageHtml.statelessFrame(RelayChrome("", RelayPageHtml.GONE), seq))
         snapshot == null -> DashboardFrame(RelayPageHtml.statelessFrame(chromeOf(page), seq))
@@ -232,8 +233,8 @@ internal class RelayPages(
     val version: Long?,
     val title: String?,
     val view: AgentPageView?,
-    val agent: Any?,
-  ) {
+    val agent: AgentFrameSent?,
+  ) : ProxyFrameSent {
     // Whether the page already shows the registry's [page], as its title was then, as [view] has it.
     fun shows(
       page: AgentRelayRegistry.Page?,

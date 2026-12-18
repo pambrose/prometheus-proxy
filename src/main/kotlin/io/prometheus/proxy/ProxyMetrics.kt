@@ -84,6 +84,15 @@ internal class ProxyMetrics(
     val series = HashSet<Pair<Histogram, String>>()
 
     fun bytes(): Long = series.sumOf { (histogram, _) -> seriesBytes(histogram) }
+
+    // Counts the series against [newIdentity]'s budget, when they count against another's.
+    fun moveTo(newIdentity: String) {
+      if (newIdentity == identity) return
+      val moved = bytes()
+      budget.release(identity, moved)
+      budget.add(newIdentity, moved)
+      identity = newIdentity
+    }
   }
 
   /**
@@ -96,14 +105,7 @@ internal class ProxyMetrics(
     budget: PathBytes,
   ) {
     pathSeries.compute(path) { _, held ->
-      held?.apply {
-        if (this.identity != identity) {
-          val bytes = bytes()
-          this.budget.release(this.identity, bytes)
-          this.budget.add(identity, bytes)
-          this.identity = identity
-        }
-      } ?: PathSeries(identity, budget)
+      held?.also { it.moveTo(identity) } ?: PathSeries(identity, budget)
     }
   }
 
@@ -128,17 +130,21 @@ internal class ProxyMetrics(
     value: Double,
   ) {
     pathSeries.computeIfPresent(path) { registered, held ->
-      // A new series is recorded only while the path's identity, and every path, are within their budgets.
+      // A new series is recorded only while the path's identity, and every path, are within their budgets, and is
+      // charged to them once, as it is first recorded.
       val series = histogram to label
-      val recorded =
-        series in held.series ||
+      if (series !in held.series) {
+        val charged =
           held.budget.tryAdd(held.identity, seriesBytes(histogram)) {
             "A metric series of path /${ProxyPathManager.shownPath(path)}, for $label, isn't recorded"
-          }.also { if (it) held.series += series }
+          }
+        if (!charged)
+          return@computeIfPresent held
+        held.series += series
+      }
       // Labelled with the path as it registered, which the map keeps, so a new series keeps that string rather than
       // the scrape's copy of it.
-      if (recorded)
-        histogram.labelValues(registered, label).observe(value)
+      histogram.labelValues(registered, label).observe(value)
       held
     }
   }
