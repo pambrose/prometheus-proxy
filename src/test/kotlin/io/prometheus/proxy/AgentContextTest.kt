@@ -560,6 +560,10 @@ class AgentContextTest : StringSpec() {
       readerThread.isAlive.shouldBeFalse()
       observedNegative.load().shouldBeFalse()
       context.scrapeRequestBacklogSize shouldBe 0
+      // The count the backlog cap reads, which the queue's size can't show, is back to 0 too: a cap of one takes one
+      // request and refuses a second, where a count left high refuses the first and one gone negative takes both.
+      context.writeScrapeRequest(mockk(relaxed = true), maxBacklog = 1).shouldBeTrue()
+      context.writeScrapeRequest(mockk(relaxed = true), maxBacklog = 1).shouldBeFalse()
     }
 
     "backlog size should accurately reflect queue contents after interleaved operations" {
