@@ -66,7 +66,6 @@ class TlsMutualAuthRejectionTest : StringSpec() {
         )
       val agent = Agent(options = agentOptions, testMode = true) { startSync() }
 
-      // The test's failure is the one thrown, with a failed stop suppressed in it, rather than replaced by the stop.
       withTeardown({ stopAll(proxy, agent) }) {
         // The handshake fails (no client cert), so the agent keeps retrying and never registers. Waiting for the first
         // refusal, rather than a fixed 5s without a connect, also shows the agent tried. The proxy logs the handshake
