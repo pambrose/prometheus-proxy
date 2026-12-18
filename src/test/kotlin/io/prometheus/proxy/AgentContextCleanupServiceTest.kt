@@ -50,6 +50,17 @@ class AgentContextCleanupServiceTest : StringSpec() {
     count: Int,
   ) = eventually(10.seconds) { verify(atLeast = count) { manager.findStaleAgents(any()) } }
 
+  // Runs [block] with the service started, and stops it however [block] ends, so a failed assertion leaves no sweep
+  // thread running, and evicting from its mocks, into the specs that follow.
+  private suspend fun AgentContextCleanupService.whileRunning(block: suspend () -> Unit) {
+    startAsync()
+    try {
+      block()
+    } finally {
+      stopAsync().awaitTerminated()
+    }
+  }
+
   init {
     // ==================== Configuration Tests ====================
 
@@ -115,11 +126,11 @@ class AgentContextCleanupServiceTest : StringSpec() {
 
       // Start and poll until the eviction fires, rather than blocking on a fixed sleep (which both
       // slows the test and risks a false failure on a loaded CI host).
-      service.startAsync()
-      eventually(5.seconds) {
-        verify(atLeast = 1) { mockProxy.removeAgentContext("stale-agent-123", RemovalReason.EVICTION) }
+      service.whileRunning {
+        eventually(5.seconds) {
+          verify(atLeast = 1) { mockProxy.removeAgentContext("stale-agent-123", RemovalReason.EVICTION) }
+        }
       }
-      service.stopAsync().awaitTerminated()
     }
 
     // A connection that never authenticated isn't an agent: evicting it wrote an INFO line and counted in
@@ -150,11 +161,11 @@ class AgentContextCleanupServiceTest : StringSpec() {
           )
         val events =
           captureLogs<AgentContextCleanupService>(Level.DEBUG) {
-            service.startAsync()
-            eventually(5.seconds) {
-              verify(exactly = 1) { mockProxy.removeAgentContext("stale-agent", RemovalReason.EVICTION) }
+            service.whileRunning {
+              eventually(5.seconds) {
+                verify(exactly = 1) { mockProxy.removeAgentContext("stale-agent", RemovalReason.EVICTION) }
+              }
             }
-            service.stopAsync().awaitTerminated()
           }.filter { "Evicting" in it.formattedMessage }
 
         events.map { it.level } shouldBe [if (announced) Level.INFO else Level.DEBUG]
@@ -187,11 +198,11 @@ class AgentContextCleanupServiceTest : StringSpec() {
           mockProxy,
           createConfigVals(maxAgentInactivitySecs = 1, staleAgentCheckPauseSecs = 1),
         )
-      service.startAsync()
-      eventually(5.seconds) {
-        verify(exactly = 1) { mockProxy.removeAgentContext("departed-agent", RemovalReason.EVICTION) }
+      service.whileRunning {
+        eventually(5.seconds) {
+          verify(exactly = 1) { mockProxy.removeAgentContext("departed-agent", RemovalReason.EVICTION) }
+        }
       }
-      service.stopAsync().awaitTerminated()
 
       counts.evictions.get() shouldBe 0.0
     }
@@ -223,11 +234,11 @@ class AgentContextCleanupServiceTest : StringSpec() {
           mockProxy,
           createConfigVals(maxAgentInactivitySecs = 1, staleAgentCheckPauseSecs = 1),
         )
-      service.startAsync()
-      eventually(5.seconds) {
-        verify(exactly = 1) { mockProxy.removeAgentContext("racing-agent", RemovalReason.EVICTION) }
+      service.whileRunning {
+        eventually(5.seconds) {
+          verify(exactly = 1) { mockProxy.removeAgentContext("racing-agent", RemovalReason.EVICTION) }
+        }
       }
-      service.stopAsync().awaitTerminated()
 
       counts.evictions.get() shouldBe 1.0
     }
@@ -253,9 +264,9 @@ class AgentContextCleanupServiceTest : StringSpec() {
       val service = AgentContextCleanupService(mockProxy, configVals)
 
       // Two sweeps, so at least one ran to completion before stopping
-      service.startAsync()
-      awaitSweeps(agentContextManager, 2)
-      service.stopAsync().awaitTerminated()
+      service.whileRunning {
+        awaitSweeps(agentContextManager, 2)
+      }
 
       // Verify the active agent was NOT removed
       verify(exactly = 0) { mockProxy.removeAgentContext("active-agent-123", any()) }
@@ -272,10 +283,11 @@ class AgentContextCleanupServiceTest : StringSpec() {
 
       val service = AgentContextCleanupService(mockProxy, configVals)
 
-      service.startAsync().awaitRunning()
-      service.isRunning shouldBe true
-
-      service.stopAsync().awaitTerminated()
+      service.whileRunning {
+        service.awaitRunning()
+        service.isRunning shouldBe true
+      }
+      service.isRunning shouldBe false
     }
 
     // ==================== Empty Agent Map Tests ====================
@@ -291,9 +303,9 @@ class AgentContextCleanupServiceTest : StringSpec() {
       val service = AgentContextCleanupService(mockProxy, configVals)
 
       // Should not throw even with empty map
-      service.startAsync()
-      awaitSweeps(agentContextManager, 2)
-      service.stopAsync().awaitTerminated()
+      service.whileRunning {
+        awaitSweeps(agentContextManager, 2)
+      }
 
       // Verify no removal was attempted
       verify(exactly = 0) { mockProxy.removeAgentContext(any(), any()) }
@@ -311,16 +323,16 @@ class AgentContextCleanupServiceTest : StringSpec() {
 
       val service = AgentContextCleanupService(mockProxy, configVals)
 
-      service.startAsync().awaitRunning()
+      service.whileRunning {
+        // Wait for a sweep to finish, so the thread is in, or entering, its 60s pause when the stop arrives
+        awaitSweeps(agentContextManager, 1)
 
-      // Wait for a sweep to finish, so the thread is in, or entering, its 60s pause when the stop arrives
-      awaitSweeps(agentContextManager, 1)
+        val stopDuration = measureTime { service.stopAsync().awaitTerminated() }
 
-      val stopDuration = measureTime { service.stopAsync().awaitTerminated() }
-
-      // Before the fix, this would block for up to 60 seconds.
-      // With the CountDownLatch fix, it should stop within a few seconds.
-      stopDuration shouldBeLessThan 5.seconds
+        // Before the fix, this would block for up to 60 seconds.
+        // With the CountDownLatch fix, it should stop within a few seconds.
+        stopDuration shouldBeLessThan 5.seconds
+      }
     }
 
     // ==================== TOCTOU Re-check Tests ====================
@@ -347,12 +359,18 @@ class AgentContextCleanupServiceTest : StringSpec() {
 
       val service = AgentContextCleanupService(mockProxy, configVals)
 
-      service.startAsync()
-      awaitSweeps(agentContextManager, 2)
-      service.stopAsync().awaitTerminated()
+      val skipped =
+        captureLogs<AgentContextCleanupService>(Level.DEBUG) {
+          service.whileRunning {
+            awaitSweeps(agentContextManager, 2)
+          }
+        }.filter { "Skipping eviction for agentId revived-agent" in it.formattedMessage }
 
-      // The agent was stale at check time but active at eviction time -- should NOT be evicted
+      // The agent was stale at check time but active at eviction time -- should NOT be evicted, and the re-check is
+      // what spared it, not a sweep that never found it stale.
       verify(exactly = 0) { mockProxy.removeAgentContext("revived-agent", any()) }
+      skipped.map { it.level } shouldBe [Level.DEBUG]
+      skipped.single().formattedMessage shouldContain "(1s)"
     }
 
     "cleanup should still evict agent that remains stale at re-check" {
@@ -383,11 +401,11 @@ class AgentContextCleanupServiceTest : StringSpec() {
 
       val service = AgentContextCleanupService(mockProxy, configVals)
 
-      service.startAsync()
-      eventually(5.seconds) {
-        verify(atLeast = 1) { mockProxy.removeAgentContext("still-stale", RemovalReason.EVICTION) }
+      service.whileRunning {
+        eventually(5.seconds) {
+          verify(atLeast = 1) { mockProxy.removeAgentContext("still-stale", RemovalReason.EVICTION) }
+        }
       }
-      service.stopAsync().awaitTerminated()
     }
 
     // ==================== Multiple Stale Agents Test ====================
@@ -430,14 +448,14 @@ class AgentContextCleanupServiceTest : StringSpec() {
 
       val service = AgentContextCleanupService(mockProxy, configVals)
 
-      service.startAsync()
-      eventually(5.seconds) {
-        // All three stale agents should have been evicted
-        verify(atLeast = 1) { mockProxy.removeAgentContext("stale-1", RemovalReason.EVICTION) }
-        verify(atLeast = 1) { mockProxy.removeAgentContext("stale-2", RemovalReason.EVICTION) }
-        verify(atLeast = 1) { mockProxy.removeAgentContext("stale-3", RemovalReason.EVICTION) }
+      service.whileRunning {
+        eventually(5.seconds) {
+          // All three stale agents should have been evicted
+          verify(atLeast = 1) { mockProxy.removeAgentContext("stale-1", RemovalReason.EVICTION) }
+          verify(atLeast = 1) { mockProxy.removeAgentContext("stale-2", RemovalReason.EVICTION) }
+          verify(atLeast = 1) { mockProxy.removeAgentContext("stale-3", RemovalReason.EVICTION) }
+        }
       }
-      service.stopAsync().awaitTerminated()
     }
   }
 }
