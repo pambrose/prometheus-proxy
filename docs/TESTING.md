@@ -442,12 +442,13 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   so eviction or shutdown closes it: its release, on a test dispatcher, waits at the held lock, then finishes
 - **HttpClientCacheSweeperTest** — the cache's cleanup sweeper, on a test dispatcher (an injected `sweeperDispatcher`)
   and a test clock: a `close()` that cancels a sweep waiting for the cache's lock logs no ERROR; a sweep that throws is
-  logged, and the next still evicts; and an `Error` closing an evicted client ends the sweeper with an ERROR saying
-  expired clients will no longer be evicted
+  logged, and the next still evicts; a client whose close throws doesn't end the sweeper, which evicts the next; and
+  an `Error` closing an evicted client ends the sweeper with an ERROR saying expired clients will no longer be evicted
 - **HttpClientCacheLincheckTest** — Lincheck, stress only (tagged `Lincheck`): scrapes under three credentials race LRU
-  eviction, expiry, and `close()` in a two-client cache, each holding its client 2 ms, as a request does; no scrape is
-  handed a closed client, no client is closed while a scrape uses it, checked as the client closes, and the only open
-  clients are the cached ones, or none after `close()`
+  eviction, expiry, and `close()` in a two-client cache, each taking its client in one operation and giving it back in
+  a later one, so other threads evict or replace a client in use; no scrape is handed a closed client, no client is
+  closed while a scrape uses it, checked as the client closes, and the only open clients are the cached ones, or none
+  after `close()`
 - **EmbeddedAgentConfigTest** — the builder for an embedded agent's settings, and its `embeddedAgent { }` DSL: each
   method's setting reaches `AgentOptions` as a config file's would, each Kotlin property sets what its method does
   and reads it back, a property set to `null` takes its setting out, and nothing set gives the defaults;

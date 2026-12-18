@@ -364,9 +364,10 @@ class MetricsSourceTest : StringSpec() {
       try {
         // The stuck call's scrape gives up first, then the other's, whose call returns at the interrupt.
         coroutineScope {
-          val stuck = async { service.fetchScrapeUrl(request(params = NAMES_STUCK, timeout = 500.milliseconds)) }
+          val stuck =
+            async { service.fetchScrapeUrl(request(params = "name%5B%5D=$STUCK", timeout = 500.milliseconds)) }
           val interrupted =
-            async { service.fetchScrapeUrl(request(params = NAMES_INTERRUPTIBLE, timeout = 1500.milliseconds)) }
+            async { service.fetchScrapeUrl(request(params = "name%5B%5D=$INTERRUPTIBLE", timeout = 1500.milliseconds)) }
           stuck.await().srStatusCode shouldBe 408
           interrupted.await().srStatusCode shouldBe 408
         }
@@ -571,11 +572,9 @@ class MetricsSourceTest : StringSpec() {
     // A second in-process path, beside /metrics
     const val OTHER_PATH = "other_metrics"
 
-    // The families a request names to have the source's call stick, ignoring the interrupt, or end at it
+    // The families a request names (name[]) to have the source's call stick, ignoring the interrupt, or end at it
     const val STUCK = "stuck"
     const val INTERRUPTIBLE = "interruptible"
-    const val NAMES_STUCK = "name%5B%5D=$STUCK"
-    const val NAMES_INTERRUPTIBLE = "name%5B%5D=$INTERRUPTIBLE"
 
     // The threads a source writes from at once, and the single-byte writes each makes
     const val WRITERS = 8

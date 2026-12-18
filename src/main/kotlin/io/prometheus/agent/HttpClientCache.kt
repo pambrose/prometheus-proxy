@@ -56,8 +56,7 @@ internal class HttpClientCache(
   private val cleanupInterval: Duration = 5.minutes,
   // Where entry ages and idle times are measured; injectable so tests advance time instead of sleeping.
   private val timeSource: TimeSource = Monotonic,
-  // Injectable so a test runs each sweep when it chooses, on a dispatcher whose clock it moves, and can have one wait
-  // for the cache's lock as close() cancels it.
+  // Injectable so a test runs each sweep on a test dispatcher
   sweeperDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
   // A single access-ordered LinkedHashMap (accessOrder = true) is both the cache and the recency

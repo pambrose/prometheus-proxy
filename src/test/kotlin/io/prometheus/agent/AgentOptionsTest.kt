@@ -28,6 +28,7 @@ import io.prometheus.common.withLogLevelsRestored
 import io.prometheus.common.agentOptions
 import io.prometheus.common.agentOptionsFromConfig
 import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
 import io.prometheus.common.shouldBeRejected
 import io.prometheus.common.testConfigVals
 import java.io.File
@@ -176,10 +177,9 @@ class AgentOptionsTest : StringSpec() {
     "a trust store set beside trustAllX509Certificates should be warned about as ignored, and not otherwise" {
       fun ignoredWarnings(vararg args: String) =
         captureLogs<AgentOptions> { agentOptions(["--name", "test", "--proxy", "host"] + args.toList(), false) }
-          .filter { it.level == Level.WARN && "trustStorePath is ignored" in it.formattedMessage }
+          .levelsOf("http.trustStorePath is ignored because trustAllX509Certificates is enabled")
 
-      ignoredWarnings("--trust_all_x509", "--https_truststore", "/etc/agent/truststore.jks").single()
-        .formattedMessage shouldContain "trustAllX509Certificates is enabled"
+      ignoredWarnings("--trust_all_x509", "--https_truststore", "/etc/agent/truststore.jks") shouldBe [Level.WARN]
       ignoredWarnings("--https_truststore", "/etc/agent/truststore.jks").shouldBeEmpty()
       ignoredWarnings("--trust_all_x509").shouldBeEmpty()
     }

@@ -159,13 +159,14 @@ class AgentMetricsTest : StringSpec() {
     // ==================== Histogram Operations Tests ====================
 
     "scrapeRequestLatency should record observations with labels" {
-      val metrics = opened(AgentMetrics(mockAgentForMetrics().also { every { it.launchId } returns LATENCY_LAUNCH }))
+      val launch = "latency-launch-id"
+      val metrics = opened(AgentMetrics(mockAgentForMetrics().also { every { it.launchId } returns launch }))
 
-      [0.05, 0.10, 0.15].forEach { metrics.scrapeRequestLatency.labelValues(LATENCY_LAUNCH, "test-agent").observe(it) }
+      [0.05, 0.10, 0.15].forEach { metrics.scrapeRequestLatency.labelValues(launch, "test-agent").observe(it) }
 
       // This launch's series alone, as the registry serves it: every agent in the JVM shares the histogram.
       registeredSnapshot<HistogramSnapshot>("agent_scrape_request_latency_seconds").dataPoints
-        .single { it.labels.get(AgentMetrics.LAUNCH_ID) == LATENCY_LAUNCH }
+        .single { it.labels.get(AgentMetrics.LAUNCH_ID) == launch }
         .apply {
           count shouldBe 3L
           sum shouldBe (0.30 plusOrMinus 1e-9)
@@ -628,11 +629,12 @@ class AgentMetricsTest : StringSpec() {
         val cache = agent.agentHttpService.httpClientCache
         every { cache.currentCacheSize() } returns clients
       }
-      opened(AgentMetrics(sizedAgent(BUSY, backlog = 3, clients = 2)))
-      opened(AgentMetrics(sizedAgent(QUIET, backlog = 0, clients = 0)))
+      val (busy, quiet) = "busy-launch-id" to "quiet-launch-id"
+      opened(AgentMetrics(sizedAgent(busy, backlog = 3, clients = 2)))
+      opened(AgentMetrics(sizedAgent(quiet, backlog = 0, clients = 0)))
 
-      gaugeByLaunch(BACKLOG).filterKeys { it in [BUSY, QUIET] } shouldBe mapOf(BUSY to 3.0, QUIET to 0.0)
-      gaugeByLaunch(CLIENT_CACHE).filterKeys { it in [BUSY, QUIET] } shouldBe mapOf(BUSY to 2.0, QUIET to 0.0)
+      gaugeByLaunch(BACKLOG).filterKeys { it in [busy, quiet] } shouldBe mapOf(busy to 3.0, quiet to 0.0)
+      gaugeByLaunch(CLIENT_CACHE).filterKeys { it in [busy, quiet] } shouldBe mapOf(busy to 2.0, quiet to 0.0)
     }
 
     "agent_stuck_sources should count an agent's stuck in-process sources, and report nothing without a source" {
@@ -640,7 +642,9 @@ class AgentMetricsTest : StringSpec() {
         mockAgentForMetrics().also { agent ->
           every { agent.launchId } returns "sources-launch-id"
           every { agent.options.metricsSources } returns [SOURCE_CONFIG]
-          every { agent.agentHttpService.stuckSourceCount } returns 2
+          // Through a local, as above
+          val service = agent.agentHttpService
+          every { service.stuckSourceCount } returns 2
         }
       val idle =
         mockAgentForMetrics().also { agent ->
@@ -667,9 +671,6 @@ class AgentMetricsTest : StringSpec() {
     const val STUCK_SOURCES = "agent_stuck_sources"
     const val BACKLOG = "agent_scrape_backlog_size"
     const val CLIENT_CACHE = "agent_client_cache_size"
-    const val BUSY = "busy-launch-id"
-    const val QUIET = "quiet-launch-id"
-    const val LATENCY_LAUNCH = "latency-launch-id"
 
     // A path an embedded host serves in-process, which gives an agent the stuck sources' series.
     val SOURCE_CONFIG =

@@ -133,6 +133,30 @@ class HttpClientCacheSweeperTest : StringSpec() {
       }
     }
 
+    // Finding 9: the sweeper closes what it evicts outside its runCatchingCancellable, through closeQuietly, so a
+    // close that throws is logged and the sweeper goes on. Reverting that site to `it.close()` ended the sweeper,
+    // whose scope's handler only logs it, and the next expired client was never evicted.
+    "a client whose close throws should not end the sweeper" {
+      val clock = TestTimeSource()
+      val dispatcher = StandardTestDispatcher()
+      val cache = sweptCache(dispatcher, clock)
+      try {
+        val throwing = cachedClient(cache)
+        every { throwing.close() } throws RuntimeException("close boom")
+        clock += IDLE * 2
+        dispatcher.sweep()
+        verify(exactly = 1) { throwing.close() }
+
+        val next = cachedClient(cache)
+        clock += IDLE * 2
+        dispatcher.sweep()
+        cache.currentCacheSize() shouldBe 0
+        verify(exactly = 1) { next.close() }
+      } finally {
+        cache.close()
+      }
+    }
+
     // closeQuietly rethrows a JVM Error, which ends the sweeper. Its handler makes that loud: expired clients are no
     // longer evicted, which the log says, rather than the default handler printing a trace nobody reads.
     "an Error closing an evicted client should end the sweeper with an error that says so" {

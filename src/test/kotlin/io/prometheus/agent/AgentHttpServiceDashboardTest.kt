@@ -197,7 +197,6 @@ class AgentHttpServiceDashboardTest : StringSpec() {
 
     "a scrape that failed should be recorded with the agent's reason" {
       val agent = agent()
-      // A port nothing binds, so the connection is refused: a stopped server's, as it was, another process can take.
       agent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$AGENT_HTTP_REFUSED_PORT/metrics")
       val service = AgentHttpService(agent)
 

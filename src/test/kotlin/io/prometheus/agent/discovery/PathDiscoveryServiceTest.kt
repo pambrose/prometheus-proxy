@@ -171,7 +171,6 @@ class PathDiscoveryServiceTest : StringSpec() {
       val warnings =
         captureLogs<PathDiscoveryService>(Level.WARN) { service.reconcileOnce() }
           .filter { "reconcile failed" in it.formattedMessage }
-      warnings shouldHaveSize 1
       warnings.single().throwableProxy.shouldNotBeNull().message shouldBe "proxy busy"
       service.reconcileFailure.shouldNotBeNull().message shouldContain "proxy busy"
 

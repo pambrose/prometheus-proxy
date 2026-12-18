@@ -49,33 +49,29 @@ class AgentHttpServiceHeaderTest : StringSpec() {
         }
       }
 
+      val service = AgentHttpService(agent())
       try {
-        val port = server.startAndAwaitReady()
-        val service = AgentHttpService(agent())
-        try {
-          val url = "http://$LOOPBACK_HOST:$port/metrics"
-          [
-            scrapeRequest {
-              accept = "application/openmetrics-text"
-              authHeader = "Bearer first-scrape-token"
-            },
-            scrapeRequest { accept = "text/plain" },
-            scrapeRequest {},
-          ].forEach { service.fetchContent(url, it).srStatusCode shouldBe 200 }
+        val url = "http://$LOOPBACK_HOST:${server.startAndAwaitReady()}/metrics"
+        [
+          scrapeRequest {
+            accept = "application/openmetrics-text"
+            authHeader = "Bearer first-scrape-token"
+          },
+          scrapeRequest { accept = "text/plain" },
+          scrapeRequest {},
+        ].forEach { service.fetchContent(url, it).srStatusCode shouldBe 200 }
 
-          // One client, with no credentials in the URL, served all three
-          service.httpClientCache.currentCacheSize() shouldBe 1
-          seen shouldBe
-            [
-              "application/openmetrics-text" to "Bearer first-scrape-token",
-              "text/plain" to null,
-              // With no Accept of its own, a scrape sends Ktor's default
-              "*/*" to null,
-            ]
-        } finally {
-          service.close()
-        }
+        // One client, with no credentials in the URL, served all three
+        service.httpClientCache.currentCacheSize() shouldBe 1
+        seen shouldBe
+          [
+            "application/openmetrics-text" to "Bearer first-scrape-token",
+            "text/plain" to null,
+            // With no Accept of its own, a scrape sends Ktor's default
+            "*/*" to null,
+          ]
       } finally {
+        service.close()
         server.stop(0, 0)
       }
     }
