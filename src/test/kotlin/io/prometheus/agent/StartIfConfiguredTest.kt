@@ -4,7 +4,9 @@ package io.prometheus.agent
 
 import ch.qos.logback.classic.Level
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -22,6 +24,7 @@ import java.io.IOException
 import java.net.BindException
 import java.net.ServerSocket
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 // startIfConfigured, which keeps an app running without its agent: off without a proxy, and a failed start logged and
 // reported, with no token, password, or PEM in why.
@@ -193,18 +196,40 @@ class StartIfConfiguredTest : StringSpec() {
         ]
     }
 
-    // A proxy nothing listens on: the agent starts, and keeps trying to connect until it's stopped
+    // A proxy nothing listens on: the agent starts, and keeps trying to connect until it's stopped. Nothing holds its
+    // stop up, so the handle's shutdown returns with the agent stopped, well within the timeout.
     "a started agent's handle stops it within the builder's stop timeout" {
       val agent =
         embeddedAgent {
           proxy = "localhost:1"
           stopTimeout = 5.seconds
         }.start(logBanner = false)
-      try {
-        agent.stopTimeout shouldBe 5.seconds
-      } finally {
-        agent.shutdown()
-      }
+      // Read before the stop, which follows whatever they find
+      val before = runCatching { agent.stopTimeout to agent.isRunning }
+
+      val took = measureTime { agent.shutdown() }
+
+      before.getOrThrow() shouldBe (5.seconds to true)
+      agent.isRunning.shouldBeFalse()
+      agent.failure.shouldBeNull()
+      took shouldBeLessThan 5.seconds
+    }
+
+    // start() throws why it failed, for its caller to handle, so it tells no onFailure handler, which is for
+    // startIfConfigured and a host's reportFailure: one that did would report a failure its caller reports too.
+    "start throws a failed start's exception, and tells no onFailure handler" {
+      val heard = mutableListOf<String>()
+      val config =
+        embeddedAgent {
+          source("app metrics") { _, _, _ -> "" }
+          onFailure { reason, _ -> heard += reason }
+        }
+
+      runCatching { config.start(logBanner = false) }
+        .onSuccess { it.shutdown() }
+        .exceptionOrNull()
+        .shouldBeInstanceOf<ConfigLoadException>()
+      heard.shouldBeEmpty()
     }
 
     // Kotlin can throw a checked exception undeclared, so the start's catch takes any Exception

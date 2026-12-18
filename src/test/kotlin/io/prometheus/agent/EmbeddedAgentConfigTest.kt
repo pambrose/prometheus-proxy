@@ -17,6 +17,7 @@ import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.prometheus.Agent
+import io.prometheus.common.skipWhileEnvironmentOverrides
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.TestCerts.CA_CERT
 import io.prometheus.common.TestCerts.CLIENT_CERT
@@ -42,6 +43,15 @@ class EmbeddedAgentConfigTest : StringSpec() {
 
   // The pathConfigs the agent would register.
   private fun EmbeddedAgentConfig.pathConfigs() = options().configVals.agent.pathConfigs
+
+  // Why the agent refused to start with [config]; an agent that starts anyway is stopped, and fails the test.
+  private fun startFailure(config: EmbeddedAgentConfig): String =
+    runCatching { config.start(logBanner = false) }
+      .onSuccess { it.shutdown() }
+      .exceptionOrNull()
+      .shouldBeInstanceOf<ConfigLoadException>()
+      .message
+      .orEmpty()
 
   // Clears the default registry, and has SystemMetrics, which registers each JVM metric group once per registry,
   // forget it, as HarnessSetup does, so an agent can register the groups again.
@@ -85,6 +95,9 @@ class EmbeddedAgentConfigTest : StringSpec() {
   }
 
   init {
+    // Each checks how the options resolve, which a variable the environment sets would decide instead
+    skipWhileEnvironmentOverrides()
+
     "each builder method's setting reaches the agent's options" {
       val options =
         EmbeddedAgentConfig
@@ -325,14 +338,6 @@ class EmbeddedAgentConfigTest : StringSpec() {
     // as what added it, since no pathConfigs entry holds it. Only a duplicate and a character the proxy refuses are
     // checked there: a path the proxy refuses for another reason, such as one with two segments, fails as it registers.
     "a source path that a pathConfigs entry also names, or with a character the proxy refuses, fails the start" {
-      fun startFailure(config: EmbeddedAgentConfig): String =
-        runCatching { config.start(logBanner = false) }
-          .onSuccess { it.shutdown() }
-          .exceptionOrNull()
-          .shouldBeInstanceOf<ConfigLoadException>()
-          .message
-          .orEmpty()
-
       val duplicate =
         startFailure(
           embeddedAgent {
@@ -349,14 +354,6 @@ class EmbeddedAgentConfigTest : StringSpec() {
 
     // The path agentMetricsAt gives the agent's own metrics is checked with the others, under the setting it sets
     "an agent metrics path that another path also names, or with a character the proxy refuses, fails the start" {
-      fun startFailure(config: EmbeddedAgentConfig): String =
-        runCatching { config.start(logBanner = false) }
-          .onSuccess { it.shutdown() }
-          .exceptionOrNull()
-          .shouldBeInstanceOf<ConfigLoadException>()
-          .message
-          .orEmpty()
-
       val duplicate =
         startFailure(
           embeddedAgent {

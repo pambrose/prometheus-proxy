@@ -7,6 +7,7 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.prometheus.common.skipWhileEnvironmentOverrides
 import io.prometheus.common.agentOptions
 import io.prometheus.common.agentOptionsFromConfig
 import io.prometheus.common.captureLogs
@@ -18,6 +19,9 @@ import io.prometheus.common.shouldBeRejected
  */
 class AgentMetricsProxyPathOptionsTest : StringSpec() {
   init {
+    // Each checks how the options resolve, which a variable the environment sets would decide instead
+    skipWhileEnvironmentOverrides()
+
     "metricsProxyPath should default to none, with empty labels" {
       val options = agentOptions(["--name", "test", "--proxy", "host"], false)
       options.metricsProxyPath shouldBe ""

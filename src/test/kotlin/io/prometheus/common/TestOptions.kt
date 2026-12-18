@@ -2,6 +2,10 @@ package io.prometheus.common
 
 import com.typesafe.config.ConfigFactory
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.TestConfiguration
+import io.kotest.core.test.Enabled
+import io.kotest.core.test.EnabledOrReasonIf
+import io.kotest.engine.test.TestResult
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlin.io.path.createTempFile
 import io.prometheus.agent.AgentOptions
@@ -62,6 +66,29 @@ fun agentOptionsFromConfig(
  */
 inline fun shouldBeRejected(block: () -> Any?): ConfigLoadException =
   shouldThrow<ConfigLoadException>(block).also { it.cause.shouldBeInstanceOf<IllegalArgumentException>() }
+
+/**
+ * Why a spec that checks how options resolve can't run in this environment: it sets [EnvVars] variables, which the
+ * options read ahead of a config file, an in-memory config, and `-D`, as a developer's `.env` sets them for every Test
+ * task (`configureDotEnv` in `build.gradle.kts`). Null when it sets none, as in CI.
+ */
+internal fun environmentOverride(env: (String) -> String? = System::getenv): String? =
+  EnvVars.entries
+    .filter { it.valueIn(env) != null }
+    .takeIf { it.isNotEmpty() }
+    ?.let { set -> "the environment sets ${set.joinToString { it.name }}, which the options read ahead of a config" }
+
+/** A test's `enabledOrReasonIf` that skips it, saying why, while [environmentOverride] gives a reason. */
+internal val unlessEnvironmentOverrides: EnabledOrReasonIf =
+  { environmentOverride()?.let(Enabled::disabled) ?: Enabled.enabled }
+
+/**
+ * Has every test of this spec reported as ignored, saying why, while [environmentOverride] gives a reason, so a spec
+ * of how options resolve is skipped on a developer's machine rather than failing for the developer's settings.
+ */
+internal fun TestConfiguration.skipWhileEnvironmentOverrides() {
+  environmentOverride()?.also { reason -> extension { TestResult.Ignored(reason) } }
+}
 
 // Writes [contents] to a temp file with [suffix], runs [block] with its path, and deletes it.
 private fun <T> withConfigFile(

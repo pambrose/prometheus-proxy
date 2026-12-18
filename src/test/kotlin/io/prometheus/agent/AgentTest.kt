@@ -38,6 +38,8 @@ import io.prometheus.Agent
 import io.ktor.server.cio.CIO as ServerCIO
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.common.captureLogs
+import io.prometheus.common.registeredCounts
+import io.prometheus.common.unlessEnvironmentOverrides
 import io.prometheus.common.LOOPBACK_HOST
 import io.ktor.server.routing.routing
 import io.ktor.server.routing.get
@@ -658,18 +660,33 @@ class AgentTest : StringSpec() {
 
     // ==================== updateScrapeCounter Tests ====================
 
-    "updateScrapeCounter should not fail for empty type" {
-      val agent = createTestAgent()
+    // A scrape is counted under its type, in the agent's own series; one with a blank type isn't counted. The agent
+    // isn't started, so its metrics are built but serve no port.
+    "updateScrapeCounter should count a scrape under its type, and nothing for a blank type" {
+      val agent = createTestAgent("-Dagent.metrics.enabled=true")
+      try {
+        agent.updateScrapeCounter("")
+        agent.updateScrapeCounter("success")
+        agent.updateScrapeCounter("success")
 
-      // With metrics disabled (default), empty type should be a no-op
-      agent.updateScrapeCounter("")
+        registeredCounts("agent_scrape_request_count", "type", agent.launchId).filterValues { it > 0.0 } shouldBe
+          mapOf("success" to 2.0)
+      } finally {
+        agent.metrics.close()
+      }
     }
 
-    "updateScrapeCounter should not fail for non-empty type with metrics disabled" {
+    // An agent that doesn't collect its metrics builds no AgentMetrics, which would register series of its launch.
+    "updateScrapeCounter should count nothing for an agent that doesn't collect its metrics" {
       val agent = createTestAgent()
 
-      // With metrics disabled (default), non-empty type hits the metrics guard and exits
       agent.updateScrapeCounter("success")
+
+      PrometheusRegistry.defaultRegistry
+        .scrape()
+        .flatMap { it.dataPoints }
+        .filter { it.labels.get(AgentMetrics.LAUNCH_ID) == agent.launchId }
+        .shouldBeEmpty()
     }
 
     // ==================== Dashboard scrape counting Tests ====================
@@ -686,8 +703,9 @@ class AgentTest : StringSpec() {
         agent.updateScrapeResultCounter(results.asDashboardScrape(), "dropped")
         agent.updateDashboardScrapeCounter()
 
-        // Every type starts at zero; only Prometheus's scrape counted, the dashboard's two left out.
-        agent.metrics.scrapeResultCount.collect().dataPoints.associate { it.labels.get("type") to it.value } shouldBe
+        // Every type starts at zero; only Prometheus's scrape counted, the dashboard's two left out. The collector is
+        // the JVM's, shared with every other agent's launch, so only this agent's series are read.
+        registeredCounts("agent_scrape_result_count", "type", agent.launchId) shouldBe
           mapOf("non-gzipped" to 1.0, "gzipped" to 0.0, "chunked" to 0.0, "dropped" to 0.0)
         agent.metrics.dashboardScrapeCount.labelValues(agent.launchId).get() shouldBe 1.0
       } finally {
@@ -711,15 +729,6 @@ class AgentTest : StringSpec() {
       }
     }
 
-    // ==================== markMsgSent Tests ====================
-
-    "markMsgSent should complete without error" {
-      val agent = createTestAgent()
-
-      // Should not throw
-      agent.markMsgSent()
-    }
-
     // ==================== serviceName Tests ====================
 
     "serviceName should return Agent agentName format" {
@@ -741,7 +750,10 @@ class AgentTest : StringSpec() {
       agent.agentName shouldBe "custom-agent"
     }
 
-    "agentName should fallback to Unnamed-hostname when name is blank" {
+    // AGENT_NAME would name it
+    "agentName should fallback to Unnamed-hostname when name is blank".config(
+      enabledOrReasonIf = unlessEnvironmentOverrides,
+    ) {
       val agent = createTestAgent()
 
       agent.agentName shouldContain "Unnamed-"
@@ -769,19 +781,20 @@ class AgentTest : StringSpec() {
       invoked.shouldBeFalse()
     }
 
-    "metrics should invoke lambda when metrics enabled" {
-      val mockMetrics = mockk<AgentMetrics>(relaxed = true)
-      val mockAgent = mockk<Agent>(relaxed = true)
-      every { mockAgent.isMetricsEnabled } returns true
-      every { mockAgent.metrics } returns mockMetrics
-      every { mockAgent.metrics(any<AgentMetrics.() -> Unit>()) } answers {
-        firstArg<AgentMetrics.() -> Unit>().invoke(mockMetrics)
+    // The gate is collectsMetrics, not isMetricsEnabled, which is the metrics port alone: an agent that serves its
+    // metrics at a proxy path, in-process, keeps them with the port off. The agent isn't started.
+    "metrics should run its block for an agent that serves its metrics at a proxy path, with no port" {
+      val agent = createTestAgent("--metrics_proxy_path", "agent_metrics")
+      try {
+        agent.isMetricsEnabled.shouldBeFalse()
+
+        var invoked = false
+        agent.metrics { invoked = true }
+
+        invoked.shouldBeTrue()
+      } finally {
+        agent.metrics.close()
       }
-
-      var invoked = false
-      mockAgent.metrics { invoked = true }
-
-      invoked.shouldBeTrue()
     }
 
     // Only an agent that collects its metrics times its scrapes: one with them off builds no AgentMetrics, which would
