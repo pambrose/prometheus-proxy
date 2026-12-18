@@ -1,6 +1,6 @@
 # Prometheus-Proxy Test Suite Review — December 16, 2026
 
-**Status:** 72 findings: 71 fixed, 1 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
+**Status:** 72 findings: 71 fixed, 1 won't fix (10 high, 48 medium, 14 low). Three are product issues the review turned up
 (#11, #59, #60), and one is documentation drift (#61); the rest are tests that wouldn't catch the regression they're
 named for, or behavior no test asserts.
 
@@ -27,7 +27,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 
 ## 📋 Summary
 
-✅ = fixed · ⬜ = open · 🐞 = product issue · 📄 = documentation
+✅ = fixed · ➖ = won't fix · ⬜ = open · 🐞 = product issue · 📄 = documentation
 
 | #  | Finding | Kind | Area | Severity | Status |
 |----|---------|------|------|----------|--------|
@@ -102,7 +102,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 69 | Dashboard pages and relay: smaller gaps and loose assertions | Mixed | Relay pages | low | ✅ |
 | 70 | `common` and `common/dashboard`: smaller gaps and weak tests | Mixed | Common | low | ✅ |
 | 71 | Harness and containers: smaller gaps and cleanup on failure | Mixed | Harness | low | ✅ |
-| 72 | `misc/` checks and the subprojects: smaller gaps and fragile parsers | Mixed | Docs checks | low | ⬜ |
+| 72 | `misc/` checks and the subprojects: smaller gaps and fragile parsers | Mixed | Docs checks | low | ➖ |
 
 ---
 
@@ -1793,7 +1793,7 @@ after each change, `TestUtils.withServices` stops each service built in the spec
 assert their causes, and new cases cover OpenMetrics, the relay over Netty with the transport filter on and off, and
 eviction. #801 adds `ContainersAgentScreensTest`, the relay from the packaged JARs.
 
-### 72. ⬜ `misc/` checks and the subprojects: smaller gaps and fragile parsers
+### 72. ➖ `misc/` checks and the subprojects: smaller gaps and fragile parsers
 
 - **Embedded HOCON:** the HOCON inside YAML, the Helm charts' `config: |` values and the docs' YAML blocks
   (`onboarding.md:167`, `kubernetes.md`), is never checked against `config/config.conf`. `ConfigFileKeysTest` reads only
@@ -1826,4 +1826,9 @@ eviction. #801 adds `ContainersAgentScreensTest`, the relay from the packaged JA
 Ktor plugin's specs check `required` alone, the examples' token and unknown keys, and the stop events' filters; the
 proxy has a CLI Reference sentinel; `CiHygieneTest` pins zizmor and `agent-legacy` and reads every make operator;
 `PackagesDocTest` checks `docs/packages.md`; `AgentSkillTest` reads indented fences; and `DashboardMetricNamesTest`
-finds the demos' files and requires its selectors to match. The `website/` and `hosts/` snippets still aren't run.
+finds the demos' files and requires its selectors to match.
+
+**Resolution:** Won't fix the rest (2026-12-18): the `website/` and `hosts/` snippets aren't run. CI compiles them, the
+build every one and `make consumer-check` the embedded agent's as an app's own project does, so one that no longer
+matches the API fails; `MetricsSourceTest`, `KtorPluginExamplesTest`, and `StarterExamplesTest` run the source, Ktor
+plugin, and starter examples.
