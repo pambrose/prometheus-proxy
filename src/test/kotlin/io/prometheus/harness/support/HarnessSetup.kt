@@ -50,7 +50,9 @@ open class HarnessSetup {
       }
       actions.invoke()
     } catch (e: Throwable) {
-      runBlocking { TestUtils.stopAll(proxy, *listOfNotNull(startedAgent).toTypedArray()) }
+      // The setup's failure is the one thrown, with a failed stop suppressed in it, rather than replaced by the stop.
+      runCatching { runBlocking { TestUtils.stopAll(proxy, *listOfNotNull(startedAgent).toTypedArray()) } }
+        .onFailure(e::addSuppressed)
       throw e
     }
 

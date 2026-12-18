@@ -3,7 +3,6 @@
 package io.prometheus.harness
 
 import ch.qos.logback.classic.Level
-import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -16,12 +15,9 @@ import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
 import io.prometheus.harness.HarnessConstants.CONFIG_ARG
-import io.prometheus.harness.support.exceptionHandler
+import io.prometheus.harness.support.TestUtils.stopAll
 import io.prometheus.proxy.ProxyOptions
 import io.prometheus.proxy.TlsHandshakes
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -79,21 +75,16 @@ class TlsMutualAuthRejectionTest : StringSpec() {
           }
         agent.awaitInitialConnection(Duration.ZERO).shouldBeFalse()
         warnings.map { it.formattedMessage }.shouldExist { "failed: " in it && "HandshakeException: " in it }
-      } finally {
-        // The test block is itself a suspend function, so suspend via coroutineScope rather than
-        // blocking the thread with runBlocking (mirrors the teardown in HarnessTests).
-        coroutineScope {
-          for (service in [proxy, agent]) {
-            launch(Dispatchers.IO + exceptionHandler(logger)) { service.stopSync() }
-          }
-        }
+      } catch (e: Throwable) {
+        // The test's failure is the one thrown, with a failed stop suppressed in it, rather than replaced by the stop.
+        runCatching { stopAll(proxy, agent) }.onFailure(e::addSuppressed)
+        throw e
       }
+      stopAll(proxy, agent)
     }
   }
 
   companion object {
-    private val logger = logger {}
-
     // Dedicated ports, so this Netty spec never binds a port another harness spec uses.
     private const val HTTP_PORT = TestPorts.TLS_REJECTION_HTTP_PORT
     private const val AGENT_PORT = TestPorts.TLS_REJECTION_AGENT_PORT

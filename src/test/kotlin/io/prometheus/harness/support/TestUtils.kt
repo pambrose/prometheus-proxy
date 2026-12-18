@@ -2,9 +2,8 @@
 
 package io.prometheus.harness.support
 
-import com.pambrose.common.service.GenericService
+import com.google.common.util.concurrent.Service
 import com.pambrose.common.util.simpleClassName
-import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.prometheus.Agent
 import io.prometheus.Proxy
@@ -17,11 +16,13 @@ import io.prometheus.common.agentOptions
 import io.prometheus.harness.HarnessConstants.CONFIG_ARG
 import io.prometheus.harness.HarnessConstants.PROXY_PORT
 import io.prometheus.common.proxyOptions
-import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import java.nio.channels.ClosedSelectorException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toJavaDuration
 
 object TestUtils {
   private val logger = logger {}
@@ -103,24 +104,30 @@ object TestUtils {
   }
 
   /**
-   * Stops [services] concurrently, skipping any a test already stopped.
+   * Stops [services] concurrently, skipping any a test already stopped, and waits for every stop, whatever another
+   * does, and even when the caller was cancelled, as a timeout cancels it: a teardown that left a service running
+   * would leave its ports taken from the specs that follow. A stop that fails is thrown once every stop has ended, the
+   * first in [services]' order, with the others' failures suppressed in it.
    */
-  suspend fun stopAll(vararg services: GenericService<*>) {
-    coroutineScope {
-      for (service in services.filter { it.isRunning }) {
-        logger.info { "Stopping ${service.simpleClassName}" }
-        launch(Dispatchers.IO + exceptionHandler(logger)) { service.stopSync() }
+  suspend fun stopAll(vararg services: Service) {
+    val failures =
+      withContext(NonCancellable + Dispatchers.IO) {
+        services
+          .filter { it.isRunning }
+          .map { service ->
+            logger.info { "Stopping ${service.simpleClassName}" }
+            async { runCatching { service.stopAsync().awaitTerminated(STOP_TIMEOUT) }.exceptionOrNull() }
+          }.awaitAll()
+          .filterNotNull()
       }
+    failures.firstOrNull()?.let { first ->
+      failures.drop(1).forEach(first::addSuppressed)
+      throw first
     }
   }
-}
 
-fun exceptionHandler(logger: KLogger) =
-  CoroutineExceptionHandler { _, e ->
-    if (e is ClosedSelectorException)
-      logger.info { "CoroutineExceptionHandler caught: $e" }
-    else
-      logger.warn(e) { "CoroutineExceptionHandler caught: $e" }
-  }
+  // As long as GenericService.stopSync() waits by default.
+  private val STOP_TIMEOUT = 30.seconds.toJavaDuration()
+}
 
 fun String.withPrefix(prefix: String = "http://localhost:") = if (this.startsWith(prefix)) this else (prefix + this)

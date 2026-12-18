@@ -69,9 +69,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.net.ServerSocket
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.incrementAndFetch
@@ -821,19 +825,23 @@ class AgentTest : StringSpec() {
       size shouldBe 0
     }
 
-    "httpClientCache.currentCacheSize should not require coroutine context" {
-      val agent = createTestAgent()
+    // The read is made on another thread while the test holds the mutex, and its value returned here, so a read that
+    // waited for the mutex fails on the timeout rather than hanging, and a wrong value fails on this thread, where an
+    // assertion made on the other would be lost with it.
+    "httpClientCache.currentCacheSize should not wait for the cache's mutex" {
+      val cache = createTestAgent().agentHttpService.httpClientCache
+      val mutex =
+        HttpClientCache::class.java.getDeclaredField("accessMutex").run {
+          isAccessible = true
+          get(cache) as Mutex
+        }
 
-      // currentCacheSize() reads an atomic copy of the size, so it works from any thread without runBlocking or a
-      // coroutine context. getCacheStats() takes the cache's mutex, which needs one.
-      val thread = Thread {
-        val size = agent.agentHttpService.httpClientCache.currentCacheSize()
-        size shouldBe 0
-      }
-      thread.start()
-      thread.join(5000)
+      val size =
+        mutex.withLock {
+          CompletableFuture.supplyAsync { cache.currentCacheSize() }.get(5, TimeUnit.SECONDS)
+        }
 
-      thread.isAlive.shouldBeFalse()
+      size shouldBe 0
     }
 
     // ==================== Construction / launchId / toString Tests ====================
@@ -857,99 +865,14 @@ class AgentTest : StringSpec() {
 
     // ==================== Bug #5: scrapeRequestBacklogSize should not go negative ====================
 
+    // readRequestsFromProxy counts a request into the backlog as it queues it, and processScrapeRequests counts it out
+    // in a finally. connectToProxy sets the counter to 0 for each connection, which is safe: the previous connection's
+    // scope has ended every scrape it started by then, so no finally is left to count one out. The
+    // processScrapeRequests cases below and AgentBacklogDriftTest check that accounting on the agent itself.
     "scrapeRequestBacklogSize should start at zero" {
       val agent = createTestAgent()
 
       agent.scrapeRequestBacklogSize.load() shouldBe 0
-    }
-
-    "scrapeRequestBacklogSize increment and decrement should balance to zero" {
-      val agent = createTestAgent()
-
-      agent.scrapeRequestBacklogSize += 1
-      agent.scrapeRequestBacklogSize += 1
-      agent.scrapeRequestBacklogSize += 1
-      agent.scrapeRequestBacklogSize.load() shouldBe 3
-
-      agent.scrapeRequestBacklogSize -= 1
-      agent.scrapeRequestBacklogSize -= 1
-      agent.scrapeRequestBacklogSize -= 1
-      agent.scrapeRequestBacklogSize.load() shouldBe 0
-    }
-
-    // Bug #5: Verifies that coroutineScope guarantees all finally blocks run before
-    // returning, so a counter incremented in launch and decremented in finally will
-    // always return to zero -- no store(0) needed.
-    "scrapeRequestBacklogSize pattern should return to zero after coroutineScope completes" {
-      val counter = AtomicInt(0)
-
-      coroutineScope {
-        repeat(10) {
-          launch {
-            counter += 1
-            try {
-              delay(10.milliseconds)
-            } finally {
-              counter -= 1
-            }
-          }
-        }
-      }
-
-      // After coroutineScope, all children have completed including finally blocks
-      counter.load() shouldBe 0
-    }
-
-    // Bug #5: Simulates the previous bug: a store(0) between in-flight increments
-    // and their corresponding decrements drives the counter negative.
-    "store(0) during in-flight decrements would produce negative counter" {
-      val counter = AtomicInt(0)
-
-      // Simulate: 3 scrapes in flight
-      counter += 1
-      counter += 1
-      counter += 1
-      counter.load() shouldBe 3
-
-      // Simulate: reconnect resets to 0 while decrements are still pending
-      counter.store(0)
-      counter.load() shouldBe 0
-
-      // Simulate: in-flight finally blocks decrement after the reset
-      counter -= 1
-      counter -= 1
-      counter -= 1
-      counter.load() shouldBe -3 // Bug! Counter is negative
-    }
-
-    // Bug #5: Without store(0), the counter naturally returns to zero.
-    "without store(0) counter naturally returns to zero" {
-      val counter = AtomicInt(0)
-
-      // Simulate: 3 scrapes in flight
-      counter += 1
-      counter += 1
-      counter += 1
-      counter.load() shouldBe 3
-
-      // No store(0) -- just let the finally blocks run
-      counter -= 1
-      counter -= 1
-      counter -= 1
-      counter.load() shouldBe 0
-    }
-
-    // Bug #5: Balanced increments and decrements leave the counter the backlog health check reads at zero or above.
-    "scrapeRequestBacklogSize should not go negative after balanced increments and decrements" {
-      val agent = createTestAgent()
-
-      // Simulate balanced increment/decrement cycles
-      repeat(5) {
-        agent.scrapeRequestBacklogSize += 1
-        agent.scrapeRequestBacklogSize -= 1
-      }
-
-      agent.scrapeRequestBacklogSize.load() shouldBeGreaterThanOrEqual 0
     }
 
     // Bug #20: decrementBacklog should clamp at zero to prevent negative values

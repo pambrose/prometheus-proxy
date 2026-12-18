@@ -354,78 +354,6 @@ class AgentGrpcServiceTest : StringSpec() {
       service.shutDown()
     }
 
-    // These two tests model a counter incremented on the consumer side, with a local counter and channel; they don't
-    // touch the agent. The agent counts on the producer side instead: readRequestsFromProxy increments
-    // scrapeRequestBacklogSize as it queues a request, and the scrape loop in Agent.processScrapeRequests decrements
-    // it in a finally. AgentBacklogDriftTest and AgentConnectionContextLincheckTest cover that accounting.
-    "backlog counter should never go negative with consumer-side increment pattern" {
-      val channel = Channel<Int>(UNLIMITED)
-      val backlogSize = AtomicInt(0)
-      val wentNegative = AtomicBoolean(false)
-      val itemCount = 10_000
-
-      coroutineScope {
-        // Producer: no increment, just send
-        launch(Dispatchers.IO) {
-          repeat(itemCount) { i ->
-            channel.send(i)
-          }
-          channel.close()
-        }
-
-        // Consumer: increment then try/finally decrement
-        launch(Dispatchers.IO) {
-          for (@Suppress("UnusedPrivateProperty") item in channel) {
-            backlogSize.incrementAndFetch()
-            try {
-              // Simulate processing
-            } finally {
-              val current = backlogSize.decrementAndFetch()
-              if (current < 0) {
-                wentNegative.store(true)
-              }
-            }
-          }
-        }
-      }
-
-      wentNegative.load() shouldBe false
-      backlogSize.load() shouldBe 0
-    }
-
-    "backlog counter should remain non-negative throughout processing" {
-      val channel = Channel<Int>(UNLIMITED)
-      val backlogSize = AtomicInt(0)
-      val minObserved = AtomicInt(Int.MAX_VALUE)
-      val itemCount = 10_000
-
-      coroutineScope {
-        // Producer: no increment, just send
-        launch(Dispatchers.IO) {
-          repeat(itemCount) { i ->
-            channel.send(i)
-          }
-          channel.close()
-        }
-
-        // Consumer: increment then try/finally decrement, track minimum
-        launch(Dispatchers.IO) {
-          for (@Suppress("UnusedPrivateProperty") item in channel) {
-            backlogSize.incrementAndFetch()
-            try {
-              // Simulate processing
-            } finally {
-              val current = backlogSize.decrementAndFetch()
-              minObserved.update { min -> minOf(min, current) }
-            }
-          }
-        }
-      }
-
-      minObserved.load() shouldBeGreaterThanOrEqual 0
-      backlogSize.load() shouldBe 0
-    }
-
     // ==================== ShutDown Tests ====================
 
     "shutDown should be safe to call when service has started" {
@@ -2089,27 +2017,6 @@ class AgentGrpcServiceTest : StringSpec() {
       service.channel.isTerminated.shouldBeTrue()
     }
 
-    "Bug #6: simulated stale grpcStarted=true with null channel should crash" {
-      // Demonstrates the old bug: grpcStarted=true but channel not initialized.
-      // If the `else grpcStarted = true` line had run but channel() threw,
-      // calling shutDown() would access the uninitialized lateinit channel.
-      val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
-      val service = AgentGrpcService(agent, agent.options, "test-server")
-
-      // Use reflection to null-out the channel, simulating an uninitialized lateinit.
-      // Using ::channel property reference for compile-time safety: if the field is
-      // renamed, this line will fail to compile instead of failing at runtime.
-      val channelField = AgentGrpcService::class.java.getDeclaredField(AgentGrpcService::channel.name)
-      channelField.isAccessible = true
-      channelField.set(service, null) // makes lateinit "uninitialized"
-
-      // grpcStarted is true (from the successful init), so shutDownLocked()
-      // will try to access channel.shutdownNow() → UninitializedPropertyAccessException
-      shouldThrow<UninitializedPropertyAccessException> {
-        service.shutDown()
-      }
-    }
-
     "Bug #6: resetGrpcStubs should recover after shutDown" {
       val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")
       val service = AgentGrpcService(agent, agent.options, "test-server")
@@ -2133,72 +2040,8 @@ class AgentGrpcServiceTest : StringSpec() {
     // redundantly closed both channels after the inner finally (producer) had already closed them.
     // While Channel.close() is idempotent, the redundancy obscured which code path owned
     // channel cleanup. The fix removes the outer finally: the producer's finally closes the channels when it ends,
-    // and runStreamTask's closeAll() closes them when a stream fails. These tests verify the producer-close pattern
-    // is sufficient, with consumeAsFlow consumers of their own.
-
-    "Bug #6 (channel close): producer-side close should terminate consumeAsFlow consumers" {
-      // Mirrors the producer in writeResponsesToProxyUntilDisconnected, which closes the channels in its finally
-      // block. The real writers read through streamOf, which ends, as consumeAsFlow() does here, once the channel is
-      // closed and empty.
-      val channel = Channel<Int>(UNLIMITED)
-      val consumed: MutableList<Int> = []
-      val consumerCompleted = AtomicBoolean(false)
-
-      coroutineScope {
-        // Producer: sends items then closes in finally
-        launch(Dispatchers.IO) {
-          try {
-            channel.send(1)
-            channel.send(2)
-            channel.send(3)
-          } finally {
-            channel.close()
-          }
-        }
-
-        // Consumer: consumes via flow
-        launch(Dispatchers.IO) {
-          channel.consumeAsFlow().collect { consumed.add(it) }
-          consumerCompleted.store(true)
-        }
-      }
-
-      consumed shouldBe [1, 2, 3]
-      consumerCompleted.load().shouldBeTrue()
-    }
-
-    "Bug #6 (channel close): producer-side close on error should still terminate consumers" {
-      // When the producer throws, the finally block still closes the channel,
-      // allowing consumers to drain remaining items and complete.
-      val channel = Channel<Int>(UNLIMITED)
-      val consumed: MutableList<Int> = []
-      val consumerCompleted = AtomicBoolean(false)
-
-      coroutineScope {
-        launch(Dispatchers.IO) {
-          try {
-            channel.send(10)
-            channel.send(20)
-            // Simulate producer error (e.g., processScrapeResults throws)
-            error("simulated producer error")
-          } catch (e: IllegalStateException) {
-            // Error handled (mirrors runCatchingCancellable + onFailure): a cancellation, an IllegalStateException too,
-            // is passed on.
-            if (e is CancellationException) throw e
-          } finally {
-            channel.close()
-          }
-        }
-
-        launch(Dispatchers.IO) {
-          channel.consumeAsFlow().collect { consumed.add(it) }
-          consumerCompleted.store(true)
-        }
-      }
-
-      consumed shouldBe [10, 20]
-      consumerCompleted.load().shouldBeTrue()
-    }
+    // and runStreamTask's closeAll() closes them when a stream fails. These run writeResponsesToProxyUntilDisconnected
+    // itself, which ends only if the producer's close ends its writers' flows.
 
     "Bug #6 (channel close): writeResponsesToProxyUntilDisconnected should complete with closed connectionContext" {
       val agent = createMockAgent("localhost:$PROXY_AGENT_PORT")

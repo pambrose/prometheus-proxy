@@ -8,6 +8,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -165,6 +166,15 @@ class AgentContextTest : StringSpec() {
       val context2 = AgentContext("remote2")
 
       context1.agentId shouldNotBe context2.agentId
+    }
+
+    // ConsolidatedJoin tells a launch's older connections from its newer by their agentIds, read as numbers.
+    "agentId should be a number, larger for each context created after it" {
+      val first = AgentContext("remote1")
+      val second = AgentContext("remote2")
+
+      val firstId = first.agentId.toLongOrNull().shouldNotBeNull()
+      second.agentId.toLong() shouldBeGreaterThan firstId
     }
 
     "should be valid after creation" {
@@ -329,6 +339,17 @@ class AgentContextTest : StringSpec() {
       val result = context.readScrapeRequest()
       result.shouldNotBeNull()
       context.scrapeRequestBacklogSize shouldBe 0
+    }
+
+    // Results are matched to their requests by scrape ID, not by order, but the agent is sent its requests in the order
+    // they were queued.
+    "readScrapeRequest should return requests in the order they were written" {
+      val context = AgentContext("remote-addr")
+      val wrappers = List(3) { mockk<ScrapeRequestWrapper>(relaxed = true) }
+
+      wrappers.forEach { context.writeScrapeRequest(it) }
+
+      List(3) { context.readScrapeRequest() } shouldBe wrappers
     }
 
     // The proxy sends a keepalive when the wait ends with no request, which mustn't lose a request's signal: one queued

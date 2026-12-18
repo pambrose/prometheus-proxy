@@ -114,11 +114,12 @@ class NettyTestWithAdminMetricsTest :
       takeDownProxyAndAgent()
     }
 
+    // Each port serves its own component's page, which names it; ProxyTest checks what the proxy's lists.
     "should return debug info from admin endpoints" {
       withHttpClient {
         get("$HARNESS_AGENT_ADMIN_PORT/debug".withPrefix()) { response ->
           val body = response.bodyAsText()
-          body.length shouldBeGreaterThan 100
+          body shouldContain "Prometheus Agent Info"
           response.status shouldBe HttpStatusCode.OK
         }
       }
@@ -126,7 +127,7 @@ class NettyTestWithAdminMetricsTest :
       withHttpClient {
         get("$HARNESS_PROXY_ADMIN_PORT/debug".withPrefix()) { response ->
           val body = response.bodyAsText()
-          body.length shouldBeGreaterThan 100
+          body shouldContain "Prometheus Proxy Info"
           response.status shouldBe HttpStatusCode.OK
         }
       }
