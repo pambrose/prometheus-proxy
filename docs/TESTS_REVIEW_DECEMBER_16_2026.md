@@ -43,10 +43,10 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 16 | The Bug #11 header tests never call `AgentHttpService` | Weak test | Agent HTTP | medium | ⬜ |
 | 17 | A JVM `Error` from registering the agent or its paths isn't tested to stop the agent | Gap | Agent | medium | ⬜ |
 | 18 | Three of `Agent`'s connection-ending paths never run in a test | Gap | Agent | medium | ⬜ |
-| 19 | The relay's header shrinking, and its last-resort cut of a row, never run in a test | Gap | Agent relay | medium | ⬜ |
+| 19 | The relay's header shrinking, and its last-resort cut of a row, never run in a test | Gap | Agent relay | medium | ✅ |
 | 20 | Mutual TLS with a client certificate from another CA is never tested | Gap | Proxy TLS | medium | ⬜ |
 | 21 | No test sends the dashboard a `Forwarded` header | Gap | Dashboard | medium | ✅ |
-| 22 | No relayed page is rendered with a hostile agent name | Gap | Relay pages | medium | ⬜ |
+| 22 | No relayed page is rendered with a hostile agent name | Gap | Relay pages | medium | ✅ |
 | 23 | Four WARN throttles an agent can trigger are untested | Gap | Proxy gRPC | medium | ⬜ |
 | 24 | The configured `maxZippedContentSizeMBytes` never reaches a transfer in a test | Gap | Proxy gRPC | medium | ⬜ |
 | 25 | A scrape's identity, captured at its start, isn't tested against a mid-scrape identity change | Gap | Proxy budgets | medium | ⬜ |
@@ -63,12 +63,12 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 36 | The agent channel's gRPC keepalive options are never checked | Weak test | Agent gRPC | medium | ⬜ |
 | 37 | The daemon flag of the stop thread a handle abandons is untested | Gap | Embedded agent | medium | ⬜ |
 | 38 | Tests assert absolute values on collectors the whole JVM shares | Weak test | Metrics | medium | ⬜ |
-| 39 | The dashboard script specs check source text, never behavior | Weak test | Dashboard scripts | medium | ⬜ |
-| 40 | `indexOf` ordering checks pass when the call they order is missing | Weak test | Dashboard scripts | medium | ⬜ |
-| 41 | A changed row at a relay copy's path cap is untested | Gap | Proxy relay | medium | ⬜ |
-| 42 | `RelayFootprint`'s allowances have no tripwire for a held class gaining a field | Gap | Proxy relay | medium | ⬜ |
-| 43 | The relayed Scrape now's cooldown is never tested across two launches | Gap | Relay pages | medium | ⬜ |
-| 44 | "Every live region" is checked for one region | Weak test | Dashboard | medium | ⬜ |
+| 39 | The dashboard script specs check source text, never behavior | Weak test | Dashboard scripts | medium | ✅ |
+| 40 | `indexOf` ordering checks pass when the call they order is missing | Weak test | Dashboard scripts | medium | ✅ |
+| 41 | A changed row at a relay copy's path cap is untested | Gap | Proxy relay | medium | ✅ |
+| 42 | `RelayFootprint`'s allowances have no tripwire for a held class gaining a field | Gap | Proxy relay | medium | ✅ |
+| 43 | The relayed Scrape now's cooldown is never tested across two launches | Gap | Relay pages | medium | ✅ |
+| 44 | "Every live region" is checked for one region | Weak test | Dashboard | medium | ✅ |
 | 45 | The service discovery endpoint's test asserts only that the body has brackets | Weak test | Proxy HTTP | medium | ⬜ |
 | 46 | Option precedence is tested for CLI flags alone | Gap | Options | medium | ⬜ |
 | 47 | `RecentReqsSynchronizationTest` can't catch the bug it's named for | Weak test | Proxy | medium | ✅ |
@@ -93,7 +93,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 66 | Agent scraping and HTTP: smaller gaps and weak tests | Mixed | Agent HTTP | low | ⬜ |
 | 67 | Agent gRPC and paths: smaller gaps and weak tests | Mixed | Agent gRPC | low | ⬜ |
 | 68 | Agent lifecycle and embedding: smaller gaps and filler | Mixed | Agent | low | ⬜ |
-| 69 | Dashboard pages and relay: smaller gaps and loose assertions | Mixed | Relay pages | low | ⬜ |
+| 69 | Dashboard pages and relay: smaller gaps and loose assertions | Mixed | Relay pages | low | ✅ |
 | 70 | `common` and `common/dashboard`: smaller gaps and weak tests | Mixed | Common | low | ⬜ |
 | 71 | Harness and containers: smaller gaps and cleanup on failure | Mixed | Harness | low | ⬜ |
 | 72 | `misc/` checks and the subprojects: smaller gaps and fragile parsers | Mixed | Docs checks | low | ⬜ |
@@ -607,7 +607,7 @@ returning on it, which ends the connection so the agent reconnects or fails over
   `DISCONNECTED` detail "host: cause".
 - A static retry where every rejection can't clear and there's no discovery: assert the connection ends.
 
-### 19. ⬜ The relay's header shrinking, and its last-resort cut of a row, never run in a test
+### 19. ✅ The relay's header shrinking, and its last-resort cut of a row, never run in a test
 
 **Where:** `RelayDiffer.kt:283-335` (`fitHeader`, `trimDiscovery`, `dropEndpoints`) and `:275-279` (a row's `url`,
 `labels`, and `name` cut to `SHORT_FIELD_CHARS`). Kover shows these lines never ran.
@@ -620,6 +620,10 @@ relay stream fails, and the agent opens it again, in a loop.
 
 **Fix:** a header with many long non-current endpoints and long discovery lists, which should come out at most the
 limit, its current endpoint kept. Then a row whose URL, labels, and name are each larger than a message.
+
+**Resolution:** Fixed in #797 (2026-12-18). `RelayDifferTest` sends a header past the limit, which loses its discovery's
+lists and then every endpoint but the current one, and one whose skipped entries hold the excess, which keeps the rest;
+and a row with no history or patterns left, whose URL, labels, and name are cut.
 
 ### 20. ⬜ Mutual TLS with a client certificate from another CA is never tested
 
@@ -650,7 +654,7 @@ each with a fresh `Forwarded: for=198.51.100.N`. The eleventh should get a 429, 
 `Forwarded: for=198.51.100.N`, with `trustedProxies` empty and with `[LOOPBACK_HOST]`: the next gets a 429, and the
 WARNs name the loopback peer, never `198.51.100`.
 
-### 22. ⬜ No relayed page is rendered with a hostile agent name
+### 22. ✅ No relayed page is rendered with a hostile agent name
 
 **Where:** `RelayPageHtml.kt:118-130` (`emptyStatus`), `AgentDashboardHtml.kt:359` (`statusInner`), `dashboard.js:72`.
 
@@ -665,6 +669,10 @@ name with `"`, `<`, or ` data-view="0"` in it.
 
 **Fix:** in `RelayPagesTest`, register an agent named `x" data-view="0" <b>`. Assert the page and frames escape it, and
 the frame-number regex still reads the real number.
+
+**Resolution:** Fixed in #797 (2026-12-18). `RelayPagesTest` names an agent `x" data-view="0" <b>`: the waiting page,
+the agent's page, and their frames escape it, and each frame's first tag carries only its own number.
+`dashboard.test.js` runs the script's reading of that number.
 
 ### 23. ⬜ Four WARN throttles an agent can trigger are untested
 
@@ -863,7 +871,7 @@ regression.
 **Fix:** keep only `agent.launchId`'s data points, and assert deltas against a value read before the increments, as
 the harness specs already do.
 
-### 39. ⬜ The dashboard script specs check source text, never behavior
+### 39. ✅ The dashboard script specs check source text, never behavior
 
 **Where:** `ScreensScriptTest`, `AgentScreensScriptTest`, `DashboardScriptTest`.
 
@@ -875,7 +883,11 @@ would load another site in the proxy's frame, and the spec would pass. The rule 
 **Fix:** run a few of the functions: `pathUrl`, `departed`, and `applyAgents`. Use jsdom under the Node that
 `make js-check` already uses, or the cached Playwright WebKit.
 
-### 40. ⬜ `indexOf` ordering checks pass when the call they order is missing
+**Resolution:** Fixed in #797 (2026-12-18). `make js-tests`, in CI's `build` job, runs `screens.js` and `dashboard.js`
+in jsdom with Node's test runner, on the markup the proxy renders (`ScriptFixturesTest`): `pathUrl`, `applyAgents`,
+`departed` and `isShown`, and the frame drop. The source-text checks they replace are gone.
+
+### 40. ✅ `indexOf` ordering checks pass when the call they order is missing
 
 **Where:** `AgentScreensScriptTest:121` and `ScreensScriptTest:546`, `indexOf("measureTabs();") shouldBeLessThan
 indexOf("render();")`.
@@ -885,7 +897,11 @@ which is less than anything. The test is named "…measure the tabs only on a ch
 
 **Fix:** a `shouldPrecede` helper that fails on -1, used for every `indexOf` ordering check in the script specs.
 
-### 41. ⬜ A changed row at a relay copy's path cap is untested
+**Resolution:** Fixed in #797 (2026-12-18). `ScriptTestSupport.shouldPrecede` fails on a missing snippet, and every
+`indexOf` ordering check in the three script specs uses it. The HTML specs (`ScreensHtmlTest`, `AgentDashboardHtmlTest`,
+and others) still order with `indexOf`.
+
+### 41. ✅ A changed row at a relay copy's path cap is untested
 
 **Where:** `RelayCopy.kt:162` (`val counted = held != null || paths.size < maxPaths`); `RelayCopyTest:137` sends a full
 state at `maxPaths = 2` and nothing after it.
@@ -896,7 +912,10 @@ then dropped, and the copy marked `TOO_LARGE`.
 **Fix:** `maxPaths = 2`, a full state of `a` and `b`, then a change to `a`'s URL. Assert `a` shows the new URL and
 `partial` is null.
 
-### 42. ⬜ `RelayFootprint`'s allowances have no tripwire for a held class gaining a field
+**Resolution:** Fixed in #797 (2026-12-18). `RelayCopyTest` changes `a`'s URL in a copy at `maxPaths = 2`: `a` shows the
+new URL, `b` stays, and `partial` is null.
+
+### 42. ✅ `RelayFootprint`'s allowances have no tripwire for a held class gaining a field
 
 **Where:** `RelayFootprint`'s `ROW`, `SCRAPE`, `FAILURE`, `FILTER`, and the others; `RelayFootprintTest`.
 
@@ -910,7 +929,10 @@ then dropped, and the copy marked `TOO_LARGE`.
 **Fix:** a tripwire pinning each held class's constructor parameter count, as `ScrapeResultsTest:503` does for its
 class, whose message points at `RelayFootprint`'s KDoc on re-measuring.
 
-### 43. ⬜ The relayed Scrape now's cooldown is never tested across two launches
+**Resolution:** Fixed in #797 (2026-12-18). `RelayFootprintTest` pins the fields of each class a copy holds, and its
+message points at `RelayFootprint`'s KDoc on re-measuring.
+
+### 43. ✅ The relayed Scrape now's cooldown is never tested across two launches
 
 **Where:** `RelayPages.kt:209` (the cooldown key, `"$launch/$key"`) and `:173`. The two agents in `RelayPagesTest:401`
 scrape different paths. `RelayPagesTest:361` says "without spending the path's cooldown", but its launch is never
@@ -923,7 +945,10 @@ scraped again.
 **Fix:** scrape `L1/orders`, then `L2/orders`, and expect both to succeed. Take `L1`'s relay down, scrape, and bring it
 back. The next scrape should go through, not get a 429.
 
-### 44. ⬜ "Every live region" is checked for one region
+**Resolution:** Fixed in #797 (2026-12-18). `RelayPagesTest` scrapes `orders` under `L1` and then under `L2`, both
+answered. With `L1`'s relay down, a scrape is refused, and once the relay is back the same path goes through.
+
+### 44. ✅ "Every live region" is checked for one region
 
 **Where:** `ProxyDashboardHtmlTest:100`.
 
@@ -931,6 +956,9 @@ back. The next scrape should go through, not get a 429.
 does. No other test checks the agent list (`AGENT_LIST_ID`) or the detail pane (`DETAIL_ID`) is pushed out of band.
 
 **Fix:** the `pushedIds` regex from `RelayPagesTest:113`, asserting the exact set: status, agent list, detail.
+
+**Resolution:** Fixed in #797 (2026-12-18). `ProxyDashboardHtmlTest` asserts the exact ids a push replaces out of band
+(the status bar, the agent list, and the detail pane) through `pushedIds`, now in `DashboardFixtures`.
 
 ### 45. ⬜ The service discovery endpoint's test asserts only that the body has brackets
 
@@ -1425,7 +1453,7 @@ their flows to the end, so it guards the producer's close. `AgentConnectionConte
 `AgentTest.kt:705` now reads `currentCacheSize()` while the test holds the cache's mutex and asserts the value on the
 test thread.
 
-### 69. ⬜ Dashboard pages and relay: smaller gaps and loose assertions
+### 69. ✅ Dashboard pages and relay: smaller gaps and loose assertions
 
 - **Field limits:** the per-field limits below 4,096 characters (`RelayDecoder.kt:138-141`, `156`, `170-175`,
   `244-263`) aren't checked through the decoder: every row-level cut test uses `relayCut(0)` or short values. Use
@@ -1446,6 +1474,11 @@ test thread.
   - `AgentRelayRegistryTest:105` never shows a 64-character launch ID accepted.
 - **Scrape now race:** the registry's Scrape now reply taken as its timeout fires (`AgentRelayRegistry.kt:420-422`)
   never runs.
+
+**Resolution:** Fixed in #797 (2026-12-18). Each item has a test: the decoder's per-kind limits (`RelayDecoderTest`),
+the redaction before the cut (`RelayCutTest`), the proxy's log line (`RelayPagesTest`), longest-idle order
+(`AgentRelayRegistryTotalTest`), two pages going to one and the 503s' reasons (`AgentRelayRegistryTest`), exact loose
+assertions, and the race in virtual time (`AgentRelayRegistryScrapeNowTest`).
 
 ### 70. ⬜ `common` and `common/dashboard`: smaller gaps and weak tests
 
