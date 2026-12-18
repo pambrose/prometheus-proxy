@@ -22,6 +22,7 @@ import io.prometheus.agent.AgentScrapeRecord
 import io.prometheus.agent.PathSource
 import io.prometheus.agent.ShownFailure
 import io.prometheus.common.agentOptionsFromConfig
+import io.prometheus.common.dashboard.DashboardPage.HistoryRun
 import kotlin.io.path.createTempFile
 
 /**
@@ -196,7 +197,7 @@ class AgentSnapshotTest : StringSpec() {
         paths.single().apply {
           history.map { it.statusCode } shouldContainExactly [503, 200]
           lastScrape.shouldNotBeNull().statusCode shouldBe 503
-          historyRuns shouldContainExactly [true to 1, false to 1]
+          historyRuns shouldContainExactly [HistoryRun(true, 1), HistoryRun(false, 1)]
         }
       }
     }

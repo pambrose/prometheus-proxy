@@ -71,7 +71,7 @@ import kotlin.time.Duration.Companion.seconds
 class DashboardResponsesTest : StringSpec() {
   // A site of a page, a fragment, an action behind pageGuard, a page that throws, and a page outside the base path a
   // login may return to, with nothing to push.
-  private class PlainSite : DashboardSite<String, Int> {
+  private class PlainSite : DashboardSite<String, Int, String> {
     override val changes: Flow<Any?> = emptyFlow()
 
     override val outsidePages: Set<String> = [OUTSIDE]
@@ -80,7 +80,7 @@ class DashboardResponsesTest : StringSpec() {
 
     override suspend fun collect() = 0
 
-    override fun Route.pages(server: DashboardServer<String, Int>) {
+    override fun Route.pages(server: DashboardServer<String, Int, String>) {
       get(server.basePath) { call.respondHtml { body { +"The page" } } }
       get(OUTSIDE) { call.respondHtml { body { +"The outside page" } } }
       get("${server.routeBase}/$FRAGMENT") { call.respondText("<div id=\"detail\"></div>", ContentType.Text.Html) }
@@ -112,9 +112,9 @@ class DashboardResponsesTest : StringSpec() {
     override fun frame(
       snapshot: Int,
       view: String?,
-      sent: Any?,
+      sent: String?,
       routeBase: String,
-    ) = DashboardFrame("snapshot $snapshot")
+    ) = DashboardFrame<String>("snapshot $snapshot")
   }
 
   // One case's server, at [routeBase], and a client that follows no redirect.
@@ -682,7 +682,7 @@ class DashboardResponsesTest : StringSpec() {
             "Content-Length: 0\r\nConnection: close\r\n\r\n"
 
         val logged =
-          captureLogs<DashboardServer<*, *>>(Level.DEBUG) {
+          captureLogs<DashboardServer<*, *, *>>(Level.DEBUG) {
             repeat(2) { rawStatusLine(request) shouldStartWith "HTTP/1.1 403" }
           }
 
@@ -697,7 +697,7 @@ class DashboardResponsesTest : StringSpec() {
     "a login and a Log out should each be logged at INFO with their address, a Log out naming no session not at all" {
       withServer(TestPorts.DASHBOARD_RESPONSES_LOGIN_LOG_PORT, login = true) {
         val logged =
-          captureLogs<DashboardServer<*, *>>(Level.INFO) {
+          captureLogs<DashboardServer<*, *, *>>(Level.INFO) {
             val signedIn = signIn(routeBase)
             signedIn.status shouldBe HttpStatusCode.SeeOther
             val cookie = signedIn.sessionCookies().first().substringBefore(';')
@@ -742,7 +742,7 @@ class DashboardResponsesTest : StringSpec() {
         val request = "GET /dashboard HTTP/1.1\r\nHost: $HOSTILE_VALUE\r\nConnection: close\r\n\r\n"
 
         val logged =
-          captureLogs<DashboardServer<*, *>>(Level.DEBUG) {
+          captureLogs<DashboardServer<*, *, *>>(Level.DEBUG) {
             repeat(2) { rawStatusLine(request) shouldStartWith "HTTP/1.1 403" }
           }
 

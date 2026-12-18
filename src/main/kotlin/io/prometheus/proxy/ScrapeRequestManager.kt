@@ -5,6 +5,7 @@ import io.prometheus.common.ScrapeResults
 import io.prometheus.proxy.relay.RelayFootprint
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.fetchAndUpdate
 import kotlin.concurrent.atomics.minusAssign
 
 /**
@@ -187,13 +188,9 @@ internal class ScrapeRequestManager(
     scrapeRequest: ScrapeRequestWrapper,
     maxInFlight: Int,
   ): Admission {
-    while (true) {
-      val current = inFlightCount.load()
-      if (current >= maxInFlight)
-        return Admission.IN_FLIGHT_LIMIT
-      if (inFlightCount.compareAndSet(current, current + 1))
-        break
-    }
+    val before = inFlightCount.fetchAndUpdate { if (it < maxInFlight) it + 1 else it }
+    if (before >= maxInFlight)
+      return Admission.IN_FLIGHT_LIMIT
     var claimed = false
     inFlightByIdentity.compute(scrapeRequest.identity) { _, count ->
       val current = count ?: 0

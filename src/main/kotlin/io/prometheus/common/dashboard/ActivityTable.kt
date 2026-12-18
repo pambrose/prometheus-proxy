@@ -31,7 +31,7 @@ internal data class ActivityTable(
   val changeCount: Long,
   val seq: Long,
   val filter: RowFilter,
-)
+) : RegionShown
 
 /**
  * An Activity table's Event cell, as both dashboards' feeds draw it: [label] as a crit tag for a problem, [isProblem],

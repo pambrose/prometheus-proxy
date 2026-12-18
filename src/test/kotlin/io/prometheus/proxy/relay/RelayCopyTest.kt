@@ -114,11 +114,11 @@ class RelayCopyTest : StringSpec() {
     // line, growing by a line each time to RelayLimits.FEED, lines the agent had dropped.
     "the copy's feed should be the agent's after each new line of a full feed" {
       val clock = TestClock()
-      val log = AgentActivityLog(capacity = 2, clock)
+      val log = AgentActivityLog(capacity = 2, clock, clock.ticks)
 
       // A line of its own: later than a burst joins, and unlike the last.
       fun record(n: Int) {
-        clock.at += 10.seconds
+        clock.advance(10.seconds)
         log.record(AgentActivityKind.PATH_REGISTERED, path = "p$n", detail = "e$n")
       }
 

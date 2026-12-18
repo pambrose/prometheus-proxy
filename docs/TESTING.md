@@ -326,7 +326,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   no later event folds back past, a reason from outside cut and escaped, and a change count that every line and fold
   moves, which its changes flow carries; a burst's paths each counted once, those past the sample's too; and a connect
   attempt's held lines reaching the feed only when released, in order, moving the change count once, never when
-  discarded, other kinds reaching it meanwhile, and a hold left open released by the next
+  discarded, other kinds reaching it meanwhile, and a hold left open released by the next; and a burst's window
+  measured on the monotonic clock (`TestTimeSource`), whichever way the wall clock the lines' times read is set
 - **ShownFailureTest** — a failure as the agent's dashboard shows it: an exception as its class and the first line of
   its message with text, cut at 200 characters and marked `...`, redacted and escaped, and one with no message, or
   only blank lines, as its class alone; and a reason in the proxy's words kept to the longer limit, every line escaped
@@ -604,7 +605,7 @@ Five support helpers also live here (not test classes themselves):
   `removeAgentContext` counts each chunked transfer it reclaims as abandoned, and never one the stream's sweep
   counted, and puts the agent's departure in the activity feed, an eviction as a problem, with the paths it served;
   and counts an announced agent's removal in `proxy_agent_disconnects_total` by its reason, and not an unannounced
-  connection's, and records how long it was connected, from its `connectTime` (a MockK spy's), in
+  connection's, and records how long it was connected, by its context's monotonic clock (a `TestTimeSource`), in
   `proxy_agent_connection_duration_seconds` by the same reason; a context orphaned by a registration of its own launch
   is removed at once, its scrape failed as agent_disconnected, and its departure in the activity feed as replaced; a
   failed startup stops what started, invalidates the agent contexts, closes the tracing, and throws its own failure,
@@ -771,7 +772,8 @@ Five support helpers also live here (not test classes themselves):
   about a path it serves
 - **AgentContextTest** — Proxy's AgentContext: unique ID generation, validity, path registration, ScrapeRequestWrapper
   queue; and a scrape request, or a path notice, queued just as its wait times out returned by that wait, not lost
-  (`lateArrival`); a context invalidated before it was announced is never announced, and one announced before stays so
+  (`lateArrival`); a context invalidated before it was announced is never announced, and one announced before stays so;
+  and how long the agent has been connected (`connectedFor`) measured by the context's own time source
 - **AgentContextLincheckTest** — Lincheck (tagged `Lincheck`, run by `make lincheck-tests`): the scrape-request
   hand-off -- write, read, invalidate -- from three threads under model checking and stress; each write's outcome
   must fit a sequential order, and no accepted request may be stranded after invalidate
@@ -855,7 +857,8 @@ Five support helpers also live here (not test classes themselves):
   events within its window counted on one line, past its most sources a window the rest counted on one, every value cut,
   a log with no room refused, and which kinds are problems; a burst naming and counting each of its paths once, until
   its window has passed; every write, a burst's join and a source's repeat included, adding one to the change count a
-  snapshot reads with the lines, and a read leaving it as it was
+  snapshot reads with the lines, and a read leaving it as it was; and a burst's window, and a source window, measured
+  on the monotonic clock (`TestTimeSource`), whichever way the wall clock the lines' times read is set
 - **PathHistoryTest** — the dashboard's per-path scrape history and departures: each path keeps only its newest
   records, newest first, and a busy path can't push another's out; recording alone holds the history to the live paths
   plus the gone-path cap, evicting the path scraped least recently, with no snapshot to prune it; a registered path
@@ -1108,7 +1111,9 @@ Five support helpers also live here (not test classes themselves):
   message, and again for a new message or a changed table (`PathTableShown`, a digest of the table); the Activity table (`ActivityTable`),
   equal for an unchanged feed and the same message, different on a change of the feed, the search, "Problems only", or
   the message, and none for another layout; and the settings, sent once a message (`SettingsShown`), whatever the feed,
-  and never mistaken for that message's Activity table
+  and never mistaken for that message's Activity table; and an Activity or Settings frame keeping its region in the
+  frame's memo (`ProxyFrameSent.Region`), leaving the region out of the next push while it's the same, and a layout
+  with neither keeping nothing
 - **ProxySettingsTest** (`dashboard/`) — the proxy's Settings view (`ProxySettings`), from a proxy built but never
   started: its groups in order; what it resolved, each identity and its globs, its TLS files, a stale-agent check the
   disabled transport filter forces on, and its links; the defaults, warning of an open agent port; the authentication
@@ -1123,7 +1128,8 @@ Five support helpers also live here (not test classes themselves):
   (`goneAgentName`), its newest activity line's or scrape's, and none for a connected agent; and `collect`, from a proxy
   built but never started, reading them from the path history and the activity log's lines with their change count,
   the eviction delay only while the stale-agent check runs, and each agent's launch once, so the launch its view names
-  is the one it found relayed though the agent registers again in between (a MockK spy of its context)
+  is the one it found relayed though the agent registers again in between (a MockK spy of its context), and how long
+  each agent has been connected, by its context's clock
 - **RelayDecoderTest** (`relay/`) — the proxy's decoding of an agent's relayed state: a snapshot coming back as sent
   but for its retry marks, a path row with an empty, long, or refused character dropped, unknown states and kinds given
   neutral values, URLs redacted again, history, feed, settings, and lists capped, a scrape summary's optional filtered
@@ -1185,6 +1191,10 @@ Five support helpers also live here (not test classes themselves):
   list asks: a gone agent's launch listed as kept, not connected, until it's dropped 10 minutes after the agent left,
   or after its last page closed, and never among the connected tabs a page renders as it loads; and a kept launch
   titled apart from a connected namesake, with the start of its launch ID
+- **AgentRelayRegistryClockTest** (`relay/`) — how long the registry keeps what it holds, by its monotonic clock
+  (`TestClock`'s `ticks`), whichever way the wall clock is set: a disconnected launch dropped 10 minutes after its last
+  socket, a dropped launch's tombstone holding it from another identity for 10 minutes, and the longest idle launches
+  the first to go past the cap of 100
 - **AgentRelayRegistryRetryTest** (`relay/`) — what the registry refuses for now, to be tried again: with agent auth
   off, an agent registering a launch whose agent is still connected granted the relay (`isGranted`) but given nothing by
   its streams, as often as they open, until that agent goes, then taking the launch, its relay up; a waiting agent that
@@ -1203,7 +1213,7 @@ Five support helpers also live here (not test classes themselves):
   thirty agents coming and going held within it, the newest three whole and the rest let go of, the oldest first; a
   connected agent's copy past it held in part, the total named as why, its next full state too, and no shown copy let go
   of for it; disconnected launches' copies let go of for room in order, those nobody watches first, then the watched,
-  each the longest idle first, their pages saying so until the agent returns, and with none left, the growing copy held
+  each the longest idle first, by the monotonic clock though the wall clock was set back, their pages saying so until the agent returns, and with none left, the growing copy held
   in part; what a copy held leaving the total on every path it goes by (the last page closing, the sweep, the cap of
   100, a reconnect with no page open, a full state unfinished as its agent goes or registers under a new launch) and
   counted after an update the copy refuses; a header held past a full total, and none of its rows; and a registry of the
@@ -1226,7 +1236,8 @@ Three support helpers also live here (not test classes themselves):
   `hostileCopy()` (rows a hostile agent sends in messages as full as the relay allows, with limits at 0),
   `fullStateUpdates()` (a full state's start, paths, and end), `OpenPages` (the pages open in a registry, whose
   `connect` registers a watched agent, opens its streams, and feeds it a state, `AgentStreams`), the registry's `feed`,
-  `withoutRetryMarks()`, and `UpdateClock`, a clock that reads the next update's send time (plus a set skew)
+  `withoutRetryMarks()`, `UpdateClock`, a clock that reads the next update's send time (plus a set skew), and
+  `TestClock`, a wall clock a spec moves, with the monotonic clock beside it (`ticks`), which `advance` moves with it
 
 ### Unit Tests — Common (`common/`)
 

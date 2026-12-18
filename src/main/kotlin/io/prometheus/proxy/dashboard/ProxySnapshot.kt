@@ -3,6 +3,7 @@ package io.prometheus.proxy.dashboard
 import com.pambrose.common.util.hostInfo
 import io.prometheus.Proxy
 import io.prometheus.common.dashboard.DashboardPage
+import io.prometheus.common.dashboard.DashboardPage.HistoryRun
 import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.proxy.ActivityEntry
 import io.prometheus.proxy.ActivityLog
@@ -70,10 +71,10 @@ internal data class PathView(
   // page that shows it.
 
   /**
-   * [history] as runs of consecutive like results, **oldest first**, each a `(succeeded, count)` pair: what the path
-   * table's history strip draws, one element per run.
+   * [history] as runs of consecutive like results, **oldest first**: what the path table's history strip draws, one
+   * element per run.
    */
-  val historyRuns: List<Pair<Boolean, Int>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+  val historyRuns: List<HistoryRun> by lazy(LazyThreadSafetyMode.PUBLICATION) {
     DashboardPage.historyRuns(history.map { it.isSuccess })
   }
 
@@ -99,7 +100,8 @@ internal data class AgentView(
   val launchId: String,
   val consolidated: Boolean,
   val isValid: Boolean,
-  val connectTime: Instant,
+  // How long the agent has been connected, by the monotonic clock (AgentContext.connectedFor), for the detail's uptime.
+  val connectedFor: Duration,
   val inactivity: Duration,
   val backlogSize: Int,
   val paths: List<PathView>,
@@ -451,7 +453,7 @@ internal data class ProxySnapshot(
             launchId = launch,
             consolidated = context.consolidated,
             isValid = context.isValid(),
-            connectTime = context.connectTime,
+            connectedFor = context.connectedFor,
             inactivity = context.inactivityDuration,
             backlogSize = context.scrapeRequestBacklogSize,
             paths = pathsByAgent[agentId].orEmpty(),

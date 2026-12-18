@@ -133,6 +133,12 @@ internal open class IdentityBytes(
   // The two budgets: one identity's, and the whole.
   protected enum class Budget { IDENTITY, TOTAL }
 
+  /** A pair of budgets, in bytes: the whole's, [total], and one identity's, [perIdentity]. */
+  data class Budgets(
+    val total: Long,
+    val perIdentity: Long,
+  )
+
   companion object {
     private const val BYTES_PER_MIB = 1024L * 1024L
 
@@ -152,10 +158,10 @@ internal open class IdentityBytes(
       identityCount: Int,
       maxHeap: Long,
       heapShare: Int,
-    ): Pair<Long, Long> {
+    ): Budgets {
       val total = if (totalMBytes > 0) totalMBytes * BYTES_PER_MIB else maxHeap / heapShare
       val perIdentity = if (identityMBytes > 0) identityMBytes * BYTES_PER_MIB else share(total, identityCount)
-      return total to perIdentity
+      return Budgets(total, perIdentity)
     }
 
     /**

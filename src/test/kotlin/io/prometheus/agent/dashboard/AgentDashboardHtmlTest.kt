@@ -231,7 +231,7 @@ class AgentDashboardHtmlTest : StringSpec() {
           intervalSecs = 30,
           failure = ShownFailure("ConfigException: line 3: expecting a value", at),
           entries = 2,
-          skipped = ["no_url" to ""],
+          skipped = [SkippedEntry("no_url", "")],
           collisions = ["orders_metrics"],
           duplicates = ["billing_metrics"],
         )

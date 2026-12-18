@@ -16,6 +16,7 @@ import io.prometheus.agent.dashboard.DiscoveryView
 import io.prometheus.agent.dashboard.EndpointView
 import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.dashboard.PathState
+import io.prometheus.agent.dashboard.SkippedEntry
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.common.dashboard.ScrapeSummary
 import io.prometheus.common.dashboard.Setting
@@ -312,7 +313,7 @@ internal object RelayDecoder {
       intervalSecs = proto.intervalSecs,
       failure = if (proto.hasFailure()) shownOf(proto.failure) else null,
       entries = proto.entries,
-      skipped = proto.skippedList.map { it.path to it.url },
+      skipped = proto.skippedList.map { SkippedEntry(it.path, it.url) },
       collisions = proto.collisionsList,
       duplicates = proto.duplicatesList,
     )

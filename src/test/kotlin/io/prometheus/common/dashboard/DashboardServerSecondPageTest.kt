@@ -67,7 +67,7 @@ class DashboardServerSecondPageTest : StringSpec() {
   // view it was for, and keeps "kept <view>", but for a page showing QUIET, whose frame is empty and offers "dropped".
   // The last render's view and the sent it was given are kept in [lastRender], and each render is announced on
   // [rendered]; each list of views the server tells it of, on [viewLists].
-  private class TwoPageSite : DashboardSite<String, Int> {
+  private class TwoPageSite : DashboardSite<String, Int, String> {
     val changeFlow = MutableSharedFlow<Unit>()
     override val changes: Flow<Any?> = changeFlow
 
@@ -93,7 +93,7 @@ class DashboardServerSecondPageTest : StringSpec() {
     private val viewsThrew = Channel<Unit>(Channel.UNLIMITED)
 
     @Volatile
-    var lastRender: Pair<String?, Any?>? = null
+    var lastRender: Pair<String?, String?>? = null
     private val rendered = Channel<String?>(Channel.UNLIMITED)
     private val viewLists = Channel<List<String?>>(Channel.UNLIMITED)
 
@@ -108,7 +108,7 @@ class DashboardServerSecondPageTest : StringSpec() {
       return attempt
     }
 
-    override fun Route.pages(server: DashboardServer<String, Int>) {
+    override fun Route.pages(server: DashboardServer<String, Int, String>) {
       get(QUIET_PATH) { call.respond(HttpStatusCode.NoContent) }
     }
 
@@ -134,9 +134,9 @@ class DashboardServerSecondPageTest : StringSpec() {
     override fun frame(
       snapshot: Int,
       view: String?,
-      sent: Any?,
+      sent: String?,
       routeBase: String,
-    ): DashboardFrame {
+    ): DashboardFrame<String> {
       lastRender = view to sent
       rendered.trySend(view)
       if (view == QUIET)
@@ -173,7 +173,7 @@ class DashboardServerSecondPageTest : StringSpec() {
   // One case's server, its site and sessions, and a client that follows no redirect.
   private class Fixture(
     val port: Int,
-    val server: DashboardServer<String, Int>,
+    val server: DashboardServer<String, Int, String>,
     val site: TwoPageSite,
     val logins: DashboardSessions,
     val client: HttpClient,
@@ -376,7 +376,7 @@ class DashboardServerSecondPageTest : StringSpec() {
         thing.nextText() shouldBe "snapshot 1 for initial a"
 
         val logged =
-          captureLogs<DashboardServer<*, *>>(Level.DEBUG) {
+          captureLogs<DashboardServer<*, *, *>>(Level.DEBUG) {
             repeat(2) { target { error("A predicate that throws") } }
             target { it == "initial a" }
             thing.nextText() shouldBe "snapshot 1 for initial a"
@@ -393,7 +393,7 @@ class DashboardServerSecondPageTest : StringSpec() {
       withServer(TestPorts.DASHBOARD_SECOND_PAGE_VIEWS_FAILURE_PORT) {
         site.viewsFailures = 1
         val logged =
-          captureLogs<DashboardServer<*, *>>(Level.DEBUG) {
+          captureLogs<DashboardServer<*, *, *>>(Level.DEBUG) {
             page().nextText() shouldBe "snapshot 1"
             site.awaitViewsThrew()
 

@@ -10,7 +10,9 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.agent.dashboard.AgentLayout
 import io.prometheus.agent.dashboard.AgentView
+import io.prometheus.common.dashboard.ActivityTable
 import io.prometheus.common.dashboard.RowFilter
+import io.prometheus.common.dashboard.SettingsHtml
 import io.prometheus.common.dashboard.SettingsShown
 
 /**
@@ -49,7 +51,7 @@ class ProxyDashboardServiceTest : StringSpec() {
   private fun pathFrame(
     snapshot: ProxySnapshot,
     seq: Long,
-    sent: Any?,
+    sent: ProxyFrameSent?,
   ) = ProxyDashboardService.proxyFrame(snapshot, ProxyView(DashboardLayout.PATH, null, seq, RowFilter.NONE), sent, "")
 
   init {
@@ -73,6 +75,37 @@ class ProxyDashboardServiceTest : StringSpec() {
       pathFrame(snapshot, seq = 4, first.sent).text shouldContain ProxyDashboardHtml.PATH_TABLE_ID
       val changed = DashboardFixtures.snapshot(paths = [DashboardFixtures.pathView(path = "node_metrics")])
       pathFrame(changed, seq = 3, first.sent).text shouldContain "/node_metrics"
+    }
+
+    // What an Activity or Settings push keeps is the region it was rendered from, ActivityTable or SettingsShown, in
+    // the proxy's frame memo: equal for the same feed and message, so the next such push leaves the region out.
+    "an Activity or Settings push should carry its region only when it changed or the page has sent a message since" {
+      fun frame(
+        layout: DashboardLayout,
+        changeCount: Long,
+        seq: Long,
+        sent: ProxyFrameSent?,
+      ) = ProxyDashboardService.proxyFrame(
+        DashboardFixtures.snapshot(activityChangeCount = changeCount),
+        ProxyView(layout, null, seq, RowFilter.NONE),
+        sent,
+        "",
+      )
+
+      val activity = """id="${ProxyDashboardHtml.ACTIVITY_ID}""""
+      val first = frame(DashboardLayout.ACTIVITY, changeCount = 4, seq = 3, sent = null)
+      first.text shouldContain activity
+      first.sent shouldBe ProxyFrameSent.Region(ActivityTable(4, 3, RowFilter.NONE))
+      frame(DashboardLayout.ACTIVITY, changeCount = 4, seq = 3, first.sent).text shouldNotContain activity
+      frame(DashboardLayout.ACTIVITY, changeCount = 5, seq = 3, first.sent).text shouldContain activity
+
+      val settings = """id="${SettingsHtml.SETTINGS_ID}""""
+      val sent = frame(DashboardLayout.SETTINGS, changeCount = 4, seq = 3, sent = null)
+      sent.text shouldContain settings
+      sent.sent shouldBe ProxyFrameSent.Region(SettingsShown(3))
+      frame(DashboardLayout.SETTINGS, changeCount = 5, seq = 3, sent.sent).text shouldNotContain settings
+      // A frame for a layout with no such region keeps nothing.
+      frame(DashboardLayout.AGENT, changeCount = 4, seq = 3, sent = null).sent.shouldBeNull()
     }
 
     // ==================== Comparing a page's views ====================

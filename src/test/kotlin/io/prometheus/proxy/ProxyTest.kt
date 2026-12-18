@@ -60,8 +60,8 @@ import java.net.BindException
 import java.net.ServerSocket
 import io.kotest.assertions.nondeterministic.eventually
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Clock
-import io.kotest.matchers.ranges.shouldBeIn
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
@@ -83,8 +83,9 @@ class ProxyTest : StringSpec() {
     name: String = "test-agent",
     host: String = "test-host",
     consolidated: Boolean = false,
+    clock: TimeSource = TimeSource.Monotonic,
   ): AgentContext =
-    AgentContext("test-remote").apply {
+    AgentContext("test-remote", clock = clock).apply {
       assignProperties(
         registerAgentRequest {
           agentName = name
@@ -658,15 +659,18 @@ class ProxyTest : StringSpec() {
     }
 
     // Recorded beside the disconnect, by the same reason, so a panel tells connections that end young, as through a
-    // flaky link, from those that last. Each agent here connected 90 seconds ago, by its connectTime.
+    // flaky link, from those that last. Each agent here is connected for 90 seconds by its context's monotonic clock,
+    // while the wall clock barely moves, as a wall clock set back makes it: measured on the wall clock, from when the
+    // agent connected, every connection that ended within a step back was recorded as 0 (December 16 review, #67).
     "an agent's removal should record how long it was connected, by its reason, and an unannounced connection's not" {
       val proxy = spyk(createTestProxy())
       val counts = CountingProxyMetrics().also { it.installOn(proxy) }
 
       RemovalReason.entries.forEach { reason ->
-        val connectTime = Clock.System.now() - 90.seconds
-        val agent = spyk(createAgentContext()) { every { this@spyk.connectTime } returns connectTime }
+        val clock = TestTimeSource()
+        val agent = createAgentContext(clock = clock)
         proxy.agentContextManager.addAgentContext(agent)
+        clock += 90.seconds
         proxy.removeAgentContext(agent.agentId, reason)
       }
       val probe = AgentContext("probe-remote").also { proxy.agentContextManager.addAgentContext(it, announce = false) }
@@ -676,7 +680,7 @@ class ProxyTest : StringSpec() {
       observed.keys shouldBe RemovalReason.entries.map { it.metricLabel }.toSet()
       observed.values.forEach {
         it.count shouldBe 1L
-        it.sum shouldBeIn 90.0..120.0
+        it.sum shouldBe 90.0
       }
     }
 

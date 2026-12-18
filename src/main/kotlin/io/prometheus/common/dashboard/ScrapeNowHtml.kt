@@ -26,7 +26,7 @@ import kotlinx.html.stream.createHTML
  * names scraped for the client's address, and the answer is the result panel's markup.
  */
 internal fun Route.scrapeNowRoute(
-  server: DashboardServer<*, *>,
+  server: DashboardServer<*, *, *>,
   path: String,
   scrape: suspend (call: RoutingCall, scrapePath: String, client: String) -> ScrapeNowResult,
 ) {

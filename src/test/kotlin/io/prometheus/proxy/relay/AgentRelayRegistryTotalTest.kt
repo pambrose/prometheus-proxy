@@ -18,6 +18,7 @@ import io.prometheus.agent.relay.RelayDiffer
 import io.prometheus.common.proxyOptions
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.grpc.relayChange
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -33,7 +34,8 @@ class AgentRelayRegistryTotalTest : StringSpec() {
   private val copyBytes = relayCopyBytes(state())
   private val rowBytes = RelayFootprint.row(relayView("p00001"))
 
-  private fun registry(totalBytes: Long) = AgentRelayRegistry(relayLimits(1_000), 0, clock, maxTotalBytes = totalBytes)
+  private fun registry(totalBytes: Long) =
+    AgentRelayRegistry(relayLimits(1_000), 0, clock, maxTotalBytes = totalBytes, timeSource = clock.ticks)
 
   // Agent [agentId] serving [launch], its relay up and a page of it open, sends the whole of [state].
   private fun OpenPages.connect(
@@ -62,7 +64,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
         pages.connect("a$it", "L$it")
         r.heldBytes shouldBeLessThanOrEqual total
         r.removed("a$it")
-        clock.at += 1.seconds
+        clock.advance(1.seconds)
       }
       // The newest three are held whole, and the rest were let go of for their room, the oldest first.
       r.heldBytes shouldBe copyBytes * 3
@@ -99,6 +101,23 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       r.page("L4").shouldNotBeNull().truncated.shouldBeTrue()
     }
 
+    // Idle longest by the monotonic clock: by the wall clock, which was set back between the two leaving, B had been
+    // idle longer, and its copy went first (December 16 review, #67).
+    "the longest idle copy should go for room first, though the wall clock was set back" {
+      clock.at = relayAt
+      val r = registry(copyBytes * 2 + copyBytes / 2)
+      val pages = OpenPages(r)
+      ["A", "B"].forEach { pages.connect("a$it", "L$it") }
+      r.removed("aA")
+      clock.advance(1.seconds)
+      clock.at -= 1.hours
+      r.removed("aB")
+      clock.advance(1.seconds)
+
+      pages.connect("aC", "LC")
+      ["LA", "LB"].filter { r.page(it).shouldNotBeNull().released } shouldBe ["LA"]
+    }
+
     "disconnected launches' copies should go for room, those nobody watches first, then the watched, oldest first" {
       clock.at = relayAt
       val r = registry(copyBytes * 4 + copyBytes / 2)
@@ -108,12 +127,12 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       // B and D have been idle longest, but are watched.
       ["A", "B", "C", "D"].forEach {
         r.removed("a$it")
-        clock.at += 1.seconds
+        clock.advance(1.seconds)
       }
       pages.close("LA")
-      clock.at += 1.seconds
+      clock.advance(1.seconds)
       pages.close("LC")
-      clock.at += 1.seconds
+      clock.advance(1.seconds)
 
       fun released() = ["LA", "LB", "LC", "LD"].filter { r.page(it).shouldNotBeNull().released }
 
@@ -158,7 +177,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       r.removed("a2")
       r.heldBytes shouldBe copyBytes
       pages.close("L2")
-      clock.at += 10.minutes
+      clock.advance(10.minutes)
       r.page("L2").shouldBeNull()
       r.heldBytes shouldBe 0L
 
@@ -194,7 +213,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       // The rest, as their agents go, their pages close, and the sweep drops them.
       ["a1", "a5", "a7"].forEach { r.removed(it) }
       ["L4", "L5", "L7"].forEach { pages.close(it) }
-      clock.at += 10.minutes
+      clock.advance(10.minutes)
       r.tabs().shouldBeEmpty()
       r.heldBytes shouldBe 0L
     }
@@ -207,12 +226,12 @@ class AgentRelayRegistryTotalTest : StringSpec() {
         pages.connect("a$it", "L$it", state(count = 1))
         r.removed("a$it")
         pages.close("L$it")
-        clock.at += 1.seconds
+        clock.advance(1.seconds)
       }
       val one = relayCopyBytes(state(count = 1))
       r.page("L0").shouldBeNull()
       r.heldBytes shouldBe one * 100
-      clock.at += 10.minutes
+      clock.advance(10.minutes)
       r.page("L100").shouldBeNull()
       r.heldBytes shouldBe 0L
     }
@@ -234,7 +253,7 @@ class AgentRelayRegistryTotalTest : StringSpec() {
       largeBytes shouldBeLessThanOrEqual MIB * 96
 
       fun held(vararg settings: String): AgentRelayRegistry =
-        AgentRelayRegistry.of(proxyOptions(settings.toList()).configVals.proxy, clock).apply {
+        AgentRelayRegistry.of(proxyOptions(settings.toList()).configVals.proxy, clock, clock.ticks).apply {
           OpenPages(this).connect("1", "L1", large)
         }
 

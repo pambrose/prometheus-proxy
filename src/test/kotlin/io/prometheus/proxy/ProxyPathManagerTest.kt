@@ -35,6 +35,7 @@ import io.prometheus.grpc.unregisterPathResponse
 import io.prometheus.grpc.RegisterAgentRequest
 import io.prometheus.grpc.pathNotice
 import io.prometheus.grpc.registerAgentRequest
+import io.prometheus.proxy.IdentityBytes.Budgets
 import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
 import io.prometheus.proxy.ProxyPathManager.PathMetadata
 import io.prometheus.proxy.ProxyPathManager.PathRejection
@@ -1653,7 +1654,12 @@ class ProxyPathManagerTest : StringSpec() {
     // hold, in bytes, as PathFootprint estimates it (December 4 audit, #4).
     "an identity's registrations past maxPathMBytesPerIdentity should be refused as PATH_BUDGET_FULL" {
       val one = chargeOf("a")
-      val manager = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = 10 * one to 2 * one + one / 2)
+      val manager =
+        ProxyPathManager(
+          createMockProxy(),
+          isTestMode = true,
+          budgets = Budgets(total = 10 * one, perIdentity = 2 * one + one / 2),
+        )
       val agent = createMockAgentContext()
       manager.addPath("a", "{}", agent, asIdentity("team_a")).shouldBeNull()
       manager.addPath("b", "{}", agent, asIdentity("team_a")).shouldBeNull()
@@ -1672,7 +1678,12 @@ class ProxyPathManagerTest : StringSpec() {
 
     "registrations past maxPathMBytes should be refused, whatever the identity" {
       val one = chargeOf("a")
-      val manager = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = 2 * one + one / 2 to 10 * one)
+      val manager =
+        ProxyPathManager(
+          createMockProxy(),
+          isTestMode = true,
+          budgets = Budgets(total = 2 * one + one / 2, perIdentity = 10 * one),
+        )
       manager.addPath("a", "{}", createMockAgentContext(), asIdentity("team_a")).shouldBeNull()
       manager.addPath("b", "{}", createMockAgentContext(), asIdentity("team_b")).shouldBeNull()
 
@@ -1696,7 +1707,8 @@ class ProxyPathManagerTest : StringSpec() {
     // labels, and then again with many, mustn't get past the budgets.
     "a re-registration holding more than before should be refused past the budget, and one holding as much accepted" {
       val one = chargeOf("a")
-      val manager = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = one to one)
+      val manager =
+        ProxyPathManager(createMockProxy(), isTestMode = true, budgets = Budgets(total = one, perIdentity = one))
       val agent = createMockAgentContext()
       manager.addPath("a", "{}", agent).shouldBeNull()
 
@@ -1725,7 +1737,12 @@ class ProxyPathManagerTest : StringSpec() {
     // registration held.
     "an identity at maxPathMBytesPerIdentity should still take over its own exclusive paths" {
       val one = chargeOf("a")
-      val manager = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = 10 * one to 2 * one)
+      val manager =
+        ProxyPathManager(
+          createMockProxy(),
+          isTestMode = true,
+          budgets = Budgets(total = 10 * one, perIdentity = 2 * one),
+        )
       val old = createMockAgentContext()
       manager.addPath("a", "{}", old, asIdentity("team_a")).shouldBeNull()
       manager.addPath("b", "{}", old, asIdentity("team_a")).shouldBeNull()
@@ -1854,7 +1871,8 @@ class ProxyPathManagerTest : StringSpec() {
     // left off isn't told once the path is free, so its reclaim loop takes the path back without the notice.
     "an agent the path budgets have no room for should be left off the path's waiting list" {
       val budget = chargeOf("metrics") + PathFootprint.waiting("metrics", 1)
-      val manager = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = budget to budget)
+      val manager =
+        ProxyPathManager(createMockProxy(), isTestMode = true, budgets = Budgets(total = budget, perIdentity = budget))
       val holder = noticed("launch-holder")
       val taker = noticed("launch-taker")
       val reclaimer = noticed("launch-reclaimer")
@@ -1882,8 +1900,10 @@ class ProxyPathManagerTest : StringSpec() {
       val small = chargeOf("metrics")
       // The small registration and one waiter fit within the large registration's bytes, which the budgets are.
       (small + PathFootprint.waiting("metrics", 1) < large).shouldBeTrue()
-      val growing = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = large to large)
-      val shrinking = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = large to large)
+      val growing =
+        ProxyPathManager(createMockProxy(), isTestMode = true, budgets = Budgets(total = large, perIdentity = large))
+      val shrinking =
+        ProxyPathManager(createMockProxy(), isTestMode = true, budgets = Budgets(total = large, perIdentity = large))
       val smallHolder = noticed("launch-small")
       val largeHolder = noticed("launch-large")
       growing.addPath("metrics", "{}", smallHolder).shouldBeNull()
@@ -3171,7 +3191,8 @@ class ProxyPathManagerTest : StringSpec() {
       val full = ProxyPathManager(createLimitedProxy(maxAgentsPerPath = 1), isTestMode = true)
       val counted = ProxyPathManager(createLimitedProxy(maxPathsPerIdentity = 1), isTestMode = true)
       val one = chargeOf("shared")
-      val budgeted = ProxyPathManager(createMockProxy(), isTestMode = true, budgets = one to one)
+      val budgeted =
+        ProxyPathManager(createMockProxy(), isTestMode = true, budgets = Budgets(total = one, perIdentity = one))
 
       assertSoftly {
         [full, counted, budgeted].forEachIndexed { i, manager ->

@@ -15,7 +15,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
  */
 internal abstract class DashboardService<V : Any, S : Any> : GenericIdleService() {
   /** The dashboard's server, serving its site. */
-  protected abstract val server: DashboardServer<V, S>
+  protected abstract val server: DashboardServer<V, S, *>
 
   val healthCheck =
     healthCheck {

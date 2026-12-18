@@ -112,6 +112,6 @@ internal class PathBytes(
       identityMBytes: Int,
       identityCount: Int,
       maxHeap: Long,
-    ): Pair<Long, Long> = IdentityBytes.budgets(totalMBytes, identityMBytes, identityCount, maxHeap, HEAP_SHARE)
+    ): IdentityBytes.Budgets = IdentityBytes.budgets(totalMBytes, identityMBytes, identityCount, maxHeap, HEAP_SHARE)
   }
 }

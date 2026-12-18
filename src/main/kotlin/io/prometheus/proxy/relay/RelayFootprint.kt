@@ -86,7 +86,7 @@ internal object RelayFootprint {
 
   /**
    * An endpoint or a skipped discovery entry of the header's, but for its strings: an endpoint, its failure, and their
-   * views in the snapshot, 161 bytes measured, or a skipped entry and its pair in the snapshot, 73; at most
+   * views in the snapshot, 161 bytes measured, or a skipped entry and the snapshot's copy of it, 73; at most
    * [RelayLimits.LIST] of each. A collision or a duplicate is a string in a list, its slot an [ELEMENT].
    */
   const val HEADER_ELEMENT = 112L

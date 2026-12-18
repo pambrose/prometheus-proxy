@@ -207,6 +207,11 @@ All notable changes to this project are documented in this file.
 - The agent's dashboard, its Activity view, and its relay's log lines show an exception that carries no message, such
   as an `EOFException`, by its class alone, as does a scrape's failure reason, where they read `EOFException: null`,
   or, in the agent's own Scrape now or with the proxy's `admin.debugEnabled` on, `EOFException - null`
+- `proxy_agent_connection_duration_seconds`, an agent's uptime on the proxy's dashboard, the windows in which both
+  dashboards' activity feeds fold like events into one line, and the 10 minutes the proxy keeps a gone agent's relayed
+  dashboard are measured on the monotonic clock. Measured on the wall clock, a clock set back, by an NTP step or a VM
+  resuming, recorded connections as 0 seconds long, showed negative uptimes, and folded separate bursts into one line,
+  and one set forward split bursts and dropped every unwatched agent screen at once
 
 ### Behavior Changes
 

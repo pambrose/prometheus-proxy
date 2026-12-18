@@ -16,7 +16,7 @@ import kotlin.time.Duration.Companion.minutes
 class AgentRelayRegistryTabsTest : StringSpec() {
   private val clock = TestClock()
 
-  private fun registry() = AgentRelayRegistry(relayLimits(1_000), 100, clock)
+  private fun registry() = AgentRelayRegistry(relayLimits(1_000), 100, clock, timeSource = clock.ticks)
 
   init {
     // The screens page's agent list names a gone agent's launch while the proxy keeps it, not connected, so a page
@@ -29,9 +29,9 @@ class AgentRelayRegistryTabsTest : StringSpec() {
       r.tabs().shouldBeEmpty()
       r.tabs(withKept = true) shouldBe
         [AgentRelayRegistry.Tab("L1", "a", relayUp = false, name = "a", connected = false)]
-      clock.at += 9.minutes
+      clock.advance(9.minutes)
       r.tabs(withKept = true).map { it.launch } shouldBe ["L1"]
-      clock.at += 1.minutes
+      clock.advance(1.minutes)
       r.tabs(withKept = true).shouldBeEmpty()
     }
 
@@ -41,12 +41,12 @@ class AgentRelayRegistryTabsTest : StringSpec() {
       val r = registry().apply { register("1", "L1", "a", "") }
       r.viewers(mapOf("L1" to 1))
       r.removed("1")
-      clock.at += 30.minutes
+      clock.advance(30.minutes)
       r.tabs(withKept = true).map { it.connected } shouldBe [false]
       r.viewers(mapOf("L1" to 0))
-      clock.at += 9.minutes
+      clock.advance(9.minutes)
       r.tabs(withKept = true).map { it.launch } shouldBe ["L1"]
-      clock.at += 1.minutes
+      clock.advance(1.minutes)
       r.tabs(withKept = true).shouldBeEmpty()
     }
 

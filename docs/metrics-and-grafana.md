@@ -163,7 +163,8 @@ default `scrapeRequestTimeoutSecs` (90s), so a timed-out scrape lands in a bucke
 Response size buckets: `1KB, 10KB, 100KB, 500KB, 1MB, 5MB, 10MB`.
 
 `proxy_agent_connection_duration_seconds` is observed in `Proxy.releaseRemovedAgent`, where
-`proxy_agent_disconnects_total` is counted, with the same `reason`, from the context's `connectTime` to its removal. Its
+`proxy_agent_disconnects_total` is counted, with the same `reason`, from the agent's connect to its removal, by the
+monotonic clock (`AgentContext.connectedFor`), so a wall clock set back or forward doesn't change it. Its
 buckets are `5, 15, 30, 60, 90, 120, 300, 600, 1800, 3600, 14400, 86400, 604800` seconds, up to a week.
 
 ### Gauges

@@ -9,6 +9,7 @@ import io.prometheus.agent.ShownFailure
 import io.prometheus.agent.filter.MetricFilter
 import io.prometheus.common.Utils.sanitizeUrl
 import io.prometheus.common.dashboard.DashboardPage
+import io.prometheus.common.dashboard.DashboardPage.HistoryRun
 import io.prometheus.common.dashboard.SettingsGroup
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -124,10 +125,16 @@ internal data class AgentPathView(
   val isProblem: Boolean get() = state == PathState.REFUSED || state == PathState.RETRYING
 
   /** [history] as the strip draws it (see [DashboardPage.historyRuns]); computed once, as a snapshot renders often. */
-  val historyRuns: List<Pair<Boolean, Int>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+  val historyRuns: List<HistoryRun> by lazy(LazyThreadSafetyMode.PUBLICATION) {
     DashboardPage.historyRuns(history.map { it.isSuccess })
   }
 }
+
+/** A discovery file entry the agent skipped as unusable: its [path] and [url], either perhaps blank. */
+internal data class SkippedEntry(
+  val path: String,
+  val url: String,
+)
 
 /**
  * The agent's path discovery (`agent.discovery`), and how its last read went.
@@ -143,7 +150,7 @@ internal data class DiscoveryView(
   val intervalSecs: Int,
   val failure: ShownFailure? = null,
   val entries: Int = 0,
-  val skipped: List<Pair<String, String>> = [],
+  val skipped: List<SkippedEntry> = [],
   val collisions: List<String> = [],
   val duplicates: List<String> = [],
 )
@@ -322,7 +329,7 @@ internal data class AgentSnapshot(
         intervalSecs = config.reconcileIntervalSecs,
         failure = service.reconcileFailure,
         entries = service.discoveredEntries.size,
-        skipped = service.skippedEntries.map { it.path to sanitizeUrl(it.url) },
+        skipped = service.skippedEntries.map { SkippedEntry(it.path, sanitizeUrl(it.url)) },
         collisions = conflicts.collisions,
         duplicates = conflicts.duplicates,
       )

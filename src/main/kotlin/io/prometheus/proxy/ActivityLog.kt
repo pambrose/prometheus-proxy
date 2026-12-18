@@ -2,10 +2,12 @@ package io.prometheus.proxy
 
 import io.prometheus.common.AgentValues.truncate
 import kotlin.time.Clock
+import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.TimeSource
 
 /**
  * What happened, as the dashboard's activity feed names it.
@@ -62,13 +64,10 @@ internal data class ActivityEntry(
   val group: String = "",
   val pathCount: Int = paths.size,
 ) {
-  // Whether [next] is one more of this line's burst.
-  fun isJoinedBy(
-    next: ActivityEntry,
-    window: Duration,
-  ): Boolean =
-    kind == next.kind && agentId == next.agentId && identity == next.identity && group == next.group &&
-      next.at - at < window
+  // Whether [next] is the same kind of event, from the same agent and identity, in the same group, which a burst's
+  // events share.
+  fun isLike(next: ActivityEntry): Boolean =
+    kind == next.kind && agentId == next.agentId && identity == next.identity && group == next.group
 
   // This line with one more event folded in: counted, and [newPaths], those of its paths the line hadn't counted,
   // counted too and named while the line names fewer than the sample's. Folding in every event's paths named a path
@@ -101,6 +100,10 @@ internal data class ActivityEntry(
  *   [MAX_SOURCES_PER_WINDOW] sources a window get a line of their own; the rest of the window's are counted on one, so
  *   a caller with many source addresses can't push everything else out either.
  *
+ * The windows are measured by [timeSource], a monotonic clock, from a mark each line keeps of when it began, never from
+ * the times of day the lines show: measured from those, a wall clock set back folded separate bursts into one line,
+ * and kept a source window from ending, and one set forward split a burst.
+ *
  * Kept in memory only, so a restart empties it. Written only with the dashboard on, since nothing else reads it.
  *
  * Every write, a burst's join included, adds one to a change count, which [snapshot] reads with the lines, so the
@@ -110,11 +113,14 @@ internal data class ActivityEntry(
  * caller holding the path map's lock may record.
  *
  * @param capacity the most lines kept, `proxy.dashboard.activityLogSize`
- * @param clock where an event's time comes from; injectable so tests move time instead of sleeping
+ * @param clock where an event's time of day comes from, which the feed shows; injectable so tests move time instead of
+ *   sleeping
+ * @param timeSource what the windows are measured by; injectable so tests move time instead of sleeping
  */
 internal class ActivityLog(
   private val capacity: Int,
   private val clock: Clock = Clock.System,
+  private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) {
   init {
     require(capacity > 0) { "capacity must be positive: $capacity" }
@@ -131,10 +137,11 @@ internal class ActivityLog(
     val entries: List<ActivityEntry> = [],
   )
 
-  // A line, with every path it has counted while a burst can still join it: within COALESCE_WINDOW of its start (see
-  // settle). Past that, only a source's event can, which has no path.
+  // A line, with when it began, by timeSource, and every path it has counted while a burst can still join it: within
+  // COALESCE_WINDOW of its start (see settle). Past that, only a source's event can, which has no path.
   private class Line(
     var entry: ActivityEntry,
+    val began: ComparableTimeMark,
   ) {
     var counted: MutableSet<String>? = entry.paths.toHashSet()
 
@@ -153,7 +160,7 @@ internal class ActivityLog(
 
   // When the current source window began, and how many sources have a line of their own in it. Guarded by lines'
   // monitor.
-  private var windowStart: Instant? = null
+  private var windowStart: ComparableTimeMark? = null
   private var windowSources = 0
 
   // How many writes the log has taken, each append and each join. Guarded by lines' monitor, so a snapshot reads it at
@@ -175,8 +182,10 @@ internal class ActivityLog(
     // Built before taking the monitor, which stays a leaf: the agent's fields are its own atomics.
     val entry = entry(kind, agent, path, detail, group, identity)
     synchronized(lines) {
-      settle(entry)
-      if (!join(entry, COALESCE_WINDOW)) append(entry)
+      // Marked under the monitor, so the marks follow the order the log takes its events in.
+      val now = timeSource.markNow()
+      settle(now)
+      if (!join(entry, now, COALESCE_WINDOW)) append(entry, now)
     }
   }
 
@@ -188,18 +197,19 @@ internal class ActivityLog(
   ) {
     val entry = entry(kind, agent = null, path = "", detail, group = key, identity = "")
     synchronized(lines) {
-      if (join(entry, SOURCE_WINDOW)) return
+      val now = timeSource.markNow()
+      if (join(entry, now, SOURCE_WINDOW)) return
       val start = windowStart
-      if (start == null || entry.at - start >= SOURCE_WINDOW) {
-        windowStart = entry.at
+      if (start == null || now - start >= SOURCE_WINDOW) {
+        windowStart = now
         windowSources = 0
       }
       windowSources += 1
       if (windowSources <= MAX_SOURCES_PER_WINDOW) {
-        append(entry)
+        append(entry, now)
       } else {
         val more = entry.copy(detail = MORE_SOURCES_DETAIL, group = MORE_SOURCES_GROUP)
-        if (!join(more, SOURCE_WINDOW)) append(more)
+        if (!join(more, now, SOURCE_WINDOW)) append(more, now)
       }
     }
   }
@@ -235,17 +245,18 @@ internal class ActivityLog(
     group = truncate(group, MAX_FIELD_CHARS),
   )
 
-  // Folds [entry] into the line of its burst, the newest line it can join within [window], and returns whether there
-  // was one. The line needn't be the newest: when a fleet reconnects at once, every agent's registrations interleave,
-  // and joining only the newest line would give each registration its own, the flood this exists to prevent. The search
-  // stops at the first line older than the window. Callers MUST hold lines' monitor.
+  // Folds [entry], marked [now], into the line of its burst, the newest like line begun within [window] of [now], and
+  // returns whether there was one. The line needn't be the newest: when a fleet reconnects at once, every agent's
+  // registrations interleave, and joining only the newest line would give each registration its own, the flood this
+  // exists to prevent. The search stops at the first line older than the window. Callers MUST hold lines' monitor.
   private fun join(
     entry: ActivityEntry,
+    now: ComparableTimeMark,
     window: Duration,
   ): Boolean {
     var i = lines.lastIndex
-    while (i >= 0 && entry.at - lines[i].entry.at < window) {
-      if (lines[i].entry.isJoinedBy(entry, window)) {
+    while (i >= 0 && now - lines[i].began < window) {
+      if (lines[i].entry.isLike(entry)) {
         lines[i].join(entry)
         // A join changes a line's count, and perhaps its paths, so it is a change like an append.
         changeCount += 1
@@ -256,23 +267,26 @@ internal class ActivityLog(
     return false
   }
 
-  // Has each line that no burst can join any more, as of [entry], let go of the paths it counted: lines are in the
-  // order their bursts began, so those are the oldest, and each is let go of once. Callers MUST hold lines' monitor.
-  private fun settle(entry: ActivityEntry) {
-    while (unsettled < lines.size && entry.at - lines[unsettled].entry.at >= COALESCE_WINDOW) {
+  // Has each line that no burst can join any more, as of [now], let go of the paths it counted: lines are in the order
+  // their bursts began, so those are the oldest, and each is let go of once. Callers MUST hold lines' monitor.
+  private fun settle(now: ComparableTimeMark) {
+    while (unsettled < lines.size && now - lines[unsettled].began >= COALESCE_WINDOW) {
       lines[unsettled].counted = null
       unsettled += 1
     }
   }
 
   // Callers MUST hold lines' monitor.
-  private fun append(entry: ActivityEntry) {
+  private fun append(
+    entry: ActivityEntry,
+    began: ComparableTimeMark,
+  ) {
     if (lines.size >= capacity) {
       lines.removeFirst()
       if (unsettled > 0)
         unsettled -= 1
     }
-    lines.addLast(Line(entry))
+    lines.addLast(Line(entry, began))
     changeCount += 1
   }
 

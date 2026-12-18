@@ -39,7 +39,6 @@ import kotlinx.html.span
 import kotlinx.html.stream.createHTML
 import kotlinx.html.style
 import kotlinx.html.unsafe
-import kotlin.time.Clock
 import io.prometheus.common.dashboard.RowFilter
 import io.prometheus.common.dashboard.DashboardPage.barEnd
 import io.prometheus.common.dashboard.DashboardPage.barTail
@@ -364,7 +363,7 @@ internal object ProxyDashboardHtml {
           "host ${agent.hostName}",
           identityLabel(agent.identity)?.let { "identity $it" },
           "launch ${agent.launchId}",
-          "up ${humanize(Clock.System.now() - agent.connectTime)}",
+          "up ${humanize(agent.connectedFor)}",
           "idle ${agent.inactivity.inWholeSeconds}s",
           "backlog ${agent.backlogSize}",
           // Only while the stale-agent check runs: with it off, no agent is ever evicted, and an idle one read
