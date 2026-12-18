@@ -88,16 +88,20 @@ internal object ProxyHttpConfig {
     format { call -> getFormattedLog(call) }
   }
 
+  // The client is named by its address as the socket gives it, never remoteHost, whose name a reverse DNS lookup finds
+  // on the call's own thread, as long as the resolver takes, for every connection a client opens (December 16 review,
+  // #13).
   fun getFormattedLog(call: ApplicationCall) =
     call.run {
+      val client = shownValue(request.origin.remoteAddress)
       when (val status = response.status()) {
         HttpStatusCode.Found -> {
           val logMsg = request.shown()
-          "$status: $logMsg -> ${response.headers[HttpHeaders.Location]} - ${request.origin.remoteHost}"
+          "$status: $logMsg -> ${response.headers[HttpHeaders.Location]} - $client"
         }
 
         else -> {
-          "$status: ${request.shown()} - ${request.origin.remoteHost}"
+          "$status: ${request.shown()} - $client"
         }
       }
     }

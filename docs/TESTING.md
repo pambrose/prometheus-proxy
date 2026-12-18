@@ -417,7 +417,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   connected to a proxy that granted the relay, and absent otherwise; and `agent_stuck_sources` for an agent with an
   in-process source, and none without one
 - **AgentBacklogDriftTest** — scrapeRequestBacklogSize drift when sendScrapeRequestAction fails
-- **HttpClientCacheTest** — HTTP client caching with TTL/idle eviction, keyed by auth credentials
+- **HttpClientCacheTest** — HTTP client caching with TTL/idle eviction, keyed by auth credentials, whose string masks
+  the password
 - **HttpClientCacheCancellationTest** — a scrape cancelled while the client cache is busy still releases its client,
   so eviction or shutdown closes it
 - **HttpClientCacheLincheckTest** — Lincheck, stress only (tagged `Lincheck`): scrapes under three credentials race LRU
@@ -627,8 +628,13 @@ Five support helpers also live here (not test classes themselves):
   a forward span is tagged with its request's queue wait before the send, so a scrape that ends while the send waits
   keeps it, and is annotated as sent only while its scrape still awaits the result; a dashboard update stream paced by
   its agent's pacer (`AgentContext.relayPacer`), its opening and keepalives counted, and a stream opened again starting
-  no new burst; and, with agent auth off, an agent registering a launch its earlier connection still holds granted the
-  relay, its streams ending at once, normally, until that connection goes, and then taking the launch
+  no new burst; with agent auth off, an agent registering a launch its earlier connection still holds granted the
+  relay, its streams ending at once, normally, until that connection goes, and then taking the launch; and the lines a
+  caller can repeat at will logged at WARN, or INFO, once a minute, the repeats at DEBUG: a connect in the other
+  `transportFilterDisabled` mode, for each identity, a registration's cut fields and its "Connected to" for each agent,
+  a fleet of 25 agents connecting at once each logging its connect at INFO, and on a chunked stream, a message with no
+  part set, a second header, data for transfers another stream opened, a header past the transfers one stream may
+  have, a chunk or summary that fails its checks, never at ERROR, and a transfer left unfinished, for each connection
 - **ProxyServiceImplMetricsTest** — what each RPC counts, read from real collectors (`CountingProxyMetrics`): a connect
   only once accepted, and a refused one as a refusal by reason (a `transportFilterDisabled` mismatch, the
   `maxAgentsPerIdentity` limit); a heartbeat only once accepted; every path rejection by its cause, not only a path's
@@ -654,9 +660,10 @@ Five support helpers also live here (not test classes themselves):
   of a 404 without one, an unknown route's or an empty one, and a 404 with a body of its own keeping it; a call
   cancelled by a client disconnect, or a write to one that has gone, is logged at DEBUG, while an unexpected exception
   still logs at WARN; the call log and the disconnect's line show the request's method and path escaped, a long path
-  cut; a request Ktor can't read, a malformed percent-escape sent on a raw socket, gets a 400 logged only at DEBUG and
-  escaped, an uncaught exception a 500 whose logged message is escaped, and a JVM Error is rethrown, neither logged nor
-  answered (a MockK call)
+  cut, and the call log names the client by its address, escaped, never looking its host name up; a request Ktor can't
+  read, a malformed percent-escape sent on a raw socket, gets a 400 logged only at DEBUG and escaped, an uncaught
+  exception a 500 whose logged message is escaped, and a JVM Error is rethrown, neither logged nor answered (a MockK
+  call)
 - **ProxyHttpRoutesTest** — HTTP routing: path resolution, query params, error responses, compression,
   ensureLeadingSlash, and the service discovery route on and off; the scrape port's `nosniff` and sandbox headers;
   `recordScrapeOutcome`'s `/debug` line, scrape record, and event, each only while its consumer is on, with a huge
@@ -691,7 +698,9 @@ Five support helpers also live here (not test classes themselves):
   format served, keep one `# EOF` at the end, and add no blank line for a failed agent; each agent of a consolidated
   path gets a forward span under the scrape's, carried in its own request, a forward that timed out or found its agent
   gone ends as an error tagged with how, a scrape without a trace gets none and sends none, and a forward span shows the
-  agent's name cut and escaped
+  agent's name cut and escaped; and a result the proxy can't serve as sent, a status, a content type that doesn't
+  parse, or a body past `maxUnzippedContentSizeMBytes`, is warned of once a minute for each kind and path, the repeats
+  at DEBUG, and never at ERROR
 - **ProxyPathManagerTest** — Path registration/unregistration, consolidated mode, agent selection, concurrent access;
   a live agent's path is taken over only by the same auth identity; the activity feed gets a new registration but not
   a repeat, a take-over as one naming the agent it displaced, a rejection the first time the agent is told it, a path
@@ -887,8 +896,9 @@ Five support helpers also live here (not test classes themselves):
   token), `isEnabled`, and fail-fast rejection of empty, duplicate or colliding identities and of the reserved name
   `legacy-agent-token`, with or without the legacy token set (a name that only resembles it is accepted); read from a
   config file through a MockK `Proxy`, the reserved name fails startup as `Invalid configuration:`; a pattern written
-  with a leading slash matches as a path does, and one with a slash after it fails startup, naming the identity and the
-  pattern
+  with a leading slash matches as a path does, and one with a slash after it, a blank one, or one with a character no
+  path may hold fails startup, naming the identity and the pattern escaped, while one with `?` loads; and an entry's
+  string masks its token
 - **AgentAuthServerInterceptorTest** — gRPC auth interceptor: a valid token exposes the resolved identity in the
   context; a missing, unknown or same-length wrong token closes the call with UNAUTHENTICATED, and goes in the
   activity feed, naming its host, a host's repeats counted on its line; and every refused call is reported for

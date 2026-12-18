@@ -97,7 +97,8 @@ proxy {
 Scope agents to specific paths with `proxy.auth`: a list of named identities, each with a token
 and allowed path glob patterns. The proxy resolves an agent's token to an identity and rejects any
 `registerPath` for a path that does not match the identity's patterns. An empty `paths` list allows
-all paths. A pattern loses one leading `/`, as a path does, and one with a `/` left after it fails startup. A legacy
+all paths. A pattern loses one leading `/`, as a path does, and one that can't match a path fails startup: one with a
+`/` left after it, a blank one, or one with a character no path may hold, such as a space or `#`. A legacy
 `proxy.agentToken` (above) is honored alongside `auth` as an allow-all identity, which eases migration. See
 [Per-Agent Identities and Path Authorization](../security/index.md#per-agent-identities-and-path-authorization)
 for details and a migration walkthrough.

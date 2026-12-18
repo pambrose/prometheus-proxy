@@ -428,7 +428,7 @@ class ProxyHttpConfigTest : StringSpec() {
 
       every { mockCall.response.status() } returns HttpStatusCode.Found
       every { mockCall.response.headers[HttpHeaders.Location] } returns "/new-path"
-      every { mockCall.request.origin.remoteHost } returns "192.168.1.1"
+      every { mockCall.request.origin.remoteAddress } returns "192.168.1.1"
 
       val result = callGetFormattedLog(mockCall)
 
@@ -442,7 +442,7 @@ class ProxyHttpConfigTest : StringSpec() {
       val mockCall = mockk<ApplicationCall>(relaxed = true)
 
       every { mockCall.response.status() } returns HttpStatusCode.OK
-      every { mockCall.request.origin.remoteHost } returns "10.0.0.1"
+      every { mockCall.request.origin.remoteAddress } returns "10.0.0.1"
 
       val result = callGetFormattedLog(mockCall)
 
@@ -455,7 +455,7 @@ class ProxyHttpConfigTest : StringSpec() {
       val mockCall = mockk<ApplicationCall>(relaxed = true)
 
       every { mockCall.response.status() } returns null
-      every { mockCall.request.origin.remoteHost } returns "127.0.0.1"
+      every { mockCall.request.origin.remoteAddress } returns "127.0.0.1"
 
       val result = callGetFormattedLog(mockCall)
 
@@ -473,7 +473,7 @@ class ProxyHttpConfigTest : StringSpec() {
       every { mockCall.response.status() } returns HttpStatusCode.NotFound
       every { mockCall.request.origin.method } returns HttpMethod("GET\r\nX")
       every { mockCall.request.origin.uri } returns "/metrics\r\n200 OK: GET - /forged?token=abc"
-      every { mockCall.request.origin.remoteHost } returns "10.0.0.1"
+      every { mockCall.request.origin.remoteAddress } returns "10.0.0.1"
 
       callGetFormattedLog(mockCall) shouldBe
         """404 Not Found: GET\r\nX - /metrics\r\n200 OK: GET - /forged - 10.0.0.1"""
@@ -481,6 +481,21 @@ class ProxyHttpConfigTest : StringSpec() {
       every { mockCall.request.origin.uri } returns "/" + "a".repeat(200)
 
       callGetFormattedLog(mockCall) shouldBe "404 Not Found: GET\\r\\nX - /${"a".repeat(63)}... - 10.0.0.1"
+    }
+
+    // The call log named the client by request.origin.remoteHost, which on CIO is the socket address's host name: a
+    // reverse DNS lookup, on the call's own thread, for every connection a client opens, as long as the resolver takes,
+    // with the proxy's log at DEBUG. It names the address the socket gives, escaped (December 16 review, #13).
+    "getFormattedLog should name the client by its address, never looking its host name up" {
+      val mockCall = mockk<ApplicationCall>(relaxed = true)
+
+      every { mockCall.response.status() } returns HttpStatusCode.OK
+      every { mockCall.request.origin.method } returns HttpMethod.Get
+      every { mockCall.request.origin.uri } returns "/metrics"
+      every { mockCall.request.origin.remoteAddress } returns "203.0.113.7\r\nforged"
+      every { mockCall.request.origin.remoteHost } throws IllegalStateException("a reverse DNS lookup")
+
+      callGetFormattedLog(mockCall) shouldBe """200 OK: GET - /metrics - 203.0.113.7\r\nforged"""
     }
 
     // The StatusPages handler for a client that hung up, which the dashboards' servers install too

@@ -47,7 +47,8 @@ internal object ProxyUtils {
   }
 
   // Copies this stream into [out], giving each part to [take] before it's kept, and returns how many bytes it copied;
-  // throws ContentTooLargeException past [maxSize].
+  // throws ContentTooLargeException past [maxSize], which the scrape logs, throttled (ScrapeDispatch), as an agent can
+  // send such a body every scrape.
   private fun InputStream.copyWithin(
     out: ByteArrayOutputStream,
     maxSize: Long,
@@ -60,11 +61,8 @@ internal object ProxyUtils {
       val len = read(buffer)
       if (len <= 0) break
       totalBytes += len
-      if (totalBytes > maxSize) {
-        val msg = "Unzipped content size exceeds limit of $maxSize bytes"
-        logger.error { msg }
-        throw ContentTooLargeException(msg)
-      }
+      if (totalBytes > maxSize)
+        throw ContentTooLargeException("Unzipped content size exceeds limit of $maxSize bytes")
       if (totalBytes - taken >= TAKE_STEP) {
         take(totalBytes - taken)
         taken = totalBytes
@@ -78,14 +76,12 @@ internal object ProxyUtils {
 
   // A body the agent sent plain, and its UTF-8 byte length, held to the [maxSize] an unzipped body is held to: it is
   // unzipped content already, so proxy.internal.maxUnzippedContentSizeMBytes bounds it too. Only gRPC's message limit
-  // bounded it before, so a limit below that, 0 (refuse all content) included, let it through.
+  // bounded it before, so a limit below that, 0 (refuse all content) included, let it through. Throws
+  // ContentTooLargeException past it, which the scrape logs, throttled, as unzip's caller does.
   fun String.toDecodedContent(maxSize: Long): DecodedContent {
     val byteCount = toByteArray().size.toLong()
-    if (byteCount > maxSize) {
-      val msg = "Content size $byteCount exceeds limit of $maxSize bytes"
-      logger.error { msg }
-      throw ContentTooLargeException(msg)
-    }
+    if (byteCount > maxSize)
+      throw ContentTooLargeException("Content size $byteCount exceeds limit of $maxSize bytes")
     return DecodedContent(this, byteCount)
   }
 

@@ -1,8 +1,8 @@
 # Prometheus-Proxy Code Review — December 16, 2026
 
-**Status:** 78 issues — 62 resolved, 16 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
+**Status:** 78 issues — 67 resolved, 11 open (13 medium, 65 low; none high). 59 are correctness defects and 19 are idiom points.
 
-**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #30, #31, #37, and #38 in #778; #48, #49, #50, #51, #52, #53, and #71 in #779; #58, #59, #60, #61, #62, and #66 in #780; #28, #35, and #36 in #781.
+**Progress:** resolved #24, #25, #32, and #39 in #766; #5, #6, and #12 in #767; #16 and #21 in #768; #23, #26, #27, #29, #33, and #34 in #769; #54, #63, #64, and #65 in #770; #55, #56, and #57 in #771; #1, #7, and #8 in #772; #2, #3, #4, and #14 in #773; #40, #41, #42, #43, and #46 in #774; #44, #45, and #47 in #775; #17, #18, #19, #20, and #22 in #777; #30, #31, #37, and #38 in #778; #48, #49, #50, #51, #52, #53, and #71 in #779; #58, #59, #60, #61, #62, and #66 in #780; #28, #35, and #36 in #781; #9, #10, #11, #13, and #69 in #782.
 
 **Date:** 2026-12-16
 
@@ -24,11 +24,11 @@
 | 6  | `formatter` and `sdBuilding` are set after the `init` block, so a proxy started from `initBlock` reads them as null | Proxy | correctness | low | ✅ |
 | 7  | `PathBudget.charged` and `withoutGoneAgents` read a path's validity at different moments | Proxy | correctness | low | ✅ |
 | 8  | `PathFootprint` charges nothing for a path's waiting list or its `PathEntries` index | Proxy | correctness | low | ✅ |
-| 9  | Eight caller-repeatable WARN and ERROR lines are unthrottled: five on the agent port, three on the scrape port | Proxy | correctness | low | ⬜ |
-| 10 | `pathGlobs` accepts a blank pattern, or one with a character no path may hold | Proxy | correctness | low | ⬜ |
-| 11 | The proto's comments on `BINDING_MISMATCH` and `INVALID_AGENT` are stale | Proxy | correctness | low | ⬜ |
+| 9  | Eight caller-repeatable WARN and ERROR lines are unthrottled: five on the agent port, three on the scrape port | Proxy | correctness | low | ✅ |
+| 10 | `pathGlobs` accepts a blank pattern, or one with a character no path may hold | Proxy | correctness | low | ✅ |
+| 11 | The proto's comments on `BINDING_MISMATCH` and `INVALID_AGENT` are stale | Proxy | correctness | low | ✅ |
 | 12 | The scrape route looks paths up percent-encoded, and service discovery advertises raw paths | Proxy | correctness | low | ✅ |
-| 13 | The scrape port's call log resolves each client's address by reverse DNS on the request's thread | Proxy | correctness | low | ⬜ |
+| 13 | The scrape port's call log resolves each client's address by reverse DNS on the request's thread | Proxy | correctness | low | ✅ |
 | 14 | `ScrapeRequestWrapper` hand-rolls a one-shot completion, with `scrapeResults` publicly settable | Proxy | idiom | low | ✅ |
 | 15 | `ProxyMetrics`' lambdas shadow `PathSeries`' properties and hide a mutation in a condition | Proxy | idiom | low | ⬜ |
 | 16 | With auth off, the relay refuses an agent's own reconnect as `CONNECTED`, so it stays down | Relay | correctness | medium | ✅ |
@@ -84,7 +84,7 @@
 | 66 | `Triple` and `Pair` tuples carry named data in `goneAgentNames` and `linksCell` | Dashboards | idiom | low | ✅ |
 | 67 | Elapsed times are taken as differences of wall-clock `Instant`s where a monotonic mark is at hand | Idioms | correctness | low | ⬜ |
 | 68 | `Pair`s of same-typed or meaning-laden values cross function and class boundaries | Idioms | idiom | low | ⬜ |
-| 69 | `Credentials` and `AuthEntry` are data classes whose generated `toString()` prints the secret | Idioms | idiom | low | ⬜ |
+| 69 | `Credentials` and `AuthEntry` are data classes whose generated `toString()` prints the secret | Idioms | idiom | low | ✅ |
 | 70 | Bounded increments are hand-rolled `load`/`compareAndSet` loops where `fetchAndUpdate` does it | Idioms | idiom | low | ⬜ |
 | 71 | `BaseOptions.dynamicParams` exposes a `MutableMap` on a public API type | Idioms | idiom | low | ✅ |
 | 72 | What a pushed frame keeps for the next push is typed `Any?` and recovered with `as?` at each layer | Idioms | idiom | low | ⬜ |
@@ -154,7 +154,7 @@ Eighteen steps, each sized for one pull request into `develop`. All 13 Mediums a
 | 13 | #30, #31, #37, #38 | Agent metrics and messages | `AgentMetrics.kt`, `AgentHttpService.kt`, `AgentOptions.kt`, `Agent.kt`, `ShownFailure.kt`, the Monitoring page | B, after 5, 6, and 8 | ✅ |
 | 14 | #48, #49, #50, #51, #52, #53, #71 | Options, config files, and the shipped log config | `BaseOptions.kt`, `SettingsSchema.kt`, `TlsMaterial.kt`, `src/shadow/resources/logback.xml`, `logback/docker-logback.xml` | B, after 7 | ✅ |
 | 15 | #58, #59, #60, #61, #62, #66 | The proxy dashboard's server and Scrape now | `ScrapeNow.kt`, `RelayPages.kt`, `ProxySnapshot.kt`, `PathTableHtml.kt`, `DashboardServer.kt` | B, after 4 and 9 | ✅ |
-| 16 | #9, #10, #11, #13, #69 | Proxy log throttles, auth patterns, and the proto's comments | `ProxyServiceImpl.kt`, `ScrapeDispatch.kt`, `ProxyUtils.kt`, `ProxyHttpConfig.kt`, `AgentAuthManager.kt`, `HttpClientCache.kt`, `proxy_service.proto` | C, after 1, 4, and 11 | ⬜ |
+| 16 | #9, #10, #11, #13, #69 | Proxy log throttles, auth patterns, and the proto's comments | `ProxyServiceImpl.kt`, `ScrapeDispatch.kt`, `ProxyUtils.kt`, `ProxyHttpConfig.kt`, `AgentAuthManager.kt`, `HttpClientCache.kt`, `proxy_service.proto` | C, after 1, 4, and 11 | ✅ |
 | 17 | #15, #67, #68, #70, #72 | Typed values, monotonic time, and atomics | `ProxyMetrics.kt`, `proxy/AgentContext.kt`, `Proxy.kt`, `ActivityLog.kt`, `AgentActivityLog.kt`, `AgentRelayRegistry.kt`, `ProxyDashboardHtml.kt`, `ScrapeRequestManager.kt`, `DashboardServer.kt`, `IdentityBytes.kt`, `PathBytes.kt`, `ProxyPathManager.kt`, `ResultBytes.kt`, `DashboardPage.kt`, `ProxySnapshot.kt`, `AgentSnapshot.kt`, `ProxyDashboardService.kt`, `AgentDashboardHtml.kt`, `RelayPages.kt` | C, after 1, 2, 3, 4, 9, 11, 12, and 15 | ⬜ |
 | 18 | #73, #74, #75, #76, #77, #78 | Tests that can't fail on what they check | Test sources only, and `docs/TESTING.md` | C, after 6 and 12 | ⬜ |
 
@@ -399,7 +399,7 @@ An exclusive path keeps up to `MAX_WAITERS_PER_PATH` (16) displaced agents in `A
 
 ---
 
-### 9. ⬜ Eight WARN and ERROR lines a caller can repeat at will are still unthrottled: five on the agent port and three on the scrape port
+### 9. ✅ Eight WARN and ERROR lines a caller can repeat at will are still unthrottled: five on the agent port and three on the scrape port
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -422,9 +422,11 @@ An exclusive path keeps up to `MAX_WAITERS_PER_PATH` (16) displaced agents in `A
 
 **Scrape port.** Log each line through `warnThrottled` with a throttle of its own, as #722 gives each kind of line one: for example, a `private val resultWarnings = KeyedThrottle.forWarnings<String>()` in `ScrapeDispatch`, keyed by kind and path (`"status/$path"`, `"content-type/$path"`, `"too-large/$path"`). Log the decode's size refusal from `buildSuccessResponse` through that throttle too, and drop the unthrottled `logger.error` lines in `ProxyUtils.unzip` and `toDecodedContent`. The request counter and `/debug` already record each scrape.
 
+**Resolution:** Fixed in #782. Each line the review named, and four more of the same kind a chunked stream can repeat, goes through warnThrottled with a KeyedThrottle.forWarnings of its own: a WARN once a minute for the caller, the repeats at DEBUG. On the agent port that is the connect-mode mismatch (an ERROR before), keyed by identity; a registration's cut fields, keyed by agent; and a chunked stream's no-part, second-header, foreign-transfer, too-many-transfers, unfinished-transfer, and failed chunk or summary lines (the last two ERRORs with a stack trace before), keyed by connection. On the scrape port, per-proxy throttles keyed by path cover an unservable status, a content type that doesn't parse, and a body past maxUnzippedContentSizeMBytes, whose ERRORs in ProxyUtils are gone. registerAgent's "Connected to" stays at INFO, once a minute per agentId, with no cap across agents. The metrics still count every event.
+
 ---
 
-### 10. ⬜ `AgentAuthManager.pathGlobs` accepts a blank pattern, and one with a character no path may hold, though neither can match a path
+### 10. ✅ `AgentAuthManager.pathGlobs` accepts a blank pattern, and one with a character no path may hold, though neither can match a path
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -438,9 +440,11 @@ An exclusive path keeps up to `MAX_WAITERS_PER_PATH` (16) displaced agents in `A
 
 **Fix:** In `pathGlobs`, also require a non-empty key. Also run `pathCharacterProblem` on the key with `?` exempted, since `?` is the glob's own wildcard (for example `pathCharacterProblem(key.replace('?', 'x'))`), so the error names the pattern, as it does for one with a slash left in it. Add `AgentAuthManagerTest` cases for `""`, `"/"`, and `"team a_*"`.
 
+**Resolution:** Fixed in #782. pathGlobs refuses a blank pattern ("" or "/"), and runs AgentValues.pathProblem on the key with '?' exempted, so a pattern with whitespace, a control or invisible formatting character, or '#' fails startup, naming the identity and the pattern. The security, proxy configuration, onboarding, and troubleshooting pages and AGENTS.md say so.
+
 ---
 
-### 11. ⬜ The proto still says `BINDING_MISMATCH` covers a context bound to another identity, which the proxy now answers as `INVALID_AGENT`
+### 11. ✅ The proto still says `BINDING_MISMATCH` covers a context bound to another identity, which the proxy now answers as `INVALID_AGENT`
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -454,6 +458,8 @@ An exclusive path keeps up to `MAX_WAITERS_PER_PATH` (16) displaced agents in `A
 **Impact:** A third-party agent written from the proto would expect `BINDING_MISMATCH` for an identity mismatch with `transportFilterDisabled`, and would read `INVALID_AGENT` as "my connection is going away". The stock agent is unaffected, because it never names another identity's agent.
 
 **Fix:** Update the two comments. `BINDING_MISMATCH`: the request's agentId isn't the connection's. `INVALID_AGENT`: the proxy has no context for the agentId that this call may act on, whether the context is gone, is invalidated, or is another identity's, which the proxy deliberately doesn't distinguish.
+
+**Resolution:** Fixed in #782. Only proxy_service.proto's comments changed: BINDING_MISMATCH is sent only for an agentId that isn't the connection's, and INVALID_AGENT covers a context that is gone, invalidated, or another identity's, and a consolidated registerPath from an older connection of an agent whose newer one serves the path.
 
 ---
 
@@ -492,7 +498,7 @@ Add route tests for `métriques` requested as `/m%C3%A9triques`.
 
 ---
 
-### 13. ⬜ The scrape port's call log resolves each client's address by reverse DNS on the request's thread
+### 13. ✅ The scrape port's call log resolves each client's address by reverse DNS on the request's thread
 
 **Severity:** low · **Kind:** correctness · **Confidence:** confirmed
 
@@ -505,6 +511,8 @@ Add route tests for `métriques` requested as `/m%C3%A9triques`.
 **Impact:** With the proxy's log level at DEBUG, as while troubleshooting, the first request on each new scrape-port connection blocks a Dispatchers.IO thread in a reverse DNS lookup. With a slow or unreachable resolver, or client addresses without PTR records, it blocks for the resolver's timeout. Prometheus reuses its connections, so its scrapes rarely pay this. A client that opens a connection per request, such as a health check, a script, or a hostile client of the unauthenticated port, makes a lookup per request and can tie up the 64 IO threads that serve every call, stalling scrapes while an operator is debugging.
 
 **Fix:** Log `request.origin.remoteAddress` (the IP as given, no lookup) through `shownValue`, as the scrape span already uses `client.remoteAddress` (ProxyHttpRoutes.kt:213).
+
+**Resolution:** Fixed in #782. getFormattedLog names the client by request.origin.remoteAddress, through shownValue: the socket's address string, with no reverse DNS lookup on the request's thread.
 
 ---
 
@@ -1667,7 +1675,7 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 
 ---
 
-### 69. ⬜ `Credentials` and `AuthEntry` are data classes whose generated `toString()` prints the secret
+### 69. ✅ `Credentials` and `AuthEntry` are data classes whose generated `toString()` prints the secret
 
 **Severity:** low · **Kind:** idiom · **Confidence:** confirmed
 
@@ -1681,6 +1689,8 @@ The body `keydown` handler takes every bare ArrowLeft or ArrowRight whose target
 **Impact:** Latent: one interpolation would write a scrape target's password or an agent token to the log, which AGENTS.md's rule on TLS material and agent values exists to prevent.
 
 **Fix:** Override `toString()` to mask the secret, as `ClientKey` does. In `Credentials`, use `override fun toString() = "Credentials(username=$username, password=***)"`. In `AuthEntry`, use `override fun toString() = "AuthEntry(name=$name, token=***, paths=$paths)"`. Keep both as data classes, since `ClientKey`'s equality relies on `Credentials`'.
+
+**Resolution:** Fixed in #782. Credentials and AuthEntry stay data classes, as ClientKey's equality relies on Credentials', and override toString() to mask the password and the token.
 
 ---
 

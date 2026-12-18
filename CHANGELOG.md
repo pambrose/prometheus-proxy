@@ -27,6 +27,16 @@ All notable changes to this project are documented in this file.
   `proxy.dashboard.agentScreensMaxMBytes` at the memory its strings take, as the rest of an agent's state does. It
   counted at its encoded size, half what a string with a character past Latin-1 takes, so an agent could have the proxy
   hold about a mebibyte past the budget for each agent's state it kept
+- The proxy logs more of the lines a caller can repeat at will at most once a minute, and the repeats at DEBUG: a
+  connect in the other `transportFilterDisabled` mode, a registration's cut fields and its `Connected to` line, the
+  lines of a chunked result's stream, and an agent's result with a status the proxy can't serve, a content type that
+  doesn't parse, or a body past `maxUnzippedContentSizeMBytes`. The connect and the body were ERRORs, as was a chunk
+  past `maxZippedContentSizeMBytes`, with a stack trace. An agent, or a client scraping such a path in a loop, could
+  fill the log with them
+- The scrape port's request log (`proxy.http.requestLoggingEnabled`, at DEBUG) names a client by its IP address. It
+  looked the address's host name up in DNS, on the thread serving the request, for every connection a client opened,
+  so with the proxy's log at DEBUG, clients opening a connection per request could stall the scrape port for as long
+  as the resolver took
 
 ### Bug Fixes
 
@@ -237,12 +247,19 @@ All notable changes to this project are documented in this file.
   backslash once
 - A `-D` key that isn't a config path, such as `-D.agent.name` with its leading dot, or one with a character a path
   can't hold unquoted, such as `$` or `{`, now stops startup naming the key. It was ignored
+- The proxy refuses to start with a `proxy.auth` path pattern that is blank, `""` or `"/"`, or has whitespace, a
+  control or invisible formatting character, or `#`, naming the identity and the pattern. No path the proxy accepts
+  can match one, so the identity's agents were refused every path its other patterns didn't match, with nothing said
+  at startup
 - `BaseOptions.dynamicParams`, the `-D` options, is a read-only `Map`, so Kotlin code that changed it, which changed
   only the dashboard's "Overrides (-D)" row, no longer compiles. Its getter still returns a `java.util.Map`, so code
   compiled against an earlier release runs unchanged
 
 ### Documentation
 
+- `proxy_service.proto` says the proxy answers a call naming another identity's agent as `INVALID_AGENT`, as it has
+  since 4.10.0, and sends `BINDING_MISMATCH` only for an agentId that isn't the connection's. It said an identity
+  mismatch was a `BINDING_MISMATCH`, so an agent written from it would read the answer as its connection going away
 - `llms.txt` and the coding-agent skill give what 4.10.0 added: a dashboard without a login answering only to the
   machine's own names unless `allowedHosts` lists others, `agent.tls.enabled` for a proxy whose certificate a public CA
   issued, the admin and metrics ports' `host`, and the Helm charts' `networkPolicy`

@@ -1818,5 +1818,58 @@ class ScrapeDispatchTest : StringSpec() {
       warnings.size shouldBe 1
       warned.store(false)
     }
+
+    // A status the proxy can't serve, a content type that doesn't parse, and a body past maxUnzippedContentSizeMBytes
+    // each logged a WARN, or for the body an ERROR, on every scrape: a target answering so repeats it every scrape
+    // interval, and any client of the scrape port can scrape its path in a loop. Each kind of line is a WARN once a
+    // minute for each path, the repeats at DEBUG (December 16 review, #9).
+    "a result the proxy can't serve as sent should be warned of once a minute for each kind and path" {
+      val proxy =
+        createSpyProxyForSubmit(timeoutSecs = 30, args = ["-Dproxy.internal.maxUnzippedContentSizeMBytes=1"])
+      val agentContext = AgentContext("test-remote")
+      val tooLarge = "a".repeat((1 shl 20) + 1)
+
+      // Scrapes [path], its agent answering with [status], [contentType], and [body], and returns the outcome's label.
+      suspend fun scrape(
+        path: String,
+        status: Int = 200,
+        contentType: String = "text/plain; version=0.0.4",
+        body: String = "metric 1",
+      ): String =
+        coroutineScope {
+          launch {
+            val wrapper = agentContext.readScrapeRequest()!!
+            proxy.scrapeRequestManager.assignScrapeResults(
+              ScrapeResults(
+                srAgentId = agentContext.agentId,
+                srScrapeId = wrapper.scrapeId,
+                srValidResponse = true,
+                srStatusCode = status,
+                srContentType = contentType,
+                srContentAsText = body,
+              ),
+            ) { true }
+          }
+          submitOne(agentContext, proxy, ScrapeSpec(path)).updateMsg
+        }
+
+      val outcomes = mutableListOf<String>()
+      val events =
+        captureLogs("io.prometheus.proxy", Level.DEBUG) {
+          repeat(3) { outcomes += scrape("metrics", status = 204) }
+          outcomes += scrape("other_metrics", status = 204)
+          repeat(2) { outcomes += scrape("metrics", contentType = "this-is-not-a-valid-content-type!!!") }
+          repeat(2) { outcomes += scrape("metrics", body = tooLarge) }
+        }
+
+      fun levelsOf(text: String) = events.filter { text in it.formattedMessage }.map { it.level }
+
+      outcomes shouldBe
+        List(4) { ProxyFailure.INVALID_RESPONSE.label } + List(2) { "success" } + List(2) { "payload_too_large" }
+      levelsOf("which the proxy can't serve") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG, Level.WARN]
+      levelsOf("Error parsing content type") shouldBe [Level.WARN, Level.DEBUG]
+      levelsOf("maxUnzippedContentSizeMBytes") shouldBe [Level.WARN, Level.DEBUG]
+      events.filter { it.level == Level.ERROR }.shouldBeEmpty()
+    }
   }
 }
