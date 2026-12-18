@@ -474,7 +474,8 @@ class RelayPagesTest : StringSpec() {
     // scrape refused as its relay is down spends none of it, so the first once the relay is back goes through.
     "a relayed Scrape now's cooldown should be its launch's own, and spent by no scrape a relay down refused" {
       val relayed = Relayed(relaySnapshot([relayView("orders"), relayView("payments")]))
-      val (pages, registry) = relayed.pages to relayed.registry
+      val pages = relayed.pages
+      val registry = relayed.registry
       val other = relayed.openPages.connect("2", "L2", relaySnapshot([relayView("orders")], agentName = "agent-2"))
       other.requests.tryReceive().getOrThrow().hasWatch().shouldBeTrue()
 
