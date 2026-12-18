@@ -69,12 +69,12 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 42 | `RelayFootprint`'s allowances have no tripwire for a held class gaining a field | Gap | Proxy relay | medium | ⬜ |
 | 43 | The relayed Scrape now's cooldown is never tested across two launches | Gap | Relay pages | medium | ⬜ |
 | 44 | "Every live region" is checked for one region | Weak test | Dashboard | medium | ⬜ |
-| 45 | The service discovery endpoint's test asserts only that the body has brackets | Weak test | Proxy HTTP | medium | ⬜ |
-| 46 | Option precedence is tested for CLI flags alone | Gap | Options | medium | ⬜ |
+| 45 | The service discovery endpoint's test asserts only that the body has brackets | Weak test | Proxy HTTP | medium | ✅ |
+| 46 | Option precedence is tested for CLI flags alone | Gap | Options | medium | ✅ |
 | 47 | `RecentReqsSynchronizationTest` can't catch the bug it's named for | Weak test | Proxy | medium | ✅ |
-| 48 | The event bus test of a disconnect never removes an agent | Weak test | Proxy | medium | ⬜ |
-| 49 | Size limits aren't tested at their exact boundary for gzip and content-type tokens | Gap | Proxy HTTP | medium | ⬜ |
-| 50 | Service discovery is never tested with a consolidated path | Gap | Proxy HTTP | medium | ⬜ |
+| 48 | The event bus test of a disconnect never removes an agent | Weak test | Proxy | medium | ✅ |
+| 49 | Size limits aren't tested at their exact boundary for gzip and content-type tokens | Gap | Proxy HTTP | medium | ✅ |
+| 50 | Service discovery is never tested with a consolidated path | Gap | Proxy HTTP | medium | ✅ |
 | 51 | No end-to-end test of a consolidated path with one member down | Gap | Harness | medium | ⬜ |
 | 52 | No test runs a released agent against the checkout's proxy | Gap | Containers | medium | ⬜ |
 | 53 | Failover is tested only from a primary that stops cleanly | Gap | Harness | medium | ⬜ |
@@ -89,7 +89,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 62 | A dashboard socket whose write fails ending its session is untested | Gap | Dashboard | low | ✅ |
 | 63 | Proxy gRPC, auth, and chunking: smaller gaps and weak tests | Mixed | Proxy gRPC | low | ⬜ |
 | 64 | Proxy registry and budgets: smaller gaps and weak tests | Mixed | Proxy registry | low | ⬜ |
-| 65 | Proxy HTTP, options, and metrics: smaller gaps and tests that can't fail | Mixed | Proxy HTTP | low | ⬜ |
+| 65 | Proxy HTTP, options, and metrics: smaller gaps and tests that can't fail | Mixed | Proxy HTTP | low | ✅ |
 | 66 | Agent scraping and HTTP: smaller gaps and weak tests | Mixed | Agent HTTP | low | ⬜ |
 | 67 | Agent gRPC and paths: smaller gaps and weak tests | Mixed | Agent gRPC | low | ⬜ |
 | 68 | Agent lifecycle and embedding: smaller gaps and filler | Mixed | Agent | low | ⬜ |
@@ -863,6 +863,9 @@ regression.
 **Fix:** keep only `agent.launchId`'s data points, and assert deltas against a value read before the increments, as
 the harness specs already do.
 
+**Partly fixed:** in #793, for the proxy: `ProxyMetricsTest`'s absolute `chunkValidationFailures` test is deleted, and
+the proxy's metric checks read deltas or a counter of their own. `AgentTest:595` is left to step 8 of the plan.
+
 ### 39. ⬜ The dashboard script specs check source text, never behavior
 
 **Where:** `ScreensScriptTest`, `AgentScreensScriptTest`, `DashboardScriptTest`.
@@ -932,7 +935,7 @@ does. No other test checks the agent list (`AGENT_LIST_ID`) or the detail pane (
 
 **Fix:** the `pushedIds` regex from `RelayPagesTest:113`, asserting the exact set: status, agent list, detail.
 
-### 45. ⬜ The service discovery endpoint's test asserts only that the body has brackets
+### 45. ✅ The service discovery endpoint's test asserts only that the body has brackets
 
 **Where:** `ProxyHttpRoutes.kt:68-74`; `ProxyHttpRoutesTest.kt:803` and `:279-351`.
 
@@ -949,7 +952,12 @@ does. No other test checks the agent list (`AGENT_LIST_ID`) or the detail pane (
 **Fix:** register a path, start the real routes with `--sd_path test-sd`, GET `/test-sd`, and assert the content type
 without its parameters and the parsed target and labels. Then drop the `:279-351` tests.
 
-### 46. ⬜ Option precedence is tested for CLI flags alone
+**Resolution:** Fixed in #793 (2026-12-18). `ProxyHttpRoutesTest` registers a path and serves the proxy's own routes at
+an `--sd_path` given with and without its leading slash, and asserts the body's `application/json` content type and the
+path's parsed target and labels; the `ensureLeadingSlash` tests are deleted. `ProxyOptionsTest` resolves
+`proxy.service.discovery` into `sdEnabled`, `sdPath`, and `sdTarget`.
+
+### 46. ✅ Option precedence is tested for CLI flags alone
 
 **Where:**
 - `ProxyOptions.kt:411` and on (the `grpc.*` resolutions).
@@ -977,6 +985,12 @@ without its parameters and the parsed target and labels. Then drop the `:279-351
 
 Then fold `ProxyDynamicConfigTest` into these.
 
+**Resolution:** Fixed in #793 (2026-12-18). `ProxyOptionsTest` reads each gRPC setting from its own `proxy.grpc` key,
+has each flag win over a different config value, and does the same for an int and a string option. `BaseOptionsTest`
+gives `resolveIntOption`, `resolveLongOption`, and `resolveStringOption` an environment, which they now take, and
+asserts the flag, then the variable, then the config, with the variable parsed only when no flag is given;
+`ProxyDynamicConfigTest` and `OptionsTest`'s gRPC copies are deleted.
+
 ### 47. ✅ `RecentReqsSynchronizationTest` can't catch the bug it's named for
 
 **Where:** `RecentReqsSynchronizationTest.kt`.
@@ -993,7 +1007,7 @@ the `/debug` servlet.
 `RecentReqsSynchronizationTest` is deleted. Two `ProxyTest` cases read the real `/debug` servlet: its entries newest
 first with their times, as many as the queue keeps, and `logActivity` and `/debug` each waiting for the queue's lock.
 
-### 48. ⬜ The event bus test of a disconnect never removes an agent
+### 48. ✅ The event bus test of a disconnect never removes an agent
 
 **Where:** `ProxyEventBusTest.kt:96`, "AgentContextManager should emit on connect only".
 
@@ -1005,7 +1019,11 @@ emits one too, so the dashboard gets every disconnect twice. `ProxyTest:715` cov
 **Fix:** add, then remove the context, emit a marker, and assert `[AgentConnected, marker]`. Then assert
 `Proxy.removeAgentContext` of an announced agent emits exactly one `AgentDisconnected`.
 
-### 49. ⬜ Size limits aren't tested at their exact boundary for gzip and content-type tokens
+**Resolution:** Fixed in #793 (2026-12-18). `ProxyEventBusTest` adds and removes a context, emits a marker, and expects
+`[AgentConnected, marker]`, and `ProxyTest` expects exactly one `AgentDisconnected` before a marker when
+`Proxy.removeAgentContext` removes an announced agent.
+
+### 49. ✅ Size limits aren't tested at their exact boundary for gzip and content-type tokens
 
 **Where:** the gzipped size limit (`unzip`'s `totalBytes > maxSize`, tested at a limit of 0 and well past it);
 `ScrapeDispatch`'s `isShortToken` (`MAX_PARAMETER_VALUE_LENGTH = 64`, tested well past it).
@@ -1016,7 +1034,11 @@ token length.
 **Fix:** a gzipped body that inflates to exactly `maxUnzippedContentSizeMBytes` (200) and one byte more (413); `version=`
 values of 64 and 65 characters (kept, dropped).
 
-### 50. ⬜ Service discovery is never tested with a consolidated path
+**Resolution:** Fixed in #793 (2026-12-18). `ScrapeDispatchTest` serves a gzipped body that inflates to exactly
+`maxUnzippedContentSizeMBytes` and refuses one a byte longer with a 413, and keeps a 64-character `version=` value and
+drops a 65-character one; `ProxyUtilsTest` has `unzip` keep a body of exactly its limit and refuse one a byte longer.
+
+### 50. ✅ Service discovery is never tested with a consolidated path
 
 **Where:** `Proxy.kt:538` (`buildServiceDiscoveryJson`, `vals.joinToString(", ")`).
 
@@ -1024,6 +1046,9 @@ values of 64 and 65 characters (kept, dropped).
 agent-name and host-name labels.
 
 **Fix:** one consolidated path from two agents; assert one entry, whose labels are the `", "`-joined values.
+
+**Resolution:** Fixed in #793 (2026-12-18). `ProxyTest` registers one consolidated path from two agents and asserts
+`buildServiceDiscoveryJson` gives it one entry whose agent-name and host-name labels are the `", "`-joined values.
 
 ### 51. ⬜ No end-to-end test of a consolidated path with one member down
 
@@ -1265,7 +1290,7 @@ dropped, and its `maxSessions` slot given up to the next page.
 - **Hygiene:** `AgentContextCleanupServiceTest` starts real service threads outside `try/finally`. `ScrapeRequestWrapperTest`
   sleeps in coroutines (`:146`, `:166`, `:214`) and on the wall clock (`:134`).
 
-### 65. ⬜ Proxy HTTP, options, and metrics: smaller gaps and tests that can't fail
+### 65. ✅ Proxy HTTP, options, and metrics: smaller gaps and tests that can't fail
 
 - **`ProxyHttpConfigTest`:** about 14 tests can't fail against the proxy's code (`:98`, `:105-161`, `:358`, `:387-419`,
   `:503-519`): Ktor's own constants, a StatusPages handler the test installs itself, `String.startsWith`. Meanwhile
@@ -1303,6 +1328,13 @@ dropped, and its `maxSessions` slot given up to the next page.
 **Partly fixed:** in #784, step 18 of the December 16 code review: `ScrapeDispatchTest.kt:302` is deleted, as `:1579`
 tests the behavior, and `ProxyTest.kt:796`'s empty `logActivity` test is replaced by cases that read the real `/debug`
 servlet.
+
+**Resolution:** Fixed in #784 and #793 (2026-12-18). #793 deletes the tests that can't fail and adds a real CallLogging
+test (`ProxyHttpConfigTest`), `observeLatency` and `observeResponseBytes` for a registered and an unregistered path
+(`ProxyMetricsTest`), a client-cancelled scrape's count and latency (`ProxyHttpRoutesTest`), the `missing_results` 503
+and `eventually` in place of the delays (`ScrapeDispatchTest`), the teardown order and a real `metrics { }`
+(`ProxyTest`), and the bind host and idle timeout (`ProxyHttpServiceTest`). `ProxyHttpRoutesTest` has one `init {}`,
+`getFormattedLog` is called directly, and `ProxyMetricsLincheckTest` closes the metrics it opens.
 
 ### 66. ⬜ Agent scraping and HTTP: smaller gaps and weak tests
 
