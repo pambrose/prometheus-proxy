@@ -58,6 +58,10 @@ object TestPorts {
   // The scrape target HarnessTests.timeoutTest serves, which every standard harness suite runs
   const val HARNESS_TIMEOUT_TARGET_PORT = 9528
 
+  // The scrape target BasicHarnessTests.invalidAgentUrlTest registers, which every standard harness suite runs: nothing
+  // listens on it, so the agent's scrape is refused. It was port 33, outside this list.
+  const val HARNESS_REFUSED_TARGET_PORT = 11653
+
   // The scrape target HarnessTests.chunkedScrapeTest serves, which every standard harness suite and
   // InProcessReconnectTest run (November #41)
   const val HARNESS_CHUNKED_TARGET_PORT = 11300
@@ -73,6 +77,13 @@ object TestPorts {
   // TlsMutualAuthRejectionTest
   const val TLS_REJECTION_HTTP_PORT = 9512
   const val TLS_REJECTION_AGENT_PORT = 9517
+
+  // TlsMutualAuthRejectionTest: the TLS proxies an agent that trusts only the JVM's store, and one that dials the proxy
+  // by a name its certificate doesn't give, refuse
+  const val TLS_UNTRUSTED_HTTP_PORT = 11646
+  const val TLS_UNTRUSTED_AGENT_PORT = 11647
+  const val TLS_WRONG_NAME_HTTP_PORT = 11648
+  const val TLS_WRONG_NAME_AGENT_PORT = 11649
 
   // TlsNoMutualAuthTest and TlsWithMutualAuthTest: the proxy's gRPC port each runs its TLS channel on
   const val TLS_NO_MUTUAL_AUTH_AGENT_PORT = 9518
@@ -147,6 +158,15 @@ object TestPorts {
   // InProcessClientCancelledScrapeTest
   const val CLIENT_CANCELLED_HTTP_PORT = 9599
   const val CLIENT_CANCELLED_DASHBOARD_PORT = 9591
+
+  // AgentLossTest: a scrape in flight as its agent stops, over Netty, with the dashboard's history; a consolidated path
+  // losing an agent, over Netty; and an idle agent the proxy evicts, in-process
+  const val AGENT_LOSS_HTTP_PORT = 11640
+  const val AGENT_LOSS_GRPC_PORT = 11641
+  const val AGENT_LOSS_DASHBOARD_PORT = 11642
+  const val CONSOLIDATED_LOSS_HTTP_PORT = 11643
+  const val CONSOLIDATED_LOSS_GRPC_PORT = 11644
+  const val EVICTION_HTTP_PORT = 11645
 
   // InProcessScrapeTimeoutHeaderTest
   const val SCRAPE_TIMEOUT_HEADER_HTTP_PORT = 9592
@@ -257,6 +277,11 @@ object TestPorts {
   // AgentRelayHarnessTest: the proxy's scrape and dashboard ports (the agent's gRPC is in-process).
   const val AGENT_RELAY_HTTP_PORT = 9769
   const val AGENT_RELAY_DASHBOARD_PORT = 9770
+
+  // AgentRelayHarnessTest: the proxy's scrape, gRPC, and dashboard ports for its case over Netty
+  const val AGENT_RELAY_NETTY_HTTP_PORT = 11650
+  const val AGENT_RELAY_NETTY_GRPC_PORT = 11651
+  const val AGENT_RELAY_NETTY_DASHBOARD_PORT = 11652
 
   // ProxyRelayPagesTest: a relayed agent's pages on the proxy's dashboard (the agent's gRPC is in-process).
   const val RELAY_PAGES_HTTP_PORT = 9771

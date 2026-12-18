@@ -22,6 +22,7 @@ import org.testcontainers.images.builder.ImageFromDockerfile
 import org.testcontainers.images.builder.Transferable
 import org.testcontainers.utility.MountableFile
 import java.nio.file.Path
+import java.util.concurrent.Future
 
 /**
  * Shared factories and helpers for the Testcontainers end-to-end suite.
@@ -62,6 +63,14 @@ object ContainerTestSupport {
    */
   const val PROMETHEUS_IMAGE =
     "prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0"
+
+  /**
+   * Release 4.6.0's agent, the last before the stream keepalives, path notices, and agent screens, which the nginx
+   * demo's `agent-legacy` runs (`demos/nginx/docker/compose.yml`, the same digest), and which Dependabot leaves alone
+   * there. `ContainersLegacyAgentTest` runs it against the checkout's proxy. Keep it at 4.6.0 with the demo's.
+   */
+  const val LEGACY_AGENT_IMAGE =
+    "pambrose/prometheus-agent:4.6.0@sha256:283aa633dcc0b243db067078b3fbd346a5ae7725a91f2d1152a34d67da2e6729"
 
   /** True only when `RUN_CONTAINER_TESTS=true`; otherwise every spec registers a single disabled placeholder. */
   fun containerTestsEnabled(): Boolean = System.getenv("RUN_CONTAINER_TESTS") == "true"
@@ -192,11 +201,12 @@ object ContainerTestSupport {
   /**
    * An agent container driven by a mounted HOCON config (path topology is config-file-only) plus env-var knobs.
    *
+   * @param image the checkout's agent, [agentImage], or a released one, as a completed future of its name.
    * @param waitLogRegex log line the agent prints once it has registered a path (`Registered <url> as /<path> …`).
    */
   fun agentContainer(
     network: Network,
-    image: ImageFromDockerfile = agentImage,
+    image: Future<String> = agentImage,
     alias: String = AGENT_ALIAS,
     configResource: String = "containers/agent.conf",
     configText: String? = null,
@@ -280,6 +290,16 @@ suspend fun HttpClient.statusOf(url: String): Int = get(url).status.value
 
 /** Response body text for a GET against [url]. */
 suspend fun HttpClient.bodyOf(url: String): String = get(url).bodyAsText()
+
+/**
+ * A sample's value in this exposition text, by its name and labels as written (`name{label="value"}`). A missing sample
+ * fails, as the counters the specs read start at zero.
+ */
+fun String.sampleValue(sample: String): Double =
+  checkNotNull(lineSequence().firstOrNull { it.startsWith("$sample ") }) { "No $sample in the metrics" }
+    .substringAfter(' ')
+    .trim()
+    .toDouble()
 
 /** Best-effort stop of every supplied container, swallowing teardown failures. */
 fun stopQuietly(vararg containers: GenericContainer<*>) {

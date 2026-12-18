@@ -21,6 +21,7 @@ import io.prometheus.containers.support.ContainerTestSupport.proxyContainer
 import io.prometheus.containers.support.baseUrl
 import io.prometheus.containers.support.bodyOf
 import io.prometheus.containers.support.closeQuietly
+import io.prometheus.containers.support.sampleValue
 import io.prometheus.containers.support.startOrTearDown
 import io.prometheus.containers.support.stopQuietly
 import io.prometheus.containers.support.statusOf
@@ -116,10 +117,22 @@ class ContainersProxyHttpTest : StringSpec() {
         httpClient.statusOf(proxyHttp("/favicon.ico")) shouldBe 404
       }
 
+      // The proxy answers 404 for a path it doesn't know too, and the agent's container waits only for its first path's
+      // registration, so the 404 counts only once the proxy lists missing_target, and only as the target's answer:
+      // path_not_found, where a path the proxy doesn't know is invalid_path (December 16 tests review, #54).
       "proxy passes through an upstream 404" {
         eventually(30.seconds) {
-          httpClient.statusOf(proxyHttp("/missing_target")) shouldBe 404
+          httpClient.bodyOf(proxyHttp("/discovery")) shouldContain "\"/missing_target\""
         }
+        val notFound = """proxy_scrape_requests_total{type="path_not_found"}"""
+        val invalidPath = """proxy_scrape_requests_total{type="invalid_path"}"""
+        val before = httpClient.bodyOf(proxyMetrics("/metrics"))
+
+        httpClient.statusOf(proxyHttp("/missing_target")) shouldBe 404
+
+        val after = httpClient.bodyOf(proxyMetrics("/metrics"))
+        after.sampleValue(notFound) shouldBe before.sampleValue(notFound) + 1
+        after.sampleValue(invalidPath) shouldBe before.sampleValue(invalidPath)
       }
 
       "proxy returns 503 when the upstream target is unreachable" {

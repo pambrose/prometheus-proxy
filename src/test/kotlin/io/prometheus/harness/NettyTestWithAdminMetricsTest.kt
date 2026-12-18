@@ -37,7 +37,7 @@ import io.prometheus.harness.support.ProxyCallTestArgs
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
-import io.prometheus.harness.support.TestUtils.withTeardown
+import io.prometheus.harness.support.TestUtils.withServices
 import io.prometheus.harness.support.withPrefix
 import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration.Companion.seconds
@@ -73,10 +73,9 @@ class NettyTestWithAdminMetricsTest :
     return series
   }
 
-  // A consolidated agent named [name], with no static paths and its ports off, connected to the proxy over Netty.
+  // A consolidated agent named [name], with no static paths and its ports off, connecting to the proxy over Netty.
   private fun consolidatedAgent(name: String): Agent =
     startAgent(args = ["-Dagent.name=$name", "-Dagent.consolidated=true"], configArgs = [])
-      .also { it.awaitInitialConnection(10.seconds).shouldBeTrue() }
 
   init {
     beforeSpec {
@@ -195,9 +194,11 @@ class NettyTestWithAdminMetricsTest :
     // lifetime recorded as a termination, and the second takes the path's series with it.
     "metrics endpoint should serve the limits, identities, consolidated paths, and connection lifetimes" {
       val target = "http://localhost:$HARNESS_PROXY_METRICS_PORT/metrics"
-      val first = consolidatedAgent("consolidated-a")
-      val second = consolidatedAgent("consolidated-b")
-      withTeardown({ stopAll(first, second) }) {
+      withServices { started ->
+        val first = consolidatedAgent("consolidated-a").also { started += it }
+        val second = consolidatedAgent("consolidated-b").also { started += it }
+        first.awaitInitialConnection(10.seconds).shouldBeTrue()
+        second.awaitInitialConnection(10.seconds).shouldBeTrue()
         first.pathManager.registerPath(CONSOLIDATED_PATH, target)
         second.pathManager.registerPath(CONSOLIDATED_PATH, target)
 

@@ -9,13 +9,17 @@ enum class HarnessConfig(
   val addRemoveReps: Int,
   val proxyCallTimeoutSecs: Int,
 ) {
+  // What CI runs. Small, but with more than one of each, so scrapes and registrations are in flight at once: with one
+  // of each, the parallel phase sent one scrape, the concurrent add-and-remove launched one coroutine, only server 0
+  // was built, and the agent ran one scrape at a time (December 16 tests review, #14). The agent's concurrentClients is
+  // at least HarnessTests.CONCURRENT_SCRAPES, which concurrentScrapeTest holds in flight at its target at once.
   MINI(
-    httpServerCount = 1,
-    pathCount = 1,
+    httpServerCount = 3,
+    pathCount = 3,
     sequentialQueryCount = 1,
-    parallelQueryCount = 1,
-    concurrentClients = 1,
-    addRemoveReps = 1,
+    parallelQueryCount = 8,
+    concurrentClients = 4,
+    addRemoveReps = 20,
     proxyCallTimeoutSecs = 30,
   ),
   SMALL(

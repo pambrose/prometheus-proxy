@@ -4,6 +4,7 @@ package io.prometheus.containers
 
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.prometheus.containers.support.ContainerTestSupport.LARGE_PAYLOAD_SERIES
 import io.prometheus.containers.support.ContainerTestSupport.METRICS_STUB_ALIAS
@@ -42,7 +43,7 @@ class ContainersLargePayloadTest : StringSpec() {
         .config(enabled = false) { }
     } else {
       val network = Network.newNetwork()
-      val largePayload = largeMetricsText().first
+      val (largePayload, metricLines) = largeMetricsText()
       val metricsStub =
         GenericContainer<Nothing>(NGINX_IMAGE).apply {
           withNetwork(network)
@@ -84,6 +85,10 @@ class ContainersLargePayloadTest : StringSpec() {
           body shouldContain "$SENTINEL_METRIC $SENTINEL_VALUE"
           // The final synthetic series (index seriesCount - 1) must also be present.
           body shouldContain "synthetic_metric{series=\"${LARGE_PAYLOAD_SERIES - 1}\"}"
+          // Every metric line, so a chunk lost or repeated in the middle fails too, and then the payload itself, byte
+          // for byte (December 16 tests review, #71).
+          body.lines().count { it.isNotBlank() && !it.startsWith("#") } shouldBe metricLines
+          body shouldBe largePayload
         }
       }
     }

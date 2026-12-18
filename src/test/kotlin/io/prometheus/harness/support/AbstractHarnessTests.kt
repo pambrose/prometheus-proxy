@@ -30,6 +30,14 @@ abstract class AbstractHarnessTests(
       )
     }
 
+    "should answer scrapes in flight at once, each with its own target's body" {
+      HarnessTests.concurrentScrapeTest(
+        argsProvider().agent,
+        argsProvider().proxyPort,
+        simpleClassName,
+      )
+    }
+
     "should return not found for missing path" {
       BasicHarnessTests.missingPathTest(
         argsProvider().proxyPort,

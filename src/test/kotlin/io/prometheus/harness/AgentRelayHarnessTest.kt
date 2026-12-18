@@ -28,10 +28,13 @@ import io.prometheus.Proxy
 import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts.AGENT_RELAY_DASHBOARD_PORT
 import io.prometheus.common.TestPorts.AGENT_RELAY_HTTP_PORT
+import io.prometheus.common.TestPorts.AGENT_RELAY_NETTY_DASHBOARD_PORT
+import io.prometheus.common.TestPorts.AGENT_RELAY_NETTY_GRPC_PORT
+import io.prometheus.common.TestPorts.AGENT_RELAY_NETTY_HTTP_PORT
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
-import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withServices
 import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import kotlin.time.Clock
@@ -60,6 +63,24 @@ class AgentRelayHarnessTest : StringSpec() {
         registry.viewers(mapOf(launch to 0))
         registry.page(launch).shouldNotBeNull().snapshot.shouldBeNull()
         continually(2.seconds) { registry.page(launch).shouldNotBeNull().snapshot.shouldBeNull() }
+      }
+    }
+
+    // In-process alone, the relay's streams never crossed a real transport, nor ran with the transport filter off, as
+    // behind a reverse proxy, where the proxy takes the update stream's agent from its first message: every demo turns
+    // agent screens on (December 16 tests review, #71).
+    "a watched agent's paths should reach the proxy's registry over Netty, with the transport filter on and off" {
+      for (transportFilterDisabled in [false, true]) {
+        withRelay(overNetty = true, transportFilterDisabled = transportFilterDisabled) { proxy, agent, _ ->
+          val registry = proxy.relayRegistry
+          val launch = agent.launchId
+          eventually(10.seconds) { registry.isRelayed(launch).shouldBeTrue() }
+
+          registry.viewers(mapOf(launch to 1))
+          eventually(10.seconds) {
+            registry.page(launch).shouldNotBeNull().snapshot.shouldNotBeNull().paths.map { it.path } shouldBe [PATH]
+          }
+        }
       }
     }
 
@@ -151,50 +172,65 @@ class AgentRelayHarnessTest : StringSpec() {
   }
 
   // A proxy with its dashboard on (agent screens as asked), a target that answers, and an agent that registers the
-  // target's path, connected in-process; all stopped after.
+  // target's path, connected in-process, or over Netty, with the transport filter off on both sides as asked; all
+  // stopped after.
   private suspend fun withRelay(
     agentScreens: Boolean = true,
     agentArgs: List<String> = [],
+    overNetty: Boolean = false,
+    transportFilterDisabled: Boolean = false,
     block: suspend (Proxy, Agent, HttpClient) -> Unit,
   ) {
     PrometheusRegistry.defaultRegistry.clear()
-    val serverName = "agent-relay-${System.nanoTime()}"
+    // An empty server name is Netty.
+    val serverName = if (overNetty) "" else "agent-relay-${System.nanoTime()}"
+    val httpPort = if (overNetty) AGENT_RELAY_NETTY_HTTP_PORT else AGENT_RELAY_HTTP_PORT
+    val tfArgs: List<String> = if (transportFilterDisabled) ["--tf_disabled"] else []
     val target =
       embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
         routing { get("/metrics") { call.respondText("up 1\n") } }
       }
     val targetPort = target.startAndAwaitReady()
-    val proxy =
-      startProxy(
-        serverName,
-        proxyPort = AGENT_RELAY_HTTP_PORT,
-        args =
-          buildList {
-            add("--dashboard")
-            add("--dashboard_port")
-            add("$AGENT_RELAY_DASHBOARD_PORT")
-            if (agentScreens) add("-Dproxy.dashboard.agentScreens=true")
-          },
-        configArgs = CONFIG_ARG,
-      )
-    val agent =
-      startAgent(
-        serverName,
-        args = ["-Dagent.name=relay-agent", "-Dagent.dashboard.refreshIntervalSecs=1"] + agentArgs,
-        configArgs = CONFIG_ARG,
-      )
     val client = HttpClient(CIO)
     withTeardown({
       client.close()
-      stopAll(agent, proxy)
       target.stop(0, 0)
     }) {
-      agent.awaitInitialConnection(10.seconds).shouldBeTrue()
-      agent.pathManager.registerPath(PATH, "http://$LOOPBACK_HOST:$targetPort/metrics")
-      eventually(10.seconds) {
-        client.get("http://$LOOPBACK_HOST:$AGENT_RELAY_HTTP_PORT/$PATH").status shouldBe HttpStatusCode.OK
+      withServices { started ->
+        val proxy =
+          startProxy(
+            serverName,
+            proxyPort = httpPort,
+            args =
+              buildList {
+                add("--dashboard")
+                add("--dashboard_port")
+                add("${if (overNetty) AGENT_RELAY_NETTY_DASHBOARD_PORT else AGENT_RELAY_DASHBOARD_PORT}")
+                if (overNetty) addAll(["--agent_port", "$AGENT_RELAY_NETTY_GRPC_PORT"])
+                if (agentScreens) add("-Dproxy.dashboard.agentScreens=true")
+                addAll(tfArgs)
+              },
+            configArgs = CONFIG_ARG,
+          ).also { started += it }
+        val agent =
+          startAgent(
+            serverName,
+            args =
+              buildList {
+                addAll(["-Dagent.name=relay-agent", "-Dagent.dashboard.refreshIntervalSecs=1"])
+                if (overNetty) addAll(["--proxy", "localhost:$AGENT_RELAY_NETTY_GRPC_PORT"])
+                addAll(tfArgs)
+                addAll(agentArgs)
+              },
+            configArgs = CONFIG_ARG,
+          ).also { started += it }
+        agent.awaitInitialConnection(10.seconds).shouldBeTrue()
+        agent.pathManager.registerPath(PATH, "http://$LOOPBACK_HOST:$targetPort/metrics")
+        eventually(10.seconds) {
+          client.get("http://$LOOPBACK_HOST:$httpPort/$PATH").status shouldBe HttpStatusCode.OK
+        }
+        block(proxy, agent, client)
       }
-      block(proxy, agent, client)
     }
   }
 

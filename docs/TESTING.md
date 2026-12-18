@@ -1922,7 +1922,7 @@ Integration tests exercise full proxy+agent workflows with real instances:
   the JVM buffer pool and compilation metrics `harness.conf` turns on, and no native memory metrics, which need
   `-XX:NativeMemoryTracking`; and the proxy's limits, identity series, and agent screens held in part on `/metrics`,
   with two consolidated agents sharing a path, which goes from 2 agents to 1, with a termination's connection lifetime
-  recorded, to none as they stop
+  recorded, to none as they stop, both stopped after however the case ends (`TestUtils.withServices`)
 - **TlsNoMutualAuthTest** — the standard harness suite over a real TLS channel (Netty), without mutual
   authentication, and the TLS certificate expiry on `/metrics`: the proxy's `cert` and the agent's `trust` alone
 - **TlsWithMutualAuthTest** — the standard harness suite over a real mutual-TLS channel (Netty, client certs), and the
@@ -1935,12 +1935,14 @@ chunked transfer crosses the spec's transport:
 1. Scrape metrics through proxy
 2. Chunk a scrape larger than the chunk size: the proxy reassembles it from as many chunks as the agent's chunk size
    cuts it into, and the client gets it intact; with metrics on, the agent counts one chunked result
-3. Return not found for missing path
-4. Return not found for invalid path
-5. Add/remove paths correctly
-6. Add/remove paths under concurrent access
-7. Handle invalid agent URL gracefully
-8. Timeout when scrape exceeds deadline
+3. Answer scrapes in flight at once: four paths, each with a target of its own whose body is several chunks long, and
+   each target answering only once all four scrapes have reached it, so every client must get its own target's body
+4. Return not found for missing path
+5. Return not found for invalid path
+6. Add/remove paths correctly
+7. Add/remove paths under concurrent access
+8. Handle invalid agent URL gracefully, scraping a port nothing listens on
+9. Timeout when scrape exceeds deadline
 
 #### Targeted harness specs
 
@@ -1955,7 +1957,8 @@ mechanism that the standard suite cannot reach:
   with `showOnProxy` off or from a proxy with agent screens off, scrapes still answered with no relay, a relay stream
   that fails while the agent keeps its connection, the agent's metrics path reporting `agent_dashboard_relay_up` at 1
   and its failures at 0 while the proxy shows it, and no relay series with agent screens off, and a stopped agent's tab
-  dropped
+  dropped; and a watched agent's paths reaching the registry over Netty, with the transport filter on and off, where
+  the proxy takes the update stream's agent from its first message
 - **AgentWebDashboardTest** — the agent's dashboard, served by a real agent, and each path row's `data-path` and
   `data-state`, which `demos/basics/bin/screenshots.sh` reads: with its proxy down, failing, with the endpoint's error,
   every path pending, the target's password kept off the page, and its WebSocket pushing the status bar at once and then
@@ -1973,11 +1976,13 @@ mechanism that the standard suite cannot reach:
   filtered, and pushing the disconnect, with the failure that ended it, and failing connects to an open page when the
   proxy stops; and, with the agent's metrics on, its connect, its refused path, its disconnect, and its dashboard
   sign-in counted, and a request from another site's page in `agent_dashboard_refusals_total`
-- **AgentDiscoveryTest** — dynamic target discovery: the agent reconciles a watched file's paths, adding,
-  replacing and removing them with no restart
+- **AgentDiscoveryTest** — dynamic target discovery: the agent reconciles a watched file's paths, adding, editing,
+  replacing and removing them with no restart, each change checked by a scrape through the proxy: a discovered path
+  serves its target's body, an edited URL the new target's, and a removed path is a 404
 - **AgentMetricFilterTest** — per-path metric filtering: a denied metric family never reaches the proxy
 - **AgentPathAuthTest** — per-agent identity with path-glob authorization, over Netty so the token header
-  actually crosses the wire; a security boundary. Its `proxy.auth` list is in `config/test-configs/path-auth.conf`,
+  actually crosses the wire; a security boundary. A path outside the identity's globs is refused as `NOT_AUTHORIZED`,
+  with the proxy's reason naming the identity. Its `proxy.auth` list is in `config/test-configs/path-auth.conf`,
   read through `HarnessConstants.localConfigFile`
 - **AgentPathTakeoverTest** — two agents of different launches register the same exclusive path, and the later
   takes it over: the proxy tells the first, which shows the path as taken over rather than registered, waits while
@@ -1986,6 +1991,11 @@ mechanism that the standard suite cannot reach:
   config, it still waits after losing its connection and reconnecting, then takes the path back on the new
   connection once the second leaves. Its configs are `config/test-configs/path-takeover.conf` and
   `path-takeover-static.conf`
+- **AgentLossTest** — an agent lost under the proxy: over Netty, a scrape in flight as its agent stops fails at once
+  with a 503, recorded as `agent_disconnected`, with nothing left in the scrape map, and a new launch of the agent then
+  serves the path; over Netty, a consolidated path serving the agent left, with a 200 of its body alone, when the
+  other's target fails and when the other agent leaves; and, in-process, an idle agent with its heartbeat off evicted
+  past `maxAgentInactivitySecs`, which reconnects and registers its static path again
 - **AgentProxyFailoverTest** — the agent lands on its second endpoint once the first proxy stops. Netty
   only: an in-process channel ignores host and port, so failover cannot be expressed there
 - **AgentRejectedPathRetryTest** — a static path rejected because a live agent of another identity serves it
@@ -2034,7 +2044,7 @@ mechanism that the standard suite cannot reach:
   transport-filter mode
 - **InProcessTransportFilterDisabledTest** — both sides with the transport filter off: a scrape succeeds,
   and the request stream's own termination is what reclaims the agent context; an agent that
-  `maxAgentsPerIdentity` refuses keeps retrying, and connects once another agent leaves
+  `maxAgentsPerIdentity` refuses, with `RESOURCE_EXHAUSTED`, keeps retrying, and connects once another agent leaves
 - **InProcessZipkinTest** — with Zipkin on, the proxy and the agent each start, serve a scrape, and stop, against a
   collector that can't be reached; with it on for both and a stand-in collector, the agent's client spans and the
   proxy's server spans arrive under their configured service names, in one trace, a scrape's scrape, forward, and fetch
@@ -2103,7 +2113,9 @@ mechanism that the standard suite cannot reach:
   under its new launch, its old one listed as gone, its launch kept, not connected
 - **TlsMutualAuthRejectionTest** — the negative mutual-TLS path over a real Netty handshake, which the
   in-process TLS specs cannot perform (item 28 in `docs/archive/CODE_REVIEW_JUNE_2026.md`), the proxy logging the
-  refused handshake at WARN
+  refused handshake at WARN; and the agent refusing the proxy's certificate, once trusting only the JVM's store, which
+  lacks the test CA, and once dialing the proxy by a name its certificate doesn't give, each never connecting and
+  logging the handshake's failure at WARN
 - **TlsPemTest** — TLS over Netty with every certificate and key given as PEM, none as a file: the proxy's as base64
   `-D` settings, and an embedded agent's as PEM text, set with the builder; a scrape crosses the channel one-way and
   with mutual TLS
@@ -2119,22 +2131,28 @@ mechanism that the standard suite cannot reach:
   than fetching one from GitHub; `startProxy()` and `startAgent()` bind the `HARNESS_*` ports, not the product
   defaults; and `setupProxyAndAgent()` fails, naming why, and stops the proxy it started, when the agent never connects
 - **TestUtils** — Utility functions: `startProxy()`, `startAgent()`, `stopAll()`, which stops each service given
-  whatever another's stop does, and even in a cancelled coroutine, then throws the first failure, and
+  whatever another's stop does, and even in a cancelled coroutine, then throws the first failure,
   `withTeardown()`, a `try`/`finally` whose teardown's failure, after a block that failed, is suppressed in the
-  block's rather than thrown in its place (`StopAllTest`)
+  block's rather than thrown in its place (`StopAllTest`), and `withServices()`, which gives its block a list to add
+  each service to as soon as it's built and stops them all after, so a service is stopped when a later one fails to
+  start or connect
 - **EmbeddedAgentScrape** — `withEmbeddedAgentScraped()`, which starts a proxy, a scrape target, which can demand
   Basic Auth, and an agent built with `embeddedAgent { }`, waits until the proxy serves the target's metrics, and tears
   all three down; `EmbeddedAgentApiTest` and `TlsPemTest` share it
-- **AbstractHarnessTests** — Abstract base defining the standard 8-test suite
+- **AbstractHarnessTests** — Abstract base defining the standard 9-test suite
 - **BasicHarnessTests** — Reusable test implementations (missing path, invalid path, add/remove paths, the TLS
   certificate expiry series on `/metrics`, etc.)
-- **HarnessTests** — Core integration logic: `proxyCallTest()` (sequential, parallel, concurrent queries),
-  `chunkedScrapeTest()` (a target several chunks long once gzipped, checked against the proxy's DEBUG summary of the
-  transfer it reassembled, and the agent's `chunked` result count when metrics are on), and `timeoutTest()`
+- **HarnessTests** — Core integration logic: `proxyCallTest()` (sequential, parallel, concurrent queries, every
+  server's body scraped), `chunkedScrapeTest()` (a target several chunks long once gzipped, checked against the proxy's
+  DEBUG summary of the transfer it reassembled, and the agent's `chunked` result count when metrics are on),
+  `concurrentScrapeTest()` (`HarnessTests.CONCURRENT_SCRAPES` scrapes held at their targets until all have arrived),
+  and `timeoutTest()`
 
 Two more live one level up, in `harness/` itself:
 
-- **HarnessConfig** — Enum defining test scale configs (MINI, SMALL, MEDIUM, LARGE, XLARGE, XXLARGE)
+- **HarnessConfig** — Enum defining test scale configs (MINI, SMALL, MEDIUM, LARGE, XLARGE, XXLARGE); MINI, which CI
+  runs, has three servers, eight parallel queries, four concurrent clients, and 20 repetitions, so scrapes and
+  registrations overlap there too, for seconds of cost
 - **HarnessConstants** — Test constants (ports, delays, config paths) and the active `HarnessConfig`, selected by
   the `HARNESS_CONFIG` env var or `-PharnessConfig` (default MINI, as CI runs; `make medium-tests` and
   `make xxl-tests` run the heavier profiles)
@@ -2166,26 +2184,36 @@ listener already on the host — both binds succeed, and the OS then routes the 
 process, which surfaces as a wait strategy timing out against a status the container never produced.
 
 - **ContainersSmokeTest** — baseline: Prometheus scrapes a single metric through the proxy and agent, and the agent
-  scrapes a target by a host name with an underscore, which the JDK's HTTP client refuses
+  scrapes a target by a host name with an underscore, which the JDK's HTTP client refuses; and Prometheus, with no
+  `fallback_scrape_protocol`, scrapes an OpenMetrics target (`containers/openmetrics.txt`, which the stub serves as
+  `application/openmetrics-text` by `containers/nginx/nginx-openmetrics.conf`), its Content-Type and `# EOF` reaching
+  Prometheus through the agent and the proxy, `up` at 1 and its `info` family stored
 - **ContainersServiceDiscoveryTest** — Prometheus finds the agent's path only through `http_sd_configs`, with
   `sdTargetPrefix` given as a URL, and scrapes it (`up == 1`)
 - **ContainersProxyHttpTest** — HTTP surfaces: registered-path scrapes, 404/503 passthrough, admin servlets,
-  self-metrics, service discovery
+  self-metrics, service discovery; the upstream 404 checked only once `/discovery` lists its path, and counted as
+  `path_not_found`, not `invalid_path`, the proxy's answer for a path it doesn't know
 - **ContainersConsolidatedTest** — two consolidated agents register the same path; the proxy merges responses
-- **ContainersLargePayloadTest** — forces the chunked + gzipped scrape path with a large synthetic payload
+- **ContainersLargePayloadTest** — forces the chunked + gzipped scrape path with a large synthetic payload, which
+  arrives whole: every metric line, and the payload byte for byte
 - **ContainersReconnectTest** — agent reconnects to a replacement proxy and scrapes resume
 - **ContainersAgentTokenAuthTest** — pre-shared agent-token authentication on the gRPC channel
 - **ContainersTlsTest** / **ContainersHttpsTargetTest** — server-only and mutual TLS on gRPC, and TLS with the
   certificates and key given as `*_PEM` environment variables, no file mounted, in the distroless images; HTTPS
-  upstreams
+  upstreams, one the agent refuses without trust-all, its log naming the certificate failure
 - **ContainersDiscoveryTest** — dynamic target discovery in the packaged JARs: a path reconciled from a
   watched file, with no static `pathConfigs`, scrapes end to end
 - **ContainersProxyFailoverTest** — two proxies on distinct network aliases; the agent moves to the standby
-  when the active one stops
+  when the active one stops, and when it stops answering, its container paused, within the bound its heartbeat and
+  call deadlines set
+- **ContainersLegacyAgentTest** — release 4.6.0's agent, the nginx demo's digest-pinned image
+  (`ContainerTestSupport.LEGACY_AGENT_IMAGE`), against the checkout's proxy with 2-second stream keepalives: idle for
+  five intervals, it stays on its first connection, with no stream ended and no late result, since the proxy sends it no
+  keepalive, and its path scrapes
 - **ContainersNginxTest** — the proxy behind nginx, which ends the agent's TLS and passes its gRPC calls on
   (`grpc_pass`), with the transport filter off on both sides and nginx's stream timeouts cut to 10 seconds: a scrape
-  reaches the target, and the stream keepalives then keep the idle agent connected (one connect, no stream ended),
-  while with them off nginx cuts it off, the control that shows the timeouts bite
+  reaches the target, and the stream keepalives then keep the idle agent connected (one connect, no stream ended,
+  checked throughout), while with them off nginx cuts it off, the control that shows the timeouts bite
 - **ContainersWebDashboardTest** — the dashboard against the real fat JAR, which is the point: htmx ships as
   a WebJar served from the classpath, and the dashboards' own scripts, `bar.js` and `dashboard.js`, as resources, so a
   packaging regression would leave the page loading a 404
@@ -2401,7 +2429,8 @@ class PathDiscoveryServiceTest : StringSpec() {
 ### Harness Test Scaling
 
 Integration tests scale via `HarnessConfig` (MINI to XXLARGE), which controls the number of agents, paths, and
-iterations used in integration tests.
+iterations used in integration tests. Even MINI runs scrapes and registrations at once, and every profile runs the
+standard suite's concurrent scrapes.
 
 ### Bug Regression Tests
 

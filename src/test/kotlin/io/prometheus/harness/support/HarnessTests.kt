@@ -30,19 +30,26 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import io.ktor.server.util.getOrFail
 import io.prometheus.common.TestPorts.HARNESS_CHUNKED_TARGET_PORT
 import io.prometheus.common.TestPorts.HARNESS_TIMEOUT_TARGET_PORT
 import io.prometheus.Agent
 import io.prometheus.agent.AgentPathManager
 import io.prometheus.agent.RequestFailureException
+import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
+import io.prometheus.common.startAndAwaitReady
 import io.prometheus.proxy.ProxyServiceImpl
 import io.prometheus.proxy.ScrapeHeaders
 import io.prometheus.harness.HarnessConstants.HARNESS_CONFIG
 import io.prometheus.harness.HarnessConstants.MAX_DELAY_MILLIS
 import io.prometheus.harness.HarnessConstants.MIN_DELAY_MILLIS
+import io.prometheus.harness.support.TestUtils.withTeardown
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
@@ -51,7 +58,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.newFixedThreadPoolContext
 import kotlinx.coroutines.newSingleThreadContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.concurrent.atomics.plusAssign
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -80,6 +89,12 @@ internal object HarnessTests {
   private const val CHUNKED_LINE_COUNT = 1_000
   private const val CHUNKED = "chunked"
   private const val SUMMARY_PREFIX = "Reading summary "
+
+  // concurrentScrapeTest's scrapes, all in flight at once, which the agent's concurrentClients must allow, and the
+  // lines of each target's body, about 9 KB, which gzip to several of the specs' 1 KB chunks.
+  internal const val CONCURRENT_SCRAPES = 4
+  private const val CONCURRENT_LINE_COUNT = 200
+  private val CONCURRENT_ARRIVAL_TIMEOUT = 10.seconds
 
   // Poll the loopback port until it accepts a TCP connection. CIO's embeddedServer.start() returns once the port is
   // bound, so this is a check rather than a wait: a server that never answers fails here, naming the port, as
@@ -132,15 +147,16 @@ internal object HarnessTests {
       awaitPortReady(agentPort)
       pathManager.registerPath("/$proxyPath", "$agentPort/$agentPath".withPrefix())
 
-      // The client's scrape timeout stops the scrape at a second, where the agent's own scrapeTimeoutSecs took three.
-      KtorDsl.blockingGet(
-        url = "$proxyPort/$proxyPath".withPrefix(),
-        setUp = { header(ScrapeHeaders.SCRAPE_TIMEOUT_HEADER, "1") },
-      ) { response ->
-        response.status shouldBe HttpStatusCode.RequestTimeout
+      // Unregistered however the scrape ends, so a failed assertion doesn't leave the path for the cases after it.
+      withTeardown({ pathManager.unregisterPath("/$proxyPath") }) {
+        // The client's scrape timeout stops the scrape at a second, where the agent's own scrapeTimeoutSecs took three.
+        KtorDsl.blockingGet(
+          url = "$proxyPort/$proxyPath".withPrefix(),
+          setUp = { header(ScrapeHeaders.SCRAPE_TIMEOUT_HEADER, "1") },
+        ) { response ->
+          response.status shouldBe HttpStatusCode.RequestTimeout
+        }
       }
-
-      pathManager.unregisterPath("/$proxyPath")
     } finally {
       logger.info { "Stopping httpServer" }
       httpServer.stop(SERVER_STOP_GRACE_MS, SERVER_STOP_TIMEOUT_MS)
@@ -185,37 +201,118 @@ internal object HarnessTests {
     try {
       awaitPortReady(agentPort)
       agent.pathManager.registerPath("/$proxyPath", "$agentPort/$agentPath".withPrefix())
-      val chunkedBefore = if (agent.isMetricsEnabled) chunkedCount() else 0.0
+      withTeardown({ agent.pathManager.unregisterPath("/$proxyPath") }) {
+        val chunkedBefore = if (agent.isMetricsEnabled) chunkedCount() else 0.0
 
-      // The proxy logs the summary of each chunked transfer it reassembles, with its chunk and byte counts, at DEBUG.
-      val events =
-        captureLogs<ProxyServiceImpl>(Level.DEBUG) {
-          withHttpClient {
-            get("$proxyPort/$proxyPath".withPrefix()) { response ->
-              response.status shouldBe HttpStatusCode.OK
-              response.bodyAsText() shouldBe content
+        // The proxy logs the summary of each chunked transfer it reassembles, with its chunk and byte counts, at DEBUG.
+        val events =
+          captureLogs<ProxyServiceImpl>(Level.DEBUG) {
+            withHttpClient {
+              get("$proxyPort/$proxyPath".withPrefix()) { response ->
+                response.status shouldBe HttpStatusCode.OK
+                response.bodyAsText() shouldBe content
+              }
             }
           }
+
+        // One chunked transfer, of the chunks the agent's chunk size cuts the target into. A chunk size the gzipped
+        // target fits in leaves none.
+        withClue("The chunked transfers of a target $zippedSize bytes gzipped, at a chunk size of $chunkSize bytes") {
+          events
+            .map { it.formattedMessage }
+            .filter { it.startsWith(SUMMARY_PREFIX) }
+            .map { it.substringBefore(" for scrapeId") } shouldBe
+            ["${SUMMARY_PREFIX}chunkCount: $chunkCount byteCount: $zippedSize"]
         }
-
-      // One chunked transfer, of the chunks the agent's chunk size cuts the target into. A chunk size the gzipped
-      // target fits in leaves none.
-      withClue("The chunked transfers of a target $zippedSize bytes gzipped, at a chunk size of $chunkSize bytes") {
-        events
-          .map { it.formattedMessage }
-          .filter { it.startsWith(SUMMARY_PREFIX) }
-          .map { it.substringBefore(" for scrapeId") } shouldBe
-          ["${SUMMARY_PREFIX}chunkCount: $chunkCount byteCount: $zippedSize"]
+        // The agent counts the result as its stream hands the summary to gRPC, before the proxy has it; eventually is
+        // only a margin.
+        if (agent.isMetricsEnabled)
+          eventually(5.seconds) { chunkedCount() - chunkedBefore shouldBe 1.0 }
       }
-      // The agent counts the result as its stream hands the summary to gRPC, before the proxy has it; eventually is
-      // only a margin.
-      if (agent.isMetricsEnabled)
-        eventually(5.seconds) { chunkedCount() - chunkedBefore shouldBe 1.0 }
-
-      agent.pathManager.unregisterPath("/$proxyPath")
     } finally {
       httpServer.stop(SERVER_STOP_GRACE_MS, SERVER_STOP_TIMEOUT_MS)
     }
+  }
+
+  // December 16 tests review, #14: CI's MINI profile never had two scrapes in flight at once, so a result matched to
+  // the wrong waiting scrape, or chunks of two results mixed up, passed it. Each of CONCURRENT_SCRAPES paths has a
+  // target of its own, with a body of its own, several chunks long at the specs' chunk size, and each target answers
+  // only once every scrape has reached its target, so all of them are in flight at the proxy and the agent at once,
+  // and their results come back together. Each client must get its own target's body.
+  suspend fun concurrentScrapeTest(
+    agent: Agent,
+    proxyPort: Int,
+    caller: String,
+  ) {
+    logger.debug { "Calling concurrentScrapeTest() from $caller" }
+
+    val bodies =
+      List(CONCURRENT_SCRAPES) { target ->
+        buildString {
+          repeat(CONCURRENT_LINE_COUNT) { appendLine("""concurrent_metric{target="$target",line="$it"} $it""") }
+        }
+      }
+    val arrived = AtomicInt(0)
+    val allArrived = CompletableDeferred<Unit>()
+    val httpServer =
+      embeddedServer(CIO, host = LOOPBACK_HOST, port = 0) {
+        routing {
+          get("/concurrent-{target}") {
+            if (arrived.incrementAndFetch() == CONCURRENT_SCRAPES)
+              allArrived.complete(Unit)
+            // A scrape that waits here past the bound was never joined by the others: the agent or the proxy ran them
+            // one at a time.
+            if (withTimeoutOrNull(CONCURRENT_ARRIVAL_TIMEOUT) { allArrived.await() } == null)
+              call.respondText(
+                "${arrived.load()} of $CONCURRENT_SCRAPES scrapes reached their targets at once",
+                status = HttpStatusCode.ServiceUnavailable,
+              )
+            else
+              call.respondText(
+                bodies[call.parameters.getOrFail("target").toInt()],
+                Text.Plain.withCharset(Charsets.UTF_8),
+              )
+          }
+        }
+      }
+    val targetPort = httpServer.startAndAwaitReady()
+    val paths = List(CONCURRENT_SCRAPES) { "proxy-concurrent-$it" }
+
+    try {
+      paths.forEachIndexed { target, path ->
+        agent.pathManager.registerPath(path, "$targetPort/concurrent-$target".withPrefix())
+      }
+      withTeardown({
+        paths.forEach { agent.pathManager.unregisterPath(it) }
+      }) { scrapeConcurrently(proxyPort, paths, bodies) }
+    } finally {
+      httpServer.stop(SERVER_STOP_GRACE_MS, SERVER_STOP_TIMEOUT_MS)
+    }
+  }
+
+  // Scrapes [paths] through the proxy at once, and checks each answer is its target's body, in [bodies].
+  private suspend fun scrapeConcurrently(
+    proxyPort: Int,
+    paths: List<String>,
+    bodies: List<String>,
+  ) {
+      withHttpClient {
+        coroutineScope {
+          paths
+            .map { path ->
+              async {
+                var answer: Pair<HttpStatusCode, String>? = null
+                get("$proxyPort/$path".withPrefix()) { answer = it.status to it.bodyAsText() }
+                answer
+              }
+            }.awaitAll()
+        }.forEachIndexed { target, answer ->
+          withClue("The scrape of target $target") {
+            answer.shouldNotBeNull().second shouldBe bodies[target]
+            answer.first shouldBe HttpStatusCode.OK
+          }
+        }
+      }
   }
 
   private class HttpServerWrapper(
@@ -279,7 +376,8 @@ internal object HarnessTests {
       // Create the paths
       logger.debug { "Registering paths" }
       repeat(args.pathCount) { i ->
-        val index = httpServers.size.random()
+        // Each server gets a path, then the rest go to any of them, so every server's body is scraped.
+        val index = if (i < httpServers.size) i else httpServers.size.random()
         args.agent.pathManager.registerPath("proxy-$i", "${args.startPort + index}/agent-$index".withPrefix())
         pathMap[i] = index
       }

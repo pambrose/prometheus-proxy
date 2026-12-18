@@ -2,6 +2,7 @@
 
 package io.prometheus.containers
 
+import io.kotest.assertions.nondeterministic.continually
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.doubles.shouldBeGreaterThanOrEqual
@@ -25,8 +26,8 @@ import io.prometheus.containers.support.ContainerTestSupport.transferable
 import io.prometheus.containers.support.baseUrl
 import io.prometheus.containers.support.bodyOf
 import io.prometheus.containers.support.closeQuietly
+import io.prometheus.containers.support.sampleValue
 import io.prometheus.containers.support.stopQuietly
-import kotlinx.coroutines.delay
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.Network
 import org.testcontainers.containers.wait.strategy.Wait
@@ -61,10 +62,12 @@ class ContainersNginxTest : StringSpec() {
           // Through nginx, which ends the agent's TLS.
           eventually(30.seconds) { httpClient.scrape(proxy) shouldContain METRIC }
           // Nothing scrapes the agent now, so its streams carry only keepalives, for more than twice nginx's timeouts.
-          delay(IDLE_WAIT)
-          val metrics = httpClient.proxyMetrics(proxy)
-          metrics.sampleValue(CONNECTS) shouldBe 1.0
-          metrics.sampleValue(STREAMS_ENDED) shouldBe 0.0
+          // Checked throughout, so the first cut fails the case as it comes.
+          continually(IDLE_WAIT) {
+            val metrics = httpClient.proxyMetrics(proxy)
+            metrics.sampleValue(CONNECTS) shouldBe 1.0
+            metrics.sampleValue(STREAMS_ENDED) shouldBe 0.0
+          }
           httpClient.scrape(proxy) shouldContain METRIC
         }
       }
@@ -202,13 +205,5 @@ class ContainersNginxTest : StringSpec() {
 
     private suspend fun HttpClient.proxyMetrics(proxy: GenericContainer<*>): String =
       bodyOf(proxy.baseUrl(PROXY_METRICS_PORT) + "/metrics")
-
-    // A sample's value in exposition text, by its name and labels as written; NaN when it's missing.
-    private fun String.sampleValue(sample: String): Double =
-      lineSequence()
-        .firstOrNull { it.startsWith("$sample ") }
-        ?.substringAfter(' ')
-        ?.trim()
-        ?.toDoubleOrNull() ?: Double.NaN
   }
 }

@@ -3,7 +3,9 @@
 package io.prometheus.containers
 
 import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.prometheus.containers.support.ContainerTestSupport.NGINX_IMAGE
@@ -101,6 +103,12 @@ class ContainersHttpsTargetTest : StringSpec() {
           eventually(30.seconds) {
             httpClient.statusOf(proxy.baseUrl(PROXY_HTTP_PORT) + "/https_metrics") shouldBe 503
           }
+          // For the certificate, and not another failure, as a target that never answered: the agent logs each failed
+          // scrape with its exception (December 16 tests review, #71).
+          eventually(10.seconds) {
+            val failures = agent.logs.lines().filter { it.contains("Scrape of $TARGET_URL failed") }
+            withClue(failures) { failures.any { CERTIFICATE_FAILURE.containsMatchIn(it) }.shouldBeTrue() }
+          }
         } finally {
           stopQuietly(agent, proxy, metricsStub)
           closeQuietly(network)
@@ -109,3 +117,7 @@ class ContainersHttpsTargetTest : StringSpec() {
     }
   }
 }
+
+private const val TARGET_URL = "https://waterzooi.test.google.be/metrics"
+
+private val CERTIFICATE_FAILURE = Regex("""failed \[.*(PKIX|certif|SSLHandshake).*]""", RegexOption.IGNORE_CASE)

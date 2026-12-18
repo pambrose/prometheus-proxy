@@ -8,3 +8,10 @@ scrape_configs:
     fallback_scrape_protocol: PrometheusText0.0.4
     static_configs:
       - targets: ['proxy-host:8080']
+
+  # No fallback_scrape_protocol, so Prometheus scrapes only once the target's Content-Type, OpenMetrics, reaches it
+  # through the agent and the proxy (ContainersSmokeTest).
+  - job_name: 'openmetrics'
+    metrics_path: /openmetrics_metrics
+    static_configs:
+      - targets: ['proxy-host:8080']

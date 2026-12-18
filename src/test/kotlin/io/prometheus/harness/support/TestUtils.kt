@@ -131,6 +131,17 @@ object TestUtils {
   }
 
   /**
+   * Runs [block] with a list it adds each service to as soon as the service is built, and stops them all once [block]
+   * ends, however it ends, as [withTeardown] stops them. A service built before the `try`, or added to the list only
+   * once it had connected, leaked when a later one failed to start or connect, and kept dialing the harness's ports
+   * into the specs after it (December 16 tests review, #71).
+   */
+  suspend inline fun <T> withServices(block: (started: MutableList<Service>) -> T): T {
+    val started = mutableListOf<Service>()
+    return withTeardown({ stopAll(*started.toTypedArray()) }) { block(started) }
+  }
+
+  /**
    * Runs [block], then [teardown] however [block] ended, as a `try`/`finally` does, but a [teardown] that fails after
    * [block] failed has its failure suppressed in [block]'s, which is the one thrown: a `finally` throws the teardown's
    * in its place, so a stop that failed hid why the test failed (December 16 review, #76). A [teardown] that fails
