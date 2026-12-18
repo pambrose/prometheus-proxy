@@ -462,6 +462,29 @@ class AgentLifecycleTest : StringSpec() {
       verify(exactly = 1) { app.agent.shutdown() }
     }
 
+    // A reload disposes the old app and creates another on the same monitor, so each app's stop events are its own
+    "another app's disposal on the same monitor, as a reload gives, doesn't stop the agent" {
+      val app = TestApp()
+      app.lifecycle(proxy = "localhost:50051")
+      app.started()
+
+      app.events.raise(ApplicationStopping, mockk<Application>())
+
+      verify(exactly = 0) { app.agent.shutdown() }
+      app.application.prometheusProxyAgent shouldBeSameInstanceAs app.agent
+    }
+
+    "another app's stop on the same monitor leaves the app's handlers, so its own disposal still stops the agent" {
+      val app = TestApp()
+      app.lifecycle(proxy = "localhost:50051")
+      app.started()
+
+      app.events.raise(ApplicationStopped, mockk<Application>())
+      app.events.raise(ApplicationStopping, app.application)
+
+      verify(exactly = 1) { app.agent.shutdown() }
+    }
+
     "once the app stops, its handlers are gone, so its start event raised again starts nothing more" {
       val app = TestApp()
       val launches = app.lifecycle(proxy = "localhost:50051")

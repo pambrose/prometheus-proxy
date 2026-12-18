@@ -4,6 +4,7 @@ import com.pambrose.common.util.runCatchingCancellable
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.ktor.client.HttpClient
 import io.prometheus.common.shownSummary
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -45,6 +46,7 @@ import kotlin.time.TimeSource.Monotonic
  * @param maxIdleTime maximum idle time before an entry is considered expired
  * @param cleanupInterval interval between background cleanup sweeps
  * @param timeSource clock that entry ages and idle times are measured on
+ * @param sweeperDispatcher where the cleanup sweeper runs
  * @see AgentHttpService
  */
 internal class HttpClientCache(
@@ -54,6 +56,8 @@ internal class HttpClientCache(
   private val cleanupInterval: Duration = 5.minutes,
   // Where entry ages and idle times are measured; injectable so tests advance time instead of sleeping.
   private val timeSource: TimeSource = Monotonic,
+  // Injectable so a test runs each sweep on a test dispatcher
+  sweeperDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
   // A single access-ordered LinkedHashMap (accessOrder = true) is both the cache and the recency
   // tracker: get() moves an entry to the most-recently-used end, so the least-recently-used entry is
@@ -73,7 +77,7 @@ internal class HttpClientCache(
     CoroutineExceptionHandler { _, e ->
       logger.error(e) { "HTTP client cache sweeper terminated: expired clients will no longer be evicted" }
     }
-  private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob() + sweeperErrorHandler)
+  private val scope = CoroutineScope(sweeperDispatcher + SupervisorJob() + sweeperErrorHandler)
 
   // Set to true (under accessMutex) by close(). Once closed, getOrCreateClient() rejects new
   // requests, preventing an in-flight scrape racing shutdown from creating and caching a fresh

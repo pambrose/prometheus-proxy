@@ -52,6 +52,11 @@ tasks.test {
   filter.isFailOnNoMatchingTests = false
   // On the runtime the root project's tests and the Docker images use, as the main code compiles for Java 17
   javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(libs.versions.testJvm.get()) }
+  // The docs site's Ktor Plugin page, whose settings table KtorPluginPageTest checks, so an edit to it reruns the specs
+  inputs
+    .file("../website/prometheus-proxy/docs/ktor-plugin.md")
+    .withPropertyName("settingsPage")
+    .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 detekt {

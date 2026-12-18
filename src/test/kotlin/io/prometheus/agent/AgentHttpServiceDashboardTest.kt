@@ -26,6 +26,7 @@ import io.mockk.spyk
 import io.mockk.verify
 import io.prometheus.Agent
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.TestPorts.AGENT_HTTP_REFUSED_PORT
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.common.testConfigVals
 import io.prometheus.grpc.registerPathResponse
@@ -91,12 +92,6 @@ class AgentHttpServiceDashboardTest : StringSpec() {
     scrapeId = 1L
     this.path = path
     dashboardScrape = fromDashboard
-  }
-
-  // A port nothing listens on: a server's, once stopped.
-  private suspend fun closedPort(): Int {
-    val server = target()
-    return server.startAndAwaitReady().also { server.stop(0, 0) }
   }
 
   init {
@@ -201,9 +196,8 @@ class AgentHttpServiceDashboardTest : StringSpec() {
     }
 
     "a scrape that failed should be recorded with the agent's reason" {
-      val port = closedPort()
       val agent = agent()
-      agent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/metrics")
+      agent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$AGENT_HTTP_REFUSED_PORT/metrics")
       val service = AgentHttpService(agent)
 
       service.fetchScrapeUrl(request())
@@ -250,7 +244,7 @@ class AgentHttpServiceDashboardTest : StringSpec() {
     "a dashboard fetch that failed should say why" {
       val service = AgentHttpService(agent())
 
-      val results = service.fetchForDashboard("http://$LOOPBACK_HOST:${closedPort()}/metrics", null, 5.seconds)
+      val results = service.fetchForDashboard("http://$LOOPBACK_HOST:$AGENT_HTTP_REFUSED_PORT/metrics", null, 5.seconds)
       service.close()
 
       results.srStatusCode shouldBeGreaterThan 399

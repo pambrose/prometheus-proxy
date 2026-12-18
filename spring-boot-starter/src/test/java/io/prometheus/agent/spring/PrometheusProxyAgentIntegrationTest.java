@@ -17,12 +17,15 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.boot.health.contributor.Status;
 import org.springframework.boot.health.registry.HealthContributorRegistry;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -81,16 +84,43 @@ class PrometheusProxyAgentIntegrationTest {
     assertThat(agent.getDetails()).containsEntry("agent", "roastery").containsEntry("proxy", "localhost:" + AGENT_PORT);
   }
 
+  // A second app, on the same proxy, whose context is closed in the test, as an app's shutdown closes it: its agent
+  // stops with it and disconnects, so the proxy drops its path, as the Ktor plugin's integration test checks of its own
+  @Test
+  void theProxyDropsTheAppsPathOnceTheAppCloses() throws Exception {
+    ConfigurableApplicationContext app =
+        new SpringApplicationBuilder(RoasteryApp.class)
+            .web(WebApplicationType.NONE)
+            .properties(
+                "spring.application.name=grinder",
+                "prometheus-proxy.agent.proxy=localhost:" + AGENT_PORT,
+                "logging.level.root=WARN",
+                "spring.main.banner-mode=off")
+            .run();
+    try {
+      assertThat(scrapeWhenRegistered("/grinder_metrics")).contains("beans_roasted_total 4.0");
+    } finally {
+      app.close();
+    }
+
+    assertThat(statusWithin("/grinder_metrics", 404)).isEqualTo(404);
+  }
+
   // The proxy answers 404 for the path until the agent has connected and registered it
   private static String scrapeWhenRegistered(String path) throws Exception {
+    assertThat(statusWithin(path, 200)).isEqualTo(200);
+    return get(path);
+  }
+
+  // The path's status once it's the one wanted, or the last one when that doesn't come within 30 seconds
+  private static int statusWithin(String path, int wanted) throws Exception {
     Instant deadline = Instant.now().plus(Duration.ofSeconds(30));
-    HttpResponse<String> response = send(path);
-    while (response.statusCode() != 200 && Instant.now().isBefore(deadline)) {
+    int status = send(path).statusCode();
+    while (status != wanted && Instant.now().isBefore(deadline)) {
       Thread.sleep(250);
-      response = send(path);
+      status = send(path).statusCode();
     }
-    assertThat(response.statusCode()).isEqualTo(200);
-    return response.body();
+    return status;
   }
 
   private static String get(String path) throws Exception {

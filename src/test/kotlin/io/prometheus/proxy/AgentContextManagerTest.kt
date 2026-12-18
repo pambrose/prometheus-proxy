@@ -285,6 +285,25 @@ class AgentContextManagerTest : StringSpec() {
       manager.agentContextSize shouldBe 2
     }
 
+    // Agents connect and disconnect on gRPC's threads at once, each change claiming or freeing a slot of its identity's
+    // as it changes the map, so the identity's count has to stay the number of its contexts whatever the interleaving.
+    "concurrent adds and removes should keep an identity's count of its contexts" {
+      val manager = AgentContextManager(isTestMode = true)
+      val leaving = (1..20).map { AgentContext("leaving-$it", authIdentityName = "team-a") }
+      val joining = (1..20).map { AgentContext("joining-$it", authIdentityName = "team-a") }
+      leaving.forEach { manager.addAgentContextWithinLimit(it, 40).shouldBeTrue() }
+
+      val changes =
+        leaving.map { { manager.removeFromContextManager(it.agentId, RemovalReason.TERMINATION) != null } } +
+          joining.map { { manager.addAgentContextWithinLimit(it, 40) } }
+      changes.shuffled().parallelStream().map { it() }.toList() shouldBe List(40) { true }
+
+      manager.agentContextSize shouldBe 20
+      // The identity holds the 20 that joined, so 20 more fit within its limit of 40, and no more.
+      (1..21).map { AgentContext("more-$it", authIdentityName = "team-a") }
+        .count { manager.addAgentContextWithinLimit(it, 40) } shouldBe 20
+    }
+
     // A client refused in a loop is refused on every call, so a WARN each time would flood the log.
     "a refused connect should log a WARN at most once a minute for each identity" {
       val clock = TestTimeSource()
@@ -576,10 +595,33 @@ class AgentContextManagerTest : StringSpec() {
       first shouldBe context
       manager.agentContextSize shouldBe 0
 
-      // Second removal returns null (already removed) — no exception
-      val second = manager.removeFromContextManager(context.agentId, RemovalReason.TERMINATION)
-      second.shouldBeNull()
+      // Second removal returns null (already removed), logging it only at DEBUG
+      val logs =
+        captureLogs<AgentContextManager>(Level.DEBUG) {
+          manager.removeFromContextManager(context.agentId, RemovalReason.TERMINATION).shouldBeNull()
+        }
+      logs.map { it.level } shouldBe [Level.DEBUG]
+      logs.single().formattedMessage shouldContain "already removed for agentId: ${context.agentId}"
       manager.agentContextSize shouldBe 0
+    }
+
+    // The cleanup service evicts what this finds, so an agent is stale only past the limit, not at it, and a heartbeat
+    // makes a stale agent fresh again.
+    "findStaleAgents should find only the agents inactive past the limit" {
+      val clock = TestTimeSource()
+      val manager = AgentContextManager(isTestMode = true)
+      val past = AgentContext("remote-past", clock = clock)
+      val revived = AgentContext("remote-revived", clock = clock)
+      clock += 1.seconds
+      val atLimit = AgentContext("remote-at-limit", clock = clock)
+      listOf(past, atLimit, revived).forEach { manager.addAgentContext(it) }
+      clock += 60.seconds
+
+      manager.findStaleAgents(60.seconds).map { it.second }.toSet() shouldBe setOf(past, revived)
+      revived.markActivityTime(false)
+
+      manager.findStaleAgents(60.seconds) shouldBe [past.agentId to past]
+      manager.findStaleAgents(61.seconds).shouldBeEmpty()
     }
 
     "invalidateAllAgentContexts with no agents should not fail" {

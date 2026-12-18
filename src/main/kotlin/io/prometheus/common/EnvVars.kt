@@ -278,22 +278,33 @@ enum class EnvVars(
   KEEPALIVE_TIMEOUT_SECS,
   ;
 
-  fun getEnv(defaultVal: String) = valueIn(::getenv) ?: defaultVal
+  fun getEnv(defaultVal: String) = getEnv(defaultVal, ::getenv)
 
   fun getEnv(defaultVal: Boolean): Boolean {
     val value = valueIn(::getenv) ?: return defaultVal
     return parseBooleanStrict(name, value)
   }
 
-  fun getEnv(defaultVal: Int): Int {
-    val value = valueIn(::getenv) ?: return defaultVal
-    return parseIntStrict(name, value)
-  }
+  fun getEnv(defaultVal: Int): Int = getEnv(defaultVal, ::getenv)
 
-  fun getEnv(defaultVal: Long): Long {
-    val value = valueIn(::getenv) ?: return defaultVal
-    return parseLongStrict(name, value)
-  }
+  fun getEnv(defaultVal: Long): Long = getEnv(defaultVal, ::getenv)
+
+  // The typed reads of this variable as [env] gives it, for the options' resolution and the tests that give it an
+  // environment, which a process can't set in-process.
+  internal fun getEnv(
+    defaultVal: String,
+    env: (String) -> String?,
+  ): String = valueIn(env) ?: defaultVal
+
+  internal fun getEnv(
+    defaultVal: Int,
+    env: (String) -> String?,
+  ): Int = valueIn(env)?.let { parseIntStrict(name, it) } ?: defaultVal
+
+  internal fun getEnv(
+    defaultVal: Long,
+    env: (String) -> String?,
+  ): Long = valueIn(env)?.let { parseLongStrict(name, it) } ?: defaultVal
 
   // This variable's value as [env] gives it, `System::getenv` or a test's lookup, since a test can't set a variable
   // in-process: null when it's unset, or blank for one that reads a blank value as unset, [PROXY_HOSTNAME] and

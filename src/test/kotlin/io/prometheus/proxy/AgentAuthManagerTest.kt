@@ -324,30 +324,34 @@ class AgentAuthManagerTest : StringSpec() {
 
     // resolveToken() takes the first digest match, so two identities sharing a token silently
     // collapse to whichever comes first — the second is dead config the operator never gets told
-    // about.
-    "duplicate identity tokens are rejected" {
-      shouldThrow<IllegalArgumentException> {
-        AgentAuthManager.create(
-          [
-            AuthEntry("team_a", "shared", []),
-            AuthEntry("team_b", "shared", []),
-          ],
-          "",
-        )
-      }
+    // about. The refusal names the identities, never the token, since it reaches the log.
+    "duplicate identity tokens are rejected, naming the identities and not the token" {
+      val message =
+        shouldThrow<IllegalArgumentException> {
+          AgentAuthManager.create(
+            [
+              AuthEntry("team_a", "shared", []),
+              AuthEntry("team_b", "shared", []),
+            ],
+            "",
+          )
+        }.message
+      message shouldBe "proxy.auth identities share a token: team_a, team_b"
     }
 
     // The bite: per-agent identities are ordered ahead of the legacy identity, so reusing the legacy
     // token value for a per-agent entry silently strips the legacy allow-all scope down to that
     // entry's patterns — while the "legacy token is active as an allow-all identity" warning still
     // fires, telling the operator the opposite of what is happening.
-    "a per-agent identity reusing the legacy token value is rejected" {
-      shouldThrow<IllegalArgumentException> {
-        AgentAuthManager.create(
-          [AuthEntry("team_a", "shared", ["team_a_*"])],
-          legacyToken = "shared",
-        )
-      }
+    "a per-agent identity reusing the legacy token value is rejected, naming the identities and not the token" {
+      val message =
+        shouldThrow<IllegalArgumentException> {
+          AgentAuthManager.create(
+            [AuthEntry("team_a", "shared", ["team_a_*"])],
+            legacyToken = "shared",
+          )
+        }.message
+      message shouldBe "proxy.auth identities share a token: team_a, $LEGACY_IDENTITY_NAME"
     }
 
     // A blank pattern, "" or "/", matches only a blank path, and one with a character no path may hold, whitespace,

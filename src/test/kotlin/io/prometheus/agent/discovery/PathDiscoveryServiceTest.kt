@@ -158,6 +158,28 @@ class PathDiscoveryServiceTest : StringSpec() {
       shouldThrow<OutOfMemoryError> { service.reconcileOnce() }
     }
 
+    // An exception from registering what was read, as from a proxy that refuses a call, fails its tick as a failed
+    // read does: warned about, kept for the dashboard, and reported, while discovery goes on to the next tick, whose
+    // reconcile succeeds.
+    "an exception reconciling the paths read should fail only its tick" {
+      val desired = [DiscoveredPath("a", "a_metrics", "http://a/m", "{}")]
+      val pathManager = mockk<AgentPathManager>(relaxed = true)
+      coEvery { pathManager.reconcileDiscoveredPaths(desired) } throws IllegalStateException("proxy busy") andThen Unit
+      val outcomes = mutableListOf<Boolean>()
+      val service = PathDiscoveryService(pathManager, { desired }, 30) { succeeded -> outcomes += succeeded }
+
+      val warnings =
+        captureLogs<PathDiscoveryService>(Level.WARN) { service.reconcileOnce() }
+          .filter { "reconcile failed" in it.formattedMessage }
+      warnings.single().throwableProxy.shouldNotBeNull().message shouldBe "proxy busy"
+      service.reconcileFailure.shouldNotBeNull().message shouldContain "proxy busy"
+
+      service.reconcileOnce()
+      service.reconcileFailure.shouldBeNull()
+      outcomes shouldBe [false, true]
+      coVerify(exactly = 2) { pathManager.reconcileDiscoveredPaths(desired) }
+    }
+
     // A path of just "/" normalizes to "", which can never register, so discovery drops it like a blank one.
     "a discovered path of just a slash should not be usable" {
       DiscoveredPath("root", "/", "http://root.local/metrics", "{}").usable shouldBe false
@@ -335,14 +357,7 @@ class PathDiscoveryServiceTest : StringSpec() {
     // Recovery is reported, and a later failure -- even the same one -- is news again.
     "a read that succeeds after failures should say so, and a later failure should be warned about again" {
       val reads = AtomicInt(0)
-      val source = PathDiscoverySource {
-        if (reads.incrementAndFetch() ==
-        2
-        )
-        []
-        else
-        throw IOException("boom")
-      }
+      val source = PathDiscoverySource { if (reads.incrementAndFetch() == 2) [] else throw IOException("boom") }
       val service = PathDiscoveryService(mockk(relaxed = true), source, 30)
 
       val events = captureLogs<PathDiscoveryService>(Level.INFO) { repeat(3) { service.reconcileOnce() } }

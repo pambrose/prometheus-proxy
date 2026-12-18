@@ -3,6 +3,7 @@
 package io.prometheus.agent
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
@@ -132,12 +133,20 @@ class RegistryMetricsSourceTest : StringSpec() {
       }
     }
 
+    // Read from AgentMetrics.isCollected, not assumed: with no agent collecting, a family of the app's own with an
+    // agent metric's name is served too, which a source that always left the agent's names out would drop.
     "a source of the default registry serves it all while no agent collects the agent metrics" {
+      AgentMetrics.isCollected.shouldBeFalse()
       val jobs = Counter.builder().name("app_jobs").help("Jobs run").register().apply { inc() }
+      val connected = Gauge.builder().name("agent_connected").help("The app's own").register().apply { set(1.0) }
       try {
-        MetricsSource.of(defaultRegistry).written().second shouldContain "app_jobs_total 1.0"
+        MetricsSource.of(defaultRegistry).written().second.also {
+          it shouldContain "app_jobs_total 1.0"
+          it shouldContain "agent_connected 1.0"
+        }
       } finally {
         defaultRegistry.unregister(jobs)
+        defaultRegistry.unregister(connected)
       }
     }
 
