@@ -2,16 +2,25 @@
 
 package io.prometheus.proxy.relay
 
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.prometheus.agent.AgentActivityEntry
 import io.prometheus.agent.AgentPathManager.RegistrationFailure
+import io.prometheus.agent.AgentScrapeRecord
 import io.prometheus.agent.ShownFailure
+import io.prometheus.agent.dashboard.AgentPathView
+import io.prometheus.agent.dashboard.ConnectionView
+import io.prometheus.agent.dashboard.DiscoveryView
+import io.prometheus.agent.dashboard.EndpointView
 import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.dashboard.PathState
+import io.prometheus.agent.dashboard.SkippedEntry
 import io.prometheus.agent.relay.RelayCodec
+import io.prometheus.common.dashboard.DashboardPage.HistoryRun
 import io.prometheus.common.dashboard.Setting
 import io.prometheus.common.dashboard.SettingsGroup
 import io.prometheus.grpc.RelayHeader
@@ -32,6 +41,7 @@ import io.prometheus.proxy.relay.RelayFootprint.ROW
 import io.prometheus.proxy.relay.RelayFootprint.SCRAPE
 import io.prometheus.proxy.relay.RelayFootprint.SETTING
 import io.prometheus.proxy.relay.RelayFootprint.STRING
+import java.lang.reflect.Modifier
 
 class RelayFootprintTest : StringSpec() {
   // What [labels] add to a row's footprint.
@@ -125,6 +135,37 @@ class RelayFootprintTest : StringSpec() {
         (STRING + 17) + (STRING + 10) + HEADER_ELEMENT + (STRING + 3) + (STRING + 10) +
         (ELEMENT + STRING + 2) + (ELEMENT + STRING + 2)
       RelayFootprint.header(RelayHeader.getDefaultInstance()) shouldBe HEADER
+    }
+
+    // Each allowance is the heap measured for its objects as they were, so a held class that gains a field, or a
+    // cache, holds more than the estimate says, and the heap a copy holds could pass 1.6 times its budget unnoticed.
+    // Its count changes here first, with the allowances to measure again.
+    "each class a copy holds should have the fields its allowance was measured with" {
+      val measured =
+        mapOf(
+          AgentPathView::class.java to 10,
+          HistoryRun::class.java to 2,
+          AgentScrapeRecord::class.java to 10,
+          RegistrationFailure::class.java to 5,
+          ShownFailure::class.java to 2,
+          FilterView::class.java to 5,
+          AgentActivityEntry::class.java to 7,
+          SettingsGroup::class.java to 2,
+          Setting::class.java to 3,
+          ConnectionView::class.java to 7,
+          EndpointView::class.java to 3,
+          DiscoveryView::class.java to 7,
+          SkippedEntry::class.java to 2,
+        )
+      measured.forEach { (held, fields) ->
+        val names = held.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }.map { it.name }
+        withClue(
+          "${held.simpleName} holds $names, not the $fields fields RelayFootprint's allowances were measured " +
+            "with: measure its objects' heap again, as RelayFootprint's KDoc says, and set its allowance from it",
+        ) {
+          names.size shouldBe fields
+        }
+      }
     }
 
     // Counted at its encoded size, a string with one character past Latin-1 counted about half what the JVM holds.

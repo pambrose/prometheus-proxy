@@ -226,11 +226,17 @@ class CliReferenceTest : StringSpec() {
       links.filterNot { (_, anchor) -> anchor in anchors }.map { it.first } shouldBe []
     }
 
+    // For each role: options that failed to build, for a reason of their own, would give every row the same failure,
+    // so each row would compare equal, and only a row put on another option's key tells the outcomes apart.
     "the checks should find an option on the wrong row, and the call that reads a variable" {
       val agent = role("agent")
       outcome(agent, arrayOf("--chunk", "1234")) shouldBe outcome(agent, arrayOf("-Dagent.chunkContentSizeKbs=1234"))
       outcome(agent, arrayOf("--chunk", "1234")) shouldNotBe outcome(agent, arrayOf("-Dagent.minGzipSizeBytes=1234"))
       outcome(agent, arrayOf("--log_level", "x")) shouldBe outcome(agent, arrayOf("-Dagent.logLevel=x"))
+
+      val proxy = role("proxy")
+      outcome(proxy, arrayOf("--port", "1234")) shouldBe outcome(proxy, arrayOf("-Dproxy.http.port=1234"))
+      outcome(proxy, arrayOf("--port", "1234")) shouldNotBe outcome(proxy, arrayOf("-Dproxy.agent.port=1234"))
 
       val source =
         """

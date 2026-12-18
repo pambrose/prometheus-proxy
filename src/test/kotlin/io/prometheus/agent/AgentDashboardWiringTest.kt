@@ -8,6 +8,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.prometheus.Agent
 import io.prometheus.common.agentOptions
 import com.pambrose.common.util.runCatchingCancellable
@@ -26,6 +27,10 @@ class AgentDashboardWiringTest : StringSpec() {
       inProcessServerName = "agent-wiring-${System.nanoTime()}",
       testMode = true,
     ).also { created += it }
+
+  // The Scrape now [owner], the agent's dashboard or its relay, serves its scrapes with: a private field of each
+  private fun scrapeNowOf(owner: Any): Any? =
+    owner.javaClass.getDeclaredField("scrapeNow").apply { isAccessible = true }.get(owner)
 
   init {
     afterTest {
@@ -59,10 +64,13 @@ class AgentDashboardWiringTest : StringSpec() {
       }
     }
 
+    // One, so its limits, four at once and a cooldown by path, hold across the agent's page and the proxy's view of it
     "the agent's dashboard and the relay should share one Scrape now" {
-      val withDashboard = agent("--dashboard")
-      withDashboard.scrapeNow.shouldNotBeNull()
-      withDashboard.dashboardService.shouldNotBeNull()
+      agent("--dashboard").run {
+        val shared = scrapeNow.shouldNotBeNull()
+        scrapeNowOf(dashboardService.shouldNotBeNull()) shouldBeSameInstanceAs shared
+        scrapeNowOf(relay.shouldNotBeNull()) shouldBeSameInstanceAs shared
+      }
       agent("-Dagent.dashboard.scrapeNowEnabled=false").scrapeNow.shouldBeNull()
     }
   }

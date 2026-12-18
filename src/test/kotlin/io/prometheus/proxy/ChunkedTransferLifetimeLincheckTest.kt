@@ -11,10 +11,11 @@ import org.jetbrains.lincheck.datastructures.Operation
 import org.jetbrains.lincheck.datastructures.StressOptions
 import org.jetbrains.lincheck.datastructures.Validate
 
-// Lincheck races a chunked header opening a transfer for a scrape against the scrape's HTTP handler returning. The
-// handler stops tracking the scrape and then removes its transfer; the header looks the scrape up, stores the transfer,
-// and then checks that the scrape is still tracked. Neither takes a lock, so the two orders are what keep a transfer
-// from outliving its scrape, which an agent holding its stream open could otherwise do for up to
+// Lincheck races a chunked header opening a transfer for a scrape, and a chunk extending it, against the scrape's HTTP
+// handler returning. The handler stops tracking the scrape and then removes its transfer; the header looks the scrape
+// up, stores the transfer, and then checks that the scrape is still tracked (openTransfer), and a chunk is charged to
+// the scrape it looks up or drops the transfer (keepChunk). Neither side takes a lock, so the orders are what keep a
+// transfer from outliving its scrape, which an agent holding its stream open could otherwise do for up to
 // maxZippedContentSizeMBytes a scrape (November #13). Checked after every run: once the handler has returned, no
 // transfer is left for its scrape.
 //
@@ -90,24 +91,19 @@ class ChunkedTransferLifetimeOps {
     transfers.removeChunkedContext(scrape.scrapeId)
   }
 
-  // ProxyServiceImpl's readHeader once the owner check has passed: one lookup, the store, and the check after it. A
-  // copy, since readHeader is private to the service's chunked-response reader; ProxyServiceImplTest checks the
-  // product's, with the handler's removal injected between the lookup and the store, and ScrapeDispatchTest checks
-  // that the handler removes the transfer.
+  // ProxyServiceImpl's readHeader once the owner check has passed: its lookup of the scrape, and then the product's
+  // openTransfer. ScrapeDispatchTest checks that the handler removes the transfer.
   @Operation
   fun openTransfer() {
     val wrapper = scrapes.getScrapeRequest(scrape.scrapeId) ?: return
-    val context = ChunkedContext(header, MAX_ZIPPED_BYTES, wrapper.agentContext)
-    if (transfers.putChunkedContext(scrape.scrapeId, context) && !scrapes.containsScrapeRequest(scrape.scrapeId))
-      transfers.removeChunkedContext(scrape.scrapeId, context)
+    transfers.openTransfer(scrapes, scrape.scrapeId, ChunkedContext(header, MAX_ZIPPED_BYTES, wrapper.agentContext))
   }
 
-  // ProxyServiceImpl's readChunk on a transfer whose scrape is no longer tracked: it drops the transfer it found.
+  // ProxyServiceImpl's readChunk on the transfer it found: the product's keepChunk.
   @Operation
   fun readChunk() {
     val context = transfers.getChunkedContext(scrape.scrapeId) ?: return
-    if (!scrapes.containsScrapeRequest(scrape.scrapeId))
-      transfers.removeChunkedContext(scrape.scrapeId, context)
+    transfers.keepChunk(scrapes, scrape.scrapeId, context, CHUNK_BYTES)
   }
 
   @Validate
@@ -120,5 +116,6 @@ class ChunkedTransferLifetimeOps {
   companion object {
     private const val MAX_IN_FLIGHT = 2
     private const val MAX_ZIPPED_BYTES = 1024L
+    private const val CHUNK_BYTES = 16
   }
 }

@@ -18,11 +18,12 @@ import java.util.concurrent.atomic.AtomicInteger
 // the send throws, the scrape loop gives it back once it has taken the request, and whoever closes the connection
 // gives back what close() drained. The count here, unlike Agent.decrementBacklog, is not clamped at zero, so drift
 // shows: it must never go negative, and must be zero once the connection is closed. Every scrape result accepted
-// before the close must still be readable after it.
+// before the close must still be readable after it, unless the results were dropped as the producer stopped
+// (dropUnsentResults), and every result offered must be read or counted as dropped, once.
 //
 // Lincheck's random scenarios rarely leave a request queued, and untaken, when the connection closes, so the races
-// that matter are also given as custom scenarios: close() draining a queued request, and a sender suspended on a full
-// channel as the connection closes.
+// that matter are also given as custom scenarios: close() draining a queued request, a sender suspended on a full
+// channel as the connection closes, and the results dropped as scrapes offer theirs and the reader takes one.
 //
 // Lincheck 4.0 deprecates ModelCheckingOptions and StressOptions for Lincheck.runConcurrentTest, which runs a block
 // rather than checking @Operation calls against a sequential run, so this spec keeps them until Lincheck drops them.
@@ -66,6 +67,20 @@ class AgentConnectionContextLincheckTest : StringSpec() {
           }
         }
       }.addCustomScenario {
+        // The connection ends, dropping the queued results, as scrapes offer theirs and the reader takes one.
+        parallel {
+          thread {
+            actor(AgentConnectionContextOps::sendResult)
+            actor(AgentConnectionContextOps::sendResult)
+          }
+          thread {
+            actor(AgentConnectionContextOps::readResult)
+          }
+          thread {
+            actor(AgentConnectionContextOps::dropUnsent)
+          }
+        }
+      }.addCustomScenario {
         // The third request suspends on the full channel as the scrape loop and both closers race it.
         parallel {
           thread {
@@ -92,16 +107,24 @@ class AgentConnectionContextLincheckTest : StringSpec() {
 }
 
 class AgentConnectionContextOps {
-  // A small backlog, so a queueing request can find the channel full and suspend.
-  private val context = AgentConnectionContext(backlogCapacity = 2)
-
   // Agent.scrapeRequestBacklogSize.
   private val backlog = AtomicInteger(0)
   private val resultsAccepted = AtomicInteger(0)
+  private val resultsRefused = AtomicInteger(0)
   private val resultsRead = AtomicInteger(0)
+
+  // What the agent counts as dropped (newConnectionContext).
+  private val resultsDropped = AtomicInteger(0)
+
+  // A small backlog, so a queueing request can find the channel full and suspend.
+  private val context =
+    AgentConnectionContext(backlogCapacity = 2, onUndeliveredResult = { resultsDropped.incrementAndGet() })
 
   @Volatile
   private var closed = false
+
+  @Volatile
+  private var unsentDropped = false
 
   // Lincheck records an exception thrown by an operation as its result, not as a failure, so operations note what
   // they saw go wrong and validateAccounting reports it.
@@ -135,6 +158,8 @@ class AgentConnectionContextOps {
   suspend fun sendResult() {
     if (context.sendScrapeResults(ScrapeResults(srAgentId = "agent", srScrapeId = 0)))
       resultsAccepted.incrementAndGet()
+    else
+      resultsRefused.incrementAndGet()
   }
 
   @Operation
@@ -152,6 +177,15 @@ class AgentConnectionContextOps {
     checkBacklog()
   }
 
+  // AgentGrpcService's endConnection, once the results' reader has stopped: the connection ends, and the results still
+  // queued are dropped.
+  @Operation
+  fun dropUnsent() {
+    closeConnection()
+    context.dropUnsentResults()
+    unsentDropped = true
+  }
+
   private fun checkBacklog() {
     val count = backlog.get()
     if (count < 0)
@@ -165,12 +199,17 @@ class AgentConnectionContextOps {
     if (closed)
       check(backlog.get() == 0) { "Backlog count is ${backlog.get()} after the connection closed" }
 
-    // Read what's left, as the write stream would; closing must not discard results already accepted.
+    // Read what's left, as the write stream would. Closing alone must not discard results already accepted, and every
+    // result offered must be read or counted as dropped.
     while (context.scrapeResults().tryReceive().isSuccess) {
       resultsRead.incrementAndGet()
     }
-    check(resultsRead.get() == resultsAccepted.get()) {
-      "${resultsAccepted.get()} results accepted, but only ${resultsRead.get()} readable"
-    }
+    val accepted = resultsAccepted.get()
+    val read = resultsRead.get()
+    if (!unsentDropped)
+      check(read == accepted) { "$accepted results accepted, but only $read readable" }
+    val offered = accepted + resultsRefused.get()
+    val dropped = resultsDropped.get()
+    check(read + dropped == offered) { "$offered results offered, but $read read and $dropped counted as dropped" }
   }
 }

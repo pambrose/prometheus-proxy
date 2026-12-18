@@ -4,6 +4,7 @@ package io.prometheus.proxy.dashboard
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -30,6 +31,7 @@ import io.prometheus.common.dashboard.scriptText
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.ScrapeRecord
 import io.prometheus.proxy.dashboard.DashboardFixtures.departedPathView
+import io.prometheus.proxy.dashboard.DashboardFixtures.pushedIds
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -101,11 +103,9 @@ class ProxyDashboardHtmlTest : StringSpec() {
       val html = ProxyDashboardHtml.pushFragment(snapshot(), selectedId = "1", routeBase = "/dashboard")
 
       // Each region is swapped independently by id, which is what lets one frame update the list and
-      // the detail pane without re-rendering the page.
-      html shouldContain """id="${ProxyDashboardHtml.AGENT_LIST_ID}""""
-      html shouldContain """id="${ProxyDashboardHtml.DETAIL_ID}""""
-      html shouldContain """id="${DashboardPage.STATUS_ID}""""
-      html shouldContain """hx-swap-oob="true""""
+      // the detail pane without re-rendering the page: the status bar, the agent list, and the detail pane, each once.
+      pushedIds(html) shouldContainExactlyInAnyOrder
+        [DashboardPage.STATUS_ID, ProxyDashboardHtml.AGENT_LIST_ID, ProxyDashboardHtml.DETAIL_ID]
     }
 
     // With a login set, the bar ends in Log out, a plain form the browser posts. Outside every pushed region, so a push
@@ -191,8 +191,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
     "a selected agent that disconnected should render an explicit gone state" {
       val html = ProxyDashboardHtml.detailFragment(snapshot(agents = []), selectedId = "1")
 
-      html shouldContain "no longer connected"
-      html shouldContain "gone"
+      html shouldContain """<div class="empty pad gone">The selected agent is no longer connected</div>"""
     }
 
     // An agent's id is a counter no view shows, so the gone pane names the agent as the other views did, from what the

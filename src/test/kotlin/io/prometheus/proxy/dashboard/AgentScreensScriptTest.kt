@@ -3,14 +3,13 @@
 package io.prometheus.proxy.dashboard
 
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.matchers.ints.shouldBeGreaterThan
-import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.dashboard.DashboardAssets
 import io.prometheus.common.dashboard.functionBody
 import io.prometheus.common.dashboard.scriptText
+import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.proxy.dashboard.ScreensHtml.renderScreens
 import io.prometheus.proxy.relay.AgentRelayRegistry
 import kotlinx.html.html
@@ -19,10 +18,11 @@ import kotlinx.html.stream.createHTML
 /**
  * The agents' part of the screens page's script, `screens.js` ([DashboardAssets]), checked as `ScreensScriptTest`
  * checks the rest: that it runs inside the page's script, after the probes, that it asks for the agent list the page
- * names, with the session and the page's header, and reloads on a 401, that it applies only an agent's entry, adding
- * each connected one once, that it builds a new agent's screen from text, as the page renders one, after every other
- * screen, that it removes a departed agent's screen, never a shown one, and that it fills a pane's picker as it's
- * about to open. The list's route is `ProxyScreensTest`'s, and its JSON `ScreensHtmlTest`'s.
+ * names, with the session and the page's header, and reloads on a 401, that it builds a new agent's screen as the page
+ * renders one, after every other screen, that it takes a departed agent's screen out of every place the page keeps it,
+ * and that it fills a pane's picker as it's about to open. Which entries it applies, the screens it adds, takes over,
+ * and marks down, and which departs, never a shown one, are `src/test/js/screens.test.js`'s, which runs the script
+ * (`make js-tests`). The list's route is `ProxyScreensTest`'s, and its JSON `ScreensHtmlTest`'s.
  */
 class AgentScreensScriptTest : StringSpec() {
   private val js = scriptText("screens.js")
@@ -40,8 +40,9 @@ class AgentScreensScriptTest : StringSpec() {
   init {
     // Inside the page's script, whose state it reads, after the probes that ask for the list.
     "the agents' part should run inside the page's script, after the probes" {
-      js.indexOf("function refreshAgents(") shouldBeGreaterThan js.indexOf("function probeAll(")
-      js.indexOf("function addScreen(") shouldBeLessThan js.lastIndexOf("})();")
+      js.shouldPrecede("function probeAll(", "function refreshAgents(")
+      // Before the script's IIFE ends, its last line.
+      js.substringAfterLast("function addScreen(") shouldContain "\n})();"
       js shouldContain "\n  function refreshAgents() {"
     }
 
@@ -76,49 +77,30 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldContain "return response.ok ? response.json() : null;"
         this shouldContain "if (Array.isArray(list)) applyAgents(list);"
         // Freed before the list is applied, or on a failure, so an entry that throws can't stop the polling.
-        indexOf("refreshing = false;") shouldBeLessThan indexOf("applyAgents(list);")
+        shouldPrecede("refreshing = false;", "applyAgents(list);")
         this shouldContain "}, function () { refreshing = false; });"
       }
     }
 
-    // Only an entry whose id is a string with the agents' prefix, which the list gives every agent and no written
-    // screen's id can have, so no entry can stand for the proxy's tab, the grid, or a written screen.
-    "only an entry with an agent's id should be applied" {
-      body("applyAgents") shouldContain "var entries = list.filter(isAgentEntry);"
-      body("isAgentEntry") shouldContain
-        "return !!entry && typeof entry.id === 'string' && entry.id.indexOf(AGENT_ID_PREFIX) === 0;"
+    // The script applies only an entry whose id is a string with the agents' prefix (screens.test.js, which runs it),
+    // which the list gives every agent and no written screen's id can have, so no entry can stand for the proxy's tab,
+    // the grid, or a written screen.
+    "an agent's screen's id, and no other, should have the agents' prefix" {
       ScreensHtml.agentList([tab], "/dashboard") shouldContain """"id":"${Screen.AGENT_ID_PREFIX}LaunchA""""
       [Screen.PROXY_ID, Screen.ALL_ID, Screen.idOf("Grafana")].filter {
         it.startsWith(Screen.AGENT_ID_PREFIX)
       } shouldBe []
     }
 
-    // The list's connected agents are added once each, and a launch it names only as kept, gone before the page had
-    // it, gets no screen; a listed one's dot is set by whether its relay is up, and an agent the list doesn't name
-    // connected is marked down. The tabs are measured again only when a screen was added, taken over, renamed, or
-    // removed, with the pickers marked out of date then too.
-    "the agent list should add each connected agent once, set each agent's dot, and measure the tabs only on a change" {
-      body("applyAgents").apply {
-        this shouldContain "kept[entry.id] = true;"
-        this shouldContain "if (entry.connected === true) connected[entry.id] = true;"
-        this shouldContain "if (applyEntry(entry, connected)) changed = true;"
-        this shouldContain "if (isGone(id, connected)) mark(id, false);"
-        this shouldContain "if (changed || removed.length) screensChanged();"
-      }
-      body("applyEntry").apply {
-        this shouldContain "if (!connected[entry.id]) return false;"
-        this shouldContain "if (gone) relaunch(gone, entry); else addScreen(entry);"
-        this shouldContain "mark(entry.id, entry.up === true);"
-        this shouldContain "return changed;"
-        // Only an agent the list names connected gets a screen, its entry passed over before any is made.
-        indexOf("if (!connected[entry.id]) return false;") shouldBeLessThan indexOf("goneNamesake(")
-      }
-      body("isGone") shouldContain "return isAgent(id) && !connected[id];"
-      body("addScreen") shouldContain "ids.push(id);"
+    // Which agents the list adds, keeps, and marks down is screens.test.js's, which runs the script. The tabs are
+    // measured again only when a screen was added, taken over, renamed, or removed, with the pickers marked out of date
+    // then too.
+    "the tabs should be measured again only when the agent list changed the screens" {
+      body("applyAgents") shouldContain "if (changed || removed.length) screensChanged();"
       body("screensChanged").apply {
         this shouldContain "screensVersion++;"
         this shouldContain "filterMenu();"
-        indexOf("measureTabs();") shouldBeLessThan indexOf("render();")
+        shouldPrecede("measureTabs();", "render();")
       }
       [
         "refreshAgents", "applyAgents", "applyEntry", "addScreen", "relaunch", "rekey", "removeScreen", "nameScreen",
@@ -151,33 +133,7 @@ class AgentScreensScriptTest : StringSpec() {
       }
     }
 
-    // A gone agent's screen stays, down, with its page's last state, until it departs: the proxy no longer keeps its
-    // launch, which it drops 10 minutes after the agent left and no page of it was open, or a connected agent's screen
-    // has its alias and identity, as after a restart the page saw while the old launch was still connected, which left
-    // two tabs of one name; never for a connected agent of another identity, which could otherwise take a gone agent's
-    // tab off the page by taking its name. A shown screen never departs: alone or on the left, Split's right one, or a
-    // tile in or near All's view, which holds its page's socket, so the proxy keeps its launch; it departs at a later
-    // round, once it's hidden.
-    "a departed agent's screen should be removed, but never while it's shown" {
-      body("departed").apply {
-        this shouldContain "if (key && connected[id]) live[key] = true;"
-        this shouldContain "if (!isGone(id, connected) || isShown(id)) return false;"
-        this shouldContain "return !kept[id] || hasLiveNamesake(id, live);"
-      }
-      body("namesakeKey") shouldContain "return panes[id].getAttribute('data-namesake') || '';"
-      body("hasLiveNamesake") shouldContain "return !!key && live[key] === true;"
-      body("paneIdentity") shouldContain "return panes[id].getAttribute('data-identity') || '';"
-      body("isShown").apply {
-        this shouldContain "if (layout === 'all') return near[id] === true;"
-        this shouldContain "return id === first || (layout === 'split' && id === second);"
-      }
-      body("applyAgents").apply {
-        this shouldContain "var removed = departed(connected, kept);"
-        this shouldContain "removed.forEach(removeScreen);"
-        // After every entry is applied, so a new launch takes its namesake's screen over before it could depart.
-        indexOf("departed(") shouldBeGreaterThan indexOf("applyEntry(entry, connected)")
-      }
-    }
+    // Which gone agent's screen departs, and that a shown one never does, is screens.test.js's, which runs the script.
 
     // Out of every place the page keeps a screen, each that rekey moves included, so nothing is left to name it; its
     // own pane, tab, and menu entry leave the page, and nothing else moves, so no other frame reloads. Focus on any of
@@ -186,7 +142,6 @@ class AgentScreensScriptTest : StringSpec() {
       body("removeScreen").apply {
         this shouldContain "if (sizer) sizer.unobserve(pane.querySelector('.view'));"
         this shouldContain "loader.unobserve(pane);"
-        this shouldContain "pane.remove();"
         this shouldContain "tabs[id].remove();"
         this shouldContain "menuItems[id].parentNode.remove();"
         this shouldContain "ids.splice(ids.indexOf(id), 1);"
@@ -196,7 +151,7 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldContain "if (held) (menuOpen() ? search : tabs[first]).focus();"
         Regex("""\.remove\(\)""").findAll(this).count() shouldBe 3
         // Its elements are read before they leave the page, and the focus with them.
-        indexOf("var held =") shouldBeLessThan indexOf("pane.remove();")
+        shouldPrecede("var held =", "pane.remove();")
       }
       // The maps it clears are the maps rekey moves.
       val maps = Regex("""\[(panes, [^\]]+)\]\.forEach\(function \(map\)""")
@@ -212,14 +167,14 @@ class AgentScreensScriptTest : StringSpec() {
     // pane.
     "an entry or a load queued for a removed screen's pane should be passed over" {
       js.substringAfter("var loader = new IntersectionObserver(").substringBefore("}, {").apply {
-        this shouldContain "if (panes[id] !== entry.target) return;"
-        indexOf("var id = entry.target.getAttribute('data-screen');") shouldBeLessThan
-          indexOf("if (panes[id] !== entry.target) return;")
-        indexOf("if (panes[id] !== entry.target) return;") shouldBeLessThan indexOf("near[id] = entry.isIntersecting;")
+        shouldPrecede(
+          "var id = entry.target.getAttribute('data-screen');",
+          "if (panes[id] !== entry.target) return;",
+          "near[id] = entry.isIntersecting;",
+        )
       }
       body("tellShown").apply {
-        this shouldContain "if (!panes[id]) return;"
-        indexOf("if (!panes[id]) return;") shouldBeLessThan indexOf("var frame = frameOf(id);")
+        shouldPrecede("if (!panes[id]) return;", "var frame = frameOf(id);")
       }
     }
 
@@ -235,11 +190,10 @@ class AgentScreensScriptTest : StringSpec() {
       body("fillPicker").apply {
         this shouldContain "var version = String(screensVersion);"
         this shouldContain "if (picker.getAttribute('data-filled') === version) return;"
-        this shouldContain "picker.textContent = '';"
         this shouldContain "ids.forEach(function (id) { addOption(picker, id, nameOf(id)); });"
         this shouldContain "picker.value = own;"
         this shouldContain "picker.setAttribute('data-filled', version);"
-        indexOf("=== version) return;") shouldBeLessThan indexOf("picker.textContent = '';")
+        shouldPrecede("=== version) return;", "picker.textContent = '';")
       }
       // Only fillPicker walks the screens into a picker, and nothing walks the pickers.
       js shouldNotContain "querySelectorAll('.pane-bar select')"
@@ -271,7 +225,7 @@ class AgentScreensScriptTest : StringSpec() {
       // The launches the list names connected are known before any entry is applied, so a launch that left in this
       // same round can be taken over, and one still connected can't.
       body("applyAgents").apply {
-        indexOf("connected[entry.id] = true;") shouldBeLessThan indexOf("applyEntry(entry, connected)")
+        shouldPrecede("connected[entry.id] = true;", "applyEntry(entry, connected)")
       }
       body("rekey").apply {
         this shouldContain "ids[ids.indexOf(from)] = to;"
@@ -282,14 +236,13 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldContain "if (second === from) second = to;"
       }
       body("relaunch").apply {
-        this shouldContain "rekey(from, id);"
         this shouldContain "nameScreen(id, String(entry.name));"
         this shouldContain "frame.setAttribute('data-url', url);"
         this shouldContain "frame.setAttribute('data-start', url);"
         this shouldContain "if (frame.getAttribute('src')) load(id, loaded[id] === undefined ? null : loaded[id]);"
         this shouldNotContain "innerHTML"
         this shouldNotContain "insertBefore"
-        indexOf("rekey(from, id);") shouldBeLessThan indexOf("nameScreen(")
+        shouldPrecede("rekey(from, id);", "nameScreen(")
       }
       // A frame's load tells its pane's page by the pane's id as it loads, which a takeover changes.
       body("watch") shouldContain
@@ -310,9 +263,7 @@ class AgentScreensScriptTest : StringSpec() {
         this shouldContain "link.appendChild(element('span', 'name', name));"
         this shouldContain "link.appendChild(element('span', 'sr-only', RELAYED_WORDS));"
         // The glyph, the name, the words after it, outside the name the search matches, then the state.
-        indexOf("relayGlyph()") shouldBeLessThan indexOf("'name'")
-        indexOf("'name'") shouldBeLessThan indexOf("RELAYED_WORDS")
-        indexOf("RELAYED_WORDS") shouldBeLessThan indexOf("'sr-only state'")
+        shouldPrecede("relayGlyph()", "'name'", "RELAYED_WORDS", "'sr-only state'")
       }
       body("relayGlyph").apply {
         this shouldContain "element('span', 'via')"
@@ -360,10 +311,9 @@ class AgentScreensScriptTest : StringSpec() {
       body("addOption").apply {
         this shouldContain "id.indexOf(AGENT_ID_PREFIX) !== 0"
         this shouldContain "picker.querySelector('optgroup')"
-        this shouldContain "element('optgroup')"
         this shouldContain "setAttribute('label', RELAYED_GROUP)"
         this shouldContain "newOption(id, name)"
-        indexOf("querySelector('optgroup')") shouldBeLessThan indexOf("element('optgroup')")
+        shouldPrecede("querySelector('optgroup')", "element('optgroup')")
       }
     }
 

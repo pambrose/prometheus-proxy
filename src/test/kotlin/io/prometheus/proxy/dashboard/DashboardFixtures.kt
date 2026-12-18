@@ -37,6 +37,10 @@ internal object DashboardFixtures {
   /** The dashboard's name for [snapshot], as the bar and the tab's title give it. */
   val PROXY_NAME = "Proxy: $PROXY_HOST:${TestPorts.PROXY_HTTP_PORT}"
 
+  /** The ids of the regions a pushed [frame] replaces out of band, in its order. */
+  fun pushedIds(frame: String): List<String> =
+    Regex("""id="([^"]+)" hx-swap-oob="true"""").findAll(frame).map { it.groupValues[1] }.toList()
+
   /** [labels], a path's labels as an agent sends them, as the proxy keeps them once the path registers. */
   fun labelsOf(labels: String): JsonObject = Proxy.pathLabels(labels, reserveJobAndInstance = false).kept
 

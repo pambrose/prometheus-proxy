@@ -209,16 +209,19 @@ class DashboardMetricNamesTest : StringSpec() {
       ALERT_RULES to ::ruleExprs,
     )
 
-  // The demos' dashboards and alert rules that query the proxy's or agent's series, with the queries each holds.
+  // The demos' Grafana dashboards and Prometheus rule files, with the queries each holds: every demo's, found as the
+  // demos are, so a new demo's are checked too. A demo's prometheus.yml is its Prometheus's config, not a rule file.
   private val demoSources: Map<String, (String) -> List<String>> =
-    mapOf(
-      "demos/basics/grafana/dashboards/demo-overview.json" to ::dashboardExprs,
-      "demos/basics/prometheus/demo-alerts.yml" to ::ruleExprs,
-      "demos/network/grafana/dashboards/network-overview.json" to ::dashboardExprs,
-      "demos/network/prometheus/network-alerts.yml" to ::ruleExprs,
-      "demos/ktor/grafana/dashboards/coffee-shop.json" to ::dashboardExprs,
-      "demos/plain-kotlin/grafana/dashboards/bakery.json" to ::dashboardExprs,
-    )
+    File(DEMOS_DIR)
+      .listFiles { file -> file.isDirectory }
+      .orEmpty()
+      .flatMap { demo ->
+        val dashboards = File(demo, DEMO_DASHBOARDS).listFiles { file -> file.extension == "json" }.orEmpty()
+        val rules =
+          File(demo, DEMO_PROMETHEUS).listFiles { file -> file.extension == "yml" && file.name != PROMETHEUS_CONFIG }
+        dashboards.map { it to ::dashboardExprs } + rules.orEmpty().map { it to ::ruleExprs }
+      }.associate { (file, extract) -> file.invariantSeparatorsPath to extract }
+      .toSortedMap()
 
   init {
     beforeSpec {
@@ -255,10 +258,17 @@ class DashboardMetricNamesTest : StringSpec() {
     // demo's tour sends a reader to.
     demoSources.forEach { (file, extract) ->
       "every proxy and agent series queried in $file should be exposed" {
-        val names = extract(File(file).readText()).flatMap(::metricNames).filterNot { it == "up" }
-        names.shouldNotBeEmpty()
+        val queries = extract(File(file).readText())
+        // A file the extractor reads nothing from has nothing checked; one that queries only its app's series is fine
+        queries.shouldNotBeEmpty()
+        val names = queries.flatMap(::metricNames).filterNot { it == "up" }
         names.filterNot { it in exposed }.distinct().shouldBeEmpty()
       }
+    }
+
+    // The files are found, not listed, so a new demo's are checked too; a discovery that missed one would check none.
+    "every demo dashboard and rule file that queries the proxy's or agent's series should be checked" {
+      demoSources.keys shouldContainAll DEMO_SOURCES_QUERYING
     }
 
     // The website names series in its tables and in the troubleshooting steps an operator turns into a query or an
@@ -273,13 +283,17 @@ class DashboardMetricNamesTest : StringSpec() {
 
     // With two proxies (or two environments) in one Prometheus, a proxy panel that ignores the pickers mixes them.
     "every proxy dashboard query should filter by the job and instance pickers" {
-      selectors(PROXY_DASHBOARD, "proxy_")
+      val selectors = selectors(PROXY_DASHBOARD, "proxy_")
+      selectors.shouldNotBeEmpty()
+      selectors
         .filterNot { $$"""job=~"$job"""" in it && $$"""instance=~"$instance"""" in it }
         .shouldBeEmpty()
     }
 
     "every agents dashboard query should filter by the agent picker" {
-      selectors(AGENTS_DASHBOARD, "agent_")
+      val selectors = selectors(AGENTS_DASHBOARD, "agent_")
+      selectors.shouldNotBeEmpty()
+      selectors
         .filterNot { $$"job=~\"$agent\"" in it }
         .shouldBeEmpty()
     }
@@ -337,6 +351,21 @@ class DashboardMetricNamesTest : StringSpec() {
     private const val METRICS_DOC = "docs/metrics-and-grafana.md"
     private const val ALERT_RULES = "grafana/alerts.yml"
     private const val MONITORING_PAGE = "monitoring.md"
+    private const val DEMOS_DIR = "demos"
+    private const val DEMO_DASHBOARDS = "grafana/dashboards"
+    private const val DEMO_PROMETHEUS = "prometheus"
+    private const val PROMETHEUS_CONFIG = "prometheus.yml"
+
+    // The demos' files that query the proxy's or agent's series, each of which the discovery has to find
+    private val DEMO_SOURCES_QUERYING =
+      [
+        "$DEMOS_DIR/basics/$DEMO_DASHBOARDS/demo-overview.json",
+        "$DEMOS_DIR/basics/$DEMO_PROMETHEUS/demo-alerts.yml",
+        "$DEMOS_DIR/network/$DEMO_DASHBOARDS/network-overview.json",
+        "$DEMOS_DIR/network/$DEMO_PROMETHEUS/network-alerts.yml",
+        "$DEMOS_DIR/ktor/$DEMO_DASHBOARDS/coffee-shop.json",
+        "$DEMOS_DIR/plain-kotlin/$DEMO_DASHBOARDS/bakery.json",
+      ]
     private const val LATENCY_SUFFIX = "_latency_seconds"
     private const val LATENCY_BOUNDS = "Latency buckets:"
     private const val MILLIS_PER_SECOND = 1_000.0

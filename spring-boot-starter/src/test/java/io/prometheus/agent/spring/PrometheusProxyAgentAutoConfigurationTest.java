@@ -33,6 +33,7 @@ import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -70,20 +71,37 @@ class PrometheusProxyAgentAutoConfigurationTest {
         .run(context -> assertThat(context).doesNotHaveBean(PrometheusProxyAgent.class));
   }
 
+  // Closing the context stops the agent itself, through its handle, not only the bean's own record of it: an embedded
+  // agent has no shutdown hook, so one the bean let go of would run on, reconnecting, for as long as the JVM did
   @Test
   void withAProxyTheAgentStartsAndStopsWithTheApp() throws IOException {
     int closedPort = freePort();
     PrometheusProxyAgent[] started = new PrometheusProxyAgent[1];
+    EmbeddedAgentInfo[] handle = new EmbeddedAgentInfo[1];
     runner
         .withPropertyValues("prometheus-proxy.agent.proxy=localhost:" + closedPort)
         .run(context -> {
           assertThat(context).hasNotFailed();
           started[0] = context.getBean(PrometheusProxyAgent.class);
           assertThat(started[0].isRunning()).isTrue();
-          assertThat(started[0].agent()).hasValueSatisfying(info -> assertThat(info.getAgentName()).isEqualTo("orders"));
+          handle[0] = started[0].agent().orElseThrow();
+          assertThat(handle[0].getAgentName()).isEqualTo("orders");
+          assertThat(handle[0].isRunning()).isTrue();
         });
     assertThat(started[0].isRunning()).isFalse();
     assertThat(started[0].agent()).isEmpty();
+    assertThat(handle[0].isRunning()).isFalse();
+  }
+
+  // The last phase, so the agent starts once the app is up, and stops first, before a graceful shutdown stops the web
+  // server, which Spring Boot does in a phase below it
+  @Test
+  void theAgentStartsInTheLastPhaseAndStopsInTheFirst() {
+    PrometheusProxyAgent agent =
+        new PrometheusProxyAgent(new PrometheusProxyAgentProperties(), mock(ApplicationContext.class));
+
+    assertThat(agent.getPhase()).isEqualTo(SmartLifecycle.DEFAULT_PHASE);
+    assertThat(agent.isAutoStartup()).isTrue();
   }
 
   @Test

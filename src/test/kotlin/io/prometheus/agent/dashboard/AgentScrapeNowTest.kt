@@ -22,6 +22,8 @@ import io.prometheus.agent.IN_PROCESS_TARGET
 import io.prometheus.agent.MetricsSource
 import io.prometheus.agent.PathSource
 import io.prometheus.agent.ScrapeTarget
+import io.prometheus.agent.discovery.DiscoveredPath
+import io.prometheus.agent.discovery.PathDiscoveryService
 import io.prometheus.agent.embeddedAgent
 import io.prometheus.agent.filter.MetricFilter
 import io.prometheus.common.ScrapeResults
@@ -78,6 +80,25 @@ class AgentScrapeNowTest : StringSpec() {
       asked += target.url to filter
       sources += target.source
       return results
+    }
+  }
+
+  // A mocked agent that has registered [registered] alone, found as the path manager finds a path, with its filter,
+  // and that has [pathConfigs] and [discovery]
+  private fun mockedAgent(
+    registered: AgentPathManager.PathContext,
+    pathConfigs: List<AgentPathManager.PathConfig> = [],
+    discovery: PathDiscoveryService? = null,
+  ): Agent {
+    val manager = mockk<AgentPathManager>()
+    every { manager[any()] } answers {
+      registered.takeIf { AgentPathManager.requestedPathKey(firstArg()) == registered.path }
+    }
+    every { manager.pathConfigs } returns pathConfigs
+    every { manager.filtersByPath } returns registered.filter?.let { mapOf(registered.path to it) }.orEmpty()
+    return mockk<Agent>().also {
+      every { it.pathManager } returns manager
+      every { it.pathDiscoveryService } returns discovery
     }
   }
 
@@ -171,23 +192,48 @@ class AgentScrapeNowTest : StringSpec() {
           source = PathSource.STATIC,
           filter = filter,
         )
-      val manager = mockk<AgentPathManager>()
-      every { manager[any()] } answers {
-        context.takeIf { AgentPathManager.requestedPathKey(firstArg()) == context.path }
-      }
-      every { manager.pathConfigs } returns []
-      every { manager.filtersByPath } returns mapOf(context.path to filter)
-      val agent = mockk<Agent>()
-      every { agent.pathManager } returns manager
-      every { agent.pathDiscoveryService } returns null
       val fetches = Fetches()
-      val scrapes = AgentScrapeNow(agent, fetch = fetches::fetch)
+      val scrapes = AgentScrapeNow(mockedAgent(context), fetch = fetches::fetch)
 
       scrapes.scrape("//orders_metrics", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
         HttpStatusCode.NotFound
       scrapes.scrape("/orders_metrics", "c").shouldBeInstanceOf<ScrapeNowResult.Done>()
 
       fetches.asked shouldBe ["http://orders.invalid/metrics" to filter]
+    }
+
+    // The registration's target is the one the proxy's scrapes reach, so it wins over the config entry's, which a
+    // discovery edit or a reconnect can leave behind; a path neither registered nor configured falls back to its
+    // discovery entry's URL, and one that's none of the three is refused.
+    "a registration's URL should beat the config's, and a discovered entry's URL should serve a path neither holds" {
+      val registered =
+        AgentPathManager.PathContext(
+          pathId = 1L,
+          path = "orders_metrics",
+          url = "http://registered.invalid/metrics",
+          labels = "{}",
+          source = PathSource.STATIC,
+        )
+      val discovery = mockk<PathDiscoveryService>()
+      every { discovery.discoveredEntries } returns
+        [DiscoveredPath("found", "/found_metrics", "http://discovered.invalid/metrics", "{}")]
+      val agent =
+        mockedAgent(
+          registered,
+          pathConfigs =
+            [AgentPathManager.PathConfig("orders", "/orders_metrics", "http://configured.invalid/metrics", "{}")],
+          discovery = discovery,
+        )
+      val fetches = Fetches()
+      val scrapes = AgentScrapeNow(agent, fetch = fetches::fetch)
+
+      scrapes.scrape("orders_metrics", "c").shouldBeInstanceOf<ScrapeNowResult.Done>()
+      scrapes.scrape("found_metrics", "c").shouldBeInstanceOf<ScrapeNowResult.Done>()
+      scrapes.scrape("unknown_metrics", "c").shouldBeInstanceOf<ScrapeNowResult.Refused>().status shouldBe
+        HttpStatusCode.NotFound
+
+      fetches.asked.map { it.first } shouldBe
+        ["http://registered.invalid/metrics", "http://discovered.invalid/metrics"]
     }
 
     "a failed scrape should carry its reason" {

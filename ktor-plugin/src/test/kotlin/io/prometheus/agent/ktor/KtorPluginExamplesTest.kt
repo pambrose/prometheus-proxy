@@ -96,17 +96,22 @@ class KtorPluginExamplesTest : StringSpec() {
       }
     }
 
+    // Every key of the page's section, and none the plugin doesn't read, which would have no effect
     "the page's application.conf builds the settings the page describes" {
-      val config =
-        PrometheusProxyAgentConfig(pageConfig("PROMETHEUS_PROXY" to "proxy.example.com:50051").config(SECTION))
+      val section =
+        pageConfig("PROMETHEUS_PROXY" to "proxy.example.com:50051", "PROMETHEUS_AGENT_TOKEN" to "s3cret")
+          .config(SECTION)
+      val config = PrometheusProxyAgentConfig(section)
       config.registry = PrometheusRegistry()
 
       val shown = config.builder().build().toString()
 
       shown shouldContain "endpoints=[proxy.example.com:50051]"
+      shown shouldContain "agentToken=(set)"
       shown shouldContain "name=my-app"
       shown shouldContain "sources={my_app_metrics=in-process}"
       config.labels shouldBe mapOf("team" to "web")
+      FileSettings(section).unknownKeys().shouldBeEmpty()
     }
 
     // A proxy the agent can't parse fails its start before it dials anything
