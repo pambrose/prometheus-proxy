@@ -185,14 +185,8 @@ class PathDiscoveryServiceTest : StringSpec() {
 
     "skippedEntries should come from the source" {
       val skipped = [DiscoveredPath("bad", "", "http://bad.local/metrics", "{}")]
-      val source =
-        object : PathDiscoverySource, SkippedEntryReporter {
-          override fun read(): List<DiscoveredPath> = []
 
-          override val skippedEntries: List<DiscoveredPath> get() = skipped
-        }
-
-      PathDiscoveryService(mockk(relaxed = true), source, 1).skippedEntries shouldBe skipped
+      PathDiscoveryService(mockk(relaxed = true), SkippingSource(skipped), 1).skippedEntries shouldBe skipped
     }
 
     // The agent's debug page has an entry a line, and a skipped entry's path and url are its discovery file writer's
@@ -204,23 +198,16 @@ class PathDiscoveryServiceTest : StringSpec() {
           DiscoveredPath("bad", "m\n/forged", "http://user:pw@bad.local/metrics", "{}"),
           DiscoveredPath("bad", "", "http://bad.local/m\r\npath='forged' url='x'", "{}"),
         ]
-      val source =
-        object : PathDiscoverySource, SkippedEntryReporter {
-          var reported: List<DiscoveredPath> = []
-
-          override fun read(): List<DiscoveredPath> = []
-
-          override val skippedEntries: List<DiscoveredPath> get() = reported
-        }
+      val source = SkippingSource()
       val service = PathDiscoveryService(mockk(relaxed = true), source, 1)
 
       service.skippedToPlainText() shouldBe "Skipped Discovery Entries: none"
-      source.reported = skipped
+      source.skippedEntries = skipped
       service.skippedToPlainText().lines() shouldBe
         [
           "Skipped Discovery Entries (a path and a url are required):",
-          """path='m\n/forged' url='http://***@bad.local/metrics'""",
-          """path='' url='http://bad.local/m\r\npath='forged' url='x''""",
+          """path='m\n/forged', url='http://***@bad.local/metrics'""",
+          """path='', url='http://bad.local/m\r\npath='forged' url='x''""",
         ]
     }
 
@@ -403,4 +390,12 @@ class PathDiscoveryServiceTest : StringSpec() {
       reads.load() shouldBeGreaterThanOrEqual 2
     }
   }
+}
+
+// A source that reads nothing and reports [skippedEntries] as the entries it dropped.
+private class SkippingSource(
+  override var skippedEntries: List<DiscoveredPath> = [],
+) : PathDiscoverySource,
+  SkippedEntryReporter {
+  override fun read(): List<DiscoveredPath> = []
 }

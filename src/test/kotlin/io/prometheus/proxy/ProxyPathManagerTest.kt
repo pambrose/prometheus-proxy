@@ -28,6 +28,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import io.prometheus.Proxy
 import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
 import io.prometheus.common.proxyOptions
 import io.prometheus.grpc.PathNotice
 import io.prometheus.grpc.PathRejectionCause
@@ -381,17 +382,15 @@ class ProxyPathManagerTest : StringSpec() {
           manager.addPath("other", labels, other, metadata).shouldBeNull()
         }
 
-      fun levelsOf(text: String) = events.filter { text in it.formattedMessage }.map { it.level }
-
       assertSoftly {
-        levelsOf("for path /metrics are reserved") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
-        levelsOf("for path /metrics won't all appear") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
-        levelsOf("registered path /metrics with targetUrl") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
-        levelsOf("Added path /metrics for") shouldBe [Level.INFO, Level.DEBUG, Level.DEBUG]
-        levelsOf("for path /other are reserved") shouldBe [Level.WARN]
-        levelsOf("for path /other won't all appear") shouldBe [Level.WARN]
-        levelsOf("registered path /other with targetUrl") shouldBe [Level.WARN]
-        levelsOf("Added path /other for") shouldBe [Level.INFO]
+        events.levelsOf("for path /metrics are reserved") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+        events.levelsOf("for path /metrics won't all appear") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+        events.levelsOf("registered path /metrics with targetUrl") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+        events.levelsOf("Added path /metrics for") shouldBe [Level.INFO, Level.DEBUG, Level.DEBUG]
+        events.levelsOf("for path /other are reserved") shouldBe [Level.WARN]
+        events.levelsOf("for path /other won't all appear") shouldBe [Level.WARN]
+        events.levelsOf("registered path /other with targetUrl") shouldBe [Level.WARN]
+        events.levelsOf("Added path /other for") shouldBe [Level.INFO]
       }
     }
 

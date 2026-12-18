@@ -729,10 +729,10 @@ Five support helpers also live here (not test classes themselves):
   that leaves starting over; a consolidated registration takes the path's gone agents off it first, starting the path
   afresh with its own labels when none is left, and its agent's stale connections, of its launch, which it orphans,
   within `maxAgentsPerPath`, `maxPathsPerIdentity`, and the path budgets, though agents with no launch ID stay side by
-  side, while a registration from an agent's old connection, handled after its new one registered the path, is refused
-  as `INVALID_AGENT`, on an exclusive path too, its reclaim as well, where the new one keeps the path and isn't
-  orphaned, and one of another identity is refused while the path's agent is live as it registers, though the agent
-  goes as it's checked; a registration that orphans a context of its own launch removes it, and only it,
+  side; a registration from an agent's old connection, handled after its new one registered the path, is refused as
+  `INVALID_AGENT`, exclusive or consolidated, and so is its reclaim, so the new one keeps the path and isn't orphaned;
+  one of another identity is refused while the path's agent is live as it registers, though the agent goes as it's
+  checked; a registration that orphans a context of its own launch removes it, and only it,
   once it lets go of the path map; removing an agent that serves and waits on no path reads no entry of the map; the
   index of the paths each agent waits on agrees with the waiting lists through random takeovers,
   reclaims, unregisters, and disconnects; and the snapshots the gauges read give each identity's paths, the busiest
@@ -1604,7 +1604,8 @@ These support helpers also live here (not test classes themselves):
   the server and every connection it accepted, which ends a client still reading one; for a response no HTTP server
   sends, one that stalls, drips, or is cut short, shared by `ConfigUrlTest` and `AgentHttpServiceTest`
 - **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted,
-  optionally at a lower level, restoring the logger's appenders and level afterward, and `withLogLevelsRestored`,
+  optionally at a lower level, restoring the logger's appenders and level afterward, `levelsOf(text)`, the levels of
+  the captured lines holding some text, in order, and `withLogLevelsRestored`,
   which puts the root and `io.prometheus` loggers' levels back after a block that sets them, as a `logLevel` does
 - **TracingMocks** — `collectInto(spans)`, a span handler that keeps a copy of each span a Tracing finishes, as it was
   when it finished, for the specs that read what was traced, and `collectingScrapeTracing(spans)`, a `ScrapeTracing`

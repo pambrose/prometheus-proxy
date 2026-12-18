@@ -63,17 +63,14 @@ internal fun Throwable.withMessagesShown(
 
 /**
  * This throwable as one line names it: its class's simple name, then [separator] and its message put through [show],
- * or its class alone when it has no message, or a blank one, which read as `null` or left [separator] dangling.
+ * or its class alone when its message is null or blank.
  */
 internal fun Throwable.summary(
   separator: String = ": ",
   show: (String) -> String = { shownMessage(it) },
 ): String = message?.takeIf { it.isNotBlank() }?.let { "$simpleClassName$separator${show(it)}" } ?: simpleClassName
 
-/**
- * This throwable as one log line names it: its class's simple name and its message as [shownMessage] shows one, or its
- * class alone when it has none.
- */
+/** [summary] with its defaults: the class and the message as [shownMessage] shows one, as one log line names it. */
 internal val Throwable.shownSummary: String
   get() = summary()
 

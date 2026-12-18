@@ -207,23 +207,18 @@ All notable changes to this project are documented in this file.
 - An embedded agent started on a thread whose context class loader can't see the agent's jar, such as a `ForkJoinPool`
   thread in a Spring Boot fat JAR, or that has none, gets the agent's defaults. It failed to start, naming a setting
   the app never set, or saying the thread's context class loader wasn't set
-- `agent_scrape_request_count_total` starts each of its types (`success`, `unsuccessful`, `timed_out`, `failure`, and
-  `invalid_path`) at zero, and `agent_dashboard_scrapes_total` starts at zero too, as the agent's other counters do, so
-  `increase()` and `rate()`, and the agents dashboard's Unsuccessful Scrapes panel, see a single timeout or failure.
-  Each type's first scrape created its series at 1, which they read as no change
+- `agent_scrape_request_count_total` and the proxy's `proxy_scrape_requests_total` start each of their types (`success`,
+  `timed_out`, `failure`, and the rest) at zero, and `agent_dashboard_scrapes_total` starts at zero too, as the other
+  counters with a known set of labels do, so `increase()` and `rate()`, and the dashboards' Unsuccessful Scrapes, Total
+  Errors (1h), and Error Breakdown by Type panels, see a single timeout or failure. Each type's first scrape created its
+  series at 1, which they read as no change
 - An agent with `agent.http.clientCache.maxAgeMins` or `maxIdleMins` set to 0 fails to start naming that setting,
   where it named `http.clientCache.maxCacheAgeMins` or `maxCacheIdleMins`, which no config or page has
-- The agent's dashboard, its Activity view, and its relay's log lines show an exception that carries no message, such
-  as an `EOFException`, by its class alone, as does a scrape's failure reason, where they read `EOFException: null`,
-  or, in the agent's own Scrape now or with the proxy's `admin.debugEnabled` on, `EOFException - null`
-- `proxy_scrape_requests_total` starts each of its types, such as `success`, `timed_out`, and `agent_disconnected`, at
-  zero, as the proxy's other counters with a known set of labels do, so `increase()` and `rate()`, and the proxy's
-  Grafana dashboard's Total Errors (1h) and Error Breakdown by Type panels, see a single timeout or failure. Each
-  type's first scrape created its series at 1, which they read as no change
-- The proxy's and the agent's log lines name an exception that carries no message by its class alone, as does the
-  failure reason of a result the proxy couldn't process, which Scrape now and `/debug` show, now with the exception's
-  class too. They read `Error processing scrape response: null`, `Fatal JVM error OutOfMemoryError: null`, or ended in
-  a dangling ` - ` or `: `
+- The proxy's and the agent's log lines, the agent's dashboard and Activity view, and a scrape's failure reason show an
+  exception that carries no message, such as an `EOFException`, by its class alone, and the failure reason of a result
+  the proxy couldn't process names the exception's class. They read `EOFException: null`,
+  `Error processing scrape response: null`, or `Fatal JVM error OutOfMemoryError: null`, or ended in a dangling
+  separator
 - `proxy_agent_connection_duration_seconds`, an agent's uptime on the proxy's dashboard, how long the agent's own
   dashboard says it has been connected, the windows in which both dashboards' activity feeds fold like events into one
   line, and the 10 minutes the proxy keeps a gone agent's relayed dashboard are measured on the monotonic clock, and a

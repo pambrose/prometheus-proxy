@@ -525,11 +525,9 @@ internal class ProxyPathManager(
 
   // Why a check that must hold the lock refuses [agentContext]'s registration of [path] as [entry], a [reclaim] or not,
   // or null: the path limits for a path it doesn't serve yet, and the path budgets for any. [join] is the consolidated
-  // path's agents as a consolidated registration found them. A registration from a connection its agent has left,
-  // handled after a newer connection of its launch registered the path, is refused as one going away, consolidated or
-  // not: on an exclusive path it took the path from the newer one and orphaned it, so each scrape waited on a
-  // connection that never answers until its eviction. A reclaim is refused so too, as reclaimRejection holds off a
-  // reclaim only for a holder of another launch. Callers MUST hold pathMap.
+  // path's agents as a consolidated registration found them. A registration, or a reclaim, from a connection its agent
+  // has left is refused while a newer connection of its launch serves the path (ConsolidatedJoin.supersededReason).
+  // Callers MUST hold pathMap.
   private fun lockedRejection(
     path: String,
     agentContext: AgentContext,

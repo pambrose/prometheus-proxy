@@ -37,6 +37,8 @@ internal class RegistrationWarnings(
     labels: Proxy.PathLabels,
     cut: List<String>,
   ) {
+    if (labels.reserved.isEmpty() && labels.problem == null && cut.isEmpty())
+      return
     val key = "${agentContext.agentId}/$path"
     if (labels.reserved.isNotEmpty())
       logger.warnThrottled(reservedLabels, key) {

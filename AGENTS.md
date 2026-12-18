@@ -274,8 +274,7 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   path's gone agents, invalidated but not yet swept, off it, and its own agent's stale connections, older live
   contexts of its launch, which it has left (a blank launch ID names none; agentIds rise with each context), orphaning
   one left serving nothing, as `takeOverPath` does; an older connection's late registration is refused as
-  `INVALID_AGENT` while a newer one of its launch serves the path, on an exclusive path too
-  (`ConsolidatedJoin.supersededReason`). `ConsolidatedJoin` reads each agent's validity once, for the identity check,
+  `INVALID_AGENT` while a newer one of its launch serves the path (`ConsolidatedJoin.supersededReason`). `ConsolidatedJoin` reads each agent's validity once, for the identity check,
   the charge, the limits, and the entry it stores alike. With none left the path starts afresh, so it never keeps a gone
   agent's labels, another identity's perhaps (`ProxyRegistry.tla`'s `LabelsOfPathIdentity`), nor two connections of one
   agent, each scrape waiting on the one it left (`OneConnectionPerLaunch`).
@@ -301,8 +300,8 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   an orphan, is invalidated under the lock, and `addPath` removes it once it lets go of the lock
   (`Proxy.removeAgentContextIfCurrent`, `RemovalReason.REPLACED`), so its scrapes fail at once. A live newer one never
   is: a registration, or a reclaim, from a connection its agent has left, handled after a newer connection of its launch
-  registered the path, is refused as `INVALID_AGENT` (`ConsolidatedJoin.supersededReason`), since it took the path from
-  the newer one and orphaned it, leaving the path to a connection that never answers (`ProxyRegistry.tla`'s
+  registered the path, is refused as `INVALID_AGENT` (`ConsolidatedJoin.supersededReason`), since taking it would
+  orphan the newer one, leaving the path to a connection that never answers (`ProxyRegistry.tla`'s
   `NewerKeepsPath`); the agent never reads the refusal, as it ends a connection's calls before it opens the next. The
   proxy tells the agent of another launch on `readPathNoticesFromProxy` (`AgentContext.queuePathNotice`); it keeps the
   path, its `PathEntry` in `AgentPathManager.paths` carrying the takeover and shown `retrying`, and registers it again
