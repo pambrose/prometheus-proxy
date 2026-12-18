@@ -5,7 +5,6 @@ package io.prometheus.proxy
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.kotest.core.spec.style.StringSpec
 import io.prometheus.Proxy
-import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.metrics.core.metrics.Histogram
 import io.prometheus.common.Lincheck
 import org.jetbrains.lincheck.datastructures.IntGen
@@ -22,11 +21,13 @@ import java.util.concurrent.atomic.AtomicInteger
 // path's series to prevent that. After every run, validate removes each of the run's paths and checks that no series
 // labelled with them is left in either histogram, and that the path budget their series counted against holds none.
 //
-// Every run shares one ProxyMetrics, rather than building a Proxy each time, and uses its own path names. Stress only,
-// as the shared registry is more than model checking can replay.
+// Every run shares one ProxyMetrics, rather than building a Proxy each time, and uses its own path names; the spec
+// closes it at the end. Stress only, as the shared registry is more than model checking can replay.
 class ProxyMetricsLincheckTest : StringSpec() {
   init {
     tags(Lincheck)
+
+    afterSpec { ProxyMetricsOps.closeMetrics() }
 
     "per-path series never outlive their path's removal under stress" {
       // Lincheck 4.0 deprecates StressOptions for Lincheck.runConcurrentTest, which runs a block rather than
@@ -98,14 +99,20 @@ class ProxyMetricsOps {
     private const val PATH_COUNT = 3
     private val RUN_IDS = AtomicInteger()
 
-    // One ProxyMetrics for every run, so a run doesn't build a Proxy of its own.
-    private val METRICS: ProxyMetrics by lazy {
-      PrometheusRegistry.defaultRegistry.clear()
-      Proxy(
-        options = ProxyOptions(listOf()),
-        inProcessServerName = "proxy-metrics-lincheck",
-        testMode = true,
-      ).metrics
+    // One ProxyMetrics for every run, so a run doesn't build a Proxy of its own. The proxy metrics are shared by every
+    // proxy in the JVM, so the spec closes it once every run is done, leaving the default registry as it found it.
+    private val metricsHolder =
+      lazy {
+        Proxy(
+          options = ProxyOptions(listOf()),
+          inProcessServerName = "proxy-metrics-lincheck",
+          testMode = true,
+        ).metrics
+      }
+    private val METRICS: ProxyMetrics by metricsHolder
+
+    fun closeMetrics() {
+      if (metricsHolder.isInitialized()) METRICS.close()
     }
   }
 }

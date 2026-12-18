@@ -52,7 +52,8 @@ internal class ProxyHttpService(
       connectionIdleTimeoutSeconds = idleTimeout.toInt(SECONDS)
     }
 
-  private val httpServer =
+  // Internal so a test can read the address it bound and the connections it closes.
+  internal val httpServer =
     embeddedServer(factory = CIO, configure = getConfig(httpPort)) {
       configureKtorServer(proxy, isTestMode)
 

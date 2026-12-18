@@ -282,6 +282,10 @@ object TestPorts {
   const val PROXY_FAILED_SHUTDOWN_HTTP_PORT = 9764
   const val PROXY_FAILED_SHUTDOWN_METRICS_PORT = 9765
 
+  // ProxyTest: the scrape port of a proxy stopped with scrapes queued for its agent and taken by it (December 16 tests
+  // review, #65).
+  const val PROXY_SHUTDOWN_ORDER_HTTP_PORT = 11560
+
   // AgentTest: the admin and metrics servers an agent whose gRPC shutdown fails must still stop (October #20).
   const val AGENT_FAILED_SHUTDOWN_ADMIN_PORT = 9707
   const val AGENT_FAILED_SHUTDOWN_METRICS_PORT = 9708
