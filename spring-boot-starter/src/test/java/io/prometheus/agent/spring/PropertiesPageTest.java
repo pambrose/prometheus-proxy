@@ -27,7 +27,6 @@ class PropertiesPageTest {
   private static final Path PAGE = Path.of("../website/prometheus-proxy/docs/spring-boot-starter.md");
   private static final String PREFIX = "prometheus-proxy.agent.";
   private static final Pattern CODE = Pattern.compile("`([^`]+)`");
-  private static final Pattern DEFAULT_VALUE = Pattern.compile("`([^`]+)`");
   private static final Pattern TABLE_HEADER = Pattern.compile("\\|\\s*Property\\s*\\|\\s*Default\\s*\\|.*");
 
   // A property the table describes in another property's row, by that property: the login's username, in its
@@ -63,7 +62,7 @@ class PropertiesPageTest {
     List<Row> rows = rows();
     Map<String, String> given = new LinkedHashMap<>();
     for (Row row : rows) {
-      Matcher value = DEFAULT_VALUE.matcher(row.defaultCell());
+      Matcher value = CODE.matcher(row.defaultCell());
       if (value.matches()) {
         assertThat(row.properties()).hasSize(1);
         given.put(row.properties().get(0), value.group(1));

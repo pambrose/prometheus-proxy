@@ -24,8 +24,9 @@ import kotlin.io.path.createTempDirectory
 
 // The parts of make release-check that read the checkout, run as make runs them (November 23 #25, #61, #62): the
 // bumped files' stale-version check, the changelogs' release date, and the demos' NEEDS_RELEASE_AFTER; the notes make
-// github-release gives the GitHub release; the bumped files the release docs list, against the check's (#70); and how
-// a release is signed and what it publishes to be verified by (December 4 audit, #8 and #9).
+// github-release gives the GitHub release; the bumped files the release docs list, against the check's (#70), and the
+// files off it that give the release (December 16 tests review, #56); and how a release is signed and what it
+// publishes to be verified by (December 4 audit, #8 and #9).
 class ReleaseCheckTest : StringSpec() {
   private class MakeResult(
     val exitCode: Int,

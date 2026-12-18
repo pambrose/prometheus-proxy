@@ -59,7 +59,7 @@ class KtorPluginPageTest : StringSpec() {
     // A Default cell of one value in backticks, as `30s`, is a default the plugin or the agent gives the key; one
     // described in words, as the agent's name's, isn't checked.
     "each default the page's table gives should be the one the key takes" {
-      val given = rows.filter { DEFAULT_VALUE.matches(it.default) }.associate { it.keys.single() to it.default }
+      val given = rows.filter { CODE.matches(it.default) }.associate { it.keys.single() to it.default }
       val config = PrometheusProxyAgentConfig(MapApplicationConfig())
       // The agent's own defaults, for the keys the plugin passes on only when they're set
       val agent = ConfigVals(ConfigFactory.load()).agent
@@ -106,7 +106,6 @@ class KtorPluginPageTest : StringSpec() {
     const val PATHS = "paths"
     val TABLE_HEADER = Regex("""\|\s*Key\s*\|\s*Default\s*\|.*""")
     val CODE = Regex("`([^`]+)`")
-    val DEFAULT_VALUE = Regex("`[^`]+`")
 
     // A key the table describes in another key's row, by that key: the login's username, in its password's
     val DESCRIBED_IN_ROW = mapOf("dashboard.username" to "dashboard.password")

@@ -127,9 +127,8 @@ class ConfigFileKeysTest : StringSpec() {
   // among them: not a Helm template, which renders a value into its ConfigMap, nor a build's output.
   private val yamlFiles by lazy {
     YAML_DIRS
-      .flatMap { File(it).walkTopDown().toList() }
+      .flatMap { dir -> File(dir).walkTopDown().onEnter { it.name !in SKIPPED_YAML_DIRS }.toList() }
       .filter { it.isFile && it.extension in YAML_EXTENSIONS }
-      .filterNot { file -> NOT_YAML_SOURCES.any { it in file.invariantSeparatorsPath } }
       .sortedBy { it.invariantSeparatorsPath }
   }
 
@@ -472,7 +471,9 @@ class ConfigFileKeysTest : StringSpec() {
     private const val TEMPLATE_DIRECTIVE = "{{"
     private val YAML_DIRS = ["charts", "demos"]
     private val YAML_EXTENSIONS = ["yaml", "yml"]
-    private val NOT_YAML_SOURCES = ["/templates/", "/build/", "/target/", "/.gradle/", "/node_modules/"]
+
+    // The directories the YAML walk skips: a chart's templates, and builds' output
+    private val SKIPPED_YAML_DIRS: Set<String> = ["templates", "build", "target", ".gradle", ".kotlin", "node_modules"]
     private val CHART_READMES = ["charts/prometheus-agent/README.md", "charts/prometheus-proxy/README.md"]
 
     // Files whose YAML holds HOCON, which the reader has to find: a values file, its CI values, a demo's manifest, a
