@@ -25,7 +25,6 @@ import io.prometheus.agent.dashboard.AgentSnapshot
 import io.prometheus.agent.dashboard.FilterView
 import io.prometheus.agent.relay.RelayCodec
 import io.prometheus.agent.relay.RelayDiffer
-import io.prometheus.grpc.DashboardUpdate
 import io.prometheus.grpc.dashboardUpdate
 import io.prometheus.agent.AgentActivityKind
 import io.prometheus.agent.AgentActivityLog
