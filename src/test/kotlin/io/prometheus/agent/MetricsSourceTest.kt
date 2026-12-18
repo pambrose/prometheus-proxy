@@ -26,6 +26,7 @@ import io.prometheus.grpc.scrapeRequest
 import website.EmbeddedAgentSourceJavaExample
 import website.runWorker
 import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -338,19 +339,21 @@ class MetricsSourceTest : StringSpec() {
 
     // A source may be called by overlapping scrapes, two of Prometheus's or one and a Scrape now. With two of its
     // calls abandoned, the one that answered the interrupt cleared the mark the other, still stuck, had set, so the
-    // source was called again, and each abandoned call held another thread.
+    // source was called again, and each abandoned call held another thread. Which call sticks is the request's to say,
+    // by the family it names: the two calls start on threads of their own, in either order.
     "a source shouldn't be called again until every call its scrapes gave up on has returned" {
       val release = CountDownLatch(1)
       val calls = AtomicInteger()
       val agent = agent(scrapeTimeoutSecs = 5)
       val source =
-        MetricsSource { _, _, out ->
-          when (calls.incrementAndGet()) {
+        MetricsSource { _, names, out ->
+          calls.incrementAndGet()
+          when {
             // Ignores the interrupt, as a socket read does
-            1 -> stuckSource(release).write("", [], out)
+            STUCK in names -> stuckSource(release).write("", [], out)
 
             // Ends at the interrupt
-            2 -> Thread.sleep(30_000)
+            INTERRUPTIBLE in names -> Thread.sleep(30_000)
 
             else -> out.write(BODY.toByteArray())
           }
@@ -361,8 +364,9 @@ class MetricsSourceTest : StringSpec() {
       try {
         // The stuck call's scrape gives up first, then the other's, whose call returns at the interrupt.
         coroutineScope {
-          val stuck = async { service.fetchScrapeUrl(request(timeout = 500.milliseconds)) }
-          val interrupted = async { service.fetchScrapeUrl(request(timeout = 1500.milliseconds)) }
+          val stuck = async { service.fetchScrapeUrl(request(params = NAMES_STUCK, timeout = 500.milliseconds)) }
+          val interrupted =
+            async { service.fetchScrapeUrl(request(params = NAMES_INTERRUPTIBLE, timeout = 1500.milliseconds)) }
           stuck.await().srStatusCode shouldBe 408
           interrupted.await().srStatusCode shouldBe 408
         }
@@ -470,6 +474,44 @@ class MetricsSourceTest : StringSpec() {
       }
     }
 
+    // A source may catch the cap's IOException, as code that writes to a stream it doesn't own can, or wrap it in its
+    // own and throw that. The cap is recorded as it throws, so the scrape is refused all the same: relying on the
+    // exception alone, a swallowed one served the part written before the cap as a whole body, and a wrapped one failed
+    // the scrape as a broken source.
+    "a source that swallows or wraps the size cap's exception should have its scrape refused all the same" {
+      fun writePastTheCap(out: OutputStream) {
+        val chunk = ByteArray(64 * 1024) { 'a'.code.toByte() }
+        repeat(100) { out.write(chunk) }
+      }
+      val swallowing =
+        MetricsSource { _, _, out ->
+          try {
+            writePastTheCap(out)
+          } catch (_: IOException) {
+            // Swallowed, the part written so far left as the body
+          }
+          TEXT_FORMAT
+        }
+      val wrapping =
+        MetricsSource { _, _, out ->
+          try {
+            writePastTheCap(out)
+          } catch (e: IOException) {
+            throw IllegalStateException("registry write failed", e)
+          }
+          TEXT_FORMAT
+        }
+
+      [swallowing, wrapping].forEach { source ->
+        scraped(agent(maxContentLengthMBytes = 1), source = source).apply {
+          srStatusCode shouldBe 413
+          srValidResponse.shouldBeFalse()
+          srFailureReason shouldContain "maximum"
+          scrapeCounterMsg shouldBe "unsuccessful"
+        }
+      }
+    }
+
     "a source that writes a byte at a time should be stopped at maxContentLengthMBytes too" {
       var written = 0L
       val results =
@@ -528,6 +570,12 @@ class MetricsSourceTest : StringSpec() {
 
     // A second in-process path, beside /metrics
     const val OTHER_PATH = "other_metrics"
+
+    // The families a request names to have the source's call stick, ignoring the interrupt, or end at it
+    const val STUCK = "stuck"
+    const val INTERRUPTIBLE = "interruptible"
+    const val NAMES_STUCK = "name%5B%5D=$STUCK"
+    const val NAMES_INTERRUPTIBLE = "name%5B%5D=$INTERRUPTIBLE"
 
     // The threads a source writes from at once, and the single-byte writes each makes
     const val WRITERS = 8

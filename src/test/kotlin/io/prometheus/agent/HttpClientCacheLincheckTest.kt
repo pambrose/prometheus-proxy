@@ -22,7 +22,9 @@ import org.jetbrains.lincheck.datastructures.StressOptions
 import org.jetbrains.lincheck.datastructures.Validate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.locks.LockSupport
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 
@@ -31,16 +33,17 @@ import kotlin.time.TestTimeSource
 // recently used client, possibly while a scrape is still using it; and expire() moves the cache's clock past the idle
 // limit, so the next scrape of a key replaces its expired client, again possibly while another scrape is using it.
 // With room for only one client, replacing an expired one would first evict it, hiding a replacement that forgot to
-// close it. A scrape checks it is never handed a closed client and that
-// its client isn't closed under it; after every run validateNoLeaks checks that the only open clients are the cached
-// ones, or none at all once close() has run.
+// close it. Each scrape holds its client for a couple of milliseconds, as a real request does, so other scrapes evict
+// or replace it meanwhile. A scrape checks it is never handed a closed client, and each client, as the cache closes it,
+// that no scrape is using it, whenever the close comes; after every run validateNoLeaks checks that the only open
+// clients are the cached ones, or none at all once close() has run.
 //
-// Each client is a real Ktor HttpClient on a RecordingEngine, which never sends a request and records when the client
-// closes it. Not a MockK mock: to mock a final class, MockK rewrites the bytecode of it and its superclasses, Object's
-// methods included, for the rest of the JVM, routing every equals() and exception constructor through a lookup keyed by
-// identity hash code. Every Lincheck spec run after it in the same JVM then behaves differently when Lincheck replays
-// an interleaving, which it reports as "Non-determinism found" -- it failed AgentContextLincheckTest that way. Keep
-// MockK out of every Lincheck spec. Stress only, as a real HttpClient is more than model checking can replay.
+// Each client is a real Ktor HttpClient on a RecordingEngine, which never sends a request and tells the spec when the
+// client closes it. Not a MockK mock: to mock a final class, MockK rewrites the bytecode of it and its superclasses,
+// Object's methods included, for the rest of the JVM, routing every equals() and exception constructor through a lookup
+// keyed by identity hash code. Every Lincheck spec run after it in the same JVM then behaves differently when Lincheck
+// replays an interleaving, which it reports as "Non-determinism found" -- it failed AgentContextLincheckTest that way.
+// Keep MockK out of every Lincheck spec. Stress only, as a real HttpClient is more than model checking can replay.
 class HttpClientCacheLincheckTest : StringSpec() {
   init {
     tags(Lincheck)
@@ -80,6 +83,10 @@ class HttpClientCacheOps {
   private val created = ConcurrentLinkedQueue<HttpClient>()
   private val engines = ConcurrentHashMap<HttpClient, RecordingEngine>()
 
+  // Each client's cache entry, as the first scrape it's handed to records it. The entry is in use from the moment the
+  // cache creates it until that scrape finishes with it, so a client closed with no entry recorded was closed in use.
+  private val entries = ConcurrentHashMap<HttpClient, HttpClientCache.CacheEntry>()
+
   @Volatile
   private var closed = false
 
@@ -109,13 +116,17 @@ class HttpClientCacheOps {
         if (e is CancellationException) throw e
         return
       }
+    entries.putIfAbsent(entry.client, entry)
     // As AgentHttpService.fetchContent does, release the client in a finally, which also runs when the scrape is
-    // cancelled -- by its timeout, or by the connection dropping.
+    // cancelled -- by its timeout, or by the connection dropping. Whether the client is closed while in use is checked
+    // as it closes (onClosed), not here, where only a close in the instant between two reads would be seen.
     try {
       if (entry.client.isClosed())
         violations += "getOrCreateClient handed out a closed client"
-      if (entry.client.isClosed())
-        violations += "A client was closed while a scrape was using it"
+      // The scrape's request, which holds the client a while, as a real one does: long enough for the other threads'
+      // scrapes to evict or replace it meanwhile. Released at once, or after 200 microseconds, no run evicted a client
+      // in use, so a cache that closed one was never caught; at 2 milliseconds, a few in each run do.
+      LockSupport.parkNanos(USE_NANOS)
     } finally {
       cache.onFinishedWithClient(entry)
     }
@@ -124,8 +135,9 @@ class HttpClientCacheOps {
   // HttpClient(factory) owns the engine it creates, so closing the client closes the engine. HttpClient.close() is
   // idempotent, so a second close by the cache would be harmless, and isn't visible here.
   private fun newClient(): HttpClient {
-    val engine = RecordingEngine()
-    val client =
+    lateinit var client: HttpClient
+    val engine = RecordingEngine { onClosed(client) }
+    client =
       HttpClient(
         object : HttpClientEngineFactory<HttpClientEngineConfig> {
           override fun create(block: HttpClientEngineConfig.() -> Unit): HttpClientEngine = engine
@@ -137,6 +149,12 @@ class HttpClientCacheOps {
   }
 
   private fun HttpClient.isClosed() = engines.getValue(this).closed
+
+  // Called as the cache closes [client]: a scrape may still be using it only if the cache closed it too soon.
+  private fun onClosed(client: HttpClient) {
+    if (entries[client]?.isInUse() != false)
+      violations += "A client was closed while a scrape was using it"
+  }
 
   // Every cached client goes idle past the limit, so the next scrape of its key replaces it.
   @Operation
@@ -163,12 +181,17 @@ class HttpClientCacheOps {
 
   companion object {
     private val IDLE_LIMIT = 1.minutes
+
+    // How long a scrape uses its client
+    private val USE_NANOS = 2.milliseconds.inWholeNanoseconds
     private val KEYS = [ClientKey(null, null), ClientKey("user-a", "pass-a"), ClientKey("user-b", "pass-b")]
   }
 }
 
-// An engine that never sends a request and records when its client closes it.
-class RecordingEngine : HttpClientEngineBase("lincheck") {
+// An engine that never sends a request, and records when its client closes it, calling [onClose] as it does.
+class RecordingEngine(
+  private val onClose: () -> Unit,
+) : HttpClientEngineBase("lincheck") {
   override val config = HttpClientEngineConfig()
 
   @Volatile
@@ -180,6 +203,7 @@ class RecordingEngine : HttpClientEngineBase("lincheck") {
     error("The client cache spec sends no requests")
 
   override fun close() {
+    onClose()
     closed = true
     super.close()
   }

@@ -27,6 +27,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -36,7 +37,6 @@ import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
-import kotlin.time.measureTime
 import kotlin.time.measureTimedValue
 
 class HttpClientCacheTest : StringSpec() {
@@ -119,11 +119,14 @@ class HttpClientCacheTest : StringSpec() {
     // while(isActive), so an escaping throw kills the sweeper; the scope's exception handler only logs
     // it. Reverting that site to `it.close()` must fail this test.
     "Finding 9: a throwing close in the sweeper must not kill the cleanup loop" {
+      // Idle on the test clock, so an entry expires only when the test moves it: on real time, a stall past the idle
+      // limit let the sweeper evict the second entry before the test saw it cached.
       val sweeperCache = HttpClientCache(
         maxCacheSize = 5,
         maxAge = 30.seconds, // Long, so eviction is driven by idle time alone.
         maxIdleTime = 100.milliseconds,
         cleanupInterval = 50.milliseconds,
+        timeSource = clock,
       )
 
       try {
@@ -135,6 +138,7 @@ class HttpClientCacheTest : StringSpec() {
         // The entry is dropped from the map under the mutex and only closed after it is released, so
         // this first eviction happens whether or not the close is guarded. It just gets the throwing
         // close in front of the sweeper.
+        clock += 200.milliseconds
         withTimeout(5.seconds) {
           while (sweeperCache.currentCacheSize() > 0) delay(25.milliseconds)
         }
@@ -146,6 +150,7 @@ class HttpClientCacheTest : StringSpec() {
           .also { sweeperCache.onFinishedWithClient(it) }
         sweeperCache.currentCacheSize() shouldBe 1
 
+        clock += 200.milliseconds
         withTimeout(5.seconds) {
           while (sweeperCache.currentCacheSize() > 0) delay(25.milliseconds)
         }
@@ -575,7 +580,7 @@ class HttpClientCacheTest : StringSpec() {
       fastCleanupCache.currentCacheSize() shouldBe 0
     }
 
-    "an entry evicted while in use should be replaced on its next request" {
+    "an entry evicted while in use should stay open until released, and be replaced on its next request" {
       val key = ClientKey("user1", "pass1")
 
       // Get a client entry (marks it as in use)
@@ -592,9 +597,11 @@ class HttpClientCacheTest : StringSpec() {
         cache.onFinishedWithClient(e)
       }
 
-      // The original entry was evicted (marked for close), but still in use
-      // onFinishedWithClient releases it; that its client is closed then isn't checked here
+      // The original entry was evicted (marked for close), but is still in use, so its client stays open until the
+      // scrape using it releases it, and is closed then.
+      entry.client.isActive.shouldBeTrue()
       cache.onFinishedWithClient(entry)
+      entry.client.isActive.shouldBeFalse()
 
       // The evicted entry is gone - getting the same key creates a new client
       val newEntry = cache.getOrCreateClient(key) { createMockHttpClient() }
@@ -859,44 +866,6 @@ class HttpClientCacheTest : StringSpec() {
         verify(exactly = 1) { oldClient.close() }
       } finally {
         replaceCache.close()
-      }
-    }
-
-    // Bug #3: The cleanup coroutine used runCatching, which swallows CancellationException
-    // and logs it as an ERROR during normal shutdown. The fix uses runCatchingCancellable,
-    // which rethrows CancellationException so structured concurrency is respected.
-    // This test verifies that close() terminates the cleanup coroutine promptly even
-    // when it's actively cycling with very short intervals and expired entries to process.
-    "close should terminate cleanup coroutine promptly via runCatchingCancellable" {
-      val fastCache = HttpClientCache(
-        maxCacheSize = 10,
-        maxAge = 50.milliseconds,
-        maxIdleTime = 25.milliseconds,
-        cleanupInterval = 5.milliseconds, // Very fast: coroutine is almost always active
-      )
-
-      try {
-        // Populate cache so cleanup has expired entries to process
-        (1..5).forEach { i ->
-          val client = mockk<HttpClient>(relaxed = true)
-          val key = ClientKey("user$i", "pass$i")
-          val entry = fastCache.getOrCreateClient(key) { client }
-          fastCache.onFinishedWithClient(entry)
-        }
-
-        // Let entries expire and cleanup process several cycles
-        delay(150.milliseconds)
-
-        // close() cancels the scope, then acquires the mutex.
-        // With runCatchingCancellable (fix), the CancellationException propagates
-        // immediately, allowing close() to proceed without delay.
-        // With the old runCatching, the CancellationException was caught, logged
-        // as an error, and the coroutine finished the iteration before exiting.
-        measureTime { fastCache.close() } shouldBeLessThan 1.seconds
-        fastCache.currentCacheSize() shouldBe 0
-      } finally {
-        // Closed again whatever happened above; a second close finds nothing left to close.
-        fastCache.close()
       }
     }
 

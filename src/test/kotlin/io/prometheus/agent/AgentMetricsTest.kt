@@ -9,8 +9,8 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.doubles.shouldBeGreaterThanOrEqual
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.ranges.shouldBeIn
+import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -36,7 +36,9 @@ import io.prometheus.metrics.core.metrics.MetricWithFixedMetadata
 import io.prometheus.metrics.core.metrics.StatefulMetric
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot
+import io.prometheus.metrics.model.snapshots.HistogramSnapshot
 import io.prometheus.metrics.model.snapshots.Labels
+import kotlin.concurrent.atomics.AtomicInt
 import kotlin.io.path.createTempFile
 import kotlin.time.Clock
 
@@ -113,38 +115,6 @@ class AgentMetricsTest : StringSpec() {
       createdAgents.clear()
     }
 
-    // ==================== Counter Initialization Tests ====================
-
-    "scrapeRequestCount counter should be initialized" {
-      val agent = mockAgentForMetrics()
-      val metrics = opened(AgentMetrics(agent))
-
-      metrics.scrapeRequestCount.shouldNotBeNull()
-    }
-
-    "scrapeResultCount counter should be initialized" {
-      val agent = mockAgentForMetrics()
-      val metrics = opened(AgentMetrics(agent))
-
-      metrics.scrapeResultCount.shouldNotBeNull()
-    }
-
-    "connectCount counter should be initialized" {
-      val agent = mockAgentForMetrics()
-      val metrics = opened(AgentMetrics(agent))
-
-      metrics.connectCount.shouldNotBeNull()
-    }
-
-    // ==================== Histogram Initialization Tests ====================
-
-    "scrapeRequestLatency histogram should be initialized" {
-      val agent = mockAgentForMetrics()
-      val metrics = opened(AgentMetrics(agent))
-
-      metrics.scrapeRequestLatency.shouldNotBeNull()
-    }
-
     // ==================== Counter Operations Tests ====================
 
     "scrapeRequestCount should increment with labels" {
@@ -189,19 +159,17 @@ class AgentMetricsTest : StringSpec() {
     // ==================== Histogram Operations Tests ====================
 
     "scrapeRequestLatency should record observations with labels" {
-      val agent = mockAgentForMetrics()
-      val metrics = opened(AgentMetrics(agent))
+      val metrics = opened(AgentMetrics(mockAgentForMetrics().also { every { it.launchId } returns LATENCY_LAUNCH }))
 
-      val launchId = "test-launch-id"
-      val agentName = "test-agent"
+      [0.05, 0.10, 0.15].forEach { metrics.scrapeRequestLatency.labelValues(LATENCY_LAUNCH, "test-agent").observe(it) }
 
-      metrics.scrapeRequestLatency.labelValues(launchId, agentName).observe(0.05)
-      metrics.scrapeRequestLatency.labelValues(launchId, agentName).observe(0.10)
-      metrics.scrapeRequestLatency.labelValues(launchId, agentName).observe(0.15)
-
-      val latencyMetric =
-        PrometheusRegistry.defaultRegistry.scrape().find { it.metadata.name == "agent_scrape_request_latency_seconds" }
-      latencyMetric.shouldNotBeNull()
+      // This launch's series alone, as the registry serves it: every agent in the JVM shares the histogram.
+      registeredSnapshot<HistogramSnapshot>("agent_scrape_request_latency_seconds").dataPoints
+        .single { it.labels.get(AgentMetrics.LAUNCH_ID) == LATENCY_LAUNCH }
+        .apply {
+          count shouldBe 3L
+          sum shouldBe (0.30 plusOrMinus 1e-9)
+        }
     }
 
     // The agent's default scrape timeout is 15s, so with buckets ending at 10s every agent-side timeout and slow scrape
@@ -646,6 +614,27 @@ class AgentMetricsTest : StringSpec() {
       gaugeByLaunch(RELAY_UP) shouldBe mapOf("up-launch-id" to 1.0, "down-launch-id" to 0.0)
     }
 
+    // Sampled from each agent as the registry is scraped: its requests waiting for the proxy's stream, and the HTTP
+    // clients its cache holds.
+    "agent_scrape_backlog_size and agent_client_cache_size should report each agent's own backlog and cache" {
+      fun sizedAgent(
+        launchId: String,
+        backlog: Int,
+        clients: Int,
+      ) = mockAgentForMetrics().also { agent ->
+        every { agent.launchId } returns launchId
+        every { agent.scrapeRequestBacklogSize } returns AtomicInt(backlog)
+        // Through a local: a chained stub would replace the agent's HTTP service with a new mock.
+        val cache = agent.agentHttpService.httpClientCache
+        every { cache.currentCacheSize() } returns clients
+      }
+      opened(AgentMetrics(sizedAgent(BUSY, backlog = 3, clients = 2)))
+      opened(AgentMetrics(sizedAgent(QUIET, backlog = 0, clients = 0)))
+
+      gaugeByLaunch(BACKLOG).filterKeys { it in [BUSY, QUIET] } shouldBe mapOf(BUSY to 3.0, QUIET to 0.0)
+      gaugeByLaunch(CLIENT_CACHE).filterKeys { it in [BUSY, QUIET] } shouldBe mapOf(BUSY to 2.0, QUIET to 0.0)
+    }
+
     "agent_stuck_sources should count an agent's stuck in-process sources, and report nothing without a source" {
       val withSources =
         mockAgentForMetrics().also { agent ->
@@ -676,6 +665,11 @@ class AgentMetricsTest : StringSpec() {
     const val RELAY_UP = "agent_dashboard_relay_up"
     const val RELAY_FAILURES = "agent_dashboard_relay_failures"
     const val STUCK_SOURCES = "agent_stuck_sources"
+    const val BACKLOG = "agent_scrape_backlog_size"
+    const val CLIENT_CACHE = "agent_client_cache_size"
+    const val BUSY = "busy-launch-id"
+    const val QUIET = "quiet-launch-id"
+    const val LATENCY_LAUNCH = "latency-launch-id"
 
     // A path an embedded host serves in-process, which gives an agent the stuck sources' series.
     val SOURCE_CONFIG =

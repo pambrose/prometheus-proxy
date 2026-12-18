@@ -3,19 +3,20 @@
 package io.prometheus.agent
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
 import io.ktor.client.HttpClient
 import io.mockk.mockk
 import io.mockk.verify
 import io.prometheus.agent.HttpClientCache.ClientKey
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.milliseconds
 
 // AgentHttpService.fetchContent releases its cached client in a finally, which runs in an already-cancelled coroutine
 // when the scrape is cancelled -- by its timeout, or the connection dropping. Kept apart from HttpClientCacheTest,
@@ -42,21 +43,31 @@ class HttpClientCacheCancellationTest : StringSpec() {
         }
       lockHeld.await()
 
-      // Undispatched, so the scrape is inside its try before it is cancelled.
+      // The scrape runs on a test dispatcher, so the test runs its finally itself, and knows when it has reached the
+      // held lock. Undispatched, so the scrape is inside its try before it is cancelled.
+      val dispatcher = StandardTestDispatcher()
       val scrape =
-        launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+        CoroutineScope(dispatcher).launch(start = CoroutineStart.UNDISPATCHED) {
           try {
             awaitCancellation()
           } finally {
             cache.onFinishedWithClient(entry)
           }
         }
-      scrape.cancel()
-      // Give the finally time to reach the held lock. Timing can only make this test pass wrongly on a broken cache,
-      // never fail a correct one: a release that waits for the lock succeeds whenever the lock is freed.
-      delay(100.milliseconds)
-      releaseLock.countDown()
-      joinAll(holder, scrape)
+      try {
+        scrape.cancel()
+        // The finally runs until it waits for the held lock, as a release must: one that gives up on a cancelled wait
+        // ends here, with the client still marked in use.
+        dispatcher.scheduler.runCurrent()
+        scrape.isCompleted.shouldBeFalse()
+      } finally {
+        // However the test ends, or the spec would wait for the holder for good
+        releaseLock.countDown()
+      }
+      holder.join()
+      // The lock, once free, is the release's, which then finishes.
+      dispatcher.scheduler.runCurrent()
+      scrape.isCompleted.shouldBeTrue()
 
       cache.close()
       verify(exactly = 1) { client.close() }

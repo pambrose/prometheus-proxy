@@ -32,6 +32,7 @@ import io.prometheus.common.shouldBeRejected
 import io.prometheus.common.testConfigVals
 import java.io.File
 
+@Suppress("LargeClass")
 class AgentOptionsTest : StringSpec() {
   init {
     // An embedded agent shares the host application's logging, so its logLevel sets only the io.prometheus loggers.
@@ -168,6 +169,19 @@ class AgentOptionsTest : StringSpec() {
       val options = agentOptions(args, false)
       options.httpsTrustStorePath shouldBe "/etc/agent/truststore.jks"
       options.httpsTrustStorePassword shouldBe "s3cr3t"
+    }
+
+    // Trusting all trusts every chain, so a trust store set beside it takes no effect
+    // (AgentHttpService.resolveHttpsTrustManager), which the agent warns about as it starts.
+    "a trust store set beside trustAllX509Certificates should be warned about as ignored, and not otherwise" {
+      fun ignoredWarnings(vararg args: String) =
+        captureLogs<AgentOptions> { agentOptions(["--name", "test", "--proxy", "host"] + args.toList(), false) }
+          .filter { it.level == Level.WARN && "trustStorePath is ignored" in it.formattedMessage }
+
+      ignoredWarnings("--trust_all_x509", "--https_truststore", "/etc/agent/truststore.jks").single()
+        .formattedMessage shouldContain "trustAllX509Certificates is enabled"
+      ignoredWarnings("--https_truststore", "/etc/agent/truststore.jks").shouldBeEmpty()
+      ignoredWarnings("--trust_all_x509").shouldBeEmpty()
     }
 
     "maxConcurrentHttpClients should have positive default" {
