@@ -1305,7 +1305,9 @@ Three support helpers also live here (not test classes themselves):
   whose raw `@` leaves it no host refused, naming `%40`, and one with a space, a backslash, a `/`, a `?`, or a `#` in
   its password refused, naming why, each without the password; one whose password the URL class reads as a port and a
   path failing without the password in its log lines or the exception, though the JDK's message and Typesafe's name the
-  URL, and so does an embedded agent's whose config from that URL fails validation, which Typesafe names by the URL;
+  URL, and so does an embedded agent's whose config from that URL fails validation, which Typesafe names by the URL,
+  and a standalone process's options, which throw its entry point the failure shown, though a config file's failure
+  keeps Typesafe's own exception;
   the URL as messages show it, masked from its `://` to its last `@`, its query's values redacted; and credentials,
   which the plain HTTP warning names, counted only for user info the handler reads
 - **CommonSettingsTest** (`dashboard/`) — the Settings groups both dashboards share (`CommonSettings`): the About

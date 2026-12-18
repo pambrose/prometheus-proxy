@@ -46,10 +46,11 @@ All notable changes to this project are documented in this file.
   looked the address's host name up in DNS, on the thread serving the request, for every connection a client opened,
   so with the proxy's log at DEBUG, clients opening a connection per request could stall the scrape port for as long
   as the resolver took
-- An embedded agent whose config URL serves a setting the agent refuses, such as a value of the wrong type, masks the
-  URL up to its last `@` in its `ConfigLoadException`, the exception's causes, and its log line, as it does for a
-  config URL that fails to load. Typesafe names the setting by the URL, and a password the URL class reads as a port
-  and a path, one that begins with digits and holds a `/`, showed past the `/`
+- An agent or proxy whose config URL serves a setting it refuses, such as a value of the wrong type, masks the URL up
+  to its last `@` in the line it logs, as it does for a config URL that fails to load, and so does an embedded agent's
+  `ConfigLoadException` and the exception's causes. Typesafe names the setting by the URL, and a password the URL class
+  reads as a port and a path, one that begins with digits and holds a `/`, showed past the `/`, in a standalone
+  process's last line before it exited too
 
 ### Bug Fixes
 

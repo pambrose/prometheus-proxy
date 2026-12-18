@@ -547,16 +547,18 @@ abstract class BaseOptions protected constructor(
   // A config that can't be fetched or parsed ends startup inside readConfig. One that loads but holds a setting this
   // process rejects -- an unresolved substitution, a wrong type, a value out of range -- ends it here when embedded,
   // with a redacted ConfigLoadException as readConfig's (November #8). A standalone process ends instead in its entry
-  // point (Proxy.main, Agent.startSyncAgent), which logs the same redacted message and exits 1, and which also covers
-  // the checks the Proxy and Agent constructors make. Exiting here would also end any JVM that builds standalone
-  // options itself, which has always had their IllegalArgumentException to catch.
+  // point (Proxy.main, Agent.startSyncAgent), which logs the message and exits 1, and which also covers the checks the
+  // Proxy and Agent constructors make. Exiting here would also end any JVM that builds standalone options itself,
+  // which has always had their IllegalArgumentException to catch.
   //
-  // Its messages are shown with configShow, as readConfig's are: a ConfigException names a setting by its origin.
+  // Its messages are shown with configShow, as readConfig's are: a ConfigException names a setting by its origin. The
+  // entry point doesn't know the config's name, so a standalone process's failure is rethrown with them shown first.
   private fun loadValidatedConfig() {
+    val show = configShow(configName)
     if (embedded)
-      failOnInvalidConfig(embedded = true, show = configShow(configName)) { loadConfig() }
+      failOnInvalidConfig(embedded = true, show = show) { loadConfig() }
     else
-      loadConfig()
+      rethrowShown(show) { loadConfig() }
   }
 
   private fun loadConfig() {
@@ -1101,8 +1103,9 @@ abstract class BaseOptions protected constructor(
      * [embedded] gets a [ConfigLoadException] for the host to catch; otherwise the process exits 1, as it does on a
      * config it can't load. Either way the reason is logged, and a config URL's credentials are redacted from the log,
      * the message, and the cause chain, each message put through [show]: a Typesafe message begins with the URL the
-     * value came from (November #8). The default can't mask a config URL whose password the URL class read as a port
-     * and a path (`http://ops:80/pw@host/`); the entry points, which don't know the config's name, pass no other.
+     * value came from (November #8). The entry points, which don't know the config's name, pass the default, which
+     * can't mask a config URL whose password the URL class read as a port and a path (`http://ops:80/pw@host/`); a
+     * standalone process's options have shown their config's failures by then ([rethrowShown]).
      */
     internal fun <T> failOnInvalidConfig(
       embedded: Boolean,
@@ -1129,6 +1132,35 @@ abstract class BaseOptions protected constructor(
         throw ConfigLoadException(message, redacted(e, show))
       else
         exitProcess(1)
+    }
+
+    /**
+     * Runs [block], which loads a standalone process's options, and rethrows a setting it rejects with its messages put
+     * through [show], for the entry point, which logs it and exits: that point doesn't know the config's name, so it
+     * could only redact, and showed the rest of a config URL's password past a '/' that ended its user info early. A
+     * failure [show] leaves as it is, as a config file's, is rethrown as it is, so it keeps Typesafe's own type.
+     */
+    private fun <T> rethrowShown(
+      show: (String) -> String,
+      block: () -> T,
+    ): T =
+      try {
+        block()
+      } catch (e: ConfigException) {
+        throw shownAs(e, show) { message, cause -> ConfigException.Generic(message, cause) }
+      } catch (e: IllegalArgumentException) {
+        throw shownAs(e, show) { message, cause -> IllegalArgumentException(message, cause) }
+      }
+
+    // [e] itself when [show] leaves its messages as they are, otherwise what [make] builds of its message as [show]
+    // shows it, with its redacted stand-in as the cause
+    private fun shownAs(
+      e: Throwable,
+      show: (String) -> String,
+      make: (String, Throwable) -> Throwable,
+    ): Throwable {
+      val cause = redacted(e, show)
+      return if (cause === e) e else make(show(e.message ?: e.simpleClassName), cause)
     }
 
     // [e] itself when neither its message nor its causes' have anything to redact, otherwise a stand-in with the
