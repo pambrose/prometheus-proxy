@@ -18,8 +18,8 @@ import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
 
 /**
  * The one resolver of a scrape's path to the key it's registered under ([RegisteredPath], through
- * [ProxyPathManager.registeredPath]), which the scrape route and the dashboard's Scrape now call: the path as given,
- * then decoded once, and never losing a leading slash.
+ * [ProxyPathManager.registeredPath]), which the scrape route calls: the path as given, then decoded once, and never
+ * losing a leading slash.
  */
 class RegisteredPathTest : StringSpec() {
   private fun manager(): ProxyPathManager = ProxyPathManager(mockk<Proxy>(relaxed = true), isTestMode = true)
@@ -101,33 +101,23 @@ class RegisteredPathTest : StringSpec() {
       }
     }
 
-    // Scrape now's path is a query parameter Ktor has decoded once already.
-    "a path already decoded should be looked up as given alone" {
-      val (manager, _) = managerWith("métriques")
-
-      manager.registeredPath("m%C3%A9triques", decodeOnce = false).shouldBeNull()
-      manager.registeredPath("métriques", decodeOnce = false).shouldNotBeNull().key shouldBe "métriques"
-    }
-
     "the resolver should look a path up as given first, and decoded only when that finds no key" {
       val info = AgentContextInfo(isConsolidated = false, agentContexts = [AgentContext("remote")])
       val lookup = mockk<(String) -> AgentContextInfo?>()
       every { lookup(any()) } returns null
       every { lookup("métriques") } returns info
 
-      RegisteredPath.resolve("m%C3%A9triques", decodeOnce = true, lookup) shouldBe RegisteredPath("métriques", info)
+      RegisteredPath.resolve("m%C3%A9triques", "métriques", lookup) shouldBe RegisteredPath("métriques", info)
       verifyOrder {
         lookup("m%C3%A9triques")
         lookup("métriques")
       }
 
-      // Found as given, or with no escape to decode, or not to be decoded: one lookup.
-      RegisteredPath.resolve("métriques", decodeOnce = true, lookup) shouldBe RegisteredPath("métriques", info)
-      RegisteredPath.resolve("metrics", decodeOnce = true, lookup).shouldBeNull()
-      RegisteredPath.resolve("a%21b", decodeOnce = false, lookup).shouldBeNull()
+      // Found as given, or with no decoded spelling: one lookup.
+      RegisteredPath.resolve("métriques", "elsewhere", lookup) shouldBe RegisteredPath("métriques", info)
+      RegisteredPath.resolve("metrics", null, lookup).shouldBeNull()
       verify(exactly = 1) { lookup("metrics") }
-      verify(exactly = 1) { lookup("a%21b") }
-      verify(exactly = 0) { lookup("a!b") }
+      verify(exactly = 0) { lookup("elsewhere") }
       verify(exactly = 2) { lookup("métriques") }
     }
 

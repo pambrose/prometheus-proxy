@@ -9,9 +9,9 @@ import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
  * scrape then goes by the key, so the agent, the per-path metrics, `/debug`, and the dashboard see the path as it
  * registered, whatever spelling of it the scrape found it by.
  *
- * Found by [ProxyPathManager.registeredPath], which the scrape route and the dashboard's Scrape now both call, and
- * which runs [resolve] under one hold of the path map's lock, so both its lookups read one map: a key registered
- * between them can't have the decoded spelling win over the exact one.
+ * Found by [ProxyPathManager.registeredPath], for the scrape route, which decodes the path before it takes the path
+ * map's lock and then runs [resolve] under one hold of it, so both its lookups read one map: a key registered between
+ * them can't have the decoded spelling win over the exact one.
  */
 internal data class RegisteredPath(
   val key: String,
@@ -20,8 +20,7 @@ internal data class RegisteredPath(
   companion object {
     /**
      * The registered path [path] names, looked up with [lookup], the path map's: [path] as given, and then, when no key
-     * is [path] and [decodeOnce], [path] with its percent-escapes decoded once ([decodedOnce]). Null when neither is a
-     * key.
+     * is [path], [decoded], [path] with its percent-escapes decoded once ([decodedOnce]). Null when neither is a key.
      *
      * Prometheus percent-encodes a path's every non-ASCII character, its '%', and such characters as '!' and '*', which
      * a path may hold, so it asks for métriques as /m%C3%A9triques, and for a path service discovery advertises as
@@ -31,18 +30,15 @@ internal data class RegisteredPath(
      *
      * [path] is looked up as given, a leading slash and all, never through [ProxyPathManager.pathKey], as
      * [ProxyPathManager.getAgentContextInfo] looks one up: registration refuses a key with a slash, encoded or not,
-     * so a path with one left, as given or decoded, names no key, and neither `%2Fmetrics` nor Scrape now's
-     * `//metrics` reaches `metrics`. Registration refuses a dot segment and a blank path too, encoded or not, so no
-     * decoded path reaches a path other than the one the client named, and neither `""` nor `"/"` names a key.
-     *
-     * @param decodeOnce false for a path already decoded, as Scrape now's, a query parameter Ktor decodes, is: decoded
-     *   again, it would be decoded twice
+     * so a path with one left, as given or decoded, names no key, and `%2Fmetrics` doesn't reach `metrics`.
+     * Registration refuses a dot segment and a blank path too, encoded or not, so no decoded path reaches a path other
+     * than the one the client named, and neither `""` nor `"/"` names a key.
      */
     fun resolve(
       path: String,
-      decodeOnce: Boolean,
+      decoded: String?,
       lookup: (String) -> AgentContextInfo?,
-    ): RegisteredPath? = found(path, lookup) ?: if (decodeOnce) decodedOnce(path)?.let { found(it, lookup) } else null
+    ): RegisteredPath? = found(path, lookup) ?: decoded?.let { found(it, lookup) }
 
     private fun found(
       key: String,

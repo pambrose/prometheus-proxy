@@ -124,5 +124,5 @@ private fun environmentVariables(environmentSettingKt: String): Set<String> =
 private val TO_YAML_VALUES = Regex("""toYaml\s+\.Values\.([\w.]+)""")
 private val TO_YAML_DOT = Regex("""toYaml\s+\.(?!\w)""")
 private val WITH_VALUES = Regex("""\{\{-?\s*with\s+\.Values\.([\w.]+)""")
-private val ENUM_ENTRY = Regex("""^ {2}([A-Z][A-Z0-9_]*)(?:\([^)]*\))?,""", RegexOption.MULTILINE)
+private val ENUM_ENTRY = Regex("""^ {2}([A-Z][A-Z0-9_]*)\s*[(,]""", RegexOption.MULTILINE)
 private val PROMETHEUS_VARIABLE = Regex("\"(PROMETHEUS_[A-Z_]+)\"")

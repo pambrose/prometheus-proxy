@@ -342,7 +342,6 @@ class EnvVarsTest : StringSpec() {
     // DASHBOARD_PASSWORD turns the login off, and an empty AGENT_TOKEN sets no token
     "valueIn should keep any other variable's empty or blank value" {
       val others = EnvVars.entries.filterNot { it in UNSET_WHEN_BLANK }
-      others.size shouldBe EnvVars.entries.size - UNSET_WHEN_BLANK.size
 
       assertSoftly {
         others.forEach { variable ->

@@ -23,7 +23,6 @@ import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.ActivityLog
 import io.prometheus.proxy.AgentContext
 import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
-import io.prometheus.proxy.RegisteredPath
 import io.prometheus.proxy.ResultBytes
 import io.prometheus.proxy.ScrapeBodies
 import io.prometheus.proxy.ScrapeHeaders
@@ -64,9 +63,7 @@ class ScrapeNowTest : StringSpec() {
   ): Proxy =
     mockk<Proxy>(relaxed = true).also {
       every { it.isRunning } returns running
-      every { it.pathManager.registeredPath(any(), any()) } answers {
-        info?.let { found -> RegisteredPath(firstArg(), found) }
-      }
+      every { it.pathManager.getAgentContextInfo(any()) } returns info
       every { it.activityLog } returns log
     }
 

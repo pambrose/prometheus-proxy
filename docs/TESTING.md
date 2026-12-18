@@ -337,7 +337,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentStoppingTest** — `isStopping` and `failedAsItStops`, which every site handling a call's failure asks
   whether the agent's own stop failed it: a stopping agent's failure logged once at DEBUG with the caller's logger, as
   what became of the call, on one line, its message escaped, and a running agent's (a MockK mock's) left to the caller,
-  logged nowhere, its message never built
+  logged nowhere; and `streamFailed`, a connection task's or stream's failure logged and noted in its connection
+  context (a MockK mock) while the agent runs, and only logged at DEBUG as it stops
 - **AgentScrapeHistoryTest** — each path's last scrapes as the agent saw them: newest first and bounded per path, keyed
   without leading slashes, and past the paths the agent knows and a few gone ones, the path scraped least recently
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as
@@ -700,13 +701,12 @@ Five support helpers also live here (not test classes themselves):
   and labeled, while one that decodes to a `/` (`/%2Fmetrics`) is a 404 and a malformed escape Ktor's 400; and the
   defaults of `ResponseResults`, the route's answer
 - **RegisteredPathTest** — the one resolver of a scrape's path to its registered key (`RegisteredPath`, through
-  `ProxyPathManager.registeredPath`), which the scrape route and the dashboard's Scrape now call: a path found as
+  `ProxyPathManager.registeredPath`), which the scrape route calls: a path found as
   given, with what the path map holds for it; one Prometheus percent-encodes found decoded once, under the key it
   registered; a key the path is as given winning over the key it decodes to; a double-encoded path decoded only once; a
   path that doesn't decode finding only a key it is as given; `/`, the empty path, and a path with a slash, as given
-  (`/metrics`, `//metrics`) or decoded (`%2Fmetrics`), finding no key, since the resolver drops no slash; a path
-  already decoded, as Scrape now's is, looked up as given alone; the lookups' order, as given first and decoded only
-  when that finds no key (a MockK lookup); and `decodedOnce`'s decoding
+  (`/metrics`, `//metrics`) or decoded (`%2Fmetrics`), finding no key, since the resolver drops no slash; the lookups'
+  order, as given first and decoded only when that finds no key (a MockK lookup); and `decodedOnce`'s decoding
 - **ScrapeDispatchTest** — sending a scrape to a path's agents and merging their answers, which the scrape route and the
   dashboard's scrape-now share: each outcome `submitScrapeRequest` labels (the agent disconnecting before or during the
   scrape, the proxy's timeout or one it is given, the in-flight limit, the agent's backlog cap, the proxy stopping, an
@@ -1448,10 +1448,9 @@ Three support helpers also live here (not test classes themselves):
   `forWarnings` passes twenty keys a minute; `warnThrottled` logs at WARN, or the level it's given, when its key passes,
   the first line the cap refuses in an interval saying the rest go to DEBUG, and at DEBUG otherwise (a MockK logger and
   throttle too)
-- **KeyedThrottlesTest** — a throttle for each kind of an owner's enum (`KeyedThrottles`): each kind's made once (a
-  MockK factory) and its own, a key that passed for one kind passing for another, each kind keeping its own cap and
-  the throttle it was given, a warnings throttle by default; and its `warnThrottled` logging a kind's repeats at DEBUG
-  and another kind's line for the same key at its level, asking only the kind's throttle (MockK throttles)
+- **KeyedThrottlesTest** — a throttle for each kind of an owner's enum (`KeyedThrottles`): each kind's its own, a key
+  that passed for one kind passing for another, each kind keeping its own cap on the clock it was given, and a warnings
+  throttle by default
 - **LoginHtmlTest** (`dashboard/`) — a dashboard's login page: the heading it is given, escaped, a form posting to the
   login route with labeled, autocompleting, length-capped fields and one Log in button; after a failure the alert, the
   username kept, and the password focused, and without one neither; the alert for too many wrong logins; the next path

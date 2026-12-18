@@ -183,7 +183,7 @@ internal class ProxyServiceImpl(
       return
     val msg =
       "Agent ($agentDisabled) and Proxy ($proxyDisabled) do not have matching transportFilterDisabled config values"
-    logger.warnThrottled(warnings, Warning.MODE_MISMATCH, callerIdentityName()) { msg }
+    logger.warnThrottled(warnings[Warning.MODE_MISMATCH], callerIdentityName()) { msg }
     countRefusal(ProxyMetrics.REFUSAL_TRANSPORT_FILTER_MISMATCH)
     throw StatusException(Status.FAILED_PRECONDITION.withDescription(msg))
   }
@@ -214,7 +214,7 @@ internal class ProxyServiceImpl(
       null
     } else {
       val shown = shownAgentId(requestAgentId)
-      logger.warnThrottled(warnings, Warning.BINDING_MISMATCH, connectionAgentId) {
+      logger.warnThrottled(warnings[Warning.BINDING_MISMATCH], connectionAgentId) {
         "Agent on connection $connectionAgentId sent agentId $shown to $rpcName(); rejecting"
       }
       countBindingMismatch(rpcName)
@@ -246,7 +246,7 @@ internal class ProxyServiceImpl(
     rpcName: String,
     agentId: String,
   ) {
-    logger.warnThrottled(warnings, Warning.MISSING_CONTEXT, "$rpcName/${callerIdentityName()}") {
+    logger.warnThrottled(warnings[Warning.MISSING_CONTEXT], "$rpcName/${callerIdentityName()}") {
       "$rpcName() missing AgentContext agentId: ${shownAgentId(agentId)}"
     }
   }
@@ -275,7 +275,7 @@ internal class ProxyServiceImpl(
     if (isCallerBoundTo(agentContext))
       return true
     val callerIdentityName = AgentAuthManager.AGENT_IDENTITY_KEY.get()?.name
-    logger.warnThrottled(warnings, Warning.IDENTITY_MISMATCH, callerIdentityName.orEmpty()) {
+    logger.warnThrottled(warnings[Warning.IDENTITY_MISMATCH], callerIdentityName.orEmpty()) {
       "Identity '$callerIdentityName' sent $rpcName() for agentId ${agentContext.agentId}, " +
         "which connected as identity '${agentContext.authIdentityName}'; rejecting"
     }
@@ -382,7 +382,7 @@ internal class ProxyServiceImpl(
         .addAllProxyEndpoints(endpoints.map { if (isLong(it)) truncate(it, maxLength) else it })
         .build()
     if (cut.isNotEmpty())
-      logger.warnThrottled(warnings, Warning.CUT_FIELDS, agentId) {
+      logger.warnThrottled(warnings[Warning.CUT_FIELDS], agentId) {
         "Agent $agentId registered with ${cut.joinToString()}, over proxy.internal.maxAgentFieldLength ($maxLength) " +
           "or maxAgentProxyEndpoints ($maxEndpoints); keeping the start of each"
       }
@@ -462,7 +462,7 @@ internal class ProxyServiceImpl(
     if (identity == null || identity.isAuthorized(path))
       return null
     val shown = ProxyPathManager.shownPath(path.removePrefix("/"))
-    logger.warnThrottled(warnings, Warning.DENIED_PATH, "${identity.name}/$shown") {
+    logger.warnThrottled(warnings[Warning.DENIED_PATH], "${identity.name}/$shown") {
       "Agent identity '${identity.name}' denied registration of path /$shown"
     }
     val reason = "Agent identity '${identity.name}' is not authorized to register path /$shown"
@@ -652,7 +652,7 @@ internal class ProxyServiceImpl(
     } else {
       (owner.agentId == connectionAgentId).also { owned ->
         if (!owned) {
-          logger.warnThrottled(warnings, Warning.FOREIGN_SCRAPE, connectionAgentId) {
+          logger.warnThrottled(warnings[Warning.FOREIGN_SCRAPE], connectionAgentId) {
             "Agent on connection $connectionAgentId sent $rpcName() data for scrapeId $scrapeId, " +
               "which was sent to agent ${owner.agentId}; ignoring"
           }
@@ -821,7 +821,7 @@ internal class ProxyServiceImpl(
         }
 
         ChunkOneOfCase.CHUNKONEOF_NOT_SET, null -> {
-          logger.warnThrottled(warnings, Warning.EMPTY_CHUNK, warningKey) {
+          logger.warnThrottled(warnings[Warning.EMPTY_CHUNK], warningKey) {
             "Received chunked response with no field set, skipping"
           }
         }
@@ -844,7 +844,7 @@ internal class ProxyServiceImpl(
         return false
       if (scrapeId != lastForeignScrapeId) {
         lastForeignScrapeId = scrapeId
-        logger.warnThrottled(warnings, Warning.FOREIGN_TRANSFER, warningKey) {
+        logger.warnThrottled(warnings[Warning.FOREIGN_TRANSFER], warningKey) {
           "Agent sent $RPC_NAME() data for scrapeId $scrapeId, whose transfer another stream opened; ignoring"
         }
       }
@@ -866,7 +866,7 @@ internal class ProxyServiceImpl(
       if (!isOwner(wrapper))
         return
       if (!hasRoomForTransfer()) {
-        logger.warnThrottled(warnings, Warning.TRANSFER_LIMIT, warningKey) {
+        logger.warnThrottled(warnings[Warning.TRANSFER_LIMIT], warningKey) {
           "Agent stream has $maxTransfers chunked transfers under way, the most one stream may have " +
             "(twice proxy.internal.scrapeRequestBacklogUnhealthySize); refusing the header for scrapeId: $scrapeId"
         }
@@ -883,7 +883,7 @@ internal class ProxyServiceImpl(
       val context = ChunkedContext(boundedHeader(response), maxZippedSize, wrapper.agentContext)
       when {
         !contextManager.putChunkedContext(scrapeId, context) -> {
-          logger.warnThrottled(warnings, Warning.SECOND_HEADER, warningKey) {
+          logger.warnThrottled(warnings[Warning.SECOND_HEADER], warningKey) {
             "Received a second chunked header for scrapeId: $scrapeId, keeping the transfer under way"
           }
         }
@@ -957,7 +957,7 @@ internal class ProxyServiceImpl(
           context.applyChunk(chunkBytes.toByteArray(), chunkByteCount, chunkCount, chunkChecksum)
         } catch (e: ChunkValidationException) {
           // No stack trace: the message, the proxy's own text of numbers, says what failed.
-          logger.warnThrottled(warnings, Warning.CHUNK_VALIDATION, warningKey) {
+          logger.warnThrottled(warnings[Warning.CHUNK_VALIDATION], warningKey) {
             "Chunk validation failed for scrapeId: $chunkScrapeId, discarding context: ${e.message}"
           }
           contextManager.removeChunkedContext(chunkScrapeId, context)
@@ -1003,7 +1003,7 @@ internal class ProxyServiceImpl(
           if (!proxy.scrapeRequestManager.assignScrapeResults(scrapeResults, isOwner))
             countAbandonedTransfer()
         } catch (e: ChunkValidationException) {
-          logger.warnThrottled(warnings, Warning.SUMMARY_VALIDATION, warningKey) {
+          logger.warnThrottled(warnings[Warning.SUMMARY_VALIDATION], warningKey) {
             "Summary validation failed for scrapeId: $summaryScrapeId: ${e.message}"
           }
           proxy.scrapeRequestManager.failScrapeRequest(
@@ -1033,7 +1033,7 @@ internal class ProxyServiceImpl(
     fun abandonUnfinished() {
       transfers.forEach { (scrapeId, context) ->
         if (contextManager.removeChunkedContext(scrapeId, context)) {
-          logger.warnThrottled(warnings, Warning.ORPHANED_TRANSFER, warningKey) {
+          logger.warnThrottled(warnings[Warning.ORPHANED_TRANSFER], warningKey) {
             "Cleaned up orphaned ChunkedContext for scrapeId: $scrapeId"
           }
           proxy.scrapeRequestManager.failScrapeRequest(

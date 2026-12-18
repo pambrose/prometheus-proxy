@@ -278,26 +278,26 @@ enum class EnvVars(
   KEEPALIVE_TIMEOUT_SECS,
   ;
 
-  fun getEnv(defaultVal: String) = getenv(name) ?: defaultVal
+  fun getEnv(defaultVal: String) = valueIn(::getenv) ?: defaultVal
 
   fun getEnv(defaultVal: Boolean): Boolean {
-    val value = getenv(name) ?: return defaultVal
+    val value = valueIn(::getenv) ?: return defaultVal
     return parseBooleanStrict(name, value)
   }
 
   fun getEnv(defaultVal: Int): Int {
-    val value = getenv(name) ?: return defaultVal
+    val value = valueIn(::getenv) ?: return defaultVal
     return parseIntStrict(name, value)
   }
 
   fun getEnv(defaultVal: Long): Long {
-    val value = getenv(name) ?: return defaultVal
+    val value = valueIn(::getenv) ?: return defaultVal
     return parseLongStrict(name, value)
   }
 
   // This variable's value as [env] gives it, `System::getenv` or a test's lookup, since a test can't set a variable
   // in-process: null when it's unset, or blank for one that reads a blank value as unset, [PROXY_HOSTNAME] and
-  // [DASHBOARD_USERNAME]. Every reader of those two reads them through it, so they agree on the rule.
+  // [DASHBOARD_USERNAME]. getEnv reads through it, so every reader agrees on the rule.
   internal fun valueIn(env: (String) -> String?): String? = env(name)?.takeUnless { blankIsUnset && it.isBlank() }
 
   internal companion object {

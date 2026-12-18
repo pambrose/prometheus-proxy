@@ -342,14 +342,13 @@ internal class AgentPathManager(
   // time-out held the retry loop for a whole unary deadline. As in registerDiscoveredPath, the stack trace is logged
   // when a failure first appears and a repeat at DEBUG. The proxy's answer, whose message is its reason, never comes
   // here, so as in connectAgent a failure is keyed by its gRPC status code, or its class without one, not its message.
-  // A failure as the agent stops is only logged, at DEBUG (see failedAsItStops).
   private fun staticRetryFailed(
     config: PathConfig,
     prior: StaticRetry,
     e: Throwable,
   ) {
     val path = config.path.removePrefix("/")
-    if (agent.failedAsItStops(logger, e) { "Retry of static path /$path failed" })
+    if (agent.failedAsItStops(logger, e, "Retry of static path /$path failed"))
       return
     val failure = failureKey(e)
     val next = StaticRetry(nextBackoff(prior.backoff, staticRetryInterval), failure)
@@ -696,7 +695,6 @@ internal class AgentPathManager(
   // appears for the path, and a repeat at DEBUG, as registerDiscoveredPath does (November #42). doUnregisterPath
   // handles the proxy's answer itself, so only a failure that kept the proxy from answering comes here, keyed, as in
   // connectAgent, by its gRPC status code, or its class without one, not by a message that can change every attempt.
-  // A failure as the agent stops is only logged, at DEBUG (see failedAsItStops).
   private suspend fun unregisterStaleDiscoveredPaths(desired: Set<String>) {
     val stale =
       paths.mapNotNullTo(HashSet()) { (path, entry) ->
@@ -708,7 +706,7 @@ internal class AgentPathManager(
       runCatchingNonFatal { doUnregisterPath(path) }
         .onSuccess { staleUnregisterFailures -= path }
         .onFailure { e ->
-          if (agent.failedAsItStops(logger, e) { "Unregister of discovered path /$path failed" })
+          if (agent.failedAsItStops(logger, e, "Unregister of discovered path /$path failed"))
             return@onFailure
           val failure = failureKey(e)
           if (staleUnregisterFailures.put(path, failure) == failure)
@@ -745,8 +743,7 @@ internal class AgentPathManager(
   // discoveredRejections, and a rejection whose cause can't clear (see RETRYABLE_CAUSES) isn't tried again until the
   // entry's URL or labels change, it leaves the desired set and returns, or the agent reconnects. One that can clear
   // is retried once its backoff is up (see nextBackoff). Any other failure is still retried on the next reconcile, and
-  // its stack trace is logged once rather than on every one. A failure as the agent stops is only logged, at DEBUG
-  // (see failedAsItStops).
+  // its stack trace is logged once rather than on every one.
   private suspend fun registerDiscoveredPath(
     path: String,
     entry: DiscoveredPath,
@@ -768,7 +765,7 @@ internal class AgentPathManager(
     }.onSuccess {
       discoveredRejections -= path
     }.onFailure { e ->
-      if (agent.failedAsItStops(logger, e) { "Registration of discovered path /$path failed" })
+      if (agent.failedAsItStops(logger, e, "Registration of discovered path /$path failed"))
         return@onFailure
       val record = discoveredRejection(entry.url, labels, e, prior?.backoff)
       discoveredRejections[path] = record

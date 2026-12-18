@@ -551,9 +551,7 @@ abstract class BaseOptions protected constructor(
   // the checks the Proxy and Agent constructors make. Exiting here would also end any JVM that builds standalone
   // options itself, which has always had their IllegalArgumentException to catch.
   //
-  // Its messages are shown as readConfig shows a failure's, with configShow: a ConfigException names a setting by its
-  // origin, a config URL as the URL class wrote it, in which the redaction alone showed the rest of a password past a
-  // '/' that ended its user info early.
+  // Its messages are shown with configShow, as readConfig's are: a ConfigException names a setting by its origin.
   private fun loadValidatedConfig() {
     if (embedded)
       failOnInvalidConfig(embedded = true, show = configShow(configName)) { loadConfig() }
@@ -695,7 +693,7 @@ abstract class BaseOptions protected constructor(
     // A blank DASHBOARD_USERNAME, as Compose's ${DASHBOARD_USER:-} gives with the variable unset, or a Kubernetes env
     // entry with an empty value, counts as unset, as a blank PROXY_HOSTNAME does: as a value, it replaced admin, so a
     // password then stopped the process at startup on an empty username (December 16 review, #46).
-    dashboardUsername = DASHBOARD_USERNAME.valueIn(System::getenv) ?: dashboard.username
+    dashboardUsername = DASHBOARD_USERNAME.getEnv(dashboard.username)
     dashboardPassword = DASHBOARD_PASSWORD.getEnv(dashboard.password)
 
     if (!dashboardEnabled)
@@ -1138,7 +1136,7 @@ abstract class BaseOptions protected constructor(
     // logged without printing credentials from a config URL.
     private fun redacted(
       e: Throwable,
-      show: (String) -> String = ::sanitizeUrlsInText,
+      show: (String) -> String,
     ): Throwable =
       e.withMessagesShown(show) { original, safe, cause ->
         ConfigLoadException(listOfNotNull(original.simpleClassName, safe).joinToString(": "), cause)

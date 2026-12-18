@@ -2,6 +2,7 @@ package io.prometheus.agent
 
 import io.github.oshai.kotlinlogging.KLogger
 import io.prometheus.Agent
+import io.prometheus.common.Utils.logStreamFailure
 import io.prometheus.common.shownSummary
 
 /**
@@ -25,10 +26,27 @@ internal val Agent.isStopping: Boolean get() = !isRunning
 internal fun Agent.failedAsItStops(
   logger: KLogger,
   e: Throwable,
-  what: () -> String,
+  what: String,
 ): Boolean {
   if (!isStopping)
     return false
-  logger.debug { "${what()} as the agent stops: ${e.shownSummary}" }
+  logger.debug { "$what as the agent stops: ${e.shownSummary}" }
   return true
+}
+
+/**
+ * A connection task's or stream's failure, [e]: logged, tagged with [name], and noted in [connectionContext] as what
+ * ended the connection, for the activity feed's disconnect, or, as the agent stops, logged at DEBUG alone
+ * ([failedAsItStops]).
+ */
+internal fun Agent.streamFailed(
+  logger: KLogger,
+  name: String,
+  e: Throwable,
+  connectionContext: AgentConnectionContext,
+) {
+  if (failedAsItStops(logger, e, "$name()"))
+    return
+  logger.logStreamFailure(name, e)
+  connectionContext.noteFailure(e)
 }

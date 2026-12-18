@@ -1,9 +1,8 @@
 package io.prometheus.common
 
-import io.github.oshai.kotlinlogging.KLogger
-import io.github.oshai.kotlinlogging.Level
 import java.util.EnumMap
 import kotlin.reflect.KClass
+import kotlin.time.TimeSource
 
 /**
  * A [KeyedThrottle] for each kind of line an owner throttles, the entries of its enum [E], so a new kind is an entry,
@@ -12,28 +11,18 @@ import kotlin.reflect.KClass
  *
  * Thread-safe: the map is filled as it's built and never changed, and each throttle takes only its own monitor.
  *
- * @param kinds the enum whose every entry gets a throttle
- * @param throttleOf the throttle for each kind: [KeyedThrottle.forWarnings]'s, for [warnThrottled], unless given
+ * @param kinds the enum whose every entry gets a [KeyedThrottle.forWarnings] throttle, for [warnThrottled]
+ * @param timeSource the throttles' clock, a test's in place of the monotonic one
  */
 internal class KeyedThrottles<E : Enum<E>>(
   kinds: KClass<E>,
-  throttleOf: (E) -> KeyedThrottle<String> = { KeyedThrottle.forWarnings() },
+  timeSource: TimeSource = TimeSource.Monotonic,
 ) {
   private val throttles =
-    EnumMap<E, KeyedThrottle<String>>(kinds.java).apply { kinds.java.enumConstants.forEach { put(it, throttleOf(it)) } }
+    EnumMap<E, KeyedThrottle<String>>(kinds.java).apply {
+      kinds.java.enumConstants.forEach { put(it, KeyedThrottle.forWarnings(timeSource)) }
+    }
 
   /** [kind]'s throttle. */
   operator fun get(kind: E): KeyedThrottle<String> = throttles.getValue(kind)
 }
-
-/**
- * Logs [message] as [warnThrottled] does with [kind]'s throttle in [throttles]: at [level], WARN unless given, when
- * [key] passes it, and otherwise at DEBUG.
- */
-internal fun <E : Enum<E>> KLogger.warnThrottled(
-  throttles: KeyedThrottles<E>,
-  kind: E,
-  key: String,
-  level: Level = Level.WARN,
-  message: () -> String,
-) = warnThrottled(throttles[kind], key, level, message)

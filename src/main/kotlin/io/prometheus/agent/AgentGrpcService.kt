@@ -26,7 +26,6 @@ import io.prometheus.common.Messages.BLANK_PATH_MSG
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.TlsMaterial
 import io.prometheus.common.Utils.failureKey
-import io.prometheus.common.Utils.logStreamFailure
 import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseEndpointList
 import io.prometheus.common.runCatchingNonFatal
@@ -510,10 +509,10 @@ internal class AgentGrpcService(
     }.getOrElse { e ->
       // runCatchingNonFatal rethrows JVM Errors (OutOfMemoryError, StackOverflowError, etc.), so they propagate to
       // handleConnectionFailure() and terminate the agent instead of being collapsed into a routine "couldn't connect,
-      // will retry". Only transient connection failures return false. As the agent stops, its stop cut the attempt
-      // short, so it's no failed connect, as registrationFailed says (see isStopping): nearly every stop of an agent
-      // whose connect was still waiting for an unreachable proxy catches one.
-      if (!agent.failedAsItStops(logger, e) { "Connect to proxy at $proxyHost cut short" })
+      // will retry". Only transient connection failures return false. One as the agent stops is no failed connect
+      // (see isStopping): nearly every stop of an agent whose connect was still waiting for an unreachable proxy
+      // catches one.
+      if (!agent.failedAsItStops(logger, e, "Connect to proxy at $proxyHost cut short"))
         connectFailed(proxyHost, e)
       false
     }
@@ -767,9 +766,8 @@ internal class AgentGrpcService(
   // half-open transport (finding 2). Cancellation propagates for clean shutdown, and a JVM Error to stop the agent
   // (runCatchingNonFatal, November #7).
   // Takes its own deadline (see Agent.heartbeatDeadlineSecs) so a half-open connection is detected within a few
-  // heartbeat intervals rather than several unary deadlines. A failure as the agent stops is its stop's doing (see
-  // isStopping), so it's logged at DEBUG, and no heartbeat then counts, as connectAgent leaves out a connect the stop
-  // cut short.
+  // heartbeat intervals rather than several unary deadlines. A failure as the agent stops is logged at DEBUG and
+  // counts no heartbeat (see isStopping).
   suspend fun sendHeartBeat(deadlineSecs: Long = unaryDeadlineSecs): HeartBeatResult {
     val anAgentId = agent.agentId
     if (anAgentId.isEmpty())
@@ -788,7 +786,7 @@ internal class AgentGrpcService(
         }
     }.getOrElse { e ->
       // Log at WARN with the throwable attached so the stack trace is preserved (finding 13).
-      if (!agent.failedAsItStops(logger, e) { "Heartbeat cut short" })
+      if (!agent.failedAsItStops(logger, e, "Heartbeat cut short"))
         logger.warn(ShownThrowable.of(e)) { "Heartbeat failure: ${e.summary(" - ")}" }
       HeartBeatResult.TRANSIENT_FAILURE
     }.also { result ->
@@ -1004,8 +1002,7 @@ internal class AgentGrpcService(
       connectionContext.dropUnsentResults()
     }
 
-    // Shared per-stream policy: run [block], and on a failure, unless the agent is stopping (see isStopping), log it
-    // (tagged with [name]) and note it as what ended the connection, for the activity feed's disconnect. However
+    // Shared per-stream policy: run [block], and hand a failure to streamFailed, tagged with [name]. However
     // [block] ends, the shared channels are torn down: a writer the proxy ended with an answer, as it ends a stream it
     // can't read, left the other stream and the producer running until the next result for it, which was lost
     // (November 26 #15).
@@ -1016,13 +1013,7 @@ internal class AgentGrpcService(
       block: suspend () -> Unit,
     ) {
       try {
-        runCatchingNonFatal { block() }
-          .onFailure { e ->
-            if (!agent.isStopping) {
-              logger.logStreamFailure(name, e)
-              connectionContext.noteFailure(e)
-            }
-          }
+        runCatchingNonFatal { block() }.onFailure { e -> agent.streamFailed(logger, name, e, connectionContext) }
       } finally {
         closeAll()
       }

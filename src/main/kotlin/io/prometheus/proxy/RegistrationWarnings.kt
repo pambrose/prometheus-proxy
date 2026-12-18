@@ -22,7 +22,6 @@ internal class RegistrationWarnings(
   private val proxy: Proxy,
   private val logger: KLogger,
 ) {
-  // A throttle for each kind, so a flood of one can't use up the lines another's get.
   private val throttles = KeyedThrottles(Kind::class)
 
   // The kinds of warning, each by the agent and path ("agentId/path").
@@ -49,18 +48,18 @@ internal class RegistrationWarnings(
   ) {
     val key = "${agentContext.agentId}/$path"
     if (labels.reserved.isNotEmpty())
-      logger.warnThrottled(throttles, Kind.RESERVED_LABELS, key) {
+      logger.warnThrottled(throttles[Kind.RESERVED_LABELS], key) {
         val reserved = labels.reserved.joinToString(prefix = "[", postfix = "]") { shownValue(it) }
         "Agent labels $reserved for path /$path are reserved and won't appear in service discovery"
       }
     // Left out of service discovery rather than refused: labels matter only there, and the path still serves scrapes.
     labels.problem?.also { problem ->
-      logger.warnThrottled(throttles, Kind.LABEL_PROBLEM, key) {
+      logger.warnThrottled(throttles[Kind.LABEL_PROBLEM], key) {
         "Agent labels for path /$path won't all appear in service discovery: $problem"
       }
     }
     if (cut.isNotEmpty())
-      logger.warnThrottled(throttles, Kind.CUT_FIELDS, key) {
+      logger.warnThrottled(throttles[Kind.CUT_FIELDS], key) {
         "Agent ${agentContext.agentId} registered path /$path with ${cut.joinToString()}, over " +
           "proxy.internal.maxTargetUrlLength (${proxy.maxTargetUrlLength}) or maxAgentFieldLength " +
           "(${proxy.maxAgentFieldLength}); keeping the start of each"

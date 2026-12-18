@@ -23,7 +23,6 @@ import io.netty.handler.codec.DecoderException
 import io.netty.handler.ssl.NotSslRecordException
 import io.netty.handler.ssl.SslContext
 import io.netty.handler.ssl.SslHandshakeTimeoutException
-import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.TestCerts.CA_CERT
 import io.prometheus.common.TestCerts.SERVER_AUTHORITY
@@ -109,7 +108,7 @@ class TlsHandshakesTest : StringSpec() {
 
     "a host's WARN for a reason comes once a minute, and another reason's is its own" {
       val time = TestTimeSource()
-      val handshakes = TlsHandshakes(KeyedThrottles(HandshakeFailure::class) { KeyedThrottle.forWarnings(time) }) {}
+      val handshakes = TlsHandshakes(KeyedThrottles(HandshakeFailure::class, time)) {}
       val agent = InetSocketAddress("10.0.0.7", 51234)
       val refused = SSLHandshakeException("Received fatal alert: certificate_unknown")
 
@@ -132,7 +131,7 @@ class TlsHandshakesTest : StringSpec() {
     // minute, can't send an agent's refused handshake to DEBUG unsaid, as one cap for both reasons did.
     "a flood of one reason's WARNs should leave another reason its own cap" {
       val time = TestTimeSource()
-      val handshakes = TlsHandshakes(KeyedThrottles(HandshakeFailure::class) { KeyedThrottle.forWarnings(time) }) {}
+      val handshakes = TlsHandshakes(KeyedThrottles(HandshakeFailure::class, time)) {}
       val refused = SSLHandshakeException("Received fatal alert: certificate_unknown")
 
       val events =

@@ -135,10 +135,8 @@ internal object ProxyHttpRoutes {
     queryParams: String,
     bodies: ScrapeBodies,
   ): ResponseResults {
-    // The key the path names, as sent or decoded once, under which the scrape is sent, recorded, and labeled.
-    val registered = proxy.pathManager.registeredPath(path) ?: return ProxyUtils.invalidPathResponse(path, proxy)
-    val key = registered.key
-    val agentContextInfo = registered.info
+    val (key, agentContextInfo) =
+      proxy.pathManager.registeredPath(path) ?: return ProxyUtils.invalidPathResponse(path, proxy)
     if (agentContextInfo.isNotValid())
       return ProxyUtils.invalidAgentContextResponse(key, proxy)
     // One response per agent. The path map never holds an empty agent list, and isNotValid() is true for one, so there

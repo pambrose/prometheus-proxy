@@ -502,7 +502,7 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
     message: () -> String,
   ) {
     onRefusal(refusal)
-    logger.warnThrottled(refusalNotices, refusal, address, Level.INFO, message)
+    logger.warnThrottled(refusalNotices[refusal], address, Level.INFO, message)
   }
 
   // The cookie that carries a login page's session: named for the role and the port, since a browser sends a host's

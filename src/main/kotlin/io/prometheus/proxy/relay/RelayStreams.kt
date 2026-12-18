@@ -43,8 +43,7 @@ internal class RelayStreams(
   private val readableAgent: (agentId: String, rpcName: String) -> AgentContext,
   private val callerIdentity: () -> String,
 ) {
-  // Which of the relay's WARNs may be logged now, a throttle for each kind, so a flood of one can't use up the lines
-  // another's get.
+  // Which of the relay's WARNs may be logged now, a throttle for each kind.
   private val warnings = KeyedThrottles(Warning::class)
 
   // The kinds of [warnings], each with what its key is.
@@ -132,7 +131,7 @@ internal class RelayStreams(
     refusal: Refusal? = null,
   ) {
     val key = if (refusal == null) identity else "${refusal.name}/$identity"
-    logger.warnThrottled(warnings, kind, key) { "$message${identityOf(identity)}" }
+    logger.warnThrottled(warnings[kind], key) { "$message${identityOf(identity)}" }
   }
 
   // Sends the agent the requests of the proxy's screens page for its dashboard, with a keepalive after keepaliveIdle

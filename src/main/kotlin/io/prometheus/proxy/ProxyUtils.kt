@@ -102,7 +102,7 @@ internal object ProxyUtils {
   ): ResponseResults {
     val message = "Invalid AgentContext for /$path"
     proxy.logActivity(message)
-    logger.warnThrottled(proxy.scrapeWarnings, ScrapeWarning.PATH, message) { message }
+    logger.warnThrottled(proxy.scrapeWarnings[ScrapeWarning.PATH], message) { message }
     return ResponseResults(
       statusCode = HttpStatusCode.NotFound,
       updateMsgs = [INVALID_AGENT_CONTEXT_LABEL],
@@ -116,7 +116,7 @@ internal object ProxyUtils {
     // Any client of the scrape port names the path, so it's shown cut and escaped, as an agent's is (November #40).
     val message = "Invalid path request /${ProxyPathManager.shownPath(path)}"
     proxy.logActivity(message)
-    logger.warnThrottled(proxy.scrapeWarnings, ScrapeWarning.PATH, message) { message }
+    logger.warnThrottled(proxy.scrapeWarnings[ScrapeWarning.PATH], message) { message }
     return ResponseResults(
       statusCode = HttpStatusCode.NotFound,
       updateMsgs = [INVALID_PATH_LABEL],

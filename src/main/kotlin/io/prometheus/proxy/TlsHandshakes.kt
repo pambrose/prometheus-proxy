@@ -112,7 +112,7 @@ internal class TlsHandshakes(
     // Built only once the line is logged, as most handshakes that fail, a scanner's, aren't.
     val message = { "A TLS handshake on the agent port from $host failed: ${failure.detail ?: cause.shownSummary}" }
     if (failure.warns)
-      logger.warnThrottled(warnings, failure, host, message = message)
+      logger.warnThrottled(warnings[failure], host, message = message)
     else
       logger.debug(message)
   }
