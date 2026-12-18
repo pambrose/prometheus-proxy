@@ -6,19 +6,26 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
+import io.kotest.matchers.comparables.shouldBeLessThan
+import io.kotest.matchers.comparables.shouldBeLessThanOrEqualTo
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.common.ScrapeResults
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.yield
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+import kotlin.time.measureTimedValue
 
 class ScrapeRequestWrapperTest : StringSpec() {
   private fun createAgentContext(): AgentContext = AgentContext("test-remote-addr")
@@ -127,28 +134,35 @@ class ScrapeRequestWrapperTest : StringSpec() {
 
     // ==================== Age Duration Tests ====================
 
-    "ageDuration should be non-negative and increase over time" {
+    // The age is the time since the request was made, so it lies between the times since two marks taken on either
+    // side of its making, without a sleep: the spin only makes sure the later mark has a nonzero age to fall below.
+    "ageDuration should be the time since the request was made" {
+      val before = TimeSource.Monotonic.markNow()
       val wrapper = createWrapper()
-      val initialAge = wrapper.ageDuration()
+      val after = TimeSource.Monotonic.markNow()
+      while (after.elapsedNow() < 1.milliseconds) Thread.onSpinWait()
 
-      Thread.sleep(50)
+      val sinceAfter = after.elapsedNow()
+      val age = wrapper.ageDuration()
+      val sinceBefore = before.elapsedNow()
 
-      val laterAge = wrapper.ageDuration()
-      (laterAge > initialAge) shouldBe true
+      age shouldBeGreaterThanOrEqualTo sinceAfter
+      age shouldBeLessThanOrEqualTo sinceBefore
     }
 
     // ==================== Completion Tests ====================
 
-    "awaitCompleted should return true when complete() is called with results" {
+    // As soon as it completes, not when the wait times out and finds it completed.
+    "awaitCompleted should return true as soon as complete() is called with results" {
       val wrapper = createWrapper()
+      val waiting = async { measureTimedValue { wrapper.awaitCompleted(5.seconds) } }
+      yield()
 
-      launch {
-        Thread.sleep(50)
-        wrapper.complete(ScrapeResults(srAgentId = "agent-1", srScrapeId = wrapper.scrapeId))
-      }
+      wrapper.complete(ScrapeResults(srAgentId = "agent-1", srScrapeId = wrapper.scrapeId))
 
-      val result = wrapper.awaitCompleted(5.seconds)
-      result.shouldBeTrue()
+      val (completed, took) = waiting.await()
+      completed.shouldBeTrue()
+      took shouldBeLessThan 1.seconds
     }
 
     "awaitCompleted should return false on timeout" {
@@ -181,15 +195,6 @@ class ScrapeRequestWrapperTest : StringSpec() {
       str shouldContain "/test/path"
     }
 
-    // ==================== complete() Tests ====================
-
-    "complete should not throw" {
-      val wrapper = createWrapper()
-
-      // Should not throw
-      wrapper.complete(ScrapeResults(srAgentId = "agent-1", srScrapeId = wrapper.scrapeId))
-    }
-
     // ==================== awaitCompleted Edge Cases ====================
 
     "awaitCompleted should return true immediately when already completed with results" {
@@ -200,31 +205,6 @@ class ScrapeRequestWrapperTest : StringSpec() {
       // After complete() with results, awaitCompleted should return true quickly
       val result = wrapper.awaitCompleted(5.seconds)
       result.shouldBeTrue()
-    }
-
-    // ==================== Bug #13: awaitCompleted parameter name ====================
-    // The parameter was renamed from `waitMillis` to `timeout` since its type is Duration,
-    // not milliseconds. These tests verify the named parameter works correctly.
-
-    "awaitCompleted timeout parameter should accept Duration values" {
-      val wrapper = createWrapper()
-
-      launch {
-        Thread.sleep(50)
-        wrapper.complete(ScrapeResults(srAgentId = "agent-1", srScrapeId = wrapper.scrapeId))
-      }
-
-      // Using named parameter `timeout`
-      val result = wrapper.awaitCompleted(timeout = 5.seconds)
-      result.shouldBeTrue()
-    }
-
-    "awaitCompleted timeout should respect short durations" {
-      val wrapper = createWrapper()
-
-      // Using named parameter `timeout` with a short duration — should time out
-      val result = wrapper.awaitCompleted(timeout = 50.milliseconds)
-      result.shouldBeFalse()
     }
 
     // ==================== Constructor Validation Tests ====================
@@ -247,25 +227,18 @@ class ScrapeRequestWrapperTest : StringSpec() {
 
     // ==================== complete() Idempotency Tests ====================
 
-    "complete should not throw when called multiple times" {
-      val wrapper = createWrapper()
-      val results = ScrapeResults(srAgentId = "agent-1", srScrapeId = wrapper.scrapeId)
-
-      wrapper.complete(results).shouldBeTrue()
-      // Second call should be a no-op (returns false) — channel already closed
-      wrapper.complete(results).shouldBeFalse()
-    }
-
     // Bug #15 / finding 16: complete() uses an AtomicBoolean so the channel is closed exactly once and
     // only the first (winning) call publishes its result, so a losing racer can't clobber it.
     "complete should close channel and publish only once" {
       val wrapper = createWrapper()
+      val first = ScrapeResults(srAgentId = "agent-1", srScrapeId = wrapper.scrapeId, srStatusCode = 200)
 
-      wrapper.complete(ScrapeResults(srAgentId = "agent-1", srScrapeId = wrapper.scrapeId)).shouldBeTrue()
+      wrapper.complete(first).shouldBeTrue()
 
       // Second and third calls should be no-ops (return false, no exceptions)
       wrapper.complete(ScrapeResults(srAgentId = "agent-1", srScrapeId = wrapper.scrapeId)).shouldBeFalse()
       wrapper.complete(ScrapeResults(srAgentId = "agent-1", srScrapeId = wrapper.scrapeId)).shouldBeFalse()
+      wrapper.scrapeResults shouldBeSameInstanceAs first
     }
 
     // ==================== proxyFailure Tests ====================

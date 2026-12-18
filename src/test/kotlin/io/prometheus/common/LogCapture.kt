@@ -20,6 +20,14 @@ internal inline fun captureLogs(
   loggerName: String,
   level: Level? = null,
   block: () -> Unit,
+): List<ILoggingEvent> = watchLogs(loggerName, level) { block() }
+
+// captureLogs, with [block] given the events as they're logged, so it can wait for a line logged on another thread,
+// such as a server's call log, which is written after the client has its response.
+internal inline fun watchLogs(
+  loggerName: String,
+  level: Level? = null,
+  block: (events: List<ILoggingEvent>) -> Unit,
 ): List<ILoggingEvent> {
   val logbackLogger = LoggerFactory.getLogger(loggerName) as Logger
   val previousLevel = logbackLogger.level
@@ -27,7 +35,7 @@ internal inline fun captureLogs(
   level?.let { logbackLogger.level = it }
   logbackLogger.addAppender(appender)
   try {
-    block()
+    block(appender.list)
   } finally {
     logbackLogger.detachAppender(appender)
     appender.stop()

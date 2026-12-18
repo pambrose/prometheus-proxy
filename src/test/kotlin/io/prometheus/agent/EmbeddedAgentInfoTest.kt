@@ -94,8 +94,9 @@ class EmbeddedAgentInfoTest : StringSpec() {
       thrown.cause.shouldBeInstanceOf<TimeoutException>()
     }
 
-    // So an app's shutdown fits its platform's window: the agent goes on stopping on a thread of its own. The stop is
-    // released however the spec ends, so its thread isn't left parked.
+    // So an app's shutdown fits its platform's window: the agent goes on stopping on a thread of its own. shutdown runs
+    // on another thread, waited on for 5 seconds, so one that ignored the timeout fails here rather than hanging to
+    // Kotest's timeout. The stop is released however the spec ends, so its thread isn't left parked.
     "shutdown with a stop timeout returns once it's up, while the agent still stops" {
       val agent = runningAgent()
       val stopping = CountDownLatch(1)
@@ -106,7 +107,9 @@ class EmbeddedAgentInfoTest : StringSpec() {
       }
 
       try {
-        EmbeddedAgentInfo(agent, stopTimeout = 50.milliseconds).shutdown()
+        CompletableFuture
+          .runAsync { EmbeddedAgentInfo(agent, stopTimeout = 50.milliseconds).shutdown() }
+          .get(5, TimeUnit.SECONDS)
 
         // Returned while the agent's stop, which it began, still blocks
         stopping.await(5, TimeUnit.SECONDS) shouldBe true
@@ -202,8 +205,9 @@ class EmbeddedAgentInfoTest : StringSpec() {
       }.message shouldBe "stuck"
     }
 
-    // shutdown has returned by then, so the log is the only place it can go
-    "a stop that fails after the stop timeout is up is logged" {
+    // shutdown has returned by then, so the log is the only place it can go. The stop's thread is a daemon, so a stop
+    // that never ends can't hold the host's JVM up past its platform's shutdown window, which the stop timeout is for.
+    "a stop that fails after the stop timeout is up is logged, from a daemon thread of the handle's" {
       val agent = runningAgent()
       every { agent.agentName } returns "test-agent"
       val release = CountDownLatch(1)
@@ -228,6 +232,7 @@ class EmbeddedAgentInfoTest : StringSpec() {
             "The Prometheus agent test-agent was still stopping after 50ms, and goes on stopping on its own",
           Level.WARN to "The Prometheus agent test-agent failed as it went on stopping: IllegalStateException: stuck",
         ]
+      stopping.get().run { name to isDaemon } shouldBe ("prometheus-agent-shutdown" to true)
     }
 
     // A const in a companion object compiles to a field of the class, public unless the const is private (November 26

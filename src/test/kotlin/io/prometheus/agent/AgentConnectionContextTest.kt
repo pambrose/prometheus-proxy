@@ -13,18 +13,16 @@ import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.prometheus.common.ScrapeResults
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import java.util.concurrent.CountDownLatch
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.incrementAndFetch
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class AgentConnectionContextTest : StringSpec() {
@@ -186,8 +184,10 @@ class AgentConnectionContextTest : StringSpec() {
       context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L)).shouldBeTrue()
 
       coroutineScope {
-        val waiting = async { context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 2L)) }
-        delay(100.milliseconds)
+        val waiting =
+          async(start = CoroutineStart.UNDISPATCHED) {
+            context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 2L))
+          }
         waiting.isActive.shouldBeTrue()
 
         context.scrapeResults().receive().srScrapeId shouldBe 1L
@@ -196,15 +196,19 @@ class AgentConnectionContextTest : StringSpec() {
       context.scrapeResults().receive().srScrapeId shouldBe 2L
     }
 
-    // One waiting for room when the connection ends is counted as dropped once, as a queued one is.
+    // One waiting for room when the connection ends is counted as dropped once, as a queued one is. Started at once,
+    // the send is waiting as the connection closes: started after it, it would take the path of a send after close.
     "a result waiting for room when the results are dropped should go to onUndeliveredResult, once" {
       val dropped = mutableListOf<Long>()
       val context = AgentConnectionContext(128, resultCapacity = 1) { dropped += it.srScrapeId }
       context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L)).shouldBeTrue()
 
       coroutineScope {
-        val waiting = async { context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 2L)) }
-        delay(100.milliseconds)
+        val waiting =
+          async(start = CoroutineStart.UNDISPATCHED) {
+            context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 2L))
+          }
+        waiting.isActive.shouldBeTrue()
         context.close()
         context.dropUnsentResults()
 
@@ -220,8 +224,11 @@ class AgentConnectionContextTest : StringSpec() {
       context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 1L)).shouldBeTrue()
 
       coroutineScope {
-        val waiting = launch { context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 2L)) }
-        delay(100.milliseconds)
+        val waiting =
+          launch(start = CoroutineStart.UNDISPATCHED) {
+            context.sendScrapeResults(ScrapeResults(srAgentId = "agent-1", srScrapeId = 2L))
+          }
+        waiting.isActive.shouldBeTrue()
         waiting.cancelAndJoin()
       }
       dropped shouldBe [2L]
@@ -268,12 +275,6 @@ class AgentConnectionContextTest : StringSpec() {
       // After close(), the channel is closed and a late result is dropped (reported as false).
       context.close()
       context.sendScrapeResults(result).shouldBeFalse()
-    }
-
-    "backlogCapacity should be respected" {
-      val capacity = 50
-      val context = AgentConnectionContext(capacity)
-      context.backlogCapacity shouldBe capacity
     }
 
     // ==================== Bug #5: close() drains scrapeRequestActionsChannel ====================
@@ -354,34 +355,22 @@ class AgentConnectionContextTest : StringSpec() {
     }
 
     "Bug #7: in-flight scrape coroutines should not be cancelled by closed channel" {
-      // Simulates the real bug scenario: multiple coroutines are processing scrapes,
-      // then close() is called. With the old send(), one ClosedSendChannelException
-      // would cancel ALL sibling coroutines. With trySend(), each coroutine completes
-      // independently.
+      // Simulates the real bug scenario: several scrapes finish just after the connection closes. With the old send(),
+      // the first ClosedSendChannelException cancelled every sibling scrape; sendScrapeResults now catches it, so each
+      // scrape finishes on its own, its result dropped. One that threw would fail the test as awaitAll rethrew it.
       val context = AgentConnectionContext(128)
-      val completedCount = AtomicInt(0)
+      context.close()
 
       coroutineScope {
-        // Launch several "scrape" coroutines that will try to send results
-        (1..5).forEach { i ->
-          launch(Dispatchers.IO) {
-            // Simulate scrape work
-            delay(50.milliseconds)
-            context.sendScrapeResults(
-              ScrapeResults(srAgentId = "agent-1", srScrapeId = i.toLong(), srValidResponse = true),
-            )
-            completedCount.incrementAndFetch()
-          }
-        }
-
-        // Close the context while scrapes are in-flight
-        delay(10.milliseconds)
-        context.close()
+        (1..5)
+          .map { i ->
+            async(Dispatchers.IO) {
+              context.sendScrapeResults(
+                ScrapeResults(srAgentId = "agent-1", srScrapeId = i.toLong(), srValidResponse = true),
+              )
+            }
+          }.awaitAll() shouldBe List(5) { false }
       }
-
-      // None threw, or coroutineScope would have rethrown it here, failing the test; and none was cancelled by a
-      // sibling's failure, which is what the old send() did. All should have completed (some results were dropped).
-      completedCount.load() shouldBe 5
     }
 
     "Bug #7: results sent before close should be drainable alongside dropped post-close sends" {

@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.createTempFile
 
+@Suppress("LargeClass")
 class BaseOptionsTest : StringSpec() {
   init {
     // ==================== Shared Option Defaults (via ProxyOptions) ====================
@@ -743,6 +744,45 @@ class BaseOptionsTest : StringSpec() {
         envVarValue = "true",
         configDefault = true,
       ).shouldBeFalse()
+    }
+
+    // ==================== Int, Long, and String option precedence (CLI > env > config) ====================
+
+    // A process can't set its own environment, so each resolution is given one, as EnvVars.valueIn is: a flag given
+    // wins, -1 or an empty string marking one not given, then the variable, then the config.
+    "the Int, Long, and String options should take the flag, then the environment, then the config" {
+      val env = mapOf("PROXY_PORT" to "9191", "HANDSHAKE_TIMEOUT_SECS" to "61", "SD_PATH" to "env-sd")::get
+      val noEnv = { _: String -> null }
+
+      with(proxyOptions([])) {
+        resolveIntOption(8181, EnvVars.PROXY_PORT, 8282, env) shouldBe 8181
+        resolveIntOption(0, EnvVars.PROXY_PORT, 8282, env) shouldBe 0
+        resolveIntOption(-1, EnvVars.PROXY_PORT, 8282, env) shouldBe 9191
+        resolveIntOption(-1, EnvVars.PROXY_PORT, 8282, noEnv) shouldBe 8282
+
+        resolveLongOption(30L, EnvVars.HANDSHAKE_TIMEOUT_SECS, 60L, env) shouldBe 30L
+        resolveLongOption(-1L, EnvVars.HANDSHAKE_TIMEOUT_SECS, 60L, env) shouldBe 61L
+        resolveLongOption(-1L, EnvVars.HANDSHAKE_TIMEOUT_SECS, 60L, noEnv) shouldBe 60L
+
+        resolveStringOption("flag-sd", EnvVars.SD_PATH, "config-sd", env) shouldBe "flag-sd"
+        resolveStringOption("", EnvVars.SD_PATH, "config-sd", env) shouldBe "env-sd"
+        resolveStringOption("", EnvVars.SD_PATH, "config-sd", noEnv) shouldBe "config-sd"
+      }
+    }
+
+    // A flag given wins without the variable being parsed, so a variable that doesn't parse fails startup only when no
+    // flag overrides it.
+    "an option should parse the environment only without a flag, and refuse a value it can't take" {
+      val env = mapOf("HANDSHAKE_TIMEOUT_SECS" to "not-a-number")::get
+      val options = proxyOptions([])
+
+      options.resolveLongOption(30L, EnvVars.HANDSHAKE_TIMEOUT_SECS, 60L, env) shouldBe 30L
+      val error =
+        shouldThrow<IllegalArgumentException> {
+          options.resolveLongOption(-1L, EnvVars.HANDSHAKE_TIMEOUT_SECS, 60L, env)
+        }
+      error.message shouldContain "HANDSHAKE_TIMEOUT_SECS"
+      error.message shouldContain "not-a-number"
     }
   }
 

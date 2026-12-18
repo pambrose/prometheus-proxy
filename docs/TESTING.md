@@ -248,13 +248,14 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentTest** — Agent main class lifecycle, heartbeats, reconnection, scrape request processing; when one connection
   task ends, the others are cancelled, so an idle read stream cannot hold a dead connection open; and a gRPC shutdown
   that throws (a MockK constructor mock) still stops the admin and metrics servers and closes the client cache; and a
-  scrape result is counted under its type unless the proxy's dashboard asked for its scrape, which
-  `agent_dashboard_scrapes_total` counts instead; `startTimer` timing a scrape only for an agent that collects its
+  scrape result is counted under its type, in the agent's own series, unless the proxy's dashboard asked for its
+  scrape, which `agent_dashboard_scrapes_total` counts instead; a scrape counted under its type, none for a blank type,
+  and nothing for an agent that doesn't collect its metrics; `metrics { }` running its block for an agent that serves
+  its metrics at a proxy path with no metrics port; `startTimer` timing a scrape only for an agent that collects its
   metrics, building none for one that doesn't; an unexpected failure the run loop catches logged escaped, a stack
   trace's messages too, and one with no message, a JVM `Error` or another, named by its class alone; a connection task's
-  JVM `Error` failing the connection's
-  scope, which stops the agent, rather than ending the connection quietly, and, rethrown by the run loop, stopping it
-  without waiting out the reconnect pause; a connection's results it can't send counted as dropped; `stop()` keeping
+  JVM `Error` failing the connection's scope, which stops the agent, rather than ending the connection quietly; a
+  connection's results it can't send counted as dropped; `stop()` keeping
   an interrupted caller's flag, with no WARN that the channel failed to shut down; a connect or registration the
   agent's stop cuts short, its stub's call failing once the agent stops, logged at no WARN and counted in no
   `agent_connect_count_total` (a MockK constructor mock of `AgentMetrics`); and `processScrapeRequests` itself, fed
@@ -270,33 +271,41 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   embedded agent's service thread a daemon, which can't keep its host's JVM up, even in a start that never ends, and a
   directly started agent's not
 - **AgentGrpcServiceTest** — gRPC service: scrape request/response streaming, heartbeats, registration, error handling;
+  the proxy endpoint each spec gives (one table); the channel's keepalive settings applied to its builder (the block
+  `GrpcDsl.channel` is given, caught with a MockK object mock), and none left at -1; the agent's token sent to an
+  in-process proxy, whose interceptor records it, with the transport filter disabled or not, and no token header
+  without one; the registration's agent name, consolidation, endpoint list, and the endpoint in use after a failover;
   a connect counted once the proxy registered the agent, a refused registration as rejected; each endpoint advance and
   each heartbeat sent counted, by outcome; a scrape request's wait for its scrape recorded, not a dashboard's; and a
   result counted as sent once a writer takes it, and as dropped when the stream fails first, the results the producer
   hadn't forwarded included, and those queued for a stream that failed before reading any, with no ERROR logged when the
-  other writer is the one that failed; a response stream's failure noted as what ended the connection, and a stream the
-  proxy ends with an answer ending it too; a JVM `Error` in a heartbeat or a response stream propagated, not taken for a
-  transient failure; a failed heartbeat logged with its exception's message escaped, or its class alone without one; a
-  connect or heartbeat the agent's stop cuts short logged at DEBUG, kept as no failed connect, and
-  counted as no heartbeat; a connect after failed ones dialing an in-process proxy started meanwhile at once, rather
-  than waiting out gRPC's backoff, and the channel's backoff reset only after a failed connect; channel shutdown, which
-  waits for the channel through an interrupt and keeps it; with Zipkin on, the channel is built before
-  `zipkinReporterService` is assigned, and every channel a reconnect builds traces through one `Tracing`; a repeated
-  connect failure logs one WARN, compared by gRPC status code (or class), including against a port that accepts TCP but
-  never answers HTTP/2; a connect the proxy refuses with `RESOURCE_EXHAUSTED` is a failed connect, which the agent
-  retries; each result is counted under its type (non-gzipped, gzipped, chunked, or dropped) through
-  `Agent.updateScrapeResultCounter`; and for the activity feed, a connect recorded, and a failure only when it is new or
-  changes, and failing over from the primary and back recorded, but cycling on through the backups not; a failure
-  recorded again after a connect elsewhere, as after a failback to a primary still down; and a failure whose status runs
-  on, as nginx's 504 page does, shown as its first line; a connect the proxy refuses with `UNAUTHENTICATED` logged at
-  ERROR, without a stack trace, saying the proxy refused the agent's token, or that it sends none, and naming where the
-  token is set, its repeats at DEBUG, again at ERROR every 10 minutes and after a connect since, when the activity feed
-  records it once more; and a connect whose registration the proxy refuses kept as the endpoint's failure until a
-  registration succeeds, which counts as the connect, in the activity feed with its attempt's held lines when it's news
-  and without them when it repeats, by step, though each refusal names a new agent ID, and logged at WARN once, without
-  a stack trace, its repeats at DEBUG; and for the dashboard relay, registration offering it while the agent shows on
-  the proxy, the proxy's grant noted afresh at each registration, none after a refused one, and turning the scrape
-  history's recording on, the relay's streams on the connection's stub, and its write keepalive the proxy's interval
+  other writer is the one that failed; a result of a scrape the proxy's dashboard asked for, sent whole, gzipped, or in
+  chunks, or dropped, counted under no type; a response stream's failure noted as what ended the connection, and a
+  stream the proxy ends with an answer ending it too; a JVM `Error` in a heartbeat or a response stream propagated, not
+  taken for a transient failure; a failed heartbeat logged with its exception's message escaped, or its class alone
+  without one; a connect, registration, heartbeat, or response stream the agent's stop cuts short logged at DEBUG, with
+  no WARN, kept as no failed connect, counted as no heartbeat, and not noted as what ended the connection; a connect
+  after failed ones dialing an in-process proxy started meanwhile at once, rather than waiting out gRPC's backoff, and
+  the channel's backoff reset only after a failed connect; channel shutdown, which waits for the channel through an
+  interrupt and keeps it, and logs a WARN when the channel (a MockK mock) doesn't terminate in time; a reconnect after
+  one whose channel couldn't be built (`GrpcDsl.channel` throwing once) building one that reaches an in-process proxy;
+  with Zipkin on, the channel is built before `zipkinReporterService` is assigned, and every channel a reconnect builds
+  traces through one `Tracing`; a repeated connect failure logs one WARN, compared by gRPC status code (or class),
+  including against a port that accepts TCP but never answers HTTP/2; a connect the proxy refuses with
+  `RESOURCE_EXHAUSTED` is a failed connect, which the agent retries; each result is counted under its type (non-gzipped,
+  gzipped, chunked, or dropped) through `Agent.updateScrapeResultCounter`; and for the activity feed, a connect
+  recorded, and a failure only when it is new or changes, and failing over from the primary and back recorded, but
+  cycling on through the backups not; a failure recorded again after a connect elsewhere, as after a failback to a
+  primary still down; and a failure whose status runs on, as nginx's 504 page does, shown as its first line; a connect
+  the proxy refuses with `UNAUTHENTICATED` logged at ERROR, without a stack trace, saying the proxy refused the agent's
+  token, or that it sends none, and naming where the token is set, its repeats at DEBUG, again at ERROR every 10 minutes
+  and after a connect since, when the activity feed records it once more; and a connect whose registration the proxy
+  refuses kept as the endpoint's failure until a registration succeeds, which counts as the connect, in the activity
+  feed with its attempt's held lines when it's news and without them when it repeats, by step, though each refusal names
+  a new agent ID, and logged at WARN once, without a stack trace, its repeats at DEBUG; and for the dashboard relay,
+  registration offering it while the agent shows on the proxy, the proxy's grant noted afresh at each registration, none
+  after a refused one, and turning the scrape history's recording on, the relay's streams on the connection's stub, and
+  its write keepalive the proxy's interval
 - **AgentRefusedConnectTest** — an agent whose proxy, a stand-in served in-process, takes its connects and refuses
   its registration, then every static path, then neither: its activity feed shows the connect and the failure once per
   reason, not on every retry, and the connect and the registered path once it recovers
@@ -315,7 +324,14 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   no upgrade, and to an HTTPS target whose certificate names another host refused for its host name, when trusting all
   as when a trust store vouches for its CA, and for its chain by default; and a body a target cut short, shorter than
   its Content-Length or a chunked body with no last chunk, from a raw socket, failing the scrape, never counted as a
-  success
+  success; a target's non-2xx answer, a 413 included, counted as `unsuccessful`, with its code as the reason; retries
+  run and cut short at the scrape timeout, and made after a connection dropped before its answer; a redirect followed
+  only to its own scheme, host, and port, never another host or scheme on its port, and a same-origin loop five hops
+  at most; a URL's percent-encoded credentials sent decoded as Basic auth; a path it doesn't serve warned about once a
+  minute for each path, and logged at DEBUG in between; a traced fetch's size, gzip, and chunk tags, and no span for a
+  scrape the proxy's dashboard asked for; and a scrape that fails, times out, or is refused for its size giving back
+  its cached client, which `close()` then closes. Each test's services close after it (`opened`), and an unreachable
+  target is `AGENT_HTTP_REFUSED_PORT`
 - **AgentHttpServiceDashboardTest** — what the HTTP service keeps for the agent's dashboard: a scrape of a path the agent
   serves recorded in its history with the body's size before and after the filter, a scrape the proxy's dashboard
   asked for marked as one and left out of the filter's counts and metrics, which Prometheus's adds to (MockK), one of a
@@ -339,21 +355,30 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   what became of the call, on one line, its message escaped, and a running agent's (a MockK mock's) left to the caller,
   logged nowhere; and `streamFailed`, a connection task's or stream's failure logged and noted in its connection
   context (a MockK mock) while the agent runs, and only logged at DEBUG as it stops
+- **AgentConnectionEndingTest** — how a started agent's connection ends, through a MockK stub, with the run loop's
+  reconnect pause held: a JVM `Error` from connecting, or from registering the agent or its paths, stopping the agent
+  with it as the failure, without waiting out the reconnect pause; a connection task's failure while the agent runs
+  ending the connection, logged under the task's name, and noted as what ended it, which the activity feed's disconnect
+  names after the proxy; and a static path's retry that finds its refusal can't clear, with no discovery, ending a
+  connection that serves nothing
 - **AgentScrapeHistoryTest** — each path's last scrapes as the agent saw them: newest first and bounded per path, keyed
   without leading slashes, and past the paths the agent knows and a few gone ones, the path scraped least recently
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as
   the gRPC service decides, a failure's reason cut and escaped, and a scrape the proxy's dashboard asked for marked;
   and nothing recorded while recording is off, until it's turned on
-- **AgentHttpServiceHeaderTest** — HTTP Accept header handling per-request (prevents stale headers in cached clients)
-- **AgentContextManagerTest** — Context management: add/remove, concurrent access, chunked contexts
-- **AgentConnectionContextTest** — Connection state, close/drain behavior, concurrent scrape request handling; the
-  first of its tasks' failures kept as what ended it; and what it can't send handed to `onUndeliveredResult`, which
-  the agent counts as dropped: each result still queued when the producer drops them after a close, once, and one the
-  producer takes just as it's cancelled, but not one offered after the close, whose scrape counts it
+- **AgentHttpServiceHeaderTest** — each scrape through one cached client sends its own `Accept` and `Authorization`
+  headers, and none it didn't ask for, so a bearer token forwarded for one scrape goes with no other (Bug #11)
+- **AgentConnectionContextTest** — Connection state, close/drain behavior, concurrent scrape request handling, scrapes
+  that finish after the close each finishing with its result dropped; the first of its tasks' failures kept as what
+  ended it; and what it can't send handed to `onUndeliveredResult`, which the agent counts as dropped, once: each result
+  still queued when the producer drops them after a close, one offered after the close, one waiting for room as the
+  results are dropped or as its scrape is cancelled, and one the producer takes just as it's cancelled
 - **AgentConnectionContextLincheckTest** — Lincheck (tagged `Lincheck`, run by `make lincheck-tests`): the agent's
   scrape-request backlog count, kept as `AgentGrpcService` and the scrape loop keep it, never goes negative and returns
   to zero once the connection closes -- including a queued request `close()` drains and a sender blocked on a full
-  channel as it closes -- and no accepted scrape result is lost by the close
+  channel as it closes -- and no accepted scrape result is lost by the close; and with the unsent results dropped as
+  the producer stops, raced against scrapes offering theirs and the producer reading one, every result offered is read
+  or handed to `onUndeliveredResult`, once
 - **AgentPathManagerTest** — Path registration/unregistration, path lookup, concurrent access; every refusal of a path
   counted by its cause; a discovered path's repeating registration failure logs one WARN, compared by gRPC status code,
   so timeouts whose descriptions differ only in the elapsed time log one, while a rejection for another reason is warned
@@ -361,11 +386,14 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   path's repeating failed unregister, until the path returns to the file; a static path's retry, a discovered path's
   registration, or a stale one's unregister that the agent's stop cuts short logged at DEBUG alone, with no WARN and no
   failure kept for the path; a static path whose retries fail in transport backs off as a rejected one does, and still
-  registers once the proxy accepts it; a lookup strips a requested path's leading slashes, and only them; and for the
-  activity feed, a path registered, refused once with the proxy's reason, and unregistered, static or discovered, paths
-  refused for one cause one line, and filters failing open for different reasons apart; and a JVM `Error` in a static
-  path's retry, a discovered path's registration or unregister, or a reclaim propagated, not isolated as the path's
-  failure; and the reclaim loop returning, which ends the connection, once a reclaim refused for a cause that can't
+  registers once the proxy accepts it; a reclaim that fails in transport keeps the path taken over, logged at DEBUG
+  alone, its next try twice as far off, and after a reconnect `registerPaths` still leaves it to the reclaim; a lookup
+  strips a requested path's leading slashes, and only them; and for the activity feed, a path registered, refused once
+  with the proxy's reason, and unregistered, static or discovered, paths refused for one cause one line, and filters
+  failing open for different reasons apart; and a JVM `Error` in a static path's retry, a discovered path's registration
+  or unregister, or a reclaim propagated, not isolated as the path's failure; the reclaim loop, parked with nothing
+  taken over, then sleeping until a taken-over path's try is due, woken from each by a notice, and taking a freed path
+  back at once; and the reclaim loop returning, which ends the connection, once a reclaim refused for a cause that can't
   clear leaves no static path registered, taken over, or waiting to be retried, with discovery off, and running on while
   one is, or with discovery on, as `registerPaths` keeps a connect at which the proxy refuses every static path for
   good, with discovery on; a reclaim refused as `INVALID_AGENT` logged once at INFO, then at DEBUG, never as given up,
@@ -374,25 +402,26 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   again, after a refusal that can clear or a call that failed, or a discovered one the reconcile does, as retrying, but
   not a refusal that can't clear; and the debug page's discovered paths, a URL with a line break shown escaped on its
   entry's one line
-- **AgentPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): static registration, unregistration, and
-  discovery reconciles race over a real in-process gRPC connection; once they finish, the agent's local path map and
-  the proxy's registrations for it agree exactly
-- **AgentOptionsTest** — CLI parsing, defaults, validation, SSL settings, gRPC options; embedded, a setting the
-  options reject, a wrong-typed or unparseable `-D` override included, throws `ConfigLoadException`; `PROXY_HOSTNAME`
-  overrides a malformed or blank config endpoint without parsing it, and a blank `PROXY_HOSTNAME`, read with
-  `EnvVars.valueIn`, leaves the configured endpoints in place; and options built from an in-memory config take its
-  settings, fall back to the built-in defaults, resolve its substitutions, and take a trusted certificate as PEM text; a
-  client cache setting of 0 refused by its config key; the channel's TLS
-  (`usesTls`) from `tls.enabled`, a certificate, or a trust collection, and the cleartext token warning only without
-  it; the deprecated client timeouts still read, any value, with a warning only when the command line, a `-D`
-  property, or the config file sets one
+- **AgentPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): static registration, unregistration,
+  discovery reconciles, the proxy's notice that a path is free, and the reclaim it makes due race over a real
+  in-process gRPC connection; once they finish, the agent's local path map and the proxy's registrations for it agree
+  exactly
+- **AgentOptionsTest** — CLI parsing, defaults at the values `config/config.conf` documents, validation, SSL settings,
+  gRPC options; embedded, a setting the options reject, a wrong-typed or unparseable `-D` override included, throws
+  `ConfigLoadException`; `PROXY_HOSTNAME` overrides a malformed or blank config endpoint without parsing it, and a blank
+  `PROXY_HOSTNAME`, read with `EnvVars.valueIn`, leaves the configured endpoints in place; a trust store set beside
+  trusting all warned about as ignored, and not otherwise; and options built from an in-memory config take its settings,
+  fall back to the built-in defaults, resolve its substitutions, and take a trusted certificate as PEM text; a client
+  cache setting of 0 refused by its config key; the channel's TLS (`usesTls`) from `tls.enabled`, a certificate, or a
+  trust collection, and the cleartext token warning only without it; the deprecated client timeouts still read, any
+  value, with a warning only when the command line, a `-D` property, or the config file sets one
 - **AgentMetricsProxyPathOptionsTest** — `metricsProxyPath` is none by default, comes from `agent.metrics.proxyPath`
   without a leading slash, with its labels, and `--metrics_proxy_path` takes precedence over it; a path of only a
   slash is rejected, and labels without a path are warned of
 - **AgentDashboardWiringTest** — what an agent keeps for its dashboard and a proxy's view of it: the activity feed and
   scrape history while the dashboard is on or `agent.dashboard.showOnProxy` is (the default), neither with both off, the
   history recording from the start only with the dashboard on, the relay only while the agent shows on the proxy, and
-  one Scrape now, null with `scrapeNowEnabled` off, shared by the dashboard and the relay
+  one Scrape now, null with `scrapeNowEnabled` off, the very instance the dashboard and the relay each hold
 - **AgentDashboardOptionsTest** — the agent dashboard's options, `agent.dashboard` and the `--dashboard*` flags, which
   the agent resolves as the proxy resolves its own: off by default, on port 8095 apart from the admin port and the
   proxy's, path and host defaults, settable from the command line and read from the agent's config, not the proxy's; an
@@ -405,10 +434,14 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   and unchecked with `showOnProxy` off; and
   `agent.dashboard.trustedProxies` read from the agent's config and logged, an entry that isn't an address or a range
   refused while the dashboard is on, naming the agent's setting, and unchecked while it's off
-- **AgentClientInterceptorTest** — gRPC client interceptor that adds agent-id metadata to outbound calls
+- **AgentClientInterceptorTest** — gRPC client interceptor that takes the agent's ID from the proxy's headers: its call
+  made on the next channel, the ID assigned from the first call's headers, and kept, without cancelling, whatever a
+  later call's headers say; a missing, empty, or unusable ID cancelling the call with `INTERNAL`, never assigned
 - **AgentTokenClientInterceptorTest** — gRPC client interceptor that attaches the agent token header to outbound calls
 - **EndpointFailoverTest** — Proxy endpoint rotation: a failed connect or a rejected registration moves to the next
-  endpoint, a dropped registered connection returns to the primary, and whether each case reuses or rebuilds the channel
+  endpoint, a dropped registered connection returns to the primary, and whether each case reuses or rebuilds the
+  channel; and through a real `AgentGrpcService` with three endpoints, each attempt's channel bound to the endpoint the
+  attempt uses
 - **AgentMetricsTest** — Prometheus metrics registration and gauge/counter updates; `agent_dashboard_scrapes_total`
   counts under `launch_id` alone, and an agent's series goes when its metrics close while another agent's stays; the
   connection, path, discovery, and dashboard series registered; `agent_build_info`'s launch ID, name, and version; an
@@ -423,16 +456,24 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `agent_paths_waiting` with both reasons for every agent, 0 when none waits; the takeover counter at zero for every
   agent and the relay failures' only for one shown on the proxy, both gone at close; `agent_discovery_skipped_entries`
   from a discovery file with an unusable entry, and none without discovery; `agent_dashboard_relay_up` 1 or 0 while
-  connected to a proxy that granted the relay, and absent otherwise; and `agent_stuck_sources` for an agent with an
-  in-process source, and none without one
-- **AgentBacklogDriftTest** — scrapeRequestBacklogSize drift when sendScrapeRequestAction fails
+  connected to a proxy that granted the relay, and absent otherwise; `agent_stuck_sources` for an agent with an
+  in-process source, and none without one; `agent_scrape_backlog_size` and `agent_client_cache_size` each agent's own;
+  and `agent_scrape_request_latency_seconds`'s count and sum for its launch
+- **AgentBacklogDriftTest** — scrapeRequestBacklogSize drift when sendScrapeRequestAction fails, and no slot taken by
+  the proxy's keepalive on the request stream
 - **HttpClientCacheTest** — HTTP client caching with TTL/idle eviction, keyed by auth credentials, whose string masks
-  the password
+  the password; a client evicted while in use left open until released, then closed
 - **HttpClientCacheCancellationTest** — a scrape cancelled while the client cache is busy still releases its client,
-  so eviction or shutdown closes it
+  so eviction or shutdown closes it: its release, on a test dispatcher, waits at the held lock, then finishes
+- **HttpClientCacheSweeperTest** — the cache's cleanup sweeper, on a test dispatcher (an injected `sweeperDispatcher`)
+  and a test clock: a `close()` that cancels a sweep waiting for the cache's lock logs no ERROR; a sweep that throws is
+  logged, and the next still evicts; a client whose close throws doesn't end the sweeper, which evicts the next; and
+  an `Error` closing an evicted client ends the sweeper with an ERROR saying expired clients will no longer be evicted
 - **HttpClientCacheLincheckTest** — Lincheck, stress only (tagged `Lincheck`): scrapes under three credentials race LRU
-  eviction, expiry, and `close()` in a two-client cache; no scrape is handed a closed client or has its client closed
-  under it, and the only open clients are the cached ones, or none after `close()`
+  eviction, expiry, and `close()` in a two-client cache, each taking its client in one operation and giving it back in
+  a later one, so other threads evict or replace a client in use; no scrape is handed a closed client, no client is
+  closed while a scrape uses it, checked as the client closes, and the only open clients are the cached ones, or none
+  after `close()`
 - **EmbeddedAgentConfigTest** — the builder for an embedded agent's settings, and its `embeddedAgent { }` DSL: each
   method's setting reaches `AgentOptions` as a config file's would, each Kotlin property sets what its method does
   and reads it back, a property set to `null` takes its setting out, and nothing set gives the defaults;
@@ -458,30 +499,34 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **MetricsSourceTest** — a path served by a `MetricsSource`: scraped in-process in the content type the source names
   (the text format when it names none, or a source in Java returns null), asked in a text format the scrape accepts for
   the families named with `name[]`, filtered, refused past `maxContentLengthMBytes` whether written in arrays or a byte
-  at a time, interrupted at the scrape timeout, failed when the source throws, an `Error` or its own cancellation or
-  interrupt included, one with no message, or a blank one, named by its class alone, and logged as a failed scrape of
-  `in-process`, not an HTTP request, but a `VirtualMachineError` propagating; every byte kept when it writes from
-  several threads at once; read by the dashboard's fetch, which counts nothing; a call that ignores the interrupt times
-  out on time, holds neither another path's source nor the service's `close()`, and the source isn't called again until
-  it returns, nor, when overlapping scrapes gave up on two calls, until both have; the service's `stuckSourceCount`
+  at a time, and when the source swallows the cap's exception or wraps it in its own, interrupted at the scrape timeout,
+  failed when the source throws, an `Error` or its own cancellation or interrupt included, one with no message, or a
+  blank one, named by its class alone, and logged as a failed scrape of `in-process`, not an HTTP request, but a
+  `VirtualMachineError` propagating; every byte kept when it writes from several threads at once; read by the
+  dashboard's fetch, which counts nothing; a call that ignores the interrupt times out on time, holds neither another
+  path's source nor the service's `close()`, and the source isn't called again until it returns, nor, when overlapping
+  scrapes gave up on two calls, which stick by the family each names, until both have; the service's `stuckSourceCount`
   counting such a source while its call is stuck, and not once it returns; and the docs site's worker, in Kotlin and in
   Java, doing its work
 - **RegistryMetricsSourceTest** — a `PrometheusRegistry` served in-process (`MetricsSource.of`, from Kotlin and from
   Java): written in the text format or OpenMetrics, as the scrape accepts, a name outside the legacy character set kept
   when the scrape allows UTF-8 names and written with underscores when it doesn't, and only the families it names; a
   source of the default registry leaving out the agent metrics while an agent collects them, named or not, and serving
-  it all while none does, and a source of another registry keeping a family with an agent metric's name; and the agent's
-  own metrics, as `agent.metrics.proxyPath` (`agentMetricsAt`) serves them: the agent families alone, a counter's, a
-  gauge's, and a histogram's series of its launch only, not another agent's in the JVM, only those named, and nothing
-  once its metrics are closed; for a standalone agent, the rest of the default registry too, its JVM metrics, named or
-  not, with only its own agent series
+  it all while none does (`AgentMetrics.isCollected` false), an app's family with an agent metric's name included, and a
+  source of another registry keeping a family with an agent metric's name; and the agent's own metrics, as
+  `agent.metrics.proxyPath` (`agentMetricsAt`) serves them: the agent families alone, a counter's, a gauge's, and a
+  histogram's series of its launch only, not another agent's in the JVM, only those named, and nothing once its metrics
+  are closed; for a standalone agent, the rest of the default registry too, its JVM metrics, named or not, with only its
+  own agent series
 - **StartIfConfiguredTest** — `EmbeddedAgentConfig.startIfConfigured()`: off, with one INFO line, without a proxy; on
   with the builder's proxy, a `setting()` of the endpoints or the host name, or `PROXY_HOSTNAME`, and off with a blank
   one, the rule the public `namesProxy()` gives too; a start that fails, a checked exception included, returning null,
   logged at ERROR with its cause's message,
   and given to `onFailure` with why and what was thrown; why read along the cause chain, each message once, with a
   URL's credentials masked; and real failed starts, a key, a certificate, a setting, a wrong-typed token, a duplicate
-  path, a dashboard password, and an admin port in use, saying why without the token, a password, or a PEM
+  path, a dashboard password, and an admin port in use, saying why without the token, a password, or a PEM; a started
+  agent's handle stopping it within the builder's stop timeout; and `start()` throwing a failed start's exception and
+  telling no `onFailure` handler
 - **EnvironmentSettingTest** — a value `fromEnvironment()` read that the agent refuses as it starts: an endpoint it
   can't parse names `PROMETHEUS_PROXY` and `agent.proxy.endpoints`, and a certificate that isn't PEM, or PEM with no
   certificate in it, names `PROMETHEUS_PROXY_CERT` and `agent.tls.trustCertCollectionPem`, with the agent's reason and
@@ -493,17 +538,24 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   refusal
 - **EmbeddedAgentInfoTest** — EmbeddedAgentInfo data class (launchId, agentName storage), and its connection,
   `isConnected` and `proxyEndpoint`, read live from the agent; `isRunning` and `failure`, which tell a running agent
-  from one that stopped, and give a failed one's cause only; `shutdown()` with a stop timeout, and without one, whose
-  stop past the agent's 30 seconds throws an unchecked `IllegalStateException`, not Guava's checked `TimeoutException`;
-  `use` stopping the agent after its block, and running the block on a null handle; a stop that fails once its timeout
-  is up logged, naming its exception's class and message; and no public fields
-- **RequestFailureExceptionTest** — RequestFailureException custom exception class
+  from one that stopped, and give a failed one's cause only; `shutdown()` with a stop timeout, returning once it's up,
+  bounded so one that ignored it fails rather than hangs, and without one, whose stop past the agent's 30 seconds throws
+  an unchecked `IllegalStateException`, not Guava's checked `TimeoutException`; `use` stopping the agent after its
+  block, and running the block on a null handle; a stop that fails once its timeout is up logged, from the handle's
+  daemon `prometheus-agent-shutdown` thread, naming its exception's class and message; and no public fields
+- **RequestFailureExceptionTest** — a failure of the agent's own, its message its reason, with no rejection cause;
+  and a proxy's refusal (`fromProxy`), its message naming the call and showing the proxy's reason escaped, the reason
+  kept whole, with its rejection cause
 - **RuntimeLibrariesTest** — the libraries an embedded agent checks before it starts: the versions this JVM has are
   read, and pass; Spring Boot 4.2's pass, and 4.1.1's kotlinx-coroutines, 4.1.0's Prometheus client, and both of 4.0's
-  are refused, in one message naming each Spring Boot property to set; a version that can't be read passes; and
-  versions compare by their leading dotted numbers, a release candidate as its release
-- **SslSettingsTest** — SSL keystore/truststore loading for TLS configuration
-- **TrustAllX509TrustManagerTest** — TrustAllX509TrustManager (dev/test only, trusts any certificate chain)
+  are refused, in one message naming each Spring Boot property to set; every embedded start, `start()`,
+  `startAsyncAgent(Config)`, and `startIfConfigured()`, refusing an older kotlinx-coroutines (a MockK object mock of
+  what's installed), the last telling its `onFailure` handlers; a version that can't be read passes; and versions
+  compare by their leading dotted numbers, a release candidate as its release
+- **SslSettingsTest** — SSL keystore/truststore loading for TLS configuration: a missing file refused, a password
+  zeroed after a load that works or fails, and a trust manager factory and an X509 trust manager built from a store
+- **TrustAllX509TrustManagerTest** — TrustAllX509TrustManager (dev/test only): any chain trusted, a client's or a
+  server's, empty or missing, whatever its auth type, and no CA named as accepted
 - **AgentSnapshotTest** (`dashboard/`) — `AgentSnapshot.collect`, from an agent built but never started: connecting to
   the first of its endpoints, with no id, no failure, and no connect yet; a connected agent's connection carrying its
   start and the start's monotonic mark, read from one connection; every configured path pending, sorted, with its URL's
@@ -551,8 +603,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   scraped at its own URL through its own filter, though not registered, summarized with its sizes before and after
   the filter; a gzipped body unzipped and a path asked for with a leading slash found, but one asked for with two
   refused, registered or not, never scraped as the path without them; a failure's reason; a path the
-  agent doesn't know refused without a fetch, shown escaped; a path at most once a cooldown; at most a few at once;
-  and a path served in-process read through its source
+  agent doesn't know refused without a fetch, shown escaped; a registration's URL beating the config's, and a discovered
+  entry's URL serving a path neither holds (a MockK agent); a path at most once a cooldown; at most a few at once; and a
+  path served in-process read through its source
 - **FileDiscoverySourceTest** (`discovery/`) — Discovery-file parsing: HOCON and JSON, empty or absent `paths`,
   rejection of missing files, malformed files and incomplete entries, and HOCON substitution resolution against the
   file's own values, never an environment variable; every kind of `include` failing the read without naming its target;
@@ -563,7 +616,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   timeouts whose descriptions differ only in the elapsed time log one, while a different read error is news; a
   read's failure told to the activity feed when it is new or changes, not while it repeats, and the read that works
   after it once, the next connection's first included; every reconcile reported
-  for the agent's metrics by whether it succeeded; a JVM `Error` from the read or the reconcile propagated, not logged
+  for the agent's metrics by whether it succeeded; an ordinary exception from the reconcile failing only its tick, which
+  is warned about and kept, and the next tick's reconcile going ahead; a JVM `Error` from the read or the reconcile
+  propagated, not logged
   as a failed tick; and the debug page's skipped entries, each path and url escaped on its entry's one line, the url
   redacted
 - **MetricFilterTest** (`filter/`) — Allow/deny filtering: fully anchored regexes, deny winning over allow, whole
@@ -585,11 +640,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   header, and start's settings shrunk to fit; reset needing a new full state
 - **AgentRelayTest** (`relay/`) — the agent's side of the dashboard relay, over a fake transport: `watch` sending a full
   state, then changes on each write to the activity feed and every tick, those that come while a change waits on a
-  held-up stream sending one more change, not one each; `unwatch` stopping them; a second `watch`
-  starting its full state only once the first sender has stopped; a `scrape_now` answered with the agent's result, its
-  refusal, a 404 with Scrape now off, or a 500 for a scrape that throws, which leaves the relay up; a failed or ended
-  request stream, or an update stream the proxy ends, opened again after the pause, the run never ending, a run of
-  failures logged at WARN once, again after the proxy was heard from, and a failure as the connection ends neither
+  held-up stream sending one more change, not one each, counted in virtual time; `unwatch` stopping them; a second
+  `watch` starting its full state only once the first sender has stopped; a `scrape_now` answered with the agent's
+  result, its refusal, a 404 with Scrape now off, or a 500 for a scrape that throws, which leaves the relay up; a failed
+  or ended request stream, or an update stream the proxy ends, opened again after the pause, the run never ending, a run
+  of failures logged at WARN once, again after the proxy was heard from, and a failure as the connection ends neither
   logged nor retried; every failure counted, repeats included, but not an ended stream or one as the connection ends;
   the relay up while its streams are open and down while it waits to retry; the update stream opening with a keepalive
   that names the agent, and sending one at the proxy's interval; and nothing opened while the connection isn't live
@@ -614,46 +669,57 @@ Five support helpers also live here (not test classes themselves):
 ### Unit Tests — Proxy (`proxy/`)
 
 - **ProxyTest** — Proxy main class lifecycle, agent info retrieval, JSON serialization, stale agent cleanup;
-  `removeAgentContext` counts each chunked transfer it reclaims as abandoned, and never one the stream's sweep
-  counted, and puts the agent's departure in the activity feed, an eviction as a problem, with the paths it served;
-  and counts an announced agent's removal in `proxy_agent_disconnects_total` by its reason, and not an unannounced
-  connection's, and records how long it was connected, by its context's monotonic clock (a `TestTimeSource`), in
-  `proxy_agent_connection_duration_seconds` by the same reason; a context orphaned by a registration of its own launch
-  is removed at once, its scrape failed as agent_disconnected, and its departure in the activity feed as replaced; a
-  failed startup stops what started, invalidates the agent contexts, closes the tracing, and throws its own failure,
-  the sub-service that failed to start left alone; and a gRPC shutdown that throws (MockK) still lets the scrape and
-  metrics servers stop, the Zipkin reporter stop, the tracing close, and the proxy leave the shared metrics; service
-  discovery's response built again only once the path map or an agent on it changes, with a URL target prefix's path
-  advertised decoded and each path as registered; an `initBlock` able to log activity and build that response; and
-  `/debug` serving `logActivity`'s entries, newest first, each with its time, as many as `recentRequestsQueueSize`
-  keeps, read from the servlet the proxy adds (a MockK constructor mock of `ServletGroup`), with `logActivity` and
-  `/debug` each waiting for the queue's lock while the spec holds it
+  `removeAgentContext` counts each chunked transfer it reclaims as abandoned, and never one the stream's sweep counted,
+  and puts the agent's departure in the activity feed, an eviction as a problem, with the paths it served; emits one
+  `AgentDisconnected` for an announced agent; and counts an announced agent's removal in `proxy_agent_disconnects_total`
+  by its reason, and not an unannounced connection's, and records how long it was connected, by its context's monotonic
+  clock (a `TestTimeSource`), in `proxy_agent_connection_duration_seconds` by the same reason; a context orphaned by a
+  registration of its own launch is removed at once, its scrape failed as agent_disconnected, and its departure in the
+  activity feed as replaced; a failed startup stops what started, invalidates the agent contexts, closes the tracing,
+  and throws its own failure, the sub-service that failed to start left alone; a stop fails a scrape queued for an
+  agent, and one the agent took, as `proxy_stopped`, "Proxy is shutting down"; `metrics { }` runs against the proxy's
+  own metrics only with them on; and a gRPC shutdown that throws (MockK) still lets the scrape and metrics servers stop,
+  the Zipkin reporter stop, the tracing close, and the proxy leave the shared metrics; service discovery's response
+  built again only once the path map or an agent on it changes, a consolidated path given one entry naming its agents
+  and hosts joined by `, `, with a URL target prefix's path advertised decoded and each path as registered; an
+  `initBlock` able to log activity and build that response; and `/debug` serving `logActivity`'s entries, newest first,
+  each with its time, as many as `recentRequestsQueueSize` keeps, read from the servlet the proxy adds (a MockK
+  constructor mock of `ServletGroup`), with `logActivity` and `/debug` each waiting for the queue's lock while the spec
+  holds it
 - **ProxyServiceImplTest** — gRPC implementation: registerAgent (recording the identity the call authenticated as for
-  the dashboard, without binding the context to it, and the connect in the activity feed), registerPath (a path the
-  identity may not register noted as a rejection, and a scrape of a path registered without registerAgent counted
-  against the path's identity), unregisterPath (a blank path refused with a reason, not thrown on),
-  heartbeat, scrape responses (a result the proxy can't process failing its scrape with a reason naming the exception,
-  escaped, by its class alone without a message), chunked responses; calls naming an unknown agent warned of once for
-  each RPC, the repeats
-  at DEBUG; a result or a chunked transfer for a scrape sent to another agent neither completes nor fails it, even when
-  its `agentId` or `headerAgentId` names that agent; a transfer ends with its scrape, even one whose scrape ended just
-  before it was stored, one stream has at most the agent's backlog cap of transfers under way, a header's strings are
-  cut, and a late result or transfer logs nothing above DEBUG; every result and chunked message, its scrape tracked or
-  not, marks the agent that sent it active (with the transport filter disabled, only when sent as the identity the agent
+  the dashboard, without binding the context to it, and the connect in the activity feed, and for an agent serving
+  paths, having service discovery rebuilt and announcing it as registered), registerPath (a path the identity may not
+  register noted as a rejection, and a scrape of a path registered without registerAgent counted against the path's
+  identity), unregisterPath (a blank path refused with a reason, not thrown on), heartbeat, scrape responses (a result
+  the proxy can't process failing its scrape with a reason naming the exception, escaped, by its class alone without a
+  message), chunked responses (a whole transfer completing its tracked scrape with its chunks, in order, through real
+  managers); a scrape request stream cancelled mid-send failing the scrape it was sending as `agent_disconnected`, and
+  no other; calls naming an unknown agent warned of once for each RPC, the repeats at DEBUG, and an unknown or
+  mismatched agentId cut to 64 characters and escaped, with CR and LF, in the log and the reason; a result or a chunked
+  transfer for a scrape sent to another agent neither completes nor fails it, even when its `agentId` or `headerAgentId`
+  names that agent, and counts as a binding mismatch; a transfer ends with its scrape, even one whose scrape ended just
+  before it was stored, one stream has at most the agent's backlog cap of transfers under way, a transfer past the
+  configured `maxZippedContentSizeMBytes` fails its scrape, a header's strings are cut, and a late result or transfer
+  logs nothing above DEBUG; each response stream logs a failure at ERROR while the proxy runs or is still starting, but
+  not one its agent cancelled or one while the proxy stops; every result and chunked message, its scrape tracked or not,
+  marks the agent that sent it active (with the transport filter disabled, only when sent as the identity the agent
   connected as), and a late result doesn't count as a completed request; with the transport filter disabled, a
   scrape-request stream that names an agentId before it is assigned neither streams nor removes the context another
   identity then connects with under it, and 10,000 connects by one identity leave at most `maxAgentsPerIdentity` agents;
   a forward span is tagged with its request's queue wait before the send, so a scrape that ends while the send waits
   keeps it, and is annotated as sent only while its scrape still awaits the result; a dashboard update stream paced by
   its agent's pacer (`AgentContext.relayPacer`), its opening and keepalives counted, and a stream opened again starting
-  no new burst; with agent auth off, an agent registering a launch its earlier connection still holds granted the
-  relay, its streams ending at once, normally, until that connection goes, and then taking the launch; and the lines a
-  caller can repeat at will logged at WARN, or INFO, once a minute, the repeats at DEBUG: a connect in the other
+  no new burst; with agent auth off, an agent registering a launch its earlier connection still holds granted the relay,
+  its streams ending at once, normally, until that connection goes, and then taking the launch; and the lines a caller
+  can repeat at will logged at WARN, or INFO, once a minute, the repeats at DEBUG: a connect in the other
   `transportFilterDisabled` mode, for each identity, one service's second connect as an identity at DEBUG and another
-  identity's at WARN, a registration's cut fields and its "Connected to" for each agent, a fleet of 25 agents
-  connecting at once each logging its connect at INFO, and on a chunked stream, a message with no part set, a second
-  header, data for transfers another stream opened, a header past the transfers one stream may have, a chunk or
-  summary that fails its checks, never at ERROR, and a transfer left unfinished, for each connection
+  identity's at WARN, a registration's cut fields and its "Connected to" for each agent, a fleet of 25 agents connecting
+  at once each logging its connect at INFO, an agentId that isn't the connection's, a call naming an agent of another
+  identity, a path the identity may not register, a result for another agent's scrape, and on a chunked stream, a
+  message with no part set, a second header, data for transfers another stream opened, a header past the transfers one
+  stream may have, a chunk or summary that fails its checks, never at ERROR, and a transfer left unfinished, for each
+  connection. Its connection and identity helpers carry the gRPC `Context` with `GrpcContextElement`, so a test that
+  resumes on another thread keeps it
 - **ProxyServiceImplMetricsTest** — what each RPC counts, read from real collectors (`CountingProxyMetrics`): a connect
   only once accepted, and a refused one as a refusal by reason (a `transportFilterDisabled` mismatch, the
   `maxAgentsPerIdentity` limit); a heartbeat only once accepted; every path rejection by its cause, not only a path's
@@ -665,41 +731,46 @@ Five support helpers also live here (not test classes themselves):
   update streams meanwhile as `not_registered`, never `not_granted`, each ending normally, unread past its first update;
   a result, or a chunked transfer's header, for a scrape no longer tracked as late; a transfer whose scrape ends before
   its chunk or its summary as abandoned, once; and the queue wait of Prometheus's scrapes, not a dashboard's
-- **ProxyGrpcServiceTest** — gRPC server configuration: each handshake, keepalive, and connection-age option reaches
-  the server builder (a MockK builder) and an unset one leaves gRPC's default, and the transport filter; the message
-  limit on every server, and with the transport filter on, a Netty server's limits on open calls and stream resets; a
-  dashboard update past the relay's limit ending its stream with `RESOURCE_EXHAUSTED`, and one within it reaching the
-  stream, which refuses a first message naming no agent; reflection
-  is not served when disabled, and when enabled it requires a valid agent token if agent auth is configured; with
-  Zipkin on, the server is built before `zipkinReporterService` is assigned and traces once it is
+- **ProxyGrpcServiceTest** — gRPC server configuration: each handshake, keepalive, and connection-age option reaches the
+  server builder (a MockK builder) and an unset one leaves gRPC's default, and the transport filter; the message limit
+  on every server, and with the transport filter on, a Netty server's limits on open calls and stream resets, applied
+  for the server's own transport filter setting (its companion a MockK object); a refused agent token counted by its
+  reason, and a client that doesn't speak TLS to a TLS agent port (on a port of its own) counted as `not_tls`, through
+  real counters (`CountingProxyMetrics`); a dashboard update past the relay's limit ending its stream with
+  `RESOURCE_EXHAUSTED`, and one within it reaching the stream, which refuses a first message naming no agent; reflection
+  is not served when disabled, and when enabled it requires a valid agent token if agent auth is configured; with Zipkin
+  on, the server is built before `zipkinReporterService` is assigned and traces once it is. Every server it starts is
+  stopped in a `finally`
 - **ProxyHttpServiceTest** — ProxyHttpService string representation, lifecycle, and idle timeout: 45s when
-  `http.idleTimeoutSecs` is -1, otherwise the configured value
-- **ProxyHttpConfigTest** — HTTP server config: Ktor compression, status pages, CORS; a `Date` header and no `Server`
-  or `X-Engine` on every response, a 404 and a 500 included; the status line given as the body
-  of a 404 without one, an unknown route's or an empty one, and a 404 with a body of its own keeping it; a call
-  cancelled by a client disconnect, or a write to one that has gone, is logged at DEBUG, while an unexpected exception
-  still logs at WARN; the call log and the disconnect's line show the request's method and path escaped, a long path
-  cut, the disconnect's line naming an exception with no message by its class alone, and the call log names the client
-  by its address, escaped, never looking its host name up; a request Ktor can't
-  read, a malformed percent-escape sent on a raw socket, gets a 400 logged only at DEBUG and escaped, an uncaught
-  exception a 500 whose logged message is escaped, and a JVM Error is rethrown, neither logged nor answered (a MockK
-  call)
-- **ProxyHttpRoutesTest** — HTTP routing: path resolution, query params, error responses, compression,
-  ensureLeadingSlash, and the service discovery route on and off; the scrape port's `nosniff` and sandbox headers;
-  `recordScrapeOutcome`'s `/debug` line, scrape record, and event, each only while its consumer is on, with a huge
-  failure reason and URL cut to one line, and a scrape record carries the agent's id and name, and the identity its path
-  was registered under, not the agent's; a scrape of `//path` or `///path`, which Ktor routes as `/path`, is sent to the
-  agent as Prometheus's scrape, labeled in the per-path metrics, and shown on `/debug` and the dashboard under the
-  path's registered key, with its query unchanged, and the blitz, favicon, and unknown-path answers see it with one
-  slash; a blitz path configured with a leading slash is answered at `/path` and `//path` and can't be registered; the
-  route logs a client's path and query cut and escaped; a scrape that throws counts as `internal_error`; a scrape's span
-  begins a trace of its own at the proxy's sample rate, whatever B3 or `traceparent` headers the request carries; a
-  scrape's bodies held against the in-flight result budgets while the route answers, read by a probe as it responds, and
-  given back once it has; a body that unzips past the budget answered 503 and counted as `proxy_result_bytes_limit`; a
-  scrape of a path Prometheus percent-encodes, such as `métriques` asked for as `/m%C3%A9triques`, and of a path
-  registered encoded, asked for as sent or encoded again, reaches the registered key, under which it's sent, recorded,
-  and labeled, while one that decodes to a `/` (`/%2Fmetrics`) is a 404 and a malformed escape Ktor's 400; and the
-  defaults of `ResponseResults`, the route's answer
+  `http.idleTimeoutSecs` is -1, otherwise the configured value; started on port 0, the server bound to `proxy.http.host`
+  and closing a connection idle past `idleTimeoutSecs`
+- **ProxyHttpConfigTest** — HTTP server config: Ktor compression, status pages, CORS; the call log installed only with
+  `requestLoggingEnabled` on, outside test mode, and logging a scrape and another request at DEBUG as `getFormattedLog`
+  formats them; a `Date` header and no `Server` or `X-Engine` on every response, a 404 and a 500 included; the status
+  line given as the body of a 404 without one, an unknown route's or an empty one, and a 404 with a body of its own
+  keeping it; a call cancelled by a client disconnect, or a write to one that has gone, is logged at DEBUG, while an
+  unexpected exception still logs at WARN; the call log and the disconnect's line show the request's method and path
+  escaped, a long path cut, the disconnect's line naming an exception with no message by its class alone, and the call
+  log names the client by its address, escaped, never looking its host name up; a request Ktor can't read, a malformed
+  percent-escape sent on a raw socket, gets a 400 logged only at DEBUG and escaped, an uncaught exception a 500 whose
+  logged message is escaped, and a JVM Error is rethrown, neither logged nor answered (a MockK call)
+- **ProxyHttpRoutesTest** — HTTP routing: path resolution, query params, error responses, compression, and the service
+  discovery route on and off, serving each path's target and labels as `application/json` at an `sdPath` given with its
+  leading slash or without; the scrape port's `nosniff` and sandbox headers; `recordScrapeOutcome`'s `/debug` line,
+  scrape record, and event, each only while its consumer is on, with a huge failure reason and URL cut to one line, and
+  a scrape record carries the agent's id and name, and the identity its path was registered under, not the agent's; a
+  scrape of `//path` or `///path`, which Ktor routes as `/path`, is sent to the agent as Prometheus's scrape, labeled in
+  the per-path metrics, and shown on `/debug` and the dashboard under the path's registered key, with its query
+  unchanged, and the blitz, favicon, and unknown-path answers see it with one slash; a blitz path configured with a
+  leading slash is answered at `/path` and `//path` and can't be registered; the route logs a client's path and query
+  cut and escaped; a scrape that throws counts as `internal_error`; a scrape whose client hangs up before its agent
+  answers counted, timed, and recorded as `client_cancelled`; a scrape's span begins a trace of its own at the proxy's
+  sample rate, whatever B3 or `traceparent` headers the request carries; a scrape's bodies held against the in-flight
+  result budgets while the route answers, read by a probe as it responds, and given back once it has; a body that unzips
+  past the budget answered 503 and counted as `proxy_result_bytes_limit`; a scrape of a path Prometheus percent-encodes,
+  such as `métriques` asked for as `/m%C3%A9triques`, and of a path registered encoded, asked for as sent or encoded
+  again, reaches the registered key, under which it's sent, recorded, and labeled, while one that decodes to a `/`
+  (`/%2Fmetrics`) is a 404 and a malformed escape Ktor's 400
 - **RegisteredPathTest** — the one resolver of a scrape's path to its registered key (`RegisteredPath`, through
   `ProxyPathManager.registeredPath`), which the scrape route calls: a path found as
   given, with what the path map holds for it; one Prometheus percent-encodes found decoded once, under the key it
@@ -710,24 +781,26 @@ Five support helpers also live here (not test classes themselves):
 - **ScrapeDispatchTest** — sending a scrape to a path's agents and merging their answers, which the scrape route and the
   dashboard's scrape-now share: each outcome `submitScrapeRequest` labels (the agent disconnecting before or during the
   scrape, the proxy's timeout or one it is given, the in-flight limit, the agent's backlog cap, the proxy stopping, an
-  invalid response, a target's 404 or 500, invalid gzip, a zip bomb, and a success, plain or gzipped), the labels a
-  target's status maps to, and a non-exposition content type served as text/plain; a huge agent content type is logged
-  cut and escaped; a handler that times out or is cancelled drops its scrape's unfinished chunked transfer, counted as
-  abandoned once; a scrape counted against its path's identity's share of the in-flight slots; a gzipped body that
-  unzips past the in-flight result budget failing its scrape as `proxy_result_bytes_limit`, and a consolidated scrape's
-  bodies held to `maxUnzippedContentSizeMBytes` together, the agent past it answering 413; `submitScrapeRequests`
-  answers in the agents' order and records nothing the proxy reports, and warns once a minute of the bodies a merge
-  leaves out, naming each one's agent and format, but for a body that holds nothing; a scrape request carries its
-  `ScrapeSpec`'s query, headers, and origin (Prometheus or the dashboard) to the agent; an Authorization header sent
-  without TLS is warned about once; `ScrapeHeaders` reads Prometheus's scrape timeout; `holdsAnything` says, reading a
-  body in place, what trimming a copy of it would; and `mergeResponseResults` and `mergeContentTexts` pick the merged
-  status and content type, the format served the first OK body's that holds anything, merge only the bodies in the
-  format served, keep one `# EOF` at the end, and add no blank line for a failed agent; each agent of a consolidated
+  invalid response, a target's 404 or 500, invalid gzip, a zip bomb, a completed request with no results as
+  `missing_results`, and a success, plain or gzipped), a gzipped body of exactly `maxUnzippedContentSizeMBytes` served
+  and one a byte longer a 413, the labels a target's status maps to, and a non-exposition content type served as
+  text/plain, and an exposition type's parameter value of 64 characters kept and one of 65 dropped; a huge agent content
+  type is logged cut and escaped; a handler that times out or is cancelled drops its scrape's unfinished chunked
+  transfer, counted as abandoned once; a scrape counted against its path's identity's share of the in-flight slots; a
+  gzipped body that unzips past the in-flight result budget failing its scrape as `proxy_result_bytes_limit`, and a
+  consolidated scrape's bodies held to `maxUnzippedContentSizeMBytes` together, the agent past it answering 413;
+  `submitScrapeRequests` answers in the agents' order and records nothing the proxy reports, and warns once a minute of
+  the bodies a merge leaves out, naming each one's agent and format, but for a body that holds nothing; a scrape request
+  carries its `ScrapeSpec`'s query, headers, and origin (Prometheus or the dashboard) to the agent; an Authorization
+  header sent without TLS is warned about once; `ScrapeHeaders` reads Prometheus's scrape timeout; `holdsAnything` says,
+  reading a body in place, what trimming a copy of it would; and `mergeResponseResults` and `mergeContentTexts` pick the
+  merged status and content type, the format served the first OK body's that holds anything, merge only the bodies in
+  the format served, keep one `# EOF` at the end, and add no blank line for a failed agent; each agent of a consolidated
   path gets a forward span under the scrape's, carried in its own request, a forward that timed out or found its agent
   gone ends as an error tagged with how, a scrape without a trace gets none and sends none, and a forward span shows the
-  agent's name cut and escaped; and a result the proxy can't serve as sent, a status, a content type that doesn't
-  parse, or a body past `maxUnzippedContentSizeMBytes`, is warned of once a minute for each kind and path, the repeats
-  at DEBUG, and never at ERROR
+  agent's name cut and escaped; and a result the proxy can't serve as sent, a status, a content type that doesn't parse,
+  or a body past `maxUnzippedContentSizeMBytes`, is warned of once a minute for each kind and path, the repeats at
+  DEBUG, and never at ERROR
 - **ProxyPathManagerTest** — Path registration/unregistration, consolidated mode, agent selection, concurrent access;
   a live agent's path is taken over only by the same auth identity; the activity feed gets a new registration but not
   a repeat, a take-over as one naming the agent it displaced, a rejection the first time the agent is told it, a path
@@ -747,21 +820,25 @@ Five support helpers also live here (not test classes themselves):
   one of another identity is refused while the path's agent is live as it registers, though the agent goes as it's
   checked; a registration that orphans a context of its own launch removes it, and only it,
   once it lets go of the path map; removing an agent that serves and waits on no path reads no entry of the map; the
-  index of the paths each agent waits on agrees with the waiting lists through random takeovers,
-  reclaims, unregisters, and disconnects; and the snapshots the gauges read give each identity's paths, the busiest
-  agent's, and each consolidated path's agents as they leave, and stay whole, only growing, while agents register on
-  many threads; an identity's paths refused past `maxPathMBytesPerIdentity`, and every path past `maxPathMBytes`, as
-  `PATH_BUDGET_FULL`, a re-registration holding more than before refused past them and one holding as much accepted,
-  a redeploy at its budget still taking over its own paths, a consolidated joiner charged for the labels the path
-  keeps, even when the path's last agent goes as it joins, what a path held given back by unregister, displacement,
-  and disconnect, and its ring of recent scrapes charged with the dashboard on; a path's waiting list charged to its
-  identity and given back as agents leave it, an agent the budgets have no room for left off it, a takeover's list
-  checked against the budgets as the takeover leaves them, and, through random registrations, takeovers, reconnects,
-  late registrations from connections agents have left, unregisters, and disconnects, what the paths hold always what
-  their registrations and waiting lists were charged, and each agent's newest connection keeping its consolidated
-  paths and never orphaned; an agent's registration moving the path map's version, for service discovery, only
-  while it serves a path; and a path registered again warned of at WARN once a minute for its agent and path, each
-  kind of warning on its own, the repeats at DEBUG, and its `Added path` logged at DEBUG
+  index of the paths each agent waits on agrees with the waiting lists, and the path counts and bytes with the map,
+  through random takeovers, reclaims, unregisters, and disconnects; a consolidated reclaim joins a path live agents of
+  other launches serve; and the snapshots the gauges read give each identity's paths, the busiest agent's, and each
+  consolidated path's agents as they leave, and stay whole, only growing, while agents register on many threads; an
+  identity's paths refused past `maxPathMBytesPerIdentity`, and every path past `maxPathMBytes`, as `PATH_BUDGET_FULL`,
+  a re-registration holding more than before refused past them and one holding as much accepted, a redeploy at its
+  budget still taking over its own paths, a consolidated joiner charged for the labels the path keeps, and refused past
+  the budgets for them, even when the path's last agent goes as it joins, a join giving back the bytes of the agents
+  that are gone with their counts, an agent's bytes following the identity its first path counted against, what a path
+  held given back by unregister, displacement, and disconnect, and its ring of recent scrapes charged with the dashboard
+  on; a path's waiting list charged to its identity and given back as agents leave it, an agent the budgets have no room
+  for left off it, a takeover's list checked against the budgets as the takeover leaves them, and, through random
+  registrations, takeovers, reconnects, late registrations from connections agents have left, unregisters, and
+  disconnects by agents of two identities, each agent's and identity's path count, and what each identity's paths hold,
+  always what the path map says, everything given back once every agent is swept, and each agent's newest connection
+  keeping its consolidated paths and never orphaned; its mock agents live to every validity check, each of a launch of
+  its own; an agent's registration moving the path map's version, for service discovery, only while it serves a path;
+  and a path registered again warned of at WARN once a minute for its agent and path, each kind of warning on its own,
+  the repeats at DEBUG, and its `Added path` logged at DEBUG
 - **NearLimitWarningsTest** — when the proxy warns that a count nears its limit: as it reaches 80%, and again only
   once it has fallen below 70%, for each key on its own; the first whole count past 80% of a small limit, never for a
   limit of 0, without overflow near `Long.MAX_VALUE`, and each threshold rounding as 80% and 70% of every small limit
@@ -789,15 +866,17 @@ Five support helpers also live here (not test classes themselves):
   one nothing
 - **ProxyPathManagerLincheckTest** — Lincheck, stress only (tagged `Lincheck`): path registration, reclaims,
   unregistration, and agent removal race on the real code the TLA+ `ProxyRegistry` spec models, among agents of
-  several launches, one of them reconnected and one predating path notices, twice: once with every path-map change
-  under a lock of the spec's own, so no reclaim takes a path from a live agent of another launch
-  (`ReclaimNeverDisplaces`), or is refused as held without one, and once without it, so the path manager's calls race
-  one another on its own lock; in both, no path is left on a removed agent, `pathCountFor` and `identityPathCountFor`
-  match the path map and the limits (`maxPathsPerAgent`, `maxPathsPerIdentity`), exclusive paths have one agent, modes
-  never mix, a consolidated path never takes an agent of another identity, and an invalidated agent holds no unread
-  notices (`InvalidatedHasNoNotices`); each agent waiting on a path reads notices, waits once, is of another launch
-  than the path's agent, is still connected, and, while valid, has a notice about the path, and no agent has a notice
-  about a path it serves
+  several launches, one of them reconnected and one predating path notices, and three consolidated agents of one
+  identity, each registering labels of its own, which join one another's paths up to `maxAgentsPerPath`, twice: once
+  with every path-map change under a lock of the spec's own, so no reclaim takes a path from a live agent of another
+  launch (`ReclaimNeverDisplaces`), or is refused as held without one, and once without it, so the path manager's calls
+  race one another on its own lock; in both, no path is left on a removed agent, `pathCountFor` and
+  `identityPathCountFor` match the path map and the limits (`maxPathsPerAgent`, `maxPathsPerIdentity`,
+  `maxAgentsPerPath`), what each identity's paths hold matches what their entries were charged, each registration for
+  the labels its path keeps, exclusive paths have one agent, modes never mix, a consolidated path never takes an agent
+  of another identity, and an invalidated agent holds no unread notices (`InvalidatedHasNoNotices`); each agent waiting
+  on a path reads notices, waits once, is of another launch than the path's agent, is still connected, and, while valid,
+  has a notice about the path, and no agent has a notice about a path it serves
 - **AgentContextTest** — Proxy's AgentContext: unique ID generation, each agentId a number larger than the last (as
   `ConsolidatedJoin` reads it), validity, path registration, ScrapeRequestWrapper queue, read in the order written; a
   scrape request, or a path notice, queued just as its wait times out returned by that wait, not lost (`lateArrival`); a
@@ -807,18 +886,24 @@ Five support helpers also live here (not test classes themselves):
   hand-off -- write, read, invalidate -- from three threads under model checking and stress; each write's outcome
   must fit a sequential order, and no accepted request may be stranded after invalidate
 - **AgentContextManagerTest** — Proxy's AgentContextManager: add/remove contexts, chunked context management, concurrent
-  access; a conditional removal takes only the context it is given; concurrent adds never pass an identity's
-  agent limit, a removal frees a slot, and a refused add logs a WARN, and goes in the activity feed, at most once a
-  minute for each identity; and an identity's 80% warning comes once until its count falls below 70%
+  access; a conditional removal takes only the context it is given; a context is stale only past the inactivity limit,
+  not at it or after a heartbeat; a second removal of a context logged only at DEBUG; concurrent adds never pass an
+  identity's agent limit, concurrent adds and removes keep its count of its contexts, a removal frees a slot, and a
+  refused add logs a WARN, and goes in the activity feed, at most once a minute for each identity; and an identity's 80%
+  warning comes once until its count falls below 70%
 - **AgentContextCleanupServiceTest** — Stale agent eviction (removes agents inactive beyond maxAgentInactivitySecs);
-  an eviction that finds the context already removed isn't counted, and one is counted as the removal released the
-  context, announced or not, though it was announced just as the sweep removed it
+  an agent active again since the sweep found it stale is skipped, and the skip logged at DEBUG; an eviction that
+  finds the context already removed isn't counted, and one is counted as the removal released the context, announced
+  or not, though it was announced just as the sweep removed it; each run's service stopped however its test ends
 - **RemovalReasonTest** — why the proxy removed an agent's context: each reason logs as its string always did, only an
   eviction is a problem in the activity feed, and each gives the feed its cause, an eviction naming
   `proxy.internal.maxAgentInactivitySecs`
 - **ChunkedContextTest** — Chunk accumulation, CRC32 checksum validation, header/chunk/trailer sequencing
-- **ProxyOptionsTest** — CLI parsing, defaults, validation, TLS settings, gRPC options, the `proxy.internal` limits, and
-  the agent-port authentication warnings, and the one for agents that share an identity with the transport filter off; an `http.idleTimeoutSecs` of 0 or a negative other than -1, and a configured
+- **ProxyOptionsTest** — CLI parsing, defaults, validation, TLS settings, gRPC options (each Long setting and
+  `permitKeepAliveWithoutCalls` read from its `proxy.grpc` key, and its flag winning over that key), a flag winning over
+  the config for an int and a string option, service discovery turned on and set by `proxy.service.discovery`, the
+  `proxy.internal` limits, and the agent-port authentication warnings, and the one for agents that share an identity
+  with the transport filter off; an `http.idleTimeoutSecs` of 0 or a negative other than -1, and a configured
   `sdTargetPrefix` with a query or fragment, fail startup with an `Invalid configuration:` message naming the setting;
   the blitz path kept without its leading slashes, and one of slashes alone, blank, or of more than one segment failing
   startup while blitz is on; a `sdPath` that names no path, or has more than one leading slash, failing startup while
@@ -847,24 +932,26 @@ Five support helpers also live here (not test classes themselves):
   URL split into the target, `__scheme__`, and a path prefix, decoded; anything else, including a host:port with a
   query or fragment, user info, a port outside 1-65535, a host name with an empty label or one starting or ending
   with `-`, or a path prefix with an encoded `/`, refused, naming the setting
-- **ProxyDynamicConfigTest** — Dynamic config overrides via -D flags (maxZippedContentSizeMBytes,
-  scrapeRequestTimeoutSecs, etc.)
 - **ProxyServerInterceptorTest** — gRPC server interceptor: agent-id metadata extraction from incoming calls
-- **ProxyServerTransportFilterTest** — gRPC transport filter: agent context creation on connection, cleanup on
-  disconnect, and a transport that ends after its eviction logging at INFO only for an announced agent
+- **ProxyServerTransportFilterTest** — gRPC transport filter: agent context creation on connection, removal of the
+  context, announced or not, on disconnect, and a transport that ends after its eviction logging at INFO only for an
+  announced agent
 - **TlsHandshakesTest** — the agent port's TLS handshake watch (`TlsHandshakes`), over the negotiator gRPC's Netty
   server runs, its records shuttled between a server and a client `EmbeddedChannel`: a failure's reason from its cause
   chain; a plaintext client counted as `not_tls` and logged at WARN with its address and no bytes of what it sent; a
   connection closed mid-handshake counted as `closed`, at DEBUG; a mutual-TLS client with no certificate counted as
-  `refused` (a MockK handler); a handshake that succeeds counting nothing, the watch gone from the pipeline; and the
-  WARN once a minute for each address and reason, each reason with a cap of its own, so a flood of plaintext clients
-  past twenty a minute leaves a refused agent's WARN
+  `refused` (a MockK handler), and one whose certificate another CA signed refused, while one the trusted CA signed
+  completes its handshake; a handshake that succeeds counting nothing, the watch gone from the pipeline; and the WARN
+  once a minute for each address and reason, each reason with a cap of its own, so a flood of plaintext clients past
+  twenty a minute leaves a refused agent's WARN
 - **ProxyUtilsTest** — Helper functions: invalidAgentContextResponse, respondWith; the unknown-path WARNs throttled by
-  their line and in all, the repeats at DEBUG, and every one in the activity feed; unzip giving its caller each part of
-  a body, in steps, before keeping it, and stopping when the caller throws
-- **ProxyMetricsTest** — Prometheus metrics registration and gauge/counter updates; the agent, rejection, queue-wait,
-  and dashboard series registered with the rest; `proxy_build_info`'s version and launch ID, a closed proxy's series
-  removed while another proxy keeps the gauge; `proxy_dashboard_sessions` reporting the open pages;
+  their line and in all, the repeats at DEBUG, and every one in the activity feed; unzip keeping a body of exactly its
+  limit and refusing one a byte longer, and giving its caller each part of a body, in steps, before keeping it, and
+  stopping when the caller throws; `incrementScrapeRequestCount` counting under the type's label
+- **ProxyMetricsTest** — Prometheus metrics registration and gauge updates; `observeLatency` and `observeResponseBytes`
+  recording a registered path's scrape under its labels and nothing for a path never registered; the agent, rejection,
+  queue-wait, and dashboard series registered with the rest; `proxy_build_info`'s version and launch ID, a closed
+  proxy's series removed while another proxy keeps the gauge; `proxy_dashboard_sessions` reporting the open pages;
   `proxy_agent_screens_bytes` reporting what the relay registry holds, `proxy_agent_screens_max_bytes`
   `agentScreensMaxMBytes` in bytes with agent screens on, and both 0 with them off, or on with the dashboard off;
   `proxy_tls_cert_expiry_timestamp_seconds` with no series without TLS, or with only a trust collection, which leaves
@@ -877,11 +964,11 @@ Five support helpers also live here (not test classes themselves):
   `proxy_identity_path_bytes` from a real proxy's paths, and `proxy_path_max_bytes` and `proxy_identity_path_max_bytes`
   as set, or half the heap at 0; a path's metric series counted against its identity's budget once each and given back
   with the path, a series past the budget not recorded, and a path registered again as another identity moving its
-  series' bytes to it (a MockK spy's); `proxy_consolidated_path_agents` going from 2 to 1 to none as the agents leave, with no exclusive path; the connection
-  duration histogram's buckets; `proxy_agent_screens_partial` by `reason` from registries holding a copy in part for
-  each, and 0 for each with agent screens off; and the labeled counters' known labels exposed at zero before anything is
-  counted, those of the dashboard's refusals, the TLS handshake failures, and the relay's refusals included, and every
-  type a scrape can end as in `proxy_scrape_requests_total`
+  series' bytes to it (a MockK spy's); `proxy_consolidated_path_agents` going from 2 to 1 to none as the agents leave,
+  with no exclusive path; the connection duration histogram's buckets; `proxy_agent_screens_partial` by `reason` from
+  registries holding a copy in part for each, and 0 for each with agent screens off; and the labeled counters' known
+  labels exposed at zero before anything is counted, those of the dashboard's refusals, the TLS handshake failures, and
+  the relay's refusals included, and every type a scrape can end as in `proxy_scrape_requests_total`
 - **ActivityLogTest** — the dashboard's activity feed: lines newest first with each event's agent and time, the oldest
   dropped once full, a burst from one agent folded into one line that counts it and names its first paths, bursts from
   agents registering at once each one line, a burst ending at its window or at another agent, kind, or group, a source's
@@ -901,42 +988,47 @@ Five support helpers also live here (not test classes themselves):
   its departure, and a path the snapshot reads as registered keeps it; and a path's records share one path string
 - **ProxyMetricsLincheckTest** — Lincheck, stress only (tagged `Lincheck`): a path registering, scrapes recording its
   latency and response size, and its removal race; no per-path histogram series outlives the path's removal, and the
-  path budget their series counted against holds nothing once every path is removed
+  path budget their series counted against holds nothing once every path is removed; the spec closes the shared metrics
+  it opened, rather than clearing the default registry
 - **ScrapeRequestManagerTest** — Add/remove scrape requests (a replaced scrapeId gives back its in-flight slot),
   timeout handling, concurrent access; a request past its identity's share of the in-flight slots refused, giving back
   the slot it claimed, and an ended or replaced one giving back its identity's; the share from its setting, else half
   the limit with two identities or more; a chunk or whole result past the in-flight result budgets failing its scrape
   with `RESULT_BYTES_LIMIT`, warned of once a minute for each identity, nothing charged for an ended scrape, a result
-  charged only for what its chunks didn't cover, and what a scrape's result held given back as it ends
+  charged only for what its chunks didn't cover, and nothing given back for one smaller than its chunks, and what a
+  scrape's result held given back as it ends or is replaced, to its path's identity though its agent registered again as
+  another
 - **ScrapeRequestManagerLincheckTest** — Lincheck (tagged `Lincheck`): handlers admitting and untracking requests under
-  the in-flight limit race an agent's answer, a single failure, and `failAllScrapeRequests`; the limit holds and its
-  counter matches the map, each request keeps one completer's result and matching `proxyFailure`, and a disconnect fails
-  only its own agent's requests
+  the in-flight limit race an agent's answer and a chunk of its result, each charged against the in-flight result
+  budgets, a single failure, and `failAllScrapeRequests`; the budgets hold, and hold nothing once every request is
+  untracked; the limit holds and its counter matches the map, each request keeps one completer's result and matching
+  `proxyFailure`, and a disconnect fails only its own agent's requests
 - **ScrapeResultOwnershipLincheckTest** — Lincheck (tagged `Lincheck`): a handler tracking and untracking a scrape races
   answers for its scrapeId from its owner and from another agent, which can name it before it is tracked and claims to
   be the owner; only the owner's answer ever completes it
-- **ChunkedTransferLifetimeLincheckTest** — Lincheck (tagged `Lincheck`): a handler untracking a scrape and removing
-  its chunked transfer races a header opening one (store, then re-check the scrape) and a chunk dropping it; once the
-  handler has returned, no transfer is left for its scrape. Every operation runs in the parallel part, since a
-  `finish()` before it or after it would hide the race
-- **ScrapeRequestWrapperTest** — Scrape request lifecycle, timeout behavior, response delivery (a wait of no time
-  saying whether the request has completed), and whether the request tells the agent the dashboard asked for the
-  scrape; its result's charge against the in-flight result
+- **ChunkedTransferLifetimeLincheckTest** — Lincheck (tagged `Lincheck`): a handler untracking a scrape and removing its
+  chunked transfer races a header opening one and a chunk extending or dropping it, each through the reader's own steps
+  (`openTransfer`, `keepChunk` in `ChunkedTransferSteps.kt`); once the handler has returned, no transfer is left for its
+  scrape. Every operation runs in the parallel part, since a `finish()` before it or after it would hide the race
+- **ScrapeRequestWrapperTest** — Scrape request lifecycle, timeout behavior, response delivery (a wait ending as the
+  request completes, and one of no time saying whether it has), the request's age measured without a sleep, and whether
+  the request tells the agent the dashboard asked for the scrape; its result's charge against the in-flight result
   budgets, a whole result's only for what its chunks didn't cover, refused past them, and given back once, after which
   nothing more is charged
 - **AgentAuthManagerTest** — Per-agent auth: path-glob matching, token resolution (including the legacy allow-all
   token), `isEnabled`, and fail-fast rejection of empty, duplicate or colliding identities and of the reserved name
-  `legacy-agent-token`, with or without the legacy token set (a name that only resembles it is accepted); read from a
-  config file through a MockK `Proxy`, the reserved name fails startup as `Invalid configuration:`; a pattern written
-  with a leading slash matches as a path does, and one with a slash after it, a blank one, or one with a character no
-  path may hold fails startup, naming the identity and the pattern escaped, while one with `?` loads; and an entry's
-  string masks its token
+  `legacy-agent-token`, with or without the legacy token set (a name that only resembles it is accepted), a shared
+  token's refusal naming the identities and never the token; read from a config file through a MockK `Proxy`, the
+  reserved name fails startup as `Invalid configuration:`; a pattern written with a leading slash matches as a path
+  does, and one with a slash after it, a blank one, or one with a character no path may hold fails startup, naming the
+  identity and the pattern escaped, while one with `?` loads; and an entry's string masks its token
 - **AgentAuthServerInterceptorTest** — gRPC auth interceptor: a valid token exposes the resolved identity in the
   context; a missing, unknown or same-length wrong token closes the call with UNAUTHENTICATED, and goes in the
   activity feed, naming its host, a host's repeats counted on its line; and every refused call is reported for
   `proxy_agent_auth_failures_total`, saying whether it sent a token
 - **ProxyEventBusTest** — Dashboard event bus: ordered delivery, non-blocking emit with no subscriber, no replay to a
-  late subscriber, fan-out to multiple subscribers, and AgentContextManager emitting on connect only
+  late subscriber, fan-out to multiple subscribers, and AgentContextManager emitting on connect only, an added and
+  removed context giving one `AgentConnected`
 - **ProxyDashboardHtmlTest** (`dashboard/`) — Dashboard renderer: the Log out button only with a login and in no push,
   the Agents view (an agent row's htmx attributes and its one id across the page and the pushes, never a region's; the
   selected agent marked current; an explicit gone state for a selected agent that disconnected, naming it through
@@ -1280,10 +1372,11 @@ Three support helpers also live here (not test classes themselves):
   accepts every other character; `segmentProblem` names a `/` or `\` after the leading slash, encoded or not, and a
   dot segment, encoded or not, with or without `;` parameters; `pathProblem` names the first of either; and
   `labelsProblem` names a label service discovery can't serve, with the name escaped
-- **BaseOptionsTest** — Shared CLI argument parsing, config loading, boolean resolution; in a forked JVM, a
-  standalone agent or proxy whose config URL carries credentials exits 1 on a setting it rejects, with one log line
-  and no credentials or uncaught stack trace; a standalone process's `debug` sets the `io.prometheus` loggers and
-  leaves the root, and so gRPC's, at INFO, and its `warn` sets both
+- **BaseOptionsTest** — Shared CLI argument parsing, config loading, boolean resolution; the Int, Long, and String
+  options' resolution, given an environment, taking the flag, then the environment, then the config, and parsing the
+  environment only without a flag; in a forked JVM, a standalone agent or proxy whose config URL carries credentials
+  exits 1 on a setting it rejects, with one log line and no credentials or uncaught stack trace; a standalone process's
+  `debug` sets the `io.prometheus` loggers and leaves the root, and so gRPC's, at INFO, and its `warn` sets both
 - **ChannelsTest** — `receiveCatchingWithin`, every wait that ends in a keepalive: an element that comes as the wait
   times out returned and the channel left empty (`lateArrival`), where a receive inside `withTimeoutOrNull` loses it;
   null once the timeout passes with nothing, the channel left to the next wait; an element already queued returned at
@@ -1609,11 +1702,15 @@ These support helpers also live here (not test classes themselves):
   defaults. `TestUtils.startProxy` / `startAgent` bind the `HARNESS_*` gRPC, admin, and metrics ports unless a spec
   passes its own
 - **TestCerts** — the repository's test certificates (`testing/certs`): their paths, text, and base64, for the specs
-  that give TLS material as PEM, and their NotAfter dates, with a chain whose intermediate expires first
+  that give TLS material as PEM, and their NotAfter dates, with a chain whose intermediate expires first, and a client
+  certificate and key another CA signed
 - **TestOptions** — factories that build `ProxyOptions` / `AgentOptions` from a list, `ConfigVals` from a HOCON
   fragment merged with the reference config, and `ProxyOptions` / `AgentOptions` from a temp config file; and
   `shouldBeRejected`, the `ConfigLoadException` an embedded agent throws for a setting it rejects, with the
-  `IllegalArgumentException` that rejected it as its cause
+  `IllegalArgumentException` that rejected it as its cause; `thrownByStart`, what an embedded agent's start threw,
+  stopping one that started anyway; and `skipWhileEnvironmentOverrides`, which has a spec of how options resolve
+  report each test ignored while the environment sets an `EnvVars` variable, as a developer's `.env` does for every
+  Test task, and `unlessEnvironmentOverrides`, a test's `enabledOrReasonIf` that does the same for one test
 - **SettingsTestSupport** (`dashboard/`) — lookups into a Settings view's groups (`group`, `value`) and all of its text
   (`text`), to search for a secret, shared by `CommonSettingsTest`, `ProxySettingsTest`, and `AgentSettingsTest`
 - **ScriptTestSupport** (`dashboard/`) — a dashboard script's bytes and text (`scriptBytes`, `scriptText`) and a
@@ -1633,10 +1730,11 @@ These support helpers also live here (not test classes themselves):
   `respond` with each connection it accepts, on a daemon thread of its own, for the length of a block, then closes
   the server and every connection it accepted, which ends a client still reading one; for a response no HTTP server
   sends, one that stalls, drips, or is cut short, shared by `ConfigUrlTest` and `AgentHttpServiceTest`
-- **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted,
-  optionally at a lower level, restoring the logger's appenders and level afterward, `levelsOf(text)`, the levels of
-  the captured lines holding some text, in order, and `withLogLevelsRestored`,
-  which puts the root and `io.prometheus` loggers' levels back after a block that sets them, as a `logLevel` does
+- **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted, optionally
+  at a lower level, restoring the logger's appenders and level afterward, `watchLogs`, which gives the block the events
+  as they're logged, to wait for a line another thread logs, `levelsOf(text)`, the levels of the captured lines holding
+  some text, in order, and `withLogLevelsRestored`, which puts the root and `io.prometheus` loggers' levels back after a
+  block that sets them, as a `logLevel` does
 - **TracingMocks** — `collectInto(spans)`, a span handler that keeps a copy of each span a Tracing finishes, as it was
   when it finished, for the specs that read what was traced, and `collectingScrapeTracing(spans)`, a `ScrapeTracing`
   whose spans land there
@@ -2390,6 +2488,16 @@ val mockProxy = mockk<Proxy>(relaxed = true)
 every { mockProxy.options } returns mockOptions
 ```
 
+Stub a setting on the options mock itself, through a local, never through the mock that returns it. A chained stub,
+`every { mockAgent.options.scrapeTimeoutSecs } returns 3`, has MockK make a new relaxed `options` mock and return it in
+place of the one configured, so every other setting reads 0 or false: `AgentHttpServiceTest`'s retry-bound test passed
+with no retries at all that way.
+
+```kotlin
+val options = mockAgent.options
+every { options.scrapeTimeoutSecs } returns 3
+```
+
 ### Test Mode
 
 Some components support a `isTestMode` flag that disables certain behaviors (like health check registration):
@@ -2432,7 +2540,7 @@ iterations used in integration tests.
 Several tests serve as regression guards for specific bugs, documented inline:
 
 - **ChunkedContextTest** — Validates chunk sequencing and input validation
-- **AgentHttpServiceHeaderTest** — Prevents stale Accept headers in cached HTTP clients
+- **AgentHttpServiceHeaderTest** — Each scrape's own Accept and Authorization headers through a cached HTTP client
 
 ## Coverage
 

@@ -8,13 +8,11 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.inspectors.forAll
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
-import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.doubles.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.ranges.shouldBeIn
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -143,50 +141,27 @@ class ProxyMetricsTest : StringSpec() {
       openMetrics.clear()
     }
 
-    // ==================== Counter Initialization Tests ====================
+    // ==================== Per-path Series Recording Tests ====================
 
-    "scrapeRequestCount counter should be initialized" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
+    // The route records each scrape through observeLatency and observeResponseBytes, which keep a series only for a
+    // registered path, so a scrape of a path never registered, which a client can name at will, holds nothing.
+    "observeLatency and observeResponseBytes should record a registered path's scrape, and nothing for another" {
+      val metrics = opened(ProxyMetrics(mockProxyForMetrics()))
+      val paths = ["registered", "unregistered"]
+      metrics.pathRegistered("registered", "", roomy)
 
-      metrics.scrapeRequestCount.shouldNotBeNull()
-    }
+      paths.forEach { path ->
+        metrics.observeLatency(path, "success", 0.25)
+        metrics.observeResponseBytes(path, ProxyMetrics.ENCODING_GZIPPED, 2_048.0)
+      }
 
-    "connectCount counter should be initialized" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      metrics.connectCount.shouldNotBeNull()
-    }
-
-    "agentEvictionCount counter should be initialized" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      metrics.agentEvictionCount.shouldNotBeNull()
-    }
-
-    "heartbeatCount counter should be initialized" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      metrics.heartbeatCount.shouldNotBeNull()
-    }
-
-    // ==================== Histogram Initialization Tests ====================
-
-    "scrapeRequestLatency histogram should be initialized" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      metrics.scrapeRequestLatency.shouldNotBeNull()
-    }
-
-    "scrapeResponseBytes histogram should be initialized" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      metrics.scrapeResponseBytes.shouldNotBeNull()
+      val latency = metrics.scrapeRequestLatency.collect().dataPoints.filter { it.labels.get("path") in paths }
+      latency.map { it.labels } shouldBe [Labels.of("path", "registered", "outcome", "success")]
+      latency.single().count shouldBe 1L
+      latency.single().sum shouldBe 0.25
+      val bytes = metrics.scrapeResponseBytes.collect().dataPoints.filter { it.labels.get("path") in paths }
+      bytes.map { it.labels } shouldBe [Labels.of("path", "registered", "encoding", ProxyMetrics.ENCODING_GZIPPED)]
+      bytes.single().sum shouldBe 2_048.0
     }
 
     // ==================== Per-path Series Removal Tests ====================
@@ -369,134 +344,6 @@ class ProxyMetricsTest : StringSpec() {
           .single { it.metadata.name == "proxy_start_time_seconds" }
       val value = gauge.dataPoints.single().value
       value shouldBeIn before..after
-    }
-
-    // ==================== New Counter Initialization Tests ====================
-
-    "chunkValidationFailures counter should be initialized" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      metrics.chunkValidationFailures.shouldNotBeNull()
-    }
-
-    "chunkedTransfersAbandoned counter should be initialized" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      metrics.chunkedTransfersAbandoned.shouldNotBeNull()
-    }
-
-    "agentDisplacementCount counter should be initialized" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      metrics.agentDisplacementCount.shouldNotBeNull()
-    }
-
-    // ==================== Counter Operations Tests ====================
-
-    "scrapeRequestCount should increment with labels" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      val initialValue = metrics.scrapeRequestCount.labelValues("test-type").get()
-      metrics.scrapeRequestCount.labelValues("test-type").inc()
-
-      metrics.scrapeRequestCount.labelValues("test-type").get() shouldBe initialValue + 1
-    }
-
-    "connectCount should increment" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      val initialValue = metrics.connectCount.get()
-      metrics.connectCount.inc()
-
-      metrics.connectCount.get() shouldBe initialValue + 1
-    }
-
-    "agentEvictionCount should increment" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      val initialValue = metrics.agentEvictionCount.get()
-      metrics.agentEvictionCount.inc()
-
-      metrics.agentEvictionCount.get() shouldBe initialValue + 1
-    }
-
-    "heartbeatCount should increment" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      val initialValue = metrics.heartbeatCount.get()
-      metrics.heartbeatCount.inc()
-
-      metrics.heartbeatCount.get() shouldBe initialValue + 1
-    }
-
-    // ==================== Histogram Operations Tests ====================
-
-    "scrapeRequestLatency should record observations with path and outcome labels" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      // The histogram is labeled by (path, outcome) so latency can be broken down by result.
-      metrics.scrapeRequestLatency.labelValues("test-path", "success").observe(0.1)
-      metrics.scrapeRequestLatency.labelValues("test-path", "success").observe(0.2)
-      metrics.scrapeRequestLatency.labelValues("test-path", "timed_out").observe(0.3)
-
-      val latencyMetric =
-        PrometheusRegistry.defaultRegistry.scrape().find { it.metadata.name == "proxy_scrape_request_latency_seconds" }
-      latencyMetric.shouldNotBeNull()
-      val outcomes = latencyMetric.dataPoints.mapNotNull { it.labels.get("outcome") }.toSet()
-      outcomes shouldContain "success"
-      outcomes shouldContain "timed_out"
-    }
-
-    "scrapeResponseBytes should record observations with labels" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      metrics.scrapeResponseBytes.labelValues("test-path", "plain").observe(1024.0)
-      metrics.scrapeResponseBytes.labelValues("test-path", "gzipped").observe(512.0)
-
-      val bytesMetric =
-        PrometheusRegistry.defaultRegistry.scrape().find { it.metadata.name == "proxy_scrape_response_bytes" }
-      bytesMetric.shouldNotBeNull()
-    }
-
-    "chunkValidationFailures should increment with stage labels" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      metrics.chunkValidationFailures.labelValues(ProxyMetrics.STAGE_CHUNK).inc()
-      metrics.chunkValidationFailures.labelValues(ProxyMetrics.STAGE_SUMMARY).inc()
-      metrics.chunkValidationFailures.labelValues(ProxyMetrics.STAGE_SUMMARY).inc()
-
-      metrics.chunkValidationFailures.labelValues(ProxyMetrics.STAGE_CHUNK).get() shouldBe 1.0
-      metrics.chunkValidationFailures.labelValues(ProxyMetrics.STAGE_SUMMARY).get() shouldBe 2.0
-    }
-
-    "chunkedTransfersAbandoned should increment" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      val initialValue = metrics.chunkedTransfersAbandoned.get()
-      metrics.chunkedTransfersAbandoned.inc()
-
-      metrics.chunkedTransfersAbandoned.get() shouldBe initialValue + 1
-    }
-
-    "agentDisplacementCount should increment" {
-      val proxy = mockProxyForMetrics()
-      val metrics = opened(ProxyMetrics(proxy))
-
-      val initialValue = metrics.agentDisplacementCount.get()
-      metrics.agentDisplacementCount.inc()
-
-      metrics.agentDisplacementCount.get() shouldBe initialValue + 1
     }
 
     // ==================== Added series ====================

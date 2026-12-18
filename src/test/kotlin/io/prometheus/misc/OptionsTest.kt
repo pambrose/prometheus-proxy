@@ -173,33 +173,6 @@ class OptionsTest : StringSpec() {
       options.sdTargetPrefix shouldBe "http://proxy:$PROXY_HTTP_PORT"
     }
 
-    "verifyProxyGrpcSettings should accept custom timeouts" {
-      val options = proxyOptions(
-        [
-          "--handshake_timeout_secs",
-          "60",
-          "--permit_keepalive_time_secs",
-          "120",
-          "--max_connection_idle_secs",
-          "300",
-        ],
-      )
-      options.handshakeTimeoutSecs shouldBe 60L
-      options.permitKeepAliveTimeSecs shouldBe 120L
-      options.maxConnectionIdleSecs shouldBe 300L
-    }
-
-    "verifyProxyConnectionAge settings should be configurable" {
-      val options = proxyOptions(["--max_connection_age_secs", "3600", "--max_connection_age_grace_secs", "60"])
-      options.maxConnectionAgeSecs shouldBe 3600L
-      options.maxConnectionAgeGraceSecs shouldBe 60L
-    }
-
-    "verifyProxyKeepAlive without calls should be configurable" {
-      val options = proxyOptions(["--permit_keepalive_without_calls"])
-      options.permitKeepAliveWithoutCalls.shouldBeTrue()
-    }
-
     "verifyProxySystemPropertyOverride should work for port" {
       val configVals = readProxyOptions(["-Dproxy.http.port=7777"])
       configVals.proxy.http.port shouldBe 7777

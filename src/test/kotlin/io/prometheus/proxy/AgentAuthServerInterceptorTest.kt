@@ -10,7 +10,6 @@ import io.grpc.ServerCall
 import io.grpc.ServerCallHandler
 import io.grpc.Status
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -67,13 +66,11 @@ class AgentAuthServerInterceptorTest : StringSpec() {
       val mockHandler = mockk<ServerCallHandler<Any, Any>>(relaxed = true)
       val statusSlot = slot<Status>()
 
-      val listener = interceptor.interceptCall(mockCall, headersWithToken(null), mockHandler)
+      interceptor.interceptCall(mockCall, headersWithToken(null), mockHandler)
 
       verify { mockCall.close(capture(statusSlot), any()) }
       statusSlot.captured.code shouldBe Status.Code.UNAUTHENTICATED
       verify(exactly = 0) { mockHandler.startCall(any(), any()) }
-      // A no-op listener is returned so no messages are delivered to the (already closed) call.
-      listener.shouldNotBeNull()
     }
 
     "unknown token should close with UNAUTHENTICATED and not start the handler" {
