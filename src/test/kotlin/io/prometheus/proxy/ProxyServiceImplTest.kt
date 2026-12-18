@@ -138,6 +138,7 @@ class ProxyServiceImplTest : StringSpec() {
   // the rest get relaxed mocks.
   private fun createMockProxy(
     transportFilterDisabled: Boolean = false,
+    dashboardAgentScreens: Boolean = false,
     isRunning: Boolean = true,
     // Still inside Proxy.startUp(): the gRPC server is up and taking agents, but the proxy isn't RUNNING yet.
     isStarting: Boolean = false,
@@ -147,44 +148,41 @@ class ProxyServiceImplTest : StringSpec() {
     agentContextManager: AgentContextManager? = null,
     configVals: ConfigVals.Proxy2 = DEFAULT_CONFIG_VALS,
   ): Proxy {
-    val mockOptions = mockk<ProxyOptions>(relaxed = true)
-    every { mockOptions.transportFilterDisabled } returns transportFilterDisabled
-
-    val mockAgentContextManager =
-      agentContextManager ?: mockk<AgentContextManager>(relaxed = true).also {
-        // A relaxed Boolean is false, which would read as a transfer already under way or already removed, or as a
-        // connect over maxAgentsPerIdentity.
-        every { it.putChunkedContext(any(), any()) } returns true
-        every { it.removeChunkedContext(any(), any()) } returns true
-        every { it.addAgentContextWithinLimit(any(), any()) } returns true
-      }
-    val mockPathManager =
-      mockk<ProxyPathManager>(relaxed = true).also {
-        // A relaxed mock answers a non-null rejection, which would refuse every path before addPath. A test that stubs
-        // the manager must stub it through a local: a chained every { proxy.pathManager.x } swaps in a child mock
-        // without this stub.
-        every { it.formRejection(any(), any(), any()) } returns null
-      }
-    val mockScrapeRequestManager =
-      scrapeRequestManager ?: mockk<ScrapeRequestManager>(relaxed = true).also {
-        every { it.containsScrapeRequest(any()) } returns true
-        // Every scrapeId is tracked, for an agent with no bound identity, which a call with no connection agentId owns.
-        every { it.getScrapeRequest(any()) } returns trackedScrape()
-        // A relaxed Boolean is false, which would read as every chunk past the in-flight result budget.
-        every { it.chargeChunk(any(), any()) } returns true
-      }
-
     val mockProxy = mockk<Proxy>(relaxed = true)
-    every { mockProxy.options } returns mockOptions
+
+    // The options and the mocked managers are the child mocks MockK makes for the proxy's properties, stubbed through
+    // chains, so a test's own chained every { proxy.agentContextManager.x } adds to these stubs, and no read of a
+    // property is recorded for a test's verify to count. Had this returned mocks of its own, every { proxy.x } returns
+    // mock, each chain would swap in a fresh relaxed child without them (docs/TESTING.md).
+    every { mockProxy.options.transportFilterDisabled } returns transportFilterDisabled
+    every { mockProxy.options.dashboardAgentScreens } returns dashboardAgentScreens
+    if (agentContextManager != null) {
+      every { mockProxy.agentContextManager } returns agentContextManager
+    } else {
+      // A relaxed Boolean is false, which would read as a transfer already under way or already removed, or as a
+      // connect over maxAgentsPerIdentity.
+      every { mockProxy.agentContextManager.putChunkedContext(any(), any()) } returns true
+      every { mockProxy.agentContextManager.removeChunkedContext(any(), any()) } returns true
+      every { mockProxy.agentContextManager.addAgentContextWithinLimit(any(), any()) } returns true
+    }
+    // A relaxed mock answers a non-null rejection, which would refuse every path before addPath.
+    every { mockProxy.pathManager.formRejection(any(), any(), any()) } returns null
+    if (scrapeRequestManager != null) {
+      every { mockProxy.scrapeRequestManager } returns scrapeRequestManager
+    } else {
+      every { mockProxy.scrapeRequestManager.containsScrapeRequest(any()) } returns true
+      // Every scrapeId is tracked, for an agent with no bound identity, which a call with no connection agentId owns.
+      every { mockProxy.scrapeRequestManager.getScrapeRequest(any()) } returns trackedScrape()
+      // A relaxed Boolean is false, which would read as every chunk past the in-flight result budget.
+      every { mockProxy.scrapeRequestManager.chargeChunk(any(), any()) } returns true
+    }
+
     every { mockProxy.proxyConfigVals } returns configVals
     every { mockProxy.streamKeepalive } returns 30.seconds
     every { mockProxy.metrics(any<ProxyMetrics.() -> Unit>()) } answers {
       val block = firstArg<ProxyMetrics.() -> Unit>()
       block(metrics)
     }
-    every { mockProxy.agentContextManager } returns mockAgentContextManager
-    every { mockProxy.pathManager } returns mockPathManager
-    every { mockProxy.scrapeRequestManager } returns mockScrapeRequestManager
     every { mockProxy.isRunning } returns isRunning
     every { mockProxy.isStartingOrRunning } returns (isRunning || isStarting)
 
@@ -244,8 +242,7 @@ class ProxyServiceImplTest : StringSpec() {
     on: Boolean = true,
     transportFilterDisabled: Boolean = false,
   ): Triple<Proxy, AgentContext, AgentRelayRegistry> {
-    val proxy = createMockProxy(transportFilterDisabled = transportFilterDisabled)
-    every { proxy.options.dashboardAgentScreens } returns on
+    val proxy = createMockProxy(transportFilterDisabled = transportFilterDisabled, dashboardAgentScreens = on)
     val registry = AgentRelayRegistry(relayLimits(0), 0, Clock.System)
     every { proxy.relayRegistry } returns registry
     val agentContext = AgentContext("remote-addr")

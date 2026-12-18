@@ -10,6 +10,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.TestPorts
 import io.prometheus.common.dashboard.DashboardPage
+import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.proxy.dashboard.DashboardFixtures.departedPathView
 import io.prometheus.proxy.dashboard.DashboardFixtures.renderFullPage
 import io.prometheus.proxy.dashboard.DashboardFixtures.snapshot
@@ -125,8 +126,7 @@ class PathColumnsHtmlTest : StringSpec() {
       html shouldContain """${DashboardPage.COPY_ATTR}="http://app1:9090/metrics""""
       html shouldContain """aria-label="Copy the target URL of /app_metrics""""
       // After the URL it copies, in the same cell.
-      val button = html.indexOf("""id="${ProxyDashboardHtml.COPY_TARGET_ID_PREFIX}app_metrics"""")
-      (html.indexOf("http://app1:9090/metrics<") in 0..<button) shouldBe true
+      html.shouldPrecede("http://app1:9090/metrics<", """id="${ProxyDashboardHtml.COPY_TARGET_ID_PREFIX}app_metrics"""")
     }
 
     // A dash is the absence of a target, not a value to copy.
@@ -148,10 +148,11 @@ class PathColumnsHtmlTest : StringSpec() {
       html shouldContain """${DashboardPage.PROXY_PATH_ATTR}="/app_metrics""""
       html shouldContain """aria-label="Copy the proxy URL of /app_metrics""""
       // After the path it copies, in the same cell, and before the target's button.
-      val proxyButton = html.indexOf("""id="${ProxyDashboardHtml.COPY_PROXY_ID_PREFIX}app_metrics"""")
-      val targetButton = html.indexOf("""id="${ProxyDashboardHtml.COPY_TARGET_ID_PREFIX}app_metrics"""")
-      (html.indexOf(">/app_metrics<") in 0..<proxyButton) shouldBe true
-      (proxyButton < targetButton) shouldBe true
+      html.shouldPrecede(
+        ">/app_metrics<",
+        """id="${ProxyDashboardHtml.COPY_PROXY_ID_PREFIX}app_metrics"""",
+        """id="${ProxyDashboardHtml.COPY_TARGET_ID_PREFIX}app_metrics"""",
+      )
     }
 
     // The proxy no longer serves a departed path, so its URL would only return 404.

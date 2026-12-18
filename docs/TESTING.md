@@ -1396,9 +1396,11 @@ Three support helpers also live here (not test classes themselves):
   `labelsProblem` names a label service discovery can't serve, with the name escaped
 - **BaseOptionsTest** — Shared CLI argument parsing, config loading, boolean resolution; the Int, Long, and String
   options' resolution, given an environment, taking the flag, then the environment, then the config, and parsing the
-  environment only without a flag; in a forked JVM, a standalone agent or proxy whose config URL carries credentials
-  exits 1 on a setting it rejects, with one log line and no credentials or uncaught stack trace; a standalone process's
-  `debug` sets the `io.prometheus` loggers and leaves the root, and so gRPC's, at INFO, and its `warn` sets both
+  environment only without a flag; in a forked JVM whose environment leaves out every `EnvVars` variable, a standalone
+  agent given no config naming `--config` and `$AGENT_CONFIG` and exiting 1, and a standalone agent or proxy whose
+  config URL carries credentials exiting 1 on a setting it rejects, with one log line and no credentials or uncaught
+  stack trace; a standalone process's `debug` sets the `io.prometheus` loggers and leaves the root, and so gRPC's, at
+  INFO, and its `warn` sets both
 - **ChannelsTest** — `receiveCatchingWithin`, every wait that ends in a keepalive: an element that comes as the wait
   times out returned and the channel left empty (`lateArrival`), where a receive inside `withTimeoutOrNull` loses it;
   null once the timeout passes with nothing, the channel left to the next wait; an element already queued returned at
@@ -1549,9 +1551,10 @@ Three support helpers also live here (not test classes themselves):
 - **DeferredInterceptorsTest** — the client and server interceptors that build their delegate on the first call, once,
   and again on a later call if building it failed, which lets the Zipkin tracing interceptors be installed before the
   reporter they need exists
-- **EnvVarsTest** — Environment variable mappings and fallback defaults; the strict number and boolean parsers; and
-  `valueIn`, which reads a blank `PROXY_HOSTNAME` or `DASHBOARD_USERNAME` as unset, so the config's value stays, and
-  keeps every other variable's empty or blank value
+- **EnvVarsTest** — Every variable, by name; each typed `getEnv`, read through a lookup, giving the default for an unset
+  variable, a set one's value read as the default's type, and refusing, naming the variable, a value its type can't
+  read; the strict number and boolean parsers; and `valueIn`, which reads a blank `PROXY_HOSTNAME` or
+  `DASHBOARD_USERNAME` as unset, so the config's value stays, and keeps every other variable's empty or blank value
 - **ExpositionTest** — how the agent's metric filter and the dashboard's scrape-now both read a text exposition body:
   `isTextContentType` takes a blank, `text/plain`, or OpenMetrics content type, whatever its parameters and case, and
   nothing else; `firstNonBlank` finds a line's first token within its range; `commentFamily` opens a family on a HELP,
@@ -1744,8 +1747,9 @@ These support helpers also live here (not test classes themselves):
   good (`YEAR_CACHED`, `max-age=31536000, public, immutable`), plain to a request that takes no gzip and gzipped to one
   that does (`gunzip`), each with `Vary: Accept-Encoding`, and `shouldServePageScripts`, which checks a page's scripts
   are the files it should load, in order, each served so, to the session when the page has one, and a 401 without it;
-  and `shouldPrecede`, snippets in the order a text first holds them, failing on one it lacks; shared by the script
-  specs, the page specs, `DashboardResponsesTest`, and the harness specs that fetch the scripts
+  and `shouldPrecede`, snippets in the order a text first holds them, failing on one it lacks, every spec's check of
+  an order, `CiHygieneTest`'s of the release's steps among them; shared by the script specs, the page specs,
+  `DashboardResponsesTest`, and the harness specs that fetch the scripts
 - **EmbeddedTestServer** — `EmbeddedServer.startAndAwaitReady()`, which starts a Ktor server with `wait = false`
   and polls with real HTTP probes until it serves several consecutive clean replies before returning the port, and
   `servingFile`, which serves one file, a config read from a URL, on a loopback port for the length of a block
@@ -2570,13 +2574,16 @@ Tests use relaxed mocks for dependencies that aren't central to the test:
 
 ```kotlin
 val mockProxy = mockk<Proxy>(relaxed = true)
-every { mockProxy.options } returns mockOptions
+every { mockProxy.options.transportFilterDisabled } returns true
 ```
 
-Stub a setting on the options mock itself, through a local, never through the mock that returns it. A chained stub,
-`every { mockAgent.options.scrapeTimeoutSecs } returns 3`, has MockK make a new relaxed `options` mock and return it in
-place of the one configured, so every other setting reads 0 or false: `AgentHttpServiceTest`'s retry-bound test passed
-with no retries at all that way.
+A chained stub like that one adds to the child mock MockK makes for the property, `options` here, which every chain
+through it shares. Once something returns a mock of its own for the property, `every { mockProxy.options } returns
+mockOptions`, a chained stub has MockK make a new relaxed child and return it in place of the one configured, so every
+other stub on it is lost, and a setting reads 0 or false: `AgentHttpServiceTest`'s retry-bound test passed with no
+retries at all that way, and `ProxyServiceImplTest`'s relay tests named for a disabled transport filter ran with it on.
+So a builder stubs the child MockK made rather than returning a mock (`createMockProxy` in `ProxyServiceImplTest`, and
+`MetricsMocks`), and a test given a mock that was returned stubs it through a local:
 
 ```kotlin
 val options = mockAgent.options

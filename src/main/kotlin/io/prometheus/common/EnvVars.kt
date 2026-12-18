@@ -280,10 +280,7 @@ enum class EnvVars(
 
   fun getEnv(defaultVal: String) = getEnv(defaultVal, ::getenv)
 
-  fun getEnv(defaultVal: Boolean): Boolean {
-    val value = valueIn(::getenv) ?: return defaultVal
-    return parseBooleanStrict(name, value)
-  }
+  fun getEnv(defaultVal: Boolean): Boolean = getEnv(defaultVal, ::getenv)
 
   fun getEnv(defaultVal: Int): Int = getEnv(defaultVal, ::getenv)
 
@@ -295,6 +292,11 @@ enum class EnvVars(
     defaultVal: String,
     env: (String) -> String?,
   ): String = valueIn(env) ?: defaultVal
+
+  internal fun getEnv(
+    defaultVal: Boolean,
+    env: (String) -> String?,
+  ): Boolean = valueIn(env)?.let { parseBooleanStrict(name, it) } ?: defaultVal
 
   internal fun getEnv(
     defaultVal: Int,

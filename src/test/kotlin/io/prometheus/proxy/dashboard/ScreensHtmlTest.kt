@@ -4,8 +4,6 @@ package io.prometheus.proxy.dashboard
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.ints.shouldBeGreaterThan
-import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -18,6 +16,7 @@ import io.prometheus.common.dashboard.LoginHtml
 import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.inlineScripts
 import io.prometheus.common.dashboard.scriptTags
+import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.proxy.AgentAuthManager.Companion.LEGACY_IDENTITY_NAME
 import io.prometheus.proxy.dashboard.DashboardFixtures.PROXY_NAME
 import io.prometheus.proxy.dashboard.ScreensHtml.renderScreens
@@ -262,7 +261,7 @@ class ScreensHtmlTest : StringSpec() {
           ".nav a.screen $via, .menu a.entry $via, .nav a.screen:hover $via, .menu a.entry:hover $via, " +
           ".menu a.entry:focus-visible $via { background:LinkText; }"
         this shouldContain ".nav a.screen.on $via, .menu a.entry.on $via { background:CanvasText; }"
-        indexOf("background:LinkText; }") shouldBeLessThan indexOf(".nav a.screen.on $via")
+        shouldPrecede("background:LinkText; }", ".nav a.screen.on $via")
       }
     }
 
@@ -383,8 +382,7 @@ class ScreensHtmlTest : StringSpec() {
           """popovertarget="${ScreensHtml.MENU_ID}" hidden="hidden">""" +
           """More <span class="count"></span><span class="crit"></span></button>"""
         Regex("""<button[^>]*id="${ScreensHtml.MORE_ID}"[^>]*>""").find(this)!!.value shouldNotContain "aria-label"
-        indexOf("</nav>") shouldBeGreaterThan indexOf("id=\"${ScreensHtml.MORE_ID}\"")
-        indexOf("id=\"${ScreensHtml.MENU_ID}\"") shouldBeGreaterThan indexOf("</nav>")
+        shouldPrecede("id=\"${ScreensHtml.MORE_ID}\"", "</nav>", "id=\"${ScreensHtml.MENU_ID}\"")
       }
     }
 
@@ -409,11 +407,10 @@ class ScreensHtmlTest : StringSpec() {
           """<p class="no-match" id="${ScreensHtml.NO_MATCH_ID}" hidden="hidden">${ScreensHtml.NO_MATCH}</p>"""
         // The menu holds no div of its own, so its first closing tag is its own.
         val menu = substringAfter("""<div class="menu" id="${ScreensHtml.MENU_ID}"""").substringBefore("</div>")
-        menu.indexOf("""<p class="no-match"""") shouldBeGreaterThan menu.indexOf("</ul>")
+        menu.shouldPrecede("</ul>", """<p class="no-match"""")
         menu shouldNotContain "aria-live"
         menu shouldNotContain "role=\"status\""
-        indexOf("""id="${DashboardPage.ANNOUNCER_ID}"""") shouldBeGreaterThan
-          indexOf("""id="${ScreensHtml.NO_MATCH_ID}"""")
+        shouldPrecede("""id="${ScreensHtml.NO_MATCH_ID}"""", """id="${DashboardPage.ANNOUNCER_ID}"""")
       }
     }
 
@@ -488,8 +485,7 @@ class ScreensHtmlTest : StringSpec() {
         // Hovered or focused, an entry stays its link's colour; the current one's CanvasText comes after, so it wins.
         this shouldContain
           ".menu a.entry:hover, .menu a.entry:focus-visible { color:LinkText; background-color:Canvas; }"
-        indexOf(".menu a.entry.on { color:CanvasText; }") shouldBeGreaterThan
-          indexOf(".menu a.entry:hover, .menu a.entry:focus-visible {")
+        shouldPrecede(".menu a.entry:hover, .menu a.entry:focus-visible {", ".menu a.entry.on { color:CanvasText; }")
         this shouldNotContain "outline-color"
       }
       // The ring's colour after the ring's own rule, in the forced block that follows it.
@@ -549,7 +545,7 @@ class ScreensHtmlTest : StringSpec() {
         this shouldContain "<script>${DashboardPage.THEME_SCRIPT}</script>"
         this shouldContain DashboardCss.CSS
         this shouldContain ScreensCss.CSS
-        indexOf(ScreensCss.CSS) shouldBeGreaterThan indexOf(DashboardCss.CSS)
+        shouldPrecede(DashboardCss.CSS, ScreensCss.CSS)
         // A page of its own: no socket, which the dashboard's pages open, and no htmx, which nothing on it uses.
         this shouldNotContain "hx-ws:connect"
         this shouldNotContain "htmx.min.js"

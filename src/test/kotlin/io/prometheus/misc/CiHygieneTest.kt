@@ -20,6 +20,7 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.containers.support.ContainerTestSupport
 import io.prometheus.misc.MakeRecipes.recipe
 import org.testcontainers.utility.DockerImageName
@@ -379,9 +380,7 @@ class CiHygieneTest : StringSpec() {
       recipe(makefile, "release-check") shouldContain "git merge-base --is-ancestor origin/$(RELEASED_BRANCH) HEAD"
 
       val release = recipe(makefile, "release")
-      val steps = ["$(MAKE) github-release", "$(MAKE) release-promote", "$(MAKE) --no-print-directory gh-docs"]
-      steps.filterNot { it in release }.shouldBeEmpty()
-      steps.map { release.indexOf(it) }.zipWithNext().filterNot { (before, after) -> before < after }.shouldBeEmpty()
+      release.shouldPrecede("$(MAKE) github-release", "$(MAKE) release-promote", "$(MAKE) --no-print-directory gh-docs")
 
       val promote = recipe(makefile, "release-promote")
       promote shouldContain "git push --quiet origin \"HEAD:refs/heads/$(RELEASED_BRANCH)\""

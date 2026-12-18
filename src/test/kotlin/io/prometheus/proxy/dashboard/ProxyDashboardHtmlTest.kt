@@ -5,7 +5,6 @@ package io.prometheus.proxy.dashboard
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
-import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -28,6 +27,7 @@ import io.prometheus.common.dashboard.bodyScripts
 import io.prometheus.common.dashboard.inlineScripts
 import io.prometheus.common.dashboard.scriptTags
 import io.prometheus.common.dashboard.scriptText
+import io.prometheus.common.dashboard.shouldPrecede
 import io.prometheus.proxy.ActivityKind
 import io.prometheus.proxy.ScrapeRecord
 import io.prometheus.proxy.dashboard.DashboardFixtures.departedPathView
@@ -127,7 +127,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
       withScreens shouldContain
         """<a href="${ProxyDashboardService.SCREENS_PATH}" class="screens-link" target="_top">Screens</a>"""
       // Before the bar's end, quiet as Log out is.
-      withScreens.indexOf("class=\"screens-link\"") shouldBeLessThan withScreens.indexOf("class=\"bar-end\"")
+      withScreens.shouldPrecede("class=\"screens-link\"", "class=\"bar-end\"")
       renderFullPage(snapshot()) shouldNotContain "screens-link"
       ProxyDashboardHtml.pushFragment(
         snapshot().copy(screensPage = true),
@@ -145,8 +145,8 @@ class ProxyDashboardHtmlTest : StringSpec() {
       renderFullPage(snapshot().copy(screensPage = true)).replace(Regex(">\\s+<"), "><").apply {
         val tail = substringAfter("""<div class="bar-tail">""", missingDelimiterValue = "")
         tail shouldStartWith """<span class="bar-right" id="${DashboardPage.STATUS_ID}""""
-        tail.indexOf("class=\"screens-link\"") shouldBeLessThan tail.indexOf("class=\"bar-end\"")
-        indexOf("""<nav class="nav"""") shouldBeLessThan indexOf("""<div class="bar-tail">""")
+        tail.shouldPrecede("class=\"screens-link\"", "class=\"bar-end\"")
+        shouldPrecede("""<nav class="nav"""", """<div class="bar-tail">""")
       }
     }
 
@@ -707,7 +707,7 @@ class ProxyDashboardHtmlTest : StringSpec() {
     "a hovered tab should keep its link's colour under forced colours" {
       val forced = DashboardCss.CSS.substringAfter("@media (forced-colors: active) {").substringBefore("\n}")
       forced shouldContain ".nav a:hover { color:LinkText; background-color:Canvas; text-decoration:underline; }"
-      forced.indexOf(".nav a:hover {") shouldBeLessThan forced.indexOf(".nav a.on { color:CanvasText; }")
+      forced.shouldPrecede(".nav a:hover {", ".nav a.on { color:CanvasText; }")
     }
 
     "the Settings page should show each group's settings, and no other layout's regions" {

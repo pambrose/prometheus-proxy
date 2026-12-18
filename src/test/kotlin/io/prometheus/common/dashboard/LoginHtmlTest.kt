@@ -3,7 +3,6 @@
 package io.prometheus.common.dashboard
 
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -106,7 +105,7 @@ class LoginHtmlTest : StringSpec() {
         LoginHtml.KEEP_HASH_SCRIPT shouldContain
           """form.setAttribute("action", form.getAttribute("action") + location.hash)"""
         // After the form, so the form is there when it runs.
-        indexOf(LoginHtml.KEEP_HASH_SCRIPT) shouldBeGreaterThan indexOf("</form>")
+        shouldPrecede("</form>", LoginHtml.KEEP_HASH_SCRIPT)
         this shouldContain """name="${LoginHtml.NEXT_FIELD}" value="/screens""""
       }
     }

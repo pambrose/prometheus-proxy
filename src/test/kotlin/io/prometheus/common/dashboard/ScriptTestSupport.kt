@@ -18,7 +18,8 @@ import kotlinx.serialization.json.jsonObject
 
 // The dashboards' scripts as their files spell them, the htmx files they run on, the script tags a page renders, read
 // back from its markup, and the checks of what a dashboard serves them and its other versioned assets as, shared by
-// the specs of the scripts, of the pages that load them, and of the routes that serve them.
+// the specs of the scripts, of the pages that load them, and of the routes that serve them. Its shouldPrecede is every
+// spec's check of an order, CiHygieneTest's of the release's steps among them.
 
 /** The `Cache-Control` of everything a dashboard serves at a versioned URL: kept for a year, never revalidated. */
 internal const val YEAR_CACHED = "max-age=31536000, public, immutable"
