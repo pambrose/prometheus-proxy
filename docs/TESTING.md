@@ -775,11 +775,11 @@ Five support helpers also live here (not test classes themselves):
   notices (`InvalidatedHasNoNotices`); each agent waiting on a path reads notices, waits once, is of another launch
   than the path's agent, is still connected, and, while valid, has a notice about the path, and no agent has a notice
   about a path it serves
-- **AgentContextTest** — Proxy's AgentContext: unique ID generation, each agentId a number larger than the last, as
-  `ConsolidatedJoin` reads it, validity, path registration, ScrapeRequestWrapper queue, read in the order written; and a
+- **AgentContextTest** — Proxy's AgentContext: unique ID generation, each agentId a number larger than the last (as
+  `ConsolidatedJoin` reads it), validity, path registration, ScrapeRequestWrapper queue, read in the order written; a
   scrape request, or a path notice, queued just as its wait times out returned by that wait, not lost (`lateArrival`); a
   context invalidated before it was announced is never announced, and one announced before stays so; and how long the
-  agent has been connected (`connectedFor`) measured by the context's own time source
+  agent has been connected (`connectedFor`), measured by the context's own time source
 - **AgentContextLincheckTest** — Lincheck (tagged `Lincheck`, run by `make lincheck-tests`): the scrape-request
   hand-off -- write, read, invalidate -- from three threads under model checking and stress; each write's outcome
   must fit a sequential order, and no accepted request may be stranded after invalidate

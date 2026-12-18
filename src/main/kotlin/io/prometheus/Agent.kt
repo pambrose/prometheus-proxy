@@ -301,8 +301,7 @@ class Agent(
   // Whether the agent is connected to a proxy that can scrape through it now (EmbeddedAgentInfo.isConnected).
   internal val isConnectedToProxy: Boolean get() = isRunning && liveConnection.load()?.connected == true
 
-  // The agent's current connection to a proxy, whose start its dashboard reads, read once for both of the start's
-  // clocks; null while it has none.
+  // The agent's current connection to a proxy, whose start its dashboard reads; null while it has none.
   internal val currentConnection: AgentConnectionContext? get() = liveConnection.load()
 
   // The endpoint of that connection, as host:port, or null without one (EmbeddedAgentInfo.proxyEndpoint).
