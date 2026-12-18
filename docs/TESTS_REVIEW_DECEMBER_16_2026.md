@@ -1123,8 +1123,8 @@ a mocked `EmbeddedAgentInfo`, verify `shutdown()`, and assert `getPhase()`.
 
 **Resolution:** Fixed in #796 (2026-12-18). The integration test closes a second app on the same proxy and waits for its
 path's 404, and the unit test asserts the started agent's own handle stops with the context, and `getPhase()`.
-`EmbeddedAgentInfo` has no `stop()` (only `shutdown()` and `close()`, which calls it), so the tests check the effect, not
-the call.
+`EmbeddedAgentInfo` has no `stop()` (only `shutdown()` and `close()`, which calls it), so the tests check the effect,
+not the call.
 
 ### 58. ⬜ `agent/AgentContextTest.kt` and `agent/AgentContextManagerTest.kt` are weaker copies of the proxy's specs
 
@@ -1559,7 +1559,7 @@ suppressed, and `TestUtils.withTeardown` keeps a test's own failure over a faile
   before use.
 
 **Partly fixed:** in #796: everything but the website snippets. `ConfigFileKeysTest` checks the HOCON YAML holds; the
-Ktor plugin's specs check `required` alone, the examples' token and unknown keys, and the stop events' filters; the proxy
-has a CLI Reference sentinel; `CiHygieneTest` pins zizmor and `agent-legacy` and reads every make operator;
+Ktor plugin's specs check `required` alone, the examples' token and unknown keys, and the stop events' filters; the
+proxy has a CLI Reference sentinel; `CiHygieneTest` pins zizmor and `agent-legacy` and reads every make operator;
 `PackagesDocTest` checks `docs/packages.md`; `AgentSkillTest` reads indented fences; and `DashboardMetricNamesTest`
 finds the demos' files and requires its selectors to match. The `website/` and `hosts/` snippets still aren't run.
