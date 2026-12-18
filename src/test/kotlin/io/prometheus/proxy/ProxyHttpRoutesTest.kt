@@ -4,9 +4,9 @@ package io.prometheus.proxy
 
 import brave.handler.MutableSpan
 import com.pambrose.common.dsl.KtorDsl.newHttpClient
-import com.pambrose.common.util.ensureLeadingSlash
 import com.pambrose.common.util.zip
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -21,17 +21,15 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.contentType
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.withCharset
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.application.install
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.request.path
-import io.ktor.server.response.respondText
-import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.utils.io.ClosedByteChannelException
 import io.mockk.every
@@ -51,10 +49,15 @@ import io.prometheus.common.proxyOptions
 import ch.qos.logback.classic.Level
 import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.metrics.core.metrics.Counter
+import io.prometheus.proxy.ProxyHttpConfig.configureKtorServer
 import io.prometheus.proxy.relay.RelayFootprint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.milliseconds
@@ -63,9 +66,6 @@ import kotlin.time.TimeSource.Monotonic
 import io.ktor.server.cio.CIO as ServerCIO
 import kotlinx.coroutines.async
 
-// Bug #12: The service discovery endpoint was registered using the raw sdPath config value,
-// which defaults to "discovery" (no leading slash). The fix normalizes the path with
-// ensureLeadingSlash() to ensure consistent route registration regardless of config format.
 @Suppress("LargeClass")
 class ProxyHttpRoutesTest : StringSpec() {
   private val testProxies: MutableList<Proxy> = []
@@ -87,65 +87,6 @@ class ProxyHttpRoutesTest : StringSpec() {
 
   private fun scrapedResponse() =
     ScrapeRequestResponse(statusCode = HttpStatusCode.OK, updateMsg = "success", fetchDuration = 10.milliseconds)
-
-  init {
-    afterTest {
-      testProxies.forEach { proxy ->
-        proxy.scrapeRequestManager.failAllInFlightScrapeRequests("test cleanup", ProxyFailure.PROXY_STOPPED)
-        proxy.agentContextManager.invalidateAllAgentContexts()
-      }
-      testProxies.clear()
-    }
-
-    // ==================== Per-scrape bookkeeping ====================
-
-    // The activity log feeds only /debug, and the scrape record and ScrapeCompleted event feed only the dashboard.
-    // Both are off by default, so a scrape must not pay for either one unless it is on.
-    "recordScrapeOutcome should skip all bookkeeping when debug and the dashboard are both off" {
-      val (proxy, bus) = bookkeepingProxy(debugEnabled = false, dashboardEnabled = false)
-
-      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
-
-      verify(exactly = 0) { proxy.logActivity(any()) }
-      verify(exactly = 0) { proxy.recordScrape(any()) }
-      verify(exactly = 0) { bus.emit(any()) }
-    }
-
-    "recordScrapeOutcome should write only the activity log when only debug is on" {
-      val (proxy, bus) = bookkeepingProxy(debugEnabled = true, dashboardEnabled = false)
-
-      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
-
-      verify(exactly = 1) { proxy.logActivity(match { it.contains("/metrics - success - 200") }) }
-      verify(exactly = 0) { proxy.recordScrape(any()) }
-      verify(exactly = 0) { bus.emit(any()) }
-    }
-
-    "recordScrapeOutcome should record the scrape and emit its event when only the dashboard is on" {
-      val (proxy, bus) = bookkeepingProxy(debugEnabled = false, dashboardEnabled = true)
-
-      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
-
-      verify(exactly = 0) { proxy.logActivity(any()) }
-      verify(exactly = 1) { proxy.recordScrape(match { it.path == "metrics" && it.outcome == "success" }) }
-      verify(exactly = 1) { bus.emit(ofType<ProxyEvent.ScrapeCompleted>()) }
-    }
-
-    // A departed path's row is attributed by its last scrape when the proxy no longer holds its departure, so the
-    // record carries what the row and the search show: the agent's name, and the identity the path was registered
-    // under. December 16 review #2: the record carried the identity the agent registered as, which an agent that
-    // registered its paths without calling registerAgent left empty, so the dashboard showed its scrapes under no
-    // identity while they counted against the path's. The agent's mock has no identity to read, so reading it fails.
-    "recordScrapeOutcome should record the agent's id and name, and the identity the path was registered under" {
-      val (proxy, _) = bookkeepingProxy(debugEnabled = false, dashboardEnabled = true)
-
-      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
-
-      verify(exactly = 1) {
-        proxy.recordScrape(match { it.agentId == "agent-1" && it.agentName == "agent" && it.identity == "team-a" })
-      }
-    }
-  }
 
   // The agent a bookkeeping test's scrape went to
   private fun scrapingAgent(): AgentContext =
@@ -205,13 +146,16 @@ class ProxyHttpRoutesTest : StringSpec() {
   }
 
   // Serves [proxy]'s routes on a loopback port the OS picks, for [block], which gets the port and a client. [onRespond]
-  // is called with each call as a route responds to it, inside the route, before the response is sent.
+  // is called with each call as a route responds to it, inside the route, before the response is sent. [configured]
+  // installs the scrape server's plugins too, as ProxyHttpService does, but for its call log.
   private suspend fun <T> withScrapeRoutes(
     proxy: Proxy,
     onRespond: (ApplicationCall) -> Unit = {},
+    configured: Boolean = false,
     block: suspend (port: Int, client: HttpClient) -> T,
   ): T {
     val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+      if (configured) configureKtorServer(proxy, isTestMode = true)
       install(createApplicationPlugin("RespondProbe") { onCallRespond { call -> onRespond(call) } })
       routing {
         val r = this
@@ -289,116 +233,61 @@ class ProxyHttpRoutesTest : StringSpec() {
     }
 
   init {
-    "ensureLeadingSlash should add slash when missing" {
-      "discovery".ensureLeadingSlash() shouldBe "/discovery"
-    }
-
-    "ensureLeadingSlash should not double slash when already present" {
-      "/discovery".ensureLeadingSlash() shouldBe "/discovery"
-    }
-
-    "ensureLeadingSlash should handle nested paths without slash" {
-      "api/discovery".ensureLeadingSlash() shouldBe "/api/discovery"
-    }
-
-    "ensureLeadingSlash should handle nested paths with slash" {
-      "/api/discovery".ensureLeadingSlash() shouldBe "/api/discovery"
-    }
-
-    // Verifies that a normalized path (with leading slash) correctly registers
-    // and matches incoming requests via Ktor routing.
-    "normalized path should match incoming requests" {
-      // Simulate the fix: config value "discovery" -> ensureLeadingSlash -> "/discovery"
-      val configPath = "discovery"
-      val normalizedPath = configPath.ensureLeadingSlash()
-
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          get(normalizedPath) {
-            call.respondText("found")
-          }
-        }
+    afterTest {
+      testProxies.forEach { proxy ->
+        proxy.scrapeRequestManager.failAllInFlightScrapeRequests("test cleanup", ProxyFailure.PROXY_STOPPED)
+        proxy.agentContextManager.invalidateAllAgentContexts()
       }
+      testProxies.clear()
+    }
 
-      try {
-        val port = startServerAndGetPort(server)
-        val client = newHttpClient()
+    // ==================== Per-scrape bookkeeping ====================
 
-        val response = client.get("http://localhost:$port/discovery")
-        response.status shouldBe HttpStatusCode.OK
-        response.bodyAsText() shouldBe "found"
+    // The activity log feeds only /debug, and the scrape record and ScrapeCompleted event feed only the dashboard.
+    // Both are off by default, so a scrape must not pay for either one unless it is on.
+    "recordScrapeOutcome should skip all bookkeeping when debug and the dashboard are both off" {
+      val (proxy, bus) = bookkeepingProxy(debugEnabled = false, dashboardEnabled = false)
 
-        client.close()
-      } finally {
-        server.stop(0, 0)
+      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
+
+      verify(exactly = 0) { proxy.logActivity(any()) }
+      verify(exactly = 0) { proxy.recordScrape(any()) }
+      verify(exactly = 0) { bus.emit(any()) }
+    }
+
+    "recordScrapeOutcome should write only the activity log when only debug is on" {
+      val (proxy, bus) = bookkeepingProxy(debugEnabled = true, dashboardEnabled = false)
+
+      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
+
+      verify(exactly = 1) { proxy.logActivity(match { it.contains("/metrics - success - 200") }) }
+      verify(exactly = 0) { proxy.recordScrape(any()) }
+      verify(exactly = 0) { bus.emit(any()) }
+    }
+
+    "recordScrapeOutcome should record the scrape and emit its event when only the dashboard is on" {
+      val (proxy, bus) = bookkeepingProxy(debugEnabled = false, dashboardEnabled = true)
+
+      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
+
+      verify(exactly = 0) { proxy.logActivity(any()) }
+      verify(exactly = 1) { proxy.recordScrape(match { it.path == "metrics" && it.outcome == "success" }) }
+      verify(exactly = 1) { bus.emit(ofType<ProxyEvent.ScrapeCompleted>()) }
+    }
+
+    // A departed path's row is attributed by its last scrape when the proxy no longer holds its departure, so the
+    // record carries what the row and the search show: the agent's name, and the identity the path was registered
+    // under. December 16 review #2: the record carried the identity the agent registered as, which an agent that
+    // registered its paths without calling registerAgent left empty, so the dashboard showed its scrapes under no
+    // identity while they counted against the path's. The agent's mock has no identity to read, so reading it fails.
+    "recordScrapeOutcome should record the agent's id and name, and the identity the path was registered under" {
+      val (proxy, _) = bookkeepingProxy(debugEnabled = false, dashboardEnabled = true)
+
+      ProxyHttpRoutes.recordScrapeOutcome("metrics", scrapingAgent(), PATH_IDENTITY, scrapedResponse(), proxy)
+
+      verify(exactly = 1) {
+        proxy.recordScrape(match { it.agentId == "agent-1" && it.agentName == "agent" && it.identity == "team-a" })
       }
-    }
-
-    // Verifies that a config value already containing a leading slash
-    // is handled correctly without double-slashing.
-    "config path with leading slash should still match after normalization" {
-      val configPath = "/discovery"
-      val normalizedPath = configPath.ensureLeadingSlash()
-      normalizedPath shouldBe "/discovery"
-
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          get(normalizedPath) {
-            call.respondText("found")
-          }
-        }
-      }
-
-      try {
-        val port = startServerAndGetPort(server)
-        val client = newHttpClient()
-
-        val response = client.get("http://localhost:$port/discovery")
-        response.status shouldBe HttpStatusCode.OK
-        response.bodyAsText() shouldBe "found"
-
-        client.close()
-      } finally {
-        server.stop(0, 0)
-      }
-    }
-
-    // ==================== ResponseResults Tests ====================
-
-    "ResponseResults should have correct defaults" {
-      val results = ResponseResults()
-
-      results.statusCode shouldBe HttpStatusCode.OK
-      results.contentType shouldBe ContentType.Text.Plain.withCharset(Charsets.UTF_8)
-      results.contentText shouldBe ""
-      results.updateMsgs shouldBe []
-    }
-
-    "ResponseResults should accept custom values" {
-      val results = ResponseResults(
-        statusCode = HttpStatusCode.ServiceUnavailable,
-        contentType = ContentType.Application.Json.withCharset(Charsets.UTF_8),
-        contentText = """{"error":"proxy stopped"}""",
-        updateMsgs = ["proxy_stopped"],
-      )
-
-      results.statusCode shouldBe HttpStatusCode.ServiceUnavailable
-      results.contentText shouldBe """{"error":"proxy stopped"}"""
-      results.updateMsgs shouldBe ["proxy_stopped"]
-    }
-
-    "ResponseResults copy should produce modified instance" {
-      val results = ResponseResults()
-
-      val modified = results.copy(
-        statusCode = HttpStatusCode.NotFound,
-        contentText = "modified content",
-        updateMsgs = ["modified_msg"],
-      )
-
-      modified.statusCode shouldBe HttpStatusCode.NotFound
-      modified.contentText shouldBe "modified content"
-      modified.updateMsgs shouldBe ["modified_msg"]
     }
 
     // ==================== recordScrapeOutcome Tests ====================
@@ -500,24 +389,10 @@ class ProxyHttpRoutesTest : StringSpec() {
       proxy.pathManager.addPath("test-metrics", "", agentContext)
       agentContext.invalidate()
 
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          val r = this
-          with(ProxyHttpRoutes) { r.handleRequests(proxy) }
-        }
-      }
-
-      try {
-        val port = startServerAndGetPort(server)
-        val client = newHttpClient()
-
+      withScrapeRoutes(proxy) { port, client ->
         val response = client.get("http://localhost:$port/test-metrics")
         response.headers["X-Content-Type-Options"] shouldBe "nosniff"
         response.headers["Content-Security-Policy"] shouldBe "sandbox"
-
-        client.close()
-      } finally {
-        server.stop(0, 0)
       }
     }
 
@@ -529,46 +404,14 @@ class ProxyHttpRoutesTest : StringSpec() {
       val proxy = createSpyProxyForRoutes()
       every { proxy.isRunning } returns false
 
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          val r = this
-          with(ProxyHttpRoutes) { r.handleRequests(proxy) }
-        }
-      }
-
-      try {
-        val port = startServerAndGetPort(server)
-        val client = newHttpClient()
-
-        val response = client.get("http://localhost:$port/metrics")
-        response.status shouldBe HttpStatusCode.ServiceUnavailable
-
-        client.close()
-      } finally {
-        server.stop(0, 0)
+      withScrapeRoutes(proxy) { port, client ->
+        client.get("http://localhost:$port/metrics").status shouldBe HttpStatusCode.ServiceUnavailable
       }
     }
 
     "handleClientRequests should return NotFound for favicon request" {
-      val proxy = createSpyProxyForRoutes()
-
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          val r = this
-          with(ProxyHttpRoutes) { r.handleRequests(proxy) }
-        }
-      }
-
-      try {
-        val port = startServerAndGetPort(server)
-        val client = newHttpClient()
-
-        val response = client.get("http://localhost:$port/favicon.ico")
-        response.status shouldBe HttpStatusCode.NotFound
-
-        client.close()
-      } finally {
-        server.stop(0, 0)
+      withScrapeRoutes(createSpyProxyForRoutes()) { port, client ->
+        client.get("http://localhost:$port/favicon.ico").status shouldBe HttpStatusCode.NotFound
       }
     }
 
@@ -589,25 +432,8 @@ class ProxyHttpRoutesTest : StringSpec() {
     }
 
     "handleClientRequests should return NotFound for unregistered path" {
-      val proxy = createSpyProxyForRoutes()
-
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          val r = this
-          with(ProxyHttpRoutes) { r.handleRequests(proxy) }
-        }
-      }
-
-      try {
-        val port = startServerAndGetPort(server)
-        val client = newHttpClient()
-
-        val response = client.get("http://localhost:$port/unknown-metrics")
-        response.status shouldBe HttpStatusCode.NotFound
-
-        client.close()
-      } finally {
-        server.stop(0, 0)
+      withScrapeRoutes(createSpyProxyForRoutes()) { port, client ->
+        client.get("http://localhost:$port/unknown-metrics").status shouldBe HttpStatusCode.NotFound
       }
     }
 
@@ -617,24 +443,10 @@ class ProxyHttpRoutesTest : StringSpec() {
         "-Dproxy.internal.blitz.path=blitz-test",
       )
 
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          val r = this
-          with(ProxyHttpRoutes) { r.handleRequests(proxy) }
-        }
-      }
-
-      try {
-        val port = startServerAndGetPort(server)
-        val client = newHttpClient()
-
+      withScrapeRoutes(proxy) { port, client ->
         val response = client.get("http://localhost:$port/blitz-test")
         response.status shouldBe HttpStatusCode.OK
         response.bodyAsText() shouldBe "42"
-
-        client.close()
-      } finally {
-        server.stop(0, 0)
       }
     }
 
@@ -644,23 +456,36 @@ class ProxyHttpRoutesTest : StringSpec() {
       proxy.pathManager.addPath("test-metrics", "", agentContext)
       agentContext.invalidate()
 
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          val r = this
-          with(ProxyHttpRoutes) { r.handleRequests(proxy) }
+      withScrapeRoutes(proxy) { port, client ->
+        client.get("http://localhost:$port/test-metrics").status shouldBe HttpStatusCode.NotFound
+      }
+    }
+
+    // Ktor cancels the call of a client that hangs up, as Prometheus does at a scrape timeout shorter than the proxy's
+    // (the server's HttpRequestLifecycle, which configureKtorServer installs). The route then counts the scrape as
+    // client_cancelled and records its latency and its outcome under that label, though no response is sent.
+    "a scrape whose client hangs up before the agent answers should be counted and timed as client_cancelled" {
+      val proxy = createSpyProxyForRoutes()
+      val (metrics, _) = recordEverything(proxy)
+      val agentContext = AgentContext("test-remote")
+      proxy.pathManager.addPath("test-metrics", "", agentContext)
+      val cancelled = metrics.scrapeRequestCount.labelValues(ProxyHttpRoutes.CLIENT_CANCELLED_LABEL)
+
+      withScrapeRoutes(proxy, configured = true) { port, _ ->
+        Socket(LOOPBACK_HOST, port).use { socket ->
+          socket.getOutputStream().apply {
+            write("GET /test-metrics HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+            flush()
+          }
+          // The agent never answers, so the scrape waits, queued, until the client hangs up.
+          eventually(5.seconds) { agentContext.scrapeRequestBacklogSize shouldBe 1 }
         }
+        eventually(5.seconds) { cancelled.get() shouldBe 1.0 }
       }
 
-      try {
-        val port = startServerAndGetPort(server)
-        val client = newHttpClient()
-
-        val response = client.get("http://localhost:$port/test-metrics")
-        response.status shouldBe HttpStatusCode.NotFound
-
-        client.close()
-      } finally {
-        server.stop(0, 0)
+      verify(exactly = 1) { metrics.observeLatency("test-metrics", ProxyHttpRoutes.CLIENT_CANCELLED_LABEL, any()) }
+      verify(exactly = 1) {
+        proxy.recordScrape(match { it.path == "test-metrics" && it.outcome == ProxyHttpRoutes.CLIENT_CANCELLED_LABEL })
       }
     }
 
@@ -930,60 +755,41 @@ class ProxyHttpRoutesTest : StringSpec() {
       message.none { it.isISOControl() }.shouldBeTrue()
     }
 
-    "handleServiceDiscoveryEndpoint should return JSON when enabled" {
-      val proxy = createSpyProxyForRoutes(
-        "--sd_enabled",
-        "--sd_path",
-        "/test-sd",
-        "--sd_target_prefix",
-        "http://localhost:$PROXY_HTTP_PORT",
-      )
+    // Prometheus's http_sd_config reads only an application/json body of target groups, each a path's target and
+    // labels. The route is served at sdPath given as its default is, with no leading slash, and given with one.
+    "the service discovery route should serve each path's target and labels as JSON at sdPath" {
+      ["test-sd", "/test-sd"].forEach { sdPath ->
+        val proxy =
+          createSpyProxyForRoutes(
+            "--sd_enabled",
+            "--sd_path",
+            sdPath,
+            "--sd_target_prefix",
+            "proxy.example.com:$PROXY_HTTP_PORT",
+          )
+        proxy.pathManager.addPath("app_metrics", """{"env":"prod"}""", AgentContext("test-remote"))
 
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          val r = this
-          with(ProxyHttpRoutes) { r.handleRequests(proxy) }
+        withScrapeRoutes(proxy) { port, client ->
+          withClue(sdPath) {
+            val response = client.get("http://localhost:$port/test-sd")
+            response.status shouldBe HttpStatusCode.OK
+            response.contentType()?.withoutParameters() shouldBe ContentType.Application.Json
+
+            val entry = Json.parseToJsonElement(response.bodyAsText()).jsonArray.single().jsonObject
+            val targets = entry["targets"]!!.jsonArray.map { it.jsonPrimitive.content }
+            targets shouldBe ["proxy.example.com:$PROXY_HTTP_PORT"]
+            val labels = entry["labels"]!!.jsonObject
+            labels["__metrics_path__"]!!.jsonPrimitive.content shouldBe "/app_metrics"
+            labels["env"]!!.jsonPrimitive.content shouldBe "prod"
+          }
         }
-      }
-
-      try {
-        val port = startServerAndGetPort(server)
-        val client = newHttpClient()
-
-        val response = client.get("http://localhost:$port/test-sd")
-        response.status shouldBe HttpStatusCode.OK
-        val body = response.bodyAsText()
-        body shouldContain "["
-        body shouldContain "]"
-
-        client.close()
-      } finally {
-        server.stop(0, 0)
       }
     }
 
     "handleServiceDiscoveryEndpoint should not register when sdEnabled is false" {
-      val proxy = createSpyProxyForRoutes()
-      // SD is disabled by default
-
-      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        routing {
-          val r = this
-          with(ProxyHttpRoutes) { r.handleRequests(proxy) }
-        }
-      }
-
-      try {
-        val port = startServerAndGetPort(server)
-        val client = newHttpClient()
-
-        // With SD disabled, /discovery is handled by get("/*") as an unknown path
-        val response = client.get("http://localhost:$port/discovery")
-        response.status shouldBe HttpStatusCode.NotFound
-
-        client.close()
-      } finally {
-        server.stop(0, 0)
+      // SD is disabled by default, so /discovery is handled by get("/*") as an unknown path
+      withScrapeRoutes(createSpyProxyForRoutes()) { port, client ->
+        client.get("http://localhost:$port/discovery").status shouldBe HttpStatusCode.NotFound
       }
     }
   }

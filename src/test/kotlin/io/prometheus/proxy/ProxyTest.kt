@@ -36,6 +36,7 @@ import io.prometheus.common.TestPorts.PROXY_FAILED_SUB_SERVICE_AGENT_PORT
 import io.prometheus.common.TestPorts.PROXY_FAILED_SUB_SERVICE_HTTP_PORT
 import io.prometheus.common.TestPorts.PROXY_GC_HTTP_PORT
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
+import io.prometheus.common.TestPorts.PROXY_SHUTDOWN_ORDER_HTTP_PORT
 import io.prometheus.grpc.chunkedScrapeResponse
 import io.prometheus.grpc.headerData
 import io.prometheus.grpc.registerAgentRequest
@@ -54,6 +55,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import com.google.common.util.concurrent.Service
 import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.withClue
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import java.lang.ref.WeakReference
 import java.net.BindException
@@ -316,6 +318,25 @@ class ProxyTest : StringSpec() {
       json.size shouldBe 2
       val paths = json.map { it.jsonObject["labels"]!!.jsonObject["__metrics_path__"]!!.jsonPrimitive.content }
       paths.toSet() shouldBe ["/metrics1", "/metrics2"]
+    }
+
+    // A consolidated path is one target, whichever agent answers, so its agents are named together in one entry, in
+    // the order they joined, rather than an entry each or the first agent's name alone.
+    "buildServiceDiscoveryJson should give a consolidated path one entry naming each of its agents" {
+      val proxy = createTestProxy("-Dproxy.service.discovery.targetPrefix=proxy:$PROXY_HTTP_PORT")
+      ["agent-a" to "host-1", "agent-b" to "host-2"].forEach { (name, host) ->
+        val agent = createAgentContext(name, host, consolidated = true)
+        proxy.agentContextManager.addAgentContext(agent)
+        proxy.pathManager.addPath("shared_metrics", "", agent).shouldBeNull()
+      }
+
+      val entry = proxy.buildServiceDiscoveryJson().single().jsonObject
+      val labels = entry["labels"]!!.jsonObject
+
+      entry["targets"]!!.jsonArray.map { it.jsonPrimitive.content } shouldBe ["proxy:$PROXY_HTTP_PORT"]
+      labels["__metrics_path__"]!!.jsonPrimitive.content shouldBe "/shared_metrics"
+      labels["agentName"]!!.jsonPrimitive.content shouldBe "agent-a, agent-b"
+      labels["hostName"]!!.jsonPrimitive.content shouldBe "host-1, host-2"
     }
 
     "buildServiceDiscoveryJson should include custom labels from agent" {
@@ -674,20 +695,18 @@ class ProxyTest : StringSpec() {
       invoked.shouldBeFalse()
     }
 
-    "metrics should invoke lambda when metrics enabled" {
-      val mockMetrics = mockk<ProxyMetrics>(relaxed = true)
-      val mockProxy = mockk<Proxy>(relaxed = true)
-      every { mockProxy.isMetricsEnabled } returns true
-      every { mockProxy.metrics } returns mockMetrics
-      every { mockProxy.metrics(any<ProxyMetrics.() -> Unit>()) } answers {
-        val block = firstArg<ProxyMetrics.() -> Unit>()
-        block.invoke(mockMetrics)
+    // The block runs against the proxy's own metrics, which are shared by every proxy in the JVM, so they're closed
+    // again at the end.
+    "metrics should invoke lambda with the proxy's metrics when metrics enabled" {
+      val proxy = createTestProxy("-Dproxy.metrics.enabled=true")
+      try {
+        var given: ProxyMetrics? = null
+        proxy.metrics { given = this }
+
+        given shouldBeSameInstanceAs proxy.metrics
+      } finally {
+        proxy.metrics.close()
       }
-
-      var invoked = false
-      mockProxy.metrics { invoked = true }
-
-      invoked.shouldBeTrue()
     }
 
     // Only evictions were counted, so an agent whose connection kept closing showed nothing in the proxy's metrics. A
@@ -818,65 +837,55 @@ class ProxyTest : StringSpec() {
       seen shouldBe [marker]
     }
 
-    // ==================== Bug #20: shutDown ordering Tests ====================
-
-    // Bug #20: shutDown runs failAllInFlightScrapeRequests before invalidateAllAgentContexts, so a request still
-    // queued for its agent gets "Proxy is shutting down" instead of the agent_disconnected invalidate() gives it.
-    // This calls the two in shutDown's order and checks that a tracked request gets the shutdown reason. The request
-    // isn't queued on its agent, so the order itself isn't tested here.
-    "Bug #20: failing scrape requests then invalidating should give a tracked request the shutdown reason" {
+    // An announced agent is shown leaving once: Proxy.removeAgentContext emits its AgentDisconnected, and the context
+    // manager, which once emitted one too, emits none, so the dashboard isn't told of each disconnect twice.
+    "removing an announced context should emit exactly one AgentDisconnected" {
       val proxy = createTestProxy()
-      val agentContext = createAgentContext()
-      proxy.agentContextManager.addAgentContext(agentContext)
-      proxy.pathManager.addPath("metrics", "", agentContext)
+      val agent = createAgentContext().also { proxy.agentContextManager.addAgentContext(it) }
+      val marker = ProxyEvent.PathRegistered("marker", "none")
 
-      val wrapper = ScrapeRequestWrapper(
-        agentContext = agentContext,
-        pathVal = "metrics",
-        encodedQueryParamsVal = "",
-        authHeaderVal = "",
-        acceptVal = "",
-        debugEnabledVal = false,
-      )
-      proxy.scrapeRequestManager.tryAddToScrapeRequestMap(wrapper, Int.MAX_VALUE)
+      val seen =
+        coroutineScope {
+          val subscribed = CompletableDeferred<Unit>()
+          val collected = async { proxy.eventBus.flow.onSubscription { subscribed.complete(Unit) }.take(2).toList() }
+          subscribed.await()
+          proxy.removeAgentContext(agent.agentId, RemovalReason.TERMINATION)
+          proxy.eventBus.emit(marker)
+          collected.await()
+        }
 
-      // Fixed order: fail requests THEN invalidate agents
-      proxy.scrapeRequestManager.failAllInFlightScrapeRequests("Proxy is shutting down", ProxyFailure.PROXY_STOPPED)
-      proxy.agentContextManager.invalidateAllAgentContexts()
-
-      // The wrapper should have the informative shutdown message, and the shutdown's outcome rather than the
-      // agent-disconnected one invalidating the agents would give it
-      wrapper.scrapeResults.shouldNotBeNull()
-      wrapper.scrapeResults!!.srFailureReason shouldContain "Proxy is shutting down"
-      wrapper.proxyFailure shouldBe ProxyFailure.PROXY_STOPPED
+      seen shouldBe [ProxyEvent.AgentDisconnected(agent.agentId, RemovalReason.TERMINATION), marker]
     }
 
-    // Invalidating first fails only the requests queued on the agents, so a request that is only tracked is left for
-    // failAllInFlightScrapeRequests.
-    "Bug #20: invalidating first should leave a request not queued on its agent to failAllInFlightScrapeRequests" {
-      val proxy = createTestProxy()
-      val agentContext = createAgentContext()
-      proxy.agentContextManager.addAgentContext(agentContext)
-      proxy.pathManager.addPath("metrics", "", agentContext)
+    // ==================== Bug #20: shutDown ordering Tests ====================
 
-      val wrapper = ScrapeRequestWrapper(
-        agentContext = agentContext,
-        pathVal = "metrics",
-        encodedQueryParamsVal = "",
-        authHeaderVal = "",
-        acceptVal = "",
-        debugEnabledVal = false,
-      )
-      proxy.scrapeRequestManager.tryAddToScrapeRequestMap(wrapper, Int.MAX_VALUE)
+    // Bug #20: shutDown fails the scrapes in flight before it invalidates the agents, so a scrape still queued for its
+    // agent gets "Proxy is shutting down" and the proxy's stop as its outcome, not the agent_disconnected invalidating
+    // it first would give it. A scrape the agent has taken, no longer queued, gets the same.
+    "stopping the proxy should fail a scrape queued for its agent, and one the agent took, as the proxy stopping" {
+      val proxy = createTestProxy("--port", "$PROXY_SHUTDOWN_ORDER_HTTP_PORT")
+      proxy.startSync()
+      val agentContext = createAgentContext().also { proxy.agentContextManager.addAgentContext(it) }
+      val (taken, queued) =
+        List(2) {
+          ScrapeRequestWrapper(agentContext, "metrics", "", "", null, false).also { wrapper ->
+            proxy.scrapeRequestManager.tryAddToScrapeRequestMap(wrapper, Int.MAX_VALUE).shouldBeTrue()
+            agentContext.writeScrapeRequest(wrapper).shouldBeTrue()
+          }
+        }
+      agentContext.readScrapeRequest() shouldBeSameInstanceAs taken
+      agentContext.scrapeRequestBacklogSize shouldBe 1
 
-      // Old (broken) order: invalidate agents THEN fail requests
-      proxy.agentContextManager.invalidateAllAgentContexts()
-      // This wrapper is only in the scrapeRequestMap (not an agent queue), so failAllInFlightScrapeRequests
-      // completes it: ScrapeRequestWrapper.complete() publishes the result behind its CAS (finding 16).
-      proxy.scrapeRequestManager.failAllInFlightScrapeRequests("Proxy is shutting down", ProxyFailure.PROXY_STOPPED)
+      proxy.stopSync()
 
-      // Invalidation left the request alone, so the shutdown failure completed it.
-      wrapper.scrapeResults.shouldNotBeNull()
+      assertSoftly {
+        mapOf("taken" to taken, "queued" to queued).forEach { (name, wrapper) ->
+          withClue(name) {
+            wrapper.proxyFailure shouldBe ProxyFailure.PROXY_STOPPED
+            wrapper.scrapeResults?.srFailureReason.orEmpty() shouldContain "Proxy is shutting down"
+          }
+        }
+      }
     }
 
     // ==================== logActivity and /debug Tests ====================

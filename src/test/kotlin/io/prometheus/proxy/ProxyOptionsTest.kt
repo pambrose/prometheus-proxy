@@ -5,6 +5,7 @@ package io.prometheus.proxy
 import ch.qos.logback.classic.Level
 import io.kotest.assertions.throwables.shouldNotThrowAny
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -28,6 +29,26 @@ import io.prometheus.common.proxyOptionsFromConfig
 
 @Suppress("LargeClass")
 class ProxyOptionsTest : StringSpec() {
+  // One of the proxy's Long gRPC settings: its flag, its proxy.grpc key, what the options resolve it to, and a value of
+  // its own, so a setting wired to another's flag or key reads another's value.
+  private class GrpcSetting(
+    val flag: String,
+    val key: String,
+    val value: Long,
+    val resolved: (ProxyOptions) -> Long,
+  )
+
+  private val grpcSettings =
+    [
+      GrpcSetting("--handshake_timeout_secs", "handshakeTimeoutSecs", 11) { it.handshakeTimeoutSecs },
+      GrpcSetting("--keepalive_time_secs", "keepAliveTimeSecs", 12) { it.keepAliveTimeSecs },
+      GrpcSetting("--keepalive_timeout_secs", "keepAliveTimeoutSecs", 13) { it.keepAliveTimeoutSecs },
+      GrpcSetting("--permit_keepalive_time_secs", "permitKeepAliveTimeSecs", 14) { it.permitKeepAliveTimeSecs },
+      GrpcSetting("--max_connection_idle_secs", "maxConnectionIdleSecs", 15) { it.maxConnectionIdleSecs },
+      GrpcSetting("--max_connection_age_secs", "maxConnectionAgeSecs", 16) { it.maxConnectionAgeSecs },
+      GrpcSetting("--max_connection_age_grace_secs", "maxConnectionAgeGraceSecs", 17) { it.maxConnectionAgeGraceSecs },
+    ]
+
   init {
     // ==================== Default Values ====================
 
@@ -151,60 +172,56 @@ class ProxyOptionsTest : StringSpec() {
 
     // ==================== gRPC Configuration Tests ====================
 
-    "handshakeTimeoutSecs should be settable" {
-      val options = proxyOptions(["--handshake_timeout_secs", "60"])
-      options.handshakeTimeoutSecs shouldBe 60L
-    }
+    "each gRPC setting should be read from its proxy.grpc key" {
+      val options =
+        proxyOptions(grpcSettings.map { "-Dproxy.grpc.${it.key}=${it.value}" } + GRPC_WITHOUT_CALLS_KEY)
 
-    "permitKeepAliveTimeSecs should be settable" {
-      val options = proxyOptions(["--permit_keepalive_time_secs", "120"])
-      options.permitKeepAliveTimeSecs shouldBe 120L
-    }
-
-    "maxConnectionIdleSecs should be settable" {
-      val options = proxyOptions(["--max_connection_idle_secs", "300"])
-      options.maxConnectionIdleSecs shouldBe 300L
-    }
-
-    "maxConnectionAgeSecs should be settable" {
-      val options = proxyOptions(["--max_connection_age_secs", "3600"])
-      options.maxConnectionAgeSecs shouldBe 3600L
-    }
-
-    "maxConnectionAgeGraceSecs should be settable" {
-      val options = proxyOptions(["--max_connection_age_grace_secs", "60"])
-      options.maxConnectionAgeGraceSecs shouldBe 60L
-    }
-
-    "permitKeepAliveWithoutCalls should be settable" {
-      val options = proxyOptions(["--permit_keepalive_without_calls"])
+      grpcSettings.forEach { setting -> withClue(setting.key) { setting.resolved(options) shouldBe setting.value } }
       options.permitKeepAliveWithoutCalls.shouldBeTrue()
     }
 
-    // ==================== Combined Settings Tests ====================
+    // Each flag given with a config value of its own, which it must win over.
+    "each gRPC setting's flag should win over its proxy.grpc key" {
+      val options =
+        proxyOptions(
+          grpcSettings.flatMap {
+            listOf(it.flag, "${it.value}", "-Dproxy.grpc.${it.key}=${it.value + CONFIG_OFFSET}")
+          } + listOf("--permit_keepalive_without_calls", "-Dproxy.grpc.permitKeepAliveWithoutCalls=false"),
+        )
 
-    "multiple gRPC settings should be settable together" {
-      val options = proxyOptions(
-        [
-          "--handshake_timeout_secs",
-          "30",
-          "--permit_keepalive_time_secs",
-          "60",
-          "--max_connection_idle_secs",
-          "120",
-          "--max_connection_age_secs",
-          "1800",
-          "--max_connection_age_grace_secs",
-          "30",
-          "--permit_keepalive_without_calls",
-        ],
-      )
-      options.handshakeTimeoutSecs shouldBe 30L
-      options.permitKeepAliveTimeSecs shouldBe 60L
-      options.maxConnectionIdleSecs shouldBe 120L
-      options.maxConnectionAgeSecs shouldBe 1800L
-      options.maxConnectionAgeGraceSecs shouldBe 30L
+      grpcSettings.forEach { setting -> withClue(setting.flag) { setting.resolved(options) shouldBe setting.value } }
       options.permitKeepAliveWithoutCalls.shouldBeTrue()
+    }
+
+    // The Int and String options resolve as the Long ones do: the flag, then the environment, then the config, whose
+    // order BaseOptionsTest checks with the environment given.
+    "a flag should win over the config for an Int and a String option, and the config apply without one" {
+      val configured = listOf("-Dproxy.http.port=$PROMETHEUS_PORT", "-Dproxy.service.discovery.path=config-sd")
+
+      proxyOptions(configured).apply {
+        proxyPort shouldBe PROMETHEUS_PORT
+        sdPath shouldBe "config-sd"
+      }
+      proxyOptions(configured + listOf("--port", "$PROXY_HTTP_PORT", "--sd_path", "flag-sd")).apply {
+        proxyPort shouldBe PROXY_HTTP_PORT
+        sdPath shouldBe "flag-sd"
+      }
+    }
+
+    "service discovery should be turned on, and its path and target set, by proxy.service.discovery" {
+      val options =
+        proxyOptions(
+          [
+            "-Dproxy.service.discovery.enabled=true",
+            "-Dproxy.service.discovery.path=config-sd",
+            "-Dproxy.service.discovery.targetPrefix=proxy.example.com:$PROXY_HTTP_PORT",
+          ],
+        )
+
+      options.sdEnabled.shouldBeTrue()
+      options.sdPath shouldBe "config-sd"
+      options.sdTargetPrefix shouldBe "proxy.example.com:$PROXY_HTTP_PORT"
+      options.sdTarget shouldBe SdTarget("proxy.example.com:$PROXY_HTTP_PORT", null, "")
     }
 
     // ==================== Item 27: Bounds Validation ====================
@@ -878,5 +895,11 @@ class ProxyOptionsTest : StringSpec() {
       shouldThrow<IllegalArgumentException> { ProxyOptions(args) }
       shouldNotThrowAny { ProxyOptions(args, parseOnly = true) }
     }
+  }
+
+  private companion object {
+    // What each gRPC setting's config value is set to past its flag's, in the case the flag must win.
+    const val CONFIG_OFFSET = 100L
+    const val GRPC_WITHOUT_CALLS_KEY = "-Dproxy.grpc.permitKeepAliveWithoutCalls=true"
   }
 }

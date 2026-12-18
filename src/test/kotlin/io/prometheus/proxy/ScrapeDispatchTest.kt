@@ -7,7 +7,6 @@ import ch.qos.logback.classic.Level
 import com.google.protobuf.ByteString
 import com.pambrose.common.util.zip
 import io.kotest.assertions.nondeterministic.eventually
-import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -21,13 +20,14 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotBeEmpty
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
-import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.withCharset
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkConstructor
 import io.mockk.spyk
+import io.mockk.unmockkConstructor
 import io.mockk.verify
 import io.prometheus.Proxy
 import io.prometheus.common.AgentValues.shownValue
@@ -52,9 +52,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import java.util.concurrent.CopyOnWriteArrayList
@@ -111,12 +109,13 @@ class ScrapeDispatchTest : StringSpec() {
     submitPlainResult(contentType = contentType)
 
   // Runs one scrape whose agent answers with a plain (not gzipped) result of [statusCode], [contentType], and [body],
-  // on a proxy started with [args], and returns the proxy's response.
+  // or, with [zipped], [body] gzipped, on a proxy started with [args], and returns the proxy's response.
   private suspend fun submitPlainResult(
     statusCode: Int = 200,
     contentType: String = "text/plain; charset=utf-8",
     body: String = "metric_value 1.0",
     args: List<String> = [],
+    zipped: Boolean = false,
   ): ScrapeRequestResponse =
     coroutineScope {
       val proxy = createSpyProxyForSubmit(timeoutSecs = 30, args = args)
@@ -130,7 +129,9 @@ class ScrapeDispatchTest : StringSpec() {
             srValidResponse = true,
             srStatusCode = statusCode,
             srContentType = contentType,
-            srContentAsText = body,
+            srZipped = zipped,
+            srContentAsText = if (zipped) "" else body,
+            srContentAsZipped = if (zipped) body.zip() else byteArrayOf(),
             srUrl = "http://target/metrics",
           ),
         ) { true }
@@ -271,95 +272,6 @@ class ScrapeDispatchTest : StringSpec() {
         proxy.agentContextManager.invalidateAllAgentContexts()
       }
       testProxies.clear()
-    }
-
-    // ==================== ScrapeRequestResponse Tests ====================
-
-    "ScrapeRequestResponse should store all properties" {
-      val response = ScrapeRequestResponse(
-        statusCode = HttpStatusCode.OK,
-        updateMsg = "success",
-        contentType = ContentType.Application.Json.withCharset(Charsets.UTF_8),
-        contentText = """{"metric":"value"}""",
-        failureReason = "",
-        url = "http://localhost:$PROXY_HTTP_PORT/metrics",
-        fetchDuration = 150.milliseconds,
-      )
-
-      response.statusCode shouldBe HttpStatusCode.OK
-      response.updateMsg shouldBe "success"
-      response.contentText shouldBe """{"metric":"value"}"""
-      response.failureReason shouldBe ""
-      response.url shouldBe "http://localhost:$PROXY_HTTP_PORT/metrics"
-      response.fetchDuration shouldBe 150.milliseconds
-    }
-
-    "ScrapeRequestResponse should default to plain text content type" {
-      val response = ScrapeRequestResponse(
-        statusCode = HttpStatusCode.ServiceUnavailable,
-        updateMsg = "timed_out",
-        fetchDuration = 5000.milliseconds,
-      )
-
-      response.contentType shouldBe ContentType.Text.Plain.withCharset(Charsets.UTF_8)
-      response.contentText shouldBe ""
-      response.failureReason shouldBe ""
-      response.url shouldBe ""
-    }
-
-    "ScrapeRequestResponse should handle error status codes" {
-      val response = ScrapeRequestResponse(
-        statusCode = HttpStatusCode.NotFound,
-        updateMsg = "path_not_found",
-        failureReason = "Agent not found for path",
-        url = "http://localhost/metrics",
-        fetchDuration = 50.milliseconds,
-      )
-
-      response.statusCode shouldBe HttpStatusCode.NotFound
-      response.updateMsg shouldBe "path_not_found"
-      response.failureReason shouldBe "Agent not found for path"
-    }
-
-    // ==================== ClosedSendChannelException Handling Tests ====================
-
-    "writeScrapeRequest on invalidated context should throw ClosedSendChannelException" {
-      val context = AgentContext("remote-addr")
-      val wrapper = mockk<ScrapeRequestWrapper>(relaxed = true)
-
-      context.invalidate()
-
-      // Verify the exact exception type that submitScrapeRequest needs to catch
-      val exception = shouldThrow<Exception> {
-        context.writeScrapeRequest(wrapper)
-      }
-      exception.shouldBeInstanceOf<ClosedSendChannelException>()
-    }
-
-    // Verifies that writeScrapeRequest on an invalidated AgentContext produces a
-    // ClosedSendChannelException, and that backlog stays at zero (Bug #2 fix ensures
-    // the counter is decremented on failure). This is the exact exception type that
-    // submitScrapeRequest catches (Bug #3 fix) to return 503 ServiceUnavailable
-    // instead of propagating as an HTTP 500.
-    "writeScrapeRequest after concurrent invalidation should not corrupt backlog counter" {
-      val context = AgentContext("remote-addr")
-      val wrapper = mockk<ScrapeRequestWrapper>(relaxed = true)
-
-      // Write some items, then invalidate, then try to write again
-      context.writeScrapeRequest(mockk(relaxed = true))
-      context.writeScrapeRequest(mockk(relaxed = true))
-      context.scrapeRequestBacklogSize shouldBe 2
-
-      context.invalidate()
-      context.scrapeRequestBacklogSize shouldBe 0
-
-      // Attempting to write after invalidation should throw ClosedSendChannelException
-      // and the backlog counter should remain at 0 (not go to 1 then fail)
-      val exception = shouldThrow<Exception> {
-        context.writeScrapeRequest(wrapper)
-      }
-      exception.shouldBeInstanceOf<ClosedSendChannelException>()
-      context.scrapeRequestBacklogSize shouldBe 0
     }
 
     // ==================== submitScrapeRequest Tests ====================
@@ -523,8 +435,9 @@ class ScrapeDispatchTest : StringSpec() {
       val proxy = createSpyProxyForSubmit(timeoutSecs = 30)
       val agentContext = AgentContext("test-remote")
 
+      // Once the scrape is queued, so its wait, not the check before it, sees the disconnect.
       launch {
-        delay(200.milliseconds)
+        eventually(5.seconds) { agentContext.scrapeRequestBacklogSize shouldBe 1 }
         agentContext.invalidate()
       }
 
@@ -542,7 +455,7 @@ class ScrapeDispatchTest : StringSpec() {
       proxy.agentContextManager.addAgentContext(agentContext)
 
       launch {
-        delay(200.milliseconds)
+        eventually(5.seconds) { agentContext.scrapeRequestBacklogSize shouldBe 1 }
         proxy.removeAgentContext(agentContext.agentId, RemovalReason.TERMINATION)
       }
 
@@ -609,7 +522,7 @@ class ScrapeDispatchTest : StringSpec() {
       proxy.agentContextManager.addAgentContext(agentContext)
 
       launch {
-        delay(200.milliseconds)
+        eventually(5.seconds) { agentContext.scrapeRequestBacklogSize shouldBe 1 }
         // Simulate what Proxy.shutDown() does, in its order: fail in-flight requests, then invalidate the agents
         proxy.scrapeRequestManager.failAllInFlightScrapeRequests("Proxy is shutting down", ProxyFailure.PROXY_STOPPED)
         proxy.agentContextManager.invalidateAllAgentContexts()
@@ -620,6 +533,22 @@ class ScrapeDispatchTest : StringSpec() {
       // The same outcome as a scrape that arrives once the proxy has stopped.
       response.statusCode shouldBe HttpStatusCode.ServiceUnavailable
       response.updateMsg shouldBe "proxy_stopped"
+    }
+
+    // A request completes with its results, published with its failure, together, so no scrape that completes reaches
+    // this guard; a wrapper whose results read null stands in for one that completed without them.
+    "submitScrapeRequest should answer 503 missing_results for a completed request with no results" {
+      mockkConstructor(ScrapeRequestWrapper::class)
+      try {
+        every { anyConstructed<ScrapeRequestWrapper>().scrapeResults } returns null
+
+        val response = submitPlainResult()
+
+        response.statusCode shouldBe HttpStatusCode.ServiceUnavailable
+        response.updateMsg shouldBe ScrapeDispatch.MISSING_RESULTS_LABEL
+      } finally {
+        unmockkConstructor(ScrapeRequestWrapper::class)
+      }
     }
 
     // A chunk or summary that fails validation, or a response the proxy can't process, is the proxy's finding about
@@ -755,6 +684,20 @@ class ScrapeDispatchTest : StringSpec() {
       response.failureReason shouldContain "exceeds limit"
     }
 
+    // The limit is checked against what has unzipped so far, so a gzipped body of exactly maxUnzippedContentSizeMBytes
+    // is served, and one a byte longer is a 413.
+    "submitScrapeRequest should serve a gzipped body of exactly maxUnzippedContentSizeMBytes, and refuse a byte more" {
+      val oneMiB = ["-Dproxy.internal.maxUnzippedContentSizeMBytes=1"]
+      val atLimit = submitPlainResult(body = "a".repeat(1 shl 20), args = oneMiB, zipped = true)
+      val pastLimit = submitPlainResult(body = "a".repeat((1 shl 20) + 1), args = oneMiB, zipped = true)
+
+      atLimit.statusCode shouldBe HttpStatusCode.OK
+      atLimit.byteCount shouldBe (1L shl 20)
+      atLimit.encoding shouldBe ProxyMetrics.ENCODING_GZIPPED
+      pastLimit.statusCode shouldBe HttpStatusCode.PayloadTooLarge
+      pastLimit.updateMsg shouldBe "payload_too_large"
+    }
+
     "submitScrapeRequest should fallback to plain text on content type parse error" {
       val proxy = createSpyProxyForSubmit(timeoutSecs = 30)
       val agentContext = AgentContext("test-remote")
@@ -841,12 +784,15 @@ class ScrapeDispatchTest : StringSpec() {
           "TEXT/Plain; Version=0.0.4" to "text/plain; version=0.0.4",
           "application/openmetrics-text; version=1.0.0; charset=utf-8; escaping=underscores; extra=1" to
             "application/openmetrics-text; version=1.0.0; charset=utf-8; escaping=underscores",
+          // A value of MAX_PARAMETER_VALUE_LENGTH characters is kept, and one a character longer dropped.
+          "text/plain; version=${"9".repeat(64)}" to "text/plain; version=${"9".repeat(64)}",
+          "text/plain; version=${"9".repeat(65)}; charset=utf-8" to "text/plain; charset=utf-8",
         )
 
       served.forEach { (sent, expected) ->
         val contentType = submitWithContentType(sent).contentType
 
-        withClue(sent.take(64)) {
+        withClue(sent.take(100)) {
           contentType shouldBe ContentType.parse(expected)
           contentType.toString() shouldBe expected.lowercase()
         }

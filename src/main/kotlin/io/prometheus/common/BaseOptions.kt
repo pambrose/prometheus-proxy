@@ -446,7 +446,10 @@ abstract class BaseOptions protected constructor(
     cliValue: Int,
     envVar: EnvVars,
     configDefault: Int,
-  ): Int = if (cliValue == -1) envVar.getEnv(configDefault) else cliValue
+  ): Int =
+    resolveValue(cliValue, -1, envVar.valueIn(System::getenv), configDefault) {
+      EnvVars.parseIntStrict(envVar.name, it)
+    }
 
   // A Long option's value: [cliValue] when given on the command line (-1 marks it unset), else [envVar], else
   // [configDefault].
@@ -454,7 +457,10 @@ abstract class BaseOptions protected constructor(
     cliValue: Long,
     envVar: EnvVars,
     configDefault: Long,
-  ): Long = if (cliValue == -1L) envVar.getEnv(configDefault) else cliValue
+  ): Long =
+    resolveValue(cliValue, -1L, envVar.valueIn(System::getenv), configDefault) {
+      EnvVars.parseLongStrict(envVar.name, it)
+    }
 
   // A String option's value: [cliValue] when given on the command line (empty marks it unset), else [envVar], else
   // [configDefault].
@@ -462,7 +468,7 @@ abstract class BaseOptions protected constructor(
     cliValue: String,
     envVar: EnvVars,
     configDefault: String,
-  ): String = cliValue.ifEmpty { envVar.getEnv(configDefault) }
+  ): String = resolveValue(cliValue, "", envVar.valueIn(System::getenv), configDefault) { it }
 
   // Whether the loaded config, a file or a -D property, sets [path], such as "agent.http.clientTimeoutSecs". A default
   // never counts: ConfigVals supplies those, so they aren't in the loaded config.
@@ -1185,6 +1191,22 @@ abstract class BaseOptions protected constructor(
       when {
         cliExplicitlySet -> cliValue
         envVarValue != null -> EnvVars.parseBooleanStrict(envVarName, envVarValue)
+        else -> configDefault
+      }
+
+    // Priority: CLI (unless it's [unset], the value that marks a flag not given) > env > config. [envVarValue] is null
+    // for an unset variable, and [parse] reads a set one, throwing for a value the option's type can't take. The
+    // Int, Long, and String options resolve through it, so a test can give it the environment a process can't set.
+    internal fun <T> resolveValue(
+      cliValue: T,
+      unset: T,
+      envVarValue: String?,
+      configDefault: T,
+      parse: (String) -> T,
+    ): T =
+      when {
+        cliValue != unset -> cliValue
+        envVarValue != null -> parse(envVarValue)
         else -> configDefault
       }
   }

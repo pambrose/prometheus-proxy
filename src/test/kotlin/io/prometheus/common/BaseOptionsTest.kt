@@ -5,6 +5,7 @@ package io.prometheus.common
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -16,6 +17,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotBeEmpty
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.BaseOptions.Companion.resolveBoolean
+import io.prometheus.common.BaseOptions.Companion.resolveValue
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.net.URI
@@ -23,6 +25,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.createTempFile
 
+@Suppress("LargeClass")
 class BaseOptionsTest : StringSpec() {
   init {
     // ==================== Shared Option Defaults (via ProxyOptions) ====================
@@ -743,6 +746,49 @@ class BaseOptionsTest : StringSpec() {
         envVarValue = "true",
         configDefault = true,
       ).shouldBeFalse()
+    }
+
+    // ==================== resolveValue precedence (CLI > env > config) ====================
+
+    // The Int, Long, and String options resolve through resolveValue, so their environment variables' place in the
+    // order is tested here, where the environment can be given, as a process can't set its own. Each row is a flag (or
+    // its unset marker), a variable (or null for unset), and a config value.
+    "resolveValue should take the flag, then the environment, then the config, for an Int and a String option" {
+      val ints =
+        [
+          Triple(8181, "9191", 8282) to 8181,
+          Triple(0, "9191", 8282) to 0,
+          Triple(-1, "9191", 8282) to 9191,
+          Triple(-1, null, 8282) to 8282,
+        ]
+      ints.forEach { (row, expected) ->
+        val (cli, env, config) = row
+        withClue(row) {
+          resolveValue(cli, -1, env, config) { EnvVars.parseIntStrict("PROXY_PORT", it) } shouldBe expected
+        }
+      }
+
+      val strings =
+        [
+          Triple("flag-sd", "env-sd", "config-sd") to "flag-sd",
+          Triple("", "env-sd", "config-sd") to "env-sd",
+          Triple("", null, "config-sd") to "config-sd",
+        ]
+      strings.forEach { (row, expected) ->
+        val (cli, env, config) = row
+        withClue(row) { resolveValue(cli, "", env, config) { it } shouldBe expected }
+      }
+    }
+
+    // A flag given wins without the variable being read, so a variable that doesn't parse fails startup only when no
+    // flag overrides it.
+    "resolveValue should parse the environment only when no flag is given, and throw for a value it can't take" {
+      val parse = { value: String -> EnvVars.parseLongStrict("HANDSHAKE_TIMEOUT_SECS", value) }
+
+      resolveValue(30L, -1L, "not-a-number", 60L, parse) shouldBe 30L
+      val error = shouldThrow<IllegalArgumentException> { resolveValue(-1L, -1L, "not-a-number", 60L, parse) }
+      error.message shouldContain "HANDSHAKE_TIMEOUT_SECS"
+      error.message shouldContain "not-a-number"
     }
   }
 

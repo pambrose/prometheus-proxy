@@ -5,6 +5,7 @@ package io.prometheus.proxy
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -93,18 +94,22 @@ class ProxyEventBusTest : StringSpec() {
     // AgentConnected fires on the connection's first authenticated call, which is BEFORE registerAgent supplies
     // identity -- so it deliberately carries only the id. AgentDisconnected is NOT emitted here: it
     // moved to Proxy.removeAgentContext so its happens-before edge covers the path sweep too.
+    // The context is added and then removed, and the marker after the removal ends the collection, so an
+    // AgentDisconnected the manager emitted on removal, which the dashboard would then see twice, comes before it.
     "AgentContextManager should emit on connect only" {
       val bus = ProxyEventBus()
       val manager = AgentContextManager(isTestMode = true, eventBus = bus)
       val context = AgentContext("10.0.1.14:1234")
+      val marker = ProxyEvent.PathRegistered("marker", "none")
 
       val seen =
-        collect(bus, 1) {
-          manager.removeFromContextManager(context.agentId, RemovalReason.TERMINATION)
+        collect(bus, 2) {
           manager.addAgentContext(context)
+          manager.removeFromContextManager(context.agentId, RemovalReason.TERMINATION).shouldNotBeNull()
+          bus.emit(marker)
         }
 
-      seen shouldContainExactly [ProxyEvent.AgentConnected(context.agentId)]
+      seen shouldContainExactly [ProxyEvent.AgentConnected(context.agentId), marker]
     }
 
     // The transport filter registers every connection's context before any call is authenticated, so anyone who could
