@@ -3,10 +3,10 @@
 package io.prometheus.proxy
 
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
@@ -52,7 +52,6 @@ class ChunkedContextTest : StringSpec() {
       val response = createHeaderResponse()
       val context = ChunkedContext(response, 1000000, owner)
 
-      context.shouldNotBeNull()
       context.totalChunkCount shouldBe 0
       context.totalByteCount shouldBe 0
     }
@@ -205,8 +204,7 @@ class ChunkedContextTest : StringSpec() {
       // Apply summary with correct counts
       val scrapeResults = context.applySummary(1, data.size, crc.value)
 
-      // Should complete without exception
-      scrapeResults.srContentAsZipped.shouldNotBeNull()
+      scrapeResults.srContentAsZipped shouldBe data
     }
 
     "applySummary should throw on chunk count mismatch" {
@@ -266,7 +264,6 @@ class ChunkedContextTest : StringSpec() {
       val scrapeResults = context.applySummary(1, data.size, crc.value)
 
       val content = scrapeResults.srContentAsZipped
-      content.shouldNotBeNull()
       content.size shouldBe data.size
       content.contentEquals(data).shouldBeTrue()
     }
@@ -298,7 +295,7 @@ class ChunkedContextTest : StringSpec() {
 
       context.totalChunkCount shouldBe 3
       context.totalByteCount shouldBe totalSize
-      scrapeResults.srContentAsZipped.shouldNotBeNull()
+      scrapeResults.srContentAsZipped shouldBe chunk1 + chunk2 + chunk3
     }
 
     // ==================== Header Field Propagation Tests ====================
@@ -410,7 +407,6 @@ class ChunkedContextTest : StringSpec() {
       val scrapeResults = context.applySummary(3, 40, crc.value)
 
       // Verify the reassembled content matches the original
-      scrapeResults.srContentAsZipped.shouldNotBeNull()
       scrapeResults.srContentAsZipped.size shouldBe 40
       scrapeResults.srContentAsZipped.contentEquals(fullData).shouldBeTrue()
     }
@@ -418,37 +414,20 @@ class ChunkedContextTest : StringSpec() {
     // ==================== Int Overflow Fix Tests ====================
 
     "maxZippedContentSize should accept Long values without Int overflow" {
-      // Before the fix, maxZippedContentSize was Int. A config value of 2048 MB
-      // computed as 2048 * 1024 * 1024 would overflow Int (2,147,483,648 > Int.MAX_VALUE),
-      // producing a negative number. This caused the size check to reject all chunks
-      // since any positive totalByteCount > negative maxZippedContentSize.
-      val largeLimitMBytes = 2048
-      val largeLimit = largeLimitMBytes * 1024L * 1024L // 2,147,483,648 — overflows Int
+      // Before the fix, maxZippedContentSize was Int. A config value of 2048 MB computed as 2048 * 1024 * 1024
+      // overflowed Int (2,147,483,648 > Int.MAX_VALUE) to a negative number, and 4096 MB to 0, so the size check
+      // (Bug #15: totalByteCount > maxZippedContentSize) rejected every chunk.
+      [2048L * 1024 * 1024, 3_000_000_000L, 4096L * 1024 * 1024].forEach { limit ->
+        withClue("limit $limit") {
+          val context = ChunkedContext(createHeaderResponse(), limit, owner)
+          val data = "test data".toByteArray()
 
-      val response = createHeaderResponse()
-      val context = ChunkedContext(response, largeLimit, owner)
+          context.applyChunk(data, data.size, 1, CRC32().apply { update(data) }.value)
 
-      val data = "test data".toByteArray()
-      val checksum = CRC32().apply { update(data) }.value
-
-      // With the Int overflow bug, this would throw ChunkValidationException because
-      // maxZippedContentSize would be negative (-2,147,483,648)
-      context.applyChunk(data, data.size, 1, checksum)
-      context.totalByteCount shouldBe data.size
-    }
-
-    "maxZippedContentSize should work with values larger than Int.MAX_VALUE" {
-      val limitMBytes = 4096L
-      val limit = limitMBytes * 1024L * 1024L // 4,294,967,296
-
-      val response = createHeaderResponse()
-      val context = ChunkedContext(response, limit, owner)
-
-      val data = "metrics content".toByteArray()
-      val checksum = CRC32().apply { update(data) }.value
-
-      context.applyChunk(data, data.size, 1, checksum)
-      context.totalChunkCount shouldBe 1
+          context.totalChunkCount shouldBe 1
+          context.totalByteCount shouldBe data.size
+        }
+      }
     }
 
     // ==================== Edge Case Tests ====================
@@ -556,21 +535,6 @@ class ChunkedContextTest : StringSpec() {
       shouldThrow<ChunkValidationException> {
         context.applyChunk(data, data.size, 1, checksum)
       }
-    }
-
-    "Bug #15: totalByteCount should correctly compare against Long maxZippedContentSize" {
-      // Verify that the comparison totalByteCount > maxZippedContentSize works
-      // correctly when maxZippedContentSize exceeds Int.MAX_VALUE
-      val response = createHeaderResponse()
-      val limit = 3_000_000_000L // ~3 GB, larger than Int.MAX_VALUE
-      val context = ChunkedContext(response, limit, owner)
-
-      // Small chunk should pass the size check
-      val data = "test data".toByteArray()
-      val checksum = CRC32().apply { update(data) }.value
-
-      context.applyChunk(data, data.size, 1, checksum)
-      context.totalByteCount shouldBe data.size.toLong()
     }
 
     "applyChunk should throw ChunkValidationException when chunkByteCount exceeds data size" {

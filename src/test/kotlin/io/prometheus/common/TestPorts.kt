@@ -357,6 +357,9 @@ object TestPorts {
   const val DASHBOARD_SECOND_PAGE_PREDICATE_FAILURE_PORT = 11459
   const val DASHBOARD_SECOND_PAGE_VIEWS_FAILURE_PORT = 11460
 
+  // ProxyGrpcServiceTest: a proxy's TLS agent port, to which a client sends bytes that aren't TLS.
+  const val PROXY_GRPC_TLS_PORT = 11500
+
   // InProcessZipkinTest: the HTTP port of each case's proxy, and a Zipkin port nothing listens on, which the reporter
   // fails to send to without holding up startup, a scrape, or shutdown.
   const val ZIPKIN_UNREACHABLE_PORT = 9710
