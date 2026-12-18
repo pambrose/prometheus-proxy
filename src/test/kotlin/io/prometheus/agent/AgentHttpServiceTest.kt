@@ -58,11 +58,12 @@ import io.prometheus.common.LOOPBACK_HOST
 import io.prometheus.common.rawServer
 import io.prometheus.common.TestCerts
 import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
+import io.prometheus.agent.HttpClientCache.ClientKey
 import io.prometheus.grpc.registerPathResponse
 import io.prometheus.grpc.scrapeRequest
 import io.prometheus.common.startAndAwaitReady
 import io.prometheus.common.TestPorts.AGENT_HTTP_REFUSED_PORT
-import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 import io.prometheus.proxy.ProxyUtils.unzip
 import io.prometheus.common.ScrapeResults
 import io.prometheus.common.ScrapeTracing.Companion.TAG_LINES_DROPPED
@@ -73,12 +74,14 @@ import brave.handler.MutableSpan
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
 import java.io.File
+import java.util.Base64
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.util.zip.GZIPInputStream
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.atomics.AtomicInt
@@ -134,11 +137,11 @@ class AgentHttpServiceTest : StringSpec() {
       "text/plain;version=1.0.0;escaping=allow-utf-8;q=0.6," +
       "application/openmetrics-text;version=1.0.0;q=0.5,text/plain;version=0.0.4;q=0.4,*/*;q=0.3"
 
-  private fun redirectScrapeRequest() =
+  private fun redirectScrapeRequest(scrapePath: String = "metrics") =
     scrapeRequest {
       agentId = "agent-1"
       scrapeId = 70L
-      path = "metrics"
+      path = scrapePath
       accept = ""
       debugEnabled = false
       encodedQueryParams = ""
@@ -154,16 +157,18 @@ class AgentHttpServiceTest : StringSpec() {
   private fun createMockAgentWithPaths(
     filterHocon: String = "",
     maxRetries: Int = 0,
+    scrapeTimeoutSecs: Int = 10,
+    maxContentLengthMBytes: Int = 10,
   ): Agent {
     val mockOptions = mockk<AgentOptions>(relaxed = true)
     every { mockOptions.maxCacheSize } returns 100
     every { mockOptions.maxCacheAgeMins } returns 30
     every { mockOptions.maxCacheIdleMins } returns 10
     every { mockOptions.cacheCleanupIntervalMins } returns 5
-    every { mockOptions.scrapeTimeoutSecs } returns 10
+    every { mockOptions.scrapeTimeoutSecs } returns scrapeTimeoutSecs
     every { mockOptions.scrapeMaxRetries } returns maxRetries
     every { mockOptions.minGzipSizeBytes } returns 1_000_000
-    every { mockOptions.maxContentLengthMBytes } returns 10
+    every { mockOptions.maxContentLengthMBytes } returns maxContentLengthMBytes
     every { mockOptions.debugEnabled } returns false
     every { mockOptions.trustAllX509Certificates } returns false
 
@@ -273,27 +278,36 @@ class AgentHttpServiceTest : StringSpec() {
 
   private val openMetrics = mutableListOf<AgentMetrics>()
 
+  // Every service a test opened, closed after it whether it passed or not, so a failed assertion doesn't leave the
+  // service's HTTP clients open for the rest of the spec.
+  private val openServices = mutableListOf<AgentHttpService>()
+
+  private fun openService(agent: Agent) = AgentHttpService(agent).also { openServices += it }
+
   init {
     afterEach {
       openMetrics.forEach { it.close() }
       openMetrics.clear()
+      openServices.forEach { it.close() }
+      openServices.clear()
     }
 
     // ==================== Scrape Timeout Tests ====================
 
     // The proxy forwards the scraping client's timeout, so the agent stops a scrape nobody is still waiting for.
     "scrapeTimeout should use the agent's scrapeTimeoutSecs when the request carries no client timeout" {
-      AgentHttpService(createMockAgent()).scrapeTimeout(scrapeRequest { path = "/metrics" }) shouldBe 10.seconds
+      val service = openService(createMockAgent())
+      service.scrapeTimeout(scrapeRequest { path = "/metrics" }) shouldBe 10.seconds
     }
 
     "scrapeTimeout should use a client timeout shorter than the agent's scrapeTimeoutSecs" {
-      AgentHttpService(createMockAgent()).scrapeTimeout(scrapeRequest { scrapeTimeoutMillis = 2_500L }) shouldBe
-        2500.milliseconds
+      val service = openService(createMockAgent())
+      service.scrapeTimeout(scrapeRequest { scrapeTimeoutMillis = 2_500L }) shouldBe 2500.milliseconds
     }
 
     "scrapeTimeout should keep the agent's scrapeTimeoutSecs when the client timeout is longer" {
-      AgentHttpService(createMockAgent()).scrapeTimeout(scrapeRequest { scrapeTimeoutMillis = 30_000L }) shouldBe
-        10.seconds
+      val service = openService(createMockAgent())
+      service.scrapeTimeout(scrapeRequest { scrapeTimeoutMillis = 30_000L }) shouldBe 10.seconds
     }
 
     // ==================== Invalid Path Tests ====================
@@ -303,7 +317,7 @@ class AgentHttpServiceTest : StringSpec() {
       // Return null for unknown path
       every { mockAgent.pathManager[any()] } returns null
 
-      val service = AgentHttpService(mockAgent)
+      val service = openService(mockAgent)
       val request = scrapeRequest {
         agentId = "agent-1"
         scrapeId = 1L
@@ -325,7 +339,7 @@ class AgentHttpServiceTest : StringSpec() {
     "fetchScrapeUrl should log a path it doesn't serve cut, with its control characters escaped" {
       val mockAgent = createMockAgent()
       every { mockAgent.pathManager[any()] } returns null
-      val service = AgentHttpService(mockAgent)
+      val service = openService(mockAgent)
       val request = scrapeRequest {
         agentId = "agent-1"
         scrapeId = 1L
@@ -345,7 +359,7 @@ class AgentHttpServiceTest : StringSpec() {
       val mockAgent = createMockAgent()
       every { mockAgent.pathManager[any()] } returns null
 
-      val service = AgentHttpService(mockAgent)
+      val service = openService(mockAgent)
       val request = scrapeRequest {
         agentId = "agent-1"
         scrapeId = 2L
@@ -366,7 +380,7 @@ class AgentHttpServiceTest : StringSpec() {
       val mockAgent = createMockAgent()
       every { mockAgent.pathManager[any()] } returns null
 
-      val service = AgentHttpService(mockAgent)
+      val service = openService(mockAgent)
       val request = scrapeRequest {
         agentId = "agent-1"
         scrapeId = 3L
@@ -389,7 +403,7 @@ class AgentHttpServiceTest : StringSpec() {
       val mockAgent = createMockAgent()
       every { mockAgent.pathManager[any()] } returns null
 
-      val service = AgentHttpService(mockAgent)
+      val service = openService(mockAgent)
       val request = scrapeRequest {
         agentId = "agent-1"
         scrapeId = 90L
@@ -411,7 +425,7 @@ class AgentHttpServiceTest : StringSpec() {
     // A closed cache refuses new clients, which is how an agent stopped mid-scrape avoids opening one it would leak.
     "close should close httpClientCache" {
       val mockAgent = createMockAgent()
-      val service = AgentHttpService(mockAgent)
+      val service = openService(mockAgent)
 
       service.close()
 
@@ -424,10 +438,9 @@ class AgentHttpServiceTest : StringSpec() {
 
     "httpClientCache should be created with the service" {
       val mockAgent = createMockAgent()
-      val service = AgentHttpService(mockAgent)
+      val service = openService(mockAgent)
 
       service.httpClientCache.shouldNotBeNull()
-      service.close()
     }
 
     // ==================== Valid Path Fetching Tests ====================
@@ -445,7 +458,7 @@ class AgentHttpServiceTest : StringSpec() {
         val port = server.startAndAwaitReady()
 
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -466,8 +479,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srStatusCode shouldBe 200
         results.srValidResponse.shouldBeTrue()
         results.srContentAsText shouldContain "test_metric"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -493,7 +504,7 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         fun request(requested: String) =
@@ -513,8 +524,6 @@ class AgentHttpServiceTest : StringSpec() {
         metrics.filterLinesDropped.labelValues("test-launch-id", "metrics").get() shouldBe 6.0
         // The slashes are stripped, not the path matched loosely: a path the agent doesn't serve is still a 404.
         service.fetchScrapeUrl(request("//other_metrics")).srStatusCode shouldBe 404
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -522,9 +531,9 @@ class AgentHttpServiceTest : StringSpec() {
 
     "fetchScrapeUrl should handle connection refused" {
       val mockAgent = createMockAgentWithPaths()
-      val service = AgentHttpService(mockAgent)
+      val service = openService(mockAgent)
 
-      mockAgent.pathManager.registerPath("metrics", "http://localhost:1/metrics")
+      mockAgent.pathManager.registerPath("metrics", "http://localhost:$AGENT_HTTP_REFUSED_PORT/metrics")
 
       val request = scrapeRequest {
         agentId = "agent-1"
@@ -541,8 +550,6 @@ class AgentHttpServiceTest : StringSpec() {
       results.srAgentId shouldBe "agent-1"
       results.srStatusCode shouldBeGreaterThan 399
       results.srValidResponse.shouldBeFalse()
-
-      service.close()
     }
 
     // A target that moved its metrics (/old -> /metrics) on the same origin still scrapes.
@@ -557,14 +564,13 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/old")
 
         val results = service.fetchScrapeUrl(redirectScrapeRequest())
 
         results.srStatusCode shouldBe 200
         results.srContentAsText shouldContain "moved_metric 1"
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -600,7 +606,7 @@ class AgentHttpServiceTest : StringSpec() {
         try {
           val port = target.startAndAwaitReady()
           val mockAgent = createMockAgentWithPaths()
-          val service = AgentHttpService(mockAgent)
+          val service = openService(mockAgent)
           mockAgent.pathManager.registerPath("metrics", "http://admin:hunter2@$LOOPBACK_HOST:$port/metrics")
 
           val results = service.fetchScrapeUrl(redirectScrapeRequest())
@@ -609,12 +615,74 @@ class AgentHttpServiceTest : StringSpec() {
           results.srContentAsText shouldNotContain "stolen_metric"
           requestsSeen.load() shouldBe 0
           authorizationSeen.load() shouldBe 0
-          service.close()
         } finally {
           target.stop(0, 0)
         }
       } finally {
         other.stop(0, 0)
+      }
+    }
+
+    // An origin is the scheme, host, and port together. The test above changes the port alone, so these keep it and
+    // change the host, to another name for the same server, and the scheme: a check of the port and scheme alone would
+    // follow a redirect to an internal address on the target's port, and answer its challenge with the credentials.
+    "fetchScrapeUrl should not follow a redirect to another host or scheme on the target's port" {
+      val stealRequests = AtomicInt(0)
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        routing {
+          // The same server under another name, and over the other scheme
+          get("/to-host") { call.respondRedirect("http://localhost:${call.request.local.localPort}/steal") }
+          get("/to-scheme") { call.respondRedirect("https://$LOOPBACK_HOST:${call.request.local.localPort}/steal") }
+          get("/steal") {
+            stealRequests += 1
+            call.respondText("stolen_metric 1")
+          }
+        }
+      }
+      try {
+        val port = server.startAndAwaitReady()
+        val mockAgent = createMockAgentWithPaths()
+        val service = openService(mockAgent)
+
+        ["to-host", "to-scheme"].forEach { hop ->
+          mockAgent.pathManager.registerPath(hop, "http://admin:hunter2@$LOOPBACK_HOST:$port/$hop")
+          val results = service.fetchScrapeUrl(redirectScrapeRequest(hop))
+
+          results.srStatusCode shouldBe HttpStatusCode.Found.value
+          results.srContentAsText shouldNotContain "stolen_metric"
+        }
+        stealRequests.load() shouldBe 0
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
+    // A redirect loop on the target's own origin is followed only so far: the scrape ends with the last hop's 3xx
+    // rather than redirecting forever.
+    "fetchScrapeUrl should stop following a same-origin redirect loop after five hops" {
+      val requests = AtomicInt(0)
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        routing {
+          get("/loop") {
+            requests += 1
+            call.respondRedirect("/loop")
+          }
+        }
+      }
+      try {
+        val port = server.startAndAwaitReady()
+        val mockAgent = createMockAgentWithPaths()
+        val service = openService(mockAgent)
+        mockAgent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/loop")
+
+        service.fetchScrapeUrl(redirectScrapeRequest()).apply {
+          srStatusCode shouldBe HttpStatusCode.Found.value
+          srValidResponse.shouldBeFalse()
+        }
+        // The request and its five redirects
+        requests.load() shouldBe 6
+      } finally {
+        server.stop(0, 0)
       }
     }
 
@@ -652,7 +720,7 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/metrics")
 
         val results =
@@ -672,7 +740,6 @@ class AgentHttpServiceTest : StringSpec() {
         val accept = synchronized(acceptSeen) { acceptSeen.single() }.orEmpty()
         accept shouldNotContain "protobuf"
         accept shouldContain "text/plain"
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -689,7 +756,7 @@ class AgentHttpServiceTest : StringSpec() {
         val port = server.startAndAwaitReady()
 
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -705,9 +772,10 @@ class AgentHttpServiceTest : StringSpec() {
 
         val results = service.fetchScrapeUrl(request)
 
+        // Counted as unsuccessful, the target's answer, not a failure to reach it
         results.srStatusCode shouldBe 404
-
-        service.close()
+        results.scrapeCounterMsg shouldBe AgentMetrics.UNSUCCESSFUL
+        verify(exactly = 1) { mockAgent.updateScrapeCounter(AgentMetrics.UNSUCCESSFUL) }
       } finally {
         server.stop(0, 0)
       }
@@ -715,10 +783,10 @@ class AgentHttpServiceTest : StringSpec() {
 
     "fetchScrapeUrl should set debug info when debug enabled and request fails" {
       val mockAgent = createMockAgentWithPaths()
-      val service = AgentHttpService(mockAgent)
+      val service = openService(mockAgent)
 
       // Use a URL that will fail - debug info should still be set
-      mockAgent.pathManager.registerPath("debug-metrics", "http://localhost:1/metrics")
+      mockAgent.pathManager.registerPath("debug-metrics", "http://localhost:$AGENT_HTTP_REFUSED_PORT/metrics")
 
       val request = scrapeRequest {
         agentId = "agent-1"
@@ -733,10 +801,8 @@ class AgentHttpServiceTest : StringSpec() {
       val results = service.fetchScrapeUrl(request)
 
       // When debug is enabled, URL and failure reason should be set even on failure
-      results.srUrl shouldContain "http://localhost:1/metrics"
+      results.srUrl shouldContain "http://localhost:$AGENT_HTTP_REFUSED_PORT/metrics"
       results.srFailureReason.isNotEmpty().shouldBeTrue()
-
-      service.close()
     }
 
     // An HTTP client's exception message embeds the request URL, credentials included, and the failure reason
@@ -774,7 +840,7 @@ class AgentHttpServiceTest : StringSpec() {
         val port = server.startAndAwaitReady()
 
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -792,8 +858,6 @@ class AgentHttpServiceTest : StringSpec() {
 
         results.srValidResponse.shouldBeTrue()
         receivedUrl shouldContain "foo"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -815,7 +879,7 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         val results =
@@ -831,7 +895,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srValidResponse.shouldBeFalse()
         results.srStatusCode shouldBe HttpStatusCode.ServiceUnavailable.value
         asked.shouldBeFalse()
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -854,7 +917,7 @@ class AgentHttpServiceTest : StringSpec() {
         val port = server.startAndAwaitReady()
 
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics?existing=1")
 
@@ -873,8 +936,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srValidResponse.shouldBeTrue()
         existingParam shouldBe "1"
         fooParam shouldBe "bar"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -899,7 +960,7 @@ class AgentHttpServiceTest : StringSpec() {
         // Set low gzip threshold so content gets zipped
         val options = mockAgent.options
         every { options.minGzipSizeBytes } returns 100
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -918,8 +979,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srValidResponse.shouldBeTrue()
         results.srZipped.shouldBeTrue()
         results.srContentAsZipped.isNotEmpty().shouldBeTrue()
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -940,7 +999,7 @@ class AgentHttpServiceTest : StringSpec() {
 
         val mockAgent = createMockAgentWithPaths()
         // minGzipSizeBytes is already 1_000_000 from createMockAgentWithPaths
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -959,8 +1018,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srValidResponse.shouldBeTrue()
         results.srZipped.shouldBeFalse()
         results.srContentAsText shouldBe smallContent
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -983,7 +1040,7 @@ class AgentHttpServiceTest : StringSpec() {
         val port = server.startAndAwaitReady()
 
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -1001,8 +1058,6 @@ class AgentHttpServiceTest : StringSpec() {
 
         results.srValidResponse.shouldBeTrue()
         receivedAccept shouldBe "application/openmetrics-text"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1023,7 +1078,7 @@ class AgentHttpServiceTest : StringSpec() {
         val port = server.startAndAwaitReady()
 
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -1041,8 +1096,6 @@ class AgentHttpServiceTest : StringSpec() {
 
         results.srValidResponse.shouldBeTrue()
         receivedAuth shouldBe "Bearer test-token-123"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1066,7 +1119,7 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         // The agent's own timeout is 10s (createMockAgentWithPaths); 0 means the proxy forwarded none.
@@ -1083,7 +1136,6 @@ class AgentHttpServiceTest : StringSpec() {
         }
 
         timeoutsSeen shouldBe ["2.5", "10", "10"]
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1110,7 +1162,7 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://scraper:s3cret@localhost:$port/metrics")
 
         val results = service.fetchScrapeUrl(
@@ -1124,7 +1176,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srStatusCode shouldBe HttpStatusCode.OK.value
         results.srContentAsText shouldContain "protected_metric 1"
         requestsSeen.load() shouldBe 1
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1146,7 +1197,7 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://scraper:s3cret@localhost:$port/metrics")
 
         val results = service.fetchScrapeUrl(
@@ -1160,7 +1211,6 @@ class AgentHttpServiceTest : StringSpec() {
 
         results.srValidResponse.shouldBeTrue()
         authorizationsSeen shouldBe ["Bearer prometheus-token"]
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1172,23 +1222,21 @@ class AgentHttpServiceTest : StringSpec() {
     "fetchScrapeUrl should count a scrape of a path the agent doesn't serve as invalid_path" {
       val mockAgent = createMockAgent()
       every { mockAgent.pathManager[any()] } returns null
-      val service = AgentHttpService(mockAgent)
+      val service = openService(mockAgent)
 
       service.fetchScrapeUrl(scrapeRequest { path = "unknown" })
 
       verify(exactly = 1) { mockAgent.updateScrapeCounter("invalid_path") }
-      service.close()
     }
 
     "fetchScrapeUrl should count a refused connection as a failure" {
       val mockAgent = createMockAgentWithPaths()
-      val service = AgentHttpService(mockAgent)
+      val service = openService(mockAgent)
       mockAgent.pathManager.registerPath("metrics", "http://localhost:$AGENT_HTTP_REFUSED_PORT/metrics")
 
       service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
 
       verify(exactly = 1) { mockAgent.updateScrapeCounter("failure") }
-      service.close()
     }
 
     "fetchScrapeUrl should count a scrape that times out as timed_out" {
@@ -1203,15 +1251,13 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val mockAgent = createMockAgentWithPaths()
-        every { mockAgent.options.scrapeTimeoutSecs } returns 1
-        val service = AgentHttpService(mockAgent)
+        val mockAgent = createMockAgentWithPaths(scrapeTimeoutSecs = 1)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
 
         verify(exactly = 1) { mockAgent.updateScrapeCounter("timed_out") }
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1222,7 +1268,7 @@ class AgentHttpServiceTest : StringSpec() {
     // marked, so the result the agent sends isn't counted either. The same scrape from Prometheus is counted and timed.
     "fetchScrapeUrl should count a scrape the dashboard asked for only as a dashboard scrape, and not time it" {
       val mockAgent = createMockAgentWithPaths()
-      val service = AgentHttpService(mockAgent)
+      val service = openService(mockAgent)
       mockAgent.pathManager.registerPath("metrics", "http://localhost:$AGENT_HTTP_REFUSED_PORT/metrics")
 
       val dashboardScrapes =
@@ -1245,7 +1291,6 @@ class AgentHttpServiceTest : StringSpec() {
       verify(exactly = 1) { mockAgent.updateScrapeCounter("failure") }
       verify(exactly = 1) { mockAgent.startTimer() }
       verify(exactly = 2) { mockAgent.updateDashboardScrapeCounter() }
-      service.close()
     }
 
     // ==================== Timeout Tests ====================
@@ -1263,11 +1308,9 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
 
-        val mockAgent = createMockAgentWithPaths()
-        // Set a very short timeout
-        val options = mockAgent.options
-        every { options.scrapeTimeoutSecs } returns 1
-        val service = AgentHttpService(mockAgent)
+        // A very short timeout
+        val mockAgent = createMockAgentWithPaths(scrapeTimeoutSecs = 1)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -1286,8 +1329,6 @@ class AgentHttpServiceTest : StringSpec() {
         // Should have a failure status code (timeout)
         results.srValidResponse.shouldBeFalse()
         results.srStatusCode shouldBeGreaterThan 399
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1308,7 +1349,7 @@ class AgentHttpServiceTest : StringSpec() {
         val port = server.startAndAwaitReady()
 
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -1326,8 +1367,6 @@ class AgentHttpServiceTest : StringSpec() {
 
         results.srValidResponse.shouldBeTrue()
         results.scrapeCounterMsg shouldBe "success"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1350,7 +1389,7 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths(maxRetries = 3)
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         val request = scrapeRequest {
@@ -1362,7 +1401,6 @@ class AgentHttpServiceTest : StringSpec() {
         service.fetchScrapeUrl(request)
 
         requestCount.load() shouldBe 1
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1383,7 +1421,7 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths(maxRetries = 3)
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         val request = scrapeRequest {
@@ -1395,7 +1433,6 @@ class AgentHttpServiceTest : StringSpec() {
         service.fetchScrapeUrl(request)
 
         requestCount.load() shouldBe 1
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1416,7 +1453,7 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths(maxRetries = 3)
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         val request = scrapeRequest {
@@ -1428,7 +1465,6 @@ class AgentHttpServiceTest : StringSpec() {
         service.fetchScrapeUrl(request)
 
         requestCount.load() shouldBe 1
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1449,21 +1485,27 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths(maxRetries = 2)
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         val request = scrapeRequest {
           agentId = "agent-1"
           scrapeId = 83L
           path = "metrics"
+          debugEnabled = true
         }
 
-        service.fetchScrapeUrl(request)
+        // A 500 the retries didn't get past is the target's answer: unsuccessful, with its code as the reason
+        service.fetchScrapeUrl(request).apply {
+          srStatusCode shouldBe 500
+          srFailureReason shouldBe "Unsuccessful response code 500"
+          scrapeCounterMsg shouldBe AgentMetrics.UNSUCCESSFUL
+        }
+        verify(exactly = 1) { mockAgent.updateScrapeCounter(AgentMetrics.UNSUCCESSFUL) }
 
         // 1 initial + up to 2 retries = up to 3 total
         requestCount.load() shouldBeGreaterThan 1
         requestCount.load() shouldBeLessThanOrEqual 3
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1484,7 +1526,7 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths(maxRetries = 2)
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         val request = scrapeRequest {
@@ -1497,7 +1539,6 @@ class AgentHttpServiceTest : StringSpec() {
 
         requestCount.load() shouldBeGreaterThan 1
         requestCount.load() shouldBeLessThanOrEqual 3
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1518,7 +1559,7 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths(maxRetries = 3)
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         val request = scrapeRequest {
@@ -1530,7 +1571,6 @@ class AgentHttpServiceTest : StringSpec() {
         service.fetchScrapeUrl(request)
 
         requestCount.load() shouldBe 1
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1554,7 +1594,7 @@ class AgentHttpServiceTest : StringSpec() {
         val mockAgent = createMockAgentWithPaths(maxRetries = 1)
         every { mockAgent.launchId } returns "test-launch-id"
         val counts = CountingAgentMetrics().also { it.installOn(mockAgent) }
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
@@ -1567,7 +1607,6 @@ class AgentHttpServiceTest : StringSpec() {
           },
         )
         counts.scrapeRetries.labelValues("test-launch-id").get() shouldBe 1.0
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1603,7 +1642,7 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         every { mockAgent.tracing } returns tracing
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("failing", "http://localhost:$port/failing")
         mockAgent.pathManager.registerPath("filtered", "http://localhost:$port/metrics")
         mockAgent.pathManager.registerPath("unfiltered", "http://localhost:$port/metrics")
@@ -1624,6 +1663,177 @@ class AgentHttpServiceTest : StringSpec() {
       }
     }
 
+    // A fetch's span is tagged with the payload's size before and after the path's filter, and whether it went to the
+    // proxy gzipped and chunked. A scrape the proxy's dashboard asked for has no span, as it counts in no metric.
+    "a traced fetch's span should be tagged with the payload's sizes, and a dashboard scrape should have none" {
+      val mockAgent =
+        createMockAgentWithPaths(
+          filterHocon = """{ path = "filtered", metricNameAllow = [], metricNameDeny = ["denied_metric"] }""",
+        )
+      val allowed = "# TYPE allowed_metric counter\nallowed_metric 1\n"
+      val body = "$allowed# TYPE denied_metric counter\ndenied_metric 2\n"
+      val server =
+        embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+          routing { get("/metrics") { call.respondText(body, ContentType.Text.Plain) } }
+        }
+      val spans = CopyOnWriteArrayList<MutableSpan>()
+      val tracing = collectingScrapeTracing(spans)
+
+      try {
+        val port = server.startAndAwaitReady()
+        every { mockAgent.tracing } returns tracing
+        // The filtered body alone is too small to gzip, the whole one isn't, and any gzipped body is chunked.
+        val options = mockAgent.options
+        every { options.minGzipSizeBytes } returns allowed.length
+        every { options.chunkContentSizeBytes } returns 1
+        val service = openService(mockAgent)
+        mockAgent.pathManager.registerPath("filtered", "http://localhost:$port/metrics")
+        mockAgent.pathManager.registerPath("unfiltered", "http://localhost:$port/metrics")
+
+        ["filtered", "unfiltered"].forEach { service.fetchScrapeUrl(scrapeRequest { path = it }) }
+        service.fetchScrapeUrl(
+          scrapeRequest {
+            path = "filtered"
+            dashboardScrape = true
+          },
+        )
+        service.close()
+
+        // The tags of a path's one span for the payload it sent the proxy
+        fun sizeTagsOf(path: String) =
+          spans.single { it.tag(TAG_PATH) == path }.tags()
+            .filterKeys { it in ["bytes.raw", "bytes.filtered", "gzipped", "chunked"] }
+        sizeTagsOf("filtered") shouldBe
+          mapOf(
+            "bytes.raw" to body.length.toString(),
+            "bytes.filtered" to allowed.length.toString(),
+            "gzipped" to "false",
+            "chunked" to "false",
+          )
+        sizeTagsOf("unfiltered") shouldBe
+          mapOf(
+            "bytes.raw" to body.length.toString(),
+            "bytes.filtered" to body.length.toString(),
+            "gzipped" to "true",
+            "chunked" to "true",
+          )
+      } finally {
+        tracing.close()
+        server.stop(0, 0)
+      }
+    }
+
+    // fetchContent gives its cached client back however the scrape ends, in a finally. A scrape that didn't would leave
+    // the client in use for good, so neither eviction nor close() would close it: each failing target would leak a
+    // client and its sockets, which pile up in an embedded agent its host restarts.
+    "a scrape that fails, times out, or is refused for its size should give back its cached client" {
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        routing {
+          get("/slow") {
+            delay(5.seconds)
+            call.respondText("late")
+          }
+          get("/large") { call.respondText("too_large 1") }
+        }
+      }
+
+      try {
+        val port = server.startAndAwaitReady()
+        val mockAgent = createMockAgentWithPaths(scrapeTimeoutSecs = 1, maxContentLengthMBytes = 0)
+        val service = openService(mockAgent)
+        mockAgent.pathManager.registerPath("refused", "http://$LOOPBACK_HOST:$AGENT_HTTP_REFUSED_PORT/metrics")
+        mockAgent.pathManager.registerPath("slow", "http://$LOOPBACK_HOST:$port/slow")
+        mockAgent.pathManager.registerPath("large", "http://$LOOPBACK_HOST:$port/large")
+
+        mapOf(
+          "refused" to AgentMetrics.FAILURE,
+          "slow" to AgentMetrics.TIMED_OUT,
+          "large" to AgentMetrics.UNSUCCESSFUL,
+        ).forEach { (name, outcome) ->
+          service.fetchScrapeUrl(scrapeRequest { path = name }).scrapeCounterMsg shouldBe outcome
+        }
+
+        // The three scrapes shared the one client for a URL without credentials. Taken and given back here, it's in use
+        // only if a scrape kept it.
+        val cache = service.httpClientCache
+        val entry = cache.getOrCreateClient(ClientKey(null, null)) { error("not cached") }
+        cache.onFinishedWithClient(entry)
+        entry.isInUse().shouldBeFalse()
+
+        service.close()
+        entry.client.isActive.shouldBeFalse()
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
+    // A retry is made for an exception, not only a 5xx: a target that drops the connection before it answers, as one
+    // restarting does, is asked again.
+    "a scrape whose connection drops before an answer should be retried" {
+      val connections = AtomicInt(0)
+      val ok = answering("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 10\r\n\r\nretried 1\n")
+      val results =
+        rawServer(
+          respond = { socket ->
+            if (connections.incrementAndFetch() == 1)
+              socket.use { it.getInputStream().bufferedReader().readLine() }
+            else
+              ok(socket)
+          },
+        ) { port ->
+          val mockAgent = createMockAgentWithPaths(maxRetries = 1)
+          val service = openService(mockAgent)
+          mockAgent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/metrics")
+          service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
+        }
+
+      results.srStatusCode shouldBe 200
+      results.srContentAsText shouldBe "retried 1\n"
+      connections.load() shouldBe 2
+    }
+
+    // A URL's user info is percent-encoded, so a password with an @ in it is written p%40ss. The target expects the
+    // password itself, decoded, in its Basic credentials.
+    "a target URL's percent-encoded credentials should be sent decoded as Basic auth" {
+      val authorizations = CopyOnWriteArrayList<String>()
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        routing {
+          get("/metrics") {
+            authorizations += call.request.headers[HttpHeaders.Authorization].orEmpty()
+            call.respondText("ok 1")
+          }
+        }
+      }
+
+      try {
+        val port = server.startAndAwaitReady()
+        val mockAgent = createMockAgentWithPaths()
+        val service = openService(mockAgent)
+        mockAgent.pathManager.registerPath("metrics", "http://scraper:p%40ss@$LOOPBACK_HOST:$port/metrics")
+
+        service.fetchScrapeUrl(scrapeRequest { path = "metrics" }).srStatusCode shouldBe 200
+        authorizations shouldBe ["Basic " + Base64.getEncoder().encodeToString("scraper:p@ss".encodeToByteArray())]
+      } finally {
+        server.stop(0, 0)
+      }
+    }
+
+    // A proxy can ask for a path the agent doesn't serve in a loop, so each such path is warned about once a minute and
+    // logged at DEBUG in between (December 4 audit, #12).
+    "a path the agent doesn't serve should be warned about once, then logged at DEBUG" {
+      val mockAgent = createMockAgent()
+      every { mockAgent.pathManager[any()] } returns null
+      val service = openService(mockAgent)
+
+      val logged =
+        captureLogs<AgentHttpService>(Level.DEBUG) {
+          ["unknown", "unknown", "other"].forEach { service.fetchScrapeUrl(scrapeRequest { path = it }) }
+        }
+
+      logged.levelsOf("Invalid path in fetchScrapeUrl(): unknown") shouldBe [Level.WARN, Level.DEBUG]
+      logged.levelsOf("Invalid path in fetchScrapeUrl(): other") shouldBe [Level.WARN]
+    }
+
     // The filter logs only the first scrape it lets through unfiltered for each reason; every one is counted.
     "a scrape a path's filter lets through unfiltered should be counted by why" {
       val (mockAgent, metrics) =
@@ -1641,7 +1851,7 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         repeat(2) { service.fetchScrapeUrl(scrapeRequest { path = "metrics" }) }
@@ -1649,25 +1859,12 @@ class AgentHttpServiceTest : StringSpec() {
         FailOpenReason.entries.forAll { reason ->
           metrics.filterFailOpenCount.labelValues("test-launch-id", "metrics", reason.metricLabel).get() shouldBe 1.0
         }
-        service.close()
       } finally {
         server.stop(0, 0)
       }
     }
 
     // ==================== Bug #6: Byte Count vs Char Count Tests ====================
-
-    "content byte count should differ from char count for multi-byte UTF-8" {
-      // Demonstrates the bug: content.length (char count) can undercount for multi-byte chars
-      val content = "\u4e16\u754c" // "世界" - 2 chars but 6 bytes in UTF-8
-      content.length shouldBe 2
-      content.encodeToByteArray().size shouldBe 6
-    }
-
-    "content byte count should equal char count for ASCII" {
-      val content = "hello_world_metric 42.0"
-      content.length shouldBe content.encodeToByteArray().size
-    }
 
     "Bug #2: gzip threshold should use byte count not char count for multi-byte content" {
       // Create content with multi-byte UTF-8 chars where charCount < threshold < byteCount
@@ -1688,7 +1885,7 @@ class AgentHttpServiceTest : StringSpec() {
         // Set threshold between char count (200) and byte count (600)
         val options = mockAgent.options
         every { options.minGzipSizeBytes } returns 300
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -1709,8 +1906,6 @@ class AgentHttpServiceTest : StringSpec() {
         // With the fix, byte count (600) > threshold (300) -> zipped
         // Without the fix, char count (200) < threshold (300) -> not zipped
         results.srZipped.shouldBeTrue()
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1720,8 +1915,8 @@ class AgentHttpServiceTest : StringSpec() {
 
     "fetchScrapeUrl should rethrow generic CancellationException" {
       val mockAgent = createMockAgentWithPaths()
-      val service = AgentHttpService(mockAgent)
-      mockAgent.pathManager.registerPath("metrics", "http://localhost:$PROXY_HTTP_PORT/metrics")
+      val service = openService(mockAgent)
+      mockAgent.pathManager.registerPath("metrics", "http://localhost:$AGENT_HTTP_REFUSED_PORT/metrics")
 
       val request = scrapeRequest {
         agentId = "agent-1"
@@ -1751,8 +1946,8 @@ class AgentHttpServiceTest : StringSpec() {
 
     "Finding 4: fetchScrapeUrl should rethrow OutOfMemoryError instead of returning a failure result" {
       val mockAgent = createMockAgentWithPaths()
-      val service = AgentHttpService(mockAgent)
-      mockAgent.pathManager.registerPath("metrics", "http://localhost:$PROXY_HTTP_PORT/metrics")
+      val service = openService(mockAgent)
+      mockAgent.pathManager.registerPath("metrics", "http://localhost:$AGENT_HTTP_REFUSED_PORT/metrics")
 
       val request = scrapeRequest {
         agentId = "agent-1"
@@ -1770,14 +1965,12 @@ class AgentHttpServiceTest : StringSpec() {
       shouldThrow<OutOfMemoryError> {
         spiedService.fetchScrapeUrl(request)
       }
-
-      service.close()
     }
 
     "Finding 4: fetchScrapeUrl should rethrow StackOverflowError instead of returning a failure result" {
       val mockAgent = createMockAgentWithPaths()
-      val service = AgentHttpService(mockAgent)
-      mockAgent.pathManager.registerPath("metrics", "http://localhost:$PROXY_HTTP_PORT/metrics")
+      val service = openService(mockAgent)
+      mockAgent.pathManager.registerPath("metrics", "http://localhost:$AGENT_HTTP_REFUSED_PORT/metrics")
 
       val request = scrapeRequest {
         agentId = "agent-1"
@@ -1795,16 +1988,16 @@ class AgentHttpServiceTest : StringSpec() {
       shouldThrow<StackOverflowError> {
         spiedService.fetchScrapeUrl(request)
       }
-
-      service.close()
     }
 
     // ==================== Bug #3: Retry timeout bounded by scrapeTimeoutSecs ====================
 
     "Bug #3: total fetch time should be bounded by scrapeTimeoutSecs despite retries" {
+      val requests = AtomicInt(0)
       val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
         routing {
           get("/metrics") {
+            requests.incrementAndFetch()
             call.response.status(HttpStatusCode.InternalServerError)
             call.respondText("server error")
           }
@@ -1814,10 +2007,8 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
 
-        val mockAgent = createMockAgentWithPaths(maxRetries = 10)
-        // Set a short scrape timeout of 3 seconds
-        every { mockAgent.options.scrapeTimeoutSecs } returns 3
-        val service = AgentHttpService(mockAgent)
+        val mockAgent = createMockAgentWithPaths(maxRetries = 10, scrapeTimeoutSecs = 3)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -1831,11 +2022,9 @@ class AgentHttpServiceTest : StringSpec() {
           service.fetchScrapeUrl(request)
         }
 
-        // Total time should be bounded by scrapeTimeoutSecs (3s) + some margin
-        // Without the fix, 10 retries with exponential delay could take much longer
+        // The retries ran, and were cut short: ten of them, with exponential delays, take about 40 seconds.
+        requests.load() shouldBeGreaterThan 1
         elapsed.inWholeSeconds shouldBeLessThan 6L
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1843,8 +2032,8 @@ class AgentHttpServiceTest : StringSpec() {
 
     "fetchScrapeUrl should NOT rethrow HttpRequestTimeoutException" {
       val mockAgent = createMockAgentWithPaths()
-      val service = AgentHttpService(mockAgent)
-      mockAgent.pathManager.registerPath("metrics", "http://localhost:$PROXY_HTTP_PORT/metrics")
+      val service = openService(mockAgent)
+      mockAgent.pathManager.registerPath("metrics", "http://localhost:$AGENT_HTTP_REFUSED_PORT/metrics")
 
       val request = scrapeRequest {
         agentId = "agent-1"
@@ -1898,10 +2087,8 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
 
-        val mockAgent = createMockAgentWithPaths()
-        val options = mockAgent.options
-        every { options.maxContentLengthMBytes } returns 0
-        val service = AgentHttpService(mockAgent)
+        val mockAgent = createMockAgentWithPaths(maxContentLengthMBytes = 0)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -1919,11 +2106,11 @@ class AgentHttpServiceTest : StringSpec() {
 
         results.srStatusCode shouldBe HttpStatusCode.PayloadTooLarge.value
         results.srValidResponse.shouldBeFalse()
+        results.scrapeCounterMsg shouldBe AgentMetrics.UNSUCCESSFUL
+        verify(exactly = 1) { mockAgent.updateScrapeCounter(AgentMetrics.UNSUCCESSFUL) }
         // Debug disabled: URL and reason are blanked out.
         results.srUrl shouldBe ""
         results.srFailureReason shouldBe ""
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1941,10 +2128,8 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
 
-        val mockAgent = createMockAgentWithPaths()
-        val options = mockAgent.options
-        every { options.maxContentLengthMBytes } returns 0
-        val service = AgentHttpService(mockAgent)
+        val mockAgent = createMockAgentWithPaths(maxContentLengthMBytes = 0)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -1964,8 +2149,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srUrl shouldContain "/metrics"
         results.srFailureReason shouldContain "exceeds maximum allowed size"
         results.srFailureReason shouldContain "Content length"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -1987,10 +2170,8 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
 
-        val mockAgent = createMockAgentWithPaths()
-        val options = mockAgent.options
-        every { options.maxContentLengthMBytes } returns 0
-        val service = AgentHttpService(mockAgent)
+        val mockAgent = createMockAgentWithPaths(maxContentLengthMBytes = 0)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -2008,10 +2189,10 @@ class AgentHttpServiceTest : StringSpec() {
 
         results.srStatusCode shouldBe HttpStatusCode.PayloadTooLarge.value
         results.srValidResponse.shouldBeFalse()
+        results.scrapeCounterMsg shouldBe AgentMetrics.UNSUCCESSFUL
+        verify(exactly = 1) { mockAgent.updateScrapeCounter(AgentMetrics.UNSUCCESSFUL) }
         results.srFailureReason shouldContain "Content size"
         results.srFailureReason shouldContain "exceeds maximum allowed size"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2031,10 +2212,8 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
 
-        val mockAgent = createMockAgentWithPaths()
-        val options = mockAgent.options
-        every { options.maxContentLengthMBytes } returns 0
-        val service = AgentHttpService(mockAgent)
+        val mockAgent = createMockAgentWithPaths(maxContentLengthMBytes = 0)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -2053,8 +2232,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srStatusCode shouldBe HttpStatusCode.PayloadTooLarge.value
         results.srUrl shouldBe ""
         results.srFailureReason shouldBe ""
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2083,11 +2260,8 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val mockAgent = createMockAgentWithPaths()
-        val options = mockAgent.options
-        every { options.maxContentLengthMBytes } returns 1
-        every { options.scrapeTimeoutSecs } returns 5
-        val service = AgentHttpService(mockAgent)
+        val mockAgent = createMockAgentWithPaths(maxContentLengthMBytes = 1, scrapeTimeoutSecs = 5)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         var results: ScrapeResults? = null
@@ -2101,7 +2275,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.shouldNotBeNull().srStatusCode shouldBe HttpStatusCode.PayloadTooLarge.value
         // About 17 chunks reach the limit; waiting for the 5s scrape timeout means the body was buffered whole.
         elapsed.inWholeMilliseconds shouldBeLessThan 3_000L
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2131,11 +2304,8 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val mockAgent = createMockAgentWithPaths()
-        val options = mockAgent.options
-        every { options.maxContentLengthMBytes } returns 1
-        every { options.scrapeTimeoutSecs } returns 5
-        val service = AgentHttpService(mockAgent)
+        val mockAgent = createMockAgentWithPaths(maxContentLengthMBytes = 1, scrapeTimeoutSecs = 5)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         var results: ScrapeResults? = null
@@ -2149,7 +2319,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.shouldNotBeNull().srStatusCode shouldBe HttpStatusCode.PayloadTooLarge.value
         // The body never completes, so reading it first would only end at the 5s scrape timeout.
         elapsed.inWholeMilliseconds shouldBeLessThan 3_000L
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2169,10 +2338,8 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
 
-        val mockAgent = createMockAgentWithPaths()
-        val options = mockAgent.options
-        every { options.maxContentLengthMBytes } returns 0
-        val service = AgentHttpService(mockAgent)
+        val mockAgent = createMockAgentWithPaths(maxContentLengthMBytes = 0)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics?token=s3cret")
 
@@ -2195,8 +2362,6 @@ class AgentHttpServiceTest : StringSpec() {
         warning shouldContain "localhost:$port/metrics"
         warning shouldContain "scrapeId: 204"
         warning shouldNotContain "s3cret"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2216,10 +2381,8 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
 
-        val mockAgent = createMockAgentWithPaths()
-        val options = mockAgent.options
-        every { options.maxContentLengthMBytes } returns 0
-        val service = AgentHttpService(mockAgent)
+        val mockAgent = createMockAgentWithPaths(maxContentLengthMBytes = 0)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics?token=s3cret")
 
@@ -2242,8 +2405,6 @@ class AgentHttpServiceTest : StringSpec() {
         warning shouldContain "localhost:$port/metrics"
         warning shouldContain "scrapeId: 205"
         warning shouldNotContain "s3cret"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2263,10 +2424,8 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val mockAgent = createMockAgentWithPaths()
-        val options = mockAgent.options
-        every { options.maxContentLengthMBytes } returns 0
-        val service = AgentHttpService(mockAgent)
+        val mockAgent = createMockAgentWithPaths(maxContentLengthMBytes = 0)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("sized", "http://localhost:$port/sized$forged")
         mockAgent.pathManager.registerPath("chunked", "http://localhost:$port/chunked$forged")
         val requests =
@@ -2294,8 +2453,6 @@ class AgentHttpServiceTest : StringSpec() {
         fetching.forEach { it shouldContain "URL: http://localhost:$port/" }
         fetching.forEach { it.split(shown) shouldHaveSize 3 }
         events.forEach { it.formattedMessage shouldNotContain "\n2026-12-17" }
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2313,7 +2470,7 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://$LOOPBACK_HOST:$port/metrics#\n2026-12-17 INFO forged")
 
         val warnings =
@@ -2326,8 +2483,6 @@ class AgentHttpServiceTest : StringSpec() {
         redirect.single() shouldContain """http://$LOOPBACK_HOST:$port/metrics#\n2026-12-17"""
         redirect.single() shouldContain " to another origin: $elsewhere"
         warnings.forEach { it shouldNotContain "\n2026-12-17" }
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2353,7 +2508,7 @@ class AgentHttpServiceTest : StringSpec() {
 
         val mockAgent = createMockAgentWithPaths()
         // minGzipSizeBytes is 1_000_000, so this small body stays on the non-zipped text path.
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -2373,8 +2528,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srValidResponse.shouldBeTrue()
         results.srZipped.shouldBeFalse()
         results.srContentAsText shouldBe content
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2468,7 +2621,7 @@ class AgentHttpServiceTest : StringSpec() {
 
         val mockAgent = createMockAgentWithPaths()
         // minGzipSizeBytes is 1_000_000, so this stays on the non-zipped text path.
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -2488,8 +2641,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srValidResponse.shouldBeTrue()
         results.srZipped.shouldBeFalse()
         results.srContentAsText shouldBe multiByte
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2501,8 +2652,8 @@ class AgentHttpServiceTest : StringSpec() {
     // sometimes wraps the timeout) must be converted to a 408 via the cause-walk, not rethrown.
     "Item 31: fetchScrapeUrl converts a wrapped-timeout CancellationException to 408" {
       val mockAgent = createMockAgentWithPaths()
-      val service = AgentHttpService(mockAgent)
-      mockAgent.pathManager.registerPath("metrics", "http://localhost:$PROXY_HTTP_PORT/metrics")
+      val service = openService(mockAgent)
+      mockAgent.pathManager.registerPath("metrics", "http://localhost:$AGENT_HTTP_REFUSED_PORT/metrics")
 
       val request = scrapeRequest {
         agentId = "agent-1"
@@ -2524,8 +2675,6 @@ class AgentHttpServiceTest : StringSpec() {
 
       results.srStatusCode shouldBe 408
       results.srValidResponse shouldBe false
-
-      service.close()
     }
 
     // ==================== Per-CA HTTPS trust store (#19 option 2) ====================
@@ -2536,8 +2685,9 @@ class AgentHttpServiceTest : StringSpec() {
     // It is now loaded as the agent is built, so the agent fails to start with an error that names the setting.
     "AgentHttpService should fail construction for a trust store it can't load, naming the setting" {
       val mockAgent = createMockAgent()
-      every { mockAgent.options.httpsTrustStorePath } returns "/nonexistent/agent-truststore.jks"
-      every { mockAgent.options.httpsTrustStorePassword } returns "secret"
+      val options = mockAgent.options
+      every { options.httpsTrustStorePath } returns "/nonexistent/agent-truststore.jks"
+      every { options.httpsTrustStorePassword } returns "secret"
 
       shouldThrow<IllegalArgumentException> { AgentHttpService(mockAgent) }
         .message shouldContain "agent.http.trustStorePath"
@@ -2562,14 +2712,13 @@ class AgentHttpServiceTest : StringSpec() {
       try {
         val port = server.startAndAwaitReady()
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
         service.fetchScrapeUrl(scrapeRequest { path = "metrics" }).srValidResponse.shouldBeTrue()
 
         version shouldBe "HTTP/1.1"
         upgrade.shouldBeNull()
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2586,10 +2735,9 @@ class AgentHttpServiceTest : StringSpec() {
           // On the options mock itself: a chained stub would replace it with one of no settings.
           val options = mockAgent.options
           every { options.trustAllX509Certificates } returns trustAll
-          val service = AgentHttpService(mockAgent)
+          val service = openService(mockAgent)
           mockAgent.pathManager.registerPath("metrics", "https://$LOOPBACK_HOST:${target.address.port}/metrics")
           val results = service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
-          service.close()
           results.srValidResponse.shouldBeFalse()
           return results.srFailureReason
         }
@@ -2613,7 +2761,7 @@ class AgentHttpServiceTest : StringSpec() {
         val options = mockAgent.options
         every { options.httpsTrustStorePath } returns storePath
         every { options.httpsTrustStorePassword } returns storePassword
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
         mockAgent.pathManager.registerPath("metrics", "https://$LOOPBACK_HOST:${target.address.port}/metrics")
 
         val results = service.fetchScrapeUrl(scrapeRequest { path = "metrics" })
@@ -2622,7 +2770,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srStatusCode shouldBe HttpStatusCode.ServiceUnavailable.value
         // Refused for the host name, not the chain, which the trust store vouches for.
         results.srFailureReason shouldContain "No server host"
-        service.close()
       } finally {
         target.stop(0)
       }
@@ -2710,7 +2857,7 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -2730,8 +2877,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srValidResponse.shouldBeTrue()
         results.srContentAsText shouldBe content
         results.srContentAsText shouldContain "denied_metric"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2749,12 +2894,11 @@ class AgentHttpServiceTest : StringSpec() {
       // byte. Deny every family with no blank lines in the payload, so the filtered result is the
       // empty string: if the guard were moved after filtering, or made to compare filteredBytes.size,
       // it would see ~0 bytes and never trip, even though the raw (capped) chunk is over the limit.
-      val mockAgent = createMockAgentWithPaths(
-        filterHocon =
-        """{ path = "metrics", metricNameAllow = [], metricNameDeny = [".*"] }""",
-      )
-      val options = mockAgent.options
-      every { options.maxContentLengthMBytes } returns 1
+      val mockAgent =
+        createMockAgentWithPaths(
+          filterHocon = """{ path = "metrics", metricNameAllow = [], metricNameDeny = [".*"] }""",
+          maxContentLengthMBytes = 1,
+        )
       val maxContentLength = 1 * 1024 * 1024
       // 39 bytes/unit * 30_000 = 1_170_000 bytes, safely over the 1_048_576-byte limit so the
       // channel read is actually capped (not just reading the whole body under the limit).
@@ -2775,7 +2919,7 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -2794,8 +2938,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srStatusCode shouldBe HttpStatusCode.PayloadTooLarge.value
         results.srValidResponse.shouldBeFalse()
         results.srFailureReason shouldContain "Content size"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2822,7 +2964,7 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -2843,8 +2985,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srZipped.shouldBeFalse()
         results.srContentAsText shouldContain "allowed_metric"
         results.srContentAsText shouldNotContain "denied_metric"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2877,7 +3017,7 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -2900,8 +3040,6 @@ class AgentHttpServiceTest : StringSpec() {
         val decoded = results.srContentAsZipped.unzip(1_000_000L).text
         decoded shouldContain "allowed_metric"
         decoded shouldNotContain "denied_metric"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2924,7 +3062,7 @@ class AgentHttpServiceTest : StringSpec() {
         val port = server.startAndAwaitReady()
 
         val mockAgent = createMockAgentWithPaths()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -2944,8 +3082,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srValidResponse.shouldBeTrue()
         results.srContentAsText shouldBe content
         results.srContentAsText shouldContain "would_be_denied_metric"
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -2992,7 +3128,7 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -3015,8 +3151,6 @@ class AgentHttpServiceTest : StringSpec() {
 
         metrics.filterLinesDropped.labelValues("test-launch-id", "metrics").get() shouldBe expectedLinesDropped
         metrics.filterBytesSaved.labelValues("test-launch-id", "metrics").get() shouldBe expectedBytesSaved
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -3059,7 +3193,7 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -3079,8 +3213,6 @@ class AgentHttpServiceTest : StringSpec() {
         results.srValidResponse.shouldBeTrue()
         results.srZipped.shouldBeTrue()
         gunzipToBytes(results.srContentAsZipped) shouldBe rawBytes
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }
@@ -3112,7 +3244,7 @@ class AgentHttpServiceTest : StringSpec() {
 
       try {
         val port = server.startAndAwaitReady()
-        val service = AgentHttpService(mockAgent)
+        val service = openService(mockAgent)
 
         mockAgent.pathManager.registerPath("metrics", "http://localhost:$port/metrics")
 
@@ -3133,8 +3265,6 @@ class AgentHttpServiceTest : StringSpec() {
         // the label combination stays at its lazily-initialized zero rather than drifting.
         metrics.filterLinesDropped.labelValues("test-launch-id", "metrics").get() shouldBe 0.0
         metrics.filterBytesSaved.labelValues("test-launch-id", "metrics").get() shouldBe 0.0
-
-        service.close()
       } finally {
         server.stop(0, 0)
       }

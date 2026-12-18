@@ -2,135 +2,33 @@
 
 package io.prometheus.agent
 
+import io.kotest.assertions.throwables.shouldNotThrowAny
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.shouldBe
-import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.mockk
 import java.security.cert.X509Certificate
-import javax.net.ssl.X509TrustManager
 
-// Tests for TrustAllX509TrustManager which is used for development/testing environments
-// to bypass SSL certificate validation. This should NEVER be used in production.
+// TrustAllX509TrustManager, which agent.http.enableTrustAllX509Certificates uses for HTTPS targets in development and
+// tests: it trusts any chain, so it never throws, and names no CA as accepted. AgentHttpServiceTest checks that CIO
+// still checks the host name with it.
 class TrustAllX509TrustManagerTest : StringSpec() {
   init {
-    // ==================== Interface Implementation Tests ====================
+    "should trust any chain, a client's or a server's, whatever its auth type, an empty or missing one included" {
+      val chain = arrayOf<X509Certificate?>(mockk(relaxed = true), mockk(relaxed = true))
+      val chains: List<Array<X509Certificate?>?> = [null, arrayOfNulls(0), chain]
 
-    "TrustAllX509TrustManager should implement X509TrustManager interface" {
-      TrustAllX509TrustManager.shouldBeInstanceOf<X509TrustManager>()
+      shouldNotThrowAny {
+        chains.forEach { certs ->
+          [null, "RSA", "EC", "UNKNOWN"].forEach { authType ->
+            TrustAllX509TrustManager.checkClientTrusted(certs, authType)
+            TrustAllX509TrustManager.checkServerTrusted(certs, authType)
+          }
+        }
+      }
     }
 
-    // ==================== getAcceptedIssuers Tests ====================
-
-    "getAcceptedIssuers should return empty array" {
-      val issuers = TrustAllX509TrustManager.getAcceptedIssuers()
-
-      issuers.shouldBeEmpty()
-    }
-
-    "getAcceptedIssuers should return equal arrays on multiple calls" {
-      // The implementation returns a static empty array; shouldBe compares arrays by content, not identity
-      val issuers1 = TrustAllX509TrustManager.getAcceptedIssuers()
-      val issuers2 = TrustAllX509TrustManager.getAcceptedIssuers()
-
-      issuers1 shouldBe issuers2
-    }
-
-    "getAcceptedIssuers should return array of size 0" {
-      val issuers = TrustAllX509TrustManager.getAcceptedIssuers()
-
-      issuers.size shouldBe 0
-    }
-
-    // ==================== checkClientTrusted Tests ====================
-
-    "checkClientTrusted should accept null certificates" {
-      // Should not throw any exception
-      TrustAllX509TrustManager.checkClientTrusted(null, null)
-    }
-
-    "checkClientTrusted should accept empty certificate array" {
-      val emptyCerts = arrayOfNulls<X509Certificate>(0)
-
-      // Should not throw any exception
-      TrustAllX509TrustManager.checkClientTrusted(emptyCerts, "RSA")
-    }
-
-    "checkClientTrusted should accept any certificate array" {
-      val mockCert = mockk<X509Certificate>(relaxed = true)
-      val certs = arrayOf<X509Certificate?>(mockCert)
-
-      // Should not throw any exception - trusts all certificates
-      TrustAllX509TrustManager.checkClientTrusted(certs, "RSA")
-    }
-
-    "checkClientTrusted should accept null authType" {
-      val mockCert = mockk<X509Certificate>(relaxed = true)
-      val certs = arrayOf<X509Certificate?>(mockCert)
-
-      // Should not throw any exception
-      TrustAllX509TrustManager.checkClientTrusted(certs, null)
-    }
-
-    "checkClientTrusted should accept any authType string" {
-      val mockCert = mockk<X509Certificate>(relaxed = true)
-      val certs = arrayOf<X509Certificate?>(mockCert)
-
-      // Should not throw any exception for any auth type
-      TrustAllX509TrustManager.checkClientTrusted(certs, "RSA")
-      TrustAllX509TrustManager.checkClientTrusted(certs, "DSA")
-      TrustAllX509TrustManager.checkClientTrusted(certs, "EC")
-      TrustAllX509TrustManager.checkClientTrusted(certs, "UNKNOWN")
-    }
-
-    // ==================== checkServerTrusted Tests ====================
-
-    "checkServerTrusted should accept null certificates" {
-      // Should not throw any exception
-      TrustAllX509TrustManager.checkServerTrusted(null, null)
-    }
-
-    "checkServerTrusted should accept empty certificate array" {
-      val emptyCerts = arrayOfNulls<X509Certificate>(0)
-
-      // Should not throw any exception
-      TrustAllX509TrustManager.checkServerTrusted(emptyCerts, "RSA")
-    }
-
-    "checkServerTrusted should accept any certificate array" {
-      val mockCert = mockk<X509Certificate>(relaxed = true)
-      val certs = arrayOf<X509Certificate?>(mockCert)
-
-      // Should not throw any exception - trusts all certificates
-      TrustAllX509TrustManager.checkServerTrusted(certs, "RSA")
-    }
-
-    "checkServerTrusted should accept null authType" {
-      val mockCert = mockk<X509Certificate>(relaxed = true)
-      val certs = arrayOf<X509Certificate?>(mockCert)
-
-      // Should not throw any exception
-      TrustAllX509TrustManager.checkServerTrusted(certs, null)
-    }
-
-    "checkServerTrusted should accept multiple certificates in chain" {
-      val mockCert1 = mockk<X509Certificate>(relaxed = true)
-      val mockCert2 = mockk<X509Certificate>(relaxed = true)
-      val mockCert3 = mockk<X509Certificate>(relaxed = true)
-      val certChain = arrayOf<X509Certificate?>(mockCert1, mockCert2, mockCert3)
-
-      // Should not throw any exception - trusts all certificate chains
-      TrustAllX509TrustManager.checkServerTrusted(certChain, "RSA")
-    }
-
-    // ==================== Object Singleton Tests ====================
-
-    "TrustAllX509TrustManager should be a singleton object" {
-      // The object keyword in Kotlin creates a singleton
-      val instance1 = TrustAllX509TrustManager
-      val instance2 = TrustAllX509TrustManager
-
-      instance1 shouldBe instance2
+    "should name no accepted issuers" {
+      TrustAllX509TrustManager.getAcceptedIssuers().shouldBeEmpty()
     }
   }
 }

@@ -324,7 +324,14 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   no upgrade, and to an HTTPS target whose certificate names another host refused for its host name, when trusting all
   as when a trust store vouches for its CA, and for its chain by default; and a body a target cut short, shorter than
   its Content-Length or a chunked body with no last chunk, from a raw socket, failing the scrape, never counted as a
-  success
+  success; a target's non-2xx answer, a 413 included, counted as `unsuccessful`, with its code as the reason; retries
+  run and cut short at the scrape timeout, and made after a connection dropped before its answer; a redirect followed
+  only to its own scheme, host, and port, never another host or scheme on its port, and a same-origin loop five hops
+  at most; a URL's percent-encoded credentials sent decoded as Basic auth; a path it doesn't serve warned about once a
+  minute for each path, and logged at DEBUG in between; a traced fetch's size, gzip, and chunk tags, and no span for a
+  scrape the proxy's dashboard asked for; and a scrape that fails, times out, or is refused for its size giving back
+  its cached client, which `close()` then closes. Each test's services close after it (`opened`), and an unreachable
+  target is `AGENT_HTTP_REFUSED_PORT`
 - **AgentHttpServiceDashboardTest** — what the HTTP service keeps for the agent's dashboard: a scrape of a path the agent
   serves recorded in its history with the body's size before and after the filter, a scrape the proxy's dashboard
   asked for marked as one and left out of the filter's counts and metrics, which Prometheus's adds to (MockK), one of a
@@ -359,7 +366,8 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as
   the gRPC service decides, a failure's reason cut and escaped, and a scrape the proxy's dashboard asked for marked;
   and nothing recorded while recording is off, until it's turned on
-- **AgentHttpServiceHeaderTest** — HTTP Accept header handling per-request (prevents stale headers in cached clients)
+- **AgentHttpServiceHeaderTest** — each scrape through one cached client sends its own `Accept` and `Authorization`
+  headers, and none it didn't ask for, so a bearer token forwarded for one scrape goes with no other (Bug #11)
 - **AgentConnectionContextTest** — Connection state, close/drain behavior, concurrent scrape request handling, scrapes
   that finish after the close each finishing with its result dropped; the first of its tasks' failures kept as what
   ended it; and what it can't send handed to `onUndeliveredResult`, which the agent counts as dropped, once: each result
@@ -401,12 +409,12 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentOptionsTest** — CLI parsing, defaults at the values `config/config.conf` documents, validation, SSL settings,
   gRPC options; embedded, a setting the options reject, a wrong-typed or unparseable `-D` override included, throws
   `ConfigLoadException`; `PROXY_HOSTNAME` overrides a malformed or blank config endpoint without parsing it, and a blank
-  `PROXY_HOSTNAME`, read with `EnvVars.valueIn`, leaves the configured endpoints in place; and options built from an
-  in-memory config take its settings, fall back to the built-in defaults, resolve its substitutions, and take a trusted
-  certificate as PEM text; a client cache setting of 0 refused by its config key; the channel's TLS (`usesTls`) from
-  `tls.enabled`, a certificate, or a trust collection, and the cleartext token warning only without it; the deprecated
-  client timeouts still read, any value, with a warning only when the command line, a `-D` property, or the config file
-  sets one
+  `PROXY_HOSTNAME`, read with `EnvVars.valueIn`, leaves the configured endpoints in place; a trust store set beside
+  trusting all warned about as ignored, and not otherwise; and options built from an in-memory config take its settings,
+  fall back to the built-in defaults, resolve its substitutions, and take a trusted certificate as PEM text; a client
+  cache setting of 0 refused by its config key; the channel's TLS (`usesTls`) from `tls.enabled`, a certificate, or a
+  trust collection, and the cleartext token warning only without it; the deprecated client timeouts still read, any
+  value, with a warning only when the command line, a `-D` property, or the config file sets one
 - **AgentMetricsProxyPathOptionsTest** — `metricsProxyPath` is none by default, comes from `agent.metrics.proxyPath`
   without a leading slash, with its labels, and `--metrics_proxy_path` takes precedence over it; a path of only a
   slash is rejected, and labels without a path are warned of
@@ -448,17 +456,24 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   `agent_paths_waiting` with both reasons for every agent, 0 when none waits; the takeover counter at zero for every
   agent and the relay failures' only for one shown on the proxy, both gone at close; `agent_discovery_skipped_entries`
   from a discovery file with an unusable entry, and none without discovery; `agent_dashboard_relay_up` 1 or 0 while
-  connected to a proxy that granted the relay, and absent otherwise; and `agent_stuck_sources` for an agent with an
-  in-process source, and none without one
+  connected to a proxy that granted the relay, and absent otherwise; `agent_stuck_sources` for an agent with an
+  in-process source, and none without one; `agent_scrape_backlog_size` and `agent_client_cache_size` each agent's own;
+  and `agent_scrape_request_latency_seconds`'s count and sum for its launch
 - **AgentBacklogDriftTest** — scrapeRequestBacklogSize drift when sendScrapeRequestAction fails, and no slot taken by
   the proxy's keepalive on the request stream
 - **HttpClientCacheTest** — HTTP client caching with TTL/idle eviction, keyed by auth credentials, whose string masks
-  the password
+  the password; a client evicted while in use left open until released, then closed
 - **HttpClientCacheCancellationTest** — a scrape cancelled while the client cache is busy still releases its client,
-  so eviction or shutdown closes it
+  so eviction or shutdown closes it: its release, on a test dispatcher, waits at the held lock, then finishes
+- **HttpClientCacheSweeperTest** — the cache's cleanup sweeper, on a test dispatcher (an injected `sweeperDispatcher`)
+  and a test clock: a `close()` that cancels a sweep waiting for the cache's lock logs no ERROR; a sweep that throws is
+  logged, and the next still evicts; a client whose close throws doesn't end the sweeper, which evicts the next; and
+  an `Error` closing an evicted client ends the sweeper with an ERROR saying expired clients will no longer be evicted
 - **HttpClientCacheLincheckTest** — Lincheck, stress only (tagged `Lincheck`): scrapes under three credentials race LRU
-  eviction, expiry, and `close()` in a two-client cache; no scrape is handed a closed client or has its client closed
-  under it, and the only open clients are the cached ones, or none after `close()`
+  eviction, expiry, and `close()` in a two-client cache, each taking its client in one operation and giving it back in
+  a later one, so other threads evict or replace a client in use; no scrape is handed a closed client, no client is
+  closed while a scrape uses it, checked as the client closes, and the only open clients are the cached ones, or none
+  after `close()`
 - **EmbeddedAgentConfigTest** — the builder for an embedded agent's settings, and its `embeddedAgent { }` DSL: each
   method's setting reaches `AgentOptions` as a config file's would, each Kotlin property sets what its method does
   and reads it back, a property set to `null` takes its setting out, and nothing set gives the defaults;
@@ -484,23 +499,25 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **MetricsSourceTest** — a path served by a `MetricsSource`: scraped in-process in the content type the source names
   (the text format when it names none, or a source in Java returns null), asked in a text format the scrape accepts for
   the families named with `name[]`, filtered, refused past `maxContentLengthMBytes` whether written in arrays or a byte
-  at a time, interrupted at the scrape timeout, failed when the source throws, an `Error` or its own cancellation or
-  interrupt included, one with no message, or a blank one, named by its class alone, and logged as a failed scrape of
-  `in-process`, not an HTTP request, but a `VirtualMachineError` propagating; every byte kept when it writes from
-  several threads at once; read by the dashboard's fetch, which counts nothing; a call that ignores the interrupt times
-  out on time, holds neither another path's source nor the service's `close()`, and the source isn't called again until
-  it returns, nor, when overlapping scrapes gave up on two calls, until both have; the service's `stuckSourceCount`
+  at a time, and when the source swallows the cap's exception or wraps it in its own, interrupted at the scrape timeout,
+  failed when the source throws, an `Error` or its own cancellation or interrupt included, one with no message, or a
+  blank one, named by its class alone, and logged as a failed scrape of `in-process`, not an HTTP request, but a
+  `VirtualMachineError` propagating; every byte kept when it writes from several threads at once; read by the
+  dashboard's fetch, which counts nothing; a call that ignores the interrupt times out on time, holds neither another
+  path's source nor the service's `close()`, and the source isn't called again until it returns, nor, when overlapping
+  scrapes gave up on two calls, which stick by the family each names, until both have; the service's `stuckSourceCount`
   counting such a source while its call is stuck, and not once it returns; and the docs site's worker, in Kotlin and in
   Java, doing its work
 - **RegistryMetricsSourceTest** — a `PrometheusRegistry` served in-process (`MetricsSource.of`, from Kotlin and from
   Java): written in the text format or OpenMetrics, as the scrape accepts, a name outside the legacy character set kept
   when the scrape allows UTF-8 names and written with underscores when it doesn't, and only the families it names; a
   source of the default registry leaving out the agent metrics while an agent collects them, named or not, and serving
-  it all while none does, and a source of another registry keeping a family with an agent metric's name; and the agent's
-  own metrics, as `agent.metrics.proxyPath` (`agentMetricsAt`) serves them: the agent families alone, a counter's, a
-  gauge's, and a histogram's series of its launch only, not another agent's in the JVM, only those named, and nothing
-  once its metrics are closed; for a standalone agent, the rest of the default registry too, its JVM metrics, named or
-  not, with only its own agent series
+  it all while none does (`AgentMetrics.isCollected` false), an app's family with an agent metric's name included, and a
+  source of another registry keeping a family with an agent metric's name; and the agent's own metrics, as
+  `agent.metrics.proxyPath` (`agentMetricsAt`) serves them: the agent families alone, a counter's, a gauge's, and a
+  histogram's series of its launch only, not another agent's in the JVM, only those named, and nothing once its metrics
+  are closed; for a standalone agent, the rest of the default registry too, its JVM metrics, named or not, with only its
+  own agent series
 - **StartIfConfiguredTest** — `EmbeddedAgentConfig.startIfConfigured()`: off, with one INFO line, without a proxy; on
   with the builder's proxy, a `setting()` of the endpoints or the host name, or `PROXY_HOSTNAME`, and off with a blank
   one, the rule the public `namesProxy()` gives too; a start that fails, a checked exception included, returning null,
@@ -526,15 +543,19 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   an unchecked `IllegalStateException`, not Guava's checked `TimeoutException`; `use` stopping the agent after its
   block, and running the block on a null handle; a stop that fails once its timeout is up logged, from the handle's
   daemon `prometheus-agent-shutdown` thread, naming its exception's class and message; and no public fields
-- **RequestFailureExceptionTest** — RequestFailureException custom exception class
+- **RequestFailureExceptionTest** — a failure of the agent's own, its message its reason, with no rejection cause;
+  and a proxy's refusal (`fromProxy`), its message naming the call and showing the proxy's reason escaped, the reason
+  kept whole, with its rejection cause
 - **RuntimeLibrariesTest** — the libraries an embedded agent checks before it starts: the versions this JVM has are
   read, and pass; Spring Boot 4.2's pass, and 4.1.1's kotlinx-coroutines, 4.1.0's Prometheus client, and both of 4.0's
   are refused, in one message naming each Spring Boot property to set; every embedded start, `start()`,
   `startAsyncAgent(Config)`, and `startIfConfigured()`, refusing an older kotlinx-coroutines (a MockK object mock of
   what's installed), the last telling its `onFailure` handlers; a version that can't be read passes; and versions
   compare by their leading dotted numbers, a release candidate as its release
-- **SslSettingsTest** — SSL keystore/truststore loading for TLS configuration
-- **TrustAllX509TrustManagerTest** — TrustAllX509TrustManager (dev/test only, trusts any certificate chain)
+- **SslSettingsTest** — SSL keystore/truststore loading for TLS configuration: a missing file refused, a password
+  zeroed after a load that works or fails, and a trust manager factory and an X509 trust manager built from a store
+- **TrustAllX509TrustManagerTest** — TrustAllX509TrustManager (dev/test only): any chain trusted, a client's or a
+  server's, empty or missing, whatever its auth type, and no CA named as accepted
 - **AgentSnapshotTest** (`dashboard/`) — `AgentSnapshot.collect`, from an agent built but never started: connecting to
   the first of its endpoints, with no id, no failure, and no connect yet; a connected agent's connection carrying its
   start and the start's monotonic mark, read from one connection; every configured path pending, sorted, with its URL's
@@ -595,7 +616,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   timeouts whose descriptions differ only in the elapsed time log one, while a different read error is news; a
   read's failure told to the activity feed when it is new or changes, not while it repeats, and the read that works
   after it once, the next connection's first included; every reconcile reported
-  for the agent's metrics by whether it succeeded; a JVM `Error` from the read or the reconcile propagated, not logged
+  for the agent's metrics by whether it succeeded; an ordinary exception from the reconcile failing only its tick, which
+  is warned about and kept, and the next tick's reconcile going ahead; a JVM `Error` from the read or the reconcile
+  propagated, not logged
   as a failed tick; and the debug page's skipped entries, each path and url escaped on its entry's one line, the url
   redacted
 - **MetricFilterTest** (`filter/`) — Allow/deny filtering: fully anchored regexes, deny winning over allow, whole
@@ -2441,6 +2464,16 @@ val mockProxy = mockk<Proxy>(relaxed = true)
 every { mockProxy.options } returns mockOptions
 ```
 
+Stub a setting on the options mock itself, through a local, never through the mock that returns it. A chained stub,
+`every { mockAgent.options.scrapeTimeoutSecs } returns 3`, has MockK make a new relaxed `options` mock and return it in
+place of the one configured, so every other setting reads 0 or false: `AgentHttpServiceTest`'s retry-bound test passed
+with no retries at all that way.
+
+```kotlin
+val options = mockAgent.options
+every { options.scrapeTimeoutSecs } returns 3
+```
+
 ### Test Mode
 
 Some components support a `isTestMode` flag that disables certain behaviors (like health check registration):
@@ -2483,7 +2516,7 @@ iterations used in integration tests.
 Several tests serve as regression guards for specific bugs, documented inline:
 
 - **ChunkedContextTest** — Validates chunk sequencing and input validation
-- **AgentHttpServiceHeaderTest** — Prevents stale Accept headers in cached HTTP clients
+- **AgentHttpServiceHeaderTest** — Each scrape's own Accept and Authorization headers through a cached HTTP client
 
 ## Coverage
 

@@ -5,25 +5,18 @@ package io.prometheus.agent
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
-import io.kotest.matchers.nulls.shouldNotBeNull
-import io.kotest.matchers.shouldBe
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.types.shouldBeInstanceOf
 import java.io.FileNotFoundException
 import javax.net.ssl.X509TrustManager
 
 class SslSettingsTest : StringSpec() {
   init {
-    // ==================== getKeyStore Tests ====================
-
-    "getKeyStore should throw FileNotFoundException for non-existent file" {
+    // getTrustManagerFactory and getTrustManager read the store through getKeyStore, so a missing file fails each the
+    // same way.
+    "getKeyStore should throw FileNotFoundException for a file that doesn't exist" {
       shouldThrow<FileNotFoundException> {
-        SslSettings.getKeyStore("non-existent-keystore.jks", "password")
-      }
-    }
-
-    "getKeyStore should throw for invalid file path" {
-      shouldThrow<FileNotFoundException> {
-        SslSettings.getKeyStore("/path/that/does/not/exist/keystore.jks", "test")
+        SslSettings.getKeyStore("/path/that/does/not/exist/keystore.jks", "password")
       }
     }
 
@@ -51,32 +44,11 @@ class SslSettingsTest : StringSpec() {
       password.all { it == '\u0000' }.shouldBeTrue()
     }
 
-    // ==================== getTrustManagerFactory Tests ====================
-
-    "getTrustManagerFactory should throw for non-existent keystore" {
-      shouldThrow<FileNotFoundException> {
-        SslSettings.getTrustManagerFactory("non-existent-keystore.jks", "password")
-      }
-    }
-
-    // ==================== getTrustManager Tests ====================
-
-    "getTrustManager should throw for non-existent keystore" {
-      shouldThrow<FileNotFoundException> {
-        SslSettings.getTrustManager("non-existent-keystore.jks", "password")
-      }
-    }
-
     // ==================== Success Path Tests ====================
-    // These exercise the success branches of getTrustManagerFactory and getTrustManager
-    // against a real (empty) keystore. The prior tests only covered the
-    // FileNotFoundException paths, leaving the success bodies uncovered.
 
     "getTrustManagerFactory should return initialized factory for valid keystore" {
       val (path, password) = createTempKeyStore()
-      val factory = SslSettings.getTrustManagerFactory(path, password)
-      factory.shouldNotBeNull()
-      factory.trustManagers.isNotEmpty() shouldBe true
+      SslSettings.getTrustManagerFactory(path, password).trustManagers.shouldNotBeEmpty()
     }
 
     "getTrustManager should return an X509TrustManager for valid keystore" {

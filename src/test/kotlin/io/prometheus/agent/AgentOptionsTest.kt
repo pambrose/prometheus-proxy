@@ -27,10 +27,12 @@ import io.prometheus.common.withLogLevelsRestored
 import io.prometheus.common.agentOptions
 import io.prometheus.common.agentOptionsFromConfig
 import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
 import io.prometheus.common.shouldBeRejected
 import io.prometheus.common.testConfigVals
 import java.io.File
 
+@Suppress("LargeClass")
 class AgentOptionsTest : StringSpec() {
   init {
     skipWhileEnvironmentOverrides()
@@ -164,6 +166,18 @@ class AgentOptionsTest : StringSpec() {
       val options = agentOptions(args, false)
       options.httpsTrustStorePath shouldBe "/etc/agent/truststore.jks"
       options.httpsTrustStorePassword shouldBe "s3cr3t"
+    }
+
+    // Trusting all trusts every chain, so a trust store set beside it takes no effect
+    // (AgentHttpService.resolveHttpsTrustManager), which the agent warns about as it starts.
+    "a trust store set beside trustAllX509Certificates should be warned about as ignored, and not otherwise" {
+      fun ignoredWarnings(vararg args: String) =
+        captureLogs<AgentOptions> { agentOptions(["--name", "test", "--proxy", "host"] + args.toList(), false) }
+          .levelsOf("http.trustStorePath is ignored because trustAllX509Certificates is enabled")
+
+      ignoredWarnings("--trust_all_x509", "--https_truststore", "/etc/agent/truststore.jks") shouldBe [Level.WARN]
+      ignoredWarnings("--https_truststore", "/etc/agent/truststore.jks").shouldBeEmpty()
+      ignoredWarnings("--trust_all_x509").shouldBeEmpty()
     }
 
     // The value config/config.conf documents

@@ -1,6 +1,6 @@
 # Prometheus-Proxy Test Suite Review — December 16, 2026
 
-**Status:** 72 findings: 42 fixed, 30 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
+**Status:** 72 findings: 50 fixed, 22 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
 (#11, #59, #60), and one is documentation drift (#61); the rest are tests that wouldn't catch the regression they're
 named for, or behavior no test asserts.
 
@@ -9,7 +9,8 @@ named for, or behavior no test asserts.
 defect; #47 in #784, step 18 of the December 16 code review; #8, #9, #13, #25, #26, #27, and #64 in #790, step 4; #1,
 #12, #20, #23, #24, #30, and #63 in #791, step 3; #4, #7, #28, #34, #35, #36, #58, and #67 in #792, step 6, #58 and #67
 with #784; #45, #46, #48, #49, #50, and #65 in #793, step 5, #65 with #784, and the proxy half of #38; #10, #17, #18,
-#37, and #68 in #794, step 8, #68 with #784; and #38 in #793 and #794.
+#37, and #68 in #794, step 8, #68 with #784; and #38 in #793 and #794; #5, #6, #16, #29, #31, #32, #33, and #66 in #795,
+step 7.
 
 **Date:** 2026-12-16
 
@@ -32,8 +33,8 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 2  | A login `next` with a tab, newline, or space, or past 2,048 characters, is never tested, though a tab is what turns it into an off-site redirect | Gap | Dashboard | high | ✅ |
 | 3  | No test has the agent refuse a proxy certificate it shouldn't trust | Gap | Agent TLS | high | ⬜ |
 | 4  | The agent's token header with the transport filter disabled, behind nginx, is never tested | Gap | Agent gRPC | high | ✅ |
-| 5  | The retry-bound test passes without retrying: a MockK chained stub zeroes the agent's options | Weak test | Agent HTTP | high | ⬜ |
-| 6  | The same-origin redirect check is tested on the port alone, never the host or scheme | Gap | Agent HTTP | high | ⬜ |
+| 5  | The retry-bound test passes without retrying: a MockK chained stub zeroes the agent's options | Weak test | Agent HTTP | high | ✅ |
+| 6  | The same-origin redirect check is tested on the port alone, never the host or scheme | Gap | Agent HTTP | high | ✅ |
 | 7  | A reclaim that fails in transport, with no answer from the proxy, is never tested | Gap | Agent paths | high | ✅ |
 | 8  | A consolidated join giving back the gone agents' path bytes is never asserted | Gap | Proxy registry | high | ✅ |
 | 9  | Nothing in CI checks that path counts and bytes stay in step with the path map | Gap | Proxy registry | high | ✅ |
@@ -43,7 +44,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 13 | The path manager spec's mock-context helper answers `isValid()` and `isNotValid()` both false | Weak test | Proxy registry | medium | ✅ |
 | 14 | CI's MINI harness profile never has two scrapes or registrations in flight at once | Weak test | Harness | medium | ⬜ |
 | 15 | No end-to-end test loses an agent with scrapes in flight | Gap | Harness | medium | ⬜ |
-| 16 | The Bug #11 header tests never call `AgentHttpService` | Weak test | Agent HTTP | medium | ⬜ |
+| 16 | The Bug #11 header tests never call `AgentHttpService` | Weak test | Agent HTTP | medium | ✅ |
 | 17 | A JVM `Error` from registering the agent or its paths isn't tested to stop the agent | Gap | Agent | medium | ✅ |
 | 18 | Three of `Agent`'s connection-ending paths never run in a test | Gap | Agent | medium | ✅ |
 | 19 | The relay's header shrinking, and its last-resort cut of a row, never run in a test | Gap | Agent relay | medium | ⬜ |
@@ -56,11 +57,11 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 26 | The counted-identity test checks path counts, not path bytes | Gap | Proxy budgets | medium | ✅ |
 | 27 | The path manager's Lincheck spec never puts two agents on a consolidated path, nor checks bytes | Weak test | Proxy registry | medium | ✅ |
 | 28 | The agent path manager's Lincheck spec doesn't race path notices or the reclaim | Weak test | Agent paths | medium | ✅ |
-| 29 | The client cache's Lincheck check for a close during use has a nanosecond window | Weak test | Agent HTTP | medium | ⬜ |
+| 29 | The client cache's Lincheck check for a close during use has a nanosecond window | Weak test | Agent HTTP | medium | ✅ |
 | 30 | Two `verify(exactly = 0)` calls can never fail: an omitted default argument matches exactly | Weak test | Proxy gRPC | medium | ✅ |
-| 31 | A failed, timed-out, or refused scrape giving back its cached HTTP client is untested | Gap | Agent HTTP | medium | ⬜ |
-| 32 | A metrics source that swallows the size cap's exception is untested | Gap | Agent HTTP | medium | ⬜ |
-| 33 | The `unsuccessful` scrape outcome is never asserted | Gap | Agent HTTP | medium | ⬜ |
+| 31 | A failed, timed-out, or refused scrape giving back its cached HTTP client is untested | Gap | Agent HTTP | medium | ✅ |
+| 32 | A metrics source that swallows the size cap's exception is untested | Gap | Agent HTTP | medium | ✅ |
+| 33 | The `unsuccessful` scrape outcome is never asserted | Gap | Agent HTTP | medium | ✅ |
 | 34 | A keepalive kept out of the scrape backlog is untested | Gap | Agent gRPC | medium | ✅ |
 | 35 | Failover's order, the endpoint moved before the channel is rebuilt, is unchecked | Weak test | Agent gRPC | medium | ✅ |
 | 36 | The agent channel's gRPC keepalive options are never checked | Weak test | Agent gRPC | medium | ✅ |
@@ -93,7 +94,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 63 | Proxy gRPC, auth, and chunking: smaller gaps and weak tests | Mixed | Proxy gRPC | low | ✅ |
 | 64 | Proxy registry and budgets: smaller gaps and weak tests | Mixed | Proxy registry | low | ✅ |
 | 65 | Proxy HTTP, options, and metrics: smaller gaps and tests that can't fail | Mixed | Proxy HTTP | low | ✅ |
-| 66 | Agent scraping and HTTP: smaller gaps and weak tests | Mixed | Agent HTTP | low | ⬜ |
+| 66 | Agent scraping and HTTP: smaller gaps and weak tests | Mixed | Agent HTTP | low | ✅ |
 | 67 | Agent gRPC and paths: smaller gaps and weak tests | Mixed | Agent gRPC | low | ✅ |
 | 68 | Agent lifecycle and embedding: smaller gaps and filler | Mixed | Agent | low | ✅ |
 | 69 | Dashboard pages and relay: smaller gaps and loose assertions | Mixed | Relay pages | low | ⬜ |
@@ -377,7 +378,7 @@ Every agent with a token behind a reverse proxy then gets `UNAUTHENTICATED` on e
 `ServerInterceptor` records `META_AGENT_TOKEN_KEY`: it gets the token with the transport filter disabled and with it on,
 and no header with an empty token.
 
-### 5. ⬜ The retry-bound test passes without retrying: a MockK chained stub zeroes the agent's options
+### 5. ✅ The retry-bound test passes without retrying: a MockK chained stub zeroes the agent's options
 
 **Where:** `AgentHttpServiceTest.kt:1750`, "Bug #3: total fetch time should be bounded by scrapeTimeoutSecs despite
 retries"; the stub at `:1765`. The same stub is at `:1152`.
@@ -393,7 +394,11 @@ about 40 seconds.
 **Fix:** stub the options mock through a local (`val options = mockAgent.options; every { options.scrapeTimeoutSecs }
 returns 3`), and assert the target saw more than one request, so the test shows retries ran. Do the same at `:1152`.
 
-### 6. ⬜ The same-origin redirect check is tested on the port alone, never the host or scheme
+**Resolution:** Fixed in #795 (2026-12-18). `AgentHttpServiceTest`'s mock agent builder takes the scrape timeout, so
+the retry-bound test keeps its retries and asserts the target saw more than one request, and the timed-out and
+trust-store tests no longer chain their stubs; `docs/TESTING.md`'s MockK section explains the trap.
+
+### 6. ✅ The same-origin redirect check is tested on the port alone, never the host or scheme
 
 **Where:** `AgentHttpService.kt:654` (`hasSameOrigin`); `AgentHttpServiceTest.kt:527`.
 
@@ -406,6 +411,9 @@ code's comment describes.
 
 **Fix:** register `http://127.0.0.1:P/metrics` redirecting to `http://localhost:P/steal` (the same server by another
 name), and to `https://127.0.0.1:P/…`. Assert a 302 each time, and that `/steal` is never requested.
+
+**Resolution:** Fixed in #795 (2026-12-18). `AgentHttpServiceTest` redirects a target with credentials to `localhost`
+on its port and to `https` on it, and asserts a 302 each time and that `/steal` is never requested.
 
 ### 7. ✅ A reclaim that fails in transport, with no answer from the proxy, is never tested
 
@@ -598,7 +606,7 @@ which then hold their in-flight slots until `scrapeRequestTimeoutSecs`.
 about 2 seconds, the history's `agent_disconnected`, and an empty scrape map. Then a new launch on the same path
 answers 200.
 
-### 16. ⬜ The Bug #11 header tests never call `AgentHttpService`
+### 16. ✅ The Bug #11 header tests never call `AgentHttpService`
 
 **Where:** `AgentHttpServiceHeaderTest.kt` (both tests).
 
@@ -610,6 +618,10 @@ forwarded bearer token would then reach later scrapes that share the client.
 
 **Fix:** one service, two scrapes of the same target with different `accept` values, an `authHeader` on the first and
 none on the second. The target should see each scrape's own `Accept`, and no `Authorization` on the second.
+
+**Resolution:** Fixed in #795 (2026-12-18). `AgentHttpServiceHeaderTest` scrapes one target three times through one
+service and one cached client, and asserts the target saw each scrape's own `Accept`, and `Authorization` only on the
+scrape that sent one.
 
 ### 17. ✅ A JVM `Error` from registering the agent or its paths isn't tested to stop the agent
 
@@ -823,7 +835,7 @@ brings a path back mid-unregister.
 **Resolution:** Fixed in #792 (2026-12-18). `AgentPathManagerLincheckTest` adds `notice(path)`, a free notice, and
 `reclaim()` operations, raced with register, unregister, and reconcile under the existing `local == onProxy` check.
 
-### 29. ⬜ The client cache's Lincheck check for a close during use has a nanosecond window
+### 29. ✅ The client cache's Lincheck check for a close during use has a nanosecond window
 
 **Where:** `HttpClientCacheLincheckTest.kt:115-117` (`scrapeOnce`).
 
@@ -832,6 +844,11 @@ spec almost never sees the property it's named for.
 
 **Fix:** record each client's `CacheEntry`, and have `RecordingEngine.close()` note a violation when the entry
 `isInUse()`. That catches any close during use, whatever the timing.
+
+**Resolution:** Fixed in #795 (2026-12-18). `HttpClientCacheLincheckTest` records each client's entry and notes a
+violation if it's in use as the engine closes; a scrape now takes its client in one operation and gives it back in a
+later one, so most evictions hit a client in use, and a cache that closes one fails the spec. `HttpClientCacheTest`
+also asserts an evicted client in use stays open until released.
 
 ### 30. ✅ Two `verify(exactly = 0)` calls can never fail: an omitted default argument matches exactly
 
@@ -846,7 +863,7 @@ assertions are what catch a regression today.
 **Resolution:** Fixed in #791 (2026-12-18). The two `addPath` verifies give all four arguments and the
 `assignProperties` one both, so each matches any call.
 
-### 31. ⬜ A failed, timed-out, or refused scrape giving back its cached HTTP client is untested
+### 31. ✅ A failed, timed-out, or refused scrape giving back its cached HTTP client is untested
 
 **Where:** `AgentHttpService.kt:404-412` (`fetchContent`'s `finally { onFinishedWithClient }`).
 
@@ -857,7 +874,10 @@ its host restarts.
 **Fix:** after a scrape that times out, take the entry with `getOrCreateClient(ClientKey(null, null)) { error("not
 cached") }`, give it back, `service.close()`, and assert `!entry.client.isActive`.
 
-### 32. ⬜ A metrics source that swallows the size cap's exception is untested
+**Resolution:** Fixed in #795 (2026-12-18). `AgentHttpServiceTest` runs a refused, a timed-out, and a 413 scrape, then
+asserts the shared client's entry isn't in use and that `close()` closes its client.
+
+### 32. ✅ A metrics source that swallows the size cap's exception is untested
 
 **Where:** `AgentHttpService.kt:313-318` (`CappedBytes.exceeded`).
 
@@ -870,7 +890,10 @@ partial metrics.
 **Fix:** one source that swallows the `IOException` and one that rethrows it as an `IllegalStateException`. Assert a 413
 for both.
 
-### 33. ⬜ The `unsuccessful` scrape outcome is never asserted
+**Resolution:** Fixed in #795 (2026-12-18). `MetricsSourceTest` has a source that swallows the cap's exception and
+one that wraps it, and asserts a 413 for both.
+
+### 33. ✅ The `unsuccessful` scrape outcome is never asserted
 
 **Where:** `AgentHttpService.kt:481` and `:535` (`UNSUCCESSFUL_MSG`).
 
@@ -881,6 +904,9 @@ for both.
 dashboard's history.
 
 **Fix:** in the 404, 500, and 413 tests, assert `scrapeCounterMsg` and verify the counter's call.
+
+**Resolution:** Fixed in #795 (2026-12-18). `AgentHttpServiceTest`'s 404, 500, and 413 tests assert `unsuccessful`
+and verify the counter's call, and the 500 test the reason "Unsuccessful response code 500".
 
 ### 34. ✅ A keepalive kept out of the scrape backlog is untested
 
@@ -1447,7 +1473,7 @@ and `eventually` in place of the delays (`ScrapeDispatchTest`), the teardown ord
 (`ProxyTest`), and the bind host and idle timeout (`ProxyHttpServiceTest`). `ProxyHttpRoutesTest` has one `init {}`,
 `getFormattedLog` is called directly, and `ProxyMetricsLincheckTest` closes the metrics it opens.
 
-### 66. ⬜ Agent scraping and HTTP: smaller gaps and weak tests
+### 66. ✅ Agent scraping and HTTP: smaller gaps and weak tests
 
 - **Retries:** retries on an exception, not a 5xx (`AgentHttpService.kt:591`), are untested. Use a `ServerSocket` that
   closes the first connection and answers the second.
@@ -1491,6 +1517,11 @@ and `eventually` in place of the delays (`ScrapeDispatchTest`), the teardown ord
   - Most `service.close()` calls aren't in a `finally`, and the spy test at `:1667` never closes its service.
   - `PathDiscoveryServiceTest:322-329` is mangled.
 - **Sweeper error handlers:** the cache sweeper's error handlers (`HttpClientCache.kt:71-74`, `:101-103`) never run.
+
+**Resolution:** Fixed in #795 (2026-12-18). `AgentHttpServiceTest` covers the retry on a dropped connection, the
+redirect limit, decoded credentials, the warning throttle, and the fetch span's tags, `AgentMetricsTest` the gauges,
+and the new `HttpClientCacheSweeperTest`, on a test dispatcher, the shutdown and the sweeper's error handlers; the
+real-time waits, tautologies, fixed ports, and unclosed services are gone, and every other item has its test.
 
 ### 67. ✅ Agent gRPC and paths: smaller gaps and weak tests
 
