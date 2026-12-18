@@ -5,7 +5,6 @@ package io.prometheus.common
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import io.kotest.assertions.throwables.shouldThrow
-import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -17,7 +16,6 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotBeEmpty
 import io.kotest.matchers.string.shouldNotContain
 import io.prometheus.common.BaseOptions.Companion.resolveBoolean
-import io.prometheus.common.BaseOptions.Companion.resolveValue
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.net.URI
@@ -748,45 +746,41 @@ class BaseOptionsTest : StringSpec() {
       ).shouldBeFalse()
     }
 
-    // ==================== resolveValue precedence (CLI > env > config) ====================
+    // ==================== Int, Long, and String option precedence (CLI > env > config) ====================
 
-    // The Int, Long, and String options resolve through resolveValue, so their environment variables' place in the
-    // order is tested here, where the environment can be given, as a process can't set its own. Each row is a flag (or
-    // its unset marker), a variable (or null for unset), and a config value.
-    "resolveValue should take the flag, then the environment, then the config, for an Int and a String option" {
-      val ints =
-        [
-          Triple(8181, "9191", 8282) to 8181,
-          Triple(0, "9191", 8282) to 0,
-          Triple(-1, "9191", 8282) to 9191,
-          Triple(-1, null, 8282) to 8282,
-        ]
-      ints.forEach { (row, expected) ->
-        val (cli, env, config) = row
-        withClue(row) {
-          resolveValue(cli, -1, env, config) { EnvVars.parseIntStrict("PROXY_PORT", it) } shouldBe expected
-        }
-      }
+    // A process can't set its own environment, so each resolution is given one, as EnvVars.valueIn is: a flag given
+    // wins, -1 or an empty string marking one not given, then the variable, then the config.
+    "the Int, Long, and String options should take the flag, then the environment, then the config" {
+      val env = mapOf("PROXY_PORT" to "9191", "HANDSHAKE_TIMEOUT_SECS" to "61", "SD_PATH" to "env-sd")::get
+      val noEnv = { _: String -> null }
 
-      val strings =
-        [
-          Triple("flag-sd", "env-sd", "config-sd") to "flag-sd",
-          Triple("", "env-sd", "config-sd") to "env-sd",
-          Triple("", null, "config-sd") to "config-sd",
-        ]
-      strings.forEach { (row, expected) ->
-        val (cli, env, config) = row
-        withClue(row) { resolveValue(cli, "", env, config) { it } shouldBe expected }
+      with(proxyOptions([])) {
+        resolveIntOption(8181, EnvVars.PROXY_PORT, 8282, env) shouldBe 8181
+        resolveIntOption(0, EnvVars.PROXY_PORT, 8282, env) shouldBe 0
+        resolveIntOption(-1, EnvVars.PROXY_PORT, 8282, env) shouldBe 9191
+        resolveIntOption(-1, EnvVars.PROXY_PORT, 8282, noEnv) shouldBe 8282
+
+        resolveLongOption(30L, EnvVars.HANDSHAKE_TIMEOUT_SECS, 60L, env) shouldBe 30L
+        resolveLongOption(-1L, EnvVars.HANDSHAKE_TIMEOUT_SECS, 60L, env) shouldBe 61L
+        resolveLongOption(-1L, EnvVars.HANDSHAKE_TIMEOUT_SECS, 60L, noEnv) shouldBe 60L
+
+        resolveStringOption("flag-sd", EnvVars.SD_PATH, "config-sd", env) shouldBe "flag-sd"
+        resolveStringOption("", EnvVars.SD_PATH, "config-sd", env) shouldBe "env-sd"
+        resolveStringOption("", EnvVars.SD_PATH, "config-sd", noEnv) shouldBe "config-sd"
       }
     }
 
-    // A flag given wins without the variable being read, so a variable that doesn't parse fails startup only when no
+    // A flag given wins without the variable being parsed, so a variable that doesn't parse fails startup only when no
     // flag overrides it.
-    "resolveValue should parse the environment only when no flag is given, and throw for a value it can't take" {
-      val parse = { value: String -> EnvVars.parseLongStrict("HANDSHAKE_TIMEOUT_SECS", value) }
+    "an option should parse the environment only without a flag, and refuse a value it can't take" {
+      val env = mapOf("HANDSHAKE_TIMEOUT_SECS" to "not-a-number")::get
+      val options = proxyOptions([])
 
-      resolveValue(30L, -1L, "not-a-number", 60L, parse) shouldBe 30L
-      val error = shouldThrow<IllegalArgumentException> { resolveValue(-1L, -1L, "not-a-number", 60L, parse) }
+      options.resolveLongOption(30L, EnvVars.HANDSHAKE_TIMEOUT_SECS, 60L, env) shouldBe 30L
+      val error =
+        shouldThrow<IllegalArgumentException> {
+          options.resolveLongOption(-1L, EnvVars.HANDSHAKE_TIMEOUT_SECS, 60L, env)
+        }
       error.message shouldContain "HANDSHAKE_TIMEOUT_SECS"
       error.message shouldContain "not-a-number"
     }

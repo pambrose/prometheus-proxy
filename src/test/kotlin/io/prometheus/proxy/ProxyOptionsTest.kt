@@ -174,18 +174,20 @@ class ProxyOptionsTest : StringSpec() {
 
     "each gRPC setting should be read from its proxy.grpc key" {
       val options =
-        proxyOptions(grpcSettings.map { "-Dproxy.grpc.${it.key}=${it.value}" } + GRPC_WITHOUT_CALLS_KEY)
+        proxyOptions(
+          grpcSettings.map { "-Dproxy.grpc.${it.key}=${it.value}" } + "-Dproxy.grpc.permitKeepAliveWithoutCalls=true",
+        )
 
       grpcSettings.forEach { setting -> withClue(setting.key) { setting.resolved(options) shouldBe setting.value } }
       options.permitKeepAliveWithoutCalls.shouldBeTrue()
     }
 
-    // Each flag given with a config value of its own, which it must win over.
+    // Each flag given with a config value of its own, 100 past the flag's, which it must win over.
     "each gRPC setting's flag should win over its proxy.grpc key" {
       val options =
         proxyOptions(
           grpcSettings.flatMap {
-            listOf(it.flag, "${it.value}", "-Dproxy.grpc.${it.key}=${it.value + CONFIG_OFFSET}")
+            listOf(it.flag, "${it.value}", "-Dproxy.grpc.${it.key}=${it.value + 100}")
           } + listOf("--permit_keepalive_without_calls", "-Dproxy.grpc.permitKeepAliveWithoutCalls=false"),
         )
 
@@ -895,11 +897,5 @@ class ProxyOptionsTest : StringSpec() {
       shouldThrow<IllegalArgumentException> { ProxyOptions(args) }
       shouldNotThrowAny { ProxyOptions(args, parseOnly = true) }
     }
-  }
-
-  private companion object {
-    // What each gRPC setting's config value is set to past its flag's, in the case the flag must win.
-    const val CONFIG_OFFSET = 100L
-    const val GRPC_WITHOUT_CALLS_KEY = "-Dproxy.grpc.permitKeepAliveWithoutCalls=true"
   }
 }

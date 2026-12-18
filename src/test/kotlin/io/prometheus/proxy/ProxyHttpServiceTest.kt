@@ -2,7 +2,6 @@
 
 package io.prometheus.proxy
 
-import com.typesafe.config.ConfigFactory
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
@@ -10,8 +9,8 @@ import io.kotest.matchers.string.shouldContain
 import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.Proxy
-import io.prometheus.common.ConfigVals
 import io.prometheus.common.LOOPBACK_HOST
+import io.prometheus.common.testConfigVals
 import java.net.Socket
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
@@ -19,11 +18,8 @@ import kotlin.time.measureTime
 class ProxyHttpServiceTest : StringSpec() {
   // A mock proxy whose config is [settings] over the defaults
   private fun createMockProxy(settings: String = ""): Proxy {
-    val config = ConfigFactory.parseString(settings).withFallback(ConfigFactory.load())
-    val configVals = ConfigVals(config)
-
     val mockProxy = mockk<Proxy>(relaxed = true)
-    every { mockProxy.proxyConfigVals } returns configVals.proxy
+    every { mockProxy.proxyConfigVals } returns testConfigVals(settings).proxy
     every { mockProxy.isZipkinEnabled } returns false
     return mockProxy
   }

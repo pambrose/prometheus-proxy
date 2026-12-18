@@ -27,11 +27,9 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.application.install
-import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.request.path
 import io.ktor.server.routing.routing
-import io.ktor.utils.io.ClosedByteChannelException
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -46,6 +44,7 @@ import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 import io.prometheus.common.captureLogs
 import io.prometheus.common.collectingScrapeTracing
 import io.prometheus.common.proxyOptions
+import io.prometheus.common.startAndAwaitReady
 import ch.qos.logback.classic.Level
 import io.prometheus.grpc.ScrapeRequest
 import io.prometheus.metrics.core.metrics.Counter
@@ -53,7 +52,6 @@ import io.prometheus.proxy.ProxyHttpConfig.configureKtorServer
 import io.prometheus.proxy.relay.RelayFootprint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -62,7 +60,6 @@ import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource.Monotonic
 import io.ktor.server.cio.CIO as ServerCIO
 import kotlinx.coroutines.async
 
@@ -121,30 +118,6 @@ class ProxyHttpRoutesTest : StringSpec() {
     return proxy
   }
 
-  private suspend fun startServerAndGetPort(server: EmbeddedServer<*, *>): Int {
-    server.start(wait = false)
-    val port = server.engine.resolvedConnectors().first().port
-
-    // A bound TCP port doesn't mean Ktor's accept loop is wired up — the kernel
-    // can complete the SYN/ACK handshake before user-space accept() runs, and
-    // the very next real request lands as a "Connection reset". Probe with an
-    // actual HTTP exchange and retry on transient channel/connect failures.
-    val deadline = Monotonic.markNow() + 5.seconds
-    newHttpClient().use { probeClient ->
-      while (Monotonic.markNow() < deadline) {
-        try {
-          probeClient.get("http://localhost:$port/__readiness_probe__")
-          return port
-        } catch (_: java.io.IOException) {
-          delay(20.milliseconds)
-        } catch (_: ClosedByteChannelException) {
-          delay(20.milliseconds)
-        }
-      }
-    }
-    error("Embedded server on port $port did not start accepting requests within 5s")
-  }
-
   // Serves [proxy]'s routes on a loopback port the OS picks, for [block], which gets the port and a client. [onRespond]
   // is called with each call as a route responds to it, inside the route, before the response is sent. [configured]
   // installs the scrape server's plugins too, as ProxyHttpService does, but for its call log.
@@ -163,7 +136,7 @@ class ProxyHttpRoutesTest : StringSpec() {
       }
     }
     return try {
-      val port = startServerAndGetPort(server)
+      val port = server.startAndAwaitReady()
       newHttpClient().use { client -> block(port, client) }
     } finally {
       server.stop(0, 0)
@@ -178,13 +151,20 @@ class ProxyHttpRoutesTest : StringSpec() {
   ): String =
     Socket(LOOPBACK_HOST, port).use { socket ->
       socket.soTimeout = 5_000
-      val request = "GET $target HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-      socket.getOutputStream().apply {
-        write(request.toByteArray(Charsets.ISO_8859_1))
-        flush()
-      }
+      socket.sendGet(target, "Connection: close\r\n")
       socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
     }
+
+  // Writes a GET of [target], as it is, with [headers] after its Host header.
+  private fun Socket.sendGet(
+    target: String,
+    headers: String = "",
+  ) {
+    getOutputStream().apply {
+      write("GET $target HTTP/1.1\r\nHost: localhost\r\n$headers\r\n".toByteArray(Charsets.ISO_8859_1))
+      flush()
+    }
+  }
 
   // Turns on every consumer of a scrape's path on [proxy]: debug and the dashboard, so a scrape writes its /debug line,
   // its dashboard record, and its event, which goes to the returned bus; and the metrics, whose proxy.metrics { }
@@ -473,10 +453,7 @@ class ProxyHttpRoutesTest : StringSpec() {
 
       withScrapeRoutes(proxy, configured = true) { port, _ ->
         Socket(LOOPBACK_HOST, port).use { socket ->
-          socket.getOutputStream().apply {
-            write("GET /test-metrics HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
-            flush()
-          }
+          socket.sendGet("/test-metrics")
           // The agent never answers, so the scrape waits, queued, until the client hangs up.
           eventually(5.seconds) { agentContext.scrapeRequestBacklogSize shouldBe 1 }
         }

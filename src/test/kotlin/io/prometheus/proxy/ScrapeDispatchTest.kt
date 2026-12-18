@@ -106,11 +106,11 @@ class ScrapeDispatchTest : StringSpec() {
 
   // Runs one successful scrape whose target answered with Content-Type [contentType], and returns the proxy's response.
   private suspend fun submitWithContentType(contentType: String): ScrapeRequestResponse =
-    submitPlainResult(contentType = contentType)
+    submitResult(contentType = contentType)
 
-  // Runs one scrape whose agent answers with a plain (not gzipped) result of [statusCode], [contentType], and [body],
-  // or, with [zipped], [body] gzipped, on a proxy started with [args], and returns the proxy's response.
-  private suspend fun submitPlainResult(
+  // Runs one scrape whose agent answers with a result of [statusCode], [contentType], and [body], sent as text or, with
+  // [zipped], gzipped, on a proxy started with [args], and returns the proxy's response.
+  private suspend fun submitResult(
     statusCode: Int = 200,
     contentType: String = "text/plain; charset=utf-8",
     body: String = "metric_value 1.0",
@@ -364,7 +364,7 @@ class ScrapeDispatchTest : StringSpec() {
     // A result past the in-flight result budget fails its scrape with a 503 of its own label.
     "submitScrapeRequest should return 503 when the agent's result doesn't fit the in-flight result budget" {
       val response =
-        submitPlainResult(body = "x".repeat(2 * 1024 * 1024), args = ["-Dproxy.internal.maxInFlightResultMBytes=1"])
+        submitResult(body = "x".repeat(2 * 1024 * 1024), args = ["-Dproxy.internal.maxInFlightResultMBytes=1"])
 
       response.statusCode shouldBe HttpStatusCode.ServiceUnavailable
       response.updateMsg shouldBe "proxy_result_bytes_limit"
@@ -542,7 +542,7 @@ class ScrapeDispatchTest : StringSpec() {
       try {
         every { anyConstructed<ScrapeRequestWrapper>().scrapeResults } returns null
 
-        val response = submitPlainResult()
+        val response = submitResult()
 
         response.statusCode shouldBe HttpStatusCode.ServiceUnavailable
         response.updateMsg shouldBe ScrapeDispatch.MISSING_RESULTS_LABEL
@@ -688,8 +688,8 @@ class ScrapeDispatchTest : StringSpec() {
     // is served, and one a byte longer is a 413.
     "submitScrapeRequest should serve a gzipped body of exactly maxUnzippedContentSizeMBytes, and refuse a byte more" {
       val oneMiB = ["-Dproxy.internal.maxUnzippedContentSizeMBytes=1"]
-      val atLimit = submitPlainResult(body = "a".repeat(1 shl 20), args = oneMiB, zipped = true)
-      val pastLimit = submitPlainResult(body = "a".repeat((1 shl 20) + 1), args = oneMiB, zipped = true)
+      val atLimit = submitResult(body = "a".repeat(1 shl 20), args = oneMiB, zipped = true)
+      val pastLimit = submitResult(body = "a".repeat((1 shl 20) + 1), args = oneMiB, zipped = true)
 
       atLimit.statusCode shouldBe HttpStatusCode.OK
       atLimit.byteCount shouldBe (1L shl 20)
@@ -803,7 +803,7 @@ class ScrapeDispatchTest : StringSpec() {
     // connection, a 204 or 205 with the body after it, or a number that isn't an HTTP status at all.
     "submitScrapeRequest should answer 502 invalid_response for a status the proxy can't serve" {
       for (status in [-1, 0, 99, 100, 101, 103, 204, 205, 304, 600, 99_999]) {
-        val response = submitPlainResult(statusCode = status)
+        val response = submitResult(statusCode = status)
 
         withClue(status) {
           response.statusCode shouldBe HttpStatusCode.BadGateway
@@ -817,7 +817,7 @@ class ScrapeDispatchTest : StringSpec() {
 
     "submitScrapeRequest should pass a target's other statuses through" {
       for ((status, body) in [200 to "metric_value 1.0", 203 to "metric_value 1.0", 302 to "", 404 to "", 503 to ""]) {
-        val response = submitPlainResult(statusCode = status)
+        val response = submitResult(statusCode = status)
 
         withClue(status) {
           response.statusCode shouldBe HttpStatusCode.fromValue(status)
@@ -829,11 +829,11 @@ class ScrapeDispatchTest : StringSpec() {
     // maxUnzippedContentSizeMBytes bounded only a gzipped body, so a plain one, up to gRPC's 4 MiB message limit,
     // passed any lower limit, including 0, which is to refuse all content.
     "submitScrapeRequest should hold a plain body to maxUnzippedContentSizeMBytes, in bytes" {
-      val refused = submitPlainResult(body = "a", args = ["-Dproxy.internal.maxUnzippedContentSizeMBytes=0"])
+      val refused = submitResult(body = "a", args = ["-Dproxy.internal.maxUnzippedContentSizeMBytes=0"])
       val oneMiB = ["-Dproxy.internal.maxUnzippedContentSizeMBytes=1"]
-      val atLimit = submitPlainResult(body = "a".repeat(1 shl 20), args = oneMiB)
+      val atLimit = submitResult(body = "a".repeat(1 shl 20), args = oneMiB)
       // Half a MiB of characters, but a byte past a MiB of UTF-8.
-      val pastLimit = submitPlainResult(body = "é".repeat(1 shl 19) + "a", args = oneMiB)
+      val pastLimit = submitResult(body = "é".repeat(1 shl 19) + "a", args = oneMiB)
 
       refused.statusCode shouldBe HttpStatusCode.PayloadTooLarge
       refused.updateMsg shouldBe "payload_too_large"

@@ -46,9 +46,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.CompletableDeferred
@@ -825,13 +822,9 @@ class ProxyTest : StringSpec() {
       val marker = ProxyEvent.PathRegistered("marker", "none")
 
       val seen =
-        coroutineScope {
-          val subscribed = CompletableDeferred<Unit>()
-          val collected = async { proxy.eventBus.flow.onSubscription { subscribed.complete(Unit) }.take(1).toList() }
-          subscribed.await()
+        collectEvents(proxy.eventBus, 1) {
           proxy.removeAgentContext(pending.agentId, RemovalReason.TERMINATION)
           proxy.eventBus.emit(marker)
-          collected.await()
         }
 
       seen shouldBe [marker]
@@ -845,13 +838,9 @@ class ProxyTest : StringSpec() {
       val marker = ProxyEvent.PathRegistered("marker", "none")
 
       val seen =
-        coroutineScope {
-          val subscribed = CompletableDeferred<Unit>()
-          val collected = async { proxy.eventBus.flow.onSubscription { subscribed.complete(Unit) }.take(2).toList() }
-          subscribed.await()
+        collectEvents(proxy.eventBus, 2) {
           proxy.removeAgentContext(agent.agentId, RemovalReason.TERMINATION)
           proxy.eventBus.emit(marker)
-          collected.await()
         }
 
       seen shouldBe [ProxyEvent.AgentDisconnected(agent.agentId, RemovalReason.TERMINATION), marker]

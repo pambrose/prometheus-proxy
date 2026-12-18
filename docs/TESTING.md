@@ -1292,8 +1292,8 @@ Three support helpers also live here (not test classes themselves):
   accepts every other character; `segmentProblem` names a `/` or `\` after the leading slash, encoded or not, and a
   dot segment, encoded or not, with or without `;` parameters; `pathProblem` names the first of either; and
   `labelsProblem` names a label service discovery can't serve, with the name escaped
-- **BaseOptionsTest** — Shared CLI argument parsing, config loading, boolean resolution; `resolveValue`, which the Int,
-  Long, and String options resolve through, taking the flag, then the environment, then the config, and parsing the
+- **BaseOptionsTest** — Shared CLI argument parsing, config loading, boolean resolution; the Int, Long, and String
+  options' resolution, given an environment, taking the flag, then the environment, then the config, and parsing the
   environment only without a flag; in a forked JVM, a standalone agent or proxy whose config URL carries credentials
   exits 1 on a setting it rejects, with one log line and no credentials or uncaught stack trace; a standalone process's
   `debug` sets the `io.prometheus` loggers and leaves the root, and so gRPC's, at INFO, and its `warn` sets both
@@ -1646,10 +1646,11 @@ These support helpers also live here (not test classes themselves):
   `respond` with each connection it accepts, on a daemon thread of its own, for the length of a block, then closes
   the server and every connection it accepted, which ends a client still reading one; for a response no HTTP server
   sends, one that stalls, drips, or is cut short, shared by `ConfigUrlTest` and `AgentHttpServiceTest`
-- **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted,
-  optionally at a lower level, restoring the logger's appenders and level afterward, `levelsOf(text)`, the levels of
-  the captured lines holding some text, in order, and `withLogLevelsRestored`,
-  which puts the root and `io.prometheus` loggers' levels back after a block that sets them, as a `logLevel` does
+- **LogCapture** — `captureLogs<T>(level) { … }`, which runs a block and returns what `T`'s logger emitted, optionally
+  at a lower level, restoring the logger's appenders and level afterward, `watchLogs`, which gives the block the events
+  as they're logged, to wait for a line another thread logs, `levelsOf(text)`, the levels of the captured lines holding
+  some text, in order, and `withLogLevelsRestored`, which puts the root and `io.prometheus` loggers' levels back after a
+  block that sets them, as a `logLevel` does
 - **TracingMocks** — `collectInto(spans)`, a span handler that keeps a copy of each span a Tracing finishes, as it was
   when it finished, for the specs that read what was traced, and `collectingScrapeTracing(spans)`, a `ScrapeTracing`
   whose spans land there

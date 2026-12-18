@@ -14,27 +14,28 @@ import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 
-class ProxyEventBusTest : StringSpec() {
-  // Collects exactly [count] events, guaranteeing the subscriber is registered before [emit] runs.
-  // onSubscription fires after registration, so this is deterministic -- no sleeps, no yield races.
-  private suspend fun collect(
-    bus: ProxyEventBus,
-    count: Int,
-    emit: () -> Unit,
-  ): List<ProxyEvent> =
-    coroutineScope {
-      val subscribed = CompletableDeferred<Unit>()
-      val collected = async { bus.flow.onSubscription { subscribed.complete(Unit) }.take(count).toList() }
-      subscribed.await()
-      emit()
-      collected.await()
-    }
+// Collects exactly [count] events from [bus], guaranteeing the subscriber is registered before [emit] runs.
+// onSubscription fires after registration, so this is deterministic -- no sleeps, no yield races. ProxyTest uses it
+// too.
+internal suspend fun collectEvents(
+  bus: ProxyEventBus,
+  count: Int,
+  emit: () -> Unit,
+): List<ProxyEvent> =
+  coroutineScope {
+    val subscribed = CompletableDeferred<Unit>()
+    val collected = async { bus.flow.onSubscription { subscribed.complete(Unit) }.take(count).toList() }
+    subscribed.await()
+    emit()
+    collected.await()
+  }
 
+class ProxyEventBusTest : StringSpec() {
   init {
     "a subscriber should receive emitted events in order" {
       val bus = ProxyEventBus()
       val seen =
-        collect(bus, 5) {
+        collectEvents(bus, 5) {
           bus.emit(ProxyEvent.AgentConnected("agent-1"))
           bus.emit(ProxyEvent.PathRegistered("app_metrics", "agent-1"))
           bus.emit(ProxyEvent.ScrapeCompleted("agent-1", "app_metrics", true))
@@ -67,7 +68,7 @@ class ProxyEventBusTest : StringSpec() {
       // Far more than the buffer holds, with nobody collecting: each is dropped as it is emitted.
       repeat(5_000) { bus.emit(ProxyEvent.PathRegistered("path-$it", "agent-1")) }
 
-      val seen = collect(bus, 1) { bus.emit(ProxyEvent.AgentConnected("late")) }
+      val seen = collectEvents(bus, 1) { bus.emit(ProxyEvent.AgentConnected("late")) }
 
       // replay = 0, so a late subscriber sees only what was emitted after it subscribed.
       seen shouldHaveSize 1
@@ -103,7 +104,7 @@ class ProxyEventBusTest : StringSpec() {
       val marker = ProxyEvent.PathRegistered("marker", "none")
 
       val seen =
-        collect(bus, 2) {
+        collectEvents(bus, 2) {
           manager.addAgentContext(context)
           manager.removeFromContextManager(context.agentId, RemovalReason.TERMINATION).shouldNotBeNull()
           bus.emit(marker)
@@ -123,7 +124,7 @@ class ProxyEventBusTest : StringSpec() {
       val marker = ProxyEvent.PathRegistered("marker", "none")
 
       val seen =
-        collect(bus, 2) {
+        collectEvents(bus, 2) {
           manager.addAgentContext(context, announce = false)
           manager.announceAgentContext(context.agentId)
           manager.announceAgentContext(context.agentId)

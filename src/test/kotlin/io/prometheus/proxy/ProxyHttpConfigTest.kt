@@ -3,13 +3,10 @@
 package io.prometheus.proxy
 
 import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.core.read.ListAppender
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
 import io.ktor.server.application.pluginOrNull
 import io.ktor.server.plugins.calllogging.CallLogging
-import org.slf4j.LoggerFactory
 import com.pambrose.common.dsl.KtorDsl.newHttpClient
 import com.pambrose.common.util.runCatchingCancellable
 import io.kotest.core.spec.style.StringSpec
@@ -61,6 +58,8 @@ import ch.qos.logback.classic.Level as LogbackLevel
 import io.ktor.server.cio.CIO as ServerCIO
 import io.prometheus.common.proxyOptions
 import io.prometheus.common.captureLogs
+import io.prometheus.common.watchLogs
+import io.prometheus.proxy.ProxyHttpConfig.configureKtorServer
 
 // Tests for ProxyHttpConfig which configures Ktor server plugins for the proxy HTTP service.
 // A few build Ktor's config objects directly; most run an embedded CIO server with the proxy's plugins installed.
@@ -84,37 +83,6 @@ class ProxyHttpConfigTest : StringSpec() {
       testMode = true,
     )
 
-  // What the call log, Ktor's CallLogging, logs while [block] sends requests to a server configured as a proxy started
-  // with [args] configures its scrape server outside test mode, which serves /metrics and nothing else. CallLogging
-  // logs a call once its response is sent, which can be after the client has read it, so this waits for a line per
-  // request [block] sends.
-  private suspend fun callLogOf(
-    vararg args: String,
-    block: suspend (client: HttpClient, baseUrl: String) -> Unit,
-  ): List<ILoggingEvent> {
-    val proxy = createTestProxy(args.asList())
-    val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-      val app = this
-      with(ProxyHttpConfig) { app.configureKtorServer(proxy, isTestMode = false) }
-      routing { get("/metrics") { call.respondText("metric_value 1.0") } }
-    }
-    val logger = LoggerFactory.getLogger(CALL_LOGGER) as Logger
-    val appender = ListAppender<ILoggingEvent>().apply { start() }
-    val previousLevel = logger.level
-    return try {
-      val port = server.startAndAwaitReady()
-      logger.level = LogbackLevel.DEBUG
-      logger.addAppender(appender)
-      newHttpClient().use { client -> block(client, "http://localhost:$port") }
-      eventually(5.seconds) { appender.list.count { "GET - /" in it.formattedMessage } shouldBe 2 }
-      appender.list.filter { "GET - /" in it.formattedMessage }
-    } finally {
-      logger.detachAppender(appender)
-      logger.level = previousLevel
-      server.stop(0, 0)
-    }
-  }
-
   init {
     // ==================== Compression Priority Tests ====================
 
@@ -122,10 +90,7 @@ class ProxyHttpConfigTest : StringSpec() {
       val proxy = createTestProxy()
       val largeContent = "a".repeat(2000)
       val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        val app = this
-        with(ProxyHttpConfig) {
-          app.configureKtorServer(proxy, isTestMode = true)
-        }
+        configureKtorServer(proxy, isTestMode = true)
         routing {
           get("/large") { call.respondText(largeContent) }
         }
@@ -150,10 +115,7 @@ class ProxyHttpConfigTest : StringSpec() {
     "small responses should not be deflate-compressed" {
       val proxy = createTestProxy()
       val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        val app = this
-        with(ProxyHttpConfig) {
-          app.configureKtorServer(proxy, isTestMode = true)
-        }
+        configureKtorServer(proxy, isTestMode = true)
         routing {
           get("/small") { call.respondText("tiny") }
         }
@@ -181,10 +143,7 @@ class ProxyHttpConfigTest : StringSpec() {
     "Bug #6: small responses should not be gzip-compressed" {
       val proxy = createTestProxy()
       val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        val app = this
-        with(ProxyHttpConfig) {
-          app.configureKtorServer(proxy, isTestMode = true)
-        }
+        configureKtorServer(proxy, isTestMode = true)
         routing {
           get("/small") { call.respondText("tiny") }
         }
@@ -421,17 +380,34 @@ class ProxyHttpConfigTest : StringSpec() {
 
     // The scrape server's call log: Ktor's CallLogging, with the proxy's filter and format, installed outside test mode
     // only while proxy.http.requestLoggingEnabled is on. A scrape and an unknown path are each logged once, at DEBUG,
-    // as getFormattedLog formats it.
+    // as getFormattedLog formats it; CallLogging writes a call's line once its response is sent, which can be after the
+    // client has read it.
     "the call log should log a scrape and another request at DEBUG, as getFormattedLog formats them" {
-      val logged =
-        callLogOf("-Dproxy.http.requestLoggingEnabled=true") { client, baseUrl ->
-          client.get("$baseUrl/metrics").status shouldBe HttpStatusCode.OK
-          client.get("$baseUrl/unknown").status shouldBe HttpStatusCode.NotFound
-        }
+      val proxy = createTestProxy(["-Dproxy.http.requestLoggingEnabled=true"])
+      val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
+        configureKtorServer(proxy, isTestMode = false)
+        routing { get("/metrics") { call.respondText("metric_value 1.0") } }
+      }
 
-      logged.map { it.level } shouldBe [LogbackLevel.DEBUG, LogbackLevel.DEBUG]
-      logged.map { it.formattedMessage } shouldBe
-        ["200 OK: GET - /metrics - $LOOPBACK_HOST", "404 Not Found: GET - /unknown - $LOOPBACK_HOST"]
+      try {
+        val port = server.startAndAwaitReady()
+
+        fun isRequestLine(event: ILoggingEvent) = "GET - /" in event.formattedMessage
+        val logged =
+          watchLogs(CALL_LOGGER, LogbackLevel.DEBUG) { events ->
+            newHttpClient().use { client ->
+              client.get("http://localhost:$port/metrics").status shouldBe HttpStatusCode.OK
+              client.get("http://localhost:$port/unknown").status shouldBe HttpStatusCode.NotFound
+            }
+            eventually(5.seconds) { events.count(::isRequestLine) shouldBe 2 }
+          }.filter(::isRequestLine)
+
+        logged.map { it.level } shouldBe [LogbackLevel.DEBUG, LogbackLevel.DEBUG]
+        logged.map { it.formattedMessage } shouldBe
+          ["200 OK: GET - /metrics - $LOOPBACK_HOST", "404 Not Found: GET - /unknown - $LOOPBACK_HOST"]
+      } finally {
+        server.stop(0, 0)
+      }
     }
 
     "the call log should be installed only with requestLoggingEnabled on, and never in test mode" {
@@ -439,13 +415,12 @@ class ProxyHttpConfigTest : StringSpec() {
       [Triple(true, false, true), Triple(true, true, false), Triple(false, false, false)].forEach { row ->
         val (loggingEnabled, isTestMode, installed) = row
         val proxy = createTestProxy(["-Dproxy.http.requestLoggingEnabled=$loggingEnabled"])
-        val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-          val app = this
-          with(ProxyHttpConfig) { app.configureKtorServer(proxy, isTestMode) }
-        }
+        val server =
+          embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) { configureKtorServer(proxy, isTestMode) }
 
         try {
-          server.startAndAwaitReady()
+          // Returns once the module is installed, which is all pluginOrNull reads.
+          server.startSuspend(wait = false)
           withClue(row) { (server.application.pluginOrNull(CallLogging) != null) shouldBe installed }
         } finally {
           server.stop(0, 0)
@@ -462,8 +437,7 @@ class ProxyHttpConfigTest : StringSpec() {
     "configureKtorServer should send a Date header, and no Server or X-Engine header" {
       val proxy = createTestProxy()
       val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        val app = this
-        with(ProxyHttpConfig) { app.configureKtorServer(proxy, isTestMode = true) }
+        configureKtorServer(proxy, isTestMode = true)
         routing {
           get("/test") { call.respondText("hello") }
         }
@@ -489,8 +463,7 @@ class ProxyHttpConfigTest : StringSpec() {
     "configureKtorServer should handle NotFound via StatusPages" {
       val proxy = createTestProxy()
       val server = embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        val app = this
-        with(ProxyHttpConfig) { app.configureKtorServer(proxy, isTestMode = true) }
+        configureKtorServer(proxy, isTestMode = true)
         routing { }
       }
 
@@ -566,8 +539,7 @@ class ProxyHttpConfigTest : StringSpec() {
     val proxy = createTestProxy()
     val server =
       embeddedServer(ServerCIO, host = LOOPBACK_HOST, port = 0) {
-        val app = this
-        with(ProxyHttpConfig) { app.configureKtorServer(proxy, isTestMode = true) }
+        configureKtorServer(proxy, isTestMode = true)
         routing {
           failingRoutes.forEach { (route, failure) -> get(route) { throw failure() } }
         }
