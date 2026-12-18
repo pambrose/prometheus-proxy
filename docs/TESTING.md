@@ -2362,6 +2362,10 @@ process, which surfaces as a wait strategy timing out against a status the conta
 - **ContainersWebDashboardTest** — the dashboard against the real fat JAR, which is the point: htmx ships as
   a WebJar served from the classpath, and the dashboards' own scripts, `bar.js` and `dashboard.js`, as resources, so a
   packaging regression would leave the page loading a 404
+- **ContainersAgentScreensTest** — an agent's dashboard through the proxy (`proxy.dashboard.agentScreens`) from the
+  packaged JARs, as every demo runs it, with no port of the agent's published: the agent list names the agent, the
+  screens page and the agent's page load their scripts, the page's open socket brings the agent's paths, and Scrape now
+  returns its target's metric
 - **ContainersPortBindingTest** — every published port binds loopback rather than the wildcard address
 - **ContainersPackagingTest** — the images run as UID and GID 1001, given by number, as the charts expect, and own
   `/app`; their JVM knows its user and uses UTF-8 (the distroless base has neither a user at 1001 nor locales); and
