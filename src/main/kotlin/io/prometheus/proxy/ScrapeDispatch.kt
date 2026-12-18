@@ -219,7 +219,7 @@ internal object ScrapeDispatch {
       // budgets until the body it decodes does (December 16 review, #3).
       dispatchScrapeRequest(agentContext, proxy, scrapeRequest, timeoutTime) {
         logger.debug { "Results returned from $agentContext for $scrapeRequest" }
-        responseTo(scrape.path, scrapeRequest, bodies)
+        responseTo(proxy, scrape.path, scrapeRequest, bodies)
       }
     }
   }
@@ -239,8 +239,12 @@ internal object ScrapeDispatch {
     }
 
   // The response to a scrape of [path] that completed, its agent answering it or the proxy failing it itself, its body
-  // held in [bodies]; a 503, missing_results, should it have no results.
+  // held in [bodies]; a 503, missing_results, should it have no results. What [proxy] can't serve as the agent sent it
+  // is warned of through the proxy's throttle for its kind, a WARN once a minute for the path, the repeats at DEBUG: a
+  // target answering so repeats it every scrape, and any client of the port can scrape the path in a loop
+  // (December 16 review, #9).
   private fun responseTo(
+    proxy: Proxy,
     path: String,
     scrapeRequest: ScrapeRequestWrapper,
     bodies: ScrapeBodies,
@@ -253,8 +257,8 @@ internal object ScrapeDispatch {
           fetchDuration = scrapeRequest.ageDuration(),
         )
     val statusCode =
-      servableStatus(scrapeResults.srStatusCode) ?: return unservableStatus(path, scrapeRequest, scrapeResults)
-    val contentType = parseContentType(scrapeResults.srContentType, path)
+      servableStatus(scrapeResults.srStatusCode) ?: return unservableStatus(proxy, path, scrapeRequest, scrapeResults)
+    val contentType = parseContentType(proxy, scrapeResults.srContentType, path)
 
     // Do not return content on error status codes.
     return if (!statusCode.isSuccess())
@@ -268,7 +272,7 @@ internal object ScrapeDispatch {
         fetchDuration = scrapeRequest.ageDuration(),
       )
     else
-      buildSuccessResponse(scrapeRequest, scrapeResults, statusCode, contentType, bodies)
+      buildSuccessResponse(proxy, path, scrapeRequest, scrapeResults, statusCode, contentType, bodies)
   }
 
   // The status [status] is served as, or null when the proxy can't serve it: an interim 1xx, after which the client
@@ -280,14 +284,15 @@ internal object ScrapeDispatch {
   // The response to a scrape of [path] whose agent answered with a status the proxy can't serve: a 502,
   // invalid_response, as for a chunked result the proxy can't use.
   private fun unservableStatus(
+    proxy: Proxy,
     path: String,
     scrapeRequest: ScrapeRequestWrapper,
     scrapeResults: ScrapeResults,
   ): ScrapeRequestResponse {
     val status = scrapeResults.srStatusCode
-    logger.warn {
-      "Agent ${scrapeRequest.agentContext.agentId} answered /$path with HTTP status $status, which the proxy can't " +
-        "serve; answering ${ProxyFailure.INVALID_RESPONSE.statusCode.value}"
+    logger.warnThrottled(proxy.statusWarnings, path) {
+      "Agent ${scrapeRequest.agentContext.agentId} answered /${ProxyPathManager.shownPath(path)} with HTTP status " +
+        "$status, which the proxy can't serve; answering ${ProxyFailure.INVALID_RESPONSE.statusCode.value}"
     }
     return ScrapeRequestResponse(
       statusCode = ProxyFailure.INVALID_RESPONSE.statusCode,
@@ -374,14 +379,15 @@ internal object ScrapeDispatch {
   // an operator's browser. Any other type is served as text/plain, logged at DEBUG since it repeats every scrape. Both
   // log lines show the agent's value cut and escaped (November #12, #16).
   private fun parseContentType(
+    proxy: Proxy,
     rawContentType: String,
     path: String,
   ): ContentType =
     runCatching { ContentType.parse(rawContentType) }
-      .getOrElse {
-        logger.warn {
-          "Error parsing content type for /$path: '${shownValue(rawContentType, MAX_SHOWN_RESULT_CHARS)}' " +
-            "(${it.simpleClassName}); falling back to text/plain"
+      .getOrElse { e ->
+        logger.warnThrottled(proxy.contentTypeWarnings, path) {
+          "Error parsing content type for /${ProxyPathManager.shownPath(path)}: " +
+            "'${shownValue(rawContentType, MAX_SHOWN_RESULT_CHARS)}' (${e.simpleClassName}); falling back to text/plain"
         }
         Text.Plain.withCharset(Charsets.UTF_8)
       }.let { parsed ->
@@ -390,7 +396,8 @@ internal object ScrapeDispatch {
           servedAs(exposition, parsed)
         } else {
           logger.debug {
-            "Serving /$path's content type '${shownValue(rawContentType, MAX_SHOWN_RESULT_CHARS)}' as text/plain"
+            "Serving /${ProxyPathManager.shownPath(path)}'s content type " +
+              "'${shownValue(rawContentType, MAX_SHOWN_RESULT_CHARS)}' as text/plain"
           }
           Text.Plain.withCharset(Charsets.UTF_8)
         }
@@ -414,11 +421,13 @@ internal object ScrapeDispatch {
 
   private fun isShortToken(value: String) = value.length <= MAX_PARAMETER_VALUE_LENGTH && TOKEN_REGEX.matches(value)
 
-  // Decodes (and size-guards) a successful scrape body into [bodies] and assembles the response, returning a terminal
-  // response instead when the body is past maxUnzippedContentSizeMBytes, gzipped or plain, alone or with the path's
-  // other agents' (413), past what the in-flight result budgets leave (503), or a corrupt gzipped payload (502). A
-  // plain body is unzipped content already, so the limit bounds it too (November 26 #38).
+  // Decodes (and size-guards) a successful scrape body of [path] into [bodies] and assembles the response, returning a
+  // terminal response instead when the body is past maxUnzippedContentSizeMBytes, gzipped or plain, alone or with the
+  // path's other agents' (413), past what the in-flight result budgets leave (503), or a corrupt gzipped payload (502).
+  // A plain body is unzipped content already, so the limit bounds it too (November 26 #38).
   private fun buildSuccessResponse(
+    proxy: Proxy,
+    path: String,
     scrapeRequest: ScrapeRequestWrapper,
     scrapeResults: ScrapeResults,
     statusCode: HttpStatusCode,
@@ -454,7 +463,12 @@ internal object ScrapeDispatch {
         encoding = if (scrapeResults.srZipped) ProxyMetrics.ENCODING_GZIPPED else ProxyMetrics.ENCODING_PLAIN,
       )
     } catch (e: ProxyUtils.ContentTooLargeException) {
-      failed(HttpStatusCode.PayloadTooLarge, "payload_too_large", e.message ?: "Unzipped content too large")
+      val reason = e.message ?: "Unzipped content too large"
+      logger.warnThrottled(proxy.bodySizeWarnings, path) {
+        "Agent ${scrapeRequest.agentContext.agentId} answered /${ProxyPathManager.shownPath(path)} with a body past " +
+          "proxy.internal.maxUnzippedContentSizeMBytes: $reason; answering ${HttpStatusCode.PayloadTooLarge.value}"
+      }
+      failed(HttpStatusCode.PayloadTooLarge, "payload_too_large", reason)
     } catch (e: ScrapeBodies.RefusedException) {
       ProxyFailure.RESULT_BYTES_LIMIT.let { failed(it.statusCode, it.label, "The result isn't kept: ${e.message}") }
     } catch (e: IOException) {

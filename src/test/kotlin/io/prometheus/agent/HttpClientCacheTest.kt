@@ -459,6 +459,12 @@ class HttpClientCacheTest : StringSpec() {
       ClientKey(null, null).toString() shouldBe NO_AUTH
     }
 
+    // A data class's toString() names every property, so a string naming the credentials would have held the
+    // password; ClientKey's masks both already.
+    "credentials' string should mask the password" {
+      HttpClientCache.Credentials("user", "s3cret").toString() shouldBe "Credentials(username=user, password=***)"
+    }
+
     // Item 25: the cache key must not embed the plaintext password. The raw "user:pass" string was
     // previously used as the live ConcurrentHashMap key, leaving the password resident on the heap
     // for the cache lifetime. cacheKey() now returns a salted HMAC digest of the credentials.

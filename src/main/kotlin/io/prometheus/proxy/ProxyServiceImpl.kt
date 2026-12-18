@@ -55,7 +55,9 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.fetchAndIncrement
+import io.github.oshai.kotlinlogging.Level
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.DurationUnit
 
 /**
@@ -90,13 +92,25 @@ internal class ProxyServiceImpl(
   private val deniedWarnings = KeyedThrottle.forWarnings<String>()
   private val scrapeWarnings = KeyedThrottle.forWarnings<String>()
 
+  // The same for the lines a caller could still repeat at will (December 16 review, #9): a connect in the other
+  // transportFilterDisabled mode, by RPC and identity, which the refusal metric counts; a registration with fields past
+  // their limits, by agent; and on a chunked response stream, a message with no part set, a second header for a
+  // transfer under way, and data for a transfer another stream opened, by the stream's connection, or its identity
+  // with the transport filter off.
+  private val modeWarnings = KeyedThrottle.forWarnings<String>()
+  private val fieldWarnings = KeyedThrottle.forWarnings<String>()
+  private val emptyChunkWarnings = KeyedThrottle.forWarnings<String>()
+  private val headerWarnings = KeyedThrottle.forWarnings<String>()
+  private val foreignWarnings = KeyedThrottle.forWarnings<String>()
+
+  // Which agents' "Connected to" may be logged at INFO now, once a minute for each, so an agent calling registerAgent
+  // in a loop on its connection logs it at DEBUG, while a fleet reconnecting at once, each agent with an agentId of its
+  // own, logs every one: unlike a warning's, it has no cap on the agents that pass together.
+  private val connectedLines = KeyedThrottle<String>(1.minutes, MAX_CONNECTED_AGENTS)
+
   override suspend fun connectAgent(request: Empty): Empty {
-    if (proxy.options.transportFilterDisabled) {
-      val msg = "Agent (false) and Proxy (true) do not have matching transportFilterDisabled config values"
-      logger.error { msg }
-      countRefusal(ProxyMetrics.REFUSAL_TRANSPORT_FILTER_MISMATCH)
-      throw StatusException(Status.FAILED_PRECONDITION.withDescription(msg))
-    }
+    if (proxy.options.transportFilterDisabled)
+      refuseModeMismatch("connectAgent", agentDisabled = false)
 
     proxy.metrics { connectCount.inc() }
     // The connection's context is already announced: ProxyServerInterceptor announces it on every authenticated call,
@@ -105,12 +119,8 @@ internal class ProxyServiceImpl(
   }
 
   override suspend fun connectAgentWithTransportFilterDisabled(request: Empty): AgentInfo {
-    if (!proxy.options.transportFilterDisabled) {
-      val msg = "Agent (true) and Proxy (false) do not have matching transportFilterDisabled config values"
-      logger.error { msg }
-      countRefusal(ProxyMetrics.REFUSAL_TRANSPORT_FILTER_MISMATCH)
-      throw StatusException(Status.FAILED_PRECONDITION.withDescription(msg))
-    }
+    if (!proxy.options.transportFilterDisabled)
+      refuseModeMismatch("connectAgentWithTransportFilterDisabled", agentDisabled = true)
 
     // With no transport filter there is no connection-assigned agentId to bind later calls to, so bind them
     // to the auth identity this call presented instead (see callerMayActOn). Empty when auth is off.
@@ -130,6 +140,21 @@ internal class ProxyServiceImpl(
     // Counted once the connect is accepted, as connectAgent counts it; a refused one counts as a refusal.
     proxy.metrics { connectCount.inc() }
     return agentInfo { agentId = agentContext.agentId }
+  }
+
+  // Refuses a call to [rpcName], the connect of an agent whose transportFilterDisabled, [agentDisabled], isn't the
+  // proxy's. Logged at WARN once a minute for each RPC and identity, the repeats at DEBUG: any peer that can reach the
+  // port, when auth is off, can call it in a loop, which logged an ERROR for each (December 16 review, #9). The refusal
+  // metric counts every one.
+  private fun refuseModeMismatch(
+    rpcName: String,
+    agentDisabled: Boolean,
+  ): Nothing {
+    val msg =
+      "Agent ($agentDisabled) and Proxy (${!agentDisabled}) do not have matching transportFilterDisabled config values"
+    logger.warnThrottled(modeWarnings, "$rpcName/${callerIdentityName()}") { msg }
+    countRefusal(ProxyMetrics.REFUSAL_TRANSPORT_FILTER_MISMATCH)
+    throw StatusException(Status.FAILED_PRECONDITION.withDescription(msg))
   }
 
   private fun countRefusal(reason: String) = proxy.metrics { agentConnectRefusalCount.labelValues(reason).inc() }
@@ -245,7 +270,7 @@ internal class ProxyServiceImpl(
         proxy.pathManager.noteAgentChanged(agentContext.agentId)
         relayGranted = relayStreams.grantRelay(agentContext, registration)
         agentContext.markActivityTime(false)
-        logger.info { "Connected to $agentContext" }
+        logger.warnThrottled(connectedLines, agentContext.agentId, Level.INFO) { "Connected to $agentContext" }
         proxy.activityLog?.record(
           ActivityKind.AGENT_CONNECTED,
           agentContext,
@@ -274,7 +299,8 @@ internal class ProxyServiceImpl(
   /**
    * [request] with its agent name, host name, launch ID, and each proxy endpoint cut to
    * `proxy.internal.maxAgentFieldLength` characters, and its endpoint list to `maxAgentProxyEndpoints` entries;
-   * 0 leaves either whole. Logs one warning naming what was cut, and how long it was, when anything was.
+   * 0 leaves either whole. Logs one warning naming what was cut, and how long it was, when anything was: at WARN once a
+   * minute for the agent, and at DEBUG otherwise, since an agent can call registerAgent again and again.
    *
    * The proxy only shows these fields, but it repeats them for every path the agent serves: in logs, service
    * discovery, the dashboard, and `/debug`. Bounded only by gRPC's 4 MiB message limit, one agent's fields times
@@ -325,7 +351,7 @@ internal class ProxyServiceImpl(
         .addAllProxyEndpoints(endpoints.map { if (isLong(it)) truncate(it, maxLength) else it })
         .build()
     if (cut.isNotEmpty())
-      logger.warn {
+      logger.warnThrottled(fieldWarnings, agentId) {
         "Agent $agentId registered with ${cut.joinToString()}, over proxy.internal.maxAgentFieldLength ($maxLength) " +
           "or maxAgentProxyEndpoints ($maxEndpoints); keeping the start of each"
       }
@@ -728,6 +754,10 @@ internal class ProxyServiceImpl(
     private val isOwner = ownedByConnection(connectionAgentId, RPC_NAME)
     private val sender = StreamSender(connectionAgentId)
 
+    // What the stream's warnings are throttled by: its connection's agentId, or its caller's identity with the
+    // transport filter off, read as the stream opens, so every stream of one connection or identity shares it.
+    private val warningKey = connectionAgentId ?: callerIdentityName()
+
     // The most transfers this stream may have under way: the cap on one agent's queue of scrape requests. The stock
     // agent sends each transfer whole before the next, so it has one at a time (November #13).
     private val maxTransfers = ScrapeDispatch.maxAgentBacklog(proxy)
@@ -735,7 +765,8 @@ internal class ProxyServiceImpl(
     // The scrapeId of the last chunk that found no transfer, so a late transfer's chunks log that once, not each time.
     private var lastMissingChunkScrapeId: Long? = null
 
-    // The scrapeId of the last message for a transfer another stream opened, so its chunks warn once, not each time.
+    // The scrapeId of the last message for a transfer another stream opened, so its chunks are logged once, not each
+    // time. A stream alternating two such transfers changes it with every message, so the line is throttled too.
     private var lastForeignScrapeId: Long? = null
 
     fun read(response: ChunkedScrapeResponse) {
@@ -759,7 +790,9 @@ internal class ProxyServiceImpl(
         }
 
         ChunkOneOfCase.CHUNKONEOF_NOT_SET, null -> {
-          logger.warn { "Received chunked response with no field set, skipping" }
+          logger.warnThrottled(emptyChunkWarnings, warningKey) {
+            "Received chunked response with no field set, skipping"
+          }
         }
       }
     }
@@ -780,7 +813,7 @@ internal class ProxyServiceImpl(
         return false
       if (scrapeId != lastForeignScrapeId) {
         lastForeignScrapeId = scrapeId
-        logger.warn {
+        logger.warnThrottled(foreignWarnings, warningKey) {
           "Agent sent $RPC_NAME() data for scrapeId $scrapeId, whose transfer another stream opened; ignoring"
         }
       }
@@ -819,7 +852,9 @@ internal class ProxyServiceImpl(
       val context = ChunkedContext(boundedHeader(response), maxZippedSize, wrapper.agentContext)
       when {
         !contextManager.putChunkedContext(scrapeId, context) -> {
-          logger.warn { "Received a second chunked header for scrapeId: $scrapeId, keeping the transfer under way" }
+          logger.warnThrottled(headerWarnings, warningKey) {
+            "Received a second chunked header for scrapeId: $scrapeId, keeping the transfer under way"
+          }
         }
 
         // The scrape's handler stops tracking it and then removes its transfer, so checking again once the transfer is
@@ -978,6 +1013,9 @@ internal class ProxyServiceImpl(
     private val logger = logger {}
     private val PATH_ID_GENERATOR = AtomicLong(0L)
     private const val RPC_NAME = "writeChunkedResponsesToProxy"
+
+    // How many agents connectedLines remembers; one it has forgotten logs "Connected to" at INFO again.
+    private const val MAX_CONNECTED_AGENTS = 1_000
 
     private val KEEPALIVE_NOTICE: PathNotice = PathNotice.getDefaultInstance()
     private val KEEPALIVE_REQUEST: ScrapeRequest = scrapeRequest { keepalive = true }

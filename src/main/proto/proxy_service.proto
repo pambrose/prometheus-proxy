@@ -102,9 +102,12 @@ enum PathRejectionCause {
   NOT_AUTHORIZED = 3;
   // The path can't be registered as given, such as a multi-segment path.
   INVALID_PATH = 4;
-  // The agent's context is missing or invalidated: its connection is going away.
+  // The proxy has no context for the request's agentId that this call may act on: the context is gone or invalidated,
+  // as when its connection is going away, or it's another identity's, which the proxy answers alike, so a caller can't
+  // tell another identity's agents from agents it doesn't know. A registerPath from an older connection of an agent
+  // whose newer connection serves the path is refused so too.
   INVALID_AGENT = 5;
-  // The request's agentId isn't the connection's, or its context is bound to another identity.
+  // The request's agentId isn't the one the proxy assigned to the connection it came on.
   BINDING_MISMATCH = 6;
   // The agent already registered proxy.internal.maxPathsPerAgent paths on this connection, or the agents of its auth
   // identity maxPathsPerIdentity together. Clears only as they free paths, so an agent doesn't retry it.

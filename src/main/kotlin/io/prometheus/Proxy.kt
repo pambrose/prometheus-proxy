@@ -255,6 +255,14 @@ class Proxy(
   // activity feed count every one.
   internal val pathWarnings = KeyedThrottle.forWarnings<String>()
 
+  // Which of the scrape port's WARNs for an agent's result it can't serve as sent may be logged now, by path, a
+  // throttle for each kind: a status the proxy can't serve, a content type that doesn't parse, and a body past
+  // maxUnzippedContentSizeMBytes. A target that answers so repeats the line every scrape, and any client of the port
+  // can scrape its path in a loop, so the rest go to DEBUG (December 16 review, #9). The scrape counter counts each.
+  internal val statusWarnings = KeyedThrottle.forWarnings<String>()
+  internal val contentTypeWarnings = KeyedThrottle.forWarnings<String>()
+  internal val bodySizeWarnings = KeyedThrottle.forWarnings<String>()
+
   // Declared before grpcService: createGrpcServer() reads isEnabled to decide whether to install the auth
   // interceptor. Eager construction fail-fasts on invalid proxy.auth config at startup.
   internal val agentAuthManager = AgentAuthManager(this)

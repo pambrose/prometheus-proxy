@@ -4522,5 +4522,115 @@ class ProxyServiceImplTest : StringSpec() {
       // The late result marked the agent active and left its last request where it was; the tracked one moved both.
       durations shouldBe [Duration.ZERO to idle, Duration.ZERO to Duration.ZERO]
     }
+
+    // A connect in the other transportFilterDisabled mode logged an ERROR on every call, and with auth off any peer
+    // that can reach the port can make one in a loop. It's a WARN once a minute for each RPC and identity, the repeats
+    // at DEBUG, and every call is still refused (December 16 review, #9).
+    "a connect in the other transport filter mode should be warned of once a minute, the repeats at DEBUG" {
+      val filterOff = ProxyServiceImpl(createMockProxy(transportFilterDisabled = true))
+      val filterOn = ProxyServiceImpl(createMockProxy(transportFilterDisabled = false))
+      val refusals = mutableListOf<Status.Code?>()
+
+      // The status code [call] was refused with, or null when it wasn't.
+      suspend fun refusalOf(call: suspend () -> Any): Status.Code? =
+        (runCatching { call() }.exceptionOrNull() as? StatusException)?.status?.code
+
+      val events =
+        captureLogs<ProxyServiceImpl>(Level.DEBUG) {
+          repeat(3) { refusals += refusalOf { filterOff.connectAgent(EMPTY_INSTANCE) } }
+          repeat(2) { refusals += refusalOf { filterOn.connectAgentWithTransportFilterDisabled(EMPTY_INSTANCE) } }
+        }.filter { "do not have matching transportFilterDisabled" in it.formattedMessage }
+
+      refusals shouldBe List(5) { Status.Code.FAILED_PRECONDITION }
+      events.map { it.level } shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG, Level.WARN, Level.DEBUG]
+    }
+
+    // An agent can call registerAgent again and again on its connection, and each call logged a WARN for a field past
+    // its limit and "Connected to" at INFO. Both are logged once a minute for the agent, the repeats at DEBUG, while
+    // another agent's connect is logged at INFO as ever (December 16 review, #9).
+    "registerAgent called again should log its cut fields and its connect once a minute, the repeats at DEBUG" {
+      val (proxy, agentContext) = proxyWithRealAgentContext(maxAgentFieldLength = 16)
+      val other = AgentContext("other-addr")
+      every { proxy.agentContextManager.getAgentContext(other.agentId) } returns other
+      val service = ProxyServiceImpl(proxy)
+      val valid = mutableListOf<Boolean>()
+
+      val events =
+        captureLogs<ProxyServiceImpl>(Level.DEBUG) {
+          repeat(3) {
+            valid +=
+              service.registerAgent(
+                registerAgentRequest {
+                  agentId = agentContext.agentId
+                  agentName = "n".repeat(100)
+                },
+              ).valid
+          }
+          valid += service.registerAgent(registerAgentRequest { agentId = other.agentId }).valid
+        }
+
+      fun levelsOf(prefix: String) = events.filter { it.formattedMessage.startsWith(prefix) }.map { it.level }
+
+      valid shouldBe [true, true, true, true]
+      levelsOf("Agent ${agentContext.agentId} registered with") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      levelsOf("Connected to") shouldBe [Level.INFO, Level.DEBUG, Level.DEBUG, Level.INFO]
+    }
+
+    // On a chunked response stream, a message with no part set, a second header for a transfer under way, and data for
+    // a transfer another stream opened each logged a WARN for every message: an agent alternating the chunks of two
+    // transfers another stream opened changed, with every message, the memo that kept the last to one line a
+    // transfer. Each kind is a WARN once a minute for the connection, the repeats at DEBUG (December 16 review, #9).
+    "a chunked stream's repeatable lines should be warned of once a minute for the connection" {
+      val owner = AgentContext("own-host")
+      val first = victimScrape(owner)
+      val second = victimScrape(owner)
+      val scrapeRequestManager =
+        ScrapeRequestManager().apply {
+          tryAddToScrapeRequestMap(first, Int.MAX_VALUE)
+          tryAddToScrapeRequestMap(second, Int.MAX_VALUE)
+        }
+      val contextManager = AgentContextManager(isTestMode = true)
+      val proxy = createMockProxy(scrapeRequestManager = scrapeRequestManager, agentContextManager = contextManager)
+      val service = ProxyServiceImpl(proxy)
+      val data = "metric 1".toByteArray()
+      val opened = CompletableDeferred<Unit>()
+      val resume = CompletableDeferred<Unit>()
+
+      val events =
+        captureLogs<ProxyServiceImpl>(Level.DEBUG) {
+          onConnection(owner.agentId) {
+            coroutineScope {
+              // The first stream opens both transfers, repeats a header, and sends messages with no part set, then
+              // waits; undispatched, so it reads this connection as it starts.
+              val opener =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                  service.writeChunkedResponsesToProxy(
+                    flow {
+                      emit(chunkedHeaderFrom(owner.agentId, first.scrapeId))
+                      emit(chunkedHeaderFrom(owner.agentId, second.scrapeId))
+                      repeat(3) { emit(chunkedHeaderFrom(owner.agentId, first.scrapeId)) }
+                      repeat(3) { emit(chunkedScrapeResponse {}) }
+                      opened.complete(Unit)
+                      resume.await()
+                    },
+                  )
+                }
+              opened.await()
+              // A second stream of the connection alternates chunks of the two transfers the first opened.
+              service.writeChunkedResponsesToProxy(
+                [first, second, first, second].map { chunkFor(it.scrapeId, data) }.asFlow(),
+              )
+              resume.complete(Unit)
+              opener.join()
+            }
+          }
+        }
+
+      fun levelsOf(text: String) = events.filter { text in it.formattedMessage }.map { it.level }
+
+      levelsOf("a second chunked header") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      levelsOf("no field set") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      levelsOf("another stream opened") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG, Level.DEBUG]
+    }
   }
 }

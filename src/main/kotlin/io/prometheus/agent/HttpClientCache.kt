@@ -141,11 +141,14 @@ internal class HttpClientCache(
 
   // A basic-auth credential pair. Modeling username+password as a single non-nullable value object
   // (rather than two independent nullables on ClientKey) makes the "both-or-neither" invariant
-  // unrepresentable to violate and removes the need for !! at the use sites.
+  // unrepresentable to violate and removes the need for !! at the use sites. A data class, since ClientKey's equality
+  // is its, but whose toString() masks the password, as ClientKey's masks both, so a string naming one can't log it.
   data class Credentials(
     val username: String,
     val password: String,
-  )
+  ) {
+    override fun toString() = "Credentials(username=$username, password=***)"
+  }
 
   data class ClientKey(
     val credentials: Credentials?,

@@ -3,7 +3,8 @@ package io.prometheus.proxy
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.grpc.Context
 import io.prometheus.Proxy
-import io.prometheus.common.AgentValues.segmentProblem
+import io.prometheus.common.AgentValues.pathProblem
+import io.prometheus.common.AgentValues.escaped
 import io.prometheus.common.Utils.sha256
 import java.security.MessageDigest
 
@@ -63,12 +64,17 @@ internal class AgentAuthManager private constructor(
     return identities.firstOrNull { MessageDigest.isEqual(presentedDigest, it.tokenDigest) }
   }
 
-  /** A raw `proxy.auth` entry, decoupled from the generated `ConfigVals` type so [create] is unit-testable. */
+  /**
+   * A raw `proxy.auth` entry, decoupled from the generated `ConfigVals` type so [create] is unit-testable. Its
+   * `toString()` masks the token, so a string that names an entry can't log it.
+   */
   internal data class AuthEntry(
     val name: String,
     val token: String,
     val paths: List<String>,
-  )
+  ) {
+    override fun toString() = "AuthEntry(name=$name, token=***, paths=$paths)"
+  }
 
   companion object {
     private val logger = logger {}
@@ -152,15 +158,18 @@ internal class AgentAuthManager private constructor(
 
     // [entry]'s path patterns, each without one leading slash, as a path loses one before its patterns see it: a
     // pattern written as agent paths are, "/team_a_*", loaded without a word and matched no path, so it refused every
-    // path the identity registered. A pattern segmentProblem refuses, one with a slash left in it, say, can't match any
-    // path the proxy accepts, since the proxy refuses every path it could match (AgentValues.segmentProblem), so it
-    // fails startup, as an agent's configured path with one left does.
+    // path the identity registered. A pattern that can't match any path the proxy accepts fails startup, as an agent's
+    // configured path the proxy would refuse does: a blank one, "" or "/", which only a blank path matches, and the
+    // proxy refuses those; and one whose characters or form the proxy refuses in every path it could match
+    // (AgentValues.pathProblem), a slash left in it, whitespace, or '#', say, but for '?', the glob's own wildcard.
+    // Either kind left the identity's agents refused every path the rest didn't match, with no word at startup of why
+    // (December 16 review, #10).
     private fun pathGlobs(entry: AuthEntry): List<String> =
       entry.paths.map { glob ->
         val key = glob.removePrefix("/")
-        val problem = segmentProblem(key)
+        val problem = if (key.isEmpty()) "it's blank" else pathProblem(key.replace('?', 'x'))
         require(problem == null) {
-          "proxy.auth identity '${entry.name}' has path pattern '$glob', which no path can match: $problem"
+          "proxy.auth identity '${entry.name}' has path pattern '${escaped(glob)}', which no path can match: $problem"
         }
         key
       }

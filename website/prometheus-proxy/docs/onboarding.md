@@ -329,7 +329,7 @@ its log, which step 4 follows:
 | `proxy.auth identity 'team-b' has an empty token` | The variable is set, but empty |
 | `proxy.auth identities share a token: team-a, team-b` | Another identity has the same token, where `legacy-agent-token` is the shared `proxy.agentToken` |
 | `Duplicate proxy.auth identity names: team-b` | Another identity has the name |
-| `proxy.auth identity 'team-b' has path pattern 'team_b/*', which no path can match` | A pattern has a `/` after its first character |
+| `proxy.auth identity 'team-b' has path pattern 'team_b/*', which no path can match` | A pattern has a `/` after its first character, is blank, or has a character no path may hold, such as a space or `#` |
 
 In Kubernetes, a missing Secret or key stops the pod before the proxy runs, so there's no log: `kubectl -n monitoring
 get pods` shows the pod in `CreateContainerConfigError`.

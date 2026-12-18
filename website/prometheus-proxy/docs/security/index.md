@@ -123,8 +123,10 @@ agent refused a path its identity doesn't allow, with the proxy's reason, and in
 
 <span id="path-patterns"></span>Patterns are single-segment globs, such as `team_a_*`: `*` matches any run of
 characters and `?` matches exactly one. A pattern may start with one `/`, as a path may, and matches the same paths
-without it: `/team_a_*` is `team_a_*`. One with a `/` after that, such as `team_a/*` or `//team_a_*`, can't match any
-path the proxy accepts, so the proxy refuses to start with it, naming the identity and the pattern.
+without it: `/team_a_*` is `team_a_*`. The proxy refuses to start with a pattern that can't match any path it accepts,
+naming the identity and the pattern: one with a `/` after that, such as `team_a/*` or `//team_a_*`; a blank one, `""`
+or `"/"`, which allows no path (an empty `paths` list is what allows every path); and one with whitespace, a control
+character, an invisible formatting character, or `#`, which no path may hold.
 
 A path is checked against the patterns only once its form and size have passed
 (`proxy.internal.maxPathLength` and `maxLabelsSizeBytes`; see

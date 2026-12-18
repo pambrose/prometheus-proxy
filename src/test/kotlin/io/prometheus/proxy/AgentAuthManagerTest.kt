@@ -13,6 +13,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.prometheus.Proxy
+import io.prometheus.common.AgentValues.escaped
 import io.prometheus.common.BaseOptions.Companion.failOnInvalidConfig
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.awaitOnDaemonThread
@@ -347,6 +348,42 @@ class AgentAuthManagerTest : StringSpec() {
           legacyToken = "shared",
         )
       }
+    }
+
+    // A blank pattern, "" or "/", matches only a blank path, and one with a character no path may hold, whitespace,
+    // say, only paths the proxy refuses, so either loaded without a word and left its identity's agents refused every
+    // path the rest didn't match (December 16 review, #10). Each fails startup, naming it escaped. '?' is the glob's
+    // own wildcard, not a path's query, so a pattern with one still loads.
+    "a blank pattern, or one with a character no path may hold, fails startup, naming it" {
+      val refusals =
+        mapOf(
+          "" to "it's blank",
+          "/" to "it's blank",
+          "team a_*" to "' ' can't appear in a scrape's request path",
+          "team_a#*" to "'#' can't appear in a scrape's request path",
+          "team_a\r\n*" to "'\\r' can't appear in a scrape's request path",
+          "team_a\u202e*" to "'\\u202e' is an invisible formatting character, which can make a path read as another",
+        )
+      refusals.forEach { (glob, problem) ->
+        val message =
+          shouldThrow<IllegalArgumentException> {
+            AgentAuthManager.create([AuthEntry("team_a", "tok_a", ["ok_*", glob])], "")
+          }.message
+        withClue(escaped(glob)) {
+          message shouldBe
+            "proxy.auth identity 'team_a' has path pattern '${escaped(glob)}', which no path can match: $problem"
+        }
+      }
+
+      val identity = AgentAuthManager.create([AuthEntry("team_a", "tok_a", ["team_?_*"])], "").resolveToken("tok_a")
+      identity.shouldNotBeNull().isAuthorized("team_a_metrics").shouldBeTrue()
+    }
+
+    // A data class's toString() names every property, so a string naming an entry would have held its token.
+    "an auth entry's string should mask its token" {
+      val entry = AuthEntry("team_a", "s3cret-token", ["team_a_*"])
+
+      entry.toString() shouldBe "AuthEntry(name=team_a, token=***, paths=[team_a_*])"
     }
   }
 }
