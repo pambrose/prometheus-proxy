@@ -396,6 +396,24 @@ class ConfigUrlTest : StringSpec() {
       }
     }
 
+    // The same URL, whose config loads but holds a setting the agent rejects: Typesafe names the setting by its origin,
+    // the URL as the URL class wrote it, and the redaction alone, which ends the user info at the '/', left the rest of
+    // the password in the ConfigLoadException an embedded agent threw and the line it logged.
+    "a config URL whose config fails validation should fail without the password" {
+      serving({ get("{...}") { call.respondText("agent { scrapeTimeoutSecs = soon }") } }) { port ->
+        val load = loadFailure("http://$LOOPBACK_HOST:$port/$SECRET@config.example/agent.conf?token=$TOKEN")
+
+        assertSoftly {
+          load.error.formattedMessage shouldContain
+            "Invalid configuration: http://***@config.example/agent.conf?token=***: 1: scrapeTimeoutSecs"
+          load.lines.forEach { line ->
+            line shouldNotContain SECRET
+            line shouldNotContain TOKEN
+          }
+        }
+      }
+    }
+
     // Masked from "://" to the last '@', wherever a parse would end the user info, so a URL with an '@' in its path or
     // query is masked to there too
     "a config URL should be shown masked from its :// to its last @, with its query's values" {

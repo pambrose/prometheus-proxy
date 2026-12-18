@@ -349,7 +349,7 @@ internal class AgentPathManager(
     e: Throwable,
   ) {
     val path = config.path.removePrefix("/")
-    if (failedAsItStops(agent, "Retry of static path /$path", e))
+    if (agent.failedAsItStops(logger, e) { "Retry of static path /$path failed" })
       return
     val failure = failureKey(e)
     val next = StaticRetry(nextBackoff(prior.backoff, staticRetryInterval), failure)
@@ -708,7 +708,7 @@ internal class AgentPathManager(
       runCatchingNonFatal { doUnregisterPath(path) }
         .onSuccess { staleUnregisterFailures -= path }
         .onFailure { e ->
-          if (failedAsItStops(agent, "Unregister of discovered path /$path", e))
+          if (agent.failedAsItStops(logger, e) { "Unregister of discovered path /$path failed" })
             return@onFailure
           val failure = failureKey(e)
           if (staleUnregisterFailures.put(path, failure) == failure)
@@ -768,7 +768,7 @@ internal class AgentPathManager(
     }.onSuccess {
       discoveredRejections -= path
     }.onFailure { e ->
-      if (failedAsItStops(agent, "Registration of discovered path /$path", e))
+      if (agent.failedAsItStops(logger, e) { "Registration of discovered path /$path failed" })
         return@onFailure
       val record = discoveredRejection(entry.url, labels, e, prior?.backoff)
       discoveredRejections[path] = record
@@ -1024,22 +1024,6 @@ internal class AgentPathManager(
     // retry loop, which is what "retrying" has always meant here.
     private fun retryingIn(wait: Duration?): String =
       if (wait == null || wait == Duration.ZERO) "retrying" else "retrying in $wait"
-
-    // Whether [agent] is stopping, logging at DEBUG that [what] failed with [e] as it does if so. Guava sets STOPPING
-    // before Agent.triggerShutdown's shutdownNow() fails every call in flight, so such a failure is the stop's doing,
-    // not the proxy's: a static path's retry, a discovered path's registration, or a stale one's unregister logged it
-    // at WARN with a stack trace, and recorded it as the path's failure, as connectAgent and sendHeartBeat once did a
-    // connect and a heartbeat (December 16 #27). Here, not in the class, which is at detekt's function limit.
-    private fun failedAsItStops(
-      agent: Agent,
-      what: String,
-      e: Throwable,
-    ): Boolean {
-      if (agent.isRunning)
-        return false
-      logger.debug { "$what failed as the agent stops: ${e.shownSummary}" }
-      return true
-    }
 
     // A path's place in registering while no notice about it has come.
     private val NO_NOTICE: PathNotice = PathNotice.getDefaultInstance()

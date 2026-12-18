@@ -20,6 +20,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.prometheus.agent.AgentOptions.Companion.DEFAULT_GRPC_PORT
 import io.prometheus.common.ConfigLoadException
+import io.prometheus.common.EnvVars.PROXY_HOSTNAME
 import io.prometheus.common.TestCerts
 import io.prometheus.common.Utils.HostPort
 import io.prometheus.common.Utils.parseEndpointList
@@ -650,7 +651,7 @@ class AgentOptionsTest : StringSpec() {
 
     // November #10: the config's endpoints were parsed before PROXY_HOSTNAME was checked, so the env var couldn't
     // override a malformed or blank config value; the agent failed at startup on the value it was told to ignore. Env
-    // vars can't be set in-process, so these call the resolution AgentOptions makes with System.getenv's result.
+    // vars can't be set in-process, so these call the resolution AgentOptions makes with the variable's value.
     "PROXY_HOSTNAME should override a malformed agent.proxy.endpoints entry without parsing it" {
       val proxy = testConfigVals("""agent.proxy.endpoints = ["proxy-a:5005x"]""").agent.proxy
 
@@ -665,13 +666,15 @@ class AgentOptionsTest : StringSpec() {
 
     // As EmbeddedAgentConfig.namesProxy reads it: a blank PROXY_HOSTNAME, as Compose's ${PROXY_HOSTNAME} gives with
     // nothing exported, names no proxy. It replaced the configured endpoints with none, so an embedded agent that
-    // namesProxy had approved failed to start on "No proxy endpoints found in ''" (December 16 review, #46).
+    // namesProxy had approved failed to start on "No proxy endpoints found in ''" (December 16 review, #46). Its value
+    // is read as AgentOptions reads it, with EnvVars.valueIn, from a lookup in place of System::getenv.
     "a blank PROXY_HOSTNAME should leave the configured endpoints in place" {
       val proxy = testConfigVals("""agent.proxy.endpoints = ["proxy-a:50052", "proxy-b"]""").agent.proxy
 
       assertSoftly {
         ["", "  "].forEach { blank ->
-          AgentOptions.proxyHostnameSpec(cliValue = "", envValue = blank, proxy = proxy) shouldBe
+          val envValue = PROXY_HOSTNAME.valueIn(mapOf(PROXY_HOSTNAME.name to blank)::get)
+          AgentOptions.proxyHostnameSpec(cliValue = "", envValue = envValue, proxy = proxy) shouldBe
             "proxy-a:50052,proxy-b:50051"
         }
       }

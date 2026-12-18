@@ -2,11 +2,13 @@
 
 package io.prometheus.common
 
+import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotBeEmpty
@@ -316,6 +318,41 @@ class EnvVarsTest : StringSpec() {
       actualNames shouldBe expectedNames
     }
 
+    // ==================== valueIn ====================
+    // A variable can't be set in-process, so valueIn takes the lookup, which the options pass as System::getenv.
+
+    // A blank PROXY_HOSTNAME or DASHBOARD_USERNAME, as Compose's ${VAR} or ${VAR:-} gives with nothing exported, or a
+    // Kubernetes env entry with an empty value, counts as unset, so the config's value stays. As a value, a blank
+    // PROXY_HOSTNAME was an empty list of endpoints, and a blank DASHBOARD_USERNAME replaced admin, so with a password
+    // set the proxy and the agent refused to start on an empty username (December 16 review, #46).
+    "valueIn should read a blank PROXY_HOSTNAME or DASHBOARD_USERNAME as unset" {
+      assertSoftly {
+        UNSET_WHEN_BLANK.forEach { variable ->
+          ["", " ", "\t"].forEach { blank -> variable.valueIn(mapOf(variable.name to blank)::get).shouldBeNull() }
+          variable.valueIn(emptyMap<String, String>()::get).shouldBeNull()
+          variable.valueIn(mapOf(variable.name to "viewer")::get) shouldBe "viewer"
+          // A value is given as it's set, not trimmed
+          variable.valueIn(mapOf(variable.name to " viewer ")::get) shouldBe " viewer "
+          variable.valueIn(mapOf("OTHER" to "viewer")::get).shouldBeNull()
+        }
+      }
+    }
+
+    // Every other variable keeps an empty value, as a ${?VAR} substitution in the config reads it: an empty
+    // DASHBOARD_PASSWORD turns the login off, and an empty AGENT_TOKEN sets no token
+    "valueIn should keep any other variable's empty or blank value" {
+      val others = EnvVars.entries.filterNot { it in UNSET_WHEN_BLANK }
+      others.size shouldBe EnvVars.entries.size - UNSET_WHEN_BLANK.size
+
+      assertSoftly {
+        others.forEach { variable ->
+          ["", " "].forEach { blank -> variable.valueIn(mapOf(variable.name to blank)::get) shouldBe blank }
+          variable.valueIn(mapOf(variable.name to "set")::get) shouldBe "set"
+          variable.valueIn(emptyMap<String, String>()::get).shouldBeNull()
+        }
+      }
+    }
+
     // ==================== parseIntStrict validation ====================
     // getEnv(Int)'s default branch (unset env var) is covered above by "getEnv should return default
     // int when env var not set". Its parse-and-throw branch is reached only when a real env var holds
@@ -460,5 +497,10 @@ class EnvVarsTest : StringSpec() {
         envVar.name.shouldNotBeEmpty()
       }
     }
+  }
+
+  companion object {
+    // The variables that read a blank value as unset
+    private val UNSET_WHEN_BLANK: Set<EnvVars> = [EnvVars.PROXY_HOSTNAME, EnvVars.DASHBOARD_USERNAME]
   }
 }

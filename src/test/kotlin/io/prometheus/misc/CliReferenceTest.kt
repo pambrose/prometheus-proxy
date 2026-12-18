@@ -148,7 +148,7 @@ class CliReferenceTest : StringSpec() {
     // A variable can't be set in-process (EnvVars reads System.getenv), so its pairing is read from the options'
     // source: the call that reads it also takes its row's option's field, as resolveIntOption(adminPort, ADMIN_PORT, …)
     // does, or, for a variable with no option, names its key's last part, as
-    // dashboardUsernameOf(System.getenv(DASHBOARD_USERNAME.name), dashboard.username) does.
+    // DASHBOARD_USERNAME.valueIn(System::getenv) ?: dashboard.username does.
     "each variable a CLI Reference row gives should be read with its row's option, or for its key, in source" {
       val paired = cliRows.filter { it.key != null && it.variable != null }
       paired.size shouldBeGreaterThan 50
@@ -368,8 +368,9 @@ class CliReferenceTest : StringSpec() {
     private fun word(name: String) = Regex("""\b${Regex.escape(name)}\b""")
 
     // The argument lists of the calls in [source] that read [variable]: those that take it as an argument, with no
-    // other variable beside it, as a call that reads several, such as one that gathers settings, pairs none; and
-    // [variable].getEnv(…), whose arguments are the default it falls back to.
+    // other variable beside it, as a call that reads several, such as one that gathers settings, pairs none;
+    // [variable].getEnv(…), whose arguments are the default it falls back to; and [variable].valueIn(…), for which the
+    // rest of its line stands in, as the default follows it there (?: dashboard.username).
     private fun callsReading(
       source: String,
       variable: String,
@@ -382,6 +383,7 @@ class CliReferenceTest : StringSpec() {
         val variables = ENV_NAME_WORD.findAll(args).map { it.value }.filter { it in ENV_VAR_NAMES }.toSet()
         when {
           receiver == "$variable.getEnv" -> args
+          receiver == "$variable.valueIn" -> source.substring(close + 1).substringBefore('\n')
           word(variable).containsMatchIn(args) && variables.size <= 1 -> args
           else -> null
         }

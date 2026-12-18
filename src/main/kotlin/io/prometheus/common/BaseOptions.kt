@@ -230,7 +230,7 @@ abstract class BaseOptions protected constructor(
 
   // The login the dashboard requires, from its login page or as HTTP Basic Auth: <role>.dashboard.username (default
   // "admin") and password. A password turns it on; empty, the default, leaves the dashboard open. Each resolves from
-  // its env var, then its setting, a blank DASHBOARD_USERNAME counting as unset (dashboardUsernameOf); there are no
+  // its env var, then its setting, a blank DASHBOARD_USERNAME counting as unset (EnvVars.valueIn); there are no
   // command-line flags, since a command line shows in `ps`. The password is never logged.
   internal var dashboardUsername = ""
     private set
@@ -550,9 +550,13 @@ abstract class BaseOptions protected constructor(
   // point (Proxy.main, Agent.startSyncAgent), which logs the same redacted message and exits 1, and which also covers
   // the checks the Proxy and Agent constructors make. Exiting here would also end any JVM that builds standalone
   // options itself, which has always had their IllegalArgumentException to catch.
+  //
+  // Its messages are shown as readConfig shows a failure's, with configShow: a ConfigException names a setting by its
+  // origin, a config URL as the URL class wrote it, in which the redaction alone showed the rest of a password past a
+  // '/' that ended its user info early.
   private fun loadValidatedConfig() {
     if (embedded)
-      failOnInvalidConfig(embedded = true) { loadConfig() }
+      failOnInvalidConfig(embedded = true, show = configShow(configName)) { loadConfig() }
     else
       loadConfig()
   }
@@ -688,7 +692,10 @@ abstract class BaseOptions protected constructor(
 
     dashboardPath = resolveStringOption(dashboardPath, DASHBOARD_PATH, dashboard.path)
     dashboardHost = resolveStringOption(dashboardHost, DASHBOARD_HOST, dashboard.host)
-    dashboardUsername = dashboardUsernameOf(System.getenv(DASHBOARD_USERNAME.name), dashboard.username)
+    // A blank DASHBOARD_USERNAME, as Compose's ${DASHBOARD_USER:-} gives with the variable unset, or a Kubernetes env
+    // entry with an empty value, counts as unset, as a blank PROXY_HOSTNAME does: as a value, it replaced admin, so a
+    // password then stopped the process at startup on an empty username (December 16 review, #46).
+    dashboardUsername = DASHBOARD_USERNAME.valueIn(System::getenv) ?: dashboard.username
     dashboardPassword = DASHBOARD_PASSWORD.getEnv(dashboard.password)
 
     if (!dashboardEnabled)
@@ -896,6 +903,16 @@ abstract class BaseOptions protected constructor(
 
   private fun String.isUrlPrefix() = isPlainHttpUrl(this) || startsWith(HTTPS_PREFIX, ignoreCase = true)
 
+  // How a message about the config at [configName] is shown: a config URL masked from its "://" to its last '@'
+  // wherever the message names it (ConfigUrlHandler.shownText), since a '/', '?', '#', '\', or space a password should
+  // have percent-encoded ends its user info early for a parse and for sanitizeUrl, which showed the rest of it; and
+  // every URL's credentials and query values redacted, which is all a file's message needs.
+  private fun configShow(configName: String): (String) -> String =
+    if (configName.isUrlPrefix())
+      { text -> ConfigUrlHandler.shownText(text, configName) }
+    else
+      ::sanitizeUrlsInText
+
   private fun String.isJsonSuffix() = lowercase().endsWith(".json") || lowercase().endsWith(".jsn")
 
   private fun String.isPropertiesSuffix() = lowercase().endsWith(".properties") || lowercase().endsWith(".props")
@@ -930,6 +947,8 @@ abstract class BaseOptions protected constructor(
     fallback: Config,
     exitOnMissingConfig: Boolean,
   ): Config {
+    val show = configShow(configName)
+
     // A parse failure ends startup: embedded hosts get a catchable exception, a standalone CLI exits
     // non-zero (the caller has already logged the reason). Local helper so each branch fails inline (no
     // nullable Throwable threaded past the when, no non-local returns -- finding 37).
@@ -941,7 +960,7 @@ abstract class BaseOptions protected constructor(
     // isBlank() branch below stays gated on exitOnMissingConfig.
     // A config URL can carry credentials, and both the name and the cause's message (a FileNotFoundException's is the
     // URL itself) reach an embedded host's logs, so each branch passes both redacted: [shownName], and [cause], which
-    // it logged too.
+    // it logged too, each message shown with [show].
     fun fail(
       shownName: String,
       cause: Throwable,
@@ -961,11 +980,8 @@ abstract class BaseOptions protected constructor(
       }
 
       configName.isUrlPrefix() -> {
-        // Every message names the URL masked from its "://" to its last '@', and shows the failure's messages so, since
-        // a '/', '?', '#', '\', or space a password should have percent-encoded ends its user info early for a parse
-        // and for sanitizeUrl, which showed the rest of it.
+        // Every message names the URL masked from its "://" to its last '@', and shows the failure's messages so.
         val shownUrl = ConfigUrlHandler.shownUrl(configName)
-        val show = { text: String -> ConfigUrlHandler.shownText(text, configName) }
         // Whoever sits on the network path of a plain HTTP fetch can change any setting: the proxy an agent connects
         // to, and with it where an AGENT_TOKEN from the environment goes, or its trust in every target's certificate
         // (December 4 audit, #18).
@@ -999,12 +1015,12 @@ abstract class BaseOptions protected constructor(
           // A parse error quotes the text it stopped at, which can hold a URL with credentials, as can an include's
           // error (November 26 #42), so both the message and the exception are logged redacted. The redacted
           // exception keeps the stack trace and the causes, such as why an include couldn't be read.
-          val cause = redacted(e)
+          val cause = redacted(e, show)
           if (e.cause is FileNotFoundException)
             logger.error { "Invalid config filename: $configName" }
           else
-            logger.error(cause) { "Exception: ${e.simpleClassName} - ${sanitizeUrlsInText(e.message.orEmpty())}" }
-          fail(sanitizeUrlsInText(configName), cause)
+            logger.error(cause) { "Exception: ${e.simpleClassName} - ${show(e.message.orEmpty())}" }
+          fail(show(configName), cause)
         }
       }
     }
@@ -1086,30 +1102,33 @@ abstract class BaseOptions protected constructor(
      *
      * [embedded] gets a [ConfigLoadException] for the host to catch; otherwise the process exits 1, as it does on a
      * config it can't load. Either way the reason is logged, and a config URL's credentials are redacted from the log,
-     * the message, and the cause chain: a Typesafe message begins with the URL the value came from (November #8).
+     * the message, and the cause chain, each message put through [show]: a Typesafe message begins with the URL the
+     * value came from (November #8). The default can't mask a config URL whose password the URL class read as a port
+     * and a path (`http://ops:80/pw@host/`); the entry points, which don't know the config's name, pass no other.
      */
     internal fun <T> failOnInvalidConfig(
       embedded: Boolean,
+      show: (String) -> String = ::sanitizeUrlsInText,
       block: () -> T,
     ): T =
       try {
         block()
       } catch (e: ConfigException) {
-        invalidConfig(e, embedded)
+        invalidConfig(e, embedded, show)
       } catch (e: IllegalArgumentException) {
-        invalidConfig(e, embedded)
+        invalidConfig(e, embedded, show)
       }
 
     private fun invalidConfig(
       e: Throwable,
       embedded: Boolean,
+      show: (String) -> String,
     ): Nothing {
       // No stack trace: its first line is the exception's raw message, which can hold the URL.
-      // It can't mask a config URL whose password the URL class read as a port and a path (http://ops:80/pw@host/)
-      val message = "Invalid configuration: ${sanitizeUrlsInText(e.message ?: e.simpleClassName)}"
+      val message = "Invalid configuration: ${show(e.message ?: e.simpleClassName)}"
       logger.error { message }
       if (embedded)
-        throw ConfigLoadException(message, redacted(e))
+        throw ConfigLoadException(message, redacted(e, show))
       else
         exitProcess(1)
     }
@@ -1124,19 +1143,6 @@ abstract class BaseOptions protected constructor(
       e.withMessagesShown(show) { original, safe, cause ->
         ConfigLoadException(listOfNotNull(original.simpleClassName, safe).joinToString(": "), cause)
       }
-
-    /**
-     * The dashboard login's username: [envValue] (`DASHBOARD_USERNAME`, as `System.getenv` returns it) unless it's
-     * blank, else [configured], the role's `dashboard.username`. A blank variable, as Compose's `${DASHBOARD_USER:-}`
-     * gives with the variable unset, or a Kubernetes env entry with an empty value, counts as unset, as a blank
-     * `PROXY_HOSTNAME` does: as a value, it replaced `admin`, so a password then stopped the process at startup on an
-     * empty username (December 16 review, #46). Takes the variable's value as an argument, since a test can't set one
-     * in-process.
-     */
-    internal fun dashboardUsernameOf(
-      envValue: String?,
-      configured: String,
-    ): String = envValue?.takeUnless { it.isBlank() } ?: configured
 
     // Priority: CLI (if explicitly set) > env > config
     internal fun resolveBoolean(

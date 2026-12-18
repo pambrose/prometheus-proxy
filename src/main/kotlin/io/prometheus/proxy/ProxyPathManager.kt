@@ -188,6 +188,12 @@ internal class ProxyPathManager(
   // Paths are keyed without a leading slash, the form the scrape route looks them up in; see pathKey.
   fun getAgentContextInfo(path: String): AgentContextInfo? = synchronized(pathMap) { pathMap[pathKey(path)] }
 
+  // The registered path a scrape of [path] names, its lookups under one hold of the lock; see RegisteredPath.resolve.
+  fun registeredPath(
+    path: String,
+    decodeOnce: Boolean = true,
+  ): RegisteredPath? = synchronized(pathMap) { RegisteredPath.resolve(path, decodeOnce) { pathMap[it] } }
+
   val pathMapSize: Int
     get() = synchronized(pathMap) { pathMap.size }
 

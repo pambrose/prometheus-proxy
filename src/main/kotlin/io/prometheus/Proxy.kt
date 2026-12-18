@@ -18,7 +18,7 @@ import io.prometheus.common.BaseOptions.Companion.DEBUG
 import io.prometheus.common.BaseOptions.Companion.failOnInvalidConfig
 import io.prometheus.common.ConfigVals
 import io.prometheus.common.ConfigWrappers.newZipkinConfig
-import io.prometheus.common.KeyedThrottle
+import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.Messages.BLANK_AGENT_ID_MSG
 import io.prometheus.common.Utils.getVersionDesc
 import io.prometheus.common.Utils.toJsonElement
@@ -249,18 +249,10 @@ class Proxy(
     else
       null
 
-  // Which of the scrape port's WARNs for a path it can't serve may be logged now, by the line, whose path is cut, since
-  // any client of the port names the path; the rest go to DEBUG (December 4 audit, #12). The scrape counter and the
-  // activity feed count every one.
-  internal val pathWarnings = KeyedThrottle.forWarnings<String>()
-
-  // Which of the scrape port's WARNs for an agent's result it can't serve as sent may be logged now, by path, a
-  // throttle for each kind: a status the proxy can't serve, a content type that doesn't parse, and a body past
-  // maxUnzippedContentSizeMBytes. A target that answers so repeats the line every scrape, and any client of the port
-  // can scrape its path in a loop, so the rest go to DEBUG (December 16 review, #9). The scrape counter counts each.
-  internal val statusWarnings = KeyedThrottle.forWarnings<String>()
-  internal val contentTypeWarnings = KeyedThrottle.forWarnings<String>()
-  internal val bodySizeWarnings = KeyedThrottle.forWarnings<String>()
+  // Which of the scrape port's WARNs may be logged now, a throttle for each kind (ScrapeWarning): any client of the
+  // port names the path, and can scrape it in a loop, so the rest go to DEBUG (December 4 audit, #12; December 16
+  // review, #9). The scrape counter counts every scrape.
+  internal val scrapeWarnings = KeyedThrottles(ScrapeWarning::class)
 
   // Declared before grpcService: createGrpcServer() reads isEnabled to decide whether to install the auth
   // interceptor. Eager construction fail-fasts on invalid proxy.auth config at startup.
@@ -821,6 +813,24 @@ class Proxy(
     /** How many labels the path registered with, all of them, which `proxy.internal.maxLabelsPerPath` limits. */
     val count: Int,
   )
+
+  /** The kinds of [scrapeWarnings], each with what its key is. */
+  internal enum class ScrapeWarning {
+    /**
+     * A path the port can't serve, which the activity feed records every time, or whose agents answered in more than
+     * one format, by the line, whose path is cut.
+     */
+    PATH,
+
+    /** An agent's result with a status the proxy can't serve, by path. */
+    STATUS,
+
+    /** An agent's result with a content type that doesn't parse, by path. */
+    CONTENT_TYPE,
+
+    /** An agent's result with a body past maxUnzippedContentSizeMBytes, by path. */
+    BODY_SIZE,
+  }
 
   companion object {
     private val logger = logger {}

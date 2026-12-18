@@ -7,7 +7,6 @@ import com.pambrose.common.dsl.KtorDsl.newHttpClient
 import com.pambrose.common.util.ensureLeadingSlash
 import com.pambrose.common.util.zip
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -579,7 +578,7 @@ class ProxyHttpRoutesTest : StringSpec() {
       val counts = CountingProxyMetrics().also { it.installOn(proxy) }
       val pathManager = spyk(proxy.pathManager)
       // Only this path: the readiness probe that starts the server reaches the scrape route too.
-      every { pathManager.getAgentContextInfo("orders_metrics") } throws IllegalStateException("broken path map")
+      every { pathManager.registeredPath("orders_metrics") } throws IllegalStateException("broken path map")
       every { proxy.pathManager } returns pathManager
 
       withScrapeRoutes(proxy) { port, client ->
@@ -814,19 +813,6 @@ class ProxyHttpRoutesTest : StringSpec() {
         ["/metrics%zz", "/metrics%"].forEach { target ->
           withClue(target) { rawGet(port, target) shouldStartWith "HTTP/1.1 400" }
         }
-      }
-    }
-
-    "decodedKey should decode a path once, and give null for one with no escape, a malformed one, or a '/'" {
-      assertSoftly {
-        ProxyHttpRoutes.decodedKey("m%C3%A9triques") shouldBe "métriques"
-        ProxyHttpRoutes.decodedKey("m%25C3%25A9triques") shouldBe "m%C3%A9triques"
-        ProxyHttpRoutes.decodedKey("a%21b+c") shouldBe "a!b+c"
-        ProxyHttpRoutes.decodedKey("metrics").shouldBeNull()
-        ProxyHttpRoutes.decodedKey("metrics%zz").shouldBeNull()
-        ProxyHttpRoutes.decodedKey("metrics%").shouldBeNull()
-        ProxyHttpRoutes.decodedKey("%2Fmetrics").shouldBeNull()
-        ProxyHttpRoutes.decodedKey("a%2fb").shouldBeNull()
       }
     }
 

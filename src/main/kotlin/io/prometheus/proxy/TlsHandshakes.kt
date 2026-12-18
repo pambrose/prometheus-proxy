@@ -17,8 +17,7 @@ import io.netty.handler.ssl.SslContext
 import io.netty.handler.ssl.SslHandler
 import io.netty.handler.ssl.SslHandshakeTimeoutException
 import io.netty.util.AsciiString
-import io.prometheus.common.KeyedThrottle
-import io.prometheus.common.MetricBuilders.metricLabel
+import io.prometheus.common.KeyedThrottles
 import io.prometheus.common.Utils.causeChain
 import io.prometheus.common.shownSummary
 import io.prometheus.common.warnThrottled
@@ -76,11 +75,12 @@ internal enum class HandshakeFailure(
  * The agent port's failed TLS handshakes, which grpc-netty logs only at FINE and never tells a transport filter of, so
  * a proxy that authenticates agents by mutual TLS couldn't see the clients it refused (December 4 audit, #23). Each is
  * told to [onFailure], for `proxy_tls_handshake_failures_total`, and logged: at WARN, at most once a minute for each
- * client host and reason and twenty a minute in all ([warnings]), else at DEBUG, as a reason that doesn't warn
+ * client host, and twenty a minute in all for each reason ([warnings], a throttle for each reason, keyed by host), so a
+ * scanner's flood of one reason can't hide an agent refused for another; else at DEBUG, as a reason that doesn't warn
  * ([HandshakeFailure.warns]) always is.
  */
 internal class TlsHandshakes(
-  private val warnings: KeyedThrottle<String> = KeyedThrottle.forWarnings(),
+  private val warnings: KeyedThrottles<HandshakeFailure> = KeyedThrottles(HandshakeFailure::class),
   private val onFailure: (HandshakeFailure) -> Unit,
 ) {
   /**
@@ -112,7 +112,7 @@ internal class TlsHandshakes(
     // Built only once the line is logged, as most handshakes that fail, a scanner's, aren't.
     val message = { "A TLS handshake on the agent port from $host failed: ${failure.detail ?: cause.shownSummary}" }
     if (failure.warns)
-      logger.warnThrottled(warnings, "${failure.metricLabel}/$host", message = message)
+      logger.warnThrottled(warnings, failure, host, message = message)
     else
       logger.debug(message)
   }

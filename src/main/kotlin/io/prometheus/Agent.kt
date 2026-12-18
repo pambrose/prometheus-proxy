@@ -33,6 +33,7 @@ import io.prometheus.agent.EndpointFailover
 import io.prometheus.agent.HeartBeatResult
 import io.prometheus.agent.RuntimeLibraries
 import io.prometheus.agent.connectOutcome
+import io.prometheus.agent.isStopping
 import io.prometheus.agent.dashboard.AgentDashboardService
 import io.prometheus.agent.dashboard.AgentScrapeNow
 import io.prometheus.agent.dashboard.AgentSettings
@@ -449,8 +450,8 @@ class Agent(
     val attempt = activityLog?.holdAttempt()
     try {
       if (!grpcService.connectAgent()) {
-        // Not as the agent stops, whose stop cut the connect short (see AgentGrpcService.connectAgent).
-        if (isRunning)
+        // Not as the agent stops, whose stop cut the connect short (see isStopping).
+        if (!isStopping)
           metrics { connectCount.labelValues(launchId, AgentMetrics.FAILURE).inc() }
         return
       }
@@ -473,10 +474,11 @@ class Agent(
     attempt: AgentActivityLog.Hold?,
   ) {
     // The connect attempt counts once the proxy has answered the registration: a proxy that took the connection and
-    // then refused the agent counted as a success. Not as the agent stops, whose stop fails the call in flight.
+    // then refused the agent counted as a success. Not as the agent stops, whose stop fails the call in flight (see
+    // isStopping).
     runCatchingNonFatal { grpcService.registerAgent(initialConnectionLatch) }
       .also { result ->
-        if (isRunning)
+        if (!isStopping)
           metrics { connectCount.labelValues(launchId, connectOutcome(result.exceptionOrNull())).inc() }
       }.onFailure { e ->
         grpcService.registrationFailed("registerAgent", e, attempt)
@@ -508,12 +510,13 @@ class Agent(
       throw e
     } finally {
       liveConnection.store(null)
-      // Only a connection that registered the agent ends as a disconnect, as only one that did counted as a connect.
-      if (isRunning)
+      // Only a connection that registered the agent ends as a disconnect, as only one that did counted as a connect,
+      // and not as the agent stops (see isStopping).
+      if (!isStopping)
         metrics { disconnectCount.labelValues(launchId).inc() }
       // Only one that registered its paths too ends as a disconnect in the activity feed, and not as the agent stops:
       // its dashboard is stopping too.
-      if (pathsRegistered && isRunning)
+      if (pathsRegistered && !isStopping)
         activityLog?.record(
           AgentActivityKind.DISCONNECTED,
           detail = listOfNotNull(proxyHost, cause?.let { ShownFailure.of(it).message }).joinToString(": "),
@@ -643,7 +646,7 @@ class Agent(
 
   /**
    * Launches one connection-lifetime task on [Dispatchers.IO]: runs [block], logs any
-   * non-cancellation failure (only while the agent is still running) tagged with [name], and on
+   * non-cancellation failure (unless the agent is stopping; see isStopping) tagged with [name], and on
    * completion closes the shared [connectionContext], decrementing the backlog by whatever it
    * drained. A task that launches coroutines gives them a scope of its own, as processScrapeRequests
    * does its scrapes, so a failure of one is thrown from [block] and handled here.
@@ -666,7 +669,7 @@ class Agent(
     return launch(Dispatchers.IO) {
       runCatchingNonFatal { block() }
         .onFailure { e ->
-          if (isRunning) {
+          if (!isStopping) {
             logger.logStreamFailure(name, e)
             // What ended the connection, for the activity feed's disconnect.
             connectionContext.noteFailure(e)

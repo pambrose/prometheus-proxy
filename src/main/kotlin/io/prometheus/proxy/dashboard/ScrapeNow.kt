@@ -54,11 +54,14 @@ internal class ScrapeNow(
     client: String,
   ): ScrapeNowResult {
     // One leading slash dropped, as the agent drops it. No path the proxy registers has a slash left after that
-    // (AgentValues.segmentProblem), so one that does is refused before the path manager's lookup, which drops another:
-    // "//orders" scraped orders, outside its cooldown, and named //orders in the feed and the panel.
+    // (AgentValues.segmentProblem), so one that does is refused before the lookup. Looked up with getAgentContextInfo,
+    // which drops another, "//orders" scraped orders, outside its cooldown, and named //orders in the feed and the
+    // panel (December 16 review, #58). The key is looked up as given, never decoded: Ktor has decoded the query
+    // parameter it came in once already, and the scrape route decodes a path only once.
     val key = ProxyPathManager.pathKey(path)
     val shown = ProxyPathManager.shownPath(key)
-    val info = if (segmentProblem(key) == null) proxy.pathManager.getAgentContextInfo(key) else null
+    val info =
+      if (segmentProblem(key) == null) proxy.pathManager.registeredPath(key, decodeOnce = false)?.info else null
     return when {
       !proxy.isRunning -> Refused(HttpStatusCode.ServiceUnavailable, "The proxy isn't running")
       info == null -> Refused(HttpStatusCode.NotFound, "/$shown isn't registered")
