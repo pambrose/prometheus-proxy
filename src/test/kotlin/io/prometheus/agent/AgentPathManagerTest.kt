@@ -1892,6 +1892,19 @@ class AgentPathManagerTest : StringSpec() {
       text shouldNotContain "s3cr3t"
     }
 
+    // The page has an entry a line, and a discovered path's URL is its discovery file writer's text, shown only
+    // redacted: a line break in it forged an entry, as it forged lines in the log (December 16 #28).
+    "discoveredToPlainText should show a discovered URL escaped, one entry a line" {
+      val manager = AgentPathManager(createMockAgent())
+
+      manager.reconcileDiscoveredPaths(
+        [DiscoveredPath("d", "d_metrics", "http://d.local/m\n/forged http://evil.local/metrics", "{}")],
+      )
+
+      manager.discoveredToPlainText() shouldBe
+        "Discovered Paths:\n" + """/d_metrics http://d.local/m\n/forged http://evil.local/metrics"""
+    }
+
     // Static wins even while the proxy rejects the static path: discovery must not register the path in the meantime,
     // only for the retry to replace it.
     "reconcile skips a discovered path colliding with a static path the proxy rejected" {

@@ -10,6 +10,7 @@ import io.prometheus.common.TestPorts.NGINX_PORT
 import io.prometheus.common.TestPorts.PROXY_AGENT_PORT
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 import io.prometheus.common.TestPorts.PROXY_METRICS_PORT
+import io.prometheus.common.Utils.BYTES_PER_MIB
 import io.prometheus.containers.support.ContainerTestSupport.NGINX_IMAGE
 import io.prometheus.containers.support.ContainerTestSupport.agentContainer
 import io.prometheus.containers.support.ContainerTestSupport.containerTestsEnabled
@@ -194,7 +195,6 @@ private const val CONSOLIDATED_PATH = "scale_consolidated"
 // inactive — a scrape of its paths then 404s. So the budget is a fraction of the *actual* Docker VM, divided across the
 // agents and clamped to a workable range: a 40-agent fan-out on an 8 GB VM lands near the floor, the
 // same fan-out on a 16 GB VM gets roomy headroom, and a few-agent / large-payload preset gets ample heap.
-private const val BYTES_PER_MIB = 1024L * 1024L
 private const val PROXY_MEM_MIB = 512L
 private const val AGENT_MIN_MEM_MIB = 160L
 private const val AGENT_MAX_MEM_MIB = 768L

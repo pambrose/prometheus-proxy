@@ -64,12 +64,14 @@ CONSTANTS
     DropStale,      \* FALSE has a consolidated registration join its own launch's other connections on the path, an
                     \* older connection's late one included, as before December 16 #1's fix, to see TLC catch the path
                     \* holding two live connections of one agent
+    CheckNewer,     \* FALSE lets an exclusive registration from a connection older than one of its launch on the path
+                    \* take the path from it, as before the proxy refused one, to see TLC catch it
     RemoveOrphans   \* FALSE leaves a context a registration orphans invalidated but registered, as before November 26
                     \* #3's fix, to see TLC catch a scrape it was sent waiting on an agent that has left it
 
 ASSUME UseTimeout \in BOOLEAN /\ CheckOwnership \in BOOLEAN /\ SameLookup \in BOOLEAN /\ StreamSameLookup \in BOOLEAN
 ASSUME UseReclaim \in BOOLEAN /\ CheckHolder \in BOOLEAN /\ KeepTold \in BOOLEAN
-ASSUME DropGone \in BOOLEAN /\ DropStale \in BOOLEAN /\ RemoveOrphans \in BOOLEAN
+ASSUME DropGone \in BOOLEAN /\ DropStale \in BOOLEAN /\ CheckNewer \in BOOLEAN /\ RemoveOrphans \in BOOLEAN
 ASSUME Modes \subseteq BOOLEAN /\ Modes # {}
 
 VARIABLES
@@ -255,16 +257,18 @@ RegisterLocked(c, p) ==
            \* reclaimRejection: a reclaim waits while a live agent of another launch holds the exclusive path.
            heldByOtherLaunch == \E o \in others : valid[o] /\ launch[o] # launch[c]
            heldOff == CheckHolder /\ <<c, p>> \in regReclaim /\ ~consol[c] /\ heldByOtherLaunch
-           \* conflictRejection refuses a consolidated registration from a connection its agent has left, sent before it
-           \* left it, while a newer connection of its launch serves the path: taking that one off as stale left the
-           \* path to a connection that never answers.
-           superseded == consol[c] /\ DropStale /\ \E o \in others : valid[o] /\ launch[o] = launch[c] /\ Older(c, o)
+           \* lockedRejection refuses a registration from a connection its agent has left, sent before it left it, while
+           \* a newer connection of its launch serves the path (ConsolidatedJoin.supersededReason): joining a
+           \* consolidated path beside that one held two connections of one agent, and taking an exclusive one from it
+           \* orphaned it, either way leaving the path to a connection that never answers.
+           superseded == (IF consol[c] THEN DropStale ELSE CheckNewer)
+                         /\ \E o \in others : valid[o] /\ launch[o] = launch[c] /\ Older(c, o)
            rejected == ~valid[c] \/ conflict \/ heldOff \/ superseded
-           \* lockedRejection reaches reclaimRejection only past the validity and conflict checks, and a reclaim refused
-           \* there is told again that the path is taken (tellHolder). The agent's told can lack the path by then: a
-           \* registration of its own launch, on another connection, may have taken the path back after the reclaim
-           \* started, and lost it again.
-           toldAgain == valid[c] /\ ~conflict /\ heldOff
+           \* lockedRejection reaches reclaimRejection only past the validity, conflict, and superseded checks, and a
+           \* reclaim refused there is told again that the path is taken (tellHolder). The agent's told can lack the
+           \* path by then: a registration of its own launch, on another connection, may have taken the path back after
+           \* the reclaim started, and lost it again.
+           toldAgain == valid[c] /\ ~conflict /\ ~superseded /\ heldOff
            \* ConsolidatedJoin: a consolidated registration takes the path's agents that are gone, invalidated but not
            \* yet swept, off the path and their counts first, and the path starts afresh, with the registering agent's
            \* labels, when none is left. Joined as they were, they kept the path's labels, another identity's perhaps.
@@ -684,6 +688,19 @@ TakesFromLiveOtherLaunch(c, p) ==
 \* taking it back, which is what kept two agents with the same exclusive path from swapping it every few seconds.
 ReclaimNeverDisplaces ==
     [][\A c \in Conns, p \in Paths : <<c, p>> \in regReclaim => ~TakesFromLiveOtherLaunch(c, p)]_vars
+
+\* A registration that takes path p for connection c from a live connection of c's launch opened after it.
+TakesFromNewer(c, p) ==
+    /\ <<c, p>> \in regPending
+    /\ <<c, p>> \notin regPending'
+    /\ c \in pathMap'[p].ctxs
+    /\ \E o \in pathMap[p].ctxs : valid[o] /\ launch[o] = launch[c] /\ Older(c, o) /\ o \notin pathMap'[p].ctxs
+
+\* A registration from a connection an agent has left, sent before it left it, never takes a path from the agent's
+\* newer live connection, which serves it: the path would go to a connection that never answers, and the newer one,
+\* left with no paths, would be orphaned as a stale copy of the older.
+NewerKeepsPath ==
+    [][\A c \in Conns, p \in Paths : ~TakesFromNewer(c, p)]_vars
 
 \* An agent told its path was taken over takes it back once no agent holds it, on whichever connection it has then,
 \* unless another agent takes it first or that connection is invalidated: no path is left unserved while an agent told

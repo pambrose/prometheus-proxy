@@ -74,6 +74,17 @@ internal class PathDiscoveryService(
     get() = (source as? SkippedEntryReporter)?.skippedEntries.orEmpty()
 
   /**
+   * The entries the last read dropped as unusable, for the agent's debug page, one a line, as the log shows them.
+   */
+  fun skippedToPlainText(): String {
+    val skipped = skippedEntries
+    if (skipped.isEmpty())
+      return "Skipped Discovery Entries: none"
+    return "Skipped Discovery Entries (a path and a url are required):\n" +
+      skipped.joinToString("\n") { it.shown }
+  }
+
+  /**
    * Polls and reconciles until it is cancelled or [keepRunning] returns false.
    *
    * The Agent ends it by cancelling it: `Agent.launchConnectionTask` cancels every sibling connection task when any

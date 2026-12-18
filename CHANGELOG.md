@@ -23,6 +23,8 @@ All notable changes to this project are documented in this file.
   entry's path, url, and labels, escaped and cut, where it skips the entry, registers or unregisters its path, and
   scrapes it. Each was written to the agent's log as sent, so a hostile proxy, or a discovery file's writer, could forge
   lines in it
+- The agent's `/debug` page shows a discovered path's URL, and a skipped discovery entry's path and url, escaped and
+  cut, as its log lines show them. A discovery file's writer could forge entries on the page with a line break in one
 - A relayed agent dashboard's header, its endpoints' failures and its discovery's lists, counts against
   `proxy.dashboard.agentScreensMaxMBytes` at the memory its strings take, as the rest of an agent's state does. It
   counted at its encoded size, half what a string with a character past Latin-1 takes, so an agent could have the proxy
@@ -33,6 +35,9 @@ All notable changes to this project are documented in this file.
   doesn't parse, or a body past `maxUnzippedContentSizeMBytes`. The connect and the body were ERRORs, as was a chunk
   past `maxZippedContentSizeMBytes`, with a stack trace. An agent, or a client scraping such a path in a loop, could
   fill the log with them
+- The proxy warns of a path registration's reserved labels, labels service discovery can't serve, and cut target URL
+  or source at most once a minute for each agent and path, the repeats at DEBUG, and logs `Added path` at DEBUG for a
+  path the agent already serves. An agent calling `registerPath` again and again for a path logged them on every call
 - The scrape port's request log (`proxy.http.requestLoggingEnabled`, at DEBUG) names a client by its IP address. It
   looked the address's host name up in DNS, on the thread serving the request, for every connection a client opened,
   so with the proxy's log at DEBUG, clients opening a connection per request could stall the scrape port for as long
@@ -155,6 +160,10 @@ All notable changes to this project are documented in this file.
   path waited on the old connection, which never answered, until the proxy evicted it, while the old connection held
   one of the path's `maxAgentsPerPath` slots and counted against its identity's `maxPathsPerIdentity` and path budgets
   a second time
+- An agent that reconnects keeps an exclusive path on its new connection when a registration of the path it sent on
+  the old connection reaches the proxy after the new one has registered it: the proxy refuses the late registration. It
+  took the path, so every scrape of the path waited on the old connection, which never answered, and once the proxy
+  evicted that one the path was gone until the agent reconnected again
 - The path budgets, `proxy.internal.maxPathMBytes` and `maxPathMBytesPerIdentity`, count each exclusive path's list of
   the agents waiting to take it back, up to about 900 bytes a path, which they left out; an agent the budgets have no
   room for is left off the list, and takes the path back on its next retry once the path is free
@@ -198,15 +207,18 @@ All notable changes to this project are documented in this file.
 - An embedded agent started on a thread whose context class loader can't see the agent's jar, such as a `ForkJoinPool`
   thread in a Spring Boot fat JAR, or that has none, gets the agent's defaults. It failed to start, naming a setting
   the app never set, or saying the thread's context class loader wasn't set
-- `agent_scrape_request_count_total` starts each of its types (`success`, `unsuccessful`, `timed_out`, `failure`, and
-  `invalid_path`) at zero, and `agent_dashboard_scrapes_total` starts at zero too, as the agent's other counters do, so
-  `increase()` and `rate()`, and the agents dashboard's Unsuccessful Scrapes panel, see a single timeout or failure.
-  Each type's first scrape created its series at 1, which they read as no change
+- `agent_scrape_request_count_total` and the proxy's `proxy_scrape_requests_total` start each of their types (`success`,
+  `timed_out`, `failure`, and the rest) at zero, and `agent_dashboard_scrapes_total` starts at zero too, as the other
+  counters with a known set of labels do, so `increase()` and `rate()`, and the dashboards' Unsuccessful Scrapes, Total
+  Errors (1h), and Error Breakdown by Type panels, see a single timeout or failure. Each type's first scrape created its
+  series at 1, which they read as no change
 - An agent with `agent.http.clientCache.maxAgeMins` or `maxIdleMins` set to 0 fails to start naming that setting,
   where it named `http.clientCache.maxCacheAgeMins` or `maxCacheIdleMins`, which no config or page has
-- The agent's dashboard, its Activity view, and its relay's log lines show an exception that carries no message, such
-  as an `EOFException`, by its class alone, as does a scrape's failure reason, where they read `EOFException: null`,
-  or, in the agent's own Scrape now or with the proxy's `admin.debugEnabled` on, `EOFException - null`
+- The proxy's and the agent's log lines, the agent's dashboard and Activity view, and a scrape's failure reason show an
+  exception that carries no message, such as an `EOFException`, by its class alone, and the failure reason of a result
+  the proxy couldn't process names the exception's class. They read `EOFException: null`,
+  `Error processing scrape response: null`, or `Fatal JVM error OutOfMemoryError: null`, or ended in a dangling
+  separator
 - `proxy_agent_connection_duration_seconds`, an agent's uptime on the proxy's dashboard, how long the agent's own
   dashboard says it has been connected, the windows in which both dashboards' activity feeds fold like events into one
   line, and the 10 minutes the proxy keeps a gone agent's relayed dashboard are measured on the monotonic clock, and a

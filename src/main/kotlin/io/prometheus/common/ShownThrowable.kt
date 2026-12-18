@@ -61,9 +61,18 @@ internal fun Throwable.withMessagesShown(
     .let(::checkNotNull)
 }
 
-/** This throwable as one log line names it: its class's simple name and its message as [shownMessage] shows one. */
+/**
+ * This throwable as one line names it: its class's simple name, then [separator] and its message put through [show],
+ * or its class alone when its message is null or blank.
+ */
+internal fun Throwable.summary(
+  separator: String = ": ",
+  show: (String) -> String = { shownMessage(it) },
+): String = message?.takeIf { it.isNotBlank() }?.let { "$simpleClassName$separator${show(it)}" } ?: simpleClassName
+
+/** [summary] with its defaults: the class and the message as [shownMessage] shows one, as one log line names it. */
 internal val Throwable.shownSummary: String
-  get() = "$simpleClassName: ${shownMessage(message)}"
+  get() = summary()
 
 /**
  * The last throwable of this one's cause chain, which says why where a wrapper doesn't, as [shownSummary] names it, its
@@ -72,4 +81,4 @@ internal val Throwable.shownSummary: String
  * [withMessagesShown] cuts it.
  */
 internal fun Throwable.shownRootCause(redact: (String) -> String = { it }): String =
-  causeChain().take(MAX_CAUSES).last().let { "${it.simpleClassName}: ${shownMessage(it.message?.let(redact))}" }
+  causeChain().take(MAX_CAUSES).last().summary { shownMessage(redact(it)) }

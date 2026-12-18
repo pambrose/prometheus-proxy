@@ -36,6 +36,10 @@ internal inline fun captureLogs(
   return appender.list.toList()
 }
 
+// The levels of the events whose message holds [text], in the order they were logged.
+internal fun List<ILoggingEvent>.levelsOf(text: String): List<Level> =
+  filter { text in it.formattedMessage }.map { it.level }
+
 // Runs [block] with the root and io.prometheus loggers, whose levels a logLevel sets JVM-wide, and puts their levels
 // back afterwards, even when it throws, so a level a spec sets doesn't change what later specs in the JVM capture.
 internal inline fun withLogLevelsRestored(block: (root: Logger, project: Logger) -> Unit) {

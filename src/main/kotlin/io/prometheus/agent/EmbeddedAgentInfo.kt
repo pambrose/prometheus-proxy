@@ -4,6 +4,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import com.google.common.util.concurrent.Service
 import com.google.common.util.concurrent.Uninterruptibles
 import io.prometheus.Agent
+import io.prometheus.common.shownSummary
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.time.Duration
@@ -151,7 +152,9 @@ data class EmbeddedAgentInfo(
           if (!abandoned)
             failure = thrown
           else if (thrown != null)
-            logger.warn(thrown) { "The Prometheus agent $agentName failed as it went on stopping: ${thrown.message}" }
+            logger.warn(thrown) {
+              "The Prometheus agent $agentName failed as it went on stopping: ${thrown.shownSummary}"
+            }
         }
       }
     // Duration.INFINITE is Long.MAX_VALUE nanoseconds, which Guava's join takes: its deadline wraps, as

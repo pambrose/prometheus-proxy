@@ -209,8 +209,9 @@ Since 4.3.0, three more groups are available, also off by default:
   or `timeout`, so only `not_tls` and `refused` are logged at WARN, at most once a minute for each host and reason. It
   stays at zero with TLS off.
 
-Each of these counters exposes every value of its label at zero from the start, so `increase()` and `rate()`, and an
-alert built on them, see the first event rather than only a second one.
+`proxy_scrape_requests_total` exposes each of its types at zero from the start, and each of these counters every value
+of its label, so `increase()` and `rate()`, and an alert built on them, see the first event, such as a single
+`timed_out` scrape, rather than only a second one.
 
 **Agents that leave:** `proxy_agent_disconnects_total` counts each agent the proxy removes, by why:
 `eviction` (no contact within [`maxAgentInactivitySecs`](configuration/proxy.md#internal-settings), also in

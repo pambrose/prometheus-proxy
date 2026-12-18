@@ -160,6 +160,9 @@ internal class ProxyPathManager(
   // What each registration holds, and whether it fits the budgets; guarded by pathMap, as pathCounts is.
   private val budget = PathBudget(pathBytes, pathCounts, proxy.pathHistory?.historySize ?: 0)
 
+  // What a registration won't serve as sent, warned of once a minute for the agent and path.
+  private val registrationWarnings = RegistrationWarnings(proxy, logger)
+
   init {
     logger.info {
       "Path budgets: ${IdentityBytes.shown(pathBytes.maxTotal)} for every path (proxy.internal.maxPathMBytes), " +
@@ -238,34 +241,10 @@ internal class ProxyPathManager(
     return addValidatedPath(key, agentContext, entry, bounded.reclaim, orphans).also { rejection ->
       // Warned only once the path is stored, so an agent retrying a refused registration isn't warned about each time.
       if (rejection == null)
-        warnAboutRegistration(key, agentContext, pathLabels, cut)
+        registrationWarnings.warn(key, agentContext, pathLabels, cut)
       // Removed only once pathMap is let go of, since a removal sweeps the context's paths under it (settleDisplaced).
       orphans.forEach { proxy.removeAgentContextIfCurrent(it, RemovalReason.REPLACED) }
     }
-  }
-
-  // Says once, as [path] registers, what of its registration won't be served as sent: the labels service discovery
-  // leaves out, which each service-discovery request no longer repeats (November #15), and the metadata [cut] names.
-  private fun warnAboutRegistration(
-    path: String,
-    agentContext: AgentContext,
-    labels: Proxy.PathLabels,
-    cut: List<String>,
-  ) {
-    if (labels.reserved.isNotEmpty()) {
-      val reserved = labels.reserved.joinToString(prefix = "[", postfix = "]") { shownValue(it) }
-      logger.warn { "Agent labels $reserved for path /$path are reserved and won't appear in service discovery" }
-    }
-    // Left out of service discovery rather than refused: labels matter only there, and the path still serves scrapes.
-    labels.problem?.also {
-      logger.warn { "Agent labels for path /$path won't all appear in service discovery: $it" }
-    }
-    if (cut.isNotEmpty())
-      logger.warn {
-        "Agent ${agentContext.agentId} registered path /$path with ${cut.joinToString()}, over " +
-          "proxy.internal.maxTargetUrlLength (${proxy.maxTargetUrlLength}) or maxAgentFieldLength " +
-          "(${proxy.maxAgentFieldLength}); keeping the start of each"
-      }
   }
 
   // [metadata] as a path's entry keeps it. The target URL is redacted, so the dashboard and /debug never show
@@ -546,8 +525,9 @@ internal class ProxyPathManager(
 
   // Why a check that must hold the lock refuses [agentContext]'s registration of [path] as [entry], a [reclaim] or not,
   // or null: the path limits for a path it doesn't serve yet, and the path budgets for any. [join] is the consolidated
-  // path's agents as a consolidated registration found them, which refuses one from a connection its agent has left,
-  // as one going away, while a newer connection of its launch serves the path. Callers MUST hold pathMap.
+  // path's agents as a consolidated registration found them. A registration, or a reclaim, from a connection its agent
+  // has left is refused while a newer connection of its launch serves the path (ConsolidatedJoin.supersededReason).
+  // Callers MUST hold pathMap.
   private fun lockedRejection(
     path: String,
     agentContext: AgentContext,
@@ -559,7 +539,7 @@ internal class ProxyPathManager(
     return invalidatedRejection(agentContext, path)
       ?: agentInfo?.let {
         conflictRejection(path, agentContext, it, entry, join)
-          ?: join?.supersededReason(agentContext, path)?.let { reason ->
+          ?: ConsolidatedJoin.supersededReason(it, join, agentContext, path)?.let { reason ->
             rejectPath(agentContext, path, reason, INVALID_AGENT)
           }
           ?: if (reclaim) reclaimRejection(path, agentContext, it, entry) else null
@@ -772,10 +752,11 @@ internal class ProxyPathManager(
   // Takes [path], which [agentContext] took, or joined in a stale connection's place, off [displacedContext]'s count,
   // with the [bytes] its registration held, and returns whether that left it orphaned. A displaced context left with no
   // paths is orphaned only when it is a stale copy of the agent that took the path: an agent keeps its launch id across
-  // reconnects, so a context of the same launch is one the agent has already left. It is invalidated here, under the
-  // lock, and removed once the registration lets go of it, as a disconnect removes a context: invalidated alone, it
-  // stayed in the context manager, and a scrape it had already been sent, or a chunked transfer it had begun, waited
-  // for its eviction or its timeout. An agent of another launch stays connected without paths, [told] or not.
+  // reconnects, so a context of the same launch is one the agent has already left, never a live newer one, which
+  // lockedRejection keeps a late registration from displacing. It is invalidated here, under the lock, and removed
+  // once the registration lets go of it, as a disconnect removes a context: invalidated alone, it stayed in the context
+  // manager, and a scrape it had already been sent, or a chunked transfer it had begun, waited for its eviction or its
+  // timeout. An agent of another launch stays connected without paths, [told] or not.
   // Invalidating it freed nothing, since it reconnected within seconds, registered its paths again, and displaced this
   // agent in turn: two agents configured with the same exclusive path displaced each other every few seconds without
   // end. A dead context of another launch is evicted for inactivity. Callers MUST hold pathMap.
@@ -841,8 +822,12 @@ internal class ProxyPathManager(
     // The path's metric series count against the identity the agent's paths count against.
     val counted = pathCounts.identityOf(agentContext.agentId) ?: identity
     proxy.metrics { pathRegistered(path, counted, pathBytes) }
-    // The agentId, not the context, whose name and host name the agent reports: this is logged for every path.
-    if (!isTestMode) logger.info { "Added path /$path for agentId ${agentContext.agentId}" }
+    // The agentId, not the context, whose name and host name the agent reports: this is logged for every path. A path
+    // the agent already serves is logged at DEBUG, since an agent can register it again and again.
+    if (!isTestMode) {
+      val added = { "Added path /$path for agentId ${agentContext.agentId}" }
+      if (alreadyServes) logger.debug(added) else logger.info(added)
+    }
     // Inside synchronized(pathMap) on purpose: tryEmit never suspends or blocks, so publishing here
     // cannot stall a registration, and the event is emitted only once the map actually reflects it.
     proxy.eventBus.emit(ProxyEvent.PathRegistered(path, agentContext.agentId))

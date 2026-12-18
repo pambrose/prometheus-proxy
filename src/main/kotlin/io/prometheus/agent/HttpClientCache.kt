@@ -3,6 +3,7 @@ package io.prometheus.agent
 import com.pambrose.common.util.runCatchingCancellable
 import io.github.oshai.kotlinlogging.KotlinLogging.logger
 import io.ktor.client.HttpClient
+import io.prometheus.common.shownSummary
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -385,7 +386,7 @@ internal class HttpClientCache(
           if (e is Error)
             throw e
 
-          logger.warn(e) { "Error closing HTTP client: ${e.message}" }
+          logger.warn(e) { "Error closing HTTP client: ${e.shownSummary}" }
         }
     }
   }

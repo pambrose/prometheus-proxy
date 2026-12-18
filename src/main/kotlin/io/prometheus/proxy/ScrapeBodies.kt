@@ -2,6 +2,7 @@ package io.prometheus.proxy
 
 import io.prometheus.Proxy
 import io.prometheus.common.ScrapeResults
+import io.prometheus.common.Utils.BYTES_PER_MIB
 import io.prometheus.proxy.ProxyUtils.DecodedContent
 import io.prometheus.proxy.ProxyUtils.toDecodedContent
 import io.prometheus.proxy.ProxyUtils.unzip
@@ -157,8 +158,6 @@ internal class ScrapeBodies(
   ) : RuntimeException(reason)
 
   companion object {
-    private const val BYTES_PER_MIB = 1024L * 1024L
-
     /** The bodies of a scrape [proxy] makes, held to its `maxUnzippedContentSizeMBytes`, against its result budgets. */
     fun of(proxy: Proxy): ScrapeBodies =
       ScrapeBodies(

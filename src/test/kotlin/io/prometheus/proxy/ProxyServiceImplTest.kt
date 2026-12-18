@@ -46,6 +46,7 @@ import io.prometheus.common.collectingScrapeTracing
 import io.prometheus.common.awaitOnDaemonThread
 import io.prometheus.common.CountingProxyMetrics
 import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
 import io.prometheus.common.testConfigVals
 import io.prometheus.common.DefaultObjects.EMPTY_INSTANCE
 import io.prometheus.grpc.ChunkedScrapeResponse
@@ -286,7 +287,6 @@ class ProxyServiceImplTest : StringSpec() {
   private fun Proxy.withActivityLog() = ActivityLog(100).also { every { activityLog } returns it }
 
   // The levels of these events whose message holds [text], in the order they were logged.
-  private fun List<ILoggingEvent>.levelsOf(text: String) = filter { text in it.formattedMessage }.map { it.level }
 
   // Runs [block] with [identity] on the gRPC Context, as AgentAuthServerInterceptor attaches it. GrpcContextElement
   // carries the Context, which is thread-local, across the block's suspensions, as it does for a server call, so the
@@ -2977,6 +2977,25 @@ class ProxyServiceImplTest : StringSpec() {
           any(),
         )
       }
+    }
+
+    // The failure reason, which the dashboards' Scrape now and /debug show, read "Error processing scrape response:
+    // null" for an exception with no message.
+    "writeResponsesToProxy's failure reason should name the exception, by its class alone without a message" {
+      val proxy = createMockProxy()
+      val scrapeRequestManager = proxy.scrapeRequestManager
+      every { scrapeRequestManager.assignScrapeResults(any(), any()) } throws
+        IllegalStateException("bad\r\nFORGED") andThenThrows IllegalStateException()
+      val reasons = mutableListOf<String>()
+      every { scrapeRequestManager.failScrapeRequest(any(), capture(reasons), any(), any()) } returns Unit
+
+      ProxyServiceImpl(proxy).writeResponsesToProxy(flowOf(resultFrom("agent-1", 701L), resultFrom("agent-1", 702L)))
+
+      reasons shouldBe
+        [
+          """Error processing scrape response: IllegalStateException: bad\r\nFORGED""",
+          "Error processing scrape response: IllegalStateException",
+        ]
     }
 
     // Item 30: a chunked HEADER for an unknown/stale scrapeId must be dropped, not turned into a

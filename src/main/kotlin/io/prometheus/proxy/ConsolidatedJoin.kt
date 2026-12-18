@@ -5,9 +5,8 @@ import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
 /**
  * A consolidated path's agents as an agent's registration of it found them, each one's validity read once: [gone],
  * those invalidated but not yet swept, [stale], the registering agent's own older connections, which it has left and
- * the registration takes off the path, [present], every agent but the gone, and [newer], a live connection of the
- * registering agent's launch opened after it, while the path has one. [kept] is [held], the path's entry, without the
- * gone and the stale, or null when none is left.
+ * the registration takes off the path, and [present], every agent but the gone. [kept] is [held], the path's entry,
+ * without the gone and the stale, or null when none is left.
  *
  * The identity check, the labels the registration is charged for, the limits it is checked against, and the entry it
  * stores all come from it. Validity changes without the path map's lock, so it is read once: a registration charged
@@ -27,8 +26,9 @@ import io.prometheus.proxy.ProxyPathManager.AgentContextInfo
  *
  * Only an older connection is stale: agentIds rise as the proxy makes contexts, and an agent opens a connection only
  * once it has left the one before. A registration of the older connection, sent before the agent left it and handled
- * after the newer one registered, is refused while [newer] serves the path: taking the newer one off would have left
- * the path to a connection that never answers, and gone with it, while the agent served it, unaware, on the newer one.
+ * after the newer one registered, is refused while the newer one serves the path ([supersededReason]): taking the newer
+ * one off would have left the path to a connection that never answers, and gone with it, while the agent served it,
+ * unaware, on the newer one.
  *
  * Built by [ProxyPathManager] under its path map's lock.
  */
@@ -37,26 +37,35 @@ internal class ConsolidatedJoin private constructor(
   val gone: List<AgentContext>,
   val stale: List<AgentContext>,
   val present: List<AgentContext>,
-  val newer: AgentContext?,
   val kept: AgentContextInfo?,
 ) {
   /** The agents the registration takes off the path. */
   val dropped: List<AgentContext> get() = gone + stale
 
-  /**
-   * Why [agentContext]'s registration of [path] is refused while [newer] serves the path, or null: the agent has left
-   * the connection it came on, which no longer reads its answers.
-   */
-  fun supersededReason(
-    agentContext: AgentContext,
-    path: String,
-  ): String? =
-    newer?.let {
-      "agentId ${agentContext.agentId} refused path /$path, which agentId ${it.agentId}, a newer connection of its " +
-        "launch, serves"
+  companion object {
+    /**
+     * Why [agentContext]'s registration of [path] is refused while a newer connection of its launch serves the path, or
+     * null: the agent has left the connection it came on, which no longer reads its answers. A consolidated path's
+     * connections are those its [join] found present; an exclusive path, which has none, is [held]'s, whose newer
+     * connection the registration took the path from and orphaned, so scrapes went to the one the agent had left.
+     */
+    fun supersededReason(
+      held: AgentContextInfo,
+      join: ConsolidatedJoin?,
+      agentContext: AgentContext,
+      path: String,
+    ): String? {
+      val newer =
+        if (join != null)
+          join.present.firstOrNull { it.isNewerOf(agentContext) }
+        else
+          held.agentContexts.firstOrNull { it.isNewerOf(agentContext) && it.isValid() }
+      return newer?.let {
+        "agentId ${agentContext.agentId} refused path /$path, which agentId ${it.agentId}, a newer connection of its " +
+          "launch, serves"
+      }
     }
 
-  companion object {
     /** [held], a consolidated path's entry, as [agentContext]'s registration of it finds it. */
     fun of(
       held: AgentContextInfo,
@@ -87,17 +96,21 @@ internal class ConsolidatedJoin private constructor(
             held.copy(agentContexts = live, agentTargets = held.agentTargets - droppedIds).showingFirstAgent()
           }
         }
-      return ConsolidatedJoin(held, gone, stale, stale + live, live.firstOrNull { it.isOfLaunch(agentContext) }, kept)
+      return ConsolidatedJoin(held, gone, stale, stale + live, kept)
     }
 
-    // Whether this agent, on a consolidated path, is another connection of [agentContext]'s agent: of its launch, as an
-    // agent keeps its launch ID across reconnects. A blank launch ID, which agents don't send, names no launch, so two
-    // agents without one aren't taken for one agent's connections, which would have consolidated replicas take each
-    // other off their paths.
+    // Whether this agent, on a path, is another connection of [agentContext]'s agent: of its launch, as an agent keeps
+    // its launch ID across reconnects. A blank launch ID, which agents don't send, names no launch, so two agents
+    // without one aren't taken for one agent's connections, which would have consolidated replicas take each other off
+    // their paths, and an exclusive path's older agent refused it.
     private fun AgentContext.isOfLaunch(agentContext: AgentContext) =
       agentId != agentContext.agentId && agentContext.launchId.isNotEmpty() && launchId == agentContext.launchId
 
     // Whether the proxy made this context before [agentContext]'s: agentIds count up from AgentContext's generator.
     private fun AgentContext.openedBefore(agentContext: AgentContext) = agentId.toLong() < agentContext.agentId.toLong()
+
+    // Whether this agent is a connection of [agentContext]'s agent that the proxy made after [agentContext]'s.
+    private fun AgentContext.isNewerOf(agentContext: AgentContext) =
+      isOfLaunch(agentContext) && !openedBefore(agentContext)
   }
 }

@@ -28,6 +28,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import io.prometheus.Proxy
 import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
 import io.prometheus.common.proxyOptions
 import io.prometheus.grpc.PathNotice
 import io.prometheus.grpc.PathRejectionCause
@@ -362,6 +363,35 @@ class ProxyPathManagerTest : StringSpec() {
       warnings.single { "reserved" in it } shouldContain "__x\\r\\nforged"
       warnings.single { "won't all appear" in it } shouldContain "b\\nforged"
       warnings.filter { it.contains('\r') || it.contains('\n') }.shouldBeEmpty()
+    }
+
+    // An agent can call registerPath again and again for a path it serves, and each call logged "Added path" at INFO
+    // and warned again of the labels and metadata the path won't serve as sent. Each warning is logged at WARN once a
+    // minute for the agent and path, the repeats at DEBUG, and "Added path" again at DEBUG, while another path's are
+    // logged as ever.
+    "registering a path again should warn once a minute for the agent and path, and log Added path at DEBUG" {
+      val manager = ProxyPathManager(createLimitedProxy(maxTargetUrlLength = 32), isTestMode = false)
+      val context = createMockAgentContext()
+      val other = createMockAgentContext()
+      val labels = """{"__x":"a","b":1}"""
+      val metadata = PathMetadata(targetUrl = "http://t/" + "u".repeat(100))
+
+      val events =
+        captureLogs<ProxyPathManager>(Level.DEBUG) {
+          repeat(3) { manager.addPath("metrics", labels, context, metadata).shouldBeNull() }
+          manager.addPath("other", labels, other, metadata).shouldBeNull()
+        }
+
+      assertSoftly {
+        events.levelsOf("for path /metrics are reserved") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+        events.levelsOf("for path /metrics won't all appear") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+        events.levelsOf("registered path /metrics with targetUrl") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+        events.levelsOf("Added path /metrics for") shouldBe [Level.INFO, Level.DEBUG, Level.DEBUG]
+        events.levelsOf("for path /other are reserved") shouldBe [Level.WARN]
+        events.levelsOf("for path /other won't all appear") shouldBe [Level.WARN]
+        events.levelsOf("registered path /other with targetUrl") shouldBe [Level.WARN]
+        events.levelsOf("Added path /other for") shouldBe [Level.INFO]
+      }
     }
 
     // The scrape port answers these paths itself, so an agent's registration of one was advertised in service
@@ -2584,16 +2614,17 @@ class ProxyPathManagerTest : StringSpec() {
       manager.pathCountFor(newAgent.agentId) shouldBe 1
     }
 
-    "a reclaim should be accepted over an invalid holder, a holder of its own launch, or itself" {
+    // A holder of its own launch is a stale connection, opened before the reclaimer's; a newer one refuses it.
+    "a reclaim should be accepted over an invalid holder, an older holder of its own launch, or itself" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
 
       val gone = noticed("launch-gone")
+      val stale = launched("remote-stale", "launch-reclaimer", pathNotices = true)
       val reclaimer = noticed("launch-reclaimer")
       manager.addPath("a", "{}", gone)
       gone.invalidate()
       manager.addPath("a", "{}", reclaimer, reclaim).shouldBeNull()
 
-      val stale = launched("remote-stale", "launch-reclaimer", pathNotices = true)
       manager.addPath("b", "{}", stale)
       manager.addPath("b", "{}", reclaimer, reclaim).shouldBeNull()
       stale.isValid().shouldBeFalse()
@@ -3249,6 +3280,34 @@ class ProxyPathManagerTest : StringSpec() {
       manager.getAgentContextInfo("a_metrics").shouldNotBeNull().agentContexts shouldBe [fresh]
     }
 
+    // The same late registration of an exclusive path took the path from the new connection and, as a stale copy of
+    // its launch left with no paths, orphaned and removed it, so each scrape of the path went to the old one, which
+    // never answers, until its eviction, while the agent served the path, unaware, on the new one. The old connection
+    // is refused, as one going away, its reclaim too, and the path stays with the new one, which isn't told it's taken.
+    "an exclusive agent's old connection should be refused a path its new connection serves" {
+      val proxy = createMockProxy()
+      val manager = ProxyPathManager(proxy, isTestMode = true)
+      val old = launched("remote-old", "launch-1", pathNotices = true)
+      val fresh = launched("remote-new", "launch-1", pathNotices = true)
+      manager.addPath("a_metrics", "{}", fresh).shouldBeNull()
+      val held = manager.pathBytes.held
+
+      val causes = [PathMetadata(), reclaim].map { manager.addPath("a_metrics", "{}", old, it)?.cause }
+
+      causes shouldBe [PathRejectionCause.INVALID_AGENT, PathRejectionCause.INVALID_AGENT]
+      manager.getAgentContextInfo("a_metrics").shouldNotBeNull().agentContexts shouldBe [fresh]
+      manager.pathCountFor(old.agentId) shouldBe 0
+      manager.pathCountFor(fresh.agentId) shouldBe 1
+      manager.pathBytes.held shouldBe held
+      fresh.isValid().shouldBeTrue()
+      verify(exactly = 0) { proxy.removeAgentContextIfCurrent(any(), any()) }
+      waitingNotices(fresh).shouldBeEmpty()
+      // Its sweep leaves the path to the new connection.
+      old.invalidate()
+      manager.removeFromPathManager(old.agentId, RemovalReason.TERMINATION)
+      manager.getAgentContextInfo("a_metrics").shouldNotBeNull().agentContexts shouldBe [fresh]
+    }
+
     // A consolidated registration read its path's agents' validity once for the entry it stores, and the identity
     // check read it again. Validity changes without the path map's lock, so an agent of another identity that the
     // first read found live and the second found gone passed the check, and the path kept the first identity's labels
@@ -3420,7 +3479,7 @@ class ProxyPathManagerTest : StringSpec() {
     // beside agents that are gone and in place of an agent's stale connections, late registrations from connections
     // agents have left, unregisters, and disconnects, swept at once or later, in any order. A charge never given back,
     // or given back twice, leaves the budgets off for as long as the proxy runs. No path keeps two live connections of
-    // one agent, and an agent's newest connection keeps the consolidated paths it registered.
+    // one agent, and an agent's newest connection keeps the consolidated paths it registered, and is never orphaned.
     "what the paths hold should always be what their registrations and waiting lists were charged" {
       val manager = ProxyPathManager(createMockProxy(), isTestMode = true)
       val random = Random(seed = 16)
@@ -3430,8 +3489,8 @@ class ProxyPathManagerTest : StringSpec() {
       val exclusive = (1..4).map { noticed("e-launch-$it") }.toMutableList()
       val consolidated = (1..3).map { launched("remote-c$it", "c-launch-$it", consolidated = true) }.toMutableList()
       val unswept = mutableListOf<AgentContext>()
-      // Consolidated connections their agents have left, which the proxy still holds, and the consolidated paths each
-      // agent's newest connection registered, by launch.
+      // Connections their agents have left, which the proxy still holds, and the consolidated paths each agent's newest
+      // connection registered, by launch.
       val left = mutableListOf<AgentContext>()
       val served = HashMap<String, MutableSet<String>>()
 
@@ -3461,6 +3520,7 @@ class ProxyPathManagerTest : StringSpec() {
           }
           info.agentContexts.filter { it.isValid() }.groupBy { it.launchId }.values.forEach { it shouldHaveSize 1 }
         }
+        (exclusive + consolidated).forEach { withClue("agentId ${it.agentId}") { it.isValid().shouldBeTrue() } }
         served.forEach { (launch, paths) ->
           val newest = consolidated.first { it.launchId == launch }
           paths.forEach { manager.getAgentContextInfo(it)?.agentContexts.orEmpty() shouldContain newest }
@@ -3499,7 +3559,7 @@ class ProxyPathManagerTest : StringSpec() {
             // A reconnect before the proxy sees the old connection close: the old one stays as it was.
             val agents = if (random.nextBoolean()) exclusive else consolidated
             val i = random.nextInt(agents.size)
-            if (agents[i].consolidated) left += agents[i]
+            left += agents[i]
             served.remove(agents[i].launchId)
             agents[i] = reconnected(agents[i])
           }
@@ -3516,7 +3576,10 @@ class ProxyPathManagerTest : StringSpec() {
 
           7 -> {
             // A registration the agent sent on a connection before it left it, handled only now.
-            left.randomOrNull(random)?.also { manager.addPath(consolidatedPaths.random(random), labels(), it) }
+            left.randomOrNull(random)?.also {
+              val paths = if (it.consolidated) consolidatedPaths else exclusivePaths
+              manager.addPath(paths.random(random), labels(), it)
+            }
           }
 
           else -> {

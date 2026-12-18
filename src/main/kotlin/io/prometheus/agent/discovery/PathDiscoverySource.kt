@@ -1,6 +1,8 @@
 package io.prometheus.agent.discovery
 
 import io.prometheus.common.AgentValues.pathProblem
+import io.prometheus.common.AgentValues.shownTargetUrl
+import io.prometheus.common.AgentValues.shownValue
 
 /**
  * A single target path discovered from a dynamic source, mirroring the shape of a static
@@ -12,6 +14,10 @@ internal data class DiscoveredPath(
   val url: String,
   val labels: String,
 ) {
+  // The entry as the agent's log and debug page show it: its discovery file's writer chose the path and the url, so
+  // each is escaped and cut, and the url redacted, as a line break in either forged lines (December 16 #28).
+  val shown: String get() = "path='${shownValue(path)}', url='${shownTargetUrl(url)}'"
+
   // An entry missing either could never register -- AgentPathManager.doRegisterPath requires both -- so a source
   // drops it rather than letting it fail on every reconcile.
   // A path of just "/" normalizes to "", so it is as unusable as a blank one. One the proxy refuses

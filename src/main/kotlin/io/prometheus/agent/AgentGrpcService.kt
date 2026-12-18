@@ -1,15 +1,14 @@
 package io.prometheus.agent
 
-import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.ShownThrowable
 import io.prometheus.common.shownSummary
+import io.prometheus.common.summary
 import kotlin.concurrent.atomics.AtomicBoolean
 import com.pambrose.common.delegate.AtomicDelegates.atomicBoolean
 import com.pambrose.common.dsl.GrpcDsl.channel
 import com.pambrose.common.util.hostInfo
 import io.prometheus.common.MetricBuilders.metricLabel
-import com.pambrose.common.util.simpleClassName
 import com.pambrose.common.utils.TlsContext
 import com.pambrose.common.utils.TlsContext.Companion.PLAINTEXT_CONTEXT
 import com.google.protobuf.ByteString.copyFrom
@@ -793,7 +792,7 @@ internal class AgentGrpcService(
     }.getOrElse { e ->
       // Log at WARN with the throwable attached so the stack trace is preserved (finding 13).
       if (agent.isRunning)
-        logger.warn(ShownThrowable.of(e)) { "Heartbeat failure: ${e.simpleClassName} - ${shownMessage(e.message)}" }
+        logger.warn(ShownThrowable.of(e)) { "Heartbeat failure: ${e.summary(" - ")}" }
       else
         logger.debug { "Heartbeat cut short as the agent stops: ${e.shownSummary}" }
       HeartBeatResult.TRANSIENT_FAILURE

@@ -38,6 +38,7 @@ import io.prometheus.common.ScrapeTracing.Companion.FORWARD_SPAN
 import io.prometheus.common.ScrapeTracing.Companion.SCRAPE_SPAN
 import io.prometheus.common.TestPorts.PROXY_HTTP_PORT
 import io.prometheus.common.captureLogs
+import io.prometheus.common.levelsOf
 import io.prometheus.common.collectingScrapeTracing
 import io.prometheus.common.proxyOptions
 import io.prometheus.grpc.ScrapeRequest
@@ -1840,13 +1841,11 @@ class ScrapeDispatchTest : StringSpec() {
           repeat(2) { outcomes += scrape("metrics", body = tooLarge) }
         }
 
-      fun levelsOf(text: String) = events.filter { text in it.formattedMessage }.map { it.level }
-
       outcomes shouldBe
         List(4) { ProxyFailure.INVALID_RESPONSE.label } + List(2) { "success" } + List(2) { "payload_too_large" }
-      levelsOf("which the proxy can't serve") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG, Level.WARN]
-      levelsOf("Error parsing content type") shouldBe [Level.WARN, Level.DEBUG]
-      levelsOf("maxUnzippedContentSizeMBytes") shouldBe [Level.WARN, Level.DEBUG]
+      events.levelsOf("which the proxy can't serve") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG, Level.WARN]
+      events.levelsOf("Error parsing content type") shouldBe [Level.WARN, Level.DEBUG]
+      events.levelsOf("maxUnzippedContentSizeMBytes") shouldBe [Level.WARN, Level.DEBUG]
       events.filter { it.level == Level.ERROR }.shouldBeEmpty()
     }
   }

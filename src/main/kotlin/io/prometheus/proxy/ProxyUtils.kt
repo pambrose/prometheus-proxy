@@ -21,6 +21,11 @@ import java.util.zip.GZIPInputStream
 internal object ProxyUtils {
   private val logger = logger {}
 
+  // The scrape outcomes these responses record in proxy_scrape_requests_total's type label.
+  internal const val INVALID_AGENT_CONTEXT_LABEL = "invalid_agent_context"
+  internal const val INVALID_PATH_LABEL = "invalid_path"
+  internal const val MISSING_PATH_LABEL = "missing_path"
+
   /** Decoded scrape content plus its UTF-8 byte length, already counted during decompression. */
   data class DecodedContent(
     val text: String,
@@ -99,7 +104,7 @@ internal object ProxyUtils {
     logger.warnThrottled(proxy.pathWarnings, message) { message }
     return ResponseResults(
       statusCode = HttpStatusCode.NotFound,
-      updateMsgs = ["invalid_agent_context"],
+      updateMsgs = [INVALID_AGENT_CONTEXT_LABEL],
     )
   }
 
@@ -113,7 +118,7 @@ internal object ProxyUtils {
     logger.warnThrottled(proxy.pathWarnings, message) { message }
     return ResponseResults(
       statusCode = HttpStatusCode.NotFound,
-      updateMsgs = ["invalid_path"],
+      updateMsgs = [INVALID_PATH_LABEL],
     )
   }
 
@@ -122,7 +127,7 @@ internal object ProxyUtils {
     logger.info { MISSING_PATH_MSG }
     return ResponseResults(
       statusCode = HttpStatusCode.NotFound,
-      updateMsgs = ["missing_path"],
+      updateMsgs = [MISSING_PATH_LABEL],
     )
   }
 

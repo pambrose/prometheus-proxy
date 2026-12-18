@@ -1698,6 +1698,19 @@ class AgentGrpcServiceTest : StringSpec() {
       }
     }
 
+    // An exception with no message was logged "Heartbeat failure: IOException - ", its separator dangling.
+    "a failed heartbeat should be logged with its exception's message escaped, or its class alone without one" {
+      withStubbedService("localhost:$PROXY_AGENT_PORT") { service, mockStub ->
+        coEvery { mockStub.sendHeartBeat(any(), any<Metadata>()) } throws
+          java.io.IOException("reset\r\nFORGED") andThenThrows java.io.IOException()
+
+        val events = captureLogs<AgentGrpcService>(Level.WARN) { repeat(2) { service.sendHeartBeat() } }
+
+        events.map { it.formattedMessage } shouldBe
+          ["""Heartbeat failure: IOException - reset\r\nFORGED""", "Heartbeat failure: IOException"]
+      }
+    }
+
     // A heartbeat's JVM Error read as a transient failure, so an agent out of heap reconnected rather than stop
     // (November #7).
     "sendHeartBeat should rethrow a JVM Error rather than report a transient failure" {

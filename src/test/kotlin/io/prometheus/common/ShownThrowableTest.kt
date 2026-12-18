@@ -87,6 +87,27 @@ class ShownThrowableTest : StringSpec() {
       }
     }
 
+    // An exception with no message, such as an EOFException, or a blank one, read "EOFException: " in a log line, and
+    // "EOFException: null" where a line interpolated the message itself.
+    "shownSummary and shownRootCause should name a throwable with no message, or a blank one, by its class alone" {
+      assertSoftly {
+        java.io.EOFException().shownSummary shouldBe "EOFException"
+        IllegalStateException(" \n").shownSummary shouldBe "IllegalStateException"
+        IOException("closed\r\nFORGED").shownSummary shouldBe """IOException: closed\r\nFORGED"""
+        RuntimeException("Cannot load config", java.io.EOFException()).shownRootCause() shouldBe "EOFException"
+        RuntimeException("outer", IOException("")).shownRootCause() shouldBe "IOException"
+      }
+    }
+
+    "summary should join the class and the message with its separator, shown as it's told, or give the class alone" {
+      assertSoftly {
+        IOException("closed\nFORGED").summary(" - ") shouldBe """IOException - closed\nFORGED"""
+        IOException("closed\nFORGED").summary { it.uppercase() } shouldBe "IOException: CLOSED\nFORGED"
+        IOException().summary(" - ") shouldBe "IOException"
+        IOException("").summary { it.uppercase() } shouldBe "IOException"
+      }
+    }
+
     "a logged ShownThrowable should carry no control character from the throwable's message" {
       val logger = KotlinLogging.logger(LOGGER_NAME)
       val e = IllegalArgumentException("bad\u001b[2J\r\nFORGED", IOException("cause\u0007"))

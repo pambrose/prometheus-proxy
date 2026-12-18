@@ -1,6 +1,5 @@
 package io.prometheus
 
-import io.prometheus.common.AgentValues.shownMessage
 import io.prometheus.common.MetricBuilders.setToCurrentTime
 import com.codahale.metrics.health.HealthCheck
 import com.google.common.util.concurrent.RateLimiter
@@ -42,6 +41,8 @@ import io.prometheus.agent.relay.AgentRelay
 import io.prometheus.agent.discovery.FileDiscoverySource
 import io.prometheus.agent.discovery.PathDiscoveryService
 import io.prometheus.common.ShownThrowable
+import io.prometheus.common.shownSummary
+import io.prometheus.common.summary
 import io.prometheus.common.scrapeTracingHolder
 import io.prometheus.metrics.core.datapoints.Timer
 import io.prometheus.common.BaseOptions.Companion.DEBUG
@@ -56,7 +57,6 @@ import io.prometheus.common.startOrRelease
 import io.prometheus.common.stopUnlessFailed
 import io.prometheus.common.ScrapeRequestAction
 import io.prometheus.common.ScrapeResults
-import io.prometheus.common.Utils.sanitizeUrl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -378,14 +378,7 @@ class Agent(
   // which otherwise appeared only in one log line when the file was first read.
   private fun discoveryToPlainText(): String {
     val service = pathDiscoveryService ?: return "Path Discovery: disabled"
-    val skipped = service.skippedEntries
-    return pathManager.discoveredToPlainText() + "\n\n" +
-      if (skipped.isEmpty()) {
-        "Skipped Discovery Entries: none"
-      } else {
-        "Skipped Discovery Entries (a path and a url are required):\n" +
-          skipped.joinToString("\n") { "path='${it.path}' url='${sanitizeUrl(it.url)}'" }
-      }
+    return pathManager.discoveredToPlainText() + "\n\n" + service.skippedToPlainText()
   }
 
   // Built once at construction; null when discovery is disabled. AgentOptions has already validated
@@ -694,11 +687,11 @@ class Agent(
     // Re-throw JVM Errors (OutOfMemoryError, StackOverflowError, etc.)
     // so the agent terminates instead of running in a corrupted state.
     if (e is Error) {
-      logger.error(e) { "Fatal JVM error ${e.simpleClassName}: ${e.message}" }
+      logger.error(e) { "Fatal JVM error ${e.shownSummary}" }
       throw e
     }
     // Catch anything else to avoid exiting the retry loop
-    logger.warn(ShownThrowable.of(e)) { "Throwable caught ${e.simpleClassName} ${shownMessage(e.message)}" }
+    logger.warn(ShownThrowable.of(e)) { "Throwable caught ${e.summary(" ")}" }
   }
 
   internal val proxyHost get() = grpcService.currentEndpoint.spec
@@ -902,7 +895,7 @@ class Agent(
   // build a fresh channel that no second triggerShutdown() will ever break.
   override fun triggerShutdown() {
     runCatchingCancellable { grpcService.shutDownChannelPermanently() }
-      .onFailure { e -> logger.warn(e) { "triggerShutdown() failed to shut down the gRPC channel: ${e.message}" } }
+      .onFailure { e -> logger.warn(e) { "triggerShutdown() failed to shut down the gRPC channel: ${e.shownSummary}" } }
   }
 
   // Set by startEmbedded before the agent starts. An agent embedded in a host registers no JVM shutdown hook: its host

@@ -2,6 +2,7 @@ package io.prometheus.proxy
 
 import io.github.oshai.kotlinlogging.KLogger
 import io.prometheus.common.KeyedThrottle
+import io.prometheus.common.Utils.BYTES_PER_MIB
 import io.prometheus.common.dashboard.DashboardPage
 import kotlin.time.Duration.Companion.minutes
 
@@ -140,8 +141,6 @@ internal open class IdentityBytes(
   )
 
   companion object {
-    private const val BYTES_PER_MIB = 1024L * 1024L
-
     // How often an identity's refusals are warned of, and how many identities the throttle remembers: only a
     // configured identity, or the empty one agents share with agent auth off, has agents, so in practice none.
     private val REFUSAL_WARNING_INTERVAL = 1.minutes

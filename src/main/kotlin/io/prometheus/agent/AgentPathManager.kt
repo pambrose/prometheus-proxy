@@ -987,14 +987,16 @@ internal class AgentPathManager(
   )
 
   // The paths discovery registered, for the agent's debug page: toPlainText lists only the static config, so a
-  // discovery-only agent showed nothing at all.
+  // discovery-only agent showed nothing at all. Each URL is shown as the log lines show it, escaped: the discovery
+  // file's writer chooses it, and the page has an entry a line, so a line break in it forged entries. A registered
+  // path can't hold one (pathProblem), and the page shows no labels.
   fun discoveredToPlainText(): String {
     val discovered = paths.values.map { it.context }.filter { it.source == PathSource.DISCOVERED }.sortedBy { it.path }
     if (discovered.isEmpty())
       return "Discovered Paths: none"
     val maxPath = discovered.maxOf { it.path.length }
     return "Discovered Paths:\n" +
-      discovered.joinToString("\n") { "/${it.path.padEnd(maxPath)} ${sanitizeUrl(it.url)}" }
+      discovered.joinToString("\n") { "/${it.path.padEnd(maxPath)} ${shownTargetUrl(it.url)}" }
   }
 
   fun toPlainText(): String {

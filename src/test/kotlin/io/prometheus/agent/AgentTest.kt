@@ -972,6 +972,21 @@ class AgentTest : StringSpec() {
       events.single().throwableProxy.message shouldBe "java.lang.IllegalStateException: $shown"
     }
 
+    // A JVM Error with no message logged "Fatal JVM error OutOfMemoryError: null", and any other failure with none a
+    // line ending in a dangling space.
+    "handleConnectionFailure should name a failure with no message by its class alone" {
+      val agent = createTestAgent()
+
+      val events =
+        captureLogs<Agent>(Level.INFO) {
+          shouldThrow<OutOfMemoryError> { agent.handleConnectionFailure(OutOfMemoryError()) }
+          agent.handleConnectionFailure(IllegalStateException())
+        }
+
+      events.map { it.formattedMessage } shouldBe
+        ["Fatal JVM error OutOfMemoryError", "Throwable caught IllegalStateException"]
+    }
+
     "Bug #8: handleConnectionFailure should not throw for RuntimeException" {
       val agent = createTestAgent()
 

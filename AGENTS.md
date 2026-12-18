@@ -274,11 +274,10 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
   path's gone agents, invalidated but not yet swept, off it, and its own agent's stale connections, older live
   contexts of its launch, which it has left (a blank launch ID names none; agentIds rise with each context), orphaning
   one left serving nothing, as `takeOverPath` does; an older connection's late registration is refused as
-  `INVALID_AGENT` while a newer one of its launch serves the path (`ConsolidatedJoin`, which reads each agent's
-  validity once, for the identity check, the charge, the limits, and the entry it stores alike). With none left the
-  path starts afresh, so it never keeps a gone agent's labels, another identity's perhaps (`ProxyRegistry.tla`'s
-  `LabelsOfPathIdentity`), nor two connections of one agent, each scrape waiting on the one it left
-  (`OneConnectionPerLaunch`).
+  `INVALID_AGENT` while a newer one of its launch serves the path (`ConsolidatedJoin.supersededReason`). `ConsolidatedJoin` reads each agent's validity once, for the identity check,
+  the charge, the limits, and the entry it stores alike. With none left the path starts afresh, so it never keeps a gone
+  agent's labels, another identity's perhaps (`ProxyRegistry.tla`'s `LabelsOfPathIdentity`), nor two connections of one
+  agent, each scrape waiting on the one it left (`OneConnectionPerLaunch`).
 - **Embedded agent**: Agents can run inside other JVM apps via `startAsyncAgent()`. One started that way
   (`Agent.startEmbedded`, which `EmbeddedAgentConfig` uses too) sets `isEmbedded`, so it registers no JVM shutdown
   hook (common-utils' `registersShutDownHook`): its host stops it after the work that needs it, where the hook stopped
@@ -299,11 +298,15 @@ The dashboard relay has two more streams, `readDashboardRequestsFromProxy` and `
 - **Path takeover**: a non-consolidated registration takes the path (`ProxyPathManager.takeOverPath`), and a displaced
   agent of another launch stays connected. A displaced context of the registering agent's own launch left with no paths,
   an orphan, is invalidated under the lock, and `addPath` removes it once it lets go of the lock
-  (`Proxy.removeAgentContextIfCurrent`, `RemovalReason.REPLACED`), so its scrapes fail at once. The proxy tells the
-  agent of another launch on `readPathNoticesFromProxy` (`AgentContext.queuePathNotice`); it keeps the path, its
-  `PathEntry` in `AgentPathManager.paths` carrying the takeover and shown `retrying`, and registers it again only with
-  `reclaim`, which `ProxyPathManager.reclaimRejection` refuses while a live agent of another launch serves it. The path
-  entry's `waiting` list gets a "free" notice when the path is dropped, so the reclaim comes at once.
+  (`Proxy.removeAgentContextIfCurrent`, `RemovalReason.REPLACED`), so its scrapes fail at once. A live newer one never
+  is: a registration, or a reclaim, from a connection its agent has left, handled after a newer connection of its launch
+  registered the path, is refused as `INVALID_AGENT` (`ConsolidatedJoin.supersededReason`), since taking it would
+  orphan the newer one, leaving the path to a connection that never answers (`ProxyRegistry.tla`'s
+  `NewerKeepsPath`); the agent never reads the refusal, as it ends a connection's calls before it opens the next. The
+  proxy tells the agent of another launch on `readPathNoticesFromProxy` (`AgentContext.queuePathNotice`); it keeps the
+  path, its `PathEntry` in `AgentPathManager.paths` carrying the takeover and shown `retrying`, and registers it again
+  only with `reclaim`, which `ProxyPathManager.reclaimRejection` refuses while a live agent of another launch serves it.
+  The path entry's `waiting` list gets a "free" notice when the path is dropped, so the reclaim comes at once.
   The path map, `PathEntries`, indexes the lists by agent, so a disconnect visits only the paths it waits on, and the
   sweep scans the map only for an agent whose count (`PathCounts`) says it serves a path: every connection to the agent
   port, a port scanner's included, is swept as it closes. `PathEntries.store` is the only way to change an entry, and
