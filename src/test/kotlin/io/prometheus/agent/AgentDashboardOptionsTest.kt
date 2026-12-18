@@ -12,6 +12,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.prometheus.common.skipWhileEnvironmentOverrides
 import io.prometheus.common.TestPorts.AGENT_ADMIN_PORT
 import io.prometheus.common.TestPorts.AGENT_DASHBOARD_PORT
 import io.prometheus.common.TestPorts.PROXY_DASHBOARD_PORT
@@ -30,6 +31,8 @@ class AgentDashboardOptionsTest : StringSpec() {
   private fun options(args: List<String> = []) = agentOptions(args, exitOnMissingConfig = false)
 
   init {
+    skipWhileEnvironmentOverrides()
+
     // Off unless asked for, as the proxy's is: an agent embedded in another app must not open a port of its own.
     "the agent's dashboard should be off by default" {
       options().dashboardEnabled.shouldBeFalse()

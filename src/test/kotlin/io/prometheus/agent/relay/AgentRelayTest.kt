@@ -14,7 +14,6 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
-import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
@@ -48,10 +47,14 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.incrementAndFetch
@@ -148,7 +151,8 @@ class AgentRelayTest : StringSpec() {
 
   // Runs [block] beside a relay over [transport] whose connection stays live, then cancels the relay. Bounded, so a
   // relay that never writes fails the test rather than hanging it. [block] gets the relay, and [onFailure] is told of
-  // each failure.
+  // each failure. The relay runs in [context], which a test in virtual time leaves empty, so the relay shares its
+  // scheduler.
   private suspend fun withRelay(
     transport: FakeTransport,
     snapshot: suspend () -> AgentSnapshot = { agentSnapshot() },
@@ -159,6 +163,7 @@ class AgentRelayTest : StringSpec() {
     isLive: () -> Boolean = { true },
     retryPause: Duration = 20.milliseconds,
     onFailure: () -> Unit = {},
+    context: CoroutineContext = Dispatchers.Default,
     block: suspend (AgentRelay) -> Unit,
   ) {
     val relay =
@@ -174,7 +179,7 @@ class AgentRelayTest : StringSpec() {
         onFailure = onFailure,
       )
     coroutineScope {
-      val running = launch(Dispatchers.Default) { relay.run(isLive) }
+      val running = launch(context) { relay.run(isLive) }
       try {
         withTimeout(10.seconds) { block(relay) }
         running.isActive.shouldBeTrue()
@@ -269,21 +274,26 @@ class AgentRelayTest : StringSpec() {
     }
 
     // A tick or a feed write that comes while one change waits to be sent needs one more change after it, not one each.
+    // In virtual time, so the count is exact: the stream is let go between ticks, and everything due then runs before
+    // the next, so the sender takes one snapshot for the ticks it missed, where without conflate() it took one each.
     "ticks that come while the update stream is held up should send one more change, not one each" {
-      val gate = CompletableDeferred<Unit>()
-      val transport = FakeTransport(hold = gate)
-      val calls = AtomicInt(0)
-      val snapshots: suspend () -> AgentSnapshot = { agentSnapshot().also { calls.incrementAndFetch() } }
-      withRelay(transport, snapshot = snapshots, tick = 10.milliseconds) {
-        transport.requests.send(watch)
-        transport.fullState()
-        // About 50 ticks while the sender waits on the held stream.
-        delay(500.milliseconds)
-        val held = calls.load()
+      runTest {
+        val gate = CompletableDeferred<Unit>()
+        val transport = FakeTransport(hold = gate)
+        val calls = AtomicInt(0)
+        val snapshots: suspend () -> AgentSnapshot = { agentSnapshot().also { calls.incrementAndFetch() } }
+        withRelay(transport, snapshot = snapshots, tick = 10.milliseconds, context = EmptyCoroutineContext) {
+          transport.requests.send(watch)
+          transport.fullState()
+          // About 50 ticks while the sender waits on the held stream, ending between two.
+          delay(505.milliseconds)
+          val held = calls.load()
 
-        gate.complete(Unit)
-        delay(50.milliseconds)
-        (calls.load() - held) shouldBeLessThan 20
+          gate.complete(Unit)
+          runCurrent()
+
+          (calls.load() - held) shouldBe 1
+        }
       }
     }
 

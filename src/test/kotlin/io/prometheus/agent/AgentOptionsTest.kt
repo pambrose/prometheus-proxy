@@ -13,12 +13,11 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
-import io.kotest.matchers.ints.shouldBeGreaterThan
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.prometheus.agent.AgentOptions.Companion.DEFAULT_GRPC_PORT
+import io.prometheus.common.skipWhileEnvironmentOverrides
 import io.prometheus.common.ConfigLoadException
 import io.prometheus.common.EnvVars.PROXY_HOSTNAME
 import io.prometheus.common.TestCerts
@@ -34,6 +33,8 @@ import java.io.File
 
 class AgentOptionsTest : StringSpec() {
   init {
+    skipWhileEnvironmentOverrides()
+
     // An embedded agent shares the host application's logging, so its logLevel sets only the io.prometheus loggers.
     // It set the root logger's level, so agent.logLevel = "warn" also silenced the host's own INFO logs.
     "an embedded agent's logLevel should set the io.prometheus loggers and leave the root logger alone" {
@@ -50,7 +51,7 @@ class AgentOptionsTest : StringSpec() {
 
     // ==================== Default Value Tests ====================
 
-    "default proxyHostname should be set from config" {
+    "proxyHostname should be settable via command line" {
       val options = agentOptions(["--name", "test", "--proxy", "myhost:1234"], false)
       options.proxyHostname shouldBe "myhost:1234"
     }
@@ -118,11 +119,6 @@ class AgentOptionsTest : StringSpec() {
 
     // ==================== Chunk and Gzip Tests ====================
 
-    "chunkContentSizeBytes should be multiplied by 1024" {
-      val options = agentOptions(["--name", "test", "--proxy", "host", "--chunk", "32"], false)
-      options.chunkContentSizeBytes shouldBe 32 * 1024
-    }
-
     // Item 16: --chunk now binds the KB-unit input field; chunkContentSizeBytes is derived once.
     "chunkContentSizeKbs should hold the raw --chunk input and chunkContentSizeBytes its KB*1024 value" {
       val options = agentOptions(["--name", "test", "--proxy", "host", "--chunk", "64"], false)
@@ -170,31 +166,19 @@ class AgentOptionsTest : StringSpec() {
       options.httpsTrustStorePassword shouldBe "s3cr3t"
     }
 
-    "maxConcurrentHttpClients should have positive default" {
+    // The value config/config.conf documents
+    "maxConcurrentHttpClients should default to 1" {
       val options = agentOptions(["--name", "test", "--proxy", "host"], false)
-      options.maxConcurrentHttpClients shouldBeGreaterThan 0
+      options.maxConcurrentHttpClients shouldBe 1
     }
 
     // ==================== Cache Settings Tests ====================
 
-    "maxCacheSize should have valid default" {
-      val options = agentOptions(["--name", "test", "--proxy", "host"], false)
-      options.maxCacheSize shouldBeGreaterThan 0
-    }
-
-    "maxCacheAgeMins should have valid default" {
-      val options = agentOptions(["--name", "test", "--proxy", "host"], false)
-      options.maxCacheAgeMins shouldBeGreaterThan 0
-    }
-
-    "maxCacheIdleMins should have valid default" {
-      val options = agentOptions(["--name", "test", "--proxy", "host"], false)
-      options.maxCacheIdleMins shouldBeGreaterThan 0
-    }
-
-    "cacheCleanupIntervalMins should have valid default" {
-      val options = agentOptions(["--name", "test", "--proxy", "host"], false)
-      options.cacheCleanupIntervalMins shouldBeGreaterThan 0
+    // The values config/config.conf documents for agent.http.clientCache
+    "the client cache settings should default to their documented values" {
+      agentOptions(["--name", "test", "--proxy", "host"], false).run {
+        [maxCacheSize, maxCacheAgeMins, maxCacheIdleMins, cacheCleanupIntervalMins] shouldBe [100, 30, 10, 5]
+      }
     }
 
     // ==================== gRPC Settings Tests ====================
@@ -212,9 +196,10 @@ class AgentOptionsTest : StringSpec() {
       options.keepAliveWithoutCalls.shouldBeTrue()
     }
 
-    "unaryDeadlineSecs should have positive default" {
+    // The value config/config.conf documents
+    "unaryDeadlineSecs should default to 30" {
       val options = agentOptions(["--name", "test", "--proxy", "host"], false)
-      options.unaryDeadlineSecs shouldBeGreaterThan 0
+      options.unaryDeadlineSecs shouldBe 30
     }
 
     "unaryDeadlineSecs should be settable via command line" {
@@ -232,9 +217,9 @@ class AgentOptionsTest : StringSpec() {
       options.agentName shouldBe "test"
     }
 
-    "configVals should be populated after construction" {
-      val options = agentOptions(["--name", "test", "--proxy", "host"], false)
-      options.configVals.agent.name.shouldNotBeNull()
+    "configVals should hold the config's values after construction" {
+      val options = agentOptions(["--proxy", "host", "-Dagent.name=from-config"], false)
+      options.configVals.agent.name shouldBe "from-config"
     }
 
     // ==================== Override Authority Tests ====================
@@ -492,14 +477,6 @@ class AgentOptionsTest : StringSpec() {
     // protection. For large KB values (e.g., 2097152), the multiplication overflows
     // Int.MAX_VALUE silently, producing a negative or incorrect value. The fix validates
     // the KB value is positive and checks for overflow before the conversion.
-
-    "Bug #9: chunkContentSizeBytes should correctly convert KB to bytes" {
-      val options = agentOptions(
-        ["--name", "test", "--proxy", "host", "--chunk", "64"],
-        false,
-      )
-      options.chunkContentSizeBytes shouldBe 64 * 1024
-    }
 
     "Bug #9: chunkContentSizeBytes of 1 KB should be accepted" {
       val options = agentOptions(

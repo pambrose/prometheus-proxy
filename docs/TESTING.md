@@ -248,13 +248,14 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
 - **AgentTest** — Agent main class lifecycle, heartbeats, reconnection, scrape request processing; when one connection
   task ends, the others are cancelled, so an idle read stream cannot hold a dead connection open; and a gRPC shutdown
   that throws (a MockK constructor mock) still stops the admin and metrics servers and closes the client cache; and a
-  scrape result is counted under its type unless the proxy's dashboard asked for its scrape, which
-  `agent_dashboard_scrapes_total` counts instead; `startTimer` timing a scrape only for an agent that collects its
+  scrape result is counted under its type, in the agent's own series, unless the proxy's dashboard asked for its
+  scrape, which `agent_dashboard_scrapes_total` counts instead; a scrape counted under its type, none for a blank type,
+  and nothing for an agent that doesn't collect its metrics; `metrics { }` running its block for an agent that serves
+  its metrics at a proxy path with no metrics port; `startTimer` timing a scrape only for an agent that collects its
   metrics, building none for one that doesn't; an unexpected failure the run loop catches logged escaped, a stack
   trace's messages too, and one with no message, a JVM `Error` or another, named by its class alone; a connection task's
-  JVM `Error` failing the connection's
-  scope, which stops the agent, rather than ending the connection quietly, and, rethrown by the run loop, stopping it
-  without waiting out the reconnect pause; a connection's results it can't send counted as dropped; `stop()` keeping
+  JVM `Error` failing the connection's scope, which stops the agent, rather than ending the connection quietly; a
+  connection's results it can't send counted as dropped; `stop()` keeping
   an interrupted caller's flag, with no WARN that the channel failed to shut down; a connect or registration the
   agent's stop cuts short, its stub's call failing once the agent stops, logged at no WARN and counted in no
   `agent_connect_count_total` (a MockK constructor mock of `AgentMetrics`); and `processScrapeRequests` itself, fed
@@ -347,6 +348,12 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   what became of the call, on one line, its message escaped, and a running agent's (a MockK mock's) left to the caller,
   logged nowhere; and `streamFailed`, a connection task's or stream's failure logged and noted in its connection
   context (a MockK mock) while the agent runs, and only logged at DEBUG as it stops
+- **AgentConnectionEndingTest** — how a started agent's connection ends, through a MockK stub, with the run loop's
+  reconnect pause held: a JVM `Error` from connecting, or from registering the agent or its paths, stopping the agent
+  with it as the failure, without waiting out the reconnect pause; a connection task's failure while the agent runs
+  ending the connection, logged under the task's name, and noted as what ended it, which the activity feed's disconnect
+  names after the proxy; and a static path's retry that finds its refusal can't clear, with no discovery, ending a
+  connection that serves nothing
 - **AgentScrapeHistoryTest** — each path's last scrapes as the agent saw them: newest first and bounded per path, keyed
   without leading slashes, and past the paths the agent knows and a few gone ones, the path scraped least recently
   dropped; and a record built from the agent's results, with the body's sizes, whether it was gzipped and chunked as
@@ -391,22 +398,22 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   discovery reconciles, the proxy's notice that a path is free, and the reclaim it makes due race over a real
   in-process gRPC connection; once they finish, the agent's local path map and the proxy's registrations for it agree
   exactly
-- **AgentOptionsTest** — CLI parsing, defaults, validation, SSL settings, gRPC options; embedded, a setting the
-  options reject, a wrong-typed or unparseable `-D` override included, throws `ConfigLoadException`; `PROXY_HOSTNAME`
-  overrides a malformed or blank config endpoint without parsing it, and a blank `PROXY_HOSTNAME`, read with
-  `EnvVars.valueIn`, leaves the configured endpoints in place; and options built from an in-memory config take its
-  settings, fall back to the built-in defaults, resolve its substitutions, and take a trusted certificate as PEM text; a
-  client cache setting of 0 refused by its config key; the channel's TLS
-  (`usesTls`) from `tls.enabled`, a certificate, or a trust collection, and the cleartext token warning only without
-  it; the deprecated client timeouts still read, any value, with a warning only when the command line, a `-D`
-  property, or the config file sets one
+- **AgentOptionsTest** — CLI parsing, defaults at the values `config/config.conf` documents, validation, SSL settings,
+  gRPC options; embedded, a setting the options reject, a wrong-typed or unparseable `-D` override included, throws
+  `ConfigLoadException`; `PROXY_HOSTNAME` overrides a malformed or blank config endpoint without parsing it, and a blank
+  `PROXY_HOSTNAME`, read with `EnvVars.valueIn`, leaves the configured endpoints in place; and options built from an
+  in-memory config take its settings, fall back to the built-in defaults, resolve its substitutions, and take a trusted
+  certificate as PEM text; a client cache setting of 0 refused by its config key; the channel's TLS (`usesTls`) from
+  `tls.enabled`, a certificate, or a trust collection, and the cleartext token warning only without it; the deprecated
+  client timeouts still read, any value, with a warning only when the command line, a `-D` property, or the config file
+  sets one
 - **AgentMetricsProxyPathOptionsTest** — `metricsProxyPath` is none by default, comes from `agent.metrics.proxyPath`
   without a leading slash, with its labels, and `--metrics_proxy_path` takes precedence over it; a path of only a
   slash is rejected, and labels without a path are warned of
 - **AgentDashboardWiringTest** — what an agent keeps for its dashboard and a proxy's view of it: the activity feed and
   scrape history while the dashboard is on or `agent.dashboard.showOnProxy` is (the default), neither with both off, the
   history recording from the start only with the dashboard on, the relay only while the agent shows on the proxy, and
-  one Scrape now, null with `scrapeNowEnabled` off, shared by the dashboard and the relay
+  one Scrape now, null with `scrapeNowEnabled` off, the very instance the dashboard and the relay each hold
 - **AgentDashboardOptionsTest** — the agent dashboard's options, `agent.dashboard` and the `--dashboard*` flags, which
   the agent resolves as the proxy resolves its own: off by default, on port 8095 apart from the admin port and the
   proxy's, path and host defaults, settable from the command line and read from the agent's config, not the proxy's; an
@@ -500,7 +507,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   logged at ERROR with its cause's message,
   and given to `onFailure` with why and what was thrown; why read along the cause chain, each message once, with a
   URL's credentials masked; and real failed starts, a key, a certificate, a setting, a wrong-typed token, a duplicate
-  path, a dashboard password, and an admin port in use, saying why without the token, a password, or a PEM
+  path, a dashboard password, and an admin port in use, saying why without the token, a password, or a PEM; a started
+  agent's handle stopping it within the builder's stop timeout; and `start()` throwing a failed start's exception and
+  telling no `onFailure` handler
 - **EnvironmentSettingTest** — a value `fromEnvironment()` read that the agent refuses as it starts: an endpoint it
   can't parse names `PROMETHEUS_PROXY` and `agent.proxy.endpoints`, and a certificate that isn't PEM, or PEM with no
   certificate in it, names `PROMETHEUS_PROXY_CERT` and `agent.tls.trustCertCollectionPem`, with the agent's reason and
@@ -512,15 +521,18 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   refusal
 - **EmbeddedAgentInfoTest** — EmbeddedAgentInfo data class (launchId, agentName storage), and its connection,
   `isConnected` and `proxyEndpoint`, read live from the agent; `isRunning` and `failure`, which tell a running agent
-  from one that stopped, and give a failed one's cause only; `shutdown()` with a stop timeout, and without one, whose
-  stop past the agent's 30 seconds throws an unchecked `IllegalStateException`, not Guava's checked `TimeoutException`;
-  `use` stopping the agent after its block, and running the block on a null handle; a stop that fails once its timeout
-  is up logged, naming its exception's class and message; and no public fields
+  from one that stopped, and give a failed one's cause only; `shutdown()` with a stop timeout, returning once it's up,
+  bounded so one that ignored it fails rather than hangs, and without one, whose stop past the agent's 30 seconds throws
+  an unchecked `IllegalStateException`, not Guava's checked `TimeoutException`; `use` stopping the agent after its
+  block, and running the block on a null handle; a stop that fails once its timeout is up logged, from the handle's
+  daemon `prometheus-agent-shutdown` thread, naming its exception's class and message; and no public fields
 - **RequestFailureExceptionTest** — RequestFailureException custom exception class
 - **RuntimeLibrariesTest** — the libraries an embedded agent checks before it starts: the versions this JVM has are
   read, and pass; Spring Boot 4.2's pass, and 4.1.1's kotlinx-coroutines, 4.1.0's Prometheus client, and both of 4.0's
-  are refused, in one message naming each Spring Boot property to set; a version that can't be read passes; and
-  versions compare by their leading dotted numbers, a release candidate as its release
+  are refused, in one message naming each Spring Boot property to set; every embedded start, `start()`,
+  `startAsyncAgent(Config)`, and `startIfConfigured()`, refusing an older kotlinx-coroutines (a MockK object mock of
+  what's installed), the last telling its `onFailure` handlers; a version that can't be read passes; and versions
+  compare by their leading dotted numbers, a release candidate as its release
 - **SslSettingsTest** — SSL keystore/truststore loading for TLS configuration
 - **TrustAllX509TrustManagerTest** — TrustAllX509TrustManager (dev/test only, trusts any certificate chain)
 - **AgentSnapshotTest** (`dashboard/`) — `AgentSnapshot.collect`, from an agent built but never started: connecting to
@@ -570,8 +582,9 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   scraped at its own URL through its own filter, though not registered, summarized with its sizes before and after
   the filter; a gzipped body unzipped and a path asked for with a leading slash found, but one asked for with two
   refused, registered or not, never scraped as the path without them; a failure's reason; a path the
-  agent doesn't know refused without a fetch, shown escaped; a path at most once a cooldown; at most a few at once;
-  and a path served in-process read through its source
+  agent doesn't know refused without a fetch, shown escaped; a registration's URL beating the config's, and a discovered
+  entry's URL serving a path neither holds (a MockK agent); a path at most once a cooldown; at most a few at once; and a
+  path served in-process read through its source
 - **FileDiscoverySourceTest** (`discovery/`) — Discovery-file parsing: HOCON and JSON, empty or absent `paths`,
   rejection of missing files, malformed files and incomplete entries, and HOCON substitution resolution against the
   file's own values, never an environment variable; every kind of `include` failing the read without naming its target;
@@ -604,11 +617,11 @@ version (the agent runs Ktor itself) and the Ktor Plugin page's examples compile
   header, and start's settings shrunk to fit; reset needing a new full state
 - **AgentRelayTest** (`relay/`) — the agent's side of the dashboard relay, over a fake transport: `watch` sending a full
   state, then changes on each write to the activity feed and every tick, those that come while a change waits on a
-  held-up stream sending one more change, not one each; `unwatch` stopping them; a second `watch`
-  starting its full state only once the first sender has stopped; a `scrape_now` answered with the agent's result, its
-  refusal, a 404 with Scrape now off, or a 500 for a scrape that throws, which leaves the relay up; a failed or ended
-  request stream, or an update stream the proxy ends, opened again after the pause, the run never ending, a run of
-  failures logged at WARN once, again after the proxy was heard from, and a failure as the connection ends neither
+  held-up stream sending one more change, not one each, counted in virtual time; `unwatch` stopping them; a second
+  `watch` starting its full state only once the first sender has stopped; a `scrape_now` answered with the agent's
+  result, its refusal, a 404 with Scrape now off, or a 500 for a scrape that throws, which leaves the relay up; a failed
+  or ended request stream, or an update stream the proxy ends, opened again after the pause, the run never ending, a run
+  of failures logged at WARN once, again after the proxy was heard from, and a failure as the connection ends neither
   logged nor retried; every failure counted, repeats included, but not an ended stream or one as the connection ends;
   the relay up while its streams are open and down while it waits to retry; the update stream opening with a keepalive
   that names the agent, and sending one at the proxy's interval; and nothing opened while the connection isn't live
@@ -1671,7 +1684,10 @@ These support helpers also live here (not test classes themselves):
 - **TestOptions** — factories that build `ProxyOptions` / `AgentOptions` from a list, `ConfigVals` from a HOCON
   fragment merged with the reference config, and `ProxyOptions` / `AgentOptions` from a temp config file; and
   `shouldBeRejected`, the `ConfigLoadException` an embedded agent throws for a setting it rejects, with the
-  `IllegalArgumentException` that rejected it as its cause
+  `IllegalArgumentException` that rejected it as its cause; `thrownByStart`, what an embedded agent's start threw,
+  stopping one that started anyway; and `skipWhileEnvironmentOverrides`, which has a spec of how options resolve
+  report each test ignored while the environment sets an `EnvVars` variable, as a developer's `.env` does for every
+  Test task, and `unlessEnvironmentOverrides`, a test's `enabledOrReasonIf` that does the same for one test
 - **SettingsTestSupport** (`dashboard/`) — lookups into a Settings view's groups (`group`, `value`) and all of its text
   (`text`), to search for a secret, shared by `CommonSettingsTest`, `ProxySettingsTest`, and `AgentSettingsTest`
 - **ScriptTestSupport** (`dashboard/`) — a dashboard script's bytes and text (`scriptBytes`, `scriptText`) and a

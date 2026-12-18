@@ -1,6 +1,6 @@
 # Prometheus-Proxy Test Suite Review — December 16, 2026
 
-**Status:** 72 findings: 36 fixed, 36 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
+**Status:** 72 findings: 42 fixed, 30 open (10 high, 48 medium, 14 low). Three are product issues the review turned up
 (#11, #59, #60), and one is documentation drift (#61); the rest are tests that wouldn't catch the regression they're
 named for, or behavior no test asserts.
 
@@ -8,7 +8,8 @@ named for, or behavior no test asserts.
 #11 in #774, step 8 of the December 16 code review (`docs/CODE_REVIEW_DECEMBER_16_2026.md`), whose #46 is the same
 defect; #47 in #784, step 18 of the December 16 code review; #8, #9, #13, #25, #26, #27, and #64 in #790, step 4; #1,
 #12, #20, #23, #24, #30, and #63 in #791, step 3; #4, #7, #28, #34, #35, #36, #58, and #67 in #792, step 6, #58 and #67
-with #784; #45, #46, #48, #49, #50, and #65 in #793, step 5, #65 with #784, and the proxy half of #38.
+with #784; #45, #46, #48, #49, #50, and #65 in #793, step 5, #65 with #784, and the proxy half of #38; #10, #17, #18,
+#37, and #68 in #794, step 8, #68 with #784; and #38 in #793 and #794.
 
 **Date:** 2026-12-16
 
@@ -36,15 +37,15 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 7  | A reclaim that fails in transport, with no answer from the proxy, is never tested | Gap | Agent paths | high | ✅ |
 | 8  | A consolidated join giving back the gone agents' path bytes is never asserted | Gap | Proxy registry | high | ✅ |
 | 9  | Nothing in CI checks that path counts and bytes stay in step with the path map | Gap | Proxy registry | high | ✅ |
-| 10 | No test checks that an embedded start runs the runtime-library check | Gap | Embedded agent | high | ⬜ |
+| 10 | No test checks that an embedded start runs the runtime-library check | Gap | Embedded agent | high | ✅ |
 | 11 | 🐞 An empty `PROXY_HOSTNAME` overrides the configured proxy and fails startup, while `namesProxy()` reads it as unset | Bug | Agent options | medium | ✅ |
 | 12 | Two "happy path" chunked-response tests run the refusal path through a relaxed mock | Weak test | Proxy gRPC | medium | ✅ |
 | 13 | The path manager spec's mock-context helper answers `isValid()` and `isNotValid()` both false | Weak test | Proxy registry | medium | ✅ |
 | 14 | CI's MINI harness profile never has two scrapes or registrations in flight at once | Weak test | Harness | medium | ⬜ |
 | 15 | No end-to-end test loses an agent with scrapes in flight | Gap | Harness | medium | ⬜ |
 | 16 | The Bug #11 header tests never call `AgentHttpService` | Weak test | Agent HTTP | medium | ⬜ |
-| 17 | A JVM `Error` from registering the agent or its paths isn't tested to stop the agent | Gap | Agent | medium | ⬜ |
-| 18 | Three of `Agent`'s connection-ending paths never run in a test | Gap | Agent | medium | ⬜ |
+| 17 | A JVM `Error` from registering the agent or its paths isn't tested to stop the agent | Gap | Agent | medium | ✅ |
+| 18 | Three of `Agent`'s connection-ending paths never run in a test | Gap | Agent | medium | ✅ |
 | 19 | The relay's header shrinking, and its last-resort cut of a row, never run in a test | Gap | Agent relay | medium | ⬜ |
 | 20 | Mutual TLS with a client certificate from another CA is never tested | Gap | Proxy TLS | medium | ✅ |
 | 21 | No test sends the dashboard a `Forwarded` header | Gap | Dashboard | medium | ✅ |
@@ -63,8 +64,8 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 34 | A keepalive kept out of the scrape backlog is untested | Gap | Agent gRPC | medium | ✅ |
 | 35 | Failover's order, the endpoint moved before the channel is rebuilt, is unchecked | Weak test | Agent gRPC | medium | ✅ |
 | 36 | The agent channel's gRPC keepalive options are never checked | Weak test | Agent gRPC | medium | ✅ |
-| 37 | The daemon flag of the stop thread a handle abandons is untested | Gap | Embedded agent | medium | ⬜ |
-| 38 | Tests assert absolute values on collectors the whole JVM shares | Weak test | Metrics | medium | ⬜ |
+| 37 | The daemon flag of the stop thread a handle abandons is untested | Gap | Embedded agent | medium | ✅ |
+| 38 | Tests assert absolute values on collectors the whole JVM shares | Weak test | Metrics | medium | ✅ |
 | 39 | The dashboard script specs check source text, never behavior | Weak test | Dashboard scripts | medium | ⬜ |
 | 40 | `indexOf` ordering checks pass when the call they order is missing | Weak test | Dashboard scripts | medium | ⬜ |
 | 41 | A changed row at a relay copy's path cap is untested | Gap | Proxy relay | medium | ⬜ |
@@ -94,7 +95,7 @@ same way, from `src/main/kotlin/io/prometheus/` unless they start at the reposit
 | 65 | Proxy HTTP, options, and metrics: smaller gaps and tests that can't fail | Mixed | Proxy HTTP | low | ✅ |
 | 66 | Agent scraping and HTTP: smaller gaps and weak tests | Mixed | Agent HTTP | low | ⬜ |
 | 67 | Agent gRPC and paths: smaller gaps and weak tests | Mixed | Agent gRPC | low | ✅ |
-| 68 | Agent lifecycle and embedding: smaller gaps and filler | Mixed | Agent | low | ⬜ |
+| 68 | Agent lifecycle and embedding: smaller gaps and filler | Mixed | Agent | low | ✅ |
 | 69 | Dashboard pages and relay: smaller gaps and loose assertions | Mixed | Relay pages | low | ⬜ |
 | 70 | `common` and `common/dashboard`: smaller gaps and weak tests | Mixed | Common | low | ⬜ |
 | 71 | Harness and containers: smaller gaps and cleanup on failure | Mixed | Harness | low | ⬜ |
@@ -469,7 +470,7 @@ identity's path count, and `pathBytes.snapshot()` and `held`, with the path map 
 sweep every agent and require nothing left (`sweepsClean`). The second walk, which the code review gave consolidated
 agents and an invalidate-without-sweep step, now runs agents of two identities.
 
-### 10. ⬜ No test checks that an embedded start runs the runtime-library check
+### 10. ✅ No test checks that an embedded start runs the runtime-library check
 
 **Where:** `Agent.kt:1225` (`RuntimeLibraries.requireSupported()` in `startEmbedded`).
 
@@ -482,6 +483,11 @@ fails later with `NoSuchMethodError` and never serves, though `startAsyncAgent`'
 **Fix:** `mockkObject(RuntimeLibraries)` with `installed()` returning coroutines 1.10.2. Assert that
 `embeddedAgent { proxy = "localhost:1" }.start(false)` and `startAsyncAgent(config)` throw an `IllegalStateException`
 naming `kotlin-coroutines.version`, and that `startIfConfigured()` returns null and tells its `onFailure` handlers.
+
+**Resolution:** Fixed in #794 (2026-12-18). `RuntimeLibrariesTest` has a MockK object mock of `RuntimeLibraries` report
+kotlinx-coroutines 1.10.2, and checks that `start()` and `startAsyncAgent(Config)` throw an `IllegalStateException`
+naming `kotlin-coroutines.version`, and that `startIfConfigured()` returns null and tells the builder's and the call's
+`onFailure` handlers.
 
 ---
 
@@ -605,7 +611,7 @@ forwarded bearer token would then reach later scrapes that share the client.
 **Fix:** one service, two scrapes of the same target with different `accept` values, an `authHeader` on the first and
 none on the second. The target should see each scrape's own `Accept`, and no `Authorization` on the second.
 
-### 17. ⬜ A JVM `Error` from registering the agent or its paths isn't tested to stop the agent
+### 17. ✅ A JVM `Error` from registering the agent or its paths isn't tested to stop the agent
 
 **Where:** `Agent.kt:487` and `:500` (`registerAndServe`); `AgentTest.kt:481` covers `connectAgent` alone.
 
@@ -615,7 +621,11 @@ registration then logs as a failed connect, and the agent reconnects forever.
 **Fix:** copy `AgentTest`'s "a JVM Error that stops the agent…" spec twice, with `registerAgent` and then
 `registerPathOnProxy` throwing `OutOfMemoryError`, and assert `failureCause()` is it.
 
-### 18. ⬜ Three of `Agent`'s connection-ending paths never run in a test
+**Resolution:** Fixed in #794 (2026-12-18). The new `AgentConnectionEndingTest` starts an agent over a mocked stub and
+has `connectAgent`, `registerAgent`, and `registerPathOnProxy` each throw an `OutOfMemoryError`, which fails the agent
+with that error before any reconnect pause; it replaces `AgentTest`'s `connectAgent` copy.
+
+### 18. ✅ Three of `Agent`'s connection-ending paths never run in a test
 
 **Where:** `Agent.kt`:
 - `:675-681` (`launchConnectionTask`'s `onFailure` while running).
@@ -637,6 +647,11 @@ returning on it, which ends the connection so the agent reconnects or fails over
 - An `AgentTest` task that throws `IOException` while running: assert the connection's `endedBy` and the
   `DISCONNECTED` detail "host: cause".
 - A static retry where every rejection can't clear and there's no discovery: assert the connection ends.
+
+**Resolution:** Fixed in #794 (2026-12-18). `AgentConnectionEndingTest` has `readRequestsFromProxy` throw an
+`IOException` while the agent runs: the connection ends with it as `endedBy`, logged under the task's name, and the
+`DISCONNECTED` detail reads "host: IOException: …". A static path refused as `PATH_FULL`, then as `NOT_AUTHORIZED`,
+with no discovery, ends the connection, its disconnect naming the host alone.
 
 ### 19. ⬜ The relay's header shrinking, and its last-resort cut of a row, never run in a test
 
@@ -912,7 +927,7 @@ each call, and none for a value of -1. Or rename the test to what it checks.
 `GrpcDsl.channel` with `mockkObject`, applies it to a mock `ManagedChannelBuilder`, and verifies each keepalive call for
 30/10/true, and none for -1/-1/false.
 
-### 37. ⬜ The daemon flag of the stop thread a handle abandons is untested
+### 37. ✅ The daemon flag of the stop thread a handle abandons is untested
 
 **Where:** `EmbeddedAgentInfo.kt:126` (`stopWithin`); `EmbeddedAgentInfoTest.kt:198` captures the thread but checks
 neither its daemon flag nor its name.
@@ -923,7 +938,10 @@ window, which `stopTimeout` exists to prevent.
 **Fix:** in "a stop that fails after the stop timeout is up is logged", assert `stopping.get().isDaemon` and the name
 `prometheus-agent-shutdown`.
 
-### 38. ⬜ Tests assert absolute values on collectors the whole JVM shares
+**Resolution:** Fixed in #794 (2026-12-18). That test now asserts the stop's thread is a daemon named
+`prometheus-agent-shutdown`.
+
+### 38. ✅ Tests assert absolute values on collectors the whole JVM shares
 
 **Where:**
 - `AgentTest.kt:595`, "updateScrapeResultCounter should count a result under its type…", associates every launch's data
@@ -937,8 +955,10 @@ regression.
 **Fix:** keep only `agent.launchId`'s data points, and assert deltas against a value read before the increments, as
 the harness specs already do.
 
-**Partly fixed:** in #793, for the proxy: `ProxyMetricsTest`'s absolute `chunkValidationFailures` test is deleted, and
-the proxy's metric checks read deltas or a counter of their own. `AgentTest:595` is left to step 8 of the plan.
+**Resolution:** Fixed in #793 and #794 (2026-12-18). For the proxy, #793 deletes `ProxyMetricsTest`'s absolute
+`chunkValidationFailures` test, and the proxy's metric checks read deltas or a counter of their own. For the agent,
+#794 has `AgentTest` read only `agent.launchId`'s series, through `registeredCounts`, whose every type starts at zero
+for a new launch.
 
 ### 39. ⬜ The dashboard script specs check source text, never behavior
 
@@ -1519,7 +1539,7 @@ response stream the stop cuts short, the WARN for a channel that won't terminate
 `GrpcDsl.channel` threw, with the endpoint tests one table and every service shut down in `withService`.
 `AgentConnectionContextTest`'s fixed delays and its `backlogCapacity` test are gone.
 
-### 68. ⬜ Agent lifecycle and embedding: smaller gaps and filler
+### 68. ✅ Agent lifecycle and embedding: smaller gaps and filler
 
 - **"Bug #5" set:** `AgentTest.kt:747-834` exercises a local `AtomicInt`, or `+=` and `-=` on the agent's field, and one
   test asserts `-3` as the expected value. None runs `Agent` code. Delete it; `:1020-1135` and the `decrementBacklog`
@@ -1555,6 +1575,11 @@ response stream the stop cuts short, the WARN for a channel that won't terminate
 `AgentBacklogDriftTest` and `AgentTest`'s `processScrapeRequests` cases guard the backlog. The raw `Thread` at
 `AgentTest.kt:705` now reads `currentCacheSize()` while the test holds the cache's mutex and asserts the value on the
 test thread.
+
+**Resolution:** Fixed in #784 and #794 (2026-12-18). #794 drives `metrics { }` through `collectsMetrics` with a proxy
+path and no port, bounds `shutdown()`'s wait, checks the stop and that `start()` tells no `onFailure` handler, asserts
+the shared Scrape now and `targetOf`'s fallbacks, moves the relay test to virtual time, skips the option specs while the
+environment sets an `EnvVars` variable, and fixes the misnamed, empty, repeated, and loose assertions.
 
 ### 69. ⬜ Dashboard pages and relay: smaller gaps and loose assertions
 
