@@ -13,6 +13,7 @@ import io.prometheus.common.Lincheck
 import io.prometheus.common.TestPorts.PATH_MANAGER_LINCHECK_HTTP_PORT
 import io.prometheus.harness.support.TestUtils
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.proxy.ProxyPathManager
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.lincheck.datastructures.IntGen
@@ -46,7 +47,7 @@ class AgentPathManagerLincheckTest : StringSpec() {
     "agent and proxy agree on the agent's paths under stress" {
       val proxy = TestUtils.startProxy(serverName = SERVER_NAME, proxyPort = PATH_MANAGER_LINCHECK_HTTP_PORT)
       val agent = TestUtils.startAgent(serverName = SERVER_NAME)
-      try {
+      withTeardown({ stopAll(proxy, agent) }) {
         agent.awaitInitialConnection(10.seconds).shouldBeTrue()
         AgentPathManagerFixture.proxy = proxy
         AgentPathManagerFixture.agent = agent
@@ -62,8 +63,6 @@ class AgentPathManagerLincheckTest : StringSpec() {
             .actorsPerThread(ACTORS_PER_THREAD)
             .check(AgentPathManagerOps::class)
         }
-      } finally {
-        stopAll(proxy, agent)
       }
     }
   }

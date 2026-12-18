@@ -16,6 +16,7 @@ import io.prometheus.common.TestPorts
 import io.prometheus.common.captureLogs
 import io.prometheus.harness.HarnessConstants.CONFIG_ARG
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.proxy.ProxyOptions
 import io.prometheus.proxy.TlsHandshakes
 import kotlin.time.Duration
@@ -65,7 +66,8 @@ class TlsMutualAuthRejectionTest : StringSpec() {
         )
       val agent = Agent(options = agentOptions, testMode = true) { startSync() }
 
-      try {
+      // The test's failure is the one thrown, with a failed stop suppressed in it, rather than replaced by the stop.
+      withTeardown({ stopAll(proxy, agent) }) {
         // The handshake fails (no client cert), so the agent keeps retrying and never registers. Waiting for the first
         // refusal, rather than a fixed 5s without a connect, also shows the agent tried. The proxy logs the handshake
         // it refused (December 4 audit, #23), which gRPC alone logs only at FINE.
@@ -75,12 +77,7 @@ class TlsMutualAuthRejectionTest : StringSpec() {
           }
         agent.awaitInitialConnection(Duration.ZERO).shouldBeFalse()
         warnings.map { it.formattedMessage }.shouldExist { "failed: " in it && "HandshakeException: " in it }
-      } catch (e: Throwable) {
-        // The test's failure is the one thrown, with a failed stop suppressed in it, rather than replaced by the stop.
-        runCatching { stopAll(proxy, agent) }.onFailure(e::addSuppressed)
-        throw e
       }
-      stopAll(proxy, agent)
     }
   }
 

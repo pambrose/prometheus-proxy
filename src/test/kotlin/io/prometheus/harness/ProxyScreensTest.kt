@@ -35,6 +35,7 @@ import io.prometheus.common.dashboard.shouldServePageScripts
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.proxy.dashboard.ProxyDashboardService.Companion.SCREENS_PATH
 import kotlinx.serialization.json.Json
@@ -305,7 +306,7 @@ class ProxyScreensTest : StringSpec() {
         val quiet = logIn()
         val token = logIn()
         val agent = connectAgent()
-        try {
+        withTeardown({ stopAll(agent) }) {
           val launch = agent.launchId
           val url = "/dashboard/agent-dashboard/$launch"
           eventually(15.seconds) {
@@ -336,8 +337,6 @@ class ProxyScreensTest : StringSpec() {
           logIn()
           agentList(quiet).status shouldBe HttpStatusCode.Unauthorized
           sessionStatus(busy) shouldBe HttpStatusCode.NoContent
-        } finally {
-          stopAll(agent)
         }
       }
     }
@@ -349,7 +348,7 @@ class ProxyScreensTest : StringSpec() {
       withProxy(screens = false, extraArgs = [AGENT_SCREENS]) {
         val first = connectAgent()
         var second: Agent? = null
-        try {
+        withTeardown({ stopAll(*listOfNotNull(first, second).toTypedArray()) }) {
           val firstLaunch = first.launchId
           eventually(15.seconds) { agentIds() shouldBe ["agent.$firstLaunch"] }
           first.stopSync()
@@ -358,8 +357,6 @@ class ProxyScreensTest : StringSpec() {
           secondLaunch shouldNotBe firstLaunch
           eventually(15.seconds) { agentIds() shouldBe ["agent.$secondLaunch"] }
           agentIds(connected = false) shouldBe ["agent.$firstLaunch"]
-        } finally {
-          stopAll(*listOfNotNull(first, second).toTypedArray())
         }
       }
     }

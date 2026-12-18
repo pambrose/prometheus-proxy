@@ -1514,8 +1514,13 @@ Three support helpers also live here (not test classes themselves):
   started, leaves one that FAILED alone, since its wait to terminate would throw, and throws for one that fails to stop
 - **StopAllTest** — the harness's teardown, `TestUtils.stopAll`, over plain Guava services, so no port is bound: every
   service stopped though another's stop fails, and that failure thrown; the first service's failure thrown, with the
-  others' suppressed, whichever fails first; the services stopped even when the caller's coroutine was cancelled; and
-  a service already stopped or failed skipped, rather than its failure thrown again
+  others' suppressed, whichever fails first; the services stopped even when the caller's coroutine was cancelled, and
+  a stop's failure thrown to that caller, not its cancellation; and a service already stopped or failed skipped,
+  rather than its failure thrown again. And `TestUtils.withTeardown`, which the harness specs stop their services
+  with: the teardown run after the block, and the block's value returned; a teardown's failure thrown after a block
+  that succeeded; the block's failure thrown, with the teardown's suppressed in it, not replaced by it, as a `finally`
+  replaced it, and thrown alone when the teardown throws that same failure; and the teardown run when the block returns
+  from the function around it
 - **TestPortsTest** — every port in `TestPorts` is distinct, so no two specs can bind the same port, and below 32768,
   outside the ephemeral range the OS hands out to outgoing connections; and none a spec binds is a host port a demo
   publishes (its `docker/compose.yml` ports, its kind configs' `hostPort`s, and its `demo.sh` port defaults), so a
@@ -2063,8 +2068,10 @@ mechanism that the standard suite cannot reach:
   other process can take it meanwhile, and `HarnessConstants.localConfigFile()` fails for a missing test config rather
   than fetching one from GitHub; `startProxy()` and `startAgent()` bind the `HARNESS_*` ports, not the product
   defaults; and `setupProxyAndAgent()` fails, naming why, and stops the proxy it started, when the agent never connects
-- **TestUtils** — Utility functions: `startProxy()`, `startAgent()`, and `stopAll()`, which stops each service given
-  whatever another's stop does, and even in a cancelled coroutine, then throws the first failure (`StopAllTest`)
+- **TestUtils** — Utility functions: `startProxy()`, `startAgent()`, `stopAll()`, which stops each service given
+  whatever another's stop does, and even in a cancelled coroutine, then throws the first failure, and
+  `withTeardown()`, a `try`/`finally` whose teardown's failure, after a block that failed, is suppressed in the
+  block's rather than thrown in its place (`StopAllTest`)
 - **EmbeddedAgentScrape** — `withEmbeddedAgentScraped()`, which starts a proxy, a scrape target, which can demand
   Basic Auth, and an agent built with `embeddedAgent { }`, waits until the proxy serves the target's metrics, and tears
   all three down; `EmbeddedAgentApiTest` and `TlsPemTest` share it

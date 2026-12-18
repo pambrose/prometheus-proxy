@@ -21,6 +21,7 @@ import io.prometheus.harness.HarnessConstants
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import java.net.BindException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -79,7 +80,7 @@ class HarnessHelpersTest : StringSpec() {
       PrometheusRegistry.defaultRegistry.clear()
       val proxy = startProxy(adminEnabled = true, metricsEnabled = true, proxyPort = HARNESS_HELPERS_HTTP_PORT)
       val agents = mutableListOf<Agent>()
-      try {
+      withTeardown({ stopAll(proxy, *agents.toTypedArray()) }) {
         val agent = startAgent(adminEnabled = true, metricsEnabled = true).also { agents += it }
 
         proxy.options.proxyAgentPort shouldBe HARNESS_PROXY_AGENT_PORT
@@ -89,8 +90,6 @@ class HarnessHelpersTest : StringSpec() {
         agent.options.metricsPort shouldBe HARNESS_AGENT_METRICS_PORT
         // Over Netty, so connecting shows the agent dials the proxy's harness gRPC port.
         agent.awaitInitialConnection(10.seconds).shouldBeTrue()
-      } finally {
-        stopAll(proxy, *agents.toTypedArray())
       }
     }
 

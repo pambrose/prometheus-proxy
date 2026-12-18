@@ -14,6 +14,7 @@ import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.common.TestPorts
 import io.prometheus.harness.HarnessConstants.CONFIG_ARG
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.proxy.ProxyOptions
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -31,11 +32,9 @@ class AgentTokenAuthTest : StringSpec() {
       val proxy = startTokenProxy(HTTP_PORT_OK, AGENT_PORT_OK, token = TOKEN)
       val agent = startAgent(AGENT_PORT_OK, token = TOKEN)
 
-      try {
+      withTeardown({ stopAll(proxy, agent) }) {
         // Matching token => connectAgent passes the interceptor and the agent registers.
         agent.awaitInitialConnection(10.seconds).shouldBeTrue()
-      } finally {
-        stopAll(proxy, agent)
       }
     }
 
@@ -45,15 +44,13 @@ class AgentTokenAuthTest : StringSpec() {
       val proxy = startTokenProxy(HTTP_PORT_BAD, AGENT_PORT_BAD, token = TOKEN)
       val agent = startAgent(AGENT_PORT_BAD, token = "wrong-token")
 
-      try {
+      withTeardown({ stopAll(proxy, agent) }) {
         // Wrong token => every RPC is rejected with UNAUTHENTICATED, so the agent keeps retrying and never registers.
         // Waiting for the first refusal, rather than a fixed 5s without a connect, also shows the agent tried.
         eventually(10.seconds) {
           agent.grpcService.connectFailuresByEndpoint.values.single().message shouldContain "UNAUTHENTICATED"
         }
         agent.awaitInitialConnection(Duration.ZERO).shouldBeFalse()
-      } finally {
-        stopAll(proxy, agent)
       }
     }
   }

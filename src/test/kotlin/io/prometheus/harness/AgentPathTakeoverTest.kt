@@ -29,6 +29,7 @@ import io.prometheus.harness.HarnessConstants.FAST_RECONNECT_ARGS
 import io.prometheus.harness.support.TestUtils.startAgent
 import io.prometheus.harness.support.TestUtils.startProxy
 import io.prometheus.harness.support.TestUtils.stopAll
+import io.prometheus.harness.support.TestUtils.withTeardown
 import io.prometheus.metrics.model.registry.PrometheusRegistry
 import io.prometheus.proxy.RemovalReason
 import kotlinx.coroutines.coroutineScope
@@ -49,7 +50,7 @@ class AgentPathTakeoverTest : StringSpec() {
       withProxyAndTarget { serverName, client, targetUrl ->
         val agentA = connectedAgent(serverName, "takeover-agent-a")
         val agentB = connectedAgent(serverName, "takeover-agent-b")
-        try {
+        withTeardown({ stopAll(agentA, agentB) }) {
           agentA.pathManager.registerPath(SHARED_PATH, targetUrl)
           eventually(10.seconds) { ownerOf(SHARED_PATH) shouldBe agentA.agentId }
 
@@ -73,8 +74,6 @@ class AgentPathTakeoverTest : StringSpec() {
             agentA.pathManager.takenOverContexts.shouldBeEmpty()
           }
           client.get("http://localhost:$PATH_TAKEOVER_HTTP_PORT/$SHARED_PATH").status shouldBe HttpStatusCode.OK
-        } finally {
-          stopAll(agentA, agentB)
         }
       }
     }
@@ -85,7 +84,7 @@ class AgentPathTakeoverTest : StringSpec() {
       withProxyAndTarget { serverName, client, targetUrl ->
         val agentA = connectedAgent(serverName, "takeover-agent-a")
         val agentB = connectedAgent(serverName, "takeover-agent-b")
-        try {
+        withTeardown({ stopAll(agentA, agentB) }) {
           agentA.pathManager.registerPath(SHARED_PATH, targetUrl)
           agentA.pathManager.registerPath(OWN_PATH, targetUrl)
           eventually(10.seconds) { ownerOf(OWN_PATH) shouldBe agentA.agentId }
@@ -106,8 +105,6 @@ class AgentPathTakeoverTest : StringSpec() {
             scrapes.cancel()
           }
           agentA.pathManager.registeredPaths.map { it.path } shouldBe [OWN_PATH]
-        } finally {
-          stopAll(agentA, agentB)
         }
       }
     }
@@ -119,7 +116,7 @@ class AgentPathTakeoverTest : StringSpec() {
       withProxyAndTarget { serverName, _, targetUrl ->
         val agentA = connectedAgent(serverName, "takeover-agent-a", STATIC_CONFIG_ARG, FAST_RECONNECT_ARGS)
         val agentB = connectedAgent(serverName, "takeover-agent-b")
-        try {
+        withTeardown({ stopAll(agentA, agentB) }) {
           eventually(10.seconds) { ownerOf(SHARED_PATH) shouldBe agentA.agentId }
           agentB.pathManager.registerPath(SHARED_PATH, targetUrl)
           eventually(10.seconds) {
@@ -146,8 +143,6 @@ class AgentPathTakeoverTest : StringSpec() {
             ownerOf(SHARED_PATH) shouldBe agentA.agentId
             agentA.pathManager.registeredPaths.map { it.path } shouldBe [SHARED_PATH]
           }
-        } finally {
-          stopAll(agentA, agentB)
         }
       }
     }
@@ -174,13 +169,13 @@ class AgentPathTakeoverTest : StringSpec() {
     val started = startProxy(serverName, proxyPort = PATH_TAKEOVER_HTTP_PORT, configArgs = CONFIG_ARG)
     proxy = started
     val client = HttpClient(CIO)
-    try {
-      block(serverName, client, "http://localhost:$targetPort/metrics")
-    } finally {
+    withTeardown({
       client.close()
       stopAll(started)
       proxy = null
       target.stop(0, 0)
+    }) {
+      block(serverName, client, "http://localhost:$targetPort/metrics")
     }
   }
 
