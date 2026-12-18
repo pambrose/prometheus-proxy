@@ -570,11 +570,7 @@ class DashboardPushTest : StringSpec() {
 
             eventually(PATIENCE) { server.sessionsOpen shouldBe 0 }
             // Its connection dropped, not left open.
-            withTimeout(PATIENCE) {
-              while (!page.incoming.receiveCatching().isClosed) {
-                // No frame was written; the close follows.
-              }
-            }
+            page.closedWith()
           } finally {
             unmockkConstructor(SessionOutbox::class)
           }

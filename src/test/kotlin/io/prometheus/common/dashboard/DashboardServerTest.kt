@@ -75,9 +75,7 @@ class DashboardServerTest : StringSpec() {
     }
 
     // Where a successful login goes: the page it was asked for, but only a page of this dashboard, so a link to the
-    // login page can't send a browser off-site with a fresh session. A browser strips a tab or a newline from a URL,
-    // and Ktor lets a tab through in Location, so /<tab>/evil.example reached the browser as //evil.example, another
-    // site; a value past the longest the login page carries goes to the base too.
+    // login page can't send a browser off-site with a fresh session.
     "safeNext should keep a path under the dashboard's base and send anything else to the base" {
       ["/dashboard", "/dashboard/paths?q=a", "/dashboard/agents/7"].forEach {
         safeNext(it, "/dashboard") shouldBe
@@ -95,15 +93,11 @@ class DashboardServerTest : StringSpec() {
         "dashboard/paths",
         "/dashboard/login",
       ].forEach { safeNext(it, "/dashboard") shouldBe "/dashboard" }
-      // Refused at both mounts. Under /dashboard these fail its base test as well, so the same characters under the
-      // base are what show each guard holds there, with a space inside a path, which no page's has.
-      (NOT_PLAIN_PATHS + NOT_PLAIN_PATHS.map { "/dashboard$it" }).forEach {
-        safeNext(it, "/dashboard") shouldBe "/dashboard"
-      }
+      // Under the base, so each guard, not the base test, refuses them, and a space inside a path, which no page has.
+      NOT_PLAIN_PATHS.map { "/dashboard$it" }.forEach { safeNext(it, "/dashboard") shouldBe "/dashboard" }
       safeNext("/dashboard/ /evil.example", "/dashboard") shouldBe "/dashboard"
-      // At a root mount every page is under the base, but a protocol-relative URL still isn't a path, nor one a
-      // browser reads as one once it strips a tab, a newline, or a leading space; and a next the login page carries
-      // whole, at the longest it carries, is kept.
+      // At a root mount every page is under the base, but a protocol-relative URL still isn't a path, nor is any of
+      // NOT_PLAIN_PATHS; and a next at the longest the login page carries is kept.
       safeNext("/paths", "") shouldBe "/paths"
       safeNext(LONGEST_NEXT, "") shouldBe LONGEST_NEXT
       (["//evil.example", "/\\evil.example", null] + NOT_PLAIN_PATHS).forEach { safeNext(it, "") shouldBe "/" }
@@ -312,13 +306,12 @@ class DashboardServerTest : StringSpec() {
   }
 
   companion object {
-    // The longest next the login page carries (DashboardServer's MAX_NEXT_LENGTH), and a path that long.
-    private const val MAX_NEXT_LENGTH = 2_048
-    private val LONGEST_NEXT = "/" + "a".repeat(MAX_NEXT_LENGTH - 1)
+    // A path as long as the longest next the login page carries.
+    private val LONGEST_NEXT = "/" + "a".repeat(DashboardServer.MAX_NEXT_LENGTH - 1)
 
-    // Nexts a login returns to at no mount: a tab or a newline, which a browser strips from a URL, so the first two
-    // reach it as //evil.example; a leading space, which it trims; and one past the longest the login page carries.
-    private val NOT_PLAIN_PATHS =
-      ["/\t/evil.example", "/\n/evil.example", " //evil.example", "/" + "a".repeat(MAX_NEXT_LENGTH)]
+    // Nexts a login returns to at no mount. A browser strips a tab or a newline from a URL, and Ktor lets a tab through
+    // in Location, so the first two reach it as //evil.example, another site; it trims a leading space; and the last is
+    // past the longest the login page carries.
+    private val NOT_PLAIN_PATHS = ["/\t/evil.example", "/\n/evil.example", " //evil.example", LONGEST_NEXT + "a"]
   }
 }

@@ -284,36 +284,19 @@ class ScrapeTracingTest : StringSpec() {
       verify(exactly = 1) { tracing.close() }
     }
 
-    // The check was that an interceptor was built, which one built on a fresh Tracing passed too: a call through it
-    // must report its span where the process's own spans go.
+    // A call through the client interceptor reports its span where the process's own spans go, which an interceptor
+    // built on a fresh Tracing wouldn't.
     "the gRPC interceptors' tracing should be built on the process's tracing" {
-      scrapeTracing(1.0).use { tracing ->
-        val service =
-          object : ProxyServiceGrpc.ProxyServiceImplBase() {
-            override fun registerPath(
-              request: RegisterPathRequest,
-              observer: StreamObserver<RegisterPathResponse>,
-            ) {
-              observer.onNext(RegisterPathResponse.getDefaultInstance())
-              observer.onCompleted()
-            }
-          }
-        val name = "scrape-tracing-client-test-${System.nanoTime()}"
-        val server = server(inProcessServerName = name) { addService(service) }.start()
-        val channel = channel(inProcessServerName = name) {}
-        try {
-          ProxyServiceGrpc.newBlockingStub(channel)
-            .withInterceptors(tracing.grpcTracing.newClientInterceptor())
+      finished.clear()
+      val brave = Tracing.newBuilder().addSpanHandler(collectInto(finished)).build()
+      ScrapeTracing(brave, 1.0).use { tracing ->
+        servedContext(brave, tracing, emptyMap()) {
+          it.withInterceptors(tracing.grpcTracing.newClientInterceptor())
             .registerPath(RegisterPathRequest.getDefaultInstance())
-        } finally {
-          channel.shutdownNow()
-          server.shutdownNow()
         }
 
-        finished.single().apply {
-          kind() shouldBe Span.Kind.CLIENT
-          name() shouldBe "${ProxyServiceGrpc.SERVICE_NAME}/registerPath"
-        }
+        val client = finished.single { it.kind() == Span.Kind.CLIENT }
+        client.name() shouldBe "${ProxyServiceGrpc.SERVICE_NAME}/registerPath"
       }
     }
   }

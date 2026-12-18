@@ -196,7 +196,7 @@ class UtilsTest : StringSpec() {
     // ==================== setLogLevel Tests ====================
 
     // Each name sets its own level on the root logger, the default, and each differs from the one before it, so a name
-    // that set nothing, or another name's level, fails; not throwing was all these checked.
+    // that set nothing, or another name's level, fails.
     "setLogLevel should set the level each name names" {
       levelsByName.forEach { (name, level) ->
         setLogLevel("test", name)

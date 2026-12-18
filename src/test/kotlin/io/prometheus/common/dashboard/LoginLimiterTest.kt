@@ -31,15 +31,7 @@ class LoginLimiterTest : StringSpec() {
     // recordFailure's answer is what has the server warn, once, that it's refusing logins: true for the wrong login
     // that reaches a limit, and for no other, before it or after it.
     "only the wrong login that reaches the limit should say so" {
-      val limiter =
-        LoginLimiter(
-          perAddress = DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS,
-          overall = DashboardServer.MAX_BAD_LOGINS_OVERALL,
-        )
-
-      val reached = (1..DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS + 1).map { limiter.recordFailure(A) }
-
-      reached shouldBe List(DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS - 1) { false } + true + false
+      limiter().apply { (1..4).map { recordFailure(A) } shouldBe [false, false, true, false] }
     }
 
     "an address at its limit should be refused, and no other" {

@@ -738,29 +738,29 @@ class DashboardResponsesTest : StringSpec() {
     // login would walk past the limit, and the WARN would name an address it made up. With no proxy listed, and with
     // this peer listed, which sends no X-Forwarded-For, the peer is the client.
     "a Forwarded header should not choose the address a wrong login is counted and logged by" {
-      suspend fun guessWithForwarded(
-        port: Int,
-        trustedProxies: List<String>,
-      ) = withServer(port, login = true, trustedProxies = trustedProxies) {
-        fun from(client: Int): HttpRequestBuilder.() -> Unit =
-          { header(HttpHeaders.Forwarded, "for=$FORWARDED_NETWORK.$client") }
+      fun from(client: Int): HttpRequestBuilder.() -> Unit =
+        { header(HttpHeaders.Forwarded, "for=$FORWARDED_NETWORK.$client") }
 
-        val logged =
-          captureLogs<DashboardServer<*, *, *>>(Level.WARN) {
-            (1..DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS).forEach { n ->
-              signIn(routeBase, "wrong", from(n)).status shouldBe HttpStatusCode.Unauthorized
-            }
-            signIn(routeBase, block = from(DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS + 1)).status shouldBe
-              HttpStatusCode.TooManyRequests
-          }.map { it.formattedMessage }
+      [
+        TestPorts.DASHBOARD_RESPONSES_FORWARDED_PORT to [],
+        TestPorts.DASHBOARD_RESPONSES_FORWARDED_TRUSTED_PORT to [LOOPBACK_HOST],
+      ].forEach { (port, trustedProxies) ->
+        withServer(port, login = true, trustedProxies = trustedProxies) {
+          val logged =
+            captureLogs<DashboardServer<*, *, *>>(Level.WARN) {
+              (1..DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS).forEach { n ->
+                signIn(routeBase, "wrong", from(n)).status shouldBe HttpStatusCode.Unauthorized
+              }
+              signIn(routeBase, block = from(DashboardServer.MAX_BAD_LOGINS_PER_ADDRESS + 1)).status shouldBe
+                HttpStatusCode.TooManyRequests
+            }.map { it.formattedMessage }
 
-        logged shouldContain "Refused a dashboard request from $LOOPBACK_HOST with a wrong login"
-        logged.single { it.startsWith("Too many wrong dashboard logins") } shouldContain "from $LOOPBACK_HOST or in all"
-        logged.filter { FORWARDED_NETWORK in it }.shouldBeEmpty()
+          logged shouldContain "Refused a dashboard request from $LOOPBACK_HOST with a wrong login"
+          logged.single { it.startsWith("Too many wrong dashboard logins") } shouldContain
+            "from $LOOPBACK_HOST or in all"
+          logged.filter { FORWARDED_NETWORK in it }.shouldBeEmpty()
+        }
       }
-
-      guessWithForwarded(TestPorts.DASHBOARD_RESPONSES_FORWARDED_PORT, trustedProxies = [])
-      guessWithForwarded(TestPorts.DASHBOARD_RESPONSES_FORWARDED_TRUSTED_PORT, trustedProxies = [LOOPBACK_HOST])
     }
 
     "a refused Host should be counted each time, and logged cut and escaped, at INFO once a minute for each address" {

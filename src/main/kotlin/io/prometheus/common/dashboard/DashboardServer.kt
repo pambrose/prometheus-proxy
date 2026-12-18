@@ -50,6 +50,7 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import io.prometheus.BuildConfig
+import io.prometheus.common.AgentValues
 import io.prometheus.common.AgentValues.shownValue
 import io.prometheus.common.KeyedThrottle
 import io.prometheus.common.KeyedThrottles
@@ -1266,7 +1267,7 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
     private const val RETRY_AFTER_SECS = "60"
 
     // The longest next the login page carries; a longer one goes to the base.
-    private const val MAX_NEXT_LENGTH = 2_048
+    internal const val MAX_NEXT_LENGTH = 2_048
 
     /** The session cookie's name, for the dashboard of [role] (`proxy` or `agent`) on [port]. */
     internal fun cookieName(
@@ -1317,11 +1318,8 @@ internal class DashboardServer<V : Any, S : Any, M : Any>(
       routeBase: String,
     ): Boolean {
       val underBase = routeBase.isEmpty() || pagePath == routeBase || pagePath.startsWith("$routeBase/")
-      val dotSegment = pagePath.split('/').any { it.replace("%2e", ".", ignoreCase = true) in DOT_SEGMENTS }
-      return underBase && pagePath != "$routeBase/login" && !dotSegment
+      return underBase && pagePath != "$routeBase/login" && pagePath.split('/').none(AgentValues::isDotSegment)
     }
-
-    private val DOT_SEGMENTS: Set<String> = [".", ".."]
 
     // Fetch Metadata's header, which every current browser sends with every request, a WebSocket handshake included,
     // but only to an https or localhost origin, and a script such as curl doesn't.

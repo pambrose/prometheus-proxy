@@ -1470,10 +1470,10 @@ test thread.
 - **Settings schema:** `SettingsSchema` skipping its walk with WARN off is untested.
 
 **Partly fixed:** in #789, step 2 of the plan: the batched push test runs in virtual time; the tracing test makes a
-`registerPath` call through the client interceptor and finds its span; the login limiter's result is asserted for
-failures 1 to 11; each export flag is turned on alone; each log level name's level is asserted; the version test passes
-`-v`; `SettingsSchema` skipping its walk with WARN off is tested; and `ConstantsTest` is deleted. The missing config,
-the `URI.toURL()` tests, and the `EnvVarsTest` items are open.
+`registerPath` call through the client interceptor and finds its span; the login limiter's result is asserted before,
+at, and after its limit; each export flag is turned on alone; each log level name's level is asserted; the version test
+passes `-v`; `SettingsSchema` skipping its walk with WARN off is tested; and `ConstantsTest` is deleted. The missing
+config, the `URI.toURL()` tests, and the `EnvVarsTest` items are open.
 
 ### 71. ⬜ Harness and containers: smaller gaps and cleanup on failure
 
