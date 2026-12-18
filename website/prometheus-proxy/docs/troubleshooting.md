@@ -238,13 +238,14 @@ The path is known but cannot be served right now, or the agent couldn't reach th
 ### `502 Bad Gateway`
 
 - **Target error** (`upstream_error`): the target itself answered 502; check the target.
-- **Unusable response** (`invalid_response`): the agent answered, but a chunk or summary failed
-  validation, or it reported a status the proxy can't serve: one outside 200–599, or a 204, 205, or 304, which can't
-  carry the body the proxy always sends. Check `proxy_chunk_validation_failures_total` and the proxy log, which names
-  the status. A gzipped result the proxy can't unzip counts as `invalid_gzip`.
+- **Unusable response** (`invalid_response`): the agent answered, but a chunk or summary failed validation, or it
+  reported a status the proxy can't serve: one outside 200–599, or a 204, 205, or 304, which can't carry the body the
+  proxy always sends. Check `proxy_chunk_validation_failures_total` and the proxy log, which names the status, at most
+  once a minute for the path. A gzipped result the proxy can't unzip counts as `invalid_gzip`.
 - **Zipped payload too large** (`invalid_response`): a result sent in chunks passed
   `proxy.internal.maxZippedContentSizeMBytes` (default `5`) before it was unzipped, and the proxy log says `Zipped
-  content size … exceeds maximum allowed size`. Raise the limit for a target with that much to send.
+  content size … exceeds maximum allowed size`, at most once a minute for the agent's connection. Raise the limit for a
+  target with that much to send.
 
 ### `413 Payload Too Large`
 

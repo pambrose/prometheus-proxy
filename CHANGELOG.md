@@ -28,14 +28,11 @@ All notable changes to this project are documented in this file.
   counted at its encoded size, half what a string with a character past Latin-1 takes, so an agent could have the proxy
   hold about a mebibyte past the budget for each agent's state it kept
 - The proxy logs more of the lines a caller can repeat at will at most once a minute, and the repeats at DEBUG: a
-  connect in the other `transportFilterDisabled` mode, now a WARN where it was an ERROR; a registration whose fields
-  are past `proxy.internal.maxAgentFieldLength`, and its `Connected to` line at INFO; on a chunked result's stream, a
-  message with no part, a second header, data for another stream's transfer, a header past the transfers one stream
-  may have, a transfer the stream left unfinished, and a chunk or summary that fails its checks, as a result past
-  `maxZippedContentSizeMBytes` does, now a WARN with no stack trace where it was an ERROR with one; and, on the scrape
-  port, an agent's result with a status or content type the proxy can't serve or a body past
-  `maxUnzippedContentSizeMBytes`, now a WARN where it was an ERROR. An agent, or a client scraping such a path in a
-  loop, could fill the log with them
+  connect in the other `transportFilterDisabled` mode, a registration's cut fields and its `Connected to` line, the
+  lines of a chunked result's stream, and an agent's result with a status the proxy can't serve, a content type that
+  doesn't parse, or a body past `maxUnzippedContentSizeMBytes`. The connect and the body were ERRORs, as was a chunk
+  past `maxZippedContentSizeMBytes`, with a stack trace. An agent, or a client scraping such a path in a loop, could
+  fill the log with them
 - The scrape port's request log (`proxy.http.requestLoggingEnabled`, at DEBUG) names a client by its IP address. It
   looked the address's host name up in DNS, on the thread serving the request, for every connection a client opened,
   so with the proxy's log at DEBUG, clients opening a connection per request could stall the scrape port for as long

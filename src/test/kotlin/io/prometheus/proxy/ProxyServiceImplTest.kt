@@ -4528,8 +4528,8 @@ class ProxyServiceImplTest : StringSpec() {
     }
 
     // A connect in the other transportFilterDisabled mode logged an ERROR on every call, and with auth off any peer
-    // that can reach the port can make one in a loop. It's a WARN once a minute for each RPC and identity, the repeats
-    // at DEBUG, and every call is still refused (December 16 review, #9).
+    // that can reach the port can make one in a loop. It's a WARN once a minute for each identity, the repeats at
+    // DEBUG, and every call is still refused (December 16 review, #9).
     "a connect in the other transport filter mode should be warned of once a minute, the repeats at DEBUG" {
       val filterOff = ProxyServiceImpl(createMockProxy(transportFilterDisabled = true))
       val filterOn = ProxyServiceImpl(createMockProxy(transportFilterDisabled = false))
@@ -4571,11 +4571,19 @@ class ProxyServiceImplTest : StringSpec() {
                 },
               ).valid
           }
-          valid += service.registerAgent(registerAgentRequest { agentId = other.agentId }).valid
+          valid +=
+            service.registerAgent(
+              registerAgentRequest {
+                agentId = other.agentId
+                agentName = "m".repeat(100)
+              },
+            ).valid
         }
 
       valid shouldBe [true, true, true, true]
       events.levelsOf("Agent ${agentContext.agentId} registered with") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      // Another agent's cut fields are its own line, at WARN though the first agent's repeats are at DEBUG.
+      events.levelsOf("Agent ${other.agentId} registered with") shouldBe [Level.WARN]
       events.levelsOf("Connected to") shouldBe [Level.INFO, Level.DEBUG, Level.DEBUG, Level.INFO]
     }
 
@@ -4627,10 +4635,12 @@ class ProxyServiceImplTest : StringSpec() {
               opener.join()
             }
           }
+          // Another connection's line is its own, at WARN though the first connection's repeats are at DEBUG.
+          onConnection("other-agent") { service.writeChunkedResponsesToProxy([chunkedScrapeResponse {}].asFlow()) }
         }
 
       events.levelsOf("a second chunked header") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
-      events.levelsOf("no field set") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG]
+      events.levelsOf("no field set") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG, Level.WARN]
       events.levelsOf("another stream opened") shouldBe [Level.WARN, Level.DEBUG, Level.DEBUG, Level.DEBUG]
     }
 
